@@ -245,8 +245,7 @@ async fn talk(
                 .block_task()
                 .start_session()
                 .await?;
-            let options =
-                map::session_options(response.modes.as_ref(), response.config_options.as_deref());
+            let options = Options::new(response.modes.as_ref(), response.config_options.as_deref());
             Ok::<_, AcpError>((session, options))
         };
         let (session, restored, options): (_, Restored, _) = if let Some(conversation) = resume {
@@ -263,10 +262,8 @@ async fn talk(
                     response,
                     ..
                 }) => {
-                    let options = map::session_options(
-                        response.modes.as_ref(),
-                        response.config_options.as_deref(),
-                    );
+                    let options =
+                        Options::new(response.modes.as_ref(), response.config_options.as_deref());
                     forget(&mut session);
                     (session, Restored::Loaded, options)
                 }
@@ -295,14 +292,14 @@ async fn talk(
         .send(AcpEvent::Session {
             id,
             restored,
-            options: options.clone(),
+            options: options.list.clone(),
         })
         .await
         .is_err()
     {
         return Err(AcpError::Ended);
     }
-    serve(&mut session, &commands, events, Options(options)).await
+    serve(&mut session, &commands, events, options).await
 }
 
 // The replay is the conversation kagan already stores; writing it would double the transcript.
@@ -502,7 +499,7 @@ async fn answer(
                 }
                 Some(update @ (map::Update::Mode(_) | map::Update::Config(_))) => {
                     if options.changed(&update) {
-                        send(events, AcpEvent::Options(options.0.clone())).await;
+                        send(events, AcpEvent::Options(options.list.clone())).await;
                     }
                 }
                 None => {

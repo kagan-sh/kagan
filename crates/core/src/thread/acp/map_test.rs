@@ -13,7 +13,7 @@ fn an_answers_modes_and_options_become_one_list() {
             SessionMode::new("yolo", "YOLO").description("Runs anything"),
         ],
     );
-    let options = session_options(Some(&modes), None);
+    let options = session_options(Some(&modes), Vec::new());
     assert_eq!(options.len(), 1, "{options:?}");
     assert!(options[0].is_mode());
     assert_eq!(options[0].id, MODE_CATEGORY);
@@ -30,7 +30,7 @@ fn an_answers_modes_and_options_become_one_list() {
         vec![SessionConfigSelectOption::new("opus", "Opus 5.5")],
     );
     config.category = Some(SessionConfigOptionCategory::Model);
-    let options = session_options(Some(&modes), Some(std::slice::from_ref(&config)));
+    let options = session_options(Some(&modes), config_options(&[config]));
     let ids: Vec<&str> = options.iter().map(|option| option.id.as_str()).collect();
     assert_eq!(ids, ["mode", "model"], "{options:?}");
     assert_eq!(options[1].category.as_deref(), Some("model"));
@@ -41,7 +41,7 @@ fn an_answers_modes_and_options_become_one_list() {
         "yolo",
         vec![SessionConfigSelectOption::new("yolo", "YOLO")],
     );
-    let options = session_options(Some(&modes), Some(&[mode]));
+    let options = session_options(Some(&modes), config_options(&[mode]));
     assert_eq!(
         options.len(),
         1,

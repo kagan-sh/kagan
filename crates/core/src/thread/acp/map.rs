@@ -65,10 +65,10 @@ pub(super) fn read(update: &SessionUpdate) -> Option<Update> {
 // becomes the option `mode`, and a configuration option that names itself `mode` replaces it.
 pub(super) fn session_options(
     modes: Option<&SessionModeState>,
-    config: Option<&[SessionConfigOption]>,
+    config: Vec<ThreadOption>,
 ) -> Vec<ThreadOption> {
     let mut options: Vec<ThreadOption> = modes.map(mode_state).into_iter().collect();
-    for option in config_options(config.unwrap_or_default()) {
+    for option in config {
         match options.iter_mut().find(|known| known.id == option.id) {
             Some(slot) => *slot = option,
             None => options.push(option),

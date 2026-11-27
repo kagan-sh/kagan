@@ -26,7 +26,7 @@ mod transport;
 mod tests;
 
 use client::{AcpCommand, AcpEvent, Restored};
-use option::{kept, last_options};
+use option::{kept, last_options, mode_name};
 
 const NO_AGENT: &str = "the agent is not running; start the thread again";
 const NOT_A_TERMINAL: &str =
@@ -391,9 +391,14 @@ async fn named(
         Workspace::events(this, id.clone(), kinds, cx).await?;
     }
     // The log keeps the person's last choice; a fresh session comes back in the agent's own first
-    // mode, so Start again asks for what the thread already recorded.
+    // mode, so Start again asks for what the thread already recorded, and names the mode it brings
+    // back.
     for (option, value) in kept(&remembered, &options) {
+        let named = mode_name(&options, &option, &value);
         let _ = send(this, id, AcpCommand::SetOption { option, value }, cx);
+        if let Some(name) = named {
+            notice(this, id, &format!("Mode restored: {name}"), cx).await?;
+        }
     }
     let database = crate::workspace::database(this, cx)?;
     let conversation = match session.parse::<Conversation>() {

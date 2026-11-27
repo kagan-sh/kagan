@@ -1814,6 +1814,54 @@ async fn choosing_a_mode_sends_it_and_refuses_what_the_agent_never_offered(
 }
 
 #[gpui_kit::test]
+async fn a_mode_the_agent_offers_as_a_config_option_changes_through_the_config_call(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_config_mode"], &[]);
+    agent.answering(
+        "new",
+        &json!({
+            "configOptions": [{
+                "id": "mode",
+                "name": "Mode",
+                "category": "mode",
+                "type": "select",
+                "currentValue": "build",
+                "options": [
+                    {"value": "build", "name": "Build"},
+                    {"value": "plan", "name": "Plan"},
+                ],
+            }],
+        }),
+    );
+    let id = started(&fixture, &agent, cx).await;
+    wait_for(&id, |kinds| !options_of(kinds).is_empty(), cx).await;
+
+    op(choice(&id, "mode", "plan"), cx).await.unwrap();
+    wait_for(
+        &id,
+        |kinds| {
+            options_of(kinds)
+                .first()
+                .is_some_and(|mode| mode.value == "plan")
+        },
+        cx,
+    )
+    .await;
+    assert!(
+        !agent.path("set-mode").exists(),
+        "the agent advertised no modes, so the mode call is never sent"
+    );
+    let sent: Value =
+        serde_json::from_str(&std::fs::read_to_string(agent.path("set-config-option")).unwrap())
+            .unwrap();
+    assert_eq!(sent["params"]["configId"], "mode", "{sent}");
+    assert_eq!(sent["params"]["value"], "plan", "{sent}");
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
 async fn choosing_an_option_on_a_stopped_thread_fails(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_stopped"], &[]);
@@ -1877,6 +1925,16 @@ async fn start_again_asks_for_the_recorded_mode_again(cx: &mut TestAppContext) {
         sent["params"]["modeId"], "plan",
         "the answer came back in Manual, and the log's plan is asked for again: {sent}"
     );
+    wait_for(
+        &id,
+        |kinds| {
+            kinds.iter().any(|kind| {
+                matches!(kind, EventKind::Notice { text, .. } if text == "Mode restored: Plan")
+            })
+        },
+        cx,
+    )
+    .await;
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
@@ -2082,7 +2140,7 @@ fn fake_agent() {
             }
             "session/set_mode" | "session/set_config_option" => {
                 set_call(&dir, method, &line);
-                write(&mut out, &reply(&id, &json!({})));
+                write(&mut out, &reply(&id, &set_reply(method)));
             }
             "session/cancel" => {
                 std::fs::write(dir.join("cancelled"), "").unwrap();
@@ -2291,6 +2349,15 @@ fn new_session(dir: &Path, out: &mut std::io::Stdout, id: &Value) -> Option<Stri
     let session = take_session(dir);
     write(out, &reply(id, &answered(dir, "new", &session)));
     Some(session)
+}
+
+// What the agent answers a set call: the config call names the options it changed.
+fn set_reply(method: &str) -> Value {
+    if method == "session/set_config_option" {
+        json!({ "configOptions": [] })
+    } else {
+        json!({})
+    }
 }
 
 // One call kagan sent to change a mode or an option, kept for the test to read.

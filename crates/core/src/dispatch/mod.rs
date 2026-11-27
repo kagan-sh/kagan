@@ -214,12 +214,8 @@ fn announce(
     Ok(OpResult::Done)
 }
 
-/// Whether `op` runs on the one-at-a-time request queue.
-///
-/// A serialized handler must finish without waiting for a person or for another request:
-/// A saved program change is one database call, so it runs in turn with the other writes.
-/// A change to a thread that takes no waiting answer runs in turn with the other writes; reading a
-/// thread's log, screen or terminal does not.
+/// Whether a thread op runs on the one-at-a-time request queue: a change that takes no waiting
+/// answer does, and reading a thread's log, screen or terminal does not.
 fn thread_serialized(op: &ThreadOp) -> bool {
     match op {
         ThreadOp::Stop { .. }
