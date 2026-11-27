@@ -157,6 +157,37 @@ fn mode(current: &str, values: &[(&str, &str)]) -> EventKind {
     }
 }
 
+fn model(current: &str, values: &[(&str, &str)]) -> EventKind {
+    EventKind::Options {
+        options: vec![ThreadOption {
+            id: "model".into(),
+            name: "Model".into(),
+            category: Some("model".into()),
+            description: None,
+            value: current.into(),
+            values: values
+                .iter()
+                .map(|(value, name)| ThreadOptionValue {
+                    value: (*value).into(),
+                    name: (*name).into(),
+                    description: None,
+                })
+                .collect(),
+        }],
+    }
+}
+
+// One answer carries every option the agent offered, so two helpers become one event.
+fn offers(events: Vec<EventKind>) -> EventKind {
+    let mut offered = Vec::new();
+    for event in events {
+        if let EventKind::Options { options } = event {
+            offered.extend(options);
+        }
+    }
+    EventKind::Options { options: offered }
+}
+
 fn seed_running_thread(data: &std::path::Path, events: Vec<EventKind>) -> ThreadId {
     let id = seed_thread(data, events);
     let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
@@ -1855,8 +1886,30 @@ fn choosing_another_mode_sends_it_and_a_refusal_stays_in_the_box(cx: &mut TestAp
     click(cx, window, "chat-mode-mode-plan");
     wait_until(cx, |cx| shows(cx, window, "chat-notice"));
     assert!(
-        value_of(cx, window, "chat-notice")
-            .is_some_and(|text| text.contains("mode") && text.contains("not running")),
+        value_of(cx, window, "chat-notice").is_some_and(|text| text
+            .contains("Could not change Mode")
+            && text.contains("not running")),
         "a thread with no running agent says why the mode did not change"
+    );
+}
+
+#[gpui_kit::test]
+fn choosing_a_model_names_it_in_the_refusal(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![offers(vec![
+            mode("default", &[("default", "Manual")]),
+            model("sonnet", &[("sonnet", "Sonnet 5.5"), ("opus", "Opus 5.5")]),
+        ])],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-mode"));
+    click(cx, window, "chat-mode");
+    wait_until(cx, |cx| shows(cx, window, "chat-mode-model-opus"));
+    click(cx, window, "chat-mode-model-opus");
+    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
+    assert!(
+        value_of(cx, window, "chat-notice")
+            .is_some_and(|text| text.contains("Could not change Model")),
+        "the refusal names the option the person chose, not the mode"
     );
 }

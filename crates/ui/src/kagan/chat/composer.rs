@@ -206,6 +206,7 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
         .children(notice.map(|notice| {
             div()
                 .id("chat-notice")
+                .ui_observe_as(Facts::label("Notice", notice.clone()))
                 .px_3()
                 .pb_1()
                 .type_small(cx)
