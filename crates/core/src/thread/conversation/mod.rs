@@ -112,9 +112,9 @@ pub(super) async fn args(
         Known::Cursor if picks(args, CURSOR_FLAGS) => Ok((Vec::new(), None)),
         Known::Cursor => cursor(this, record, folder, start, cx).await,
         Known::OpenCode if picks(args, OPENCODE_FLAGS) => Ok((Vec::new(), None)),
-        Known::OpenCode => named(this, record, "--session", start, cx).await,
+        Known::OpenCode => named(this, record, "--session", "ses_", start, cx).await,
         Known::Pi if picks(args, PI_FLAGS) => Ok((Vec::new(), None)),
-        Known::Pi => named(this, record, "--session-id", start, cx).await,
+        Known::Pi => named(this, record, "--session-id", "", start, cx).await,
         Known::Kimi if picks(args, KIMI_FLAGS) || start == Start::First => {
             if start == Start::First && !picks(args, KIMI_FLAGS) {
                 written::note_when_written(this, record, folder, true, cx);
@@ -258,6 +258,7 @@ async fn named(
     this: &WeakEntity<Workspace>,
     record: &kg_domain::Thread,
     flag: &str,
+    prefix: &str,
     start: Start,
     cx: &mut AsyncApp,
 ) -> Result<(Vec<OsString>, Option<&'static str>)> {
@@ -273,9 +274,18 @@ async fn named(
             .await?;
     }
     Ok((
-        resume(flag, &conversation),
+        vec![OsString::from(flag), session(prefix, &conversation)],
         (stored.is_none() && start == Start::Again).then_some(NO_CONVERSATION),
     ))
+}
+
+// OpenCode 2.x refuses a session id that does not start with `ses_`; its own ids carry it.
+fn session(prefix: &str, conversation: &Conversation) -> OsString {
+    if conversation.as_str().starts_with(prefix) {
+        conversation.to_string().into()
+    } else {
+        format!("{prefix}{conversation}").into()
+    }
 }
 
 async fn kimi(
@@ -539,6 +549,18 @@ mod tests {
         assert!(picks_codex(&args(&["resume", "abc"])));
         assert!(picks_codex(&args(&["fork"])));
         assert!(!picks_codex(&args(&["--model", "x"])));
+    }
+
+    #[test]
+    fn an_opencode_session_gets_the_ses_prefix_once() {
+        let plain: Conversation = "8b9d5498-59fe-401d-b04c-59fb8191b809".parse().unwrap();
+        assert_eq!(
+            session("ses_", &plain),
+            OsString::from("ses_8b9d5498-59fe-401d-b04c-59fb8191b809")
+        );
+        assert_eq!(session("", &plain), OsString::from(plain.as_str()));
+        let named: Conversation = "ses_8b9d".parse().unwrap();
+        assert_eq!(session("ses_", &named), OsString::from("ses_8b9d"));
     }
 
     #[test]
