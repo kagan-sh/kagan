@@ -90,6 +90,13 @@ A fresh clone turns it on with `git config core.hooksPath .githooks`.
 `.githooks/pre-commit` runs only `cargo fmt --check`, so a commit takes about a second. `.githooks/pre-push-test` fails if it gains any other cargo command.
 `.githooks/pre-push` runs checks that do not compile: attribution, typos, the glossary, decision numbers, test env reads, the size budget, crate boundaries, view colors, and `cargo fmt --check`. A diff that `scripts/ci-changes.sh` calls docs-only skips the last four. It refuses a dirty tree or a HEAD other than the one pushed. Fetch `origin/main` first. Install the pinned `typos` (`scripts/typos-version`).
 
+## Pull requests
+
+- The body follows `.github/PULL_REQUEST_TEMPLATE.md` exactly: `Closes #n` first, then `## What` and `## Why`, then only the optional sections you fill, in the template's order. Never add, rename or reorder a heading.
+- The body reads in under a minute: about 6 sentences and 900 characters across every section. `What` says what is different for the person, `Why` says the problem, `How` says a decision the diff cannot explain, `Notes` says what was left alone, `Test plan` lists checks a reviewer can repeat.
+- The title is a Conventional Commit under 70 characters, because the squash commit takes it. Open the PR as a draft; the person marks it ready.
+- The `Attribution` rules hold for the body too.
+
 ## Agent loop
 
 1. Commit each working step, and push. Add commits; do not amend or force-push a pushed branch, because the merge squashes them.
@@ -103,4 +110,4 @@ Push with the hooks on, so `.githooks/pre-push` runs. Mutation testing (`scripts
 - `.github/workflows/ci.yml` runs on every pull request and every push to `main` (decision 30): the hook checks, jscpd, cargo-deny, cargo-shear; `cargo clippy --workspace --all-targets -- -D warnings` on Linux, macOS and Windows (decision 253); and the tests on Linux, macOS and Windows. A diff with no Rust input skips the Rust jobs; `scripts/ci-changes.sh` lists the paths that skip. Some docs that tests or checks read do not skip, and neither does any `crates/*/AGENTS.md`.
 - Merges into `main` are squashed, and the squash commit takes the PR title, so `.github/workflows/pr-title.yml` fails any title that is not a Conventional Commit (`type(scope)?: summary`).
 - Workspace lints in the root `Cargo.toml` (`[workspace.lints]`) deny `unwrap_used`, `expect_used` (tests excepted), `dbg_macro`, `todo`, and `print_stdout` in every crate (`kg` prints through `out.rs`), and warn on `clippy::pedantic`.
-- Every pull request into `main` is reviewed against this file and the folder files, and anything that breaks them is sent back.
+- Every pull request into `main` is reviewed against this file, the folder files, and `.github/PULL_REQUEST_TEMPLATE.md`: the sections and their order, the `Closes` line, the budget and the title. Anything that breaks them is sent back.
