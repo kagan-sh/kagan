@@ -38,6 +38,33 @@ fn a_program_splits_on_spaces_outside_quotes() {
 }
 
 #[test]
+fn an_adapter_launch_finds_npx_on_every_system() {
+    use crate::host::program::ProgramEnvironment;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("npx.cmd"), b"@echo off\r\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let npx = dir.path().join("npx");
+        std::fs::write(&npx, b"#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&npx, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let environment = ProgramEnvironment {
+        path: dir.path().as_os_str().to_owned(),
+        shell: String::new().into(),
+    };
+    let found = crate::thread::resolve_acp("claude", Some(&environment), None).unwrap();
+    let name = if cfg!(windows) { "npx.cmd" } else { "npx" };
+    assert_eq!(found.path, dir.path().join(name));
+    assert_eq!(
+        found.args,
+        ["-y", "@agentclientprotocol/claude-agent-acp@0.110.1"]
+            .map(std::ffi::OsString::from)
+            .to_vec()
+    );
+}
+
+#[test]
 #[cfg(unix)]
 fn quotes_keep_spaces_and_empty_words_and_backslashes_are_plain() {
     let args = |line: &str| {
