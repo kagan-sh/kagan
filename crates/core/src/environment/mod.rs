@@ -541,6 +541,9 @@ fn branch_free(project: &Path, name: &str) -> Result<bool> {
     match output.code {
         0 => Ok(false),
         1 => Ok(true),
+        _ if output.stderr.is_empty() => {
+            Err(OpError::Failed(format!("git failed ({})", output.code)))
+        }
         _ => Err(OpError::Failed(output.stderr)),
     }
 }
@@ -564,5 +567,4 @@ fn abandon_worktree(project: &Path, path: &Path, branch: &str) {
     }
 }
 #[cfg(test)]
-#[path = "tests.rs"]
-mod path_tests;
+mod tests;
