@@ -540,11 +540,9 @@ fn branch_free(project: &Path, name: &str) -> Result<bool> {
         crate::host::git::git_captured(project, &["rev-parse", "--verify", "--quiet", name], None)?;
     match output.code {
         0 => Ok(false),
+        // `--quiet` exits 1 only when no rev answers to the name.
         1 => Ok(true),
-        _ if output.stderr.is_empty() => {
-            Err(OpError::Failed(format!("git failed ({})", output.code)))
-        }
-        _ => Err(OpError::Failed(output.stderr)),
+        _ => Err(crate::host::git::failed(&output)),
     }
 }
 

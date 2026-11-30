@@ -107,10 +107,17 @@ pub(crate) fn git_bytes(cwd: &Path, args: &[&str], index: Option<&Path>) -> Resu
     let output = git_captured(cwd, args, index)?;
     if output.code == 0 {
         Ok(output.stdout)
-    } else if output.stderr.is_empty() {
-        Err(OpError::Failed(format!("git failed ({})", output.code)))
     } else {
-        Err(OpError::Failed(output.stderr))
+        Err(failed(&output))
+    }
+}
+
+// A non-zero git answer keeps its own words; an empty one is named by its code.
+pub(crate) fn failed(output: &kg_process::Captured) -> OpError {
+    if output.stderr.is_empty() {
+        OpError::Failed(format!("git failed ({})", output.code))
+    } else {
+        OpError::Failed(output.stderr.clone())
     }
 }
 
