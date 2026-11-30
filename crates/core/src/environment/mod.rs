@@ -538,7 +538,11 @@ fn unique_branch(project: &Path, name: &str) -> Result<String> {
 fn branch_free(project: &Path, name: &str) -> Result<bool> {
     let output =
         crate::host::git::git_captured(project, &["rev-parse", "--verify", "--quiet", name], None)?;
-    Ok(output.code != 0)
+    match output.code {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(OpError::Failed(output.stderr)),
+    }
 }
 
 fn abandon_worktree(project: &Path, path: &Path, branch: &str) {
