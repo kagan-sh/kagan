@@ -116,9 +116,7 @@ fn allowed(window: &Window, cx: &App) -> bool {
 struct Card {
     id: ThreadId,
     thread: Entity<Thread>,
-    said: String,
-    said_id: Option<String>,
-    step: Option<Step>,
+    last: Last,
     pending: Vec<Event>,
     loaded: bool,
     read: Option<Task<()>>,
@@ -139,6 +137,52 @@ impl Step {
             Self::Work(label, None) => label.clone(),
             Self::Thinking => "Thinking…".to_owned(),
         }
+    }
+}
+
+// The thread's newest answer and live step. The newest read and the live stream can hand over
+// the same event, so one sequence guard keeps it from landing twice.
+#[derive(Default)]
+struct Last {
+    said: String,
+    said_id: Option<String>,
+    step: Option<Step>,
+    seq: u64,
+}
+
+impl Last {
+    fn absorb(&mut self, event: &Event) {
+        if event.seq <= self.seq {
+            return;
+        }
+        self.seq = event.seq;
+        match &event.kind {
+            EventKind::Message {
+                role: Role::Agent,
+                text,
+                message_id,
+                ..
+            } => {
+                if message_id.is_some() && message_id == &self.said_id {
+                    self.said.push_str(text);
+                } else {
+                    self.said.clone_from(text);
+                    self.said_id.clone_from(message_id);
+                }
+            }
+            EventKind::Tool(call) => {
+                let (label, title) = step(call);
+                self.step = Some(Step::Work(label, title));
+            }
+            EventKind::Thought { .. } => self.step = Some(Step::Thinking),
+            _ => {}
+        }
+    }
+
+    // The first line of the last answer, whole for the tooltip and cut on a word for the line.
+    fn said_line(&self) -> Option<(String, String)> {
+        let line = self.said.lines().next()?.trim();
+        (!line.is_empty()).then(|| (line.to_owned(), cut(line, 160)))
     }
 }
 
@@ -171,9 +215,7 @@ impl Card {
         let mut this = Self {
             id,
             thread,
-            said: String::new(),
-            said_id: None,
-            step: None,
+            last: Last::default(),
             pending: Vec::new(),
             loaded: false,
             read: None,
@@ -206,46 +248,21 @@ impl Card {
             self.pending.push(event.clone());
             return;
         }
-        match &event.kind {
-            EventKind::Message {
-                role: Role::Agent,
-                text,
-                message_id,
-                ..
-            } => {
-                if message_id.is_some() && message_id == &self.said_id {
-                    self.said.push_str(text);
-                } else {
-                    self.said.clone_from(text);
-                    self.said_id.clone_from(message_id);
-                }
-            }
-            EventKind::Tool(call) => {
-                let (label, title) = step(call);
-                self.step = Some(Step::Work(label, title));
-            }
-            EventKind::Thought { .. } => self.step = Some(Step::Thinking),
-            _ => {}
-        }
+        self.last.absorb(event);
     }
 
     // The live step while the agent works, what it waits on, and the run's end once it stopped.
     fn detail(&self, tone: Tone, cx: &App) -> Option<String> {
         match tone {
             Tone::Busy => Some(
-                self.step
+                self.last
+                    .step
                     .as_ref()
                     .map_or_else(|| "Thinking…".to_owned(), Step::text),
             ),
-            Tone::Needs => self.step.as_ref().map(Step::text),
+            Tone::Needs => self.last.step.as_ref().map(Step::text),
             _ => Workspace::global(cx).read(cx).end_line(&self.id),
         }
-    }
-
-    // The first line of the last answer, whole for the tooltip and cut on a word for the line.
-    fn said_line(&self) -> Option<(String, String)> {
-        let line = self.said.lines().next()?.trim();
-        (!line.is_empty()).then(|| (line.to_owned(), cut(line, 160)))
     }
 }
 
@@ -256,7 +273,7 @@ impl Render for Card {
             .tone(self.thread.read(cx).record(), cx);
         let word = tone.word();
         let detail = self.detail(tone, cx);
-        let said = self.said_line();
+        let said = self.last.said_line();
         let value = said
             .as_ref()
             .map(|(line, _)| line.clone())
@@ -371,3 +388,7 @@ pub(super) fn register(registry: &mut ComponentRegistry) -> Result<(), RegistryE
     )
     .map(|_| ())
 }
+
+#[cfg(test)]
+#[path = "chat_test.rs"]
+mod tests;

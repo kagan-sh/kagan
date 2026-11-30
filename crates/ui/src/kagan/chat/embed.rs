@@ -36,8 +36,8 @@ pub(super) fn register(thread: &ThreadId, chat: WeakEntity<ChatView>, cx: &mut A
     embeds.chats.push((thread.clone(), chat));
 }
 
-// The box that answers a draft is that thread's one box on screen: the center's, or the first
-// embed for it.
+// The first embed that shows this thread: the one that answers its draft when the center does
+// not show it.
 pub(crate) fn boxed(thread: &ThreadId, cx: &App) -> Option<Entity<ChatView>> {
     cx.try_global::<Embeds>()?
         .chats
@@ -46,19 +46,25 @@ pub(crate) fn boxed(thread: &ThreadId, cx: &App) -> Option<Entity<ChatView>> {
         .find_map(|(_, chat)| chat.upgrade())
 }
 
-// Whether the center draws this thread's box, so the embed draws the way to it instead of a
-// second box.
-pub(super) fn answered_elsewhere(chat: &ChatView, cx: &App) -> bool {
-    if chat.place != Place::Embedded {
-        return false;
+// The threads whose chat is on screen: the center's, then the embeds'.
+pub(crate) fn shown_threads(center: Option<&ThreadId>, cx: &App) -> Vec<ThreadId> {
+    let mut threads: Vec<ThreadId> = center.cloned().into_iter().collect();
+    if let Some(embeds) = cx.try_global::<Embeds>() {
+        threads.extend(embeds.chats.iter().map(|(id, _)| id.clone()));
     }
-    chat.kagan.upgrade().is_some_and(|kagan| {
-        let kagan = kagan.read(cx);
-        matches!(
-            kagan.screen.current(),
-            Center::Work(Shown::Chat(view)) if view.read(cx).thread() == &chat.thread
-        )
-    })
+    threads
+}
+
+// The center's chat for this thread, when the center shows it.
+pub(super) fn centered(chat: &ChatView, cx: &App) -> Option<Entity<ChatView>> {
+    chat.kagan
+        .upgrade()
+        .and_then(|kagan| match kagan.read(cx).screen.current() {
+            Center::Work(Shown::Chat(view)) if view.read(cx).thread() == &chat.thread => {
+                Some(view.clone())
+            }
+            _ => None,
+        })
 }
 
 pub(super) fn reply_in_center(kagan: &WeakEntity<Kagan>) -> AnyElement {

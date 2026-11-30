@@ -15,7 +15,7 @@ impl Workspace {
     pub fn end_line(&self, id: &ThreadId) -> Option<String> {
         self.end(id).map(crate::end::End::line)
     }
-    /// The chat's own words for how the run ended, when a Stop, an exit or a signal ended it.
+    /// The chat's own words for how the run ended, when a Stop, an exit, a signal or quit ended it.
     #[must_use]
     pub fn stopped_line(&self, id: &ThreadId) -> Option<String> {
         self.end(id)?.stopped_line()

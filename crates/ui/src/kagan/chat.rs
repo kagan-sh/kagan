@@ -32,7 +32,7 @@ mod mode;
 mod part;
 mod work;
 
-pub(crate) use embed::{Place, boxed};
+pub(crate) use embed::{Place, boxed, shown_threads};
 pub(crate) use kind::{cut, step};
 
 pub(crate) const CONTEXT: &str = "Chat";
@@ -259,84 +259,77 @@ impl ChatView {
         cx.notify();
     }
 
-    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    // The ops the box sends share one shape: guard, dispatch, then clear the guard, say what
+    // happened, and redraw once.
+    fn run(
+        &mut self,
+        op: Op,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        done: impl FnOnce(
+            &mut Self,
+            Result<kg_domain::OpResult, kg_domain::OpError>,
+            &mut Window,
+            &mut Context<Self>,
+        ) + 'static,
+    ) {
         if self.sending.is_some() {
             return;
         }
+        let sent = Workspace::dispatch(op, cx);
+        self.sending = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = sent.await;
+            _ = this.update_in(cx, |this, window, cx| {
+                this.sending = None;
+                done(this, result, window, cx);
+                cx.notify();
+            });
+        }));
+    }
+
+    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.prompt.read(cx).value().trim().to_owned();
         if text.is_empty() {
             self.notice = Some("Type a prompt.".into());
             cx.notify();
             return;
         }
-        let send = Workspace::dispatch(
-            Op::Thread(ThreadOp::Input {
-                id: self.thread.clone(),
-                terminal: None,
-                text,
-            }),
-            cx,
-        );
-        self.sending = Some(cx.spawn_in(window, async move |this, cx| {
-            let result = send.await;
-            _ = this.update_in(cx, |this, window, cx| {
-                this.sending = None;
-                match result {
-                    Ok(_) => {
-                        this.notice = None;
-                        this.prompt
-                            .update(cx, |prompt, cx| prompt.set_value("", window, cx));
-                    }
-                    Err(error) => this.notice = Some(format!("{error}").into()),
-                }
-                cx.notify();
-            });
-        }));
+        let op = Op::Thread(ThreadOp::Input {
+            id: self.thread.clone(),
+            terminal: None,
+            text,
+        });
+        self.run(op, window, cx, |this, result, window, cx| match result {
+            Ok(_) => {
+                this.notice = None;
+                this.prompt
+                    .update(cx, |prompt, cx| prompt.set_value("", window, cx));
+            }
+            Err(error) => this.notice = Some(format!("{error}").into()),
+        });
     }
 
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sending.is_some() {
-            return;
-        }
-        let cancel = Workspace::dispatch(
-            Op::Thread(ThreadOp::Cancel {
-                id: self.thread.clone(),
-            }),
-            cx,
-        );
-        self.sending = Some(cx.spawn_in(window, async move |this, cx| {
-            let result = cancel.await;
-            _ = this.update_in(cx, |this, _window, cx| {
-                this.sending = None;
-                if let Err(error) = result {
-                    this.notice = Some(format!("{error}").into());
-                }
-                cx.notify();
-            });
-        }));
+        let op = Op::Thread(ThreadOp::Cancel {
+            id: self.thread.clone(),
+        });
+        self.run(op, window, cx, |this, result, _window, _cx| {
+            if let Err(error) = result {
+                this.notice = Some(format!("{error}").into());
+            }
+        });
     }
 
     // Start again sends its own thread, so an embed starts its thread and not the one on screen.
     fn start_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sending.is_some() {
-            return;
-        }
-        let start = Workspace::dispatch(
-            Op::Thread(ThreadOp::StartAgain {
-                id: self.thread.clone(),
-            }),
-            cx,
-        );
-        self.sending = Some(cx.spawn_in(window, async move |this, cx| {
-            let result = start.await;
-            _ = this.update_in(cx, |this, _window, cx| {
-                this.sending = None;
-                if let Err(error) = result {
-                    this.notice = Some(format!("Could not start the thread again: {error}").into());
-                }
-                cx.notify();
-            });
-        }));
+        let op = Op::Thread(ThreadOp::StartAgain {
+            id: self.thread.clone(),
+        });
+        self.run(op, window, cx, |this, result, _window, _cx| {
+            if let Err(error) = result {
+                this.notice = Some(format!("Could not start the thread again: {error}").into());
+            }
+        });
     }
 
     // Escape cancels this chat's reply; with none to cancel it goes on, so a page behind it closes.
@@ -408,11 +401,7 @@ impl ChatView {
             Some(transcript) => transcript,
             None => self.transcript(cx).into_any_element(),
         };
-        let below = if embed::answered_elsewhere(self, cx) {
-            embed::reply_in_center(&self.kagan)
-        } else {
-            composer::composer(self, answering, running, window, cx)
-        };
+        let below = composer::bottom(self, answering, running, window, cx);
         v_flex()
             .size_full()
             .min_h_0()

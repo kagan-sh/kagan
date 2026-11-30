@@ -290,6 +290,14 @@ pub struct PendingInteraction {
     pub created_at: Timestamp,
 }
 
+impl PendingInteraction {
+    /// Whether the person answers it in the chat's card: an approval, not a `threads.ask` question.
+    #[must_use]
+    pub fn is_permission(&self) -> bool {
+        self.fields.is_none()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InteractionOption {

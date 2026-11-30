@@ -23,17 +23,13 @@ impl ChatView {
     // The permission this thread waits on, and how many wait behind it, oldest first.
     pub(super) fn asked(&self, cx: &App) -> Option<(PendingInteraction, usize)> {
         let attention = attention::global(cx);
-        let mut waiting = attention.read(cx).questions.iter().filter(|asked| {
-            asked.thread_id == self.thread && asked.fields.as_ref().is_none_or(Vec::is_empty)
-        });
+        let mut waiting = attention
+            .read(cx)
+            .questions
+            .iter()
+            .filter(|asked| asked.thread_id == self.thread && asked.is_permission());
         let first = waiting.next()?.clone();
         Some((first, 1 + waiting.count()))
-    }
-
-    // A card never takes the keyboard from the draft; it gives the box back its focus when it
-    // goes, because the box is where the next thing happens.
-    pub(super) fn card_shown(&mut self) {
-        self.asking = true;
     }
 
     pub(super) fn question_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {

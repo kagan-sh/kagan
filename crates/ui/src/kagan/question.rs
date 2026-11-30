@@ -68,7 +68,7 @@ pub(super) fn card(
     cx: &mut App,
 ) -> impl IntoElement {
     let form = question.asked.as_ref().and_then(|asked| {
-        if asked.fields.as_ref().is_none_or(Vec::is_empty) {
+        if asked.is_permission() {
             return None;
         }
         let draft = draft?;
@@ -181,7 +181,7 @@ impl Question {
     fn asks_permission(&self) -> bool {
         self.asked
             .as_ref()
-            .is_none_or(|asked| asked.fields.is_none())
+            .is_none_or(PendingInteraction::is_permission)
     }
 }
 

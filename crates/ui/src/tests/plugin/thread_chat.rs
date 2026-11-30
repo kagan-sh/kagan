@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{
     Event, EventKind, InteractionOption, Link, Op, Plugin, PluginId, PluginOp, Role, Slot, Thread,
@@ -76,6 +76,20 @@ export class OldCard extends View {
 }
 "#;
 
+// An overlay may only paint, so a chat there draws nothing at all.
+const OVERLAY: &str = r##"// @ts-check
+import { View, div } from "gpui-kit";
+import { ThreadChat } from "gpui-component";
+
+export default class Plugin extends View {
+  render() { return ""; }
+}
+
+export class Cover extends View {
+  render() { return div().child(new ThreadChat("thr_chat")); }
+}
+"##;
+
 fn panel(id: &str, view: &str, placement: &str, replaces: Option<&str>) -> serde_json::Value {
     let mut panel = json!({
         "id": id,
@@ -91,7 +105,7 @@ fn panel(id: &str, view: &str, placement: &str, replaces: Option<&str>) -> serde
 }
 
 fn install(data: &Path, areas: &[&str], panels: &[serde_json::Value]) {
-    install_source(data, areas, panels, SOURCE);
+    install_source(data, areas, json!({ "panels": panels }), SOURCE);
 }
 
 // The writer listens for a draft write, so it needs the `chat` module in its own source.
@@ -99,12 +113,12 @@ fn install_writer(data: &Path, areas: &[&str]) {
     install_source(
         data,
         areas,
-        &[panel("writer", "Writer", "right", None)],
+        json!({ "panels": [panel("writer", "Writer", "right", None)] }),
         WRITER,
     );
 }
 
-fn install_source(data: &Path, areas: &[&str], panels: &[serde_json::Value], source: &str) {
+fn install_source(data: &Path, areas: &[&str], ui: serde_json::Value, source: &str) {
     let root = data.join(PLUGIN);
     std::fs::create_dir(&root).unwrap();
     let manifest = json!({
@@ -115,7 +129,7 @@ fn install_source(data: &Path, areas: &[&str], panels: &[serde_json::Value], sou
         "entry": "main.js",
         "instructions": "Draws a thread's chat.",
         "powers": {"areas": areas},
-        "ui": {"panels": panels},
+        "ui": ui,
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
     std::fs::write(root.join("main.js"), source).unwrap();
@@ -340,6 +354,58 @@ fn an_embed_whose_thread_is_centered_says_reply_in_the_center(cx: &mut TestAppCo
     );
     click(cx, window, "chat-reply-in-center");
     wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
+}
+
+fn drawn(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> usize {
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::snapshots(window)
+            .into_iter()
+            .filter(|element| element.path.last() == Some(&gpui_kit::ElementId::Name(id.into())))
+            .count()
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn two_embeds_of_one_thread_draw_one_box(cx: &mut TestAppContext) {
+    let (window, _data) = opened(cx, |data| {
+        install(
+            data,
+            &["chat"],
+            &[
+                panel("page", "Page", "center", None),
+                panel("side", "Side", "right", None),
+            ],
+        );
+    });
+    click(cx, window, &format!("thread-{SHELL}"));
+    open_surface(cx, PLUGIN, "side").unwrap();
+    open_surface(cx, PLUGIN, "page").unwrap();
+    wait_until(cx, |cx| drawn(cx, window, "chat-transcript") == 2);
+    // Both transcripts read the thread; one of them owns the thread's one box.
+    assert_eq!(
+        drawn(cx, window, "chat-box"),
+        1,
+        "two embeds drew two boxes"
+    );
+}
+
+#[gpui_kit::test]
+fn an_overlay_cannot_paint_a_chat(cx: &mut TestAppContext) {
+    let (window, _data) = opened(cx, |data| {
+        install_source(data, &["chat"], json!({"overlay": "Cover"}), OVERLAY);
+        crate::tests::kagan::install_overlay(
+            data,
+            "dev.test.tint",
+            crate::tests::plugin::surfaces::TINT_OVERLAY,
+        );
+    });
+    click(cx, window, &format!("thread-{SHELL}"));
+    // The overlay that only paints draws; the one that draws a chat is refused.
+    wait_until(cx, |cx| shows(cx, window, "plugin-overlay-dev.test.tint"));
+    assert!(!shows(cx, window, &format!("plugin-overlay-{PLUGIN}")));
+    assert!(!shows(cx, window, "chat-box"));
+    assert!(!shows(cx, window, "chat-prompt"));
 }
 
 #[gpui_kit::test]

@@ -15,6 +15,7 @@ use kg_domain::{Op, PendingInteraction, ThreadOp, ThreadStatus};
 
 use super::ChatView;
 use super::card;
+use super::embed;
 use crate::kagan::SaveDiagnostics;
 use crate::kagan::controls::{control, dispatch, menu_item};
 use crate::theme::TypeScale as _;
@@ -92,6 +93,27 @@ impl Turn {
     }
 }
 
+// One box per thread on screen: the center's chat owns it, else the first embed. The first embed
+// shows the way to the center's box when the center has it; any other embed draws nothing.
+pub(super) fn bottom(
+    view: &mut ChatView,
+    answering: bool,
+    running: bool,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
+    if view.place == embed::Place::Center {
+        return composer(view, answering, running, window, cx);
+    }
+    if embed::boxed(&view.thread, cx).is_some_and(|owner| owner != cx.entity()) {
+        return div().into_any_element();
+    }
+    if embed::centered(view, cx).is_some() {
+        return embed::reply_in_center(&view.kagan);
+    }
+    composer(view, answering, running, window, cx)
+}
+
 pub(super) fn composer(
     view: &mut ChatView,
     answering: bool,
@@ -123,7 +145,7 @@ pub(super) fn composer(
     let cards = super::above::stack(view, window, cx);
     let place = match view.asked(cx) {
         Some((asked, total)) => {
-            view.card_shown();
+            view.asking = true;
             asked_card(view, asked, total, window, cx)
         }
         None => boxed(view, &shown, &hint, cx),
@@ -423,14 +445,6 @@ impl ChatView {
     }
 
     // The branch a worktree thread writes on; a personal thread has no branch to name.
-    fn branch(&self, cx: &App) -> Option<SharedString> {
-        self.place(cx).and_then(|(_, branch)| branch)
-    }
-
-    // Where the run writes: the worktree's branch, or the project's folder name.
-    fn folder(&self, cx: &App) -> Option<SharedString> {
-        self.place(cx).map(|(folder, _)| folder)
-    }
 }
 
 pub(super) fn empty_text(view: &ChatView, cx: &App) -> String {
@@ -438,9 +452,9 @@ pub(super) fn empty_text(view: &ChatView, cx: &App) -> String {
     if matches!(view.thread_state(cx), Some((ThreadStatus::Starting, _))) {
         return format!("Starting {who}…");
     }
-    view.folder(cx).map_or_else(
+    view.place(cx).map_or_else(
         || format!("{who} is ready."),
-        |folder| format!("{who} is ready in {folder}."),
+        |(folder, _)| format!("{who} is ready in {folder}."),
     )
 }
 
@@ -460,7 +474,7 @@ fn end_line(view: &ChatView, cx: &App) -> String {
 // The facts under the box: where the agent writes, and what its context costs. Nothing here
 // repeats the header, the box's own action, or each other, so no bar ever draws empty.
 fn context_row(view: &ChatView, cx: &App) -> Option<AnyElement> {
-    let branch = view.branch(cx);
+    let branch = view.place(cx).and_then(|(_, branch)| branch);
     let usage = view.transcript.usage;
     if branch.is_none() && usage.is_none() {
         return None;

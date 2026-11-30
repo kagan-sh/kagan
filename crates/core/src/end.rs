@@ -53,7 +53,7 @@ impl End {
             Self::Stopped => "Stopped.".into(),
             Self::Exited(code) => format!("Exited with code {code}."),
             Self::Signal(signal) => format!("Ended by signal {signal}."),
-            Self::Quit => "Ended when kagan quit. No output was saved for that run. Use Start again to restart it.".into(),
+            Self::Quit => "Ended when kagan quit. No output was saved for that run.".into(),
             Self::Starting => "Stopped while starting.".into(),
             Self::Failed(text) => text.clone(),
         }
@@ -65,7 +65,8 @@ impl End {
             Self::Stopped => Some("stopped.".into()),
             Self::Exited(code) => Some(format!("stopped (exit {code}).")),
             Self::Signal(signal) => Some(format!("stopped (signal {signal}).")),
-            Self::Quit | Self::Starting | Self::Failed(_) => None,
+            Self::Quit => Some("ended when kagan quit.".into()),
+            Self::Starting | Self::Failed(_) => None,
         }
     }
 

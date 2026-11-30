@@ -1153,6 +1153,47 @@ fn a_chats_permission_does_not_open_the_questions_pane(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+fn a_chats_question_with_fields_opens_the_questions_pane(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    set_preference(cx, "main.right-sidebar", serde_json::json!(false));
+    let id = seed_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| !shows(cx, window, "right-tab-bar"));
+    let asked = cx.update(|cx| {
+        kg_core::Workspace::dispatch(
+            kg_domain::Op::Thread(kg_domain::ThreadOp::Ask {
+                id: id.clone(),
+                title: "Ship it?".into(),
+                options: permission_options(),
+                fields: Some(vec![kg_domain::AskField::Boolean {
+                    id: "beta".into(),
+                    label: "Include it?".into(),
+                    default: None,
+                }]),
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(asked).unwrap();
+    cx.run_until_parked();
+    let asked = pending(cx, &id)
+        .first()
+        .expect("the question waits")
+        .id
+        .clone();
+    // A question with fields has no card in the box's place, so the pane is where it is answered.
+    wait_until(cx, |cx| shows(cx, window, &format!("question-{}", asked.0)));
+    assert!(
+        shows(cx, window, "chat-prompt"),
+        "the box stays for a question"
+    );
+    assert!(
+        !shows(cx, window, &format!("chat-approval-{}", asked.0)),
+        "a question with fields draws no card"
+    );
+}
+
+#[gpui_kit::test]
 fn a_command_in_a_worktree_says_where_it_runs(cx: &mut TestAppContext) {
     let (window, _data) = show_approval(
         cx,

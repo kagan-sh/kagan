@@ -106,18 +106,21 @@ impl Kagan {
 
     pub(super) fn announce_questions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A chat on screen draws its permission where the box was, so that card is the one place
-        // to answer it: the pane still lists it, but does not open for it.
-        let in_place: BTreeSet<PendingInteractionId> = match self.screen.shown() {
-            Shown::Chat(view) => self
-                .questions
-                .read(cx)
-                .questions
-                .iter()
-                .filter(|asked| asked.thread_id == *view.read(cx).thread())
-                .map(|asked| asked.id.clone())
-                .collect(),
-            _ => BTreeSet::new(),
+        // to answer it: the pane still lists it, but does not open for it. A question with fields
+        // has no card, so it still opens the pane.
+        let center = match self.screen.shown() {
+            Shown::Chat(view) => Some(view.read(cx).thread().clone()),
+            _ => None,
         };
+        let chats = crate::kagan::chat::shown_threads(center.as_ref(), cx);
+        let in_place: BTreeSet<PendingInteractionId> = self
+            .questions
+            .read(cx)
+            .questions
+            .iter()
+            .filter(|asked| asked.is_permission() && chats.contains(&asked.thread_id))
+            .map(|asked| asked.id.clone())
+            .collect();
         let person: BTreeSet<PendingInteractionId> = {
             let workspace = Workspace::global(cx).read(cx);
             self.waiting(cx)
