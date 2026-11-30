@@ -564,25 +564,5 @@ fn abandon_worktree(project: &Path, path: &Path, branch: &str) {
     }
 }
 #[cfg(test)]
-mod path_tests {
-    use super::*;
-
-    #[test]
-    fn slugs_are_safe_and_bounded() {
-        assert_eq!(slug("Fix/Login: A\\B?", "env_id"), "fix-login--a-b");
-        assert_eq!(slug("../", "env_id"), "env_id");
-        assert_eq!(slug("CON", "env_id"), "env_id");
-        assert_eq!(slug(&"A".repeat(100), "env_id").len(), 80);
-    }
-
-    #[test]
-    fn paths_skip_existing_and_taken_folders() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("notes");
-        std::fs::create_dir(&path).unwrap();
-        assert_eq!(
-            available_path(&path, &[dir.path().join("notes-2")]),
-            dir.path().join("notes-3")
-        );
-    }
-}
+#[path = "tests.rs"]
+mod path_tests;
