@@ -26,7 +26,7 @@ impl Kagan {
         }
     }
 
-    pub(in crate::kagan) fn focus_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn focus_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(popup) = self.asks.popup.clone()
             && self.terminal_thread(cx).is_some()
         {
@@ -35,6 +35,7 @@ impl Kagan {
         }
         match self.screen.shown() {
             Shown::Thread(view) => window.focus(&view.focus_handle(cx), cx),
+            Shown::Chat(view) => window.focus(&view.read(cx).focus_handle(cx), cx),
             Shown::Nothing | Shown::Start(_) => window.focus(&self.focus, cx),
         }
     }

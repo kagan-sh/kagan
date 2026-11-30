@@ -654,6 +654,25 @@ fn kimi_session(home: &Path, folder: &Path) -> String {
 
 #[cfg(unix)]
 #[gpui_kit::test]
+async fn an_opencode_session_passes_the_ses_prefix_on_every_start(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let run = fixture.dir.path().join("opencode-ses");
+    let program = fake_agent(&run, "opencode");
+    let (id, _reap) = started(&fixture, &program.display().to_string(), cx).await;
+    let session = after(&ran(&run).0, "--session").expect("a session id");
+    let stored = session
+        .strip_prefix("ses_")
+        .expect("the ses_ prefix")
+        .to_owned();
+    assert_eq!(remembered(&fixture, &id), Some(stored));
+    stop(&id, cx).await;
+    let again = start_again(&id, &run, cx).await;
+    assert_eq!(after(&again, "--session"), Some(session));
+    assert!(notices(&id, cx).await.is_empty());
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
 async fn start_again_keeps_the_opencode_and_pi_session_it_named(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let open = fixture.dir.path().join("opencode-run");

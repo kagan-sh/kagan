@@ -65,6 +65,37 @@ fn has_keys(
 }
 
 #[gpui_kit::test]
+fn the_selected_tab_is_kept_in_view_at_the_default_width(cx: &mut TestAppContext) {
+    let (_, window, _data) = open(cx);
+    let (kagan, _) = shown(cx, window);
+    add(cx, window, "right-add-terminal");
+    wait_for_output(cx, &kagan, |cx| present(cx, window, "right-tab-terminal-1"));
+    add(cx, window, "right-add-terminal");
+    wait_for_output(cx, &kagan, |cx| present(cx, window, "right-tab-terminal-2"));
+    wait_until(cx, |cx| in_view(cx, window, "right-tab-terminal-2"));
+
+    click(cx, window, "right-sidebar-toggle");
+    wait_until(cx, |cx| !shows(cx, window, "right-tabs"));
+    click(cx, window, "right-sidebar-toggle");
+    wait_until(cx, |cx| shows(cx, window, "right-tabs"));
+    wait_until(cx, |cx| in_view(cx, window, "right-tab-terminal-2"));
+}
+
+fn in_view(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> bool {
+    cx.update_window(window, |_, window, _| {
+        let bounds = |name: &str| {
+            crate::ui_registry::find(window, &gpui_kit::ElementId::Name(name.into()))
+                .map(|element| element.bounds)
+        };
+        let (Some(tab), Some(list)) = (bounds(id), bounds("right-tabs")) else {
+            return false;
+        };
+        tab.left() >= list.left() && tab.right() <= list.right()
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
 fn the_plus_opens_a_right_terminal_that_takes_the_keys(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     let (kagan, _) = shown(cx, window);
