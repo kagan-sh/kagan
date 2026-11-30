@@ -330,6 +330,12 @@ fn an_agent_that_answers_acp_is_started_as_a_chat_by_default(cx: &mut TestAppCon
     assert_eq!(label(cx, window, "run-as-caption"), "Run as");
     assert_eq!(selected_of(cx, window, "run-as-chat"), Some(true));
     assert_eq!(selected_of(cx, window, "run-as-terminal"), Some(false));
+    // An agent whose adapter runs under npx also opens as a chat.
+    set_program(cx, window, &kagan, "claude");
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "run-as-chat"));
+    assert_eq!(selected_of(cx, window, "run-as-chat"), Some(true));
+    assert_eq!(selected_of(cx, window, "run-as-terminal"), Some(false));
     click(cx, window, "run-as-terminal");
     assert_eq!(selected_of(cx, window, "run-as-terminal"), Some(true));
     assert_eq!(selected_of(cx, window, "run-as-chat"), Some(false));
