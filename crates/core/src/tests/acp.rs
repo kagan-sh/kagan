@@ -313,6 +313,25 @@ async fn acp_input_streams_messages_and_ends_the_turn(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn acp_send_reaches_the_agent_like_input(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_send"], &[turn(&["hi"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    op(
+        Op::Thread(ThreadOp::Send {
+            id: id.clone(),
+            text: "hi".into(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let kinds = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    assert!(agent_said(&kinds).eq("hi"), "{kinds:?}");
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
 async fn acp_cancel_ends_the_turn_and_keeps_the_agent(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_beta"], &[holding(), turn(&["again"], "end_turn")]);
