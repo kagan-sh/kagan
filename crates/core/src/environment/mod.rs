@@ -521,17 +521,22 @@ fn git(project: &Path, args: &[&str], path: Option<&Path>, trailing: Option<&str
 }
 
 fn unique_branch(project: &Path, name: &str) -> Result<String> {
-    let names = crate::host::git::branch_list(project)?.names;
-    if !names.iter().any(|branch| branch == name) {
+    if branch_free(project, name) {
         return Ok(name.to_owned());
     }
     for suffix in 2..100 {
         let candidate = format!("{name}-{suffix}");
-        if kg_domain::valid_branch(&candidate) && !names.contains(&candidate) {
+        if kg_domain::valid_branch(&candidate) && branch_free(project, &candidate) {
             return Ok(candidate);
         }
     }
     Err(OpError::Failed(format!("branch {name} is already used")))
+}
+
+// A name is only free when no branch, tag or pseudo-ref answers to it: `worktree add -b`
+// refuses an ambiguous one, and the opencode CLI leaves a `.git/opencode` file behind.
+fn branch_free(project: &Path, name: &str) -> bool {
+    crate::host::git::git(project, &["rev-parse", "--verify", "--quiet", name]).is_err()
 }
 
 fn abandon_worktree(project: &Path, path: &Path, branch: &str) {

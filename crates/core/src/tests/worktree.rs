@@ -103,6 +103,25 @@ async fn a_worktree_from_origin_main_does_not_track(cx: &mut TestAppContext) {
 
 #[cfg(unix)]
 #[gpui_kit::test]
+async fn a_worktree_branch_avoids_a_name_a_pseudo_ref_holds(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    git_in(&repo, &["branch", "-M", "main"]);
+    std::fs::write(repo.join(".git/opencode"), "0".repeat(40)).unwrap();
+    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("opencode"), None), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("thread")
+    };
+    let folder = environment_of(&started.environment_id.clone().unwrap(), cx).await;
+    assert_eq!(folder.status, EnvironmentStatus::Ready);
+    assert_eq!(folder.branch.as_deref(), Some("opencode-2"));
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
 async fn a_local_base_worktree_does_not_track_and_needs_no_setup(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
