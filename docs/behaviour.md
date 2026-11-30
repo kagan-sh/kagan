@@ -78,7 +78,7 @@ A thread is one program running in one environment, with a status (`pending`, `i
 
 ### New thread in the window
 
-- A `Run as` control sits under the `Program` choice when that line names an agent kagan can start over ACP (`claude`, `codex`, `gemini`, `kimi`, `opencode`): two segments, Terminal and Chat. Any other program has only a terminal, and the control is not drawn. Chat is the default, and the choice is sent with `ThreadOp::Run` as `--link`; the screen forgets it the next time it opens. With Chat chosen the screen also says `This agent answers in the thread’s transcript. You type prompts here; there is no terminal.` A `claude` or `codex` chat starts its npm adapter, so it needs Node and its first start downloads the package [decision 279].
+- A `Run as` control sits under the `Program` choice when that line names an agent kagan can start over ACP (`claude`, `codex`, `gemini`, `kimi`, `opencode`): two segments, Terminal and Chat. Any other program has only a terminal, and the control is not drawn. The screen's default is Chat, and the choice is sent with `ThreadOp::Run` as `--link`; the screen forgets it the next time it opens. With Chat chosen the screen also says `This agent answers in the thread’s transcript. You type prompts here; there is no terminal.` A `claude` or `codex` chat starts its npm adapter, so it needs Node and its first start downloads the package; without Node the start is refused [decision 279].
 
 ### Terminal in the window
 
