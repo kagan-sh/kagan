@@ -77,7 +77,7 @@ export class OldCard extends View {
 "#;
 
 // An overlay may only paint, so a chat there draws nothing at all.
-const OVERLAY: &str = r##"// @ts-check
+const OVERLAY: &str = r#"// @ts-check
 import { View, div } from "gpui-kit";
 import { ThreadChat } from "gpui-component";
 
@@ -88,7 +88,7 @@ export default class Plugin extends View {
 export class Cover extends View {
   render() { return div().child(new ThreadChat("thr_chat")); }
 }
-"##;
+"#;
 
 fn panel(id: &str, view: &str, placement: &str, replaces: Option<&str>) -> serde_json::Value {
     let mut panel = json!({
@@ -105,7 +105,7 @@ fn panel(id: &str, view: &str, placement: &str, replaces: Option<&str>) -> serde
 }
 
 fn install(data: &Path, areas: &[&str], panels: &[serde_json::Value]) {
-    install_source(data, areas, json!({ "panels": panels }), SOURCE);
+    install_source(data, areas, &json!({ "panels": panels }), SOURCE);
 }
 
 // The writer listens for a draft write, so it needs the `chat` module in its own source.
@@ -113,12 +113,12 @@ fn install_writer(data: &Path, areas: &[&str]) {
     install_source(
         data,
         areas,
-        json!({ "panels": [panel("writer", "Writer", "right", None)] }),
+        &json!({ "panels": [panel("writer", "Writer", "right", None)] }),
         WRITER,
     );
 }
 
-fn install_source(data: &Path, areas: &[&str], ui: serde_json::Value, source: &str) {
+fn install_source(data: &Path, areas: &[&str], ui: &serde_json::Value, source: &str) {
     let root = data.join(PLUGIN);
     std::fs::create_dir(&root).unwrap();
     let manifest = json!({
@@ -393,7 +393,7 @@ fn two_embeds_of_one_thread_draw_one_box(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn an_overlay_cannot_paint_a_chat(cx: &mut TestAppContext) {
     let (window, _data) = opened(cx, |data| {
-        install_source(data, &["chat"], json!({"overlay": "Cover"}), OVERLAY);
+        install_source(data, &["chat"], &json!({"overlay": "Cover"}), OVERLAY);
         crate::tests::kagan::install_overlay(
             data,
             "dev.test.tint",
