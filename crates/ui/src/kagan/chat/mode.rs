@@ -97,7 +97,7 @@ fn options_menu(
                     if risky {
                         ask(&weak, &name, &chosen_option, &chosen_value, window, cx);
                     } else {
-                        choose(&weak, &chosen_option, &chosen_value, cx);
+                        send(&weak, &chosen_option, &chosen_value, cx);
                     }
                 }),
             );
@@ -106,7 +106,7 @@ fn options_menu(
     menu
 }
 
-fn choose(weak: &WeakEntity<ChatView>, option: &str, value: &str, cx: &mut App) {
+fn send(weak: &WeakEntity<ChatView>, option: &str, value: &str, cx: &mut App) {
     weak.update(cx, |this, cx| {
         this.choose(option.to_owned(), value.to_owned(), cx);
     })
@@ -136,7 +136,7 @@ fn ask(
             .ok_text("Turn it on")
             .show_cancel(true)
             .on_ok(move |_, _, cx| {
-                choose(&weak, &option, &value, cx);
+                send(&weak, &option, &value, cx);
                 true
             })
     });
