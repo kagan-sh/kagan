@@ -21,6 +21,9 @@ impl Kagan {
         if held == want {
             return;
         }
+        if held.right != want.right {
+            self.right.tab_shown = None;
+        }
         self.panes = want;
         self.hide_browser(cx);
         let (left_width, right_width) = (self.layout.left_width, self.right_fit(want.left));

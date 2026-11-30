@@ -267,23 +267,26 @@ impl Kagan {
         &self,
         selected: Option<&Tab>,
         cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    ) -> Vec<(Tab, AnyElement)> {
         let browser = self.tabs.browser.then(|| {
             let close: CloseTab = (
                 "right-tab-close-browser".into(),
                 Box::new(Kagan::close_browser),
             );
-            tab(
-                "right-tab-browser",
-                "Browser".into(),
-                selected == Some(&Tab::Browser),
-                |this, window, cx| this.show_right_tab(Tab::Browser, window, cx),
-                Some(close),
-                None,
-                cx,
+            (
+                Tab::Browser,
+                tab(
+                    "right-tab-browser",
+                    "Browser".into(),
+                    selected == Some(&Tab::Browser),
+                    |this, window, cx| this.show_right_tab(Tab::Browser, window, cx),
+                    Some(close),
+                    None,
+                    cx,
+                ),
             )
         });
-        let terminals: Vec<AnyElement> = self
+        let terminals: Vec<(Tab, AnyElement)> = self
             .tabs
             .numbers()
             .map(|number| {
@@ -293,14 +296,19 @@ impl Kagan {
                     Box::new(move |this, window, cx| this.close_right_terminal(number, window, cx)),
                 );
                 let selected = selected == Some(&Tab::Terminal(number));
-                tab(
-                    format!("right-tab-{id}"),
-                    format!("Terminal {number}").into(),
-                    selected,
-                    move |this, window, cx| this.show_right_tab(Tab::Terminal(number), window, cx),
-                    Some(close),
-                    None,
-                    cx,
+                (
+                    Tab::Terminal(number),
+                    tab(
+                        format!("right-tab-{id}"),
+                        format!("Terminal {number}").into(),
+                        selected,
+                        move |this, window, cx| {
+                            this.show_right_tab(Tab::Terminal(number), window, cx);
+                        },
+                        Some(close),
+                        None,
+                        cx,
+                    ),
                 )
             })
             .collect();
@@ -309,14 +317,17 @@ impl Kagan {
                 "right-tab-close-preview".into(),
                 Box::new(Kagan::close_preview),
             );
-            tab(
-                "right-tab-preview",
-                "Preview".into(),
-                selected == Some(&Tab::Preview),
-                |this, window, cx| this.show_right_tab(Tab::Preview, window, cx),
-                Some(close),
-                None,
-                cx,
+            (
+                Tab::Preview,
+                tab(
+                    "right-tab-preview",
+                    "Preview".into(),
+                    selected == Some(&Tab::Preview),
+                    |this, window, cx| this.show_right_tab(Tab::Preview, window, cx),
+                    Some(close),
+                    None,
+                    cx,
+                ),
             )
         });
         browser

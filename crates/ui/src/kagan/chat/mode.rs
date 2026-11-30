@@ -2,13 +2,14 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, Styled as _, WeakEntity, div,
+    Anchor, AnyElement, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Role, SharedString, Styled as _, WeakEntity, Window, div,
 };
 use kg_domain::{ModeRisk, ThreadOption, ThreadOptionValue};
 
@@ -46,6 +47,7 @@ pub(super) fn chip(
         .label(label.clone())
         .accessibility_label(tooltip.clone())
         .tooltip(tooltip)
+        .dropdown_caret(true)
         .when(risky, |button| button.icon(IconName::TriangleAlert));
     button = if risky {
         button.custom(ButtonCustomVariant::new(cx).foreground(cx.theme().warning))
@@ -61,7 +63,9 @@ pub(super) fn chip(
                 value: Some(label.clone()),
                 ..Facts::button(label)
             },
-            button.dropdown_menu(move |menu, _, cx| options_menu(menu, &options, &weak, cx)),
+            button.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| {
+                options_menu(menu, &options, &weak, cx)
+            }),
         )
         .into_any_element(),
     )
@@ -86,17 +90,56 @@ fn options_menu(
             let weak = weak.clone();
             let chosen_option = option.id.clone();
             let chosen_value = value.value.clone();
+            let risky = ModeRisk::of(&value.value, &value.name);
+            let name = value.name.clone();
             menu = menu.item(
-                value_item(&id, value, chosen, cx).on_click(move |_, _, cx| {
-                    weak.update(cx, |this, cx| {
-                        this.choose(chosen_option.clone(), chosen_value.clone(), cx);
-                    })
-                    .ok();
+                value_item(&id, value, chosen, cx).on_click(move |_, window, cx| {
+                    if risky {
+                        ask(&weak, &name, &chosen_option, &chosen_value, window, cx);
+                    } else {
+                        choose(&weak, &chosen_option, &chosen_value, cx);
+                    }
                 }),
             );
         }
     }
     menu
+}
+
+fn choose(weak: &WeakEntity<ChatView>, option: &str, value: &str, cx: &mut App) {
+    weak.update(cx, |this, cx| {
+        this.choose(option.to_owned(), value.to_owned(), cx);
+    })
+    .ok();
+}
+
+// A mode that asks nothing is one click away from every other mode, so it asks once here.
+fn ask(
+    weak: &WeakEntity<ChatView>,
+    name: &str,
+    option: &str,
+    value: &str,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let weak = weak.clone();
+    let (name, option, value) = (name.to_owned(), option.to_owned(), value.to_owned());
+    window.open_alert_dialog(cx, move |dialog, _, cx| {
+        let weak = weak.clone();
+        let (option, value) = (option.clone(), value.clone());
+        dialog
+            .icon(Icon::new(IconName::TriangleAlert).text_color(cx.theme().warning))
+            .title(format!("Turn on {name}?"))
+            .description(format!(
+                "{name} lets the agent act without asking you first."
+            ))
+            .ok_text("Turn it on")
+            .show_cancel(true)
+            .on_ok(move |_, _, cx| {
+                choose(&weak, &option, &value, cx);
+                true
+            })
+    });
 }
 
 // What a group is called: the agent's own name for the option, as a line above its values.

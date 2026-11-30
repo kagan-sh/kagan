@@ -1,3 +1,4 @@
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::Undo;
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext};
 use kg_domain::{
@@ -1852,6 +1853,90 @@ fn a_chat_with_no_mode_offer_has_no_chip(cx: &mut TestAppContext) {
         !shows(cx, window, "chat-mode"),
         "no offer, no chip: an agent that names no mode shows none"
     );
+}
+
+#[gpui_kit::test]
+fn the_mode_menu_opens_above_the_chip(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![mode("default", &[("default", "Manual"), ("plan", "Plan")])],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-mode"));
+    click(cx, window, "chat-mode");
+    wait_until(cx, |cx| shows(cx, window, "chat-mode-mode-plan"));
+    let bounds = |cx: &mut TestAppContext, id: &str| {
+        cx.update_window(window, |_, window, _| {
+            crate::ui_registry::find(window, &ElementId::Name(id.into()))
+                .map(|element| element.bounds)
+        })
+        .unwrap()
+        .unwrap_or_else(|| panic!("{id}"))
+    };
+    let last = bounds(cx, "chat-mode-mode-plan");
+    let chip = bounds(cx, "chat-mode");
+    assert!(
+        !last.intersects(&chip),
+        "the menu clears its trigger: {last:?} against {chip:?}"
+    );
+    assert!(
+        last.bottom() <= chip.top(),
+        "the menu's bottom edge is at the chip's top: {last:?} against {chip:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_risky_mode_asks_once_and_cancel_keeps_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![mode(
+            "default",
+            &[
+                ("default", "Manual"),
+                ("bypassPermissions", "Bypass permissions"),
+            ],
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-mode"));
+    click(cx, window, "chat-mode");
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-mode-mode-bypassPermissions")
+    });
+    click(cx, window, "chat-mode-mode-bypassPermissions");
+    wait_until(cx, |cx| dialog(cx, window));
+    assert!(
+        !shows(cx, window, "chat-notice"),
+        "a risky mode reaches the agent only after the person confirms"
+    );
+    cx.dispatch_action(window, gpui_kit::base::actions::Cancel);
+    wait_until(cx, |cx| !dialog(cx, window));
+    assert!(
+        !shows(cx, window, "chat-notice"),
+        "cancel dispatches nothing"
+    );
+    assert_eq!(value_of(cx, window, "chat-mode").as_deref(), Some("Manual"));
+
+    click(cx, window, "chat-mode");
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-mode-mode-bypassPermissions")
+    });
+    click(cx, window, "chat-mode-mode-bypassPermissions");
+    wait_until(cx, |cx| dialog(cx, window));
+    cx.dispatch_action(
+        window,
+        gpui_kit::base::actions::Confirm { secondary: false },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
+    assert!(
+        value_of(cx, window, "chat-notice").is_some_and(|text| text
+            .contains("Could not change Mode")
+            && text.contains("not running")),
+        "the confirmed mode is the one the agent is asked for"
+    );
+}
+
+fn dialog(cx: &mut TestAppContext, window: AnyWindowHandle) -> bool {
+    cx.update_window(window, |_, window, cx| window.has_active_dialog(cx))
+        .unwrap()
 }
 
 #[gpui_kit::test]

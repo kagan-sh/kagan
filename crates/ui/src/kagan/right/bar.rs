@@ -64,22 +64,31 @@ pub(super) fn tab_body(
 }
 
 pub(super) fn tab_bar(
-    kagan: &Kagan,
+    kagan: &mut Kagan,
     selected: Option<&Tab>,
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
-    let mut tabs = Vec::new();
+    let mut tabs: Vec<(Tab, AnyElement)> = Vec::new();
     for (tab, title) in BUILT_IN {
         if tab.available(kagan, cx) {
-            tabs.push(built_in_tab(&tab, title, selected, window, cx));
+            let drawn = built_in_tab(&tab, title, selected, window, cx);
+            tabs.push((tab, drawn));
         }
     }
     for slot in &kagan.right.slots {
-        tabs.push(plugin_tab(slot, selected, cx));
+        tabs.push((Tab::Plugin(slot.id.clone()), plugin_tab(slot, selected, cx)));
     }
     if kagan.thread_visible(cx) {
         tabs.extend(kagan.right_tabs(selected, cx));
+    }
+    // The tabs do not all fit at the default width, so the one in force is kept in view.
+    let at = selected.and_then(|selected| tabs.iter().position(|(tab, _)| tab == selected));
+    if let Some(at) = at
+        && kagan.right.tab_shown.as_ref() != selected
+    {
+        kagan.right.tab_scroll.scroll_to_item(at);
+        kagan.right.tab_shown = selected.cloned();
     }
     h_flex()
         .id("right-tab-bar")
@@ -100,8 +109,9 @@ pub(super) fn tab_bar(
                 .min_w_0()
                 .flex_1()
                 .overflow_x_scroll()
+                .track_scroll(&kagan.right.tab_scroll)
                 .gap(px(space(SpaceStep::Xs, cx)))
-                .children(tabs),
+                .children(tabs.into_iter().map(|(_, tab)| tab)),
         )
         .child(plus_button(kagan, cx))
         .when(kagan.panes.right, |bar| bar.child(full_button(kagan)))
