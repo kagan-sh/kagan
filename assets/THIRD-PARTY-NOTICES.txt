@@ -1,5 +1,5 @@
 Third-party notices for the kg binary.
-cargo-lock d5f720ec4634d8e613783958704e2fca4c627a57d73385ed0ac32292c35e1fcd
+cargo-lock 4f65d1987f9548c6171a5867a97905dbff1b672329efeefa942c6c783ff6639b
 
 kagan itself is Apache-2.0. See LICENSE.
 
@@ -17280,7 +17280,7 @@ THE SOFTWARE.
 ================================================================================
 MIT
 libsqlite3-sys 0.40.0
-rusqlite 0.42.0
+rusqlite 0.43.0
 
 Copyright (c) 2014 The rusqlite developers
 
