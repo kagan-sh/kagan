@@ -208,6 +208,28 @@ async fn wait_for(
     }
 }
 
+// The fake agent writes a file with `fs::write`, which truncates before it writes, so a read that
+// starts on `exists()` can see an empty file. Wait until the file holds a JSON value instead.
+fn read_json(path: &Path, cx: &mut TestAppContext) -> Value {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        cx.run_until_parked();
+        if let Ok(text) = std::fs::read_to_string(path)
+            && let Ok(value) = serde_json::from_str(&text)
+        {
+            return value;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{} never held a JSON value",
+            path.display()
+        );
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 fn count(kinds: &[EventKind], want: impl Fn(&EventKind) -> bool) -> usize {
     kinds.iter().filter(|kind| want(kind)).count()
 }
@@ -1780,9 +1802,7 @@ async fn choosing_a_mode_sends_it_and_refuses_what_the_agent_never_offered(
     wait_for(&id, |kinds| !options_of(kinds).is_empty(), cx).await;
 
     op(choice(&id, "mode", "plan"), cx).await.unwrap();
-    wait_for(&id, |_| agent.path("set-mode").exists(), cx).await;
-    let sent: Value =
-        serde_json::from_str(&std::fs::read_to_string(agent.path("set-mode")).unwrap()).unwrap();
+    let sent = read_json(&agent.path("set-mode"), cx);
     assert_eq!(sent["params"]["modeId"], "plan", "{sent}");
     assert_eq!(sent["params"]["sessionId"], "ses_choice", "{sent}");
     let kinds = wait_for(
@@ -1918,9 +1938,7 @@ async fn start_again_asks_for_the_recorded_mode_again(cx: &mut TestAppContext) {
         .await
         .unwrap();
     wait_for_status(&id, ThreadStatus::Active, cx).await;
-    wait_for(&id, |_| agent.path("set-mode").exists(), cx).await;
-    let sent: Value =
-        serde_json::from_str(&std::fs::read_to_string(agent.path("set-mode")).unwrap()).unwrap();
+    let sent = read_json(&agent.path("set-mode"), cx);
     assert_eq!(
         sent["params"]["modeId"], "plan",
         "the answer came back in Manual, and the log's plan is asked for again: {sent}"
