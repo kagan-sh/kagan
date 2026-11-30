@@ -32,3 +32,17 @@ fn a_fatal_git_failure_is_not_a_taken_branch() {
     crate::host::git::set_program(dir.path(), "git", None);
     assert!(result.unwrap_err().to_string().contains("fatal: nope"));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_silent_git_failure_is_named_by_its_code() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("git");
+    std::fs::write(&script, "#!/bin/sh\nexit 2\n").unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::host::git::set_program(dir.path(), "git", Some(script));
+    let result = branch_free(dir.path(), "x");
+    crate::host::git::set_program(dir.path(), "git", None);
+    assert!(result.unwrap_err().to_string().contains("git failed (2)"));
+}
