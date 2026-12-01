@@ -107,7 +107,7 @@ candidate for a pull request upstream, and every one upstream takes brings the s
 
 ## 6. Open the pull request
 
-Open it the way your setup requires (in bb, `signoff_ask` with kind `pr`). Title:
+Open it the way your setup requires (ask for sign-off before it goes out, if your setup has one). Title:
 `chore(deps): merge upstream into the forks (<date>)`. Body:
 
 ```

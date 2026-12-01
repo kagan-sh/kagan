@@ -298,7 +298,7 @@ async fn branch_prefix_must_start_a_git_branch(cx: &mut TestAppContext) {
         .unwrap_or_else(|error| panic!("{good:?} is refused: {error}"));
     }
     for bad in [
-        "bb",
+        "team",
         "feat_",
         "refs/x/",
         "bad space/",

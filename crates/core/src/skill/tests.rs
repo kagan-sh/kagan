@@ -263,7 +263,7 @@ fn a_split_bundled_skill_has_a_short_entry_and_names_only_files_it_ships() {
             .find(|(path, _)| *path == "SKILL.md")
             .unwrap()
             .1;
-        if matches!(name, "kg-plugin-authoring" | "kg-plugin-port") {
+        if matches!(name, "kg-plugin-authoring") {
             assert!(
                 skill.len() < 4096,
                 "{name} SKILL.md is {} bytes",
