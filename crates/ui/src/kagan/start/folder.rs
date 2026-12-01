@@ -7,12 +7,12 @@ use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, AnyElement, App, Context, IntoElement, ParentElement as _, Role, SharedString,
-    Styled as _, Window, div,
+    Styled as _, Window, div, px,
 };
 use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
 
 use super::{BranchPick, Branches, Reuse, StartFolder, base_label};
-use crate::kagan::controls::{Selected, control, dispatch, note};
+use crate::kagan::controls::{CONTROL_HEIGHT, SEGMENT_WIDTH, Selected, control, dispatch, note};
 use crate::kagan::{Kagan, RetryBranches, UseProjectFolder, UseWorktreeFolder};
 use crate::ui_registry::Facts;
 use kg_domain::{BranchList, ProjectKind};
@@ -97,7 +97,15 @@ impl Kagan {
         v_flex()
             .gap_2()
             .items_start()
-            .child(div().type_caption(cx).text_color(muted).child("Runs in"))
+            .child(
+                div()
+                    .id("folder-caption")
+                    .ui_container()
+                    .type_small(cx)
+                    .text_color(muted)
+                    .aria_label("Runs in")
+                    .child("Runs in"),
+            )
             .child(self.folder_toggles(chosen, window, cx))
             .child(self.branch_control(branches, cx))
             .child(hint)
@@ -176,6 +184,9 @@ impl Kagan {
             let selected = if on { Selected::Yes } else { Selected::No };
             crate::kagan::controls::segment(button, selected, cx)
                 .type_body(cx)
+                .h_full()
+                .min_w(px(SEGMENT_WIDTH))
+                .flex_1()
                 .disabled(starting)
                 .tooltip(name.clone())
                 .child(control(
@@ -191,6 +202,9 @@ impl Kagan {
                 .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
         };
         crate::kagan::controls::segments(cx)
+            .id("folder-segments")
+            .ui_container()
+            .h(px(CONTROL_HEIGHT))
             .when_some(focus, |row, focus| row.track_focus(&focus).tab_stop(false))
             .when(focused, |row| row.border_color(cx.theme().ring))
             .child(toggle(

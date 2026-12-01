@@ -87,11 +87,16 @@ pub(super) fn choice_trigger(
     .into_any_element()
 }
 
+// One height for every control in the new-thread form: its search, segments, dropdown and buttons.
+pub(super) const CONTROL_HEIGHT: f32 = 32.;
+// Both segments of a control are at least this wide, so the pair reads as one bar.
+pub(super) const SEGMENT_WIDTH: f32 = 96.;
+
 pub(super) fn control(
     id: impl Into<gpui_kit::ElementId>,
     facts: Facts,
     child: impl IntoElement,
-) -> impl IntoElement {
+) -> impl gpui_kit::Styled + IntoElement {
     div().id(id).ui_observe_as(facts).child(child)
 }
 

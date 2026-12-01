@@ -12,8 +12,9 @@ target 35000
 # Cost: the plugin thread record's agent name and mark path add 87 product lines on top of main (84088, after #152): the shared agent list and its tests in kg-domain, and the two record fields with their leak test. The ceiling is set to the branch count.
 # Cost: the compact ThreadStatus adds 24 product lines on top of main (84175, after #154), in crates/ui/src/components: the shared method helpers and the compact call. The ceiling is set to the branch count, and decision 276 records it.
 # Cost: product Rust went from main's 84147 to 91967 (+7820). Decision 279 records it.
-ceiling 92516
-# Cost: the chat polish adds 546 product lines on top of main (91970): the one-rail body wrapper and the row rhythm, the box's one-line start and six-line clamp, the block indicator, and the message rows moved to their own module. Decision 289 records it.
+# Cost: the new-thread form's one column and one control height add 87 lines on top of main (91965): the column and spacing, the 32-point controls, the selected card's edge, the equal segments, and the key badge. Decision 289 records it. The ceiling is set to the branch count.
+ceiling 92603
+# Cost: the chat polish adds 551 product lines on top of main (92052): the one-rail body wrapper and the row rhythm, the box's one-line start and six-line clamp, the block indicator, and the message rows moved to their own module. Decision 290 records it.
 allow_expect 9
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 642
