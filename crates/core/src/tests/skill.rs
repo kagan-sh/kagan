@@ -119,6 +119,34 @@ async fn a_split_skill_lists_the_reference_files_it_names(cx: &mut TestAppContex
     assert!(files.iter().all(|file| file.exists()), "{files:?}");
 }
 
+#[gpui_kit::test]
+async fn skills_outside_the_four_sources_are_not_read(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let outside = tempfile::tempdir().unwrap();
+    write_skill(&outside.path().join("skills"), "outside-skill");
+    // The project folder is a thread folder; another app's folder in it is not a source.
+    write_skill(
+        &fixture.dir.path().join(".elsewhere/skills"),
+        "folder-skill",
+    );
+    let skills = listed(&fixture, cx).await;
+    for name in ["outside-skill", "folder-skill"] {
+        assert!(skills.iter().all(|skill| skill.name != name), "{skills:?}");
+        let text = format!("---\nname: {name}\ndescription: Edited.\n---\n\nNew body.\n");
+        assert!(matches!(
+            update(&fixture, name, &text, cx).await,
+            Err(OpError::NotFound(_))
+        ));
+    }
+    assert!(
+        fixture
+            .dir
+            .path()
+            .join(".elsewhere/skills/folder-skill/SKILL.md")
+            .exists()
+    );
+}
+
 async fn update(
     fixture: &Fixture,
     name: &str,
