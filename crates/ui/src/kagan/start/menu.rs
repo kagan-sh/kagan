@@ -1,4 +1,3 @@
-use crate::theme::TypeScale as _;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -12,8 +11,8 @@ use gpui_kit::{
 
 use super::{BranchPick, Branches, ProjectIntent, StartFolder, base_label};
 use crate::kagan::Kagan;
-use crate::kagan::controls::{control, note};
-use crate::theme::row_height;
+use crate::kagan::controls::{CONTROL_HEIGHT, control, note};
+use crate::theme::{SpaceStep, TypeScale as _, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use kg_domain::BranchList;
@@ -45,6 +44,8 @@ impl Kagan {
                 Button::new("branch-from-button")
                     .small()
                     .outline()
+                    .h(px(CONTROL_HEIGHT))
+                    .px(px(space(SpaceStep::Md, cx)))
                     .w_full()
                     .disabled(self.start.starting)
                     .tooltip(label.clone())
@@ -61,7 +62,11 @@ impl Kagan {
                                     .type_body(cx)
                                     .child(label.clone()),
                             )
-                            .child(Icon::new(IconName::ChevronDown).small().text_color(muted)),
+                            .child(
+                                Icon::new(IconName::ChevronDown)
+                                    .with_size(px(12.))
+                                    .text_color(muted),
+                            ),
                     )
                     .on_click(
                         cx.listener(|this, _, window, cx| this.toggle_branch_menu(window, cx)),
