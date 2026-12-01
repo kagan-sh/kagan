@@ -178,6 +178,26 @@ fn model(current: &str, values: &[(&str, &str)]) -> EventKind {
     }
 }
 
+fn effort(current: &str, values: &[(&str, &str)]) -> EventKind {
+    EventKind::Options {
+        options: vec![ThreadOption {
+            id: "thought_level".into(),
+            name: "Effort".into(),
+            category: Some("thought_level".into()),
+            description: None,
+            value: current.into(),
+            values: values
+                .iter()
+                .map(|(value, name)| ThreadOptionValue {
+                    value: (*value).into(),
+                    name: (*name).into(),
+                    description: None,
+                })
+                .collect(),
+        }],
+    }
+}
+
 // One answer carries every option the agent offered, so two helpers become one event.
 fn offers(events: Vec<EventKind>) -> EventKind {
     let mut offered = Vec::new();
@@ -1850,7 +1870,7 @@ fn a_chat_with_no_mode_offer_has_no_chip(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
     wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
     assert!(
-        !shows(cx, window, "chat-mode"),
+        !shows(cx, window, "chat-option-mode"),
         "no offer, no chip: an agent that names no mode shows none"
     );
 }
@@ -1861,9 +1881,9 @@ fn the_mode_menu_opens_above_the_chip(cx: &mut TestAppContext) {
         cx,
         vec![mode("default", &[("default", "Manual"), ("plan", "Plan")])],
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-mode"));
-    click(cx, window, "chat-mode");
-    wait_until(cx, |cx| shows(cx, window, "chat-mode-mode-plan"));
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    click(cx, window, "chat-option-mode");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
     let bounds = |cx: &mut TestAppContext, id: &str| {
         cx.update_window(window, |_, window, _| {
             crate::ui_registry::find(window, &ElementId::Name(id.into()))
@@ -1872,8 +1892,8 @@ fn the_mode_menu_opens_above_the_chip(cx: &mut TestAppContext) {
         .unwrap()
         .unwrap_or_else(|| panic!("{id}"))
     };
-    let last = bounds(cx, "chat-mode-mode-plan");
-    let chip = bounds(cx, "chat-mode");
+    let last = bounds(cx, "chat-option-mode-plan");
+    let chip = bounds(cx, "chat-option-mode");
     assert!(
         !last.intersects(&chip),
         "the menu clears its trigger: {last:?} against {chip:?}"
@@ -1896,12 +1916,12 @@ fn a_risky_mode_asks_once_and_cancel_keeps_it(cx: &mut TestAppContext) {
             ],
         )],
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-mode"));
-    click(cx, window, "chat-mode");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    click(cx, window, "chat-option-mode");
     wait_until(cx, |cx| {
-        shows(cx, window, "chat-mode-mode-bypassPermissions")
+        shows(cx, window, "chat-option-mode-bypassPermissions")
     });
-    click(cx, window, "chat-mode-mode-bypassPermissions");
+    click(cx, window, "chat-option-mode-bypassPermissions");
     wait_until(cx, |cx| dialog(cx, window));
     assert!(
         !shows(cx, window, "chat-notice"),
@@ -1913,13 +1933,16 @@ fn a_risky_mode_asks_once_and_cancel_keeps_it(cx: &mut TestAppContext) {
         !shows(cx, window, "chat-notice"),
         "cancel dispatches nothing"
     );
-    assert_eq!(value_of(cx, window, "chat-mode").as_deref(), Some("Manual"));
+    assert_eq!(
+        value_of(cx, window, "chat-option-mode").as_deref(),
+        Some("Manual")
+    );
 
-    click(cx, window, "chat-mode");
+    click(cx, window, "chat-option-mode");
     wait_until(cx, |cx| {
-        shows(cx, window, "chat-mode-mode-bypassPermissions")
+        shows(cx, window, "chat-option-mode-bypassPermissions")
     });
-    click(cx, window, "chat-mode-mode-bypassPermissions");
+    click(cx, window, "chat-option-mode-bypassPermissions");
     wait_until(cx, |cx| dialog(cx, window));
     cx.dispatch_action(
         window,
@@ -1951,25 +1974,25 @@ fn the_chip_names_the_mode_the_agent_runs_in(cx: &mut TestAppContext) {
             ],
         )],
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-mode"));
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
     assert_eq!(
-        value_of(cx, window, "chat-mode").as_deref(),
+        value_of(cx, window, "chat-option-mode").as_deref(),
         Some("Manual"),
         "the chip says the agent's own word"
     );
-    click(cx, window, "chat-mode");
-    wait_until(cx, |cx| shows(cx, window, "chat-mode-mode-default"));
+    click(cx, window, "chat-option-mode");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-default"));
     assert_eq!(
-        selected_of(cx, window, "chat-mode-mode-default"),
+        selected_of(cx, window, "chat-option-mode-default"),
         Some(true),
         "the menu marks the mode in force"
     );
     assert_eq!(
-        selected_of(cx, window, "chat-mode-mode-bypassPermissions"),
+        selected_of(cx, window, "chat-option-mode-bypassPermissions"),
         Some(false)
     );
     assert!(
-        shows(cx, window, "chat-mode-mode-bypassPermissions-risk"),
+        shows(cx, window, "chat-option-mode-bypassPermissions-risk"),
         "a mode that asks nothing carries the warning mark"
     );
 }
@@ -1980,7 +2003,7 @@ fn a_stopped_chat_offers_no_mode_chip(cx: &mut TestAppContext) {
         show_chat_with(cx, vec![mode("default", &[("default", "Manual")])]);
     wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
     assert!(
-        !shows(cx, window, "chat-mode"),
+        !shows(cx, window, "chat-option-mode"),
         "the chip belongs to a running agent"
     );
 }
@@ -2008,7 +2031,7 @@ fn an_open_question_takes_the_chip_with_the_box(cx: &mut TestAppContext) {
     reveal(cx, window, &id);
     wait_until(cx, |cx| shows(cx, window, "chat-approval-ask_mode"));
     assert!(
-        !shows(cx, window, "chat-mode"),
+        !shows(cx, window, "chat-option-mode"),
         "the card takes the box's place, so the box's chip goes with it"
     );
     let _ = kagan;
@@ -2020,10 +2043,10 @@ fn choosing_another_mode_sends_it_and_a_refusal_stays_in_the_box(cx: &mut TestAp
         cx,
         vec![mode("default", &[("default", "Manual"), ("plan", "Plan")])],
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-mode"));
-    click(cx, window, "chat-mode");
-    wait_until(cx, |cx| shows(cx, window, "chat-mode-mode-plan"));
-    click(cx, window, "chat-mode-mode-plan");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    click(cx, window, "chat-option-mode");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
+    click(cx, window, "chat-option-mode-plan");
     wait_until(cx, |cx| shows(cx, window, "chat-notice"));
     assert!(
         value_of(cx, window, "chat-notice").is_some_and(|text| text
@@ -2042,10 +2065,10 @@ fn choosing_a_model_names_it_in_the_refusal(cx: &mut TestAppContext) {
             model("sonnet", &[("sonnet", "Sonnet 5.5"), ("opus", "Opus 5.5")]),
         ])],
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-mode"));
-    click(cx, window, "chat-mode");
-    wait_until(cx, |cx| shows(cx, window, "chat-mode-model-opus"));
-    click(cx, window, "chat-mode-model-opus");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-model"));
+    click(cx, window, "chat-option-model");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-model-opus"));
+    click(cx, window, "chat-option-model-opus");
     wait_until(cx, |cx| shows(cx, window, "chat-notice"));
     assert!(
         value_of(cx, window, "chat-notice")
@@ -2212,5 +2235,48 @@ fn a_new_row_grows_the_transcript_and_keeps_the_reading_position(cx: &mut TestAp
     assert!(
         moved <= top + 1,
         "the reading position holds: {moved} after {top}"
+    );
+}
+
+#[gpui_kit::test]
+fn every_option_group_gets_its_own_chip(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![offers(vec![
+            mode("default", &[("default", "Manual"), ("plan", "Plan")]),
+            model("opus", &[("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5")]),
+            effort("high", &[("low", "Low"), ("high", "High")]),
+        ])],
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-mode")
+            && shows(cx, window, "chat-option-model")
+            && shows(cx, window, "chat-option-thought_level")
+    });
+    assert_eq!(
+        value_of(cx, window, "chat-option-mode").as_deref(),
+        Some("Manual")
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-option-model").as_deref(),
+        Some("Opus 5.5")
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-option-thought_level").as_deref(),
+        Some("High")
+    );
+    let (first, _) = span(cx, window, "chat-option-mode").expect("the mode chip");
+    let (second, _) = span(cx, window, "chat-option-model").expect("the model chip");
+    let (third, _) = span(cx, window, "chat-option-thought_level").expect("the effort chip");
+    assert!(
+        first < second && second < third,
+        "mode, then model, then effort: {first} {second} {third}"
+    );
+
+    click(cx, window, "chat-option-model");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-model-sonnet"));
+    assert!(
+        !shows(cx, window, "chat-option-mode-plan"),
+        "a chip's menu holds only its own group"
     );
 }

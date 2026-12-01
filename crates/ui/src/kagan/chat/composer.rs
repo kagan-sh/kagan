@@ -282,7 +282,7 @@ fn toolbar(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> An
         .gap_2()
         .px_2()
         .py_2()
-        .children(super::mode::chip(view, shown, cx))
+        .children(super::mode::chips(view, shown, cx))
         .children(crate::kagan::header::prompt(cx))
         .children(menu)
         .child(div().flex_1())
