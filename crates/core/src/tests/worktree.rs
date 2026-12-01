@@ -1390,7 +1390,7 @@ async fn a_kagan_named_branch_takes_the_saved_prefix(cx: &mut TestAppContext) {
     op(
         Op::Preference(PreferenceOp::Set {
             key: "branch-prefix".into(),
-            value: json!("bb/"),
+            value: json!("feat/"),
         }),
         cx,
     )
@@ -1402,7 +1402,7 @@ async fn a_kagan_named_branch_takes_the_saved_prefix(cx: &mut TestAppContext) {
     };
     let folder = environment_of(&started.environment_id.clone().unwrap(), cx).await;
     let branch = folder.branch.unwrap_or_default();
-    assert!(branch.starts_with("bb/"), "{branch}");
+    assert!(branch.starts_with("feat/"), "{branch}");
 }
 
 #[gpui_kit::test]

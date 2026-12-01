@@ -286,7 +286,7 @@ async fn notify_is_all_asks_or_off(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn branch_prefix_must_start_a_git_branch(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
-    for good in ["", "bb/", "feat-", "a-b/c-"] {
+    for good in ["", "feat/", "feat-", "a-b/c-"] {
         op(
             Op::Preference(PreferenceOp::Set {
                 key: "branch-prefix".into(),
