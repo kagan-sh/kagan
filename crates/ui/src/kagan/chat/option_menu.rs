@@ -101,11 +101,14 @@ pub(super) fn card(
         .enumerate()
         .map(|(index, value)| row(menu, value, index, weak, cx))
         .collect();
+    // The list takes whatever the card has left after the field and the count line, so a query
+    // can never push the last row past the card's floor.
     let list = v_flex()
         .id("chat-option-list")
         .track_scroll(&menu.scroll)
         .overflow_y_scrollbar()
-        .max_h(px(HEIGHT - 56.))
+        .flex_1()
+        .min_h_0()
         .children(rows);
     let count = query.then(|| {
         div()
@@ -126,8 +129,6 @@ pub(super) fn card(
             .into_any_element()
     });
     let weak_keys = weak.clone();
-    let weak_click = weak.clone();
-    let _ = weak_click;
     let input = div()
         .px_2()
         .pt_2()
@@ -178,16 +179,10 @@ fn row(
     let chosen = value.value == menu.option.value;
     let risky = menu.option.is_mode() && ModeRisk::of(&value.value, &value.name);
     let selected = menu.search.cursor == index;
-    let color = if risky {
-        cx.theme().warning
-    } else {
-        cx.theme().foreground
-    };
     let id = format!("chat-option-row-{}-{}", menu.option.id, value.value);
     let check = format!("{id}-check");
-    let name = value.name.clone();
-    let observed = name.clone();
-    let description = value.description.clone();
+    let mark = format!("{id}-risk");
+    let observed = value.name.clone();
     let picked = weak.clone();
     let option = menu.option.id.clone();
     let picked_value = value.value.clone();
@@ -207,24 +202,10 @@ fn row(
             });
         })
         .child(
-            v_flex()
+            div()
                 .flex_1()
                 .min_w_0()
-                .child(
-                    div()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .text_color(color)
-                        .child(name),
-                )
-                .children(description.map(|description| {
-                    div()
-                        .type_caption(cx)
-                        .text_color(muted)
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .child(description)
-                })),
+                .child(super::mode::value_line(value, risky, &mark, cx)),
         )
         .when(chosen, |row| {
             row.child(

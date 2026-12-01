@@ -2295,8 +2295,9 @@ fn a_long_group_opens_a_searchable_overlay(cx: &mut TestAppContext) {
     click(cx, window, "chat-option-model");
     wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
     assert!(
-        shows(cx, window, "chat-option-row-model-m0"),
-        "the overlay lists the group from its first value"
+        shows(cx, window, "chat-option-row-model-m0")
+            && shows(cx, window, "chat-option-row-model-m1"),
+        "the overlay lists the group from its first values"
     );
 
     // The search field has the keyboard when the overlay opens.
@@ -2304,7 +2305,7 @@ fn a_long_group_opens_a_searchable_overlay(cx: &mut TestAppContext) {
     cx.run_until_parked();
     wait_until(cx, |cx| {
         shows(cx, window, "chat-option-row-model-m7")
-            && !shows(cx, window, "chat-option-row-model-m80")
+            && !shows(cx, window, "chat-option-row-model-m1")
     });
     assert_eq!(
         value_of(cx, window, "chat-option-count").as_deref(),

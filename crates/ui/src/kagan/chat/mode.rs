@@ -134,8 +134,8 @@ fn chip(
     control(
         ElementId::Name(id.into()),
         facts,
-        button.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| {
-            options_menu(menu, &option, &weak, cx)
+        button.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+            options_menu(menu, &option, &weak)
         }),
     )
     .into_any_element()
@@ -143,12 +143,7 @@ fn chip(
 
 // The values of one group, with the agent's description under each and a check on the one in
 // force. The chip already names the group, so the menu holds no heading.
-fn options_menu(
-    menu: PopupMenu,
-    option: &ThreadOption,
-    weak: &WeakEntity<ChatView>,
-    cx: &App,
-) -> PopupMenu {
+fn options_menu(menu: PopupMenu, option: &ThreadOption, weak: &WeakEntity<ChatView>) -> PopupMenu {
     let mut menu = menu.scrollable(true).max_h(px(320.));
     for value in &option.values {
         let chosen = value.value == option.value;
@@ -158,15 +153,15 @@ fn options_menu(
         let chosen_value = value.value.clone();
         let risky = option.is_mode() && ModeRisk::of(&value.value, &value.name);
         let name = value.name.clone();
-        menu = menu.item(value_item(&id, value, chosen, risky, cx).on_click(
-            move |_, window, cx| {
+        menu = menu.item(
+            value_item(&id, value, chosen, risky).on_click(move |_, window, cx| {
                 if risky {
                     ask(&weak, &name, &chosen_option, &chosen_value, window, cx);
                 } else {
                     send(&weak, &chosen_option, &chosen_value, cx);
                 }
-            },
-        ));
+            }),
+        );
     }
     menu
 }
@@ -207,24 +202,12 @@ pub(super) fn ask(
     });
 }
 
-fn value_item(
-    id: &str,
-    value: &ThreadOptionValue,
-    chosen: bool,
-    risky: bool,
-    cx: &App,
-) -> PopupMenuItem {
+fn value_item(id: &str, value: &ThreadOptionValue, chosen: bool, risky: bool) -> PopupMenuItem {
     let name = value.name.clone();
-    let color = if risky {
-        cx.theme().warning
-    } else {
-        cx.theme().foreground
-    };
-    let description = value.description.clone();
+    let value = value.clone();
     let id = id.to_owned();
+    let mark = format!("{id}-risk");
     PopupMenuItem::element(move |_, cx| {
-        let muted = cx.theme().muted_foreground;
-        let description = description.clone();
         div()
             .id(ElementId::Name(id.clone().into()))
             .ui_observe_as(Facts {
@@ -232,32 +215,65 @@ fn value_item(
                 selected: Some(chosen),
                 ..Facts::button(name.clone())
             })
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_1()
-                    .when(risky, |row| {
-                        row.child(
-                            div()
-                                .id(ElementId::Name(format!("{id}-risk").into()))
-                                .ui_observe_as(Facts::label("Risk", "asks nothing"))
-                                .child(
-                                    Icon::new(IconName::TriangleAlert)
-                                        .xsmall()
-                                        .text_color(color),
-                                ),
-                        )
-                    })
-                    .child(
-                        div()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(color)
-                            .child(name.clone()),
-                    ),
-            )
-            .when_some(description, |row, description| {
-                row.child(div().type_caption(cx).text_color(muted).child(description))
-            })
+            .child(value_line(&value, risky, &mark, cx))
     })
     .checked(chosen)
+}
+
+// One option value as the menu and the overlay card both draw it: the name in the risk colour, a
+// triangle beside a mode that asks nothing, and the agent's description under it in muted. The
+// check on the value in force stays with each row, so the menu keeps it in the kit's slot.
+pub(super) fn value_line(
+    value: &ThreadOptionValue,
+    risky: bool,
+    mark: &str,
+    cx: &App,
+) -> gpui_kit::Div {
+    let muted = cx.theme().muted_foreground;
+    let color = if risky {
+        cx.theme().warning
+    } else {
+        cx.theme().foreground
+    };
+    let mut line = h_flex().items_center().gap_1().child(
+        div()
+            .min_w_0()
+            .overflow_hidden()
+            .text_ellipsis()
+            .whitespace_nowrap()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(color)
+            .child(value.name.clone()),
+    );
+    if risky {
+        line = line.child(
+            div()
+                .id(ElementId::Name(mark.to_owned().into()))
+                .flex_none()
+                .ui_observe_as(Facts::label("Risk", "asks nothing"))
+                .child(
+                    Icon::new(IconName::TriangleAlert)
+                        .xsmall()
+                        .text_color(color),
+                ),
+        );
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .min_w_0()
+        .child(line)
+        .when_some(value.description.clone(), |row, description| {
+            row.child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .type_caption(cx)
+                    .text_color(muted)
+                    .child(description),
+            )
+        })
 }
