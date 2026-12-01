@@ -119,7 +119,6 @@ async fn a_split_skill_lists_the_reference_files_it_names(cx: &mut TestAppContex
     assert!(files.iter().all(|file| file.exists()), "{files:?}");
 }
 
-#[cfg(unix)]
 async fn update(
     fixture: &Fixture,
     name: &str,
