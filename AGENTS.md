@@ -95,6 +95,7 @@ A fresh clone turns it on with `git config core.hooksPath .githooks`.
 - The body follows `.github/PULL_REQUEST_TEMPLATE.md` exactly: `Closes #n` first, then `## What` and `## Why`, then only the optional sections you fill, in the template's order. Never add, rename or reorder a heading.
 - The body reads in under a minute: about 6 sentences and 900 characters across every section. `What` says what is different for the person, `Why` says the problem, `How` says a decision the diff cannot explain, `Notes` says what was left alone, `Test plan` lists checks a reviewer can repeat.
 - The title is a Conventional Commit under 70 characters, because the squash commit takes it. Open the PR as a draft; the person marks it ready.
+- Write the body as its author: first person or plain declarative, what changed and why. Never describe the person, the brief, an agent or a session.
 - The `Attribution` rules hold for the body too.
 
 ## Agent loop
