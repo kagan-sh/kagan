@@ -5,6 +5,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -19,6 +20,9 @@ use crate::kagan::controls::control;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+
+// A group longer than this opens the searchable overlay instead of a menu.
+const SEARCH_FROM: usize = 8;
 
 // The agent's own word for each option it offers, one chip each, in the order the session lists
 // them: mode first, then model, then effort, then any other group. Each chip opens only its own
@@ -38,7 +42,11 @@ pub(super) fn chips(view: &ChatView, shown: &Shown, cx: &mut Context<ChatView>) 
         .into_iter()
         .filter_map(|option| {
             let current = option.current()?.clone();
-            Some(chip(option, &current, cx))
+            let open = view
+                .option_menu
+                .as_ref()
+                .is_some_and(|menu| menu.option.id == option.id);
+            Some(chip(option, &current, open, cx))
         })
         .collect()
 }
@@ -55,6 +63,7 @@ fn rank(option: &ThreadOption) -> u8 {
 fn chip(
     option: &ThreadOption,
     current: &ThreadOptionValue,
+    open: bool,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let risky = option.is_mode() && ModeRisk::of(&current.value, &current.name);
@@ -81,12 +90,50 @@ fn chip(
     };
     let option = option.clone();
     let weak = cx.weak_entity();
+    let facts = Facts {
+        value: Some(label.clone()),
+        ..Facts::button(label)
+    };
+    if option.values.len() >= SEARCH_FROM {
+        // A group too long to read by eye opens the searchable overlay, anchored to its chip.
+        let opened = option.clone();
+        let weak_open = weak.clone();
+        let weak_content = weak.clone();
+        return control(
+            ElementId::Name(id.clone().into()),
+            facts,
+            Popover::new(ElementId::Name(format!("chat-option-overlay-{id}").into()))
+                .anchor(Anchor::BottomLeft)
+                .appearance(false)
+                .open(open)
+                .on_open_change(move |open, window, cx| {
+                    let opened = opened.clone();
+                    _ = weak_open.update(cx, |this, cx| {
+                        if *open {
+                            this.open_option_menu(&opened, window, cx);
+                        } else {
+                            this.close_option_menu(window, cx);
+                        }
+                    });
+                })
+                .trigger(button)
+                .content(move |_, _, cx| {
+                    let card = weak_content
+                        .update(cx, |this, cx| {
+                            this.option_menu
+                                .as_ref()
+                                .map(|menu| super::option_menu::card(menu, &weak_content, cx))
+                        })
+                        .ok()
+                        .flatten();
+                    card.unwrap_or_else(|| div().into_any_element())
+                }),
+        )
+        .into_any_element();
+    }
     control(
         ElementId::Name(id.into()),
-        Facts {
-            value: Some(label.clone()),
-            ..Facts::button(label)
-        },
+        facts,
         button.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| {
             options_menu(menu, &option, &weak, cx)
         }),
@@ -132,7 +179,7 @@ fn send(weak: &WeakEntity<ChatView>, option: &str, value: &str, cx: &mut App) {
 }
 
 // A mode that asks nothing is one click away from every other mode, so it asks once here.
-fn ask(
+pub(super) fn ask(
     weak: &WeakEntity<ChatView>,
     name: &str,
     option: &str,

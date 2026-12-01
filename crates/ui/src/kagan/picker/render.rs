@@ -212,10 +212,10 @@ impl Picker {
             .grid_cols(COLUMNS)
             .gap(px(gap))
             .max_h(height);
-        for (index, program) in cards.matches.iter().enumerate() {
+        for (index, program) in cards.search.matches.iter().enumerate() {
             grid = grid.child(ProgramCard {
                 program: program.clone(),
-                selected: cards.cursor == index && self.mode == Mode::Catalog,
+                selected: cards.search.cursor == index && self.mode == Mode::Catalog,
                 index,
                 picker: picker.clone(),
             });
@@ -246,7 +246,7 @@ impl Render for Picker {
         // Off while the custom command is open: its field shows the same reason beside it.
         // Off with no match too: the grid's own card says what to do.
         let custom = self.mode == Mode::Custom;
-        let matched = !self.cards.matches.is_empty();
+        let matched = !self.cards.search.matches.is_empty();
         let reason = self.command(cx).err().filter(|_| !custom && matched);
         v_flex()
             .key_context(CONTEXT)
@@ -296,11 +296,11 @@ impl Render for Picker {
                         .text_color(muted)
                         .aria_label(format!(
                             "No program matches “{}”. Clear the search to see them all.",
-                            self.cards.query
+                            self.cards.search.query
                         ))
                         .child(format!(
                             "No program matches “{}”. Clear the search to see them all.",
-                            self.cards.query
+                            self.cards.search.query
                         )),
                 )
             })

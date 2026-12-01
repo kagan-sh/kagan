@@ -123,15 +123,15 @@ impl Picker {
             if let Ok(OpResult::Programs(programs)) = versions.await {
                 _ = this.update(cx, |this, cx| {
                     let cards = &mut this.cards;
-                    for program in &mut cards.all {
+                    for program in &mut cards.search.all {
                         if let Some(found) = programs.programs.iter().find(|found| {
                             found.command == program.command && found.path == program.path
                         }) {
                             program.version.clone_from(&found.version);
                         }
                     }
-                    for program in &mut cards.matches {
-                        if let Some(found) = cards.all.iter().find(|found| {
+                    for program in &mut cards.search.matches {
+                        if let Some(found) = cards.search.all.iter().find(|found| {
                             found.command == program.command && found.path == program.path
                         }) {
                             program.version.clone_from(&found.version);
@@ -157,7 +157,7 @@ impl Picker {
     // its fields, and a program card starts.
     pub(super) fn pick(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.grid.clone(), cx);
-        self.cards.cursor = index;
+        self.cards.search.cursor = index;
         self.confirm(cx);
     }
 
@@ -170,10 +170,16 @@ impl Picker {
     // Moves the selection across the agent cards. Up and Down pass the number of cards in a row;
     // a move past either end stops at the first or last card.
     pub(super) fn move_by(&mut self, step: isize, cx: &mut Context<Self>) {
-        let last = self.cards.matches.len().saturating_sub(1).cast_signed();
-        let next = (self.cards.cursor.cast_signed() + step).clamp(0, last);
-        self.cards.cursor = next.cast_unsigned();
-        self.scroll.scroll_to_item(self.cards.cursor);
+        let last = self
+            .cards
+            .search
+            .matches
+            .len()
+            .saturating_sub(1)
+            .cast_signed();
+        let next = (self.cards.search.cursor.cast_signed() + step).clamp(0, last);
+        self.cards.search.cursor = next.cast_unsigned();
+        self.scroll.scroll_to_item(self.cards.search.cursor);
         cx.notify();
     }
 
@@ -184,25 +190,27 @@ impl Picker {
             .flatten();
         self.state = Programs::Loaded;
         self.cards.loading = false;
-        self.cards.all = list.programs;
+        self.cards.search.all = list.programs;
         self.cards.filter();
         let place = kept.and_then(|(command, source)| {
             self.cards
+                .search
                 .matches
                 .iter()
                 .position(|p| p.command == command && p.source == source)
         });
         if let Some(row) = place {
-            self.cards.cursor = row;
+            self.cards.search.cursor = row;
             self.scroll.scroll_to_item(row);
         } else if let Some(default) = &list.default
             && let Some(row) = self
                 .cards
+                .search
                 .matches
                 .iter()
                 .position(|p| &p.command == default)
         {
-            self.cards.cursor = row;
+            self.cards.search.cursor = row;
         }
         cx.notify();
     }

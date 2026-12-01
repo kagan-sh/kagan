@@ -2280,3 +2280,78 @@ fn every_option_group_gets_its_own_chip(cx: &mut TestAppContext) {
         "a chip's menu holds only its own group"
     );
 }
+
+#[gpui_kit::test]
+fn a_long_group_opens_a_searchable_overlay(cx: &mut TestAppContext) {
+    let models: Vec<(String, String)> = (0..82)
+        .map(|index| (format!("m{index}"), format!("Model {index}")))
+        .collect();
+    let offered: Vec<(&str, &str)> = models
+        .iter()
+        .map(|(value, name)| (value.as_str(), name.as_str()))
+        .collect();
+    let (_kagan, window, _data) = show_running_chat(cx, vec![model("m0", &offered)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-option-model"));
+    click(cx, window, "chat-option-model");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
+    assert!(
+        shows(cx, window, "chat-option-row-model-m0"),
+        "the overlay lists the group from its first value"
+    );
+
+    // The search field has the keyboard when the overlay opens.
+    cx.simulate_input(window, "Model 7");
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-row-model-m7")
+            && !shows(cx, window, "chat-option-row-model-m80")
+    });
+    assert_eq!(
+        value_of(cx, window, "chat-option-count").as_deref(),
+        Some("11 of 82"),
+        "the count says what the query left"
+    );
+
+    // Enter picks the first match through the same path the menu uses.
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice")
+            .is_some_and(|text| text.contains("Could not change Model"))
+    });
+    assert!(
+        !shows(cx, window, "chat-option-overlay"),
+        "a pick closes it"
+    );
+
+    // Escape closes without picking and gives the keyboard back to the draft.
+    click(cx, window, "chat-option-model");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    wait_until(cx, |cx| !shows(cx, window, "chat-option-overlay"));
+    assert_eq!(focused_of(cx, window, "chat-prompt"), Some(true));
+}
+
+#[gpui_kit::test]
+fn a_short_group_still_opens_a_menu(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![mode(
+            "default",
+            &[
+                ("default", "Manual"),
+                ("plan", "Plan"),
+                ("review", "Review"),
+            ],
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    click(cx, window, "chat-option-mode");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
+    assert!(
+        !shows(cx, window, "chat-option-overlay"),
+        "three values are read by eye: a menu, not an overlay"
+    );
+    assert!(!shows(cx, window, "chat-option-row-mode-plan"));
+}

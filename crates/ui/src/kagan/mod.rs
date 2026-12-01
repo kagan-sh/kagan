@@ -34,6 +34,7 @@ mod review;
 mod right;
 mod rules;
 mod screen;
+pub(crate) mod search;
 mod settings;
 mod setup_guide;
 mod shown;

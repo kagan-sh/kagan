@@ -27,6 +27,7 @@ mod embed;
 mod kind;
 mod message;
 mod mode;
+mod option_menu;
 mod part;
 mod work;
 
@@ -47,6 +48,8 @@ pub(crate) struct ChatView {
     prompt: gpui_kit::Entity<TextareaState>,
     scroller: gpui_kit::Entity<MessageScrollerState>,
     more: BTreeSet<u64>,
+    // The long option group whose searchable overlay is open.
+    option_menu: Option<option_menu::Menu>,
     working: bool,
     notice: Option<SharedString>,
     sending: Option<gpui_kit::Task<()>>,
@@ -118,6 +121,7 @@ impl ChatView {
             prompt,
             scroller,
             more: BTreeSet::new(),
+            option_menu: None,
             working: false,
             notice: None,
             sending: None,
