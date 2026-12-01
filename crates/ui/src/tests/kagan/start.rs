@@ -2,6 +2,7 @@ use super::chord;
 use crate::kagan::screen_read;
 
 use gpui_kit::InputEvent as _;
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, WindowBounds, px, size,
@@ -547,6 +548,45 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
         start_x + start_width,
         column_x + column_width
     );
+    let (_, list_y, _, list_height) = bounds(cx, window, "program-list").unwrap();
+    let (_, custom_y, _, _) = bounds(cx, window, "custom-command-toggle").unwrap();
+    assert!(
+        (custom_y - (list_y + list_height) - 16.).abs() < 0.5,
+        "{custom_y} vs {}",
+        list_y + list_height
+    );
+    let (_, _, _, card_height) = bounds(cx, window, "program-claude").unwrap();
+    assert!(
+        (card_height - 96.).abs() < 0.5,
+        "a program card is {card_height} high, not 96"
+    );
+    assert_eq!(cx.update(|cx| cx.theme().radius_lg), px(12.));
+    for (left, right) in [
+        ("folder-project-button", "folder-worktree-button"),
+        ("run-as-terminal-segment", "run-as-chat-segment"),
+    ] {
+        let left_width = drawn_width(cx, window, left);
+        let right_width = drawn_width(cx, window, right);
+        assert!(
+            (left_width - right_width).abs() < 0.5,
+            "{left} is {left_width} wide, {right} is {right_width}"
+        );
+        assert!(
+            left_width >= 96. - 0.5,
+            "{left} is {left_width} wide, under 96"
+        );
+    }
+}
+
+/// The drawn width of a kit control, in points.
+fn drawn_width(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> f32 {
+    cx.update_window(window, |_, window, _| {
+        let element =
+            gpui_kit::base::test_support::find(window, &[], &ElementId::Name(name.into()))
+                .unwrap_or_else(|| panic!("{name} is not drawn"));
+        f32::from(element.bounds().size.width)
+    })
+    .unwrap()
 }
 
 /// Whether the element named `name` is checked, and whether it has focus.

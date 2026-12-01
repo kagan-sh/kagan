@@ -186,6 +186,7 @@ impl Kagan {
                 .type_body(cx)
                 .h_full()
                 .min_w(px(SEGMENT_WIDTH))
+                .flex_1()
                 .disabled(starting)
                 .tooltip(name.clone())
                 .child(control(

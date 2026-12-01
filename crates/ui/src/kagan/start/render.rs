@@ -2,6 +2,7 @@ use crate::theme::{SpaceStep, TypeScale as _, space};
 use gpui_kit::Role;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -145,6 +146,7 @@ impl Kagan {
                     .type_body(cx)
                     .h_full()
                     .min_w(px(SEGMENT_WIDTH))
+                    .flex_1()
                     .disabled(starting)
                     .child(control(
                         id,
@@ -210,6 +212,8 @@ impl Kagan {
         let muted = cx.theme().muted_foreground;
         let retry = self.setup_retry_pending();
         let keys = bound_strokes(&StartThread, cx);
+        let key_label = keys_text(&keys);
+        let enter = matches!(keys.as_slice(), [key] if key.key == "enter");
         let label = if retry { "Retry setup" } else { "Start" };
         // Start waits for the branch's setup script, so say so while it is missing.
         let reason = if retry {
@@ -249,13 +253,19 @@ impl Kagan {
                             div()
                                 .id("start-key")
                                 .ui_container()
-                                .aria_label(keys_text(&keys))
+                                .aria_label(key_label)
                                 .flex()
                                 .items_center()
-                                .child(
+                                .child(if enter {
                                     Icon::new(gpui_kit::assets::IconName::CornerDownLeft)
-                                        .with_size(px(12.)),
-                                ),
+                                        .with_size(px(12.))
+                                        .into_any_element()
+                                } else {
+                                    h_flex()
+                                        .gap_1()
+                                        .children(keys.into_iter().map(Kbd::new))
+                                        .into_any_element()
+                                }),
                         ),
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.start(window, cx))),
