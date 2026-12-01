@@ -43,7 +43,7 @@ pub(super) fn branch_group(kagan: &Kagan, cx: &App) -> Group {
     let valid = kg_domain::prefs::valid_branch_prefix(&text);
     let danger = cx.theme().danger;
     let note = if valid {
-        "Goes in front of the branch names kagan makes. It must end in / or -, such as bb/. Empty adds nothing.".to_owned()
+        "Goes in front of the branch names kagan makes. It must end in / or -, such as feat/. Empty adds nothing.".to_owned()
     } else {
         format!(
             "Not a valid branch start. {}",
