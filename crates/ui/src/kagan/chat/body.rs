@@ -161,6 +161,8 @@ fn mcp_out(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
 }
 
 pub(super) fn thought_body(row: u64, text: &str, cx: &mut App) -> impl IntoElement {
+    // The scroll area needs its own id: the kit keys one scroll handle per element id, so a
+    // shared call site would share one offset between every thought.
     div()
         .id(gpui_kit::ElementId::Name(
             format!("chat-thought-body-{row}").into(),
@@ -170,6 +172,9 @@ pub(super) fn thought_body(row: u64, text: &str, cx: &mut App) -> impl IntoEleme
             div()
                 .max_h(px(BODY_MAX))
                 .overflow_y_scrollbar()
+                .id(gpui_kit::ElementId::Name(
+                    format!("chat-thought-{row}-scroll").into(),
+                ))
                 .type_body(cx)
                 .line_height(gpui_kit::relative(1.5))
                 .text_color(cx.theme().muted_foreground)
@@ -338,17 +343,19 @@ fn output_fact(lines: &[&str]) -> Facts {
 }
 
 fn output_block(
-    name: String,
+    name: &str,
     lines: Vec<AnyElement>,
     fact: Option<Facts>,
     terminal: bool,
     cx: &mut App,
 ) -> AnyElement {
-    let id = gpui_kit::ElementId::Name(name.into());
-    // A body taller than the block scrolls on its own, and its thumb shows where it is.
+    let id = gpui_kit::ElementId::Name(name.to_owned().into());
+    // A body taller than the block scrolls on its own, and its thumb shows where it is. The
+    // scroll area carries its own id so two blocks never share one scroll handle.
     let block = div()
         .max_h(px(BODY_MAX))
         .overflow_y_scrollbar()
+        .id(gpui_kit::ElementId::Name(format!("{name}-scroll").into()))
         .px_2()
         .py_1_5()
         .mb_1()
@@ -388,7 +395,7 @@ fn plain_out(row: u64, output: Option<&str>, cx: &mut App) -> Option<AnyElement>
     let lines: Vec<&str> = output.lines().take(OUTPUT_LINES).collect();
     let fact = output_fact(&lines);
     let block = output_block(
-        format!("chat-output-{row}"),
+        &format!("chat-output-{row}"),
         lines
             .into_iter()
             .map(|line| output_line(line).into_any_element())
@@ -413,7 +420,7 @@ fn terminal_out(row: u64, output: Option<&str>, live: bool, cx: &mut App) -> Opt
     }
     let fact = output_fact(&lines);
     let block = output_block(
-        format!("chat-terminal-{row}"),
+        &format!("chat-terminal-{row}"),
         lines
             .into_iter()
             .map(|line| output_line(line).into_any_element())
@@ -472,7 +479,7 @@ fn diff_out(
         }
     }
     Some(output_block(
-        format!("chat-diff-{row}"),
+        &format!("chat-diff-{row}"),
         lines,
         None,
         true,

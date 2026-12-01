@@ -490,12 +490,18 @@ fn row_at(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let Some(row) = weak
-        .read_with(cx, |this, _| this.transcript.rows.get(index).cloned())
-        .ok()
-        .flatten()
-    else {
-        return div().pb(px(12.)).child(working_row(cx)).into_any_element();
+    // The list's own 8 px closes the transcript, so the last row carries no gap of its own.
+    let (row, tail) = weak
+        .read_with(cx, |this, _| {
+            (
+                this.transcript.rows.get(index).cloned(),
+                index + 1 == this.transcript.rows.len() + usize::from(this.working),
+            )
+        })
+        .unwrap_or((None, true));
+    let gap = if tail { 0. } else { 12. };
+    let Some(row) = row else {
+        return div().pb(px(gap)).child(working_row(cx)).into_any_element();
     };
     let open = weak
         .read_with(cx, |this, cx| this.is_open(index, cx))
@@ -506,7 +512,7 @@ fn row_at(
         })
         .unwrap_or(false);
     div()
-        .pb(px(12.))
+        .pb(px(gap))
         .child(work::row_element(&row, open, live, false, weak, window, cx))
         .into_any_element()
 }
