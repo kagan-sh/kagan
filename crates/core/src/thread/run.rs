@@ -330,11 +330,11 @@ mod tests {
             },
         };
         for spec in [&worktree, &new_on_project] {
-            let branch = worktree_branch(spec, "Fix login", &thread(), "bb/").unwrap();
-            assert_eq!(branch.as_deref(), Some("bb/fix-login"));
+            let branch = worktree_branch(spec, "Fix login", &thread(), "feat/").unwrap();
+            assert_eq!(branch.as_deref(), Some("feat/fix-login"));
         }
-        let empty_title = worktree_branch(&worktree, "!!", &thread(), "bb/").unwrap();
-        assert_eq!(empty_title.as_deref(), Some("bb/thread-abc123"));
+        let empty_title = worktree_branch(&worktree, "!!", &thread(), "feat/").unwrap();
+        assert_eq!(empty_title.as_deref(), Some("feat/thread-abc123"));
     }
 
     #[test]
@@ -343,7 +343,7 @@ mod tests {
             base_branch: None,
             branch: Some("feat/login".into()),
         };
-        let branch = worktree_branch(&typed, "Fix login", &thread(), "bb/").unwrap();
+        let branch = worktree_branch(&typed, "Fix login", &thread(), "feat/").unwrap();
         assert_eq!(branch.as_deref(), Some("feat/login"));
     }
 

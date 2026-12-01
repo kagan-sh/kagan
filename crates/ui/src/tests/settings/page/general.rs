@@ -222,18 +222,18 @@ fn the_branch_prefix_saves_on_enter_and_a_bad_one_is_not_saved(cx: &mut TestAppC
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-general");
     click(cx, window, "branch-prefix");
-    cx.simulate_input(window, "bb/");
+    cx.simulate_input(window, "feat/");
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
-    assert_eq!(saved_preference(cx, "branch-prefix"), json!("bb/"));
+    assert_eq!(saved_preference(cx, "branch-prefix"), json!("feat/"));
 
     click(cx, window, "branch-prefix");
     cx.simulate_input(window, " x");
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
-    assert_eq!(saved_preference(cx, "branch-prefix"), json!("bb/"));
+    assert_eq!(saved_preference(cx, "branch-prefix"), json!("feat/"));
     assert_eq!(
         aria_label(cx, window, "setting-row-branch-prefix-note").as_deref(),
-        Some("Not a valid branch start. It must end in / or -, such as bb/ or feat-.")
+        Some("Not a valid branch start. It must end in / or -, such as feat/ or fix-.")
     );
 }
