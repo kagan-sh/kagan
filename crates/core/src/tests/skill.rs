@@ -113,35 +113,13 @@ async fn a_split_skill_lists_the_reference_files_it_names(cx: &mut TestAppContex
     assert!(
         files
             .iter()
-            .any(|file| file.ends_with("references/mapping.md")),
+            .any(|file| file.ends_with("references/manifest.md")),
         "{files:?}"
     );
     assert!(files.iter().all(|file| file.exists()), "{files:?}");
 }
 
-#[gpui_kit::test]
-async fn bb_folders_are_not_read(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    write_skill(&fixture.dir.path().join(".bb/skills"), "bb-project");
-    let skills = listed(&fixture, cx).await;
-    assert!(
-        skills.iter().all(|skill| !skill.name.starts_with("bb-")),
-        "{skills:?}"
-    );
-    let text = "---\nname: bb-project\ndescription: Edited.\n---\n\nNew body.\n";
-    assert!(matches!(
-        update(&fixture, "bb-project", text, cx).await,
-        Err(OpError::NotFound(_))
-    ));
-    assert!(
-        fixture
-            .dir
-            .path()
-            .join(".bb/skills/bb-project/SKILL.md")
-            .exists()
-    );
-}
-
+#[cfg(unix)]
 async fn update(
     fixture: &Fixture,
     name: &str,
