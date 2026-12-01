@@ -1,23 +1,25 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, px,
+    AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_domain::{Role, Timestamp, TurnOutcome, WorkKind};
-use std::rc::Rc;
 
 use crate::kagan::chat::ChatView;
 use crate::kagan::chat::body;
 use crate::kagan::chat::kind::{self, pick, plural, span_text};
-use crate::kagan::chat::part::{Row, RowKey, RowKind, ThoughtRow, ToolRow, ToolStage, TurnRow};
-use crate::theme::{Tone, TypeScale as _, row_height};
+use crate::kagan::chat::part::{Row, RowKind, ThoughtRow, ToolRow, ToolStage, TurnRow};
+use crate::theme::{Tone, TypeScale as _};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+
+mod row;
+
+pub(super) use row::disclosure;
+
+use row::{Face, Fold, face};
 
 pub(super) fn named(part: &'static str, id: impl std::fmt::Display) -> gpui_kit::ElementId {
     gpui_kit::ElementId::Name(format!("chat-{part}-{id}").into())
@@ -365,262 +367,4 @@ fn members_under(
         .gap(px(6.))
         .children(children)
         .into_any_element()
-}
-
-struct Face {
-    id: gpui_kit::ElementId,
-    key: RowKey,
-    icon: IconName,
-    label: String,
-    title: Option<String>,
-    title_mono: bool,
-    badge: Option<String>,
-    meta: Option<String>,
-    icons: Vec<AnyElement>,
-    word: &'static str,
-    fold: Fold,
-    tone: Tone,
-    weight: FontWeight,
-    // A body hangs off one 1 px rail under its own header. A row already inside a fold draws no
-    // second rail, so the transcript never stacks rails level after level.
-    rail: bool,
-    body: Option<AnyElement>,
-}
-
-// What a row's body is doing: nothing to show, folded away, or open.
-#[derive(Clone, Copy)]
-enum Fold {
-    None,
-    Closed,
-    Open,
-}
-
-impl Fold {
-    fn of(expandable: bool, open: bool) -> Self {
-        match (expandable, open) {
-            (false, _) => Self::None,
-            (true, true) => Self::Open,
-            (true, false) => Self::Closed,
-        }
-    }
-
-    fn open(self) -> bool {
-        matches!(self, Self::Open)
-    }
-
-    fn expandable(self) -> bool {
-        !matches!(self, Self::None)
-    }
-}
-
-fn face(
-    mut face: Face,
-    weak: &WeakEntity<ChatView>,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyElement {
-    let focus = crate::kagan::tab_stop(window, cx, face.id.clone());
-    let toggle: Rc<dyn Fn(&mut App)> = {
-        let weak = weak.clone();
-        let key = face.key;
-        Rc::new(move |cx| {
-            _ = weak.update(cx, |this, cx| this.toggle(key, cx));
-        })
-    };
-    let body = face.body.take();
-    let rail = face.rail;
-    let line = line(face, &focus, toggle, cx);
-    div()
-        .child(line)
-        .when_some(body, |row, body| {
-            row.child(
-                div()
-                    .pt(px(6.))
-                    .when(rail, |body| {
-                        body.ml(px(10.))
-                            .pl(px(12.))
-                            .border_l_1()
-                            .border_color(cx.theme().border)
-                    })
-                    .when(!rail, |body| body.pl(px(12.)))
-                    .child(body),
-            )
-        })
-        .into_any_element()
-}
-
-fn line(
-    face: Face,
-    focus: &gpui_kit::FocusHandle,
-    toggle: Rc<dyn Fn(&mut App)>,
-    cx: &mut App,
-) -> impl IntoElement {
-    // Nothing depends on colour: a running or failed row carries its status as a word too.
-    let word = matches!(face.tone, Tone::Busy | Tone::Failed).then(|| face.tone.word());
-    let name = face.title.as_ref().map_or_else(
-        || face.label.clone(),
-        |title| format!("{} {}", face.label, title),
-    );
-    let name = match word {
-        Some(word) => format!("{name} {word}"),
-        None => name,
-    };
-    let value = format!(
-        "{} · {}",
-        pick(face.fold.open(), "expanded", "collapsed"),
-        face.tone.word()
-    );
-    let tooltip = face.title.clone();
-    let id = face.id.clone();
-    let expandable = face.fold.expandable();
-    let toggle: Rc<dyn Fn(&mut App)> = if expandable { toggle } else { Rc::new(|_| {}) };
-    let hint = SharedString::from(face.word);
-    let row = disclosure(id, focus, face.fold.open(), expandable, toggle, cx);
-    content(row, face, cx)
-        .ui_observe_as(Facts {
-            role: gpui_kit::Role::Button,
-            name: name.into(),
-            value: Some(value.into()),
-            disabled: false,
-            selected: None,
-            focus: Some(focus.clone()),
-            hint: Some(hint),
-        })
-        .tab_stop(expandable)
-        .h(px(row_height(cx)))
-        .flex()
-        .items_center()
-        .gap_2()
-        .pr_2()
-        .rounded(cx.theme().radius)
-        .when_some(tooltip, |line, tip| {
-            line.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        })
-}
-
-pub(super) fn disclosure(
-    id: ElementId,
-    focus: &FocusHandle,
-    open: bool,
-    has_body: bool,
-    toggle: Rc<dyn Fn(&mut App)>,
-    cx: &App,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let muted = cx.theme().muted_foreground;
-    let chevron = if has_body {
-        Icon::new(if open {
-            IconName::ChevronDown
-        } else {
-            IconName::ChevronRight
-        })
-        .xsmall()
-        .text_color(muted)
-        .into_any_element()
-    } else {
-        div().w(px(12.)).flex_none().into_any_element()
-    };
-    let on_key = toggle.clone();
-    div()
-        .id(id)
-        .track_focus(focus)
-        .hover(|row| row.bg(cx.theme().list_hover))
-        .focus_visible(|row| row.border_1().border_color(cx.theme().ring))
-        .on_click(move |_, _, cx| toggle(cx))
-        .on_key_down(move |event: &KeyDownEvent, _, cx| {
-            if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                on_key(cx);
-            }
-        })
-        .child(chevron)
-}
-
-fn content(
-    row: gpui_kit::Stateful<gpui_kit::Div>,
-    face: Face,
-    cx: &mut App,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let muted = cx.theme().muted_foreground;
-    let foreground = cx.theme().foreground;
-    let label_color = match (face.tone, face.fold.open()) {
-        (Tone::Failed, _) => Tone::Failed.color(cx),
-        (Tone::Busy, _) => Tone::Busy.color(cx),
-        (_, true) => foreground,
-        _ => muted,
-    };
-    let mut line = row.child(
-        div()
-            .w(px(16.))
-            .flex()
-            .justify_center()
-            .child(Icon::new(face.icon).xsmall().text_color(muted)),
-    );
-    if matches!(face.tone, Tone::Busy | Tone::Waiting | Tone::Failed) {
-        line = line.child(div().flex_none().child(face.tone.mark(cx)));
-    }
-    line = line.child(
-        div()
-            .type_body(cx)
-            .font_weight(face.weight)
-            .whitespace_nowrap()
-            .text_color(label_color)
-            .child(face.label),
-    );
-    if matches!(face.tone, Tone::Busy | Tone::Failed) {
-        line = line.child(
-            div()
-                .flex_none()
-                .type_caption(cx)
-                .text_color(face.tone.color(cx))
-                .child(face.tone.word()),
-        );
-    }
-    if let Some(text) = face.title {
-        let title = div()
-            .min_w_0()
-            .overflow_hidden()
-            .text_ellipsis()
-            .whitespace_nowrap()
-            .text_color(foreground)
-            .child(text);
-        let title = if face.title_mono {
-            title
-                .font_family(cx.theme().mono_font_family.clone())
-                .type_small(cx)
-        } else {
-            title.type_small(cx)
-        };
-        line = line.child(title);
-    }
-    if let Some(badge) = face.badge {
-        line = line.child(
-            div()
-                .flex_none()
-                .h(px(16.))
-                .px(px(4.))
-                .flex()
-                .items_center()
-                .rounded(px(4.))
-                .border_1()
-                .border_color(cx.theme().border)
-                .type_caption(cx)
-                .text_color(muted)
-                .child(badge),
-        );
-    }
-    if !face.icons.is_empty() {
-        line = line.child(div().flex().flex_none().gap(px(2.)).children(face.icons));
-    }
-    if let Some(meta) = face.meta {
-        line = line.child(
-            div()
-                .ml_auto()
-                .pl(px(12.))
-                .flex_none()
-                .whitespace_nowrap()
-                .type_caption(cx)
-                .text_color(muted)
-                .child(meta),
-        );
-    }
-    line
 }
