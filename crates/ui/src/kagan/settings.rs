@@ -135,7 +135,7 @@ impl SettingsState {
                 cx.notify();
             }
         });
-        let branch_prefix = cx.new(|cx| InputState::new(window, cx).placeholder("bb/"));
+        let branch_prefix = cx.new(|cx| InputState::new(window, cx).placeholder("feat/"));
         // The prefix is saved on Enter or when the field loses focus; a bad one stays unsaved.
         let branch_watch = cx.subscribe_in(
             &branch_prefix,

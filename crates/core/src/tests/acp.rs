@@ -881,7 +881,10 @@ fn heard_in(path: &Path, cx: &mut TestAppContext) -> String {
     loop {
         cx.run_until_parked();
         if let Ok(text) = std::fs::read_to_string(path) {
-            return text;
+            // The fake writes the file with `fs::write`, so it can be seen empty first.
+            if !text.trim().is_empty() {
+                return text;
+            }
         }
         assert!(
             std::time::Instant::now() < deadline,
