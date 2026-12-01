@@ -6,7 +6,7 @@ use gpui_kit::component::FocusableExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Hsla, InteractiveElement as _, IntoElement,
@@ -21,14 +21,16 @@ use super::saved;
 use super::{COLUMNS, CONTEXT, CUSTOM_CONTEXT, GRID_CONTEXT, Mode, Picker, Programs};
 use super::{CloseCustomCommand, RetryPrograms};
 use crate::kagan::controls::program_key;
-use crate::kagan::controls::{control, dispatch, note};
+use crate::kagan::controls::{CONTROL_HEIGHT, control, dispatch, note};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 // A card fills its column and is this tall: the mark on top, the name, then its caption.
 const CARD_HEIGHT: f32 = 96.;
+// The mark, the name and the caption sit this far apart.
+const CARD_GAP: f32 = 6.;
 // The grid shows this many rows of cards, then scrolls: three rows hold nine cards, and a tenth
-// scrolls into view. Three rows and the Start row fit a 720-point window.
+// scrolls into view.
 const VISIBLE_ROWS: f32 = 3.;
 
 #[derive(IntoElement)]
@@ -85,10 +87,28 @@ impl RenderOnce for ProgramCard {
             .h(px(CARD_HEIGHT))
             .px_2()
             .py_1()
-            .rounded(cx.theme().radius)
+            .relative()
+            .overflow_hidden()
+            .rounded(cx.theme().radius_lg)
             .border_1()
-            .border_color(cx.theme().border)
+            .border_color(if self.selected {
+                crate::theme::brand_color(cx)
+            } else {
+                cx.theme().border
+            })
             .when(self.selected, |card| card.bg(cx.theme().secondary))
+            .when(self.selected, |card| {
+                // The chosen card's own edge, inside the corner, so it reads as chosen and not hovered.
+                card.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .bottom_0()
+                        .w(px(2.))
+                        .bg(crate::theme::brand_color(cx)),
+                )
+            })
             .on_click(move |_, window, cx| {
                 _ = picker.update(cx, |this, cx| this.pick(index, window, cx));
             })
@@ -97,7 +117,7 @@ impl RenderOnce for ProgramCard {
                     .size_full()
                     .items_center()
                     .justify_center()
-                    .gap_1()
+                    .gap(px(CARD_GAP))
                     .child(program_mark(&self.program, cx))
                     .child(
                         div()
@@ -105,6 +125,7 @@ impl RenderOnce for ProgramCard {
                             .ui_container()
                             .max_w_full()
                             .type_body(cx)
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
                             .whitespace_nowrap()
                             .text_ellipsis()
                             .aria_label(name.clone())
@@ -128,7 +149,7 @@ impl RenderOnce for ProgramCard {
 }
 
 // The Custom command button under the grid. It opens the program line fields below it.
-fn custom_toggle(open: bool) -> AnyElement {
+fn custom_toggle(open: bool, cx: &App) -> AnyElement {
     let label = if open {
         "Hide custom command"
     } else {
@@ -141,10 +162,19 @@ fn custom_toggle(open: bool) -> AnyElement {
             "custom-command-toggle",
             Facts::button(label),
             Button::new("custom-command-toggle-button")
-                .small()
                 .outline()
-                .icon(gpui_kit::assets::IconName::SquareTerminal)
-                .label(label)
+                .h(px(CONTROL_HEIGHT))
+                .px(px(space(SpaceStep::Md, cx)))
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(
+                            Icon::new(gpui_kit::assets::IconName::SquareTerminal)
+                                .with_size(px(14.)),
+                        )
+                        .child(div().type_body(cx).child(label)),
+                )
                 .on_click(dispatch(crate::kagan::ToggleCustomCommand)),
         ))
         .into_any_element()
@@ -188,7 +218,7 @@ fn programs_failed(message: &str, muted: Hsla, cx: &App) -> AnyElement {
 
 impl Picker {
     fn grid(&self, cx: &mut Context<Self>) -> AnyElement {
-        let gap = space(SpaceStep::Sm, cx);
+        let gap = space(SpaceStep::Md, cx);
         let height = px(VISIBLE_ROWS * CARD_HEIGHT + (VISIBLE_ROWS - 1.) * gap);
         let picker: WeakEntity<Picker> = cx.weak_entity();
         let cards = &self.cards;
@@ -273,20 +303,25 @@ impl Render for Picker {
                 }
                 this.confirm(cx);
             }))
-            .child(control(
-                "program-search",
-                Facts::input("Search programs", &self.search, cx),
-                Input::new(&self.search)
-                    // One ring: the field's own border in the focus token, inside its bounds, so no
-                    // parent clips it. The outer ring doubled it.
-                    .focus_ring(false)
-                    .border_color(super::list::focus_border(
-                        self.search.focus_handle(cx).is_focused(window),
-                        cx,
-                    ))
-                    .text_size(gpui_kit::px(crate::theme::type_body(cx)))
-                    .small(),
-            ))
+            .child(
+                control(
+                    "program-search",
+                    Facts::input("Search programs", &self.search, cx),
+                    Input::new(&self.search)
+                        // One ring: the field's own border in the focus token, inside its bounds, so
+                        // no parent clips it. The outer ring doubled it.
+                        .focus_ring(false)
+                        .border_color(super::list::focus_border(
+                            self.search.focus_handle(cx).is_focused(window),
+                            cx,
+                        ))
+                        .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+                        .min_h(px(CONTROL_HEIGHT))
+                        .small(),
+                )
+                .flex()
+                .h(px(CONTROL_HEIGHT)),
+            )
             .when(!matched && matches!(self.state, Programs::Loaded), |this| {
                 this.child(
                     div()
@@ -305,7 +340,12 @@ impl Render for Picker {
                 )
             })
             .child(body)
-            .child(custom_toggle(custom))
+            // 8 above the grid's own 8: sixteen between the grid and the button.
+            .child(
+                div()
+                    .pt(px(space(SpaceStep::Sm, cx)))
+                    .child(custom_toggle(custom, cx)),
+            )
             .when_some(reason, |this, reason| {
                 this.child(note("program-reason", reason, muted, cx))
             })

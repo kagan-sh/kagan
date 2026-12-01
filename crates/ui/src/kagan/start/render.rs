@@ -1,24 +1,30 @@
-use crate::theme::TypeScale as _;
+use crate::theme::{SpaceStep, TypeScale as _, space};
 use gpui_kit::Role;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    rems,
+    px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProjectId, ProjectKind, ProjectOp};
 use std::path::PathBuf;
 
 use super::{CONTROLS_CONTEXT, LeaveStart, START_CONTEXT, StartThread, project_kind};
-use crate::kagan::controls::{Selected, bound_strokes, control, keys_text, note};
+use crate::kagan::controls::{
+    CONTROL_HEIGHT, SEGMENT_WIDTH, Selected, bound_strokes, control, keys_text, note,
+};
 use crate::kagan::{Kagan, UseChatLink, UseTerminalLink};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+
+// The form is one left-aligned column this wide, however wide the center is.
+const COLUMN_WIDTH: f32 = 760.;
+// The key that starts the thread sits this far from Start's label.
+const KEY_GAP: f32 = 6.;
 impl Kagan {
     pub(in crate::kagan) fn render_start(
         &self,
@@ -34,12 +40,13 @@ impl Kagan {
         let kind = project_kind(project, cx);
         let heading = self.start_heading(&name);
         let ready = self.start_ready(kind, cx);
+        let section = space(SpaceStep::Xl, cx);
         // The column is as tall as the window, less its top offset, so the fields scroll inside it
         // and the actions stay its last child, under the fields.
         v_flex()
             .id("start-form")
             .size_full()
-            .items_center()
+            .items_start()
             .key_context(START_CONTEXT)
             .when_some(self.start.form_focus.clone(), |form, focus| {
                 form.track_focus(&focus).tab_stop(false)
@@ -53,12 +60,12 @@ impl Kagan {
             .child(
                 v_flex()
                     .w_full()
-                    .max_w(rems(40.))
+                    .max_w(px(COLUMN_WIDTH))
                     .h_full()
                     .min_h_0()
-                    .pt_16()
-                    .px_4()
-                    .pb_4()
+                    .pt(px(section))
+                    .px(px(section))
+                    .pb(px(space(SpaceStep::Lg, cx)))
                     .key_context(CONTROLS_CONTEXT)
                     .child(
                         v_flex()
@@ -70,34 +77,30 @@ impl Kagan {
                             .child(
                                 v_flex()
                                     .flex_shrink_0()
-                                    .gap_4()
-                                    .pb_4()
+                                    .gap(px(section))
+                                    .pb(px(space(SpaceStep::Lg, cx)))
+                                    .child(
+                                        div()
+                                            .id("start-prompt")
+                                            .ui_container()
+                                            .aria_label(heading.clone())
+                                            .type_title(cx)
+                                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                            .child(heading),
+                                    )
                                     .child(
                                         v_flex()
-                                            .gap_4()
+                                            .gap_2()
                                             .child(
                                                 div()
-                                                    .id("start-prompt")
+                                                    .id("program-caption")
                                                     .ui_container()
-                                                    .aria_label(heading.clone())
-                                                    .type_title(cx)
-                                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                                    .child(heading),
+                                                    .type_small(cx)
+                                                    .text_color(cx.theme().muted_foreground)
+                                                    .aria_label("Program")
+                                                    .child("Program"),
                                             )
-                                            .child(
-                                                v_flex()
-                                                    .gap_2()
-                                                    .child(
-                                                        div()
-                                                            .id("program-caption")
-                                                            .ui_container()
-                                                            .type_caption(cx)
-                                                            .text_color(cx.theme().muted_foreground)
-                                                            .aria_label("Program")
-                                                            .child("Program"),
-                                                    )
-                                                    .child(self.picker.clone()),
-                                            ),
+                                            .child(self.picker.clone()),
                                     )
                                     .children(kind.map(|kind| self.render_folder(kind, window, cx)))
                                     .children(self.run_as(window, cx))
@@ -140,6 +143,8 @@ impl Kagan {
                 };
                 crate::kagan::controls::segment(format!("{id}-segment"), mark, cx)
                     .type_body(cx)
+                    .h_full()
+                    .min_w(px(SEGMENT_WIDTH))
                     .disabled(starting)
                     .child(control(
                         id,
@@ -154,6 +159,9 @@ impl Kagan {
                     .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
             };
         let row = crate::kagan::controls::segments(cx)
+            .id("run-as-segments")
+            .ui_container()
+            .h(px(CONTROL_HEIGHT))
             .when_some(focus, |row, focus| row.track_focus(&focus).tab_stop(false))
             .when(focused, |row| row.border_color(cx.theme().ring))
             .child(toggle(
@@ -175,7 +183,7 @@ impl Kagan {
                     div()
                         .id("run-as-caption")
                         .ui_container()
-                        .type_caption(cx)
+                        .type_small(cx)
                         .text_color(cx.theme().muted_foreground)
                         .aria_label("Run as")
                         .child("Run as"),
@@ -214,8 +222,9 @@ impl Kagan {
             "start-cancel",
             Facts::button("Cancel"),
             Button::new("start-cancel-button")
-                .small()
-                .outline()
+                .ghost()
+                .h(px(CONTROL_HEIGHT))
+                .px(px(space(SpaceStep::Md, cx)))
                 .child(div().type_body(cx).child("Cancel"))
                 .on_click(cx.listener(|this, _, window, cx| this.leave_start(window, cx))),
         );
@@ -227,12 +236,13 @@ impl Kagan {
             },
             Button::new("start-button-control")
                 .primary()
-                .small()
+                .h(px(CONTROL_HEIGHT))
+                .px(px(space(SpaceStep::Lg, cx)))
                 .loading(self.start.starting)
                 .disabled(!ready)
                 .child(
                     h_flex()
-                        .gap_2()
+                        .gap(px(KEY_GAP))
                         .items_center()
                         .child(div().type_body(cx).child(label))
                         .child(
@@ -241,15 +251,18 @@ impl Kagan {
                                 .ui_container()
                                 .aria_label(keys_text(&keys))
                                 .flex()
-                                .gap_1()
-                                .children(keys.into_iter().map(Kbd::new)),
+                                .items_center()
+                                .child(
+                                    Icon::new(gpui_kit::assets::IconName::CornerDownLeft)
+                                        .with_size(px(12.)),
+                                ),
                         ),
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.start(window, cx))),
         );
         v_flex()
             .flex_shrink_0()
-            .gap_4()
+            .gap_2()
             .children(reason.map(|text| note("start-reason", text, muted, cx)))
             .child(
                 h_flex()

@@ -160,6 +160,7 @@ fn the_runs_in_sentence_says_where_each_choice_writes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
     click(cx, window, &format!("project-new-{}", project.id.0));
+    scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "worktree-hint"));
     let hint = label(cx, window, "worktree-hint");
     assert!(hint.starts_with("New folder on a branch from "), "{hint}");
@@ -497,6 +498,57 @@ fn show_script_starts_on_the_spine_of_the_note_above_it(cx: &mut TestAppContext)
     );
 }
 
+#[gpui_kit::test]
+fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (_repo, project) = committed_repo(cx, data.path());
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    wait_until(cx, |cx| shows(cx, window, "program-search"));
+    set_program(cx, window, &kagan, "claude");
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
+
+    let (column_x, _, column_width, _) = bounds(cx, window, "start-fields").unwrap();
+    for id in [
+        "program-search",
+        "program-list",
+        "custom-command-toggle",
+        "folder-segments",
+        "run-as-segments",
+        "branch-from",
+    ] {
+        let (x, _, _, _) = bounds(cx, window, id).unwrap();
+        assert!(
+            (x - column_x).abs() < 0.5,
+            "{id} starts at {x}, not {column_x}"
+        );
+    }
+    for id in [
+        "program-search",
+        "folder-segments",
+        "run-as-segments",
+        "branch-from",
+        "start-cancel",
+        "start",
+    ] {
+        let (_, _, _, height) = bounds(cx, window, id).unwrap();
+        assert!((height - 32.).abs() < 0.5, "{id} is {height} high, not 32");
+    }
+    let (cancel_x, _, cancel_width, _) = bounds(cx, window, "start-cancel").unwrap();
+    let (start_x, _, start_width, _) = bounds(cx, window, "start").unwrap();
+    assert!(
+        (start_x - (cancel_x + cancel_width) - 8.).abs() < 0.5,
+        "{start_x} vs {}",
+        cancel_x + cancel_width
+    );
+    assert!(
+        (start_x + start_width - (column_x + column_width)).abs() < 0.5,
+        "{} vs {}",
+        start_x + start_width,
+        column_x + column_width
+    );
+}
+
 /// Whether the element named `name` is checked, and whether it has focus.
 pub(in crate::tests) fn choice_checked(
     cx: &mut TestAppContext,
@@ -547,6 +599,7 @@ fn the_folder_choices_are_named_and_show_which_one_a_start_uses(cx: &mut TestApp
     let (_kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
     click(cx, window, &format!("project-new-{}", project.id.0));
+    scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "folder-project"));
     assert_eq!(label(cx, window, "folder-project"), "Project folder");
     assert_eq!(label(cx, window, "folder-worktree"), "New worktree");
