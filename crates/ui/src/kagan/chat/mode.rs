@@ -1,17 +1,18 @@
-//! The chip that names the agent's mode, and the menu that changes its modes and options.
+//! One chip per option the agent offers, and the menu that changes it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, Styled as _, WeakEntity, Window, div,
+    ParentElement as _, Role, SharedString, Styled as _, WeakEntity, Window, div, px,
 };
-use kg_domain::{ModeRisk, ThreadOption, ThreadOptionValue};
+use kg_domain::{MODE_CATEGORY, ModeRisk, ThreadOption, ThreadOptionValue};
 
 use super::ChatView;
 use super::composer::Shown;
@@ -20,29 +21,62 @@ use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-// The agent's own word for the mode it runs in, first in the bar. The menu holds every option the
-// agent offered, each value with the agent's description and a check on the one in force.
-pub(super) fn chip(
-    view: &ChatView,
-    shown: &Shown,
-    cx: &mut Context<ChatView>,
-) -> Option<AnyElement> {
+// A group longer than this opens the searchable overlay instead of a menu.
+const SEARCH_FROM: usize = 8;
+
+// The agent's own word for each option it offers, one chip each, in the order the session lists
+// them: mode first, then model, then effort, then any other group. Each chip opens only its own
+// group's menu, so mode, model and effort are three controls rather than three headings in one.
+pub(super) fn chips(view: &ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
     if !shown.chip() {
-        return None;
+        return Vec::new();
     }
-    let mode = view
+    let mut options: Vec<&ThreadOption> = view
         .transcript
         .options
         .iter()
-        .find(|option| option.is_mode())?;
-    let current = mode.current()?;
-    let risky = ModeRisk::of(&current.value, &current.name);
+        .filter(|option| option.current().is_some())
+        .collect();
+    options.sort_by_key(|option| rank(option));
+    options
+        .into_iter()
+        .filter_map(|option| {
+            let current = option.current()?.clone();
+            let open = view
+                .option_menu
+                .as_ref()
+                .is_some_and(|menu| menu.option.id == option.id);
+            Some(chip(option, &current, open, cx))
+        })
+        .collect()
+}
+
+fn rank(option: &ThreadOption) -> u8 {
+    match option.id.as_str() {
+        MODE_CATEGORY => 0,
+        "model" => 1,
+        "thought_level" => 2,
+        _ => 3,
+    }
+}
+
+fn chip(
+    option: &ThreadOption,
+    current: &ThreadOptionValue,
+    open: bool,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
+    let risky = option.is_mode() && ModeRisk::of(&current.value, &current.name);
     let label = SharedString::from(current.name.clone());
-    let tooltip = match &current.description {
-        Some(description) => format!("Mode: {}. {description}", current.name),
-        None => format!("Mode: {}", current.name),
+    let tooltip = match (&current.description, &option.description) {
+        (Some(description), _) | (None, Some(description)) => {
+            format!("{}: {}. {description}", option.name, current.name)
+        }
+        (None, None) => format!("{}: {}", option.name, current.name),
     };
-    let mut button = Button::new("chat-mode-button")
+    let id = format!("chat-option-{}", option.id);
+    let button_id = format!("{id}-button");
+    let mut button = Button::new(SharedString::from(button_id))
         .small()
         .label(label.clone())
         .accessibility_label(tooltip.clone())
@@ -54,54 +88,80 @@ pub(super) fn chip(
     } else {
         button.ghost()
     };
-    let options = view.transcript.options.clone();
+    let option = option.clone();
     let weak = cx.weak_entity();
-    Some(
-        control(
-            "chat-mode",
-            Facts {
-                value: Some(label.clone()),
-                ..Facts::button(label)
-            },
-            button.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| {
-                options_menu(menu, &options, &weak, cx)
-            }),
+    let facts = Facts {
+        value: Some(label.clone()),
+        ..Facts::button(label)
+    };
+    if option.values.len() >= SEARCH_FROM {
+        // A group too long to read by eye opens the searchable overlay, anchored to its chip.
+        let opened = option.clone();
+        let weak_open = weak.clone();
+        let weak_content = weak.clone();
+        return control(
+            ElementId::Name(id.clone().into()),
+            facts,
+            Popover::new(ElementId::Name(format!("chat-option-overlay-{id}").into()))
+                .anchor(Anchor::BottomLeft)
+                .appearance(false)
+                .open(open)
+                .on_open_change(move |open, window, cx| {
+                    let opened = opened.clone();
+                    _ = weak_open.update(cx, |this, cx| {
+                        if *open {
+                            this.open_option_menu(&opened, window, cx);
+                        } else {
+                            this.close_option_menu(window, cx);
+                        }
+                    });
+                })
+                .trigger(button)
+                .content(move |_, _, cx| {
+                    let card = weak_content
+                        .update(cx, |this, cx| {
+                            this.option_menu
+                                .as_ref()
+                                .map(|menu| super::option_menu::card(menu, &weak_content, cx))
+                        })
+                        .ok()
+                        .flatten();
+                    card.unwrap_or_else(|| div().into_any_element())
+                }),
         )
-        .into_any_element(),
+        .into_any_element();
+    }
+    control(
+        ElementId::Name(id.into()),
+        facts,
+        button.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+            options_menu(menu, &option, &weak)
+        }),
     )
+    .into_any_element()
 }
 
-fn options_menu(
-    menu: PopupMenu,
-    options: &[ThreadOption],
-    weak: &WeakEntity<ChatView>,
-    cx: &App,
-) -> PopupMenu {
-    // An agent may offer a great many values; the menu scrolls rather than run off the window.
-    let mut menu = menu.scrollable(true);
-    for (index, option) in options.iter().enumerate() {
-        if index > 0 {
-            menu = menu.separator();
-        }
-        menu = menu.item(group_title(&option.name));
-        for value in &option.values {
-            let chosen = value.value == option.value;
-            let id = format!("chat-mode-{}-{}", option.id, value.value);
-            let weak = weak.clone();
-            let chosen_option = option.id.clone();
-            let chosen_value = value.value.clone();
-            let risky = ModeRisk::of(&value.value, &value.name);
-            let name = value.name.clone();
-            menu = menu.item(
-                value_item(&id, value, chosen, cx).on_click(move |_, window, cx| {
-                    if risky {
-                        ask(&weak, &name, &chosen_option, &chosen_value, window, cx);
-                    } else {
-                        send(&weak, &chosen_option, &chosen_value, cx);
-                    }
-                }),
-            );
-        }
+// The values of one group, with the agent's description under each and a check on the one in
+// force. The chip already names the group, so the menu holds no heading.
+fn options_menu(menu: PopupMenu, option: &ThreadOption, weak: &WeakEntity<ChatView>) -> PopupMenu {
+    let mut menu = menu.scrollable(true).max_h(px(320.));
+    for value in &option.values {
+        let chosen = value.value == option.value;
+        let id = format!("chat-option-{}-{}", option.id, value.value);
+        let weak = weak.clone();
+        let chosen_option = option.id.clone();
+        let chosen_value = value.value.clone();
+        let risky = option.is_mode() && ModeRisk::of(&value.value, &value.name);
+        let name = value.name.clone();
+        menu = menu.item(
+            value_item(&id, value, chosen, risky).on_click(move |_, window, cx| {
+                if risky {
+                    ask(&weak, &name, &chosen_option, &chosen_value, window, cx);
+                } else {
+                    send(&weak, &chosen_option, &chosen_value, cx);
+                }
+            }),
+        );
     }
     menu
 }
@@ -114,7 +174,7 @@ fn send(weak: &WeakEntity<ChatView>, option: &str, value: &str, cx: &mut App) {
 }
 
 // A mode that asks nothing is one click away from every other mode, so it asks once here.
-fn ask(
+pub(super) fn ask(
     weak: &WeakEntity<ChatView>,
     name: &str,
     option: &str,
@@ -142,34 +202,12 @@ fn ask(
     });
 }
 
-// What a group is called: the agent's own name for the option, as a line above its values.
-fn group_title(name: &str) -> PopupMenuItem {
-    let name = name.to_owned();
-    let id = format!("chat-mode-{name}");
-    PopupMenuItem::element(move |_, cx| {
-        div()
-            .id(ElementId::Name(id.clone().into()))
-            .ui_observe_as(Facts::label(name.clone(), name.clone()))
-            .type_caption(cx)
-            .text_color(cx.theme().muted_foreground)
-            .child(name.clone())
-    })
-    .disabled(true)
-}
-
-fn value_item(id: &str, value: &ThreadOptionValue, chosen: bool, cx: &App) -> PopupMenuItem {
+fn value_item(id: &str, value: &ThreadOptionValue, chosen: bool, risky: bool) -> PopupMenuItem {
     let name = value.name.clone();
-    let risky = ModeRisk::of(&value.value, &value.name);
-    let color = if risky {
-        cx.theme().warning
-    } else {
-        cx.theme().foreground
-    };
-    let description = value.description.clone();
+    let value = value.clone();
     let id = id.to_owned();
+    let mark = format!("{id}-risk");
     PopupMenuItem::element(move |_, cx| {
-        let muted = cx.theme().muted_foreground;
-        let description = description.clone();
         div()
             .id(ElementId::Name(id.clone().into()))
             .ui_observe_as(Facts {
@@ -177,32 +215,65 @@ fn value_item(id: &str, value: &ThreadOptionValue, chosen: bool, cx: &App) -> Po
                 selected: Some(chosen),
                 ..Facts::button(name.clone())
             })
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_1()
-                    .when(risky, |row| {
-                        row.child(
-                            div()
-                                .id(ElementId::Name(format!("{id}-risk").into()))
-                                .ui_observe_as(Facts::label("Risk", "asks nothing"))
-                                .child(
-                                    Icon::new(IconName::TriangleAlert)
-                                        .xsmall()
-                                        .text_color(color),
-                                ),
-                        )
-                    })
-                    .child(
-                        div()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(color)
-                            .child(name.clone()),
-                    ),
-            )
-            .when_some(description, |row, description| {
-                row.child(div().type_caption(cx).text_color(muted).child(description))
-            })
+            .child(value_line(&value, risky, &mark, cx))
     })
     .checked(chosen)
+}
+
+// One option value as the menu and the overlay card both draw it: the name in the risk colour, a
+// triangle beside a mode that asks nothing, and the agent's description under it in muted. The
+// check on the value in force stays with each row, so the menu keeps it in the kit's slot.
+pub(super) fn value_line(
+    value: &ThreadOptionValue,
+    risky: bool,
+    mark: &str,
+    cx: &App,
+) -> gpui_kit::Div {
+    let muted = cx.theme().muted_foreground;
+    let color = if risky {
+        cx.theme().warning
+    } else {
+        cx.theme().foreground
+    };
+    let mut line = h_flex().items_center().gap_1().child(
+        div()
+            .min_w_0()
+            .overflow_hidden()
+            .text_ellipsis()
+            .whitespace_nowrap()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(color)
+            .child(value.name.clone()),
+    );
+    if risky {
+        line = line.child(
+            div()
+                .id(ElementId::Name(mark.to_owned().into()))
+                .flex_none()
+                .ui_observe_as(Facts::label("Risk", "asks nothing"))
+                .child(
+                    Icon::new(IconName::TriangleAlert)
+                        .xsmall()
+                        .text_color(color),
+                ),
+        );
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .min_w_0()
+        .child(line)
+        .when_some(value.description.clone(), |row, description| {
+            row.child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .type_caption(cx)
+                    .text_color(muted)
+                    .child(description),
+            )
+        })
 }

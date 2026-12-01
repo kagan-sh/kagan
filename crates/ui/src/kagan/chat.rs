@@ -2,22 +2,19 @@ use std::collections::BTreeSet;
 
 use crate::theme::TypeScale as _;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
-use gpui_kit::component::text::TextView;
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClipboardItem, Context, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Subscription, Window, div, px, relative,
+    AnyElement, App, AppContext as _, Context, FocusHandle, Focusable, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, StyleRefinement, Styled as _,
+    Subscription, Window, div, px,
 };
 use kg_core::{Workspace, WorkspaceEvent};
-use kg_domain::{Event, Op, Role as Speaker, ThreadId, ThreadOp, Timestamp, program_label};
+use kg_domain::{Event, Op, ThreadId, ThreadOp, program_label};
 
 use crate::kagan::attention;
-use crate::kagan::controls::control;
 use crate::kagan::{CancelTurn, Kagan};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -28,9 +25,13 @@ mod card;
 mod composer;
 mod embed;
 mod kind;
+mod message;
 mod mode;
+mod option_menu;
 mod part;
 mod work;
+
+use message::{message_view, notice_view};
 
 pub(crate) use embed::{Place, boxed, shown_threads};
 pub(crate) use kind::{cut, step};
@@ -47,6 +48,8 @@ pub(crate) struct ChatView {
     prompt: gpui_kit::Entity<TextareaState>,
     scroller: gpui_kit::Entity<MessageScrollerState>,
     more: BTreeSet<u64>,
+    // The long option group whose searchable overlay is open.
+    option_menu: Option<option_menu::Menu>,
     working: bool,
     notice: Option<SharedString>,
     sending: Option<gpui_kit::Task<()>>,
@@ -68,7 +71,7 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 8));
+        let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 6));
         let prompt_watch = cx.subscribe_in(&prompt, window, |this, _, event, window, cx| {
             if let InputEvent::PressEnter {
                 shift: false,
@@ -118,6 +121,7 @@ impl ChatView {
             prompt,
             scroller,
             more: BTreeSet::new(),
+            option_menu: None,
             working: false,
             notice: None,
             sending: None,
@@ -140,6 +144,18 @@ impl ChatView {
 
     pub(crate) fn thread(&self) -> &ThreadId {
         &self.thread
+    }
+
+    // What the list reports: how many rows it holds, the row at the top, and whether the reader
+    // has left the tail. The indicator draws from this state.
+    #[cfg(test)]
+    pub(crate) fn scroller_state(&self, cx: &App) -> (usize, usize, bool) {
+        let state = self.scroller.read(cx);
+        (
+            state.item_count(),
+            state.logical_scroll_top().item_ix,
+            state.is_scrolled_up(),
+        )
     }
 
     pub(crate) fn draft(&self, cx: &App) -> String {
@@ -420,9 +436,13 @@ impl ChatView {
         let muted = cx.theme().muted_foreground;
         let empty = self.transcript.rows.is_empty();
         let empty_text = composer::empty_text(self, cx);
+        // One rhythm for the whole transcript: 8 px at its ends, then 12 px under every top-level
+        // row, so a turn, its answer and the next turn read as three blocks.
         let list = MessageScroller::new("chat-rows", scroller, move |index, window, cx| {
             row_at(&weak, index, window, cx)
         })
+        .with_row_style(StyleRefinement::default().px(px(0.)).pb(px(0.)))
+        .with_list_style(StyleRefinement::default().pt(px(8.)).pb(px(8.)))
         .with_bottom_fade(cx.theme().background)
         .with_jump_button_label("Jump to latest");
         v_flex()
@@ -474,12 +494,18 @@ fn row_at(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let Some(row) = weak
-        .read_with(cx, |this, _| this.transcript.rows.get(index).cloned())
-        .ok()
-        .flatten()
-    else {
-        return working_row(cx);
+    // The list's own 8 px closes the transcript, so the last row carries no gap of its own.
+    let (row, tail) = weak
+        .read_with(cx, |this, _| {
+            (
+                this.transcript.rows.get(index).cloned(),
+                index + 1 == this.transcript.rows.len() + usize::from(this.working),
+            )
+        })
+        .unwrap_or((None, true));
+    let gap = if tail { 0. } else { 12. };
+    let Some(row) = row else {
+        return div().pb(px(gap)).child(working_row(cx)).into_any_element();
     };
     let open = weak
         .read_with(cx, |this, cx| this.is_open(index, cx))
@@ -489,7 +515,10 @@ fn row_at(
             this.answering(cx) && index + 1 == this.transcript.rows.len()
         })
         .unwrap_or(false);
-    work::row_element(&row, open, live, false, weak, window, cx)
+    div()
+        .pb(px(gap))
+        .child(work::row_element(&row, open, live, false, weak, window, cx))
+        .into_any_element()
 }
 
 fn working_row(cx: &mut App) -> AnyElement {
@@ -506,94 +535,4 @@ fn working_row(cx: &mut App) -> AnyElement {
         .child(crate::theme::Tone::Busy.mark(cx))
         .child("Working…")
         .into_any_element()
-}
-
-fn message_view(
-    id: u64,
-    role: Speaker,
-    text: &str,
-    at: Timestamp,
-    who: &str,
-    cx: &mut App,
-) -> AnyElement {
-    let user = role == Speaker::User;
-    let element = work::named("message", id);
-    let label = who.to_owned();
-    let copy = text.to_owned();
-    let wording = div()
-        .type_body(cx)
-        .text_color(cx.theme().foreground)
-        .child(TextView::markdown(
-            SharedString::from(format!("chat-message-md-{id}")),
-            text.to_owned(),
-        ));
-    let hover = h_flex()
-        .gap_2()
-        .items_center()
-        .invisible()
-        .group_hover("chat-message", gpui_kit::Styled::visible)
-        .child(
-            div()
-                .type_caption(cx)
-                .text_color(cx.theme().muted_foreground)
-                .child(clock(at)),
-        )
-        .child(control(
-            format!("chat-copy-{id}"),
-            Facts::button("Copy"),
-            Button::new(SharedString::from(format!("chat-copy-{id}-button")))
-                .small()
-                .ghost()
-                .icon(gpui_kit::assets::IconName::Copy)
-                .tooltip("Copy the message")
-                .on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                }),
-        ));
-    let body = if user {
-        v_flex().items_end().gap_1().child(
-            div()
-                .max_w(relative(0.8))
-                .bg(cx.theme().secondary)
-                .rounded(cx.theme().radius)
-                .px_3()
-                .py_2()
-                .child(wording),
-        )
-    } else {
-        v_flex().gap_1().child(wording)
-    }
-    .child(hover);
-    div()
-        .id(element)
-        .group("chat-message")
-        .ui_observe_as(Facts::label(
-            format!("{label}, {}", clock(at)),
-            text.to_owned(),
-        ))
-        .child(body)
-        .into_any_element()
-}
-
-fn notice_view(id: u64, text: &str, cx: &mut App) -> AnyElement {
-    div()
-        .id(work::named("notice", id))
-        .ui_observe_as(Facts::label(text.to_owned(), text.to_owned()))
-        .type_small(cx)
-        .text_color(cx.theme().muted_foreground)
-        .child(text.to_owned())
-        .into_any_element()
-}
-
-fn clock(at: Timestamp) -> SharedString {
-    jiff::Timestamp::from_millisecond(at.0).map_or_else(
-        |_| SharedString::default(),
-        |time| {
-            SharedString::from(
-                time.to_zoned_datetime(jiff::tz::TimeZone::system())
-                    .strftime("%H:%M")
-                    .to_string(),
-            )
-        },
-    )
 }

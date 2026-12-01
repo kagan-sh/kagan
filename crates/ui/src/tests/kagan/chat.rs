@@ -178,6 +178,26 @@ fn model(current: &str, values: &[(&str, &str)]) -> EventKind {
     }
 }
 
+fn effort(current: &str, values: &[(&str, &str)]) -> EventKind {
+    EventKind::Options {
+        options: vec![ThreadOption {
+            id: "thought_level".into(),
+            name: "Effort".into(),
+            category: Some("thought_level".into()),
+            description: None,
+            value: current.into(),
+            values: values
+                .iter()
+                .map(|(value, name)| ThreadOptionValue {
+                    value: (*value).into(),
+                    name: (*name).into(),
+                    description: None,
+                })
+                .collect(),
+        }],
+    }
+}
+
 // One answer carries every option the agent offered, so two helpers become one event.
 fn offers(events: Vec<EventKind>) -> EventKind {
     let mut offered = Vec::new();
@@ -1850,7 +1870,7 @@ fn a_chat_with_no_mode_offer_has_no_chip(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
     wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
     assert!(
-        !shows(cx, window, "chat-mode"),
+        !shows(cx, window, "chat-option-mode"),
         "no offer, no chip: an agent that names no mode shows none"
     );
 }
@@ -1861,9 +1881,9 @@ fn the_mode_menu_opens_above_the_chip(cx: &mut TestAppContext) {
         cx,
         vec![mode("default", &[("default", "Manual"), ("plan", "Plan")])],
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-mode"));
-    click(cx, window, "chat-mode");
-    wait_until(cx, |cx| shows(cx, window, "chat-mode-mode-plan"));
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    click(cx, window, "chat-option-mode");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
     let bounds = |cx: &mut TestAppContext, id: &str| {
         cx.update_window(window, |_, window, _| {
             crate::ui_registry::find(window, &ElementId::Name(id.into()))
@@ -1872,8 +1892,8 @@ fn the_mode_menu_opens_above_the_chip(cx: &mut TestAppContext) {
         .unwrap()
         .unwrap_or_else(|| panic!("{id}"))
     };
-    let last = bounds(cx, "chat-mode-mode-plan");
-    let chip = bounds(cx, "chat-mode");
+    let last = bounds(cx, "chat-option-mode-plan");
+    let chip = bounds(cx, "chat-option-mode");
     assert!(
         !last.intersects(&chip),
         "the menu clears its trigger: {last:?} against {chip:?}"
@@ -1896,12 +1916,12 @@ fn a_risky_mode_asks_once_and_cancel_keeps_it(cx: &mut TestAppContext) {
             ],
         )],
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-mode"));
-    click(cx, window, "chat-mode");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    click(cx, window, "chat-option-mode");
     wait_until(cx, |cx| {
-        shows(cx, window, "chat-mode-mode-bypassPermissions")
+        shows(cx, window, "chat-option-mode-bypassPermissions")
     });
-    click(cx, window, "chat-mode-mode-bypassPermissions");
+    click(cx, window, "chat-option-mode-bypassPermissions");
     wait_until(cx, |cx| dialog(cx, window));
     assert!(
         !shows(cx, window, "chat-notice"),
@@ -1913,13 +1933,16 @@ fn a_risky_mode_asks_once_and_cancel_keeps_it(cx: &mut TestAppContext) {
         !shows(cx, window, "chat-notice"),
         "cancel dispatches nothing"
     );
-    assert_eq!(value_of(cx, window, "chat-mode").as_deref(), Some("Manual"));
+    assert_eq!(
+        value_of(cx, window, "chat-option-mode").as_deref(),
+        Some("Manual")
+    );
 
-    click(cx, window, "chat-mode");
+    click(cx, window, "chat-option-mode");
     wait_until(cx, |cx| {
-        shows(cx, window, "chat-mode-mode-bypassPermissions")
+        shows(cx, window, "chat-option-mode-bypassPermissions")
     });
-    click(cx, window, "chat-mode-mode-bypassPermissions");
+    click(cx, window, "chat-option-mode-bypassPermissions");
     wait_until(cx, |cx| dialog(cx, window));
     cx.dispatch_action(
         window,
@@ -1951,25 +1974,25 @@ fn the_chip_names_the_mode_the_agent_runs_in(cx: &mut TestAppContext) {
             ],
         )],
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-mode"));
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
     assert_eq!(
-        value_of(cx, window, "chat-mode").as_deref(),
+        value_of(cx, window, "chat-option-mode").as_deref(),
         Some("Manual"),
         "the chip says the agent's own word"
     );
-    click(cx, window, "chat-mode");
-    wait_until(cx, |cx| shows(cx, window, "chat-mode-mode-default"));
+    click(cx, window, "chat-option-mode");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-default"));
     assert_eq!(
-        selected_of(cx, window, "chat-mode-mode-default"),
+        selected_of(cx, window, "chat-option-mode-default"),
         Some(true),
         "the menu marks the mode in force"
     );
     assert_eq!(
-        selected_of(cx, window, "chat-mode-mode-bypassPermissions"),
+        selected_of(cx, window, "chat-option-mode-bypassPermissions"),
         Some(false)
     );
     assert!(
-        shows(cx, window, "chat-mode-mode-bypassPermissions-risk"),
+        shows(cx, window, "chat-option-mode-bypassPermissions-risk"),
         "a mode that asks nothing carries the warning mark"
     );
 }
@@ -1980,7 +2003,7 @@ fn a_stopped_chat_offers_no_mode_chip(cx: &mut TestAppContext) {
         show_chat_with(cx, vec![mode("default", &[("default", "Manual")])]);
     wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
     assert!(
-        !shows(cx, window, "chat-mode"),
+        !shows(cx, window, "chat-option-mode"),
         "the chip belongs to a running agent"
     );
 }
@@ -2008,7 +2031,7 @@ fn an_open_question_takes_the_chip_with_the_box(cx: &mut TestAppContext) {
     reveal(cx, window, &id);
     wait_until(cx, |cx| shows(cx, window, "chat-approval-ask_mode"));
     assert!(
-        !shows(cx, window, "chat-mode"),
+        !shows(cx, window, "chat-option-mode"),
         "the card takes the box's place, so the box's chip goes with it"
     );
     let _ = kagan;
@@ -2020,10 +2043,10 @@ fn choosing_another_mode_sends_it_and_a_refusal_stays_in_the_box(cx: &mut TestAp
         cx,
         vec![mode("default", &[("default", "Manual"), ("plan", "Plan")])],
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-mode"));
-    click(cx, window, "chat-mode");
-    wait_until(cx, |cx| shows(cx, window, "chat-mode-mode-plan"));
-    click(cx, window, "chat-mode-mode-plan");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    click(cx, window, "chat-option-mode");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
+    click(cx, window, "chat-option-mode-plan");
     wait_until(cx, |cx| shows(cx, window, "chat-notice"));
     assert!(
         value_of(cx, window, "chat-notice").is_some_and(|text| text
@@ -2042,14 +2065,294 @@ fn choosing_a_model_names_it_in_the_refusal(cx: &mut TestAppContext) {
             model("sonnet", &[("sonnet", "Sonnet 5.5"), ("opus", "Opus 5.5")]),
         ])],
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-mode"));
-    click(cx, window, "chat-mode");
-    wait_until(cx, |cx| shows(cx, window, "chat-mode-model-opus"));
-    click(cx, window, "chat-mode-model-opus");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-model"));
+    click(cx, window, "chat-option-model");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-model-opus"));
+    click(cx, window, "chat-option-model-opus");
     wait_until(cx, |cx| shows(cx, window, "chat-notice"));
     assert!(
         value_of(cx, window, "chat-notice")
             .is_some_and(|text| text.contains("Could not change Model")),
         "the refusal names the option the person chose, not the mode"
     );
+}
+
+fn height_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> f32 {
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
+            .expect("an element")
+            .bounds
+            .size
+            .height
+            .as_f32()
+    })
+    .unwrap()
+}
+
+// A chat whose box takes typing, drawn on its own so the box has the window's keyboard.
+fn typing_chat(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<crate::kagan::chat::ChatView>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+) {
+    let (kagan, _window, data) = open(cx);
+    let id = run_shell(cx);
+    let handle = cx.add_window(|window, cx| {
+        crate::kagan::chat::ChatView::new(
+            id.clone(),
+            kagan.downgrade(),
+            crate::kagan::chat::Place::Center,
+            window,
+            cx,
+        )
+    });
+    let chat = handle.root(cx).unwrap();
+    let window: AnyWindowHandle = handle.into();
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    (chat, window, data)
+}
+
+#[gpui_kit::test]
+fn an_empty_box_is_one_line_and_a_draft_stops_at_six(cx: &mut TestAppContext) {
+    let (chat, window, _data) = typing_chat(cx);
+    let set = |cx: &mut TestAppContext, text: &str| {
+        cx.update_window(window, |_, window, cx| {
+            chat.update(cx, |chat, cx| chat.set_draft(text.into(), window, cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+
+    let empty = height_of(cx, window, "chat-prompt");
+    let boxed = height_of(cx, window, "chat-box");
+    assert!(
+        empty < 34.,
+        "an empty box is one input line, not two: {empty}"
+    );
+    assert!(
+        (80. ..120.).contains(&boxed),
+        "one line and its toolbar make a box of about 96: {boxed}"
+    );
+
+    set(cx, "one line");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("one line")
+    });
+    assert_eq!(
+        height_of(cx, window, "chat-prompt"),
+        empty,
+        "one line does not grow the box"
+    );
+
+    let lines = |count: usize| {
+        (1..=count)
+            .map(|line| format!("line {line}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    set(cx, &lines(6));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").is_some_and(|text| text.lines().count() == 6)
+    });
+    let six = height_of(cx, window, "chat-prompt");
+    assert!(six > empty, "six lines are taller than one: {six}");
+
+    set(cx, &lines(7));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").is_some_and(|text| text.lines().count() == 7)
+    });
+    assert_eq!(
+        height_of(cx, window, "chat-prompt"),
+        six,
+        "the seventh line scrolls: the box stops at six"
+    );
+}
+
+#[gpui_kit::test]
+fn a_new_row_grows_the_transcript_and_keeps_the_reading_position(cx: &mut TestAppContext) {
+    let (kagan, _window, data) = open(cx);
+    let id = seed_acp_thread(data.path());
+    let handle = cx.add_window(|window, cx| {
+        crate::kagan::chat::ChatView::new(
+            id.clone(),
+            kagan.downgrade(),
+            crate::kagan::chat::Place::Center,
+            window,
+            cx,
+        )
+    });
+    let chat = handle.root(cx).unwrap();
+    let window: AnyWindowHandle = handle.into();
+    cx.run_until_parked();
+    let state = |cx: &mut TestAppContext| {
+        let chat = chat.clone();
+        cx.update(|cx| chat.read(cx).scroller_state(cx))
+    };
+    assert_eq!(state(cx).0, 0, "nothing said yet");
+
+    // A message id per answer, so the log keeps one row each instead of one growing block.
+    let row = |seq: u64| Event {
+        thread_id: id.clone(),
+        seq,
+        at: Timestamp(2),
+        kind: EventKind::Message {
+            role: Role::Agent,
+            text: format!("answer {seq}"),
+            message_id: Some(format!("m{seq}")),
+            attachments: Vec::new(),
+        },
+    };
+    for seq in 1..=60 {
+        emit(cx, row(seq));
+    }
+    wait_until(cx, |cx| state(cx).0 == 60);
+    let (count, _, scrolled) = state(cx);
+    assert_eq!(count, 60);
+    assert!(!scrolled, "the transcript follows its tail");
+
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::scroll_within(
+            window,
+            &ElementId::Name("chat-message-60".into()),
+            None,
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(600.))),
+            cx,
+        )
+        .expect("the transcript scrolls");
+    })
+    .unwrap();
+    wait_until(cx, |cx| state(cx).2);
+    let (_, top, _) = state(cx);
+    assert!(top < 60, "the indicator shows a row above the last: {top}");
+
+    emit(cx, row(61));
+    wait_until(cx, |cx| state(cx).0 == 61);
+    let (count, moved, scrolled) = state(cx);
+    assert_eq!(count, 61, "a new row is a new row for the scroller");
+    assert!(scrolled, "a reader away from the tail stays off it");
+    assert!(
+        moved <= top + 1,
+        "the reading position holds: {moved} after {top}"
+    );
+}
+
+#[gpui_kit::test]
+fn every_option_group_gets_its_own_chip(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![offers(vec![
+            mode("default", &[("default", "Manual"), ("plan", "Plan")]),
+            model("opus", &[("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5")]),
+            effort("high", &[("low", "Low"), ("high", "High")]),
+        ])],
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-mode")
+            && shows(cx, window, "chat-option-model")
+            && shows(cx, window, "chat-option-thought_level")
+    });
+    assert_eq!(
+        value_of(cx, window, "chat-option-mode").as_deref(),
+        Some("Manual")
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-option-model").as_deref(),
+        Some("Opus 5.5")
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-option-thought_level").as_deref(),
+        Some("High")
+    );
+    let (first, _) = span(cx, window, "chat-option-mode").expect("the mode chip");
+    let (second, _) = span(cx, window, "chat-option-model").expect("the model chip");
+    let (third, _) = span(cx, window, "chat-option-thought_level").expect("the effort chip");
+    assert!(
+        first < second && second < third,
+        "mode, then model, then effort: {first} {second} {third}"
+    );
+
+    click(cx, window, "chat-option-model");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-model-sonnet"));
+    assert!(
+        !shows(cx, window, "chat-option-mode-plan"),
+        "a chip's menu holds only its own group"
+    );
+}
+
+#[gpui_kit::test]
+fn a_long_group_opens_a_searchable_overlay(cx: &mut TestAppContext) {
+    let models: Vec<(String, String)> = (0..82)
+        .map(|index| (format!("m{index}"), format!("Model {index}")))
+        .collect();
+    let offered: Vec<(&str, &str)> = models
+        .iter()
+        .map(|(value, name)| (value.as_str(), name.as_str()))
+        .collect();
+    let (_kagan, window, _data) = show_running_chat(cx, vec![model("m0", &offered)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-option-model"));
+    click(cx, window, "chat-option-model");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
+    assert!(
+        shows(cx, window, "chat-option-row-model-m0")
+            && shows(cx, window, "chat-option-row-model-m1"),
+        "the overlay lists the group from its first values"
+    );
+
+    // The search field has the keyboard when the overlay opens.
+    cx.simulate_input(window, "Model 7");
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-row-model-m7")
+            && !shows(cx, window, "chat-option-row-model-m1")
+    });
+    assert_eq!(
+        value_of(cx, window, "chat-option-count").as_deref(),
+        Some("11 of 82"),
+        "the count says what the query left"
+    );
+
+    // Enter picks the first match through the same path the menu uses.
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice")
+            .is_some_and(|text| text.contains("Could not change Model"))
+    });
+    assert!(
+        !shows(cx, window, "chat-option-overlay"),
+        "a pick closes it"
+    );
+
+    // Escape closes without picking and gives the keyboard back to the draft.
+    click(cx, window, "chat-option-model");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    wait_until(cx, |cx| !shows(cx, window, "chat-option-overlay"));
+    assert_eq!(focused_of(cx, window, "chat-prompt"), Some(true));
+}
+
+#[gpui_kit::test]
+fn a_short_group_still_opens_a_menu(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![mode(
+            "default",
+            &[
+                ("default", "Manual"),
+                ("plan", "Plan"),
+                ("review", "Review"),
+            ],
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    click(cx, window, "chat-option-mode");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
+    assert!(
+        !shows(cx, window, "chat-option-overlay"),
+        "three values are read by eye: a menu, not an overlay"
+    );
+    assert!(!shows(cx, window, "chat-option-row-mode-plan"));
 }

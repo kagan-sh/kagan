@@ -56,53 +56,37 @@ enum Mode {
 
 // The program cards: the programs that match the search, then the custom command card.
 pub(super) struct Cards {
-    all: Vec<Program>,
-    matches: Vec<Program>,
-    // An index into `matches`, or `matches.len()` for the custom command card.
-    cursor: usize,
-    query: String,
+    // The one search model every searchable list reads.
+    pub(super) search: crate::kagan::search::Search<Program>,
     loading: bool,
     // The cards in a row, as the last paint laid them out. Up and Down move by this many.
     columns: usize,
 }
 
+// A program matches on its name or on its command line.
+fn keeps(program: &Program, needle: &str) -> bool {
+    program.label.to_lowercase().contains(needle) || program.command.to_lowercase().contains(needle)
+}
+
 impl Cards {
     fn new() -> Self {
         Self {
-            all: Vec::new(),
-            matches: Vec::new(),
-            cursor: 0,
-            query: String::new(),
+            search: crate::kagan::search::Search::default(),
             loading: false,
             columns: usize::from(COLUMNS),
         }
     }
 
     fn search(&mut self, query: &str) {
-        // A change to the same text keeps the selection the person has made.
-        if query == self.query {
-            return;
-        }
-        query.clone_into(&mut self.query);
-        self.filter();
+        self.search.search(query, keeps);
     }
 
     fn filter(&mut self) {
-        let needle = self.query.to_lowercase();
-        self.matches = self
-            .all
-            .iter()
-            .filter(|program| {
-                program.label.to_lowercase().contains(&needle)
-                    || program.command.to_lowercase().contains(&needle)
-            })
-            .cloned()
-            .collect();
-        self.cursor = 0;
+        self.search.filter(keeps);
     }
 
     fn selected(&self) -> Option<&Program> {
-        self.matches.get(self.cursor)
+        self.search.selected()
     }
 }
 

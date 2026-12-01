@@ -1,15 +1,16 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    Styled as _, WeakEntity, Window, div, px,
 };
 use kg_domain::{PlanEntry, PlanStatus, ToolDiff};
 
 use crate::kagan::chat::ChatView;
 use crate::kagan::chat::part::ToolRow;
-use crate::theme::{Tone, TypeScale as _, added, terminal_color};
+use crate::theme::{Tone, TypeScale as _, added, terminal_color, type_mono};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use kg_domain::WorkKind;
@@ -160,19 +161,28 @@ fn mcp_out(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
 }
 
 pub(super) fn thought_body(row: u64, text: &str, cx: &mut App) -> impl IntoElement {
+    // The scroll area needs its own id: the kit keys one scroll handle per element id, so a
+    // shared call site would share one offset between every thought.
     div()
         .id(gpui_kit::ElementId::Name(
             format!("chat-thought-body-{row}").into(),
         ))
-        .max_h(px(BODY_MAX))
-        .overflow_y_scroll()
-        .type_small(cx)
-        .text_color(cx.theme().muted_foreground)
-        .child(gpui_kit::component::text::TextView::markdown(
-            SharedString::from(format!("chat-thought-md-{row}")),
-            text.to_owned(),
-        ))
         .ui_container()
+        .child(
+            div()
+                .max_h(px(BODY_MAX))
+                .overflow_y_scrollbar()
+                .id(gpui_kit::ElementId::Name(
+                    format!("chat-thought-{row}-scroll").into(),
+                ))
+                .type_body(cx)
+                .line_height(gpui_kit::relative(1.5))
+                .text_color(cx.theme().muted_foreground)
+                .child(gpui_kit::component::text::TextView::markdown(
+                    SharedString::from(format!("chat-thought-md-{row}")),
+                    text.to_owned(),
+                )),
+        )
 }
 
 pub(super) fn plan_body(row: u64, entries: &[PlanEntry], cx: &mut App) -> impl IntoElement {
@@ -333,22 +343,25 @@ fn output_fact(lines: &[&str]) -> Facts {
 }
 
 fn output_block(
-    name: String,
+    name: &str,
     lines: Vec<AnyElement>,
     fact: Option<Facts>,
     terminal: bool,
     cx: &mut App,
 ) -> AnyElement {
+    let id = gpui_kit::ElementId::Name(name.to_owned().into());
+    // A body taller than the block scrolls on its own, and its thumb shows where it is. The
+    // scroll area carries its own id so two blocks never share one scroll handle.
     let block = div()
-        .id(gpui_kit::ElementId::Name(name.into()))
         .max_h(px(BODY_MAX))
-        .overflow_y_scroll()
-        .px(px(8.))
-        .py(px(6.))
-        .mb(px(4.))
+        .overflow_y_scrollbar()
+        .id(gpui_kit::ElementId::Name(format!("{name}-scroll").into()))
+        .px_2()
+        .py_1_5()
+        .mb_1()
         .rounded(cx.theme().radius)
         .font_family(cx.theme().mono_font_family.clone())
-        .type_small(cx);
+        .text_size(px(type_mono(cx)));
     let block = if terminal {
         block
             .bg(terminal_color(kg_core::Color::Background, cx))
@@ -359,10 +372,15 @@ fn output_block(
             .border_color(cx.theme().border)
             .bg(cx.theme().secondary)
     }
-    .children(lines);
+    .children(lines)
+    .into_any_element();
     match fact {
-        Some(fact) => block.ui_observe_as(fact).into_any_element(),
-        None => block.into_any_element(),
+        Some(fact) => div()
+            .id(id)
+            .ui_observe_as(fact)
+            .child(block)
+            .into_any_element(),
+        None => div().id(id).child(block).into_any_element(),
     }
 }
 
@@ -377,7 +395,7 @@ fn plain_out(row: u64, output: Option<&str>, cx: &mut App) -> Option<AnyElement>
     let lines: Vec<&str> = output.lines().take(OUTPUT_LINES).collect();
     let fact = output_fact(&lines);
     let block = output_block(
-        format!("chat-output-{row}"),
+        &format!("chat-output-{row}"),
         lines
             .into_iter()
             .map(|line| output_line(line).into_any_element())
@@ -402,7 +420,7 @@ fn terminal_out(row: u64, output: Option<&str>, live: bool, cx: &mut App) -> Opt
     }
     let fact = output_fact(&lines);
     let block = output_block(
-        format!("chat-terminal-{row}"),
+        &format!("chat-terminal-{row}"),
         lines
             .into_iter()
             .map(|line| output_line(line).into_any_element())
@@ -461,7 +479,7 @@ fn diff_out(
         }
     }
     Some(output_block(
-        format!("chat-diff-{row}"),
+        &format!("chat-diff-{row}"),
         lines,
         None,
         true,
