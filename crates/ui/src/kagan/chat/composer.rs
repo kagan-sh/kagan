@@ -219,7 +219,7 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
             div()
                 .id("chat-stopped")
                 .px_3()
-                .pb_1()
+                .py_1()
                 .w_full()
                 .min_w_0()
                 .text_ellipsis()
@@ -233,7 +233,7 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
                 .id("chat-notice")
                 .ui_observe_as(Facts::label("Notice", notice.clone()))
                 .px_3()
-                .pb_1()
+                .py_1()
                 .w_full()
                 .min_w_0()
                 .text_ellipsis()
@@ -247,7 +247,7 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
 
 fn area(view: &ChatView, stopped: bool, hint: &str, cx: &App) -> impl IntoElement {
     let value = view.prompt.read(cx).value().to_string();
-    div().relative().overflow_hidden().child(
+    div().relative().overflow_hidden().min_h(px(48.)).child(
         div()
             .id("chat-prompt")
             .ui_observe_as(Facts {
@@ -281,7 +281,7 @@ fn toolbar(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> An
         .items_center()
         .gap_2()
         .px_2()
-        .pb_2()
+        .py_2()
         .children(super::mode::chip(view, shown, cx))
         .children(crate::kagan::header::prompt(cx))
         .children(menu)
@@ -486,7 +486,7 @@ fn context_row(view: &ChatView, cx: &App) -> Option<AnyElement> {
             .items_center()
             .gap_2()
             .px_1()
-            .type_caption(cx)
+            .type_small(cx)
             .text_color(cx.theme().muted_foreground)
             .children(branch.map(|branch| {
                 h_flex()

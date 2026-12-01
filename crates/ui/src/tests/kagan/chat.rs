@@ -2053,3 +2053,164 @@ fn choosing_a_model_names_it_in_the_refusal(cx: &mut TestAppContext) {
         "the refusal names the option the person chose, not the mode"
     );
 }
+
+fn height_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> f32 {
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
+            .expect("an element")
+            .bounds
+            .size
+            .height
+            .as_f32()
+    })
+    .unwrap()
+}
+
+// A chat whose box takes typing, drawn on its own so the box has the window's keyboard.
+fn typing_chat(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<crate::kagan::chat::ChatView>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+) {
+    let (kagan, _window, data) = open(cx);
+    let id = run_shell(cx);
+    let handle = cx.add_window(|window, cx| {
+        crate::kagan::chat::ChatView::new(
+            id.clone(),
+            kagan.downgrade(),
+            crate::kagan::chat::Place::Center,
+            window,
+            cx,
+        )
+    });
+    let chat = handle.root(cx).unwrap();
+    let window: AnyWindowHandle = handle.into();
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    (chat, window, data)
+}
+
+#[gpui_kit::test]
+fn an_empty_box_is_one_line_and_a_draft_stops_at_six(cx: &mut TestAppContext) {
+    let (chat, window, _data) = typing_chat(cx);
+    let set = |cx: &mut TestAppContext, text: &str| {
+        cx.update_window(window, |_, window, cx| {
+            chat.update(cx, |chat, cx| chat.set_draft(text.into(), window, cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+
+    let empty = height_of(cx, window, "chat-prompt");
+    let boxed = height_of(cx, window, "chat-box");
+    assert!(
+        empty < 34.,
+        "an empty box is one input line, not two: {empty}"
+    );
+    assert!(
+        (80. ..120.).contains(&boxed),
+        "one line and its toolbar make a box of about 96: {boxed}"
+    );
+
+    set(cx, "one line");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("one line")
+    });
+    assert_eq!(
+        height_of(cx, window, "chat-prompt"),
+        empty,
+        "one line does not grow the box"
+    );
+
+    let lines = |count: usize| {
+        (1..=count)
+            .map(|line| format!("line {line}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    set(cx, &lines(6));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").is_some_and(|text| text.lines().count() == 6)
+    });
+    let six = height_of(cx, window, "chat-prompt");
+    assert!(six > empty, "six lines are taller than one: {six}");
+
+    set(cx, &lines(7));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").is_some_and(|text| text.lines().count() == 7)
+    });
+    assert_eq!(
+        height_of(cx, window, "chat-prompt"),
+        six,
+        "the seventh line scrolls: the box stops at six"
+    );
+}
+
+#[gpui_kit::test]
+fn a_new_row_grows_the_transcript_and_keeps_the_reading_position(cx: &mut TestAppContext) {
+    let (kagan, _window, data) = open(cx);
+    let id = seed_acp_thread(data.path());
+    let handle = cx.add_window(|window, cx| {
+        crate::kagan::chat::ChatView::new(
+            id.clone(),
+            kagan.downgrade(),
+            crate::kagan::chat::Place::Center,
+            window,
+            cx,
+        )
+    });
+    let chat = handle.root(cx).unwrap();
+    let window: AnyWindowHandle = handle.into();
+    cx.run_until_parked();
+    let state = |cx: &mut TestAppContext| {
+        let chat = chat.clone();
+        cx.update(|cx| chat.read(cx).scroller_state(cx))
+    };
+    assert_eq!(state(cx).0, 0, "nothing said yet");
+
+    // A message id per answer, so the log keeps one row each instead of one growing block.
+    let row = |seq: u64| Event {
+        thread_id: id.clone(),
+        seq,
+        at: Timestamp(2),
+        kind: EventKind::Message {
+            role: Role::Agent,
+            text: format!("answer {seq}"),
+            message_id: Some(format!("m{seq}")),
+            attachments: Vec::new(),
+        },
+    };
+    for seq in 1..=60 {
+        emit(cx, row(seq));
+    }
+    wait_until(cx, |cx| state(cx).0 == 60);
+    let (count, _, scrolled) = state(cx);
+    assert_eq!(count, 60);
+    assert!(!scrolled, "the transcript follows its tail");
+
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::scroll_within(
+            window,
+            &ElementId::Name("chat-message-60".into()),
+            None,
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(600.))),
+            cx,
+        )
+        .expect("the transcript scrolls");
+    })
+    .unwrap();
+    wait_until(cx, |cx| state(cx).2);
+    let (_, top, _) = state(cx);
+    assert!(top < 60, "the indicator shows a row above the last: {top}");
+
+    emit(cx, row(61));
+    wait_until(cx, |cx| state(cx).0 == 61);
+    let (count, moved, scrolled) = state(cx);
+    assert_eq!(count, 61, "a new row is a new row for the scroller");
+    assert!(scrolled, "a reader away from the tail stays off it");
+    assert!(
+        moved <= top + 1,
+        "the reading position holds: {moved} after {top}"
+    );
+}

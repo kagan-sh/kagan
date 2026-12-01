@@ -4,9 +4,9 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
-    Window, div, px,
+    AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    WeakEntity, Window, div, px,
 };
 use kg_domain::{Role, Timestamp, TurnOutcome, WorkKind};
 use std::rc::Rc;
@@ -23,6 +23,15 @@ pub(super) fn named(part: &'static str, id: impl std::fmt::Display) -> gpui_kit:
     gpui_kit::ElementId::Name(format!("chat-{part}-{id}").into())
 }
 
+// How one row is drawn right now: whether its body shows, whether it is the live one, and
+// whether its body hangs off a rail of its own.
+#[derive(Clone, Copy)]
+pub(super) struct Frame {
+    open: bool,
+    live: bool,
+    rail: bool,
+}
+
 // One match for a row, wherever it is drawn: the transcript's top level, or inside a fold.
 pub(super) fn row_element(
     row: &Row,
@@ -33,6 +42,11 @@ pub(super) fn row_element(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let frame = Frame {
+        open,
+        live,
+        rail: !indented,
+    };
     match &row.kind {
         RowKind::Message { role, text, at, .. } => {
             let who = weak
@@ -47,9 +61,9 @@ pub(super) fn row_element(
                 cx,
             )
         }
-        RowKind::Thought(thought) => thought_row(row, thought, live, open, weak, window, cx),
-        RowKind::Work(tool) => work_row(row, tool, indented, open, weak, window, cx),
-        RowKind::Bundle(members) => bundle_row(row, members, open, weak, window, cx),
+        RowKind::Thought(thought) => thought_row(row, thought, frame, weak, window, cx),
+        RowKind::Work(tool) => work_row(row, tool, frame, weak, window, cx),
+        RowKind::Bundle(members) => bundle_row(row, members, frame, weak, window, cx),
         RowKind::Notice(text) => super::notice_view(row.id, text, cx),
         RowKind::Turn(turn) => turn_row(row, turn, open, weak, window, cx),
     }
@@ -58,15 +72,15 @@ pub(super) fn row_element(
 pub(super) fn work_row(
     row: &Row,
     tool: &ToolRow,
-    indented: bool,
-    open: bool,
+    frame: Frame,
     weak: &WeakEntity<ChatView>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let kind = kind::of(&tool.call);
     let stage = tool.stage();
-    let body = open
+    let body = frame
+        .open
         .then(|| body::work_body(row.id, tool, &kind, weak, cx))
         .map(IntoElement::into_any_element);
     let face = face(
@@ -81,15 +95,15 @@ pub(super) fn work_row(
             meta: kind::meta(&kind, tool),
             icons: Vec::new(),
             word: kind.word(),
-            open,
-            has_body: kind::has_body(&kind, tool),
+            fold: Fold::of(kind::has_body(&kind, tool), frame.open),
             tone: match (tool.failed(), stage) {
                 (true, _) => Tone::Failed,
                 (false, ToolStage::Waiting) => Tone::Waiting,
                 (false, ToolStage::Running) => Tone::Busy,
                 (false, ToolStage::Settled) => Tone::Done,
             },
-            indent: if indented { px(24.) } else { px(4.) },
+            weight: FontWeight::NORMAL,
+            rail: frame.rail,
             body,
         },
         weak,
@@ -139,13 +153,12 @@ fn live_preview(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
 pub(super) fn thought_row(
     row: &Row,
     thought: &ThoughtRow,
-    live: bool,
-    open: bool,
+    frame: Frame,
     weak: &WeakEntity<ChatView>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let label = if live {
+    let label = if frame.live {
         "Thinking…".to_owned()
     } else {
         format!(
@@ -153,7 +166,8 @@ pub(super) fn thought_row(
             span_text(kind::span_of(thought.from, thought.to))
         )
     };
-    let body = open
+    let body = frame
+        .open
         .then(|| body::thought_body(row.id, &thought.text, cx))
         .map(IntoElement::into_any_element);
     face(
@@ -168,10 +182,10 @@ pub(super) fn thought_row(
             meta: None,
             icons: Vec::new(),
             word: "thought",
-            open,
-            has_body: !thought.text.is_empty(),
-            tone: if live { Tone::Busy } else { Tone::Done },
-            indent: px(4.),
+            fold: Fold::of(!thought.text.is_empty(), frame.open),
+            tone: if frame.live { Tone::Busy } else { Tone::Done },
+            weight: FontWeight::NORMAL,
+            rail: frame.rail,
             body,
         },
         weak,
@@ -183,7 +197,7 @@ pub(super) fn thought_row(
 pub(super) fn bundle_row(
     row: &Row,
     members: &[Row],
-    open: bool,
+    frame: Frame,
     weak: &WeakEntity<ChatView>,
     window: &mut Window,
     cx: &mut App,
@@ -243,7 +257,9 @@ pub(super) fn bundle_row(
             _ => None,
         })
         .collect();
-    let inner = open.then(|| members_under(members, false, weak, window, cx));
+    let inner = frame
+        .open
+        .then(|| members_under(members, false, weak, window, cx));
     face(
         Face {
             id: named("bundle", row.id),
@@ -256,10 +272,10 @@ pub(super) fn bundle_row(
             meta: span,
             icons,
             word: "bundle",
-            open,
-            has_body: !members.is_empty(),
+            fold: Fold::of(!members.is_empty(), frame.open),
             tone: Tone::Done,
-            indent: px(4.),
+            weight: FontWeight::NORMAL,
+            rail: frame.rail,
             body: inner,
         },
         weak,
@@ -308,14 +324,14 @@ pub(super) fn turn_row(
             meta: None,
             icons: Vec::new(),
             word: "turn",
-            open,
-            has_body: !members.is_empty(),
+            fold: Fold::of(!members.is_empty(), open),
             tone: if *outcome == TurnOutcome::Failed {
                 Tone::Failed
             } else {
                 Tone::Done
             },
-            indent: px(4.),
+            weight: FontWeight::MEDIUM,
+            rail: true,
             body,
         },
         weak,
@@ -344,10 +360,9 @@ fn members_under(
         })
         .collect();
     div()
-        .ml(px(22.))
-        .pl(px(10.))
-        .border_l_1()
-        .border_color(cx.theme().border)
+        .flex()
+        .flex_col()
+        .gap(px(6.))
         .children(children)
         .into_any_element()
 }
@@ -363,11 +378,39 @@ struct Face {
     meta: Option<String>,
     icons: Vec<AnyElement>,
     word: &'static str,
-    open: bool,
-    has_body: bool,
+    fold: Fold,
     tone: Tone,
-    indent: gpui_kit::Pixels,
+    weight: FontWeight,
+    // A body hangs off one 1 px rail under its own header. A row already inside a fold draws no
+    // second rail, so the transcript never stacks rails level after level.
+    rail: bool,
     body: Option<AnyElement>,
+}
+
+// What a row's body is doing: nothing to show, folded away, or open.
+#[derive(Clone, Copy)]
+enum Fold {
+    None,
+    Closed,
+    Open,
+}
+
+impl Fold {
+    fn of(expandable: bool, open: bool) -> Self {
+        match (expandable, open) {
+            (false, _) => Self::None,
+            (true, true) => Self::Open,
+            (true, false) => Self::Closed,
+        }
+    }
+
+    fn open(self) -> bool {
+        matches!(self, Self::Open)
+    }
+
+    fn expandable(self) -> bool {
+        !matches!(self, Self::None)
+    }
 }
 
 fn face(
@@ -385,16 +428,21 @@ fn face(
         })
     };
     let body = face.body.take();
+    let rail = face.rail;
     let line = line(face, &focus, toggle, cx);
     div()
         .child(line)
         .when_some(body, |row, body| {
             row.child(
                 div()
-                    .ml(px(22.))
-                    .pl(px(10.))
-                    .border_l_1()
-                    .border_color(cx.theme().border)
+                    .pt(px(6.))
+                    .when(rail, |body| {
+                        body.ml(px(10.))
+                            .pl(px(12.))
+                            .border_l_1()
+                            .border_color(cx.theme().border)
+                    })
+                    .when(!rail, |body| body.pl(px(12.)))
                     .child(body),
             )
         })
@@ -419,16 +467,15 @@ fn line(
     };
     let value = format!(
         "{} · {}",
-        pick(face.open, "expanded", "collapsed"),
+        pick(face.fold.open(), "expanded", "collapsed"),
         face.tone.word()
     );
     let tooltip = face.title.clone();
     let id = face.id.clone();
-    let indent = face.indent;
-    let expandable = face.has_body;
+    let expandable = face.fold.expandable();
     let toggle: Rc<dyn Fn(&mut App)> = if expandable { toggle } else { Rc::new(|_| {}) };
     let hint = SharedString::from(face.word);
-    let row = disclosure(id, focus, face.open, expandable, toggle, cx);
+    let row = disclosure(id, focus, face.fold.open(), expandable, toggle, cx);
     content(row, face, cx)
         .ui_observe_as(Facts {
             role: gpui_kit::Role::Button,
@@ -443,9 +490,8 @@ fn line(
         .h(px(row_height(cx)))
         .flex()
         .items_center()
-        .gap(px(6.))
-        .pr(px(8.))
-        .pl(indent)
+        .gap_2()
+        .pr_2()
         .rounded(cx.theme().radius)
         .when_some(tooltip, |line, tip| {
             line.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
@@ -495,7 +541,7 @@ fn content(
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let muted = cx.theme().muted_foreground;
     let foreground = cx.theme().foreground;
-    let label_color = match (face.tone, face.open) {
+    let label_color = match (face.tone, face.fold.open()) {
         (Tone::Failed, _) => Tone::Failed.color(cx),
         (Tone::Busy, _) => Tone::Busy.color(cx),
         (_, true) => foreground,
@@ -513,7 +559,8 @@ fn content(
     }
     line = line.child(
         div()
-            .type_small(cx)
+            .type_body(cx)
+            .font_weight(face.weight)
             .whitespace_nowrap()
             .text_color(label_color)
             .child(face.label),
