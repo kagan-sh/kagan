@@ -212,10 +212,10 @@ async fn a_claude_thread_gets_kagan_flags_env_and_skills(cx: &mut TestAppContext
     let plugin = Path::new(&args[3]);
     assert!(plugin.join(".claude-plugin/plugin.json").exists());
     assert!(plugin.join("skills/kg-cli/SKILL.md").exists());
-    assert!(plugin.join("skills/kg-plugin-port/SKILL.md").exists());
+    assert!(plugin.join("skills/kg-plugin-authoring/SKILL.md").exists());
     assert!(
         plugin
-            .join("skills/kg-plugin-port/references/mapping.md")
+            .join("skills/kg-plugin-authoring/references/chat.md")
             .exists()
     );
     assert!(plugin.join("skills/demo/notes.md").exists());
@@ -719,23 +719,6 @@ fn write_skill_as(root: &Path, folder: &str, name: &str, body: &str) {
 
 #[cfg(unix)]
 #[gpui_kit::test]
-async fn bb_skills_stay_out_of_the_plugin_tree(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    write_skill(
-        &fixture.dir.path().join(".bb/skills"),
-        "bb-project",
-        "project body",
-    );
-    let run = fixture.dir.path().join("claude-bb");
-    let (_id, _reap) = started(&fixture, &claude_line(&run), cx).await;
-    let (args, _env) = ran(&run);
-    let skills = PathBuf::from(&args[3]).join("skills");
-    assert!(!skills.join("bb-project").exists());
-    assert!(skills.join("kg-cli/SKILL.md").exists());
-}
-
-#[cfg(unix)]
-#[gpui_kit::test]
 async fn codex_and_kimi_share_workspace_links_without_touching_person_entries(
     cx: &mut TestAppContext,
 ) {
@@ -760,7 +743,7 @@ async fn codex_and_kimi_share_workspace_links_without_touching_person_entries(
         "---\nname: mine\ndescription: mine.\n---\n\nmine\n",
     )
     .unwrap();
-    let codex_run = fixture.dir.path().join("codex-bb");
+    let codex_run = fixture.dir.path().join("codex-run");
     let codex_program = fake_agent(&codex_run, "codex");
     let (codex_id, _codex_reap) = started(&fixture, codex_program.to_str().unwrap(), cx).await;
     ran(&codex_run);
@@ -792,7 +775,7 @@ async fn codex_and_kimi_share_workspace_links_without_touching_person_entries(
         "{exclude}"
     );
 
-    let kimi_run = fixture.dir.path().join("kimi-bb");
+    let kimi_run = fixture.dir.path().join("kimi-run");
     let kimi_program = fake_agent(&kimi_run, "kimi");
     let (kimi_id, _kimi_reap) = started(&fixture, kimi_program.to_str().unwrap(), cx).await;
     let (args, _env) = ran(&kimi_run);
@@ -817,7 +800,7 @@ async fn opencode_gets_the_composed_skills_in_its_own_folder(cx: &mut TestAppCon
         "user-skill",
         "user body",
     );
-    let run = fixture.dir.path().join("opencode-bb");
+    let run = fixture.dir.path().join("opencode-run");
     let program = fake_agent(&run, "opencode");
     let (_id, _reap) = started(&fixture, &format!("{} --person-arg", program.display()), cx).await;
     let (args, _env) = ran(&run);
@@ -845,7 +828,7 @@ async fn pi_gets_the_composed_skill_root_as_an_explicit_option(cx: &mut TestAppC
         "user-skill",
         "user body",
     );
-    let run = fixture.dir.path().join("pi-bb");
+    let run = fixture.dir.path().join("pi-run");
     let program = fake_agent(&run, "pi");
     let (project, checkout) = other_project(&fixture, cx).await;
     std::fs::write(fixture.dir.path().join("instructions.md"), "Call me Ada.\n").unwrap();

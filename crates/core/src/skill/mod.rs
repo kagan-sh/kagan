@@ -57,39 +57,6 @@ const BUNDLED: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        "kg-plugin-port",
-        &[
-            (
-                "SKILL.md",
-                include_str!("../../skills/kg-plugin-port/SKILL.md"),
-            ),
-            (
-                "references/checklist.md",
-                include_str!("../../skills/kg-plugin-port/references/checklist.md"),
-            ),
-            (
-                "references/events.md",
-                include_str!("../../skills/kg-plugin-port/references/events.md"),
-            ),
-            (
-                "references/job-loop.md",
-                include_str!("../../skills/kg-plugin-port/references/job-loop.md"),
-            ),
-            (
-                "references/mapping.md",
-                include_str!("../../skills/kg-plugin-port/references/mapping.md"),
-            ),
-            (
-                "references/powers.md",
-                include_str!("../../skills/kg-plugin-port/references/powers.md"),
-            ),
-            (
-                "references/themes-and-right-panels.md",
-                include_str!("../../skills/kg-plugin-port/references/themes-and-right-panels.md"),
-            ),
-        ],
-    ),
-    (
         "kg-skill-creator",
         &[(
             "SKILL.md",
