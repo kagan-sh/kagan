@@ -101,7 +101,7 @@ async fn a_split_skill_lists_the_reference_files_it_names(cx: &mut TestAppContex
     let fixture = Fixture::new(cx).await;
     let OpResult::Files(files) = op(
         Op::Skill(SkillOp::Files {
-            name: "kg-plugin-port".into(),
+            name: "kg-plugin-authoring".into(),
             project_id: Some(fixture.project.clone()),
         }),
         cx,

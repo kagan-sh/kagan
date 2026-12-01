@@ -212,10 +212,10 @@ async fn a_claude_thread_gets_kagan_flags_env_and_skills(cx: &mut TestAppContext
     let plugin = Path::new(&args[3]);
     assert!(plugin.join(".claude-plugin/plugin.json").exists());
     assert!(plugin.join("skills/kg-cli/SKILL.md").exists());
-    assert!(plugin.join("skills/kg-plugin-port/SKILL.md").exists());
+    assert!(plugin.join("skills/kg-plugin-authoring/SKILL.md").exists());
     assert!(
         plugin
-            .join("skills/kg-plugin-port/references/mapping.md")
+            .join("skills/kg-plugin-authoring/references/chat.md")
             .exists()
     );
     assert!(plugin.join("skills/demo/notes.md").exists());
