@@ -63,19 +63,30 @@ impl super::Store {
         };
         // The current log is the table less what a rewind took back. The `current_events` view
         // asks that question per row and finds no index for it, so one read of a busy log scans
-        // every later event for every event; the rewinds are read once here instead.
-        let rewinds = rewinds(&self.conn, thread_id)?;
-        let mut statement = self.conn.prepare(&format!(
-            "SELECT thread_id, seq, at, kind FROM events
-             WHERE thread_id = ?1 AND seq > ?2 ORDER BY seq {direction}"
-        ))?;
-        let events = statement
-            .query_map(params![Text(thread_id), after_seq.unwrap_or(0)], event_row)?
-            .filter(|row| match row {
-                Ok(event) => !rewinds.iter().any(|rewind| rewind.holds(event.seq)),
-                Err(_) => true,
-            })
-            .take(limit.map_or(usize::MAX, |limit| limit as usize))
+        // every later event for every event; the rewinds are gathered once here instead.
+        let events = self
+            .conn
+            .prepare(&format!(
+                "WITH rewinds AS MATERIALIZED (
+                     SELECT json_extract(kind, '$.data.beforeSeq') AS since, seq AS until
+                     FROM events
+                     WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'rewound'
+                 )
+                 SELECT thread_id, seq, at, kind FROM events
+                 WHERE thread_id = ?1 AND seq > ?2
+                   AND NOT EXISTS (
+                       SELECT 1 FROM rewinds WHERE events.seq >= since AND events.seq < until
+                   )
+                 ORDER BY seq {direction} LIMIT ?3"
+            ))?
+            .query_map(
+                params![
+                    Text(thread_id),
+                    after_seq.unwrap_or(0),
+                    limit.map_or(-1, i64::from)
+                ],
+                event_row,
+            )?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         Ok(events)
     }
@@ -171,34 +182,4 @@ fn event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Event> {
         at: Timestamp(row.get("at")?),
         kind: row.get::<_, Json<_>>("kind")?.0,
     })
-}
-
-// The seqs a rewind took back: from its `beforeSeq` up to the rewind itself.
-struct Rewind {
-    since: u64,
-    until: u64,
-}
-
-impl Rewind {
-    fn holds(&self, seq: u64) -> bool {
-        (self.since..self.until).contains(&seq)
-    }
-}
-
-fn rewinds(conn: &Connection, thread_id: &ThreadId) -> Result<Vec<Rewind>> {
-    let mut statement = conn.prepare(
-        "SELECT seq, json_extract(kind, '$.data.beforeSeq') FROM events
-         WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'rewound'",
-    )?;
-    let rows = statement.query_map([Text(thread_id)], |row| {
-        Ok((row.get::<_, u64>(0)?, row.get::<_, Option<u64>>(1)?))
-    })?;
-    let mut rewinds = Vec::new();
-    for row in rows {
-        let (until, since) = row?;
-        if let Some(since) = since {
-            rewinds.push(Rewind { since, until });
-        }
-    }
-    Ok(rewinds)
 }
