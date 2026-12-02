@@ -334,4 +334,19 @@ impl Workspace {
     pub fn queued(&self, id: &ThreadId) -> &[QueuedMessage] {
         self.runs.get(id).map_or(&[], |run| run.queue.rows())
     }
+
+    /// A chat whose agent takes prompts and does nothing with them, with a reply already running,
+    /// so a window test can type while it answers without starting a program.
+    #[cfg(any(test, feature = "test"))]
+    pub fn pretend_chat(&mut self, id: &ThreadId, cx: &mut gpui_kit::Context<Self>) {
+        self.run_mut(id).acp = Some(crate::thread::acp::Acp::fake(cx));
+        if let Some(thread) = self.threads.get(id) {
+            let now = cx.background_executor().now();
+            thread.update(cx, |thread, cx| {
+                thread.turn.apply(super::turn_state::Signal::Prompt, now);
+                thread.busy = thread.turn.open();
+                cx.notify();
+            });
+        }
+    }
 }

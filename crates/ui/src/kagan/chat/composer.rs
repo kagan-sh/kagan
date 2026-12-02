@@ -143,6 +143,7 @@ pub(super) fn composer(
         });
     }
     let cards = super::above::stack(view, window, cx);
+    let queued = super::queue::rows(view, cx);
     let place = match view.asked(cx) {
         Some((asked, total)) => {
             view.asking = true;
@@ -161,6 +162,7 @@ pub(super) fn composer(
                 .w_full()
                 .gap_2()
                 .children(cards)
+                .children(queued)
                 .child(place)
                 .children(context_row(view, cx)),
         )
@@ -365,20 +367,26 @@ fn action(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> Opt
         );
     }
     if matches!(shown.turn, Turn::Answering) {
+        // Two things to do while the agent answers: end the reply, or send this message anyway.
+        // Send waits its turn and Cmd+Enter steers it first, both said in its tooltip.
         return Some(
-            control(
-                "chat-cancel",
-                Facts::button("Cancel"),
-                Button::new("chat-cancel-button")
-                    .small()
-                    .ghost()
-                    .icon(IconName::CircleStop)
-                    .rounded(px(999.))
-                    .accessibility_label("Cancel")
-                    .tooltip("Cancel the agent's reply (Esc)")
-                    .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
-            )
-            .into_any_element(),
+            h_flex()
+                .items_center()
+                .gap_2()
+                .child(control(
+                    "chat-cancel",
+                    Facts::button("Cancel"),
+                    Button::new("chat-cancel-button")
+                        .small()
+                        .ghost()
+                        .icon(IconName::CircleStop)
+                        .rounded(px(999.))
+                        .accessibility_label("Cancel")
+                        .tooltip("Cancel the agent's reply (Esc)")
+                        .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
+                ))
+                .child(send(view, shown, cx))
+                .into_any_element(),
         );
     }
     if !shown.turn.running() {
@@ -396,26 +404,40 @@ fn action(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> Opt
             .into_any_element(),
         );
     }
-    Some(
-        control(
-            "chat-send",
-            Facts {
-                disabled: !shown.ready,
-                ..Facts::button("Send")
-            },
-            Button::new("chat-send-button")
-                .small()
-                .primary()
-                .icon(IconName::ArrowUp)
-                .rounded(px(999.))
-                .accessibility_label("Send")
-                .tooltip("Send (Enter). Shift+Enter adds a line.")
-                .loading(view.sending.is_some())
-                .disabled(!shown.ready)
-                .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
-        )
-        .into_any_element(),
+    Some(send(view, shown, cx))
+}
+
+fn send(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> AnyElement {
+    // The key that sends now is the platform's secondary modifier, so the tooltip names the key
+    // the person actually presses.
+    let steer = if cfg!(target_os = "macos") {
+        "Cmd+Enter"
+    } else {
+        "Ctrl+Enter"
+    };
+    let tip = if shown.turn.running() {
+        format!("Send (Enter) waits for the reply to end. {steer} steers it now.")
+    } else {
+        "Send (Enter). Shift+Enter adds a line.".to_owned()
+    };
+    control(
+        "chat-send",
+        Facts {
+            disabled: !shown.ready,
+            ..Facts::button("Send")
+        },
+        Button::new("chat-send-button")
+            .small()
+            .primary()
+            .icon(IconName::ArrowUp)
+            .rounded(px(999.))
+            .accessibility_label("Send")
+            .tooltip(tip)
+            .loading(view.sending.is_some())
+            .disabled(!shown.ready)
+            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
     )
+    .into_any_element()
 }
 
 impl ChatView {

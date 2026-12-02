@@ -49,6 +49,19 @@ impl Acp {
     pub(crate) fn close(&self) {
         self.commands.close();
     }
+
+    /// A connection that takes prompts and does nothing with them, so a window test can pass the
+    /// busy gate without starting an agent.
+    #[cfg(any(test, feature = "test"))]
+    pub(crate) fn fake(cx: &mut gpui_kit::Context<Workspace>) -> Self {
+        let (commands, prompts) = async_channel::unbounded();
+        let _connection = cx.background_spawn(async move { while prompts.recv().await.is_ok() {} });
+        Self {
+            commands,
+            raised: Vec::new(),
+            _connection,
+        }
+    }
 }
 
 pub(super) async fn start(
