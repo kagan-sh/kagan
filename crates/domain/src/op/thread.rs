@@ -174,6 +174,40 @@ pub enum ThreadOp {
         id: ThreadId,
         text: String,
     },
+    /// Send text now: cancel the agent's reply and send it as the next message. Without it, a send
+    /// while the reply runs waits its turn
+    Steer {
+        #[arg(env = "KG_THREAD_ID")]
+        id: ThreadId,
+        /// The text to send now
+        #[arg(required_unless_present = "message", conflicts_with = "message")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        /// The waiting message to send now, by its number in `thread queue`
+        #[arg(long, value_name = "ID")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<u64>,
+    },
+    /// Messages waiting for the agent's reply to end, in the order they send
+    Queue {
+        #[arg(env = "KG_THREAD_ID")]
+        id: ThreadId,
+    },
+    /// Change the text of a waiting message
+    EditQueued {
+        #[arg(env = "KG_THREAD_ID")]
+        id: ThreadId,
+        /// The message to change, by its number in `thread queue`
+        message: u64,
+        text: String,
+    },
+    /// Remove a waiting message, so it is never sent
+    Unqueue {
+        #[arg(env = "KG_THREAD_ID")]
+        id: ThreadId,
+        /// The message to remove, by its number in `thread queue`
+        message: u64,
+    },
     /// Extra terminals: login shells in the thread's folder
     #[command(subcommand)]
     Terminal(TerminalOp),

@@ -407,7 +407,7 @@ async fn acp_screen_and_resize_are_refused(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-async fn acp_input_while_a_turn_is_open_is_refused(cx: &mut TestAppContext) {
+async fn acp_input_while_a_turn_is_open_waits_for_the_turn(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_epsilon"], &[holding(), turn(&["done"], "end_turn")]);
     let id = started(&fixture, &agent, cx).await;
@@ -418,7 +418,7 @@ async fn acp_input_while_a_turn_is_open_is_refused(cx: &mut TestAppContext) {
         cx,
     )
     .await;
-    let refused = op(
+    let queued = op(
         Op::Thread(ThreadOp::Input {
             id: id.clone(),
             terminal: None,
@@ -428,16 +428,25 @@ async fn acp_input_while_a_turn_is_open_is_refused(cx: &mut TestAppContext) {
     )
     .await;
     assert!(
-        matches!(refused, Err(OpError::Invalid(ref message)) if message.contains("cancel")),
-        "{refused:?}"
+        matches!(queued, Ok(OpResult::Text(ref told)) if told.contains("Queued")),
+        "{queued:?}"
+    );
+    assert_eq!(
+        users(&kinds_of(&id, cx).await),
+        ["one"],
+        "a waiting message is not in the log yet"
     );
     op(Op::Thread(ThreadOp::Cancel { id: id.clone() }), cx)
         .await
         .unwrap();
-    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Interrupted), cx).await;
-    send(&id, "three", cx).await;
-    let kinds = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
-    assert!(agent_said(&kinds).contains("done"), "{kinds:?}");
+    // The turn ends, so the message written during it goes then.
+    let kinds = wait_for(
+        &id,
+        |kinds| users(kinds) == ["one", "two"] && agent_said(kinds).contains("done"),
+        cx,
+    )
+    .await;
+    assert!(ended(&kinds, TurnOutcome::Interrupted), "{kinds:?}");
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
@@ -2053,6 +2062,241 @@ async fn send(id: &ThreadId, text: &str, cx: &mut TestAppContext) {
     )
     .await
     .unwrap();
+}
+
+// What `kg thread send` sends, which is the op a person or an agent reaches for.
+async fn said(id: &ThreadId, text: &str, cx: &mut TestAppContext) -> OpResult {
+    op(
+        Op::Thread(ThreadOp::Send {
+            id: id.clone(),
+            text: text.into(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap()
+}
+
+async fn rows(id: &ThreadId, cx: &mut TestAppContext) -> Vec<QueuedMessage> {
+    let OpResult::Queued(rows) = op(Op::Thread(ThreadOp::Queue { id: id.clone() }), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("queue")
+    };
+    rows
+}
+
+fn waiting(rows: &[QueuedMessage]) -> Vec<String> {
+    rows.iter().map(|row| row.text.clone()).collect()
+}
+
+fn users(kinds: &[EventKind]) -> Vec<String> {
+    kinds
+        .iter()
+        .filter_map(|kind| match kind {
+            EventKind::Message {
+                role: Role::User,
+                text,
+                ..
+            } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+async fn wait_for_users(id: &ThreadId, want: &[&str], cx: &mut TestAppContext) -> Vec<EventKind> {
+    let want: Vec<String> = want.iter().map(|text| (*text).to_owned()).collect();
+    wait_for(id, |kinds| users(kinds) == want, cx).await
+}
+
+#[gpui_kit::test]
+async fn a_send_while_the_agent_answers_waits_and_the_turn_end_sends_it_once(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_queue"], &[holding(), turn(&["b"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    for text in ["two", "three"] {
+        let OpResult::Text(told) = said(&id, text, cx).await else {
+            panic!("{text} did not wait: the send went straight to the agent");
+        };
+        assert!(told.contains("Queued"), "{told}");
+    }
+    assert_eq!(waiting(&rows(&id, cx).await), ["two", "three"]);
+    assert_eq!(
+        users(&kinds_of(&id, cx).await),
+        ["one"],
+        "neither waited message is in the log yet"
+    );
+    op(Op::Thread(ThreadOp::Cancel { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    let kinds = wait_for_users(&id, &["one", "two", "three"], cx).await;
+    assert!(agent_said(&kinds).eq("b"), "{kinds:?}");
+    assert!(
+        rows(&id, cx).await.is_empty(),
+        "every message left the queue once"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_deleted_waiting_message_is_never_sent(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_delete"], &[holding(), turn(&["b"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    said(&id, "two", cx).await;
+    said(&id, "three", cx).await;
+    let dead = rows(&id, cx).await[0].id;
+    op(
+        Op::Thread(ThreadOp::Unqueue {
+            id: id.clone(),
+            message: dead,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert_eq!(waiting(&rows(&id, cx).await), ["three"]);
+    op(Op::Thread(ThreadOp::Cancel { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    let kinds = wait_for_users(&id, &["one", "three"], cx).await;
+    assert!(!users(&kinds).contains(&"two".to_owned()), "{kinds:?}");
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn an_edited_waiting_message_sends_its_new_text(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_edit"], &[holding(), turn(&["b"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    said(&id, "two", cx).await;
+    let row = rows(&id, cx).await[0].id;
+    op(
+        Op::Thread(ThreadOp::EditQueued {
+            id: id.clone(),
+            message: row,
+            text: "two, edited".into(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert_eq!(waiting(&rows(&id, cx).await), ["two, edited"]);
+    op(Op::Thread(ThreadOp::Cancel { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    let kinds = wait_for_users(&id, &["one", "two, edited"], cx).await;
+    assert_eq!(users(&kinds), ["one", "two, edited",]);
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn steer_cancels_the_reply_and_sends_the_steered_text_next(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_steer"], &[holding(), turn(&["b"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    let steered = op(
+        Op::Thread(ThreadOp::Steer {
+            id: id.clone(),
+            text: Some("now".into()),
+            message: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(steered, OpResult::Text(_)), "{steered:?}");
+    let kinds = wait_for(
+        &id,
+        |kinds| users(kinds) == ["one", "now"] && agent_said(kinds).contains("b"),
+        cx,
+    )
+    .await;
+    assert!(
+        ended(&kinds, TurnOutcome::Interrupted),
+        "the running reply was cancelled: {kinds:?}"
+    );
+    assert!(rows(&id, cx).await.is_empty());
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn steering_a_waiting_message_sends_it_before_the_ones_already_waiting(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_first"], &[holding(), turn(&["b"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    said(&id, "two", cx).await;
+    said(&id, "three", cx).await;
+    let newest = rows(&id, cx).await[1].id;
+    op(
+        Op::Thread(ThreadOp::Steer {
+            id: id.clone(),
+            text: None,
+            message: Some(newest),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    wait_for_users(&id, &["one", "three", "two"], cx).await;
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_waiting_message_goes_when_the_agent_starts_again(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_again"], &[holding(), turn(&["a"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    said(&id, "two", cx).await;
+    assert_eq!(waiting(&rows(&id, cx).await), ["two"]);
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    assert_eq!(
+        waiting(&rows(&id, cx).await),
+        ["two"],
+        "a stopped thread keeps what waited for it"
+    );
+    op(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_users(&id, &["one", "two"], cx).await;
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_full_queue_refuses_the_next_message(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_full"], &[holding()]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    for at in 1..=32 {
+        said(&id, &format!("message {at}"), cx).await;
+    }
+    let refused = op(
+        Op::Thread(ThreadOp::Send {
+            id: id.clone(),
+            text: "over".into(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(refused.to_string().contains("32"), "{refused}");
+    assert_eq!(rows(&id, cx).await.len(), 32);
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
 fn reply(id: &Value, result: &Value) -> Value {

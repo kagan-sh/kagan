@@ -200,7 +200,12 @@ async fn consume(
                     restored,
                     options,
                 };
-                named(this, &id, opened, again, at, cx).await
+                let opened = named(this, &id, opened, again, at, cx).await;
+                // A message held while the agent was away goes once a session is open.
+                if opened.is_ok() {
+                    super::queue::drain(this, &id, cx).await;
+                }
+                opened
             }
             AcpEvent::Options(options) => {
                 Workspace::events(this, id.clone(), vec![EventKind::Options { options }], cx).await
@@ -479,7 +484,10 @@ async fn turn_done(
     });
     // A question the agent asked and left behind is about a turn that is over: the card goes.
     withdraw_questions(this, id, cx).await?;
-    waiting(this, id.clone(), Some((outcome, error)), cx).await
+    waiting(this, id.clone(), Some((outcome, error)), cx).await?;
+    // The turn is over, so the oldest message written during it goes now, once.
+    super::queue::drain(this, id, cx).await;
+    Ok(())
 }
 
 pub(super) async fn prompt(
@@ -493,9 +501,8 @@ pub(super) async fn prompt(
         return Err(OpError::Invalid(NO_AGENT.into()));
     }
     if thread.read_with(cx, |thread, _| thread.turn.open()) {
-        return Err(OpError::Invalid(
-            "the agent is answering; cancel its reply first".into(),
-        ));
+        // One prompt runs at a time: a message sent while it does waits its turn (decision 301).
+        return super::queue::send(this, id, text.to_owned(), cx).await;
     }
     // The send is synchronous, so a refused one leaves no message and no turn behind.
     send(this, id, AcpCommand::Prompt(text.to_owned()), cx)?;

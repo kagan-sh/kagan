@@ -189,6 +189,8 @@ pub enum WorkspaceEvent {
     Finished(ThreadId),
     /// A thread may need the person; the window decides whether to post a system notification
     Notice(ThreadId, kg_domain::NotifyReason),
+    /// A thread's waiting messages changed: the window redraws the rows over its box
+    Queue(ThreadId),
     /// `kg notify test`: post one test system notification
     NotifyTest,
     /// An automation paused itself: its name, and why

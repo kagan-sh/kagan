@@ -20,7 +20,8 @@ use crate::{ACP_COMMANDS, Link, acp_command, saved_name, split_program, unsafe_c
 /// digits, `_`, or `-`), when a surface id is empty or holds a control character, when a search
 /// is empty, longer than [`SEARCH_TEXT_MAX`], or names a limit outside [`SEARCH_LIMIT`], when a
 /// resize is outside [`TERMINAL_COLS`] and [`TERMINAL_ROWS`], when input or a report is longer
-/// than [`TEXT_MAX`], or when a window index is outside 1 to 9.
+/// than [`TEXT_MAX`], when a steer or an edit of a queued message holds no text or a text over
+/// [`TEXT_MAX`], or when a window index is outside 1 to 9.
 pub fn check(op: &Op) -> Result<(), String> {
     match op {
         Op::Window(WindowOp::Thread { index }) if !(1..=9).contains(index) => {
@@ -32,6 +33,7 @@ pub fn check(op: &Op) -> Result<(), String> {
             .try_for_each(plain)
             .and_then(|()| terminal_size(op))
             .and_then(|()| search(op))
+            .and_then(|()| queue(op))
             .and_then(|()| match op {
                 ThreadOp::Run(run) if run.link == Link::Acp => acp_link(&run.program),
                 ThreadOp::Option { option, value, .. }
@@ -172,6 +174,36 @@ fn over_cap() -> String {
     format!("text is over {} MiB", TEXT_MAX >> 20)
 }
 
+// A steer names the text to send or the waiting message to send, never both and never neither.
+fn queue(op: &ThreadOp) -> Result<(), String> {
+    match op {
+        ThreadOp::Steer {
+            text: Some(text),
+            message: None,
+            ..
+        } => queued_text(text),
+        ThreadOp::Steer {
+            text: None,
+            message: Some(_),
+            ..
+        } => Ok(()),
+        ThreadOp::Steer { .. } => Err("pass the text or --message, not both".into()),
+        ThreadOp::EditQueued { text, .. } => queued_text(text),
+        ThreadOp::Send { .. } | ThreadOp::Queue { .. } | ThreadOp::Unqueue { .. } => Ok(()),
+        _ => Ok(()),
+    }
+}
+
+fn queued_text(text: &str) -> Result<(), String> {
+    if text.trim().is_empty() {
+        Err("a queued message needs text".into())
+    } else if text.len() > TEXT_MAX {
+        Err(over_cap())
+    } else {
+        Ok(())
+    }
+}
+
 fn search(op: &ThreadOp) -> Result<(), String> {
     match op {
         ThreadOp::Search { text, .. } if text.trim().is_empty() => Err("search needs text".into()),
@@ -241,6 +273,10 @@ fn thread_ids(op: &ThreadOp) -> Vec<&ThreadId> {
         | ThreadOp::Copy { id, .. }
         | ThreadOp::Paste { id, .. }
         | ThreadOp::Send { id, .. }
+        | ThreadOp::Steer { id, .. }
+        | ThreadOp::Queue { id }
+        | ThreadOp::EditQueued { id, .. }
+        | ThreadOp::Unqueue { id, .. }
         | ThreadOp::Report { id, .. }
         | ThreadOp::Turn(TurnOp::Start { id } | TurnOp::End { id })
         | ThreadOp::Terminal(
