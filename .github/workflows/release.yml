@@ -139,7 +139,7 @@ jobs:
         # same file at 0755; the tool reuses an existing file instead of downloading it.
         run: |
           set -eu
-          tools="$HOME/.cache/.cargo-packager/AppImage"
+          tools="${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage"
           mkdir -p "$tools"
           case "${RUNNER_ARCH}" in
             X64) arch=x86_64 ;;
