@@ -232,7 +232,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install lld
-        # .cargo/config.toml links macOS with ld64.lld. brew exits 1 when llvm's post-install fails, though lld is installed.
+        # The macOS build scripts link the app and its test binaries with ld64.lld. brew exits 1 when llvm's post-install fails, though lld is installed.
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_ANALYTICS: "1"
@@ -261,7 +261,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install lld
-        # .cargo/config.toml links macOS with ld64.lld. brew exits 1 when llvm's post-install fails, though lld is installed.
+        # The macOS build scripts link the app and its test binaries with ld64.lld. brew exits 1 when llvm's post-install fails, though lld is installed.
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_ANALYTICS: "1"
