@@ -131,6 +131,27 @@ jobs:
           certificate-thumbprint = "$($imported.Thumbprint)"
           timestamp-url = "http://timestamp.digicert.com"
           "@ | Add-Content -Path crates/kg/Cargo.toml
+      - name: Make the AppImage runtime executable for everyone
+        if: runner.os == 'Linux'
+        shell: bash
+        # cargo-packager 0.11.8 writes the AppRun it downloads as 0764, and appimagetool refuses
+        # anything under 0755, so the x86_64 AppImage never built. Seed the tool's cache with the
+        # same file at 0755; the tool reuses an existing file instead of downloading it.
+        run: |
+          set -eu
+          tools="$HOME/.cache/.cargo-packager/AppImage"
+          mkdir -p "$tools"
+          case "${RUNNER_ARCH}" in
+            X64) arch=x86_64 ;;
+            ARM64) arch=aarch64 ;;
+            *) exit 0 ;;
+          esac
+          file="$tools/AppRun-$arch"
+          if [ ! -f "$file" ]; then
+            curl -fsSL --retry 3 -o "$file" \
+              "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$arch"
+          fi
+          chmod 0755 "$file"
       - name: Package
         shell: bash
         run: |
