@@ -276,3 +276,39 @@ fn closing_the_browser_or_leaving_the_thread_drops_its_page(cx: &mut TestAppCont
     assert!(!present(cx, window, "browser-note"));
     assert_eq!(address(cx), "");
 }
+
+// At 320 points the row cannot hold five tabs, so the `»` menu names every one of them.
+#[gpui_kit::test]
+fn every_tab_is_reachable_through_the_all_tabs_menu(cx: &mut TestAppContext) {
+    let (_, window, _data) = open(cx);
+    let (kagan, _) = shown(cx, window);
+    add(cx, window, "right-add-browser");
+    add(cx, window, "right-add-terminal");
+    wait_for_output(cx, &kagan, |cx| present(cx, window, "right-tab-terminal-1"));
+    add(cx, window, "right-add-terminal");
+    wait_for_output(cx, &kagan, |cx| present(cx, window, "right-tab-terminal-2"));
+    // Back to the first tab: the row scrolls to it, and the last one is past the edge again.
+    click(cx, window, "changes-header");
+    wait_until(cx, |cx| !in_view(cx, window, "right-tab-terminal-2"));
+
+    click(cx, window, "right-tab-all");
+    let titles = [
+        ("changes", "Changes"),
+        ("details", "Details"),
+        ("browser", "Browser"),
+        ("terminal-1", "Terminal 1"),
+        ("terminal-2", "Terminal 2"),
+    ];
+    for (id, title) in titles {
+        let item = format!("right-tab-all-{id}");
+        assert!(present(cx, window, &item), "{title} is in the menu");
+        assert_eq!(
+            crate::tests::kagan::label(cx, window, &item),
+            title,
+            "every tab keeps its whole label"
+        );
+    }
+    click(cx, window, "right-tab-all-terminal-2");
+    wait_until(cx, |cx| in_view(cx, window, "right-tab-terminal-2"));
+    assert_eq!(selected_of(cx, window, "right-tab-terminal-2"), Some(true));
+}

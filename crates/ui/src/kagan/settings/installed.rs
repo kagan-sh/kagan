@@ -23,6 +23,10 @@ use crate::kagan::plugin_actions::{
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
+mod log;
+
+use log::log_row;
+
 pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> Group {
     let statuses = PluginHost::try_global(cx)
         .map(|host| host.read(cx).status())
@@ -284,7 +288,14 @@ fn plugin_rows(
         focus.clone(),
         TogglePluginDetails,
     );
-    let anchor = div()
+    let keyed = if is_git_source(&status.source) {
+        "PluginRow PluginUpdate"
+    } else {
+        "PluginRow"
+    };
+    // The row's own controls are its anchor: a focus stop on the details and the switch, with no
+    // decoration standing in for one.
+    let head = h_flex()
         .id(ElementId::Name(format!("plugin-row-{}", id.0).into()))
         .ui_observe_as(Facts {
             role: Role::ListBoxOption,
@@ -293,24 +304,17 @@ fn plugin_rows(
         })
         .track_focus(&focus)
         .tab_stop(true)
-        .key_context(if is_git_source(&status.source) {
-            "PluginRow PluginUpdate"
-        } else {
-            "PluginRow"
-        })
+        .key_context(keyed)
         .focus(|row| row.border_1().border_color(cx.theme().ring))
         .rounded(cx.theme().radius)
         .px_1()
-        .type_small(cx)
-        .text_color(cx.theme().muted_foreground)
-        .child("•");
-    let anchor = row_keys(anchor, &id, is_git_source(&status.source), cx);
-    let head = h_flex()
         .gap_2()
         .items_center()
-        .child(anchor)
+        .type_small(cx)
+        .text_color(cx.theme().muted_foreground)
         .child(details)
         .child(toggle);
+    let head = row_keys(head, &id, is_git_source(&status.source), cx);
     let head = row(
         &id.0,
         &format!("{}{version}", status.name.as_str()),
@@ -463,42 +467,6 @@ fn details_row(status: &PluginStatus, focus: &gpui_kit::FocusHandle) -> Row {
             "Details",
             &note,
             actions.into_any_element(),
-        )
-    }
-}
-
-fn log_row(id: &PluginId, text: &str, cx: &mut Context<Kagan>) -> Row {
-    let body = if text.is_empty() {
-        div()
-            .type_small(cx)
-            .text_color(cx.theme().muted_foreground)
-            .child("No log lines yet.")
-            .into_any_element()
-    } else {
-        v_flex()
-            .gap_0p5()
-            .children(
-                text.lines()
-                    .map(|line| div().type_small(cx).child(line.to_owned())),
-            )
-            .into_any_element()
-    };
-    let body = div()
-        .id(ElementId::Name(format!("plugin-log-{}", id.0).into()))
-        .ui_observe_as(Facts {
-            role: Role::Label,
-            value: Some(text.to_owned().into()),
-            ..Facts::button("Recent log")
-        })
-        .child(body)
-        .into_any_element();
-    Row {
-        wide: true,
-        ..row(
-            "log",
-            "Recent log",
-            "The last lines this plugin wrote.",
-            body,
         )
     }
 }

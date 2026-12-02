@@ -33,7 +33,7 @@ impl Kagan {
             }
             cx.notify();
         });
-        let focus = cx.focus_handle();
+        let focus = cx.focus_handle().tab_stop(true);
         self.changes.selected = Some(path.clone());
         let renamed = self
             .changes
@@ -80,6 +80,8 @@ impl Kagan {
                 tree_focus: None,
                 draft,
                 drag: None,
+                cursor: None,
+                anchor: None,
                 scroll: ScrollHandle::new(),
             })),
             window,
@@ -183,6 +185,10 @@ impl Kagan {
                 }
                 review.revision.clone_from(&view.revision);
                 review.rows = review_rows(&view);
+                if review.cursor.is_none() {
+                    review.cursor = super::page::line_keys(&review.rows).first().copied();
+                    review.anchor = review.cursor;
+                }
                 if let Some(syntax) = syntax {
                     review.syntax = syntax;
                     review.syntax_revision.clone_from(&view.revision);

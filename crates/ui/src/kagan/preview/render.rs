@@ -20,6 +20,9 @@ use crate::theme::{TypeScale as _, type_mono};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
+// The fade over a line the pane cannot fit, the same width as the review's.
+const FADE: gpui_kit::Pixels = gpui_kit::px(24.);
+
 impl Preview {
     pub(in crate::kagan) fn render(&self, cx: &mut Context<Kagan>) -> AnyElement {
         let (directory, name) = self
@@ -165,29 +168,60 @@ fn sentence(id: &'static str, text: SharedString, cx: &mut Context<Kagan>) -> An
 }
 
 fn plain_text(text: &str, preview: &Preview, cx: &mut Context<Kagan>) -> AnyElement {
+    let widest = text
+        .lines()
+        .map(|line| line.chars().count())
+        .max()
+        .unwrap_or(0);
+    let widest = u16::try_from(widest).unwrap_or(u16::MAX);
+    // The pane hard-cuts a line it cannot fit, so its right edge fades like the review's.
+    let edge = preview.scroll.bounds().size.width - preview.scroll.offset().x;
+    let width = f32::from(widest) * cx.theme().mono_font_size * 0.8;
+    let fade = (edge > FADE && width > edge).then(|| {
+        div()
+            .id("preview-fade")
+            .ui_container()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(edge - FADE)
+            .w(FADE)
+            .bg(gpui_kit::linear_gradient(
+                90.,
+                gpui_kit::linear_color_stop(cx.theme().background.opacity(0.), 0.),
+                gpui_kit::linear_color_stop(cx.theme().background, 1.),
+            ))
+            .into_any_element()
+    });
     v_flex()
         .id("preview-text")
         .flex_1()
         .min_h_0()
         .child(
             div()
-                .id("preview-text-rows")
-                .ui_container()
+                .relative()
                 .size_full()
-                .overflow_scroll()
-                .track_scroll(&preview.scroll)
                 .child(
-                    v_flex()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_size(px(type_mono(cx)))
-                        .whitespace_nowrap()
-                        .p_2()
-                        .children(
-                            text.lines()
-                                .map(|line| div().child(line.to_owned()))
-                                .collect::<Vec<_>>(),
+                    div()
+                        .id("preview-text-rows")
+                        .ui_container()
+                        .size_full()
+                        .overflow_scroll()
+                        .track_scroll(&preview.scroll)
+                        .child(
+                            v_flex()
+                                .font_family(cx.theme().mono_font_family.clone())
+                                .text_size(px(type_mono(cx)))
+                                .whitespace_nowrap()
+                                .p_2()
+                                .children(
+                                    text.lines()
+                                        .map(|line| div().child(line.to_owned()))
+                                        .collect::<Vec<_>>(),
+                                ),
                         ),
-                ),
+                )
+                .children(fade),
         )
         .into_any_element()
 }

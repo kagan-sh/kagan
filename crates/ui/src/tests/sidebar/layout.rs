@@ -1489,3 +1489,47 @@ fn focus_sidebar_leaves_settings_before_it_takes_focus(cx: &mut TestAppContext) 
     cx.run_until_parked();
     assert_eq!(cx.update(|cx| kagan.read(cx).shown_thread(cx)), Some(id));
 }
+
+// A name keeps the width the row has, not half of it, and its whole self stays in the tooltip.
+#[gpui_kit::test]
+fn a_long_name_takes_the_rows_width_and_keeps_its_whole_self_in_a_tooltip(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    // Two projects of one name: the row keeps a suffix, and the name is still long enough to cut.
+    let alpha = data
+        .path()
+        .join("thr_ab12cd34-1/a-project-whose-name-is-long-enough-to-be-cut");
+    let beta = data
+        .path()
+        .join("projects/a-project-whose-name-is-long-enough-to-be-cut");
+    std::fs::create_dir_all(&alpha).unwrap();
+    std::fs::create_dir_all(&beta).unwrap();
+    let alpha = add_project(cx, &alpha);
+    let _beta = add_project(cx, &beta);
+    cx.run_until_parked();
+    cx.simulate_window_resize(window, size(px(1312.), px(720.)));
+    cx.run_until_parked();
+    let name = format!("project-name-{}", alpha.id.0);
+    let row = format!("project-{}", alpha.id.0);
+    let (_, name_width) = span(cx, window, &name).expect("the name");
+    let (_, row_width) = span(cx, window, &row).expect("the row");
+    assert!(
+        name_width > row_width * 0.5,
+        "the name is {name_width} of the row's {row_width}"
+    );
+
+    let id = run_shell(cx);
+    let title = "A thread title long enough that the row cannot hold all of it";
+    let renamed = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Rename {
+                id: id.clone(),
+                title: title.into(),
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(renamed).unwrap();
+    wait_until(cx, |cx| {
+        hint_of(cx, window, &format!("thread-{}", id.0)).as_deref() == Some(title)
+    });
+}

@@ -113,6 +113,7 @@ pub(super) fn tab_bar(
                 .gap(px(space(SpaceStep::Xs, cx)))
                 .children(tabs.into_iter().map(|(_, tab)| tab)),
         )
+        .child(overflow_button(kagan, cx))
         .child(plus_button(kagan, cx))
         .when(kagan.panes.right, |bar| bar.child(full_button(kagan)))
         .into_any_element()
@@ -197,6 +198,56 @@ fn plugin_tab(slot: &Slot, selected: Option<&Tab>, cx: &mut Context<Kagan>) -> A
         None,
         cx,
     )
+}
+
+// Every tab, including the ones the row cannot fit: the strip's own order, with its own names.
+fn overflow_button(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
+    let menu = kagan
+        .right
+        .overflow_menu
+        .as_ref()
+        .map(|(menu, _)| menu.clone());
+    let focus = kagan.right.overflow_focus.clone();
+    div()
+        .id("right-tab-more")
+        .relative()
+        .flex_shrink_0()
+        .track_focus(&focus)
+        .tab_stop(true)
+        .key_context("PanelHeader")
+        .rounded(px(radius_md(cx)))
+        .focus(|add| add.border_1().border_color(cx.theme().ring))
+        .on_action(cx.listener(|this, _: &ActivatePanelHeader, window, cx| {
+            this.open_right_overflow(window, cx);
+        }))
+        .child(control(
+            "right-tab-all",
+            Facts {
+                selected: Some(menu.is_some()),
+                focus: Some(focus.clone()),
+                ..Facts::button("All tabs")
+            },
+            Button::new("right-tab-all-button")
+                .small()
+                .ghost()
+                .icon(IconName::ChevronRight)
+                .selected(menu.is_some())
+                .accessibility_label("All tabs")
+                .tooltip("All tabs")
+                .tab_stop(false)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open_right_overflow(window, cx);
+                })),
+        ))
+        .when_some(menu, |wrap, menu| {
+            wrap.child(menu_popup(
+                &menu,
+                "right-tab-all-layer",
+                "right-tab-all-menu",
+                "All tabs",
+            ))
+        })
+        .into_any_element()
 }
 
 fn plus_button(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {

@@ -221,3 +221,26 @@ fn a_link_in_a_held_tab_never_reaches_the_other_page(cx: &mut TestAppContext) {
         Some(driver)
     );
 }
+
+// The driven row exists to name the page and its thread, so neither may be squeezed out of it.
+#[gpui_kit::test]
+fn the_driven_row_keeps_the_thread_and_gives_the_url_its_own_line(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    driven_browser(cx, window, &kagan);
+    let thread = bounds_of(cx, window, "browser-driven-thread");
+    let url = bounds_of(cx, window, "browser-driven-url");
+    assert!(
+        f32::from(thread.size.width) > 40.,
+        "the thread's name has room: {}",
+        f32::from(thread.size.width)
+    );
+    assert!(
+        f32::from(url.size.width) > 40.,
+        "the URL has room: {}",
+        f32::from(url.size.width)
+    );
+    assert!(
+        url.origin.y >= thread.origin.y + thread.size.height - gpui_kit::px(1.),
+        "the URL is on its own line: {url:?} under {thread:?}"
+    );
+}

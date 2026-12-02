@@ -695,3 +695,46 @@ fn x_on_a_plugin_row_asks_before_removing_it(cx: &mut TestAppContext) {
     wait_until(cx, |cx| approvals_waiting(cx) == 1);
     assert!(plugin_enabled(cx, "dev.test.broken"));
 }
+
+// The host's log is one JSON object per line. A person reads a time, a level and the message.
+#[gpui_kit::test]
+fn the_plugin_log_reads_as_time_level_and_message(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
+    cx.run_until_parked();
+    open_tool(cx, "dev.test.broken");
+    wait_until(cx, |cx| {
+        plugin_log(cx, "dev.test.broken").contains("boom in render")
+    });
+    click(cx, window, &format!("{BROKEN}-logs"));
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        value_of(cx, window, "plugin-log-dev.test.broken")
+            .is_some_and(|text| text.contains("boom in render"))
+    });
+    let shown = value_of(cx, window, "plugin-log-dev.test.broken").expect("the log");
+    let raw = plugin_log(cx, "dev.test.broken");
+    let line = raw
+        .lines()
+        .find(|line| line.contains("boom in render"))
+        .expect("the failure's line");
+    let record: serde_json::Value = serde_json::from_str(line).expect("a log record");
+    let at = record["at"].as_i64().expect("milliseconds");
+    let level = record["level"].as_str().expect("a level");
+    let clock = jiff::Timestamp::from_millisecond(at)
+        .expect("a time")
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+        .strftime("%H:%M:%S")
+        .to_string();
+    let entry = shown
+        .lines()
+        .find(|line| line.contains("boom in render"))
+        .expect("the failure's line, formatted");
+    assert!(
+        entry.starts_with(&format!("{clock} {level} ")),
+        "time, then level: {entry} (raw {line})"
+    );
+    assert!(
+        !shown.starts_with('{'),
+        "the log is not JSON to read: {shown}"
+    );
+}

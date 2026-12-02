@@ -274,13 +274,12 @@ impl Render for Card {
         let word = tone.word();
         let detail = self.detail(tone, cx);
         let said = self.last.said_line();
+        let title = self.thread.read(cx).record().title.clone();
         let value = said
             .as_ref()
             .map(|(line, _)| line.clone())
             .or_else(|| detail.clone())
             .unwrap_or_default();
-        let open = self.id.clone();
-        let kagan = crate::kagan::front(cx).map(|(_, kagan)| kagan);
         v_flex()
             .id(ElementId::Name(format!("thread-chat-{}", self.id.0).into()))
             .ui_observe_as(Facts::label(format!("Thread chat: {word}"), value))
@@ -290,63 +289,21 @@ impl Render for Card {
             .border_color(cx.theme().border)
             .rounded(cx.theme().radius)
             .bg(cx.theme().secondary)
+            // The thread's own name comes first: a board of cards is a list of threads.
             .child(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(tone.mark(cx))
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .type_small(cx)
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(cx.theme().foreground)
-                            .child(word),
-                    )
-                    .children(detail.map(|detail| {
-                        h_flex()
-                            .min_w_0()
-                            .gap_2()
-                            .type_small(cx)
-                            .text_color(cx.theme().muted_foreground)
-                            .child("·")
-                            .child(
-                                div()
-                                    .id(ElementId::Name(
-                                        format!("thread-chat-{}-step", self.id.0).into(),
-                                    ))
-                                    .ui_observe_as(Facts::label("Step", detail.clone()))
-                                    .min_w_0()
-                                    .text_ellipsis()
-                                    .child(detail),
-                            )
-                    }))
-                    .child(div().flex_1())
-                    .children(kagan.map(|kagan| {
-                        div()
-                            .id(ElementId::Name(
-                                format!("thread-chat-{}-open", self.id.0).into(),
-                            ))
-                            .ui_observe_as(Facts::button("Open"))
-                            .child(
-                                Button::new(SharedString::from(format!(
-                                    "thread-chat-{}-open-button",
-                                    self.id.0
-                                )))
-                                .small()
-                                .outline()
-                                .label("Open")
-                                .tooltip("Open the thread in the center")
-                                .on_click(
-                                    move |_, window, cx| {
-                                        kagan.update(cx, |kagan, cx| {
-                                            kagan.select(open.clone(), window, cx);
-                                        });
-                                    },
-                                ),
-                            )
-                    })),
+                div()
+                    .id(ElementId::Name(
+                        format!("thread-chat-{}-title", self.id.0).into(),
+                    ))
+                    .ui_observe_as(Facts::label("Thread", title.clone()))
+                    .min_w_0()
+                    .type_small(cx)
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .text_color(cx.theme().foreground)
+                    .text_ellipsis()
+                    .child(title.clone()),
             )
+            .child(self.status_line(tone, detail, &title, cx))
             .children(said.map(|(line, cut)| {
                 let tip = line.clone();
                 div()
@@ -360,6 +317,78 @@ impl Render for Card {
                     .text_ellipsis()
                     .child(cut)
             }))
+    }
+}
+
+impl Card {
+    // The tone's mark and word, the live step, and Open named after the thread it opens, so a board
+    // of cards never shows three buttons with one name.
+    fn status_line(
+        &self,
+        tone: Tone,
+        detail: Option<String>,
+        title: &str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let word = tone.word();
+        let open = self.id.clone();
+        let kagan = crate::kagan::front(cx).map(|(_, kagan)| kagan);
+        let open_name = format!("Open {title}");
+        h_flex()
+            .items_center()
+            .gap_2()
+            .child(tone.mark(cx))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .type_small(cx)
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(cx.theme().foreground)
+                    .child(word),
+            )
+            .children(detail.map(|detail| {
+                h_flex()
+                    .min_w_0()
+                    .gap_2()
+                    .type_small(cx)
+                    .text_color(cx.theme().muted_foreground)
+                    .child("·")
+                    .child(
+                        div()
+                            .id(ElementId::Name(
+                                format!("thread-chat-{}-step", self.id.0).into(),
+                            ))
+                            .ui_observe_as(Facts::label("Step", detail.clone()))
+                            .min_w_0()
+                            .text_ellipsis()
+                            .child(detail),
+                    )
+            }))
+            .child(div().flex_1())
+            .children(kagan.map(|kagan| {
+                div()
+                    .id(ElementId::Name(
+                        format!("thread-chat-{}-open", self.id.0).into(),
+                    ))
+                    .ui_observe_as(Facts::button(open_name.clone()))
+                    .child(
+                        Button::new(SharedString::from(format!(
+                            "thread-chat-{}-open-button",
+                            self.id.0
+                        )))
+                        .small()
+                        .outline()
+                        .label("Open")
+                        .accessibility_label(open_name)
+                        .tooltip("Open the thread in the center")
+                        .on_click(move |_, window, cx| {
+                            kagan.update(cx, |kagan, cx| {
+                                kagan.select(open.clone(), window, cx);
+                            });
+                        }),
+                    )
+            }))
+            .into_any_element()
     }
 }
 

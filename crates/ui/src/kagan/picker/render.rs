@@ -219,7 +219,13 @@ fn programs_failed(message: &str, muted: Hsla, cx: &App) -> AnyElement {
 impl Picker {
     fn grid(&self, cx: &mut Context<Self>) -> AnyElement {
         let gap = space(SpaceStep::Md, cx);
-        let height = px(VISIBLE_ROWS * CARD_HEIGHT + (VISIBLE_ROWS - 1.) * gap);
+        // The custom command's fields sit under the grid, so its grid folds to one row of cards.
+        let rows = if self.mode == Mode::Custom {
+            1.
+        } else {
+            VISIBLE_ROWS
+        };
+        let height = px(rows * CARD_HEIGHT + (rows - 1.) * gap);
         let picker: WeakEntity<Picker> = cx.weak_entity();
         let cards = &self.cards;
         let measured = picker.clone();

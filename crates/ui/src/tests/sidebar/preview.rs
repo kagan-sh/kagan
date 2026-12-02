@@ -158,3 +158,37 @@ fn the_add_menu_does_not_offer_preview(cx: &mut TestAppContext) {
     assert!(!present(cx, window, "right-add-preview"));
     assert!(present(cx, window, "right-add-terminal"));
 }
+
+#[gpui_kit::test]
+fn a_long_line_fades_at_the_panes_edge(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (thread, repo) = repo_thread(cx, window, data.path());
+    std::fs::write(repo.join("long.txt"), format!("{}\n", "x".repeat(400))).unwrap();
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| {
+            kagan.show_preview(Some(thread.clone()), "long.txt".into(), window, cx);
+        });
+    })
+    .unwrap();
+    wait_until(cx, |cx| shows(cx, window, "preview-text-rows"));
+    // The fade measures the pane, which the first frame lays out.
+    for _ in 0..3 {
+        cx.update_window(window, |_, window, cx| {
+            crate::ui_dispatch::render_frame(window, cx);
+        })
+        .unwrap();
+    }
+    let rows = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_registry::find(
+                window,
+                &gpui_kit::ElementId::Name("preview-text-rows".into()),
+            )
+            .map(|element| element.bounds.size.width)
+        })
+        .unwrap();
+    assert!(
+        shows(cx, window, "preview-fade"),
+        "a line wider than the pane says it continues (pane {rows:?})"
+    );
+}

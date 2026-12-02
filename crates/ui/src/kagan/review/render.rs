@@ -12,8 +12,9 @@ use gpui_kit::{
 use kg_domain::Op;
 
 use super::{
-    CONTEXT, CloseReview, FindInDiff, NextChange, NextFile, NextMatch, Pane, PrevChange, PrevFile,
-    PrevMatch, Review, SendReview, ToggleViewed, ToggleWrap, change_position, review_title,
+    AddComment, CONTEXT, CloseReview, ExtendNextLine, ExtendPrevLine, FindInDiff, NextChange,
+    NextFile, NextLine, NextMatch, Pane, PrevChange, PrevFile, PrevLine, PrevMatch, Review,
+    SendReview, ToggleViewed, ToggleWrap, change_position, review_title,
 };
 use crate::kagan::Kagan;
 use crate::ui_observe::UiObserveExt as _;
@@ -83,6 +84,21 @@ impl Kagan {
             .on_action(
                 cx.listener(|this, _: &FindInDiff, window, cx| this.find_in_review(window, cx)),
             )
+            .on_action(cx.listener(|this, _: &NextLine, _, cx| {
+                this.move_comment_cursor(true, false, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PrevLine, _, cx| {
+                this.move_comment_cursor(false, false, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ExtendNextLine, _, cx| {
+                this.move_comment_cursor(true, true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ExtendPrevLine, _, cx| {
+                this.move_comment_cursor(false, true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &AddComment, window, cx| {
+                this.comment_on_cursor(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &NextMatch, _, cx| {
                 this.search_match(true, cx);
             }))

@@ -97,6 +97,21 @@ pub(crate) fn is_chord(action: &dyn Action) -> bool {
     SHORTCUTS.iter().any(|shortcut| shortcut.action == name)
 }
 
+// The review's gutter keys: a line cursor, a range, and a comment there, all without a pointer.
+fn comment_bindings() -> Vec<KeyBinding> {
+    vec![
+        KeyBinding::new("up", super::review::PrevLine, Some(NAV_CONTEXT)),
+        KeyBinding::new("down", super::review::NextLine, Some(NAV_CONTEXT)),
+        KeyBinding::new("shift-up", super::review::ExtendPrevLine, Some(NAV_CONTEXT)),
+        KeyBinding::new(
+            "shift-down",
+            super::review::ExtendNextLine,
+            Some(NAV_CONTEXT),
+        ),
+        KeyBinding::new("c", super::review::AddComment, Some(NAV_CONTEXT)),
+    ]
+}
+
 fn tree_bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new(
@@ -217,6 +232,7 @@ pub(crate) fn install_keys(cx: &mut App) {
             Some(super::review::CONTEXT),
         ),
     ]);
+    cx.bind_keys(comment_bindings());
     let workspace = Workspace::global(cx);
     let mut applied = workspace.read(cx).keymap().clone();
     let bindings = chord_bindings(&applied, cx);

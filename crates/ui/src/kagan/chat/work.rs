@@ -301,15 +301,18 @@ pub(super) fn turn_row(
         members,
     } = turn;
     let span = span_text(kind::span_of(*from, *to));
-    // The failed word comes from the row's own tone, so the label stops at its separator.
-    let label = if *outcome == TurnOutcome::Failed {
-        format!("Worked for {span} ·")
-    } else {
-        let steps = members.len();
-        format!(
-            "Worked for {span} · {steps} {}",
-            plural(steps, "step", "steps")
-        )
+    // The failed and stopped words come from the row's own tone, so the label stops at its
+    // separator: the outcome is the word, not a count of steps.
+    let label = match outcome {
+        TurnOutcome::Failed => format!("Worked for {span} ·"),
+        TurnOutcome::Interrupted => format!("Worked for {span} · stopped"),
+        TurnOutcome::Completed => {
+            let steps = members.len();
+            format!(
+                "Worked for {span} · {steps} {}",
+                plural(steps, "step", "steps")
+            )
+        }
     };
     // The failure that ended the turn keeps its body open inside the open fold.
     let body =

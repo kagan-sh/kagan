@@ -12,8 +12,8 @@ use kg_domain::{
 use crate::kagan::{ArchiveThread, TogglePinned};
 
 use super::{
-    click, focused_of, highlighted_at, label, open, open_with_plugins, point_at, press_key,
-    quad_at_row, role_of, row_top, run_program, run_shell, set_preference, shell, shows,
+    click, disabled, focused_of, highlighted_at, label, open, open_with_plugins, point_at,
+    press_key, quad_at_row, role_of, row_top, run_program, run_shell, set_preference, shell, shows,
     thread_record, value_of, wait_until,
 };
 
@@ -663,4 +663,19 @@ fn a_muted_thread_shows_its_mark_beside_the_title(cx: &mut TestAppContext) {
     });
     cx.foreground_executor().block_test(task).unwrap();
     wait_until(cx, |cx| !shows(cx, window, "title-muted"));
+}
+
+#[gpui_kit::test]
+fn the_title_bar_names_the_agent_it_stops_and_keeps_it_off_between_turns(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    // The program is alive and no turn is open: nothing for a stop to end but the program.
+    wait_until(cx, |cx| shows(cx, window, "stop"));
+    assert_eq!(label(cx, window, "stop"), "Stop agent");
+    assert_eq!(
+        disabled(cx, window, "stop"),
+        Some(true),
+        "a stop with no turn behind it reads as off"
+    );
 }

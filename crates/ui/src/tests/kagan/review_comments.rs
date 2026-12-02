@@ -484,7 +484,7 @@ fn review_closes_the_overlay_and_restores_navigation(cx: &mut TestAppContext) {
     assert_eq!(label(cx, window, "review-viewed-count"), "0 of 2 viewed");
     assert_eq!(
         label(cx, window, "review-comment-hint"),
-        "Hover a line and click + to comment. Drag line numbers to pick several."
+        "Add a comment to send. Hover a line and click +, or press C on the gutter."
     );
     for id in [
         "review-viewed-count",
@@ -495,7 +495,10 @@ fn review_closes_the_overlay_and_restores_navigation(cx: &mut TestAppContext) {
         let (x, width) = crate::tests::sidebar::layout::span(cx, window, id).expect(id);
         assert!(x >= 0. && x + width <= 528.5, "{id}: {x}+{width}");
     }
-    assert_eq!(label(cx, window, "review-send"), "Send review to terminal");
+    assert_eq!(
+        label(cx, window, "review-send"),
+        "Send review to terminal (0)"
+    );
     assert_eq!(label(cx, window, "review-discard"), "Discard comments");
     let first = label(cx, window, "review");
     click(cx, window, "right-sidebar-toggle");
@@ -595,4 +598,58 @@ fn sidebar_nests_and_collapses_child_threads(cx: &mut TestAppContext) {
     assert!(!present(cx, window, &child_row));
     click(cx, window, &format!("thread-disclose-{parent}"));
     assert!(shows(cx, window, &child_row));
+}
+
+// The gutter is a keyboard place too: the review takes the keys, Up and Down stand on a line,
+// Shift makes a range, and C opens the comment there.
+#[gpui_kit::test]
+fn a_comment_opens_from_the_keyboard_on_one_line_or_a_range(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (_thread, _repo) = repo_thread(cx, window, data.path());
+    wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
+    click(cx, window, "change-notes.txt");
+    wait_until(cx, |cx| shows(cx, window, "comment-New-2"));
+    // The cursor starts on the patch's first line, and C opens a comment on it without a pointer.
+    cx.simulate_keystrokes(window, "c");
+    wait_until(cx, |cx| shows(cx, window, "review-comment-input"));
+    let single = value_of(cx, window, "review-draft-line").expect("the draft's line");
+    assert!(single.contains("on line "), "{single}");
+    assert!(!single.contains('–'), "one line, not a range: {single}");
+    cx.simulate_keystrokes(window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "review-comment-input"));
+
+    // Shift with Down takes a range, and C opens a comment over it.
+    cx.simulate_keystrokes(window, "shift-down");
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "c");
+    wait_until(cx, |cx| shows(cx, window, "review-comment-input"));
+    let range = value_of(cx, window, "review-draft-line").expect("the draft's range");
+    assert!(
+        range.contains('–'),
+        "the range starts where the cursor stood: {range}"
+    );
+}
+
+#[gpui_kit::test]
+fn the_empty_send_button_says_why_it_is_off(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (_thread, _repo) = repo_thread(cx, window, data.path());
+    wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
+    click(cx, window, "change-notes.txt");
+    wait_until(cx, |cx| shows(cx, window, "review-send"));
+    assert_eq!(
+        crate::tests::plugin::panels::disabled_of(cx, window, "review-send"),
+        Some(true)
+    );
+    assert_eq!(
+        label(cx, window, "review-send"),
+        "Send review to terminal (0)"
+    );
+    assert!(
+        label(cx, window, "review-comment-hint")
+            .to_lowercase()
+            .contains("add a comment to send"),
+        "the footer says why the button is off: {}",
+        label(cx, window, "review-comment-hint")
+    );
 }

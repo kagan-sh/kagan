@@ -10,6 +10,17 @@ use super::row::{Group, group as row_group, row, save, switch};
 use crate::kagan::controls::control;
 use crate::ui_registry::Facts;
 
+// The words `kg update status` prints for how this copy was installed.
+fn install_kind(kind: kg_domain::InstallKind) -> &'static str {
+    match kind {
+        kg_domain::InstallKind::App => "app",
+        kg_domain::InstallKind::Homebrew => "homebrew",
+        kg_domain::InstallKind::Installer => "installer",
+        kg_domain::InstallKind::AppImage => "app-image",
+        kg_domain::InstallKind::Other => "other",
+    }
+}
+
 pub(super) fn group(kagan: &Kagan, cx: &App) -> Group {
     let automatic = kagan.prefs.read(cx).update_check;
     let updater = Updater::global(cx).read(cx);
@@ -42,7 +53,11 @@ pub(super) fn group(kagan: &Kagan, cx: &App) -> Group {
     );
     let version = row(
         "update-version",
-        &format!("kagan {}", updater.version()),
+        &format!(
+            "kagan {} · {}",
+            updater.version(),
+            install_kind(updater.kind())
+        ),
         &status,
         h_flex().child(check).into_any_element(),
     );

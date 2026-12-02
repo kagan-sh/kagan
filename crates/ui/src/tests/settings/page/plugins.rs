@@ -400,3 +400,24 @@ fn a_plugin_turns_off_and_on_from_the_installed_page(cx: &mut TestAppContext) {
     assert!(present(cx, window, &format!("plugin-logs-{PREFS}")));
     assert!(present(cx, window, &format!("plugin-remove-{PREFS}")));
 }
+
+// A plugin row's anchor is its own controls: nothing is drawn in front of them.
+#[gpui_kit::test]
+fn a_plugin_row_starts_with_its_controls_and_no_bullet(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
+    cx.run_until_parked();
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-installed");
+    let anchor = format!("plugin-row-{PREFS}");
+    wait_until(cx, |cx| present(cx, window, &anchor));
+    let (anchor_x, _) =
+        crate::tests::sidebar::layout::span(cx, window, &anchor).expect("the row's anchor");
+    let details = format!("plugin-details-{PREFS}");
+    let (details_x, _) =
+        crate::tests::sidebar::layout::span(cx, window, &details).expect("the details button");
+    assert!(
+        details_x - anchor_x <= 12.,
+        "the first control starts at the row's edge, with no bullet before it: {}",
+        details_x - anchor_x
+    );
+}

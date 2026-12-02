@@ -57,6 +57,9 @@ pub(crate) struct ChatView {
     children: Vec<(ThreadId, SharedString)>,
     asking: bool,
     load_task: Option<gpui_kit::Task<()>>,
+    // A seeded thread never takes the agent's connection, so a test stands in for a live turn.
+    #[cfg(test)]
+    pretend_answering: Option<()>,
     _events: Subscription,
     _prompt: Subscription,
     _scroller: Subscription,
@@ -90,6 +93,7 @@ impl ChatView {
         let attention = attention::global(cx);
         let questions = cx.observe_in(&attention, window, |this, _, window, cx| {
             this.question_left(window, cx);
+            this.sync(cx);
             cx.notify();
         });
         let events = cx.subscribe(&Workspace::global(cx), |this, _, event, cx| {
@@ -129,6 +133,8 @@ impl ChatView {
             children: Vec::new(),
             asking: false,
             load_task: None,
+            #[cfg(test)]
+            pretend_answering: None,
             _events: events,
             _prompt: prompt_watch,
             _scroller: scroller_watch,
@@ -215,7 +221,9 @@ impl ChatView {
     }
 
     fn sync(&mut self, cx: &mut Context<Self>) {
-        self.working = self.answering(cx) && !self.transcript.live_last();
+        // A turn held on a permission is not working: the card is the one thing to do.
+        self.working =
+            self.answering(cx) && self.asked(cx).is_none() && !self.transcript.live_last();
         let desired = self.transcript.rows.len() + usize::from(self.working);
         let current = self.scroller.read(cx).item_count();
         if desired > current {
@@ -358,8 +366,19 @@ impl ChatView {
     }
 
     fn answering(&self, cx: &App) -> bool {
+        #[cfg(test)]
+        if self.pretend_answering.is_some() {
+            return true;
+        }
         self.thread_state(cx)
             .is_some_and(|(status, busy)| status.running() && busy)
+    }
+
+    // A test stands in for the live turn a seeded thread cannot have.
+    #[cfg(test)]
+    pub(crate) fn pretend_answering(&mut self, cx: &mut Context<Self>) {
+        self.pretend_answering = Some(());
+        self.sync(cx);
     }
 
     fn running(&self, cx: &App) -> bool {
@@ -418,11 +437,34 @@ impl ChatView {
             None => self.transcript(cx).into_any_element(),
         };
         let below = composer::bottom(self, answering, running, window, cx);
+        // An embed names its thread: two panels can show the same agent's two transcripts.
+        let title = (self.place == embed::Place::Embedded).then(|| {
+            Workspace::global(cx)
+                .read(cx)
+                .thread(&self.thread)
+                .map_or_else(
+                    || self.thread.0.clone(),
+                    |thread| thread.read(cx).record().title.clone(),
+                )
+        });
         v_flex()
             .size_full()
             .min_h_0()
             .key_context(CONTEXT)
             .on_action(cx.listener(|this, _: &CancelTurn, window, cx| this.cancel_turn(window, cx)))
+            .when_some(title, |root, title| {
+                root.child(
+                    div()
+                        .id("chat-embedded-thread")
+                        .ui_observe_as(Facts::label("Thread", title.clone()))
+                        .flex_none()
+                        .px_4()
+                        .pt_2()
+                        .type_small(cx)
+                        .text_color(cx.theme().muted_foreground)
+                        .child(title),
+                )
+            })
             .child(body)
             .child(below)
             .into_any_element()
