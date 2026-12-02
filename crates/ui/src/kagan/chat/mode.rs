@@ -3,14 +3,14 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _, Toggle};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, Styled as _, WeakEntity, Window, div, px,
+    Anchor, AnyElement, App, ClickEvent, Context, ElementId, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Role, SharedString, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_domain::{MODE_CATEGORY, ModeRisk, ThreadOption, ThreadOptionValue};
 
@@ -95,7 +95,7 @@ fn chip(
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     if let Some(ends) = switch(option) {
-        return switch_chip(option, current, ends, cx);
+        return switch_chip(option, current, &ends, cx);
     }
     value_chip(option, current, open, cx)
 }
@@ -240,62 +240,89 @@ fn value_chip(
     .into_any_element()
 }
 
+// What one click on a switch sends. A mode that asks nothing is asked about once, before it is on.
+enum Click<'a> {
+    Send(&'a ThreadOptionValue),
+    Confirm(&'a ThreadOptionValue),
+}
+
+fn clicked<'a>(option: &ThreadOption, live: bool, ends: &Ends<'a>) -> Click<'a> {
+    if live {
+        Click::Send(ends.off)
+    } else if asks_first(option, ends.on) {
+        Click::Confirm(ends.on)
+    } else {
+        Click::Send(ends.on)
+    }
+}
+
+fn asks_first(option: &ThreadOption, on: &ThreadOptionValue) -> bool {
+    option.is_mode() && ModeRisk::of(&on.value, &on.name)
+}
+
+// The name is the group and the value in force, and never the tooltip: a person who cannot see the
+// icon still hears which control this is and where it stands.
+fn switch_text(
+    option: &ThreadOption,
+    current: &ThreadOptionValue,
+    live: bool,
+) -> (SharedString, String) {
+    let label = SharedString::from(format!("{}: {}", option.name, current.name));
+    let hint = if live { "Turn it off." } else { "Turn it on." };
+    (label, format!("{}. {hint}", describe(option, current)))
+}
+
 // A group of two, one off and one on: the chip is the switch, so it names the group and flips on a
 // click rather than opening a menu of two rows.
 fn switch_chip(
     option: &ThreadOption,
     current: &ThreadOptionValue,
-    Ends { off, on }: Ends<'_>,
+    ends: &Ends<'_>,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
-    let live = current.value == on.value;
-    let risky = option.is_mode() && ModeRisk::of(&on.value, &on.name);
-    let group = SharedString::from(option.name.clone());
-    let label = SharedString::from(format!("{group}: {}", current.name));
-    let hint = if live { "Turn it off." } else { "Turn it on." };
-    let tooltip = option.description.as_ref().map_or_else(
-        || format!("{label}. {hint}"),
-        |description| format!("{label}. {description} {hint}"),
-    );
+    let live = current.value == ends.on.value;
+    let risky = asks_first(option, ends.on);
+    let (label, tooltip) = switch_text(option, current, live);
     let id = format!("chat-option-{}", option.id);
     let weak = cx.weak_entity();
     // A switch has no menu, so the tooltip says what the click does and the name says what it is.
-    let target = if live { off } else { on };
+    let (target, confirm) = match clicked(option, live, ends) {
+        Click::Send(target) => (target, false),
+        Click::Confirm(target) => (target, true),
+    };
     let (target_value, target_name) = (target.value.clone(), target.name.clone());
     let option_id = option.id.clone();
-    let flip = move |_: &bool, window: &mut Window, cx: &mut App| {
-        if risky && !live {
+    let flip = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+        if confirm {
             ask(&weak, &target_name, &option_id, &target_value, window, cx);
         } else {
             send(&weak, &option_id, &target_value, cx);
         }
     };
-    // The icon takes the lit look with the name; on a risky mode the warning wins.
-    let lit = if risky {
-        cx.theme().warning
+    // The on switch is a filled pill, so its state is a shape the off chip does not have: the ink
+    // fill with the window's ink, or the warning fill for a mode that asks nothing.
+    let (fill, ink) = if risky {
+        (cx.theme().warning, cx.theme().warning_foreground)
     } else {
-        cx.theme().accent_foreground
+        (cx.theme().primary, cx.theme().primary_foreground)
     };
     let icon_color = if live {
-        lit
+        ink
     } else {
         cx.theme().muted_foreground
     };
     let mark = risky.then(|| {
         Icon::new(IconName::TriangleAlert)
             .xsmall()
-            .text_color(cx.theme().warning)
+            .text_color(if live { ink } else { cx.theme().warning })
     });
-    let toggle = Toggle::new(ElementId::Name(format!("{id}-button").into()))
+    let toggle = Button::new(ElementId::Name(format!("{id}-button").into()))
         .small()
         .min_w_0()
         .flex_shrink(1.)
-        .px_2()
-        .checked(live)
-        .when(live && risky, |toggle| {
-            toggle.text_color(cx.theme().warning)
-        })
+        .accessibility_label(label.clone())
         .tooltip(tooltip)
+        .toggled(live)
         .on_click(flip)
         .child(
             h_flex()
@@ -309,10 +336,24 @@ fn switch_chip(
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
-                        .child(group),
+                        .child(option.name.clone()),
                 ),
         )
         .children(mark);
+    // A lit pill keeps its fill under the pointer and while pressed; only the lit state carries one.
+    let toggle = if live {
+        toggle
+            .custom(
+                ButtonCustomVariant::new(cx)
+                    .foreground(ink)
+                    .hover(fill)
+                    .active(fill),
+            )
+            .bg(fill)
+            .text_color(ink)
+    } else {
+        toggle.ghost()
+    };
     control(
         ElementId::Name(id.into()),
         Facts {
@@ -463,3 +504,7 @@ pub(super) fn value_line(
             )
         })
 }
+
+#[cfg(test)]
+#[path = "mode_test.rs"]
+mod tests;

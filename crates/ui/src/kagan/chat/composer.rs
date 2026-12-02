@@ -407,12 +407,15 @@ fn action(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> Opt
         .loading(view.sending.is_some())
         .disabled(!shown.ready)
         .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
-    // Ready, the round button takes the primary fill; with nothing to send it keeps a quiet grey
-    // one, so the action is still a button a person can find.
+    // Ready, the round button takes the primary fill; with nothing to send it keeps a ring in the
+    // muted ink, because the box is `raised` and a filled quiet Send would be the box itself.
     let send = if shown.ready {
         send.primary()
     } else {
-        send.secondary()
+        send.ghost()
+            .border_1()
+            .border_color(cx.theme().muted_foreground)
+            .text_color(cx.theme().muted_foreground)
     };
     Some(
         control(
