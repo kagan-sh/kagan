@@ -19,6 +19,9 @@ use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
+// One sentence for the grant the agent's own "Always allow" makes.
+const SCOPE: &str = "Always allow stops this agent asking before this kind of call.";
+
 impl ChatView {
     // The permission this thread waits on, and how many wait behind it, oldest first.
     pub(super) fn asked(&self, cx: &App) -> Option<(PendingInteraction, usize)> {
@@ -70,7 +73,8 @@ pub(super) fn approval_card(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let detail = detail(&asked.id, tool_title, worktree, cx);
+    let always = asked.options.iter().any(|option| option.role.is_none());
+    let detail = detail(&asked.id, tool_title, worktree, always, cx);
     let failed: question::Failed = {
         let weak = weak.clone();
         Rc::new(move |cx, text| {
@@ -102,6 +106,7 @@ fn detail(
     id: &kg_domain::PendingInteractionId,
     tool_title: Option<&str>,
     worktree: bool,
+    always: bool,
     cx: &mut App,
 ) -> gpui_kit::AnyElement {
     let mono = cx.theme().mono_font_family.clone();
@@ -145,6 +150,22 @@ fn detail(
                     .type_caption(cx)
                     .text_color(cx.theme().muted_foreground)
                     .child("It runs in this thread's worktree."),
+            )
+        })
+        .when(always, |detail| {
+            detail.child(
+                div()
+                    .id(gpui_kit::ElementId::Name(
+                        format!("chat-approval-scope-{}", id.0).into(),
+                    ))
+                    .ui_observe_as(Facts {
+                        role: gpui_kit::Role::Label,
+                        value: Some(SCOPE.into()),
+                        ..Facts::button(SCOPE)
+                    })
+                    .type_caption(cx)
+                    .text_color(cx.theme().muted_foreground)
+                    .child(SCOPE),
             )
         })
         .into_any_element()

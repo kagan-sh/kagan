@@ -12,8 +12,8 @@ use kg_domain::{
 use crate::kagan::{ArchiveThread, TogglePinned};
 
 use super::{
-    click, focused_of, highlighted_at, label, open, open_with_plugins, point_at, press_key,
-    quad_at_row, role_of, row_top, run_program, run_shell, set_preference, shell, shows,
+    click, disabled, focused_of, highlighted_at, label, open, open_with_plugins, point_at,
+    press_key, quad_at_row, role_of, row_top, run_program, run_shell, set_preference, shell, shows,
     thread_record, value_of, wait_until,
 };
 
@@ -663,4 +663,67 @@ fn a_muted_thread_shows_its_mark_beside_the_title(cx: &mut TestAppContext) {
     });
     cx.foreground_executor().block_test(task).unwrap();
     wait_until(cx, |cx| !shows(cx, window, "title-muted"));
+}
+
+// A terminal program is stopped from the title bar whatever its pty title says.
+#[gpui_kit::test]
+fn the_title_bar_names_the_agent_it_stops_and_stops_a_terminal_program(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| shows(cx, window, "stop"));
+    assert_eq!(label(cx, window, "stop"), "Stop agent");
+    assert_eq!(
+        disabled(cx, window, "stop"),
+        Some(false),
+        "a live shell is stopped from here, busy or not"
+    );
+}
+
+// A chat's stop ends its turn, so between turns it has nothing to do.
+#[gpui_kit::test]
+fn a_chats_stop_is_off_while_no_turn_is_open(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = idle_chat(cx, data.path());
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| shows(cx, window, "stop"));
+    assert_eq!(label(cx, window, "stop"), "Stop agent");
+    assert_eq!(disabled(cx, window, "stop"), Some(true));
+}
+
+// A chat thread that is running with no turn open, as a seeded store record.
+fn idle_chat(cx: &mut TestAppContext, data: &std::path::Path) -> ThreadId {
+    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
+    let id = ThreadId("thr_idle_chat".into());
+    store
+        .put_thread(&kg_domain::Thread {
+            id: id.clone(),
+            project_id: ProjectId("prj_kagan".into()),
+            environment_id: None,
+            title: "Idle chat".into(),
+            title_locked: false,
+            provider: "opencode".into(),
+            link: kg_domain::Link::Acp,
+            status: kg_domain::ThreadStatus::Active,
+            visibility: Visibility::Visible,
+            parent_thread_id: None,
+            quiet: false,
+            notify: kg_domain::ThreadNotify::Default,
+            lifecycle_owner_thread_id: None,
+            section_id: None,
+            pinned: false,
+            last_read_at: Some(kg_domain::Timestamp(0)),
+            latest_attention_at: kg_domain::Timestamp(0),
+            mark: kg_domain::ThreadMark::None,
+            archived_at: None,
+            created_at: kg_domain::Timestamp(0),
+            updated_at: kg_domain::Timestamp(0),
+        })
+        .unwrap();
+    drop(store);
+    let read =
+        cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx));
+    let _ = cx.foreground_executor().block_test(read);
+    cx.run_until_parked();
+    id
 }

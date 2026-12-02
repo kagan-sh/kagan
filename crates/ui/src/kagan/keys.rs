@@ -97,6 +97,41 @@ pub(crate) fn is_chord(action: &dyn Action) -> bool {
     SHORTCUTS.iter().any(|shortcut| shortcut.action == name)
 }
 
+// The review's gutter keys: a line cursor, a range, and a comment there, all without a pointer.
+fn comment_bindings() -> Vec<KeyBinding> {
+    vec![
+        KeyBinding::new("up", super::review::PrevLine, Some(NAV_CONTEXT)),
+        KeyBinding::new("down", super::review::NextLine, Some(NAV_CONTEXT)),
+        KeyBinding::new("shift-up", super::review::ExtendPrevLine, Some(NAV_CONTEXT)),
+        KeyBinding::new(
+            "shift-down",
+            super::review::ExtendNextLine,
+            Some(NAV_CONTEXT),
+        ),
+        KeyBinding::new("c", super::review::AddComment, Some(NAV_CONTEXT)),
+    ]
+}
+
+// A comment's own box types the review's letters and keeps its arrows: the draft's context sits
+// deeper than the patch's, so these suppress the gutter's keys without hiding them elsewhere.
+fn draft_bindings() -> Vec<KeyBinding> {
+    [
+        "c",
+        "j",
+        "k",
+        "n",
+        "p",
+        "v",
+        "up",
+        "down",
+        "shift-up",
+        "shift-down",
+    ]
+    .into_iter()
+    .map(|chord| KeyBinding::new(chord, NoAction, Some(super::review::DRAFT)))
+    .collect()
+}
+
 fn tree_bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new(
@@ -217,6 +252,8 @@ pub(crate) fn install_keys(cx: &mut App) {
             Some(super::review::CONTEXT),
         ),
     ]);
+    cx.bind_keys(comment_bindings());
+    cx.bind_keys(draft_bindings());
     let workspace = Workspace::global(cx);
     let mut applied = workspace.read(cx).keymap().clone();
     let bindings = chord_bindings(&applied, cx);

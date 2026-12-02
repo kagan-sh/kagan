@@ -1,3 +1,4 @@
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, Hsla, Styled, px, rgb};
 use kg_domain::Color;
 
@@ -62,6 +63,27 @@ pub(crate) fn type_caption(cx: &App) -> f32 {
 
 pub(crate) fn type_mono(cx: &App) -> f32 {
     f32::from(look(cx).type_sizes.mono)
+}
+
+/// The columns a mono line takes: a tab is four, a non-ASCII character two, and every other one,
+/// measured against the same 0.8 of the mono size the review uses.
+pub(crate) fn mono_columns(text: &str) -> usize {
+    text.chars()
+        .map(|ch| {
+            if ch == '\t' {
+                4
+            } else if ch.is_ascii() {
+                1
+            } else {
+                2
+            }
+        })
+        .sum()
+}
+
+pub(crate) fn mono_width(columns: usize, cx: &App) -> f32 {
+    let columns = u16::try_from(columns).unwrap_or(u16::MAX);
+    f32::from(columns) * f32::from(cx.theme().mono_font_size) * 0.8
 }
 
 pub(crate) fn row_height(cx: &App) -> f32 {

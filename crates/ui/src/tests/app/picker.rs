@@ -1230,3 +1230,29 @@ fn enter_on_the_custom_command_button_opens_its_fields_and_starts_nothing(cx: &m
         "Enter on the button starts no thread"
     );
 }
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_custom_fields_sit_under_one_row_of_cards(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["aider"]);
+    start_in_plain_folder(cx, window, data.path());
+    let (_, _, _, tall_height) = bounds(cx, window, "program-list").expect("the grid");
+    click(cx, window, "custom-command-toggle");
+    wait_until(cx, |cx| shows(cx, window, "custom-program"));
+    let (_, folded_y, _, folded_height) = bounds(cx, window, "program-list").expect("the grid");
+    assert!(
+        folded_height < tall_height,
+        "the grid folds: {folded_height} against {tall_height}"
+    );
+    // One row of 96 points, then the fields, without scrolling past a full grid.
+    assert!(folded_height <= 120.);
+    let (_, fields_y, _, _) = bounds(cx, window, "custom-program").expect("the program field");
+    // The folded grid, its Custom command button, and then the fields.
+    let gap = fields_y - (folded_y + folded_height);
+    assert!(
+        (0. ..=64.).contains(&gap),
+        "the fields follow the folded grid: {gap}"
+    );
+    assert!(shows(cx, window, "custom-arguments"));
+}

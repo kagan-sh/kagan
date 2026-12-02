@@ -1,5 +1,6 @@
 use crate::theme::TypeScale as _;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
@@ -392,18 +393,29 @@ impl Kagan {
     pub(super) fn thread_controls(&self, thread: &Thread, cx: &mut Context<Self>) -> AnyElement {
         let archived = thread.archived_at.is_some();
         let live = thread.status.running();
+        let turn = Workspace::global(cx)
+            .read(cx)
+            .thread(&thread.id)
+            .is_some_and(|thread| thread.read(cx).busy());
+        // A chat's Stop ends its turn, so it has nothing to do between turns. A terminal program is
+        // stopped whatever its pty title says, so that control stays live while it runs.
+        let off = thread.link == kg_domain::Link::Acp && !turn;
         h_flex()
             .gap_2()
             .children(super::header::buttons(cx))
             .when(live, |header| {
-                let tip = super::controls::tip("Stop", &StopThread, cx);
+                let tip = super::controls::tip("Stop agent", &StopThread, cx);
                 header.child(control(
                     "stop",
-                    Facts::button("Stop"),
+                    Facts {
+                        disabled: off,
+                        ..Facts::button("Stop agent")
+                    },
                     Button::new("stop-button")
                         .small()
                         .ghost()
-                        .label("Stop")
+                        .label("Stop agent")
+                        .disabled(off)
                         .tooltip(tip)
                         .on_click(
                             cx.listener(|this, _, window, cx| this.stop(&StopThread, window, cx)),

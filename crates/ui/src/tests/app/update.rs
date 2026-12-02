@@ -6,7 +6,9 @@ use kg_core::{Target, Updater, Workspace};
 use kg_domain::{Op, OpError, OpResult, UI_PERSON_ONLY, UiOp, UpdateState};
 use serde_json::json;
 
-use crate::tests::kagan::{click, open, present, press, release, shows, value_of, wait_until};
+use crate::tests::kagan::{
+    click, label, open, present, press, release, shows, value_of, wait_until,
+};
 
 fn bundle(dir: &Path) -> PathBuf {
     let exe = dir.join("Applications/kagan.app/Contents/MacOS/kg");
@@ -140,6 +142,19 @@ fn settings_shows_the_version_and_the_automatic_check_starts_off(cx: &mut TestAp
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-updates");
     assert!(present(cx, window, "setting-row-update-version"));
+    // The row says how this copy was installed, in the same words `kg update status` prints.
+    let kind = cx.update(|cx| match Updater::global(cx).read(cx).kind() {
+        kg_domain::InstallKind::App => "app",
+        kg_domain::InstallKind::Homebrew => "homebrew",
+        kg_domain::InstallKind::Installer => "installer",
+        kg_domain::InstallKind::AppImage => "app-image",
+        kg_domain::InstallKind::Other => "other",
+    });
+    assert!(
+        label(cx, window, "setting-row-update-version").ends_with(&format!("· {kind}")),
+        "the install kind is beside the version: {}",
+        label(cx, window, "setting-row-update-version")
+    );
     assert!(present(cx, window, "update-check-now"));
     assert_eq!(value_of(cx, window, "update-check").as_deref(), Some("off"));
     click(cx, window, "update-check");

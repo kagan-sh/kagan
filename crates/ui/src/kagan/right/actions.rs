@@ -5,7 +5,7 @@ use kg_core::Workspace;
 use kg_domain::{Op, SurfaceOp};
 
 use super::tabs::NewTerminal;
-use super::{Fill, ToggleDetails, ToggleFill};
+use super::{BUILT_IN, Fill, Tab, ToggleDetails, ToggleFill};
 use crate::kagan::Kagan;
 use crate::kagan::controls::control;
 use crate::ui_registry::Facts;
@@ -103,6 +103,81 @@ impl Kagan {
         });
         menu.read(cx).focus_handle(cx).focus(window, cx);
         self.right.menu = Some((menu, dismiss));
+        cx.notify();
+    }
+}
+
+impl Kagan {
+    // Every tab the row draws, in its order, with the name it goes by. The `»` menu reads this,
+    // so a tab that the strip cannot fit keeps its whole label.
+    pub(in crate::kagan) fn right_tab_titles(&self, cx: &App) -> Vec<(Tab, String)> {
+        let mut tabs = Vec::new();
+        for (tab, title) in BUILT_IN {
+            if tab.available(self, cx) {
+                tabs.push((tab, title.to_owned()));
+            }
+        }
+        for slot in &self.right.slots {
+            tabs.push((Tab::Plugin(slot.id.clone()), slot.title.clone()));
+        }
+        if self.thread_visible(cx) {
+            if self.tabs.browser {
+                tabs.push((Tab::Browser, "Browser".to_owned()));
+            }
+            for number in self.tabs.numbers() {
+                tabs.push((Tab::Terminal(number), format!("Terminal {number}")));
+            }
+            if self.tabs.preview.is_some() {
+                tabs.push((Tab::Preview, "Preview".to_owned()));
+            }
+        }
+        tabs
+    }
+
+    pub(in crate::kagan) fn open_right_overflow(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.right.overflow_menu.is_some() {
+            return;
+        }
+        let tabs = self.right_tab_titles(cx);
+        if tabs.is_empty() {
+            return;
+        }
+        let kagan = cx.entity().downgrade();
+        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+            tabs.into_iter().fold(menu, |menu, (tab, title)| {
+                let id = format!("right-tab-all-{}", tab.id());
+                let kagan = kagan.clone();
+                menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        control(
+                            ElementId::Name(id.clone().into()),
+                            Facts {
+                                role: Role::MenuItem,
+                                ..Facts::button(title.clone())
+                            },
+                            title.clone(),
+                        )
+                    })
+                    .on_click(move |_, window, cx| {
+                        let tab = tab.clone();
+                        _ = kagan.update(cx, |this, cx| {
+                            this.select_right_tab(tab, cx);
+                            this.focus_right_tab(window, cx);
+                        });
+                    }),
+                )
+            })
+        });
+        let dismiss = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, _, cx| {
+            this.right.overflow_menu = None;
+            cx.notify();
+        });
+        menu.read(cx).focus_handle(cx).focus(window, cx);
+        self.right.overflow_menu = Some((menu, dismiss));
         cx.notify();
     }
 }

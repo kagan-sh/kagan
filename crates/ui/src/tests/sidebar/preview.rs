@@ -158,3 +158,64 @@ fn the_add_menu_does_not_offer_preview(cx: &mut TestAppContext) {
     assert!(!present(cx, window, "right-add-preview"));
     assert!(present(cx, window, "right-add-terminal"));
 }
+
+#[gpui_kit::test]
+fn a_long_line_fades_at_the_panes_edge(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (thread, repo) = repo_thread(cx, window, data.path());
+    // A tab is four columns and a non-ASCII character two, so each of these is cut by the pane
+    // while its character count alone would fit.
+    let tabs = format!("{}x", "\t".repeat(30));
+    let wide = "\u{6f22}".repeat(20);
+    std::fs::write(
+        repo.join("long.txt"),
+        format!("{}\n{tabs}\n{wide}\n", "x".repeat(400)),
+    )
+    .unwrap();
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| {
+            kagan.show_preview(Some(thread.clone()), "long.txt".into(), window, cx);
+        });
+    })
+    .unwrap();
+    wait_until(cx, |cx| shows(cx, window, "preview-text-rows"));
+    // The fade measures the pane, which the first frame lays out.
+    for _ in 0..3 {
+        cx.update_window(window, |_, window, cx| {
+            crate::ui_dispatch::render_frame(window, cx);
+        })
+        .unwrap();
+    }
+    for index in 0..3 {
+        assert!(
+            shows(cx, window, &format!("preview-fade-{index}")),
+            "line {index} is wider than the pane and says it continues"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn the_short_line_has_no_fade(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (thread, repo) = repo_thread(cx, window, data.path());
+    std::fs::write(repo.join("short.txt"), "one\ntwo\n").unwrap();
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| {
+            kagan.show_preview(Some(thread.clone()), "short.txt".into(), window, cx);
+        });
+    })
+    .unwrap();
+    wait_until(cx, |cx| shows(cx, window, "preview-text-rows"));
+    for _ in 0..3 {
+        cx.update_window(window, |_, window, cx| {
+            crate::ui_dispatch::render_frame(window, cx);
+        })
+        .unwrap();
+    }
+    for index in 0..2 {
+        assert!(
+            !present(cx, window, &format!("preview-fade-{index}")),
+            "line {index} fits the pane and fades nowhere"
+        );
+    }
+}

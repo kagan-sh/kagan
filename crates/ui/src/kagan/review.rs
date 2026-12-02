@@ -32,6 +32,8 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 pub(crate) const CONTEXT: &str = "Review";
+// A comment's box: deeper than the patch, so its own typing and arrows keep their keys.
+pub(crate) const DRAFT: &str = "CommentDraft";
 
 actions!(
     review,
@@ -46,7 +48,12 @@ actions!(
         PrevFile,
         ToggleViewed,
         ToggleWrap,
-        SendReview
+        SendReview,
+        NextLine,
+        PrevLine,
+        ExtendNextLine,
+        ExtendPrevLine,
+        AddComment
     ]
 );
 
@@ -90,6 +97,9 @@ pub(super) struct Review {
     tree_focus: Option<String>,
     pub(super) draft: Option<usize>,
     drag: Option<(kg_domain::DiffSide, u32)>,
+    // The line the keyboard last moved to, and where a range started.
+    pub(super) cursor: Option<(kg_domain::DiffSide, u32)>,
+    pub(super) anchor: Option<(kg_domain::DiffSide, u32)>,
     scroll: ScrollHandle,
 }
 
@@ -123,6 +133,8 @@ impl Review {
         self.draft = draft;
         self.shown.clear();
         self.rows.clear();
+        self.cursor = None;
+        self.anchor = None;
         self.clear_syntax();
         self.expanded.clear();
         self.loading = false;

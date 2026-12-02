@@ -3,6 +3,7 @@ use super::text::renamed_from;
 use gpui_kit::{Context, Window};
 
 use crate::kagan::Kagan;
+
 impl Kagan {
     pub(in crate::kagan) fn close_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(review) = self.screen.review_mut()
@@ -89,6 +90,66 @@ impl Kagan {
         }
         let at = review.at.map_or(0, |at| at.saturating_sub(1));
         self.go_to_change(at, cx);
+    }
+
+    // Up and Down stand on a line; Shift with them opens a range; C asks for a comment there.
+    pub(in crate::kagan) fn move_comment_cursor(
+        &mut self,
+        forward: bool,
+        extend: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(review) = self.screen.review_mut() else {
+            return;
+        };
+        let lines = super::page::line_keys(&review.rows);
+        if lines.is_empty() {
+            return;
+        }
+        let at = review
+            .cursor
+            .and_then(|cursor| lines.iter().position(|line| *line == cursor));
+        let next = match (at, forward) {
+            (Some(at), true) => (at + 1).min(lines.len() - 1),
+            (Some(at), false) => at.saturating_sub(1),
+            (None, true) => 0,
+            (None, false) => lines.len() - 1,
+        };
+        if !extend || review.anchor.is_none() {
+            review.anchor = Some(lines[next]);
+        }
+        review.cursor = Some(lines[next]);
+        // A cursor the person cannot see is no cursor: the row it stands on comes into view.
+        if let Some(row) = super::page::line_row(&review.rows, lines[next]) {
+            review.scroll.scroll_to_item(row);
+        }
+        cx.notify();
+    }
+
+    pub(in crate::kagan) fn comment_on_cursor(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(review) = self.screen.review() else {
+            return;
+        };
+        let Some(cursor) = review.cursor else {
+            return;
+        };
+        let anchor = review.anchor.unwrap_or(cursor);
+        let lines = super::page::line_keys(&review.rows);
+        let at = |key: (kg_domain::DiffSide, u32)| lines.iter().position(|line| *line == key);
+        let (start, end) = match (at(anchor), at(cursor)) {
+            // A range has one side: stepping onto a line of the other column, a removal under an
+            // addition say, comments on the line the person stepped to, never across both schemes.
+            (Some(_), Some(_)) if anchor.0 != cursor.0 => (cursor, cursor),
+            (Some(from), Some(to)) if from > to => (cursor, anchor),
+            (Some(_), Some(_)) => (anchor, cursor),
+            // A patch that reloaded under the cursor: the standing line is the whole selection.
+            _ => (cursor, cursor),
+        };
+        self.begin_comment(start.0, start.1.min(end.1), start.1.max(end.1), window, cx);
     }
 
     fn go_to_change(&mut self, at: usize, cx: &mut Context<Self>) {

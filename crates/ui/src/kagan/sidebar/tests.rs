@@ -24,8 +24,12 @@ fn project(kind: ProjectKind) -> Row {
 #[test]
 fn the_personal_header_says_what_it_holds() {
     assert_eq!(
-        row_tip(&project(ProjectKind::Personal)).as_deref(),
-        Some("Threads that are not in a project. Each one gets its own folder.")
+        row_tip(&project(ProjectKind::Personal)).as_ref(),
+        "Threads that are not in a project. Each one gets its own folder."
     );
-    assert_eq!(row_tip(&project(ProjectKind::Standard)), None);
+    // A standard project keeps its whole name in the tooltip, path and all.
+    assert_eq!(
+        row_tip(&project(ProjectKind::Standard)).as_ref(),
+        "Personal"
+    );
 }

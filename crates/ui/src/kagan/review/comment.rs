@@ -274,15 +274,17 @@ impl Kagan {
     fn comment_draft(draft: &Draft, cx: &mut Context<Self>) -> AnyElement {
         let input = &draft.input;
         let label = line_label(&draft.note);
+        let line = format!("Comment on line {label} for the agent · Enter to add");
         v_flex()
+            .key_context(super::DRAFT)
             .gap_1()
             .child(
                 div()
+                    .id(gpui_kit::ElementId::Name("review-draft-line".into()))
+                    .ui_observe_as(Facts::label("Comment line", line.clone()))
                     .type_caption(cx)
                     .text_color(cx.theme().muted_foreground)
-                    .child(format!(
-                        "Comment on line {label} for the agent · Enter to add"
-                    )),
+                    .child(line),
             )
             .child(
                 div()
@@ -394,7 +396,7 @@ impl Kagan {
                 .len()
         });
         let hint = if count == 0 {
-            "Hover a line and click + to comment. Drag line numbers to pick several.".to_owned()
+            "Add a comment to send. Hover a line and click +, or press C on the gutter.".to_owned()
         } else {
             format!(
                 "{count} {} in {files} {}",
@@ -453,7 +455,7 @@ impl Kagan {
             "review-send",
             Facts {
                 disabled: count == 0,
-                ..Facts::button("Send review to terminal")
+                ..Facts::button(send_label(count))
             },
             Button::new("button-review-send")
                 .small()
@@ -464,11 +466,7 @@ impl Kagan {
                         button.primary()
                     }
                 })
-                .label(if count == 0 {
-                    "Send review to terminal".to_owned()
-                } else {
-                    format!("Send review to terminal ({count})")
-                })
+                .label(send_label(count))
                 .disabled(count == 0)
                 .tooltip("Paste review comments into this thread's terminal")
                 .on_click(cx.listener(|this, _, window, cx| this.send_review(window, cx))),
@@ -480,6 +478,16 @@ impl Kagan {
             .child(discard)
             .child(send)
             .into_any_element()
+    }
+}
+
+// The count is on the button once there is one; the footer's hint above it says why an empty one
+// is off, so the button never reads `(0)`.
+fn send_label(count: usize) -> String {
+    if count == 0 {
+        "Send review to terminal".to_owned()
+    } else {
+        format!("Send review to terminal ({count})")
     }
 }
 

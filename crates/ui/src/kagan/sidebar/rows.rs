@@ -359,9 +359,7 @@ pub(super) fn row_face(
             line.hover(|line| line.bg(cx.theme().list_hover))
         })
         .focus_visible(|line| line.border_1().border_color(cx.theme().ring))
-        .when_some(tip, |line, tip| {
-            line.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        })
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .ui_observe_as(Facts {
             role: Role::TreeItem,
             name: row.label.clone(),
@@ -369,7 +367,7 @@ pub(super) fn row_face(
             disabled: false,
             selected: Some(row.selected),
             focus: Some(focus),
-            hint: row_tip(row),
+            hint: Some(row_tip(row)),
         });
     let face = row_actions(face, &kind, cx)
         .when(mark.is_none() && inset, |line| {

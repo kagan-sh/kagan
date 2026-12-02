@@ -6,9 +6,9 @@ use gpui_kit::component::text::TextView;
 use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, Image, ImageSource, InteractiveElement as _, IntoElement,
-    ObjectFit, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, div, img, px,
+    AnyElement, ClipboardItem, Context, ElementId, Image, ImageSource, InteractiveElement as _,
+    IntoElement, ObjectFit, ParentElement as _, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, img, px,
 };
 use kg_domain::{PreviewImageFormat, PreviewKind};
 
@@ -19,6 +19,9 @@ use crate::kagan::controls::control;
 use crate::theme::{TypeScale as _, type_mono};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+
+// The fade over a line the pane cannot fit, the same width as the review's.
+const FADE: gpui_kit::Pixels = gpui_kit::px(24.);
 
 impl Preview {
     pub(in crate::kagan) fn render(&self, cx: &mut Context<Kagan>) -> AnyElement {
@@ -165,6 +168,35 @@ fn sentence(id: &'static str, text: SharedString, cx: &mut Context<Kagan>) -> An
 }
 
 fn plain_text(text: &str, preview: &Preview, cx: &mut Context<Kagan>) -> AnyElement {
+    // The pane hard-cuts a line it cannot fit, so the right edge of each cut line fades like the
+    // review's. Each line measures itself, so a line below the viewport never fades this one.
+    let edge = preview.scroll.bounds().size.width - preview.scroll.offset().x;
+    let lines = text.lines().enumerate().map(|(index, line)| {
+        let width = gpui_kit::px(crate::theme::mono_width(
+            crate::theme::mono_columns(line),
+            cx,
+        ));
+        let fade = (edge > FADE && width > edge).then(|| {
+            div()
+                .id(ElementId::Name(format!("preview-fade-{index}").into()))
+                .ui_container()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(edge - FADE)
+                .w(FADE)
+                .bg(gpui_kit::linear_gradient(
+                    90.,
+                    gpui_kit::linear_color_stop(cx.theme().background.opacity(0.), 0.),
+                    gpui_kit::linear_color_stop(cx.theme().background, 1.),
+                ))
+                .into_any_element()
+        });
+        div()
+            .relative()
+            .child(div().child(line.to_owned()))
+            .children(fade)
+    });
     v_flex()
         .id("preview-text")
         .flex_1()
@@ -182,11 +214,7 @@ fn plain_text(text: &str, preview: &Preview, cx: &mut Context<Kagan>) -> AnyElem
                         .text_size(px(type_mono(cx)))
                         .whitespace_nowrap()
                         .p_2()
-                        .children(
-                            text.lines()
-                                .map(|line| div().child(line.to_owned()))
-                                .collect::<Vec<_>>(),
-                        ),
+                        .children(lines.collect::<Vec<_>>()),
                 ),
         )
         .into_any_element()

@@ -74,6 +74,15 @@ export class StoppedCard extends View {
 export class OldCard extends View {
   render() { return div().child(new ThreadChat("thr_old").compact()); }
 }
+
+export class Board extends View {
+  render() {
+    return div()
+      .child(new ThreadChat("thr_chat").compact())
+      .child(new ThreadChat("thr_stopped").compact())
+      .child(new ThreadChat("thr_asking").compact());
+  }
+}
 "#;
 
 // An overlay may only paint, so a chat there draws nothing at all.
@@ -590,5 +599,39 @@ fn a_card_reads_only_the_newest_events(cx: &mut TestAppContext) {
     assert!(
         !shows(cx, window, &format!("{card}-said")),
         "an answer older than the newest 50 events was read"
+    );
+}
+
+fn board(data: &Path) {
+    install(data, &["chat"], &[panel("board", "Board", "right", None)]);
+}
+
+#[gpui_kit::test]
+fn a_board_names_every_card_and_its_button(cx: &mut TestAppContext) {
+    let (window, _data) = opened(cx, board);
+    open_surface(cx, PLUGIN, "board").unwrap();
+    for id in [CHAT, STOPPED, ASKING] {
+        let card = format!("thread-chat-{id}");
+        wait_until(cx, |cx| shows(cx, window, &card));
+        assert_eq!(
+            value_of(cx, window, &format!("{card}-title")).as_deref(),
+            Some(id),
+            "the card draws the thread's name first"
+        );
+        assert_eq!(
+            label(cx, window, &format!("{card}-open")),
+            format!("Open {id}")
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn a_panel_chat_names_the_thread_it_shows(cx: &mut TestAppContext) {
+    let (window, _data) = opened(cx, side);
+    open_surface(cx, PLUGIN, "side").unwrap();
+    wait_until(cx, |cx| shows(cx, window, "chat-embedded-thread"));
+    assert_eq!(
+        value_of(cx, window, "chat-embedded-thread").as_deref(),
+        Some(CHAT)
     );
 }

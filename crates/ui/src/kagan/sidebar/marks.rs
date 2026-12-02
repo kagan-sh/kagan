@@ -9,7 +9,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, div, px, relative,
+    WeakEntity, div, px,
 };
 use kg_domain::{Op, Project, ProjectId, ProjectKind, ProjectSection, SettingsOp, ThreadId};
 
@@ -107,16 +107,17 @@ pub(super) fn thread_indent(kind: &Kind) -> Option<f32> {
 
 const PERSONAL_TIP: &str = "Threads that are not in a project. Each one gets its own folder.";
 
-pub(super) fn row_tip(row: &Row) -> Option<SharedString> {
+// The whole name behind a row: a title the row cuts, a project's path, or what Personal holds.
+pub(super) fn row_tip(row: &Row) -> SharedString {
     match &row.kind {
         Kind::Project {
             kind: ProjectKind::Personal,
             ..
-        } => Some(PERSONAL_TIP.into()),
-        _ => row.detail.as_ref().map(|_| match &row.kind {
-            Kind::Project { name, path, .. } => format!("{name} · {}", path.display()).into(),
-            Kind::Thread { .. } => row.label.clone(),
-        }),
+        } => PERSONAL_TIP.into(),
+        Kind::Project { name, path, .. } if path.as_os_str().is_empty() => name.clone(),
+        Kind::Project { name, path, .. } => format!("{name} · {}", path.display()).into(),
+        // A title that is cut keeps its whole self in the tooltip.
+        Kind::Thread { .. } => row.label.clone(),
     }
 }
 
@@ -350,7 +351,6 @@ pub(super) fn row_text(
         name.id(ElementId::Name(id.into()))
             .ui_container()
             .min_w(px(40.))
-            .max_w(relative(0.5))
             .into_any_element()
     } else {
         name.into_any_element()
@@ -366,7 +366,7 @@ pub(super) fn row_text(
                 .child("· ");
             let hint = div()
                 .flex_1()
-                .min_w_0()
+                .min_w(px(40.))
                 .text_ellipsis_start()
                 .text_color(cx.theme().muted_foreground)
                 .child(detail);

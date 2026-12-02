@@ -319,48 +319,66 @@ impl Kagan {
         let thread = self
             .record(&agent.thread, cx)
             .map_or_else(|| agent.thread.to_string(), |thread| thread.title.clone());
-        let row = h_flex()
+        let url = self.live_url(cx);
+        let row = v_flex()
             .id("browser-driven")
             .flex_none()
             .gap_1()
             .px_2()
             .pt_2()
-            .items_center()
             .track_focus(&self.browser.driven_focus)
             .tab_stop(true)
-            .child(self.browser_nav(cx))
+            // The thread takes the width it has, so its name is not cut short.
             .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .type_small(cx)
-                    .text_color(cx.theme().muted_foreground)
-                    .child(format!("Driven by {thread}")),
+                h_flex()
+                    .items_center()
+                    .gap_1()
+                    .child(self.browser_nav(cx))
+                    .child(
+                        div()
+                            .id("browser-driven-thread")
+                            .ui_container()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .type_small(cx)
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!("Driven by {thread}")),
+                    )
+                    .child(self.external_button(cx)),
             )
+            // The address keeps a line of its own under the name, with the one control that gives
+            // the page back at its end: the words it needs fit here and not beside the name.
             .child(
-                div()
-                    .id("browser-driven-url")
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .type_small(cx)
-                    .text_color(cx.theme().muted_foreground)
-                    .child(self.live_url(cx)),
-            )
-            .when(secure(&self.live_url(cx)), |row| {
-                row.child(Self::secure_mark(cx))
-            })
-            .child(self.external_button(cx))
-            .child(
-                div().flex_none().child(control(
-                    "browser-stop-agent",
-                    Facts::button("Stop agent"),
-                    Button::new("browser-stop-agent-button")
-                        .small()
-                        .outline()
-                        .label("Stop agent")
-                        .on_click(cx.listener(|this, _, window, cx| this.stop_agent(window, cx))),
-                )),
+                h_flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .id("browser-driven-url")
+                            .ui_container()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .type_small(cx)
+                            .text_color(cx.theme().muted_foreground)
+                            .child(url.clone()),
+                    )
+                    .when(secure(&url), |line| line.child(Self::secure_mark(cx)))
+                    .child(
+                        div().flex_none().child(control(
+                            "browser-take-back",
+                            Facts::button("Take back page"),
+                            Button::new("browser-take-back-button")
+                                .small()
+                                .outline()
+                                .label("Take back page")
+                                .tooltip("Take the page back from this thread")
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.stop_agent(window, cx)),
+                                ),
+                        )),
+                    ),
             );
         let page = self.browser.page.clone();
         v_flex()

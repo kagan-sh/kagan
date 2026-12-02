@@ -216,6 +216,29 @@ pub(in crate::tests) fn quad_at_row(
         .any(|quad| (quad.bounds.origin.y.as_f32() - top * scale).abs() < scale)
 }
 
+/// Whether a border of `color` paints at the top edge of the named element.
+pub(in crate::tests) fn border_at_row(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    name: &str,
+    color: gpui_kit::Hsla,
+) -> bool {
+    let (top, scale) = cx
+        .update_window(window, |_, window, _| {
+            let row = crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
+                .expect("an element");
+            (row.bounds.origin.y.as_f32(), window.scale_factor())
+        })
+        .unwrap();
+    cx.update_window(window, |_, window, _| {
+        window.painted_quads().iter().any(|quad| {
+            quad.border_color == color
+                && (quad.bounds.origin.y.as_f32() - top * scale).abs() < scale
+        })
+    })
+    .unwrap()
+}
+
 pub(in crate::tests) fn highlighted_at(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,

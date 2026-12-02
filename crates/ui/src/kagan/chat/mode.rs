@@ -67,7 +67,10 @@ fn chip(
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let risky = option.is_mode() && ModeRisk::of(&current.value, &current.name);
-    let label = SharedString::from(current.name.clone());
+    let value = SharedString::from(current.name.clone());
+    let group = SharedString::from(option.name.clone());
+    // The chip names its group, so `Auto` alone never has to be guessed at.
+    let label = SharedString::from(format!("{group} · {value}"));
     let tooltip = match (&current.description, &option.description) {
         (Some(description), _) | (None, Some(description)) => {
             format!("{}: {}. {description}", option.name, current.name)
@@ -76,13 +79,26 @@ fn chip(
     };
     let id = format!("chat-option-{}", option.id);
     let button_id = format!("{id}-button");
+    let muted = cx.theme().muted_foreground;
     let mut button = Button::new(SharedString::from(button_id))
         .small()
-        .label(label.clone())
         .accessibility_label(tooltip.clone())
         .tooltip(tooltip)
         .dropdown_caret(true)
-        .when(risky, |button| button.icon(IconName::TriangleAlert));
+        .when(risky, |button| button.icon(IconName::TriangleAlert))
+        .child(
+            h_flex()
+                .items_center()
+                .gap_1()
+                .child(
+                    div()
+                        .flex_none()
+                        .type_caption(cx)
+                        .text_color(muted)
+                        .child(group),
+                )
+                .child(div().child(value.clone())),
+        );
     button = if risky {
         button.custom(ButtonCustomVariant::new(cx).foreground(cx.theme().warning))
     } else {
@@ -91,7 +107,7 @@ fn chip(
     let option = option.clone();
     let weak = cx.weak_entity();
     let facts = Facts {
-        value: Some(label.clone()),
+        value: Some(value),
         ..Facts::button(label)
     };
     if option.values.len() >= SEARCH_FROM {

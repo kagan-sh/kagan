@@ -12,7 +12,7 @@ use crate::ui_registry::Facts;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Sizable as _};
+use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
@@ -220,15 +220,6 @@ fn content(
             .text_color(label_color)
             .child(face.label),
     );
-    if matches!(face.tone, Tone::Busy | Tone::Failed) {
-        line = line.child(
-            div()
-                .flex_none()
-                .type_caption(cx)
-                .text_color(face.tone.color(cx))
-                .child(face.tone.word()),
-        );
-    }
     if let Some(text) = face.title {
         let title = div()
             .min_w_0()
@@ -265,16 +256,41 @@ fn content(
     if !face.icons.is_empty() {
         line = line.child(div().flex().flex_none().gap(px(2.)).children(face.icons));
     }
-    if let Some(meta) = face.meta {
+    // The state word sits in the row's right-hand slot, so it never reads as part of the command.
+    let state = matches!(face.tone, Tone::Busy | Tone::Failed).then(|| face.tone.word());
+    if state.is_some() || face.meta.is_some() {
+        let word_id = match face.key {
+            RowKey::Row(id) | RowKey::Bundle(id) => {
+                ElementId::Name(format!("chat-row-word-{id}").into())
+            }
+        };
         line = line.child(
-            div()
+            h_flex()
                 .ml_auto()
                 .pl(px(12.))
                 .flex_none()
-                .whitespace_nowrap()
-                .type_caption(cx)
-                .text_color(muted)
-                .child(meta),
+                .items_center()
+                .gap(px(6.))
+                .when_some(state, |slot, word| {
+                    slot.child(
+                        div()
+                            .id(word_id)
+                            .ui_container()
+                            .flex_none()
+                            .whitespace_nowrap()
+                            .type_caption(cx)
+                            .text_color(face.tone.color(cx))
+                            .child(word),
+                    )
+                })
+                .children(face.meta.map(|meta| {
+                    div()
+                        .flex_none()
+                        .whitespace_nowrap()
+                        .type_caption(cx)
+                        .text_color(muted)
+                        .child(meta)
+                })),
         );
     }
     line

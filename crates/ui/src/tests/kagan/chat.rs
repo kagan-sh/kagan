@@ -2356,3 +2356,136 @@ fn a_short_group_still_opens_a_menu(cx: &mut TestAppContext) {
     );
     assert!(!shows(cx, window, "chat-option-row-mode-plan"));
 }
+
+#[gpui_kit::test]
+fn a_permission_leaves_the_transcript_no_working_line(cx: &mut TestAppContext) {
+    let (window, _data) = show_approval(cx, ToolKind::Execute, permission_options(), None);
+    let kagan = cx
+        .update(|cx| crate::kagan::front(cx).map(|(_, kagan)| kagan))
+        .expect("a window");
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("a chat is shown");
+    // A seeded thread never takes the agent's connection, so the test stands in for its turn.
+    cx.update(|cx| chat.update(cx, crate::kagan::chat::ChatView::pretend_answering));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "chat-approval-pn_1"));
+    assert!(
+        !shows(cx, window, "chat-working"),
+        "the permission card is the one thing to do, not work in progress"
+    );
+}
+
+#[gpui_kit::test]
+fn a_cancelled_turn_says_it_stopped(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            EventKind::Message {
+                role: Role::User,
+                text: "stop halfway".into(),
+                message_id: None,
+                attachments: Vec::new(),
+            },
+            EventKind::TurnStarted,
+            tool(
+                "t1",
+                ToolKind::Read,
+                ToolStatus::Completed,
+                "Read file",
+                Some(serde_json::json!({"file_path": "auth.spec.ts"})),
+                Some("one line"),
+            ),
+            EventKind::Message {
+                role: Role::Agent,
+                text: "Found it.".into(),
+                message_id: None,
+                attachments: Vec::new(),
+            },
+            EventKind::TurnEnded {
+                outcome: kg_domain::TurnOutcome::Interrupted,
+                error: None,
+            },
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-5"));
+    assert_eq!(label(cx, window, "chat-turn-5"), "Worked for 1 s · stopped");
+}
+
+#[gpui_kit::test]
+fn the_state_word_sits_at_the_rows_right_end(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::InProgress,
+            "Run the tests",
+            Some(serde_json::json!({"command": "npm test -- login"})),
+            None,
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    let (row_x, row_w) = span(cx, window, "chat-work-1").expect("the row");
+    let (word_x, word_w) = span(cx, window, "chat-row-word-1").expect("the state word");
+    assert!(
+        word_x + word_w > row_x + row_w - 40.,
+        "the word ends the row: {word_x}+{word_w} of {row_x}+{row_w}"
+    );
+    assert!(
+        word_x > row_x + row_w / 2.,
+        "the word is not glued to the command: {word_x} of {row_x}+{row_w}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_chip_names_its_group_and_still_opens_its_menu(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![mode("default", &[("default", "Manual"), ("plan", "Plan")])],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    assert_eq!(label(cx, window, "chat-option-mode"), "Mode · Manual");
+    assert_eq!(
+        value_of(cx, window, "chat-option-mode").as_deref(),
+        Some("Manual")
+    );
+    click(cx, window, "chat-option-mode");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
+}
+
+fn always_options() -> Vec<InteractionOption> {
+    vec![
+        InteractionOption {
+            id: "reject-once".into(),
+            label: "Deny".into(),
+            role: Some(OptionRole::Destructive),
+        },
+        InteractionOption {
+            id: "allow-always".into(),
+            label: "Always allow".into(),
+            role: None,
+        },
+        InteractionOption {
+            id: "allow-once".into(),
+            label: "Allow once".into(),
+            role: Some(OptionRole::Primary),
+        },
+    ]
+}
+
+#[gpui_kit::test]
+fn the_approval_card_states_what_always_allow_grants(cx: &mut TestAppContext) {
+    let (window, _data) = show_approval(cx, ToolKind::Execute, always_options(), None);
+    assert!(shows(cx, window, "chat-approval-scope-pn_1"));
+    assert_eq!(
+        value_of(cx, window, "chat-approval-scope-pn_1").as_deref(),
+        Some("Always allow stops this agent asking before this kind of call.")
+    );
+}
+
+#[gpui_kit::test]
+fn a_card_without_always_allow_offers_no_scope(cx: &mut TestAppContext) {
+    let (window, _data) = show_approval(cx, ToolKind::Execute, permission_options(), None);
+    assert!(!shows(cx, window, "chat-approval-scope-pn_1"));
+}

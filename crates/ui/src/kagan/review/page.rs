@@ -365,13 +365,13 @@ impl Kagan {
             DiffLineKind::Context => None,
         };
         let background = color.map(|color| color.opacity(0.10));
-        let (side, number) = match line.kind {
-            DiffLineKind::Remove => (kg_domain::DiffSide::Old, line.old),
-            DiffLineKind::Add | DiffLineKind::Context => (kg_domain::DiffSide::New, line.new),
-        };
-        let Some(number) = number else {
+        let Some((side, number)) = line_key(line) else {
             return div().into_any_element();
         };
+        let on_cursor = self
+            .screen
+            .review()
+            .is_some_and(|review| review.cursor == Some((side, number)));
         let width = line_width(&line.text, cx);
         let wrap = self.layout.review_wrap;
         let mut row = h_flex()
@@ -417,7 +417,9 @@ impl Kagan {
             .items_start()
             .flex_shrink_0()
             .when_some(background, gpui_kit::Styled::bg)
-            .when(selected, |row| row.border_1().border_color(cx.theme().ring));
+            .when(selected || on_cursor, |row| {
+                row.border_1().border_color(cx.theme().ring)
+            });
         row = row.child(Self::review_gutter(side, number, color, cx));
         let spans = self.screen.review().map_or(Vec::new(), |review| {
             review.syntax.spans(side, number).to_vec()
@@ -506,6 +508,32 @@ impl Kagan {
     }
 }
 
+// The line a row draws: a removal on the old side, anything else on the new one.
+fn line_key(line: &kg_domain::DiffLine) -> Option<(kg_domain::DiffSide, u32)> {
+    match line.kind {
+        DiffLineKind::Remove => line.old.map(|number| (kg_domain::DiffSide::Old, number)),
+        DiffLineKind::Add | DiffLineKind::Context => {
+            line.new.map(|number| (kg_domain::DiffSide::New, number))
+        }
+    }
+}
+
+// Every line the keyboard can stand on, in the order the rows draw them.
+pub(super) fn line_keys(rows: &[ReviewRow]) -> Vec<(kg_domain::DiffSide, u32)> {
+    rows.iter()
+        .filter_map(|row| match row {
+            ReviewRow::Line { line, .. } => line_key(line),
+            ReviewRow::Fold { .. } => None,
+        })
+        .collect()
+}
+
+// The row a line's key draws, for scrolling the cursor into view.
+pub(super) fn line_row(rows: &[ReviewRow], key: (kg_domain::DiffSide, u32)) -> Option<usize> {
+    rows.iter()
+        .position(|row| matches!(row, ReviewRow::Line { line, .. } if line_key(line) == Some(key)))
+}
+
 fn painted_line(
     text: &str,
     spans: &[(std::ops::Range<usize>, String)],
@@ -530,18 +558,9 @@ fn painted_line(
 }
 
 fn line_width(text: &str, cx: &Context<Kagan>) -> gpui_kit::Pixels {
-    let columns = text
-        .chars()
-        .map(|ch| {
-            if ch == '\t' {
-                4
-            } else if ch.is_ascii() {
-                1
-            } else {
-                2
-            }
-        })
-        .sum::<usize>();
-    let columns = u16::try_from(columns).unwrap_or(u16::MAX);
-    f32::from(columns.saturating_add(8)) * cx.theme().mono_font_size * 0.8
+    // The gutter takes about eight columns on the left of the code.
+    gpui_kit::px(crate::theme::mono_width(
+        crate::theme::mono_columns(text).saturating_add(8),
+        cx,
+    ))
 }
