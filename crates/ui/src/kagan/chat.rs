@@ -29,7 +29,7 @@ mod message;
 mod mode;
 mod option_menu;
 mod part;
-mod rail;
+mod ticks;
 mod work;
 
 use message::{message_view, notice_view};
@@ -163,6 +163,12 @@ impl ChatView {
             state.logical_scroll_top().item_ix,
             state.is_scrolled_up(),
         )
+    }
+
+    // How often the tick column's labels have been built, for the test that a frame reads them.
+    #[cfg(test)]
+    pub(crate) fn tick_builds(&self) -> usize {
+        self.transcript.tick_builds
     }
 
     pub(crate) fn draft(&self, cx: &App) -> String {
@@ -479,7 +485,7 @@ impl ChatView {
         let muted = cx.theme().muted_foreground;
         let empty = self.transcript.rows.is_empty();
         let empty_text = composer::empty_text(self, cx);
-        let rail = rail::rail(self, &weak, cx);
+        let tick_column = ticks::column(self, &weak, cx);
         // One rhythm for the whole transcript: 8 px at its ends, then 12 px under every top-level
         // row, so a turn, its answer and the next turn read as three blocks. The scroller fills the
         // panel and every row carries the 16 px inset, so the bar sits at the panel's edge and the
@@ -526,7 +532,7 @@ impl ChatView {
                         column.child(div().flex_1().min_h_0().child(list))
                     }),
             )
-            .children(rail)
+            .children(tick_column)
     }
 
     fn compact(tokens: u64) -> String {

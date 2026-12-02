@@ -1282,12 +1282,61 @@ fn the_transcript_follows_the_tail_and_offers_jump_to_latest(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn a_transcript_that_fits_draws_no_tick_rail(cx: &mut TestAppContext) {
+fn a_transcript_that_fits_draws_no_ticks(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat(cx);
     wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
     assert!(
         !shows(cx, window, "chat-tick-1"),
         "two rows fit, so there is nowhere to jump"
+    );
+}
+
+#[gpui_kit::test]
+fn a_frame_maps_the_cached_ticks_without_rebuilding_them(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-49"));
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("the chat on screen");
+    let built = cx.update(|cx| chat.read(cx).tick_builds());
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::scroll_within(
+            window,
+            &ElementId::Name("chat-message-49".into()),
+            None,
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(1200.))),
+            cx,
+        )
+        .expect("the transcript scrolls");
+    })
+    .unwrap();
+    wait_until(cx, |cx| {
+        selected_of(cx, window, "chat-tick-49") == Some(false)
+    });
+    assert_eq!(
+        cx.update(|cx| chat.read(cx).tick_builds()),
+        built,
+        "scrolling redraws the ticks without rebuilding their labels"
+    );
+    // A row change does rebuild the one tick it reached, so the counter proves the frame read.
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 51,
+            at: Timestamp(3),
+            kind: EventKind::Message {
+                role: Role::User,
+                text: "one more question".into(),
+                message_id: Some("q25".into()),
+                attachments: Vec::new(),
+            },
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-51"));
+    assert!(
+        cx.update(|cx| chat.read(cx).tick_builds()) > built,
+        "a new message adds its tick"
     );
 }
 
@@ -1300,6 +1349,31 @@ fn a_long_transcript_draws_a_tick_for_each_message_sent(cx: &mut TestAppContext)
     }
     assert!(!shows(cx, window, "chat-tick-2"), "an answer draws no tick");
     assert_eq!(label(cx, window, "chat-tick-1"), "Your message: question 0");
+}
+
+#[gpui_kit::test]
+fn ninety_two_turns_fill_the_tick_column(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(92));
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-183"));
+    let column_top = row_top(cx, window, "chat-ticks");
+    let column_bottom = column_top + height_of(cx, window, "chat-ticks");
+    // The slots shrink to their 2 px line, so a 552 px transcript holds 92 ticks without clipping.
+    for turn in 0..92 {
+        let name = format!("chat-tick-{}", 2 * turn + 1);
+        let top = row_top(cx, window, &name);
+        assert!(
+            top >= column_top && top + height_of(cx, window, &name) <= column_bottom,
+            "tick {name} is outside the column"
+        );
+    }
+    assert_eq!(selected_of(cx, window, "chat-tick-183"), Some(true));
+    assert!(
+        height_of(cx, window, "chat-tick-183") > height_of(cx, window, "chat-tick-181"),
+        "the turn in view is the taller tick"
+    );
+    click(cx, window, "chat-tick-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    assert_eq!(selected_of(cx, window, "chat-tick-1"), Some(true));
 }
 
 #[gpui_kit::test]

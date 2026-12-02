@@ -537,3 +537,12 @@ fn an_old_event_is_not_folded_twice() {
         Fold::Ignored
     );
 }
+
+#[test]
+fn a_tick_is_named_by_the_first_eight_words() {
+    assert_eq!(
+        ticks::first_words("one two three four five six seven eight nine").as_ref(),
+        "Your message: one two three four five six seven eight…"
+    );
+    assert_eq!(ticks::first_words("   ").as_ref(), "Your message");
+}

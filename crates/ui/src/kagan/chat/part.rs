@@ -7,7 +7,10 @@ use kg_domain::{
     ToolDiff, ToolKind, ToolStatus, TurnOutcome, WorkKind,
 };
 
+mod ticks;
+
 use super::kind;
+pub(in crate::kagan::chat) use ticks::Tick;
 
 // id is the seq of the first event the row came from, so it is stable across appends.
 #[derive(Clone, Debug)]
@@ -122,6 +125,8 @@ pub(super) enum Fold {
 pub(super) struct Transcript {
     // Rows are shared with the renderer, so a frame never copies a body's output or a diff.
     pub(super) rows: Vec<Rc<Row>>,
+    // The person's messages, rebuilt only where a change reached them, so a frame maps these.
+    pub(super) ticks: Vec<Tick>,
     pub(super) usage: Option<(u64, u64)>,
     // The modes and options the agent offers, whole; the box's chip and its menu read this.
     pub(super) options: Vec<ThreadOption>,
@@ -131,6 +136,8 @@ pub(super) struct Transcript {
     turn: Option<(u64, Timestamp)>,
     // The plan card over the box reads the turn's latest plan; the transcript draws no row for it.
     plan: Option<(u64, Vec<PlanEntry>)>,
+    #[cfg(test)]
+    pub(super) tick_builds: usize,
 }
 
 impl Transcript {
@@ -139,7 +146,7 @@ impl Transcript {
             return Fold::Ignored;
         }
         self.last_seq = Some(event.seq);
-        match &event.kind {
+        let fold = match &event.kind {
             EventKind::Message {
                 role,
                 text,
@@ -190,7 +197,22 @@ impl Transcript {
                 kind: RowKind::Notice(text.clone()),
             }),
             _ => Fold::Ignored,
+        };
+        if let Fold::Dirty(from) = fold {
+            self.refresh_ticks(from);
         }
+        fold
+    }
+
+    // A row change is reported from the first row it touched, so only the ticks from there on are
+    // rebuilt: a streamed chunk formats the one label it rewrote, not the transcript.
+    fn refresh_ticks(&mut self, from: usize) {
+        #[cfg(test)]
+        {
+            self.tick_builds += 1;
+        }
+        self.ticks.retain(|tick| tick.index < from);
+        self.ticks.extend(ticks::after(&self.rows, from));
     }
 
     fn push(&mut self, row: Row) -> Fold {
