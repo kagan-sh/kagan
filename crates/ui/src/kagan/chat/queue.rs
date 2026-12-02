@@ -81,21 +81,21 @@ fn line(row: &QueuedMessage, cx: &mut Context<ChatView>) -> AnyElement {
                 .child(text),
         )
         .child(action(
-            format!("chat-queue-steer-{message}"),
+            &format!("chat-queue-steer-{message}"),
             "Steer now",
             IconName::CornerDownRight,
             STEER,
             cx.listener(move |this, _, window, cx| this.steer_queued(message, window, cx)),
         ))
         .child(action(
-            format!("chat-queue-edit-{message}"),
+            &format!("chat-queue-edit-{message}"),
             "Edit",
             IconName::Pencil,
             "Edit this message",
             cx.listener(move |this, _, window, cx| this.start_edit(message, window, cx)),
         ))
         .child(action(
-            format!("chat-queue-delete-{message}"),
+            &format!("chat-queue-delete-{message}"),
             "Delete",
             IconName::Trash,
             "Delete this message, so it is never sent",
@@ -105,14 +105,14 @@ fn line(row: &QueuedMessage, cx: &mut Context<ChatView>) -> AnyElement {
 }
 
 fn action(
-    id: String,
+    id: &str,
     label: &'static str,
     icon: IconName,
     tip: &'static str,
     click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> AnyElement {
     control(
-        named(&id),
+        named(id),
         Facts::button(label),
         Button::new(named(&format!("{id}-button")))
             .small()

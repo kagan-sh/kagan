@@ -123,8 +123,9 @@ impl ChatView {
                     this.read_children(cx);
                     true
                 }
-                WorkspaceEvent::Queue(id) => *id == this.thread,
-                WorkspaceEvent::Waiting(id) | WorkspaceEvent::Finished(id) => *id == this.thread,
+                WorkspaceEvent::Queue(id)
+                | WorkspaceEvent::Waiting(id)
+                | WorkspaceEvent::Finished(id) => *id == this.thread,
                 _ => false,
             };
             if sync {

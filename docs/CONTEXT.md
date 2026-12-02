@@ -49,6 +49,14 @@ _Avoid_: Chat, thread
 The center of an ACP thread: the thread's events as a transcript, and one prompt box. The agent answers here instead of in a terminal.
 _Avoid_: Terminal, session view
 
+**Queued message**:
+A chat message the person sent while the agent was still replying. It waits in order, is sent once when that reply ends, and can be edited, deleted or steered.
+_Avoid_: Draft, backlog, buffer
+
+**Steer**:
+Sending a queued message, or the text just typed, as the next prompt: it goes first in the queue and the running reply is cancelled, because ACP cannot add to a turn that already runs.
+_Avoid_: Interrupt, inject, barge in
+
 **Work**:
 A chat row for something the agent did rather than said: a tool call, an MCP call, a skill load, or its thinking. One compact row, collapsed until the person opens it or it is the live last row. The row is a `ToolRow` and the event under it stays a `tool` event.
 _Avoid_: Step

@@ -1,7 +1,6 @@
 use gpui_kit::{AppContext as _, AsyncApp, Entity, Task, WeakEntity};
 use kg_domain::{
     Conversation, EventKind, Link, NoticeSeverity, OpError, OpResult, Role, ThreadId, ThreadStatus,
-    TurnOutcome,
 };
 
 use crate::Thread;
@@ -9,12 +8,15 @@ use crate::host::database::Result;
 use crate::thread::agent::Start;
 use crate::thread::finish;
 use crate::thread::halt::status;
-use crate::thread::terminal::{exit_end, waiting};
+use crate::thread::terminal::exit_end;
 use crate::thread::turn_state::{Signal, Source};
 use crate::workspace::closed;
 use crate::{Workspace, thread::Raised};
 
 mod client;
+mod end;
+#[cfg(any(test, feature = "test"))]
+pub(crate) mod fake;
 mod launch;
 mod map;
 mod option;
@@ -26,6 +28,7 @@ mod transport;
 mod tests;
 
 use client::{AcpCommand, AcpEvent, Restored};
+use end::{turn_done, withdraw_questions};
 use option::{kept, last_options, mode_name};
 
 const NO_AGENT: &str = "the agent is not running; start the thread again";
@@ -48,19 +51,6 @@ impl Acp {
     #[cfg(test)]
     pub(crate) fn close(&self) {
         self.commands.close();
-    }
-
-    /// A connection that takes prompts and does nothing with them, so a window test can pass the
-    /// busy gate without starting an agent.
-    #[cfg(any(test, feature = "test"))]
-    pub(crate) fn fake(cx: &mut gpui_kit::Context<Workspace>) -> Self {
-        let (commands, prompts) = async_channel::unbounded();
-        let _connection = cx.background_spawn(async move { while prompts.recv().await.is_ok() {} });
-        Self {
-            commands,
-            raised: Vec::new(),
-            _connection,
-        }
     }
 }
 
@@ -476,33 +466,6 @@ async fn notice(
     Workspace::events(this, id.clone(), kinds, cx).await
 }
 
-async fn turn_done(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    outcome: TurnOutcome,
-    error: Option<String>,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let thread = crate::thread::thread(this, id, cx)?;
-    // A response that arrives after Stop or the end must not write a turn or a wait on a stopped
-    // thread.
-    if thread.read_with(cx, |thread, _| thread.record.status) != ThreadStatus::Active {
-        return Ok(());
-    }
-    let now = cx.background_executor().now();
-    thread.update(cx, |thread, cx| {
-        thread.turn.apply(Signal::PromptDone, now);
-        thread.busy = thread.turn.open();
-        cx.notify();
-    });
-    // A question the agent asked and left behind is about a turn that is over: the card goes.
-    withdraw_questions(this, id, cx).await?;
-    waiting(this, id.clone(), Some((outcome, error)), cx).await?;
-    // The turn is over, so the oldest message written during it goes now, once.
-    super::queue::drain(this, id, cx).await;
-    Ok(())
-}
-
 pub(super) async fn prompt(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
@@ -515,7 +478,7 @@ pub(super) async fn prompt(
     }
     if thread.read_with(cx, |thread, _| thread.turn.open()) {
         // One prompt runs at a time: a message sent while it does waits its turn (decision 301).
-        return super::queue::send(this, id, text.to_owned(), cx).await;
+        return super::queue::send(this, id, text.to_owned(), cx);
     }
     // The send is synchronous, so a refused one leaves no message and no turn behind.
     send(this, id, AcpCommand::Prompt(text.to_owned()), cx)?;
@@ -558,31 +521,6 @@ pub(super) async fn cancel(
     // not this connection's, so it stays.
     withdraw_questions(this, id, cx).await?;
     Ok(OpResult::Done)
-}
-
-async fn withdraw_questions(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let raised = this
-        .update(cx, |workspace, _| {
-            let open: std::collections::BTreeSet<_> = workspace.pending.keys().cloned().collect();
-            workspace
-                .runs
-                .get_mut(id)
-                .and_then(|run| run.acp.as_mut())
-                .map(|acp| std::mem::take(&mut acp.raised))
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|raised| open.contains(&raised.id))
-                .collect::<Vec<_>>()
-        })
-        .map_err(closed)?;
-    for raised in raised {
-        crate::thread::withdraw(this, raised, cx).await?;
-    }
-    Ok(())
 }
 
 fn running(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) -> Result<bool> {

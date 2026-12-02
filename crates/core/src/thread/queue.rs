@@ -85,7 +85,7 @@ impl Queue {
 }
 
 /// Holds a message until the running reply ends. Called from the one chat send path.
-pub(crate) async fn send(
+pub(crate) fn send(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     text: String,
@@ -98,7 +98,7 @@ pub(crate) async fn send(
     )))
 }
 
-pub(crate) async fn list(
+pub(crate) fn list(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     cx: &mut AsyncApp,
@@ -115,7 +115,7 @@ pub(crate) async fn list(
     Ok(OpResult::Queued(rows))
 }
 
-pub(crate) async fn edit(
+pub(crate) fn edit(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     message: u64,
@@ -138,7 +138,7 @@ pub(crate) async fn edit(
     Ok(OpResult::Done)
 }
 
-pub(crate) async fn remove(
+pub(crate) fn remove(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     message: u64,
@@ -339,7 +339,7 @@ impl Workspace {
     /// so a window test can type while it answers without starting a program.
     #[cfg(any(test, feature = "test"))]
     pub fn pretend_chat(&mut self, id: &ThreadId, cx: &mut gpui_kit::Context<Self>) {
-        self.run_mut(id).acp = Some(crate::thread::acp::Acp::fake(cx));
+        self.run_mut(id).acp = Some(crate::thread::acp::fake::connect(cx));
         if let Some(thread) = self.threads.get(id) {
             let now = cx.background_executor().now();
             thread.update(cx, |thread, cx| {

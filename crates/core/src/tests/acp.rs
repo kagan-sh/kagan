@@ -2215,7 +2215,7 @@ async fn steer_cancels_the_reply_and_sends_the_steered_text_next(cx: &mut TestAp
     assert!(matches!(steered, OpResult::Text(_)), "{steered:?}");
     let kinds = wait_for(
         &id,
-        |kinds| users(kinds) == ["one", "now"] && agent_said(kinds).contains("b"),
+        |kinds| users(kinds) == ["one", "now"] && agent_said(kinds).contains('b'),
         cx,
     )
     .await;

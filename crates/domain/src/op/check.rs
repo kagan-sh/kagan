@@ -181,15 +181,18 @@ fn queue(op: &ThreadOp) -> Result<(), String> {
             text: Some(text),
             message: None,
             ..
-        } => queued_text(text),
+        }
+        | ThreadOp::EditQueued { text, .. } => queued_text(text),
         ThreadOp::Steer {
-            text: None,
+            text: Some(_),
             message: Some(_),
             ..
-        } => Ok(()),
-        ThreadOp::Steer { .. } => Err("pass the text or --message, not both".into()),
-        ThreadOp::EditQueued { text, .. } => queued_text(text),
-        ThreadOp::Send { .. } | ThreadOp::Queue { .. } | ThreadOp::Unqueue { .. } => Ok(()),
+        } => Err("pass the text or --message, not both".into()),
+        ThreadOp::Steer {
+            text: None,
+            message: None,
+            ..
+        } => Err("pass the text or a --message to steer".into()),
         _ => Ok(()),
     }
 }

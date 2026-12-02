@@ -174,6 +174,27 @@ pub enum ThreadOp {
         id: ThreadId,
         text: String,
     },
+    /// Messages waiting for the agent's reply to end, in the order they send
+    Queue {
+        #[arg(env = "KG_THREAD_ID")]
+        id: ThreadId,
+    },
+    /// Remove a waiting message, so it is never sent
+    Unqueue {
+        #[arg(env = "KG_THREAD_ID")]
+        id: ThreadId,
+        /// The message to remove, by its number in `thread queue`
+        message: u64,
+    },
+    /// Change the text of a waiting message
+    EditQueued {
+        #[arg(env = "KG_THREAD_ID")]
+        id: ThreadId,
+        /// The message to change, by its number in `thread queue`
+        message: u64,
+        /// The text it sends instead
+        text: String,
+    },
     /// Send text now: cancel the agent's reply and send it as the next message. Without it, a send
     /// while the reply runs waits its turn
     Steer {
@@ -187,26 +208,6 @@ pub enum ThreadOp {
         #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         message: Option<u64>,
-    },
-    /// Messages waiting for the agent's reply to end, in the order they send
-    Queue {
-        #[arg(env = "KG_THREAD_ID")]
-        id: ThreadId,
-    },
-    /// Change the text of a waiting message
-    EditQueued {
-        #[arg(env = "KG_THREAD_ID")]
-        id: ThreadId,
-        /// The message to change, by its number in `thread queue`
-        message: u64,
-        text: String,
-    },
-    /// Remove a waiting message, so it is never sent
-    Unqueue {
-        #[arg(env = "KG_THREAD_ID")]
-        id: ThreadId,
-        /// The message to remove, by its number in `thread queue`
-        message: u64,
     },
     /// Extra terminals: login shells in the thread's folder
     #[command(subcommand)]

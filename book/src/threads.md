@@ -18,7 +18,7 @@ A program line splits at spaces. Single or double quotes keep spaces together, f
 
 `kg thread paste <id> --file <path>` sends a file, up to 1 MiB. Use `-` for stdin. Paste does not press Enter.
 
-`kg thread send <id> <text>` types that text and presses Enter, up to 1 MiB. It writes into whatever the program is reading, so a busy program or a half-typed line still receives it. What Enter does belongs to that program. The thread log gets a user message only after the write succeeds. It fails when the program is not running, when the text is empty or only control characters, or when the write fails.
+`kg thread send <id> <text>` types that text and presses Enter, up to 1 MiB. It writes into whatever the program is reading, so a busy program or a half-typed line still receives it. What Enter does belongs to that program. The thread log gets a user message only after the write succeeds. It fails when the program is not running, when the text is empty or only control characters, or when the write fails. In a chat thread the same call is the prompt: while the agent is still replying the text waits in the thread's queue instead, `kg thread queue <id>` lists it, `kg thread unqueue <id> <n>` drops it, and `kg thread steer <id> --message <n>` cancels the reply and sends that message next.
 
 ## Folders
 
