@@ -207,7 +207,7 @@ fn cell(cell: &TermCell, colors: &Colors) -> Cell {
         } else {
             cell.c
         },
-        zerowidth: cell.zerowidth().map(<[char]>::to_vec).unwrap_or_default(),
+        zerowidth: cell.zerowidth().map_or_else(Vec::new, <[char]>::to_vec),
         fg,
         bg,
         weight: if flags.contains(Flags::BOLD) {

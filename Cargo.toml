@@ -26,7 +26,7 @@ dunce = "=1.0.5"
 futures = "=0.3.34"
 # SQL is left out: tree-sitter-sequel requires cc 1.2, and this build already
 # uses cc 1.10. Cargo will not keep both (decision 173).
-gpui-kit = { git = "https://github.com/kagan-sh/gpui-kit", rev = "24732b63e0d69c45c595e071527de63ff8ab9b35", features = [
+gpui-kit = { git = "https://github.com/kagan-sh/gpui-kit", rev = "acb7512e2f6c4518d8cb520e2141c38bbcc33931", features = [
     "tree-sitter-astro",
     "tree-sitter-bash",
     "tree-sitter-c",
@@ -62,8 +62,8 @@ gpui-kit = { git = "https://github.com/kagan-sh/gpui-kit", rev = "24732b63e0d69c
     "tree-sitter-yaml",
     "tree-sitter-zig",
 ] }
-gpui-shell = { git = "https://github.com/kagan-sh/gpui-kit", rev = "24732b63e0d69c45c595e071527de63ff8ab9b35", default-features = false, features = ["quickjs", "components"] }
-gpui-webview = { git = "https://github.com/kagan-sh/gpui-kit", rev = "24732b63e0d69c45c595e071527de63ff8ab9b35", default-features = false, features = ["gpui-fast"] }
+gpui-shell = { git = "https://github.com/kagan-sh/gpui-kit", rev = "acb7512e2f6c4518d8cb520e2141c38bbcc33931", default-features = false, features = ["quickjs", "components"] }
+gpui-webview = { git = "https://github.com/kagan-sh/gpui-kit", rev = "acb7512e2f6c4518d8cb520e2141c38bbcc33931", default-features = false, features = ["gpui-fast"] }
 hex = "=0.4.3"
 interprocess = "=2.4.10"
 keyring-core = "=1.1.0"
@@ -82,7 +82,7 @@ serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 thiserror = "=2.0.21"
 widestring = "=1.2.1"
-wry = { version = "=0.53.3", package = "lb-wry" }
+wry = { version = "=0.57.3", package = "lb-wry" }
 raw-window-handle = "=0.6.2"
 windows-sys = { version = "=0.61.2", features = [
     "Win32_Foundation",
@@ -116,17 +116,17 @@ cargo-nextest = { version = "=0.9.151", locked = true }
 # The Browser's web view. Camera and microphone are refused, and Windows hosts the page in a composition visual (decision 131).
 # A lost DirectX device is logged and the window stays, and a panic in the window procedure does not abort the process (decisions 166 and 168).
 [patch.crates-io]
-lb-wry = { git = "https://github.com/kagan-sh/wry", rev = "c13dc021f4d5f80f7425c5580fa2f6d1346cb308" }
-gpui-fast-windows = { git = "https://github.com/kagan-sh/gpui-fast", rev = "e9b0557d6173aed3e1b480b870cfce3164e3572a" }
+lb-wry = { git = "https://github.com/kagan-sh/wry", rev = "831d9a8beaaeb9fa8d2047e788f1b48b3bf3032b" }
+gpui-fast-windows = { git = "https://github.com/kagan-sh/gpui-fast", rev = "fdd5fdd34c6804e1a59581edd1379fefb1f82824" }
 # GPUI Fast: one rev for every gpui-fast crate. It is kagan's Windows pin plus the offscreen feature.
-gpui-fast = { git = "https://github.com/kagan-sh/gpui-fast", rev = "e9b0557d6173aed3e1b480b870cfce3164e3572a" }
-gpui-fast-apple = { git = "https://github.com/kagan-sh/gpui-fast", rev = "e9b0557d6173aed3e1b480b870cfce3164e3572a" }
-gpui-fast-macos = { git = "https://github.com/kagan-sh/gpui-fast", rev = "e9b0557d6173aed3e1b480b870cfce3164e3572a" }
-gpui-fast-platform = { git = "https://github.com/kagan-sh/gpui-fast", rev = "e9b0557d6173aed3e1b480b870cfce3164e3572a" }
-gpui-fast-linux = { git = "https://github.com/kagan-sh/gpui-fast", rev = "e9b0557d6173aed3e1b480b870cfce3164e3572a" }
-gpui-fast-wgpu = { git = "https://github.com/kagan-sh/gpui-fast", rev = "e9b0557d6173aed3e1b480b870cfce3164e3572a" }
-gpui-fast-web = { git = "https://github.com/kagan-sh/gpui-fast", rev = "e9b0557d6173aed3e1b480b870cfce3164e3572a" }
-gpui-fast-macros = { git = "https://github.com/kagan-sh/gpui-fast", rev = "e9b0557d6173aed3e1b480b870cfce3164e3572a" }
+gpui-fast = { git = "https://github.com/kagan-sh/gpui-fast", rev = "fdd5fdd34c6804e1a59581edd1379fefb1f82824" }
+gpui-fast-apple = { git = "https://github.com/kagan-sh/gpui-fast", rev = "fdd5fdd34c6804e1a59581edd1379fefb1f82824" }
+gpui-fast-macos = { git = "https://github.com/kagan-sh/gpui-fast", rev = "fdd5fdd34c6804e1a59581edd1379fefb1f82824" }
+gpui-fast-platform = { git = "https://github.com/kagan-sh/gpui-fast", rev = "fdd5fdd34c6804e1a59581edd1379fefb1f82824" }
+gpui-fast-linux = { git = "https://github.com/kagan-sh/gpui-fast", rev = "fdd5fdd34c6804e1a59581edd1379fefb1f82824" }
+gpui-fast-wgpu = { git = "https://github.com/kagan-sh/gpui-fast", rev = "fdd5fdd34c6804e1a59581edd1379fefb1f82824" }
+gpui-fast-web = { git = "https://github.com/kagan-sh/gpui-fast", rev = "fdd5fdd34c6804e1a59581edd1379fefb1f82824" }
+gpui-fast-macros = { git = "https://github.com/kagan-sh/gpui-fast", rev = "fdd5fdd34c6804e1a59581edd1379fefb1f82824" }
 
 # Line tables keep panic locations. Full debug info dominates link time and the target directory.
 # unpacked skips dsymutil on macOS. Cargo ignores this value on MSVC, which only supports packed.
