@@ -210,6 +210,9 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
         .id("chat-box")
         .ui_container()
         .w_full()
+        .px_3()
+        .pt_3()
+        .pb_3()
         .border_1()
         .border_color(border)
         .rounded(cx.theme().radius)
@@ -218,7 +221,7 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
         .children(stopped.map(|line| {
             div()
                 .id("chat-stopped")
-                .px_3()
+                .px_2()
                 .py_1()
                 .w_full()
                 .min_w_0()
@@ -232,7 +235,7 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
             div()
                 .id("chat-notice")
                 .ui_observe_as(Facts::label("Notice", notice.clone()))
-                .px_3()
+                .px_2()
                 .py_1()
                 .w_full()
                 .min_w_0()
@@ -247,7 +250,7 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
 
 fn area(view: &ChatView, stopped: bool, hint: &str, cx: &App) -> impl IntoElement {
     let value = view.prompt.read(cx).value().to_string();
-    div().relative().overflow_hidden().min_h(px(48.)).child(
+    div().relative().overflow_hidden().pb_2().child(
         div()
             .id("chat-prompt")
             .ui_observe_as(Facts {
@@ -280,8 +283,6 @@ fn toolbar(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> An
     h_flex()
         .items_center()
         .gap_2()
-        .px_2()
-        .py_2()
         .min_w_0()
         .children(super::mode::chips(view, shown, cx))
         .children(crate::kagan::header::prompt(cx))
@@ -422,6 +423,9 @@ fn action(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> Opt
             },
             send,
         )
+        // The disc has no padding of its own, so it takes the chip's 8 px and lands on the line
+        // the text and the chip's icon share.
+        .mr_2()
         .into_any_element(),
     )
 }

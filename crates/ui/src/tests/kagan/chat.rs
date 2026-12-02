@@ -2153,8 +2153,8 @@ fn an_empty_box_is_one_line_and_a_draft_stops_at_six(cx: &mut TestAppContext) {
         "an empty box is one input line, not two: {empty}"
     );
     assert!(
-        (80. ..120.).contains(&boxed),
-        "one line and its toolbar make a box of about 96: {boxed}"
+        (72. ..96.).contains(&boxed),
+        "one line and its bar make a box of about 82: {boxed}"
     );
 
     set(cx, "one line");
@@ -2663,6 +2663,68 @@ fn a_long_chip_value_truncates_and_leaves_send_in_the_row(cx: &mut TestAppContex
         label(cx, window, "chat-option-model"),
         format!("Model: {long}"),
         "the whole value stays in the name and the tooltip"
+    );
+}
+
+#[gpui_kit::test]
+fn the_text_the_first_chip_and_send_share_one_inset(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![offers(vec![
+            mode("default", &[("default", "Manual"), ("plan", "Plan")]),
+            group(
+                "fast_mode",
+                "Fast mode",
+                "off",
+                &[("off", "Off"), ("on", "On")],
+            ),
+        ])],
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-send") && shows(cx, window, "chat-option-mode")
+    });
+    let bounds = |cx: &mut TestAppContext, name: &str| {
+        cx.update_window(window, |_, window, _| {
+            let bounds = crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
+                .expect("an element")
+                .bounds;
+            (
+                f32::from(bounds.origin.x),
+                f32::from(bounds.origin.y),
+                f32::from(bounds.size.width),
+                f32::from(bounds.size.height),
+            )
+        })
+        .unwrap()
+    };
+    let (box_x, box_y, box_w, box_h) = bounds(cx, "chat-box");
+    let (prompt_x, prompt_y, _, prompt_h) = bounds(cx, "chat-prompt");
+    let (chip_x, chip_y, _, chip_h) = bounds(cx, "chat-option-mode");
+    let (send_x, _, send_w, _) = bounds(cx, "chat-send");
+    let inset = prompt_x - box_x;
+    assert!(
+        (prompt_x - chip_x).abs() < 1.,
+        "the text and the first chip share a left edge: {prompt_x} against {chip_x}"
+    );
+    assert!(
+        (box_x + box_w - (send_x + send_w) - (inset + 8.)).abs() < 1.,
+        "Send mirrors the text's edge, 8 px for the chip's own inset: {}",
+        box_x + box_w - (send_x + send_w)
+    );
+    assert!(
+        (prompt_y - box_y - inset).abs() < 1.,
+        "the text sits as far from the top as the bar from the sides: {}",
+        prompt_y - box_y
+    );
+    assert!(
+        (box_y + box_h - (chip_y + chip_h) - inset).abs() < 1.,
+        "the bar sits as far from the bottom as from the sides: {}",
+        box_y + box_h - (chip_y + chip_h)
+    );
+    assert!(
+        (chip_y - (prompt_y + prompt_h) - 8.).abs() < 1.,
+        "the chip row sits one step under the line: {}",
+        chip_y - (prompt_y + prompt_h)
     );
 }
 
