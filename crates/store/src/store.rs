@@ -10,6 +10,7 @@ mod event;
 mod interaction;
 mod plugin;
 mod project;
+mod queue;
 mod saved_program;
 mod saved_prompt;
 mod screen;
@@ -228,6 +229,17 @@ CREATE TABLE saved_programs (
     Migration::Sql("ALTER TABLE automations ADD COLUMN last_error TEXT;"),
     Migration::Sql("ALTER TABLE automations ADD COLUMN streak_from INTEGER NOT NULL DEFAULT 0;"),
     Migration::Sql("ALTER TABLE threads ADD COLUMN link TEXT NOT NULL DEFAULT 'terminal';"),
+    Migration::Sql(
+        r"
+CREATE TABLE queued_messages (
+    thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    message INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    PRIMARY KEY (thread_id, message)
+) WITHOUT ROWID;
+",
+    ),
 ];
 
 pub struct Store {

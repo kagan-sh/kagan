@@ -1,0 +1,68 @@
+use kg_domain::QueuedMessage;
+
+use super::{id, store, thread};
+
+fn row(id: u64, text: &str) -> QueuedMessage {
+    QueuedMessage {
+        id,
+        text: text.into(),
+    }
+}
+
+#[test]
+fn a_thread_keeps_its_waiting_messages_in_the_order_they_send() {
+    let store = store();
+    store.put_thread(&thread("thr_queue", 1)).unwrap();
+    store
+        .save_queued(
+            &id("thr_queue"),
+            &[row(1, "first"), row(2, "second"), row(3, "third")],
+        )
+        .unwrap();
+
+    let all = store.queued_messages().unwrap();
+    assert_eq!(all.len(), 3);
+    assert!(all.iter().all(|(thread, _)| *thread == id("thr_queue")));
+    assert_eq!(
+        all.into_iter().map(|(_, row)| row).collect::<Vec<_>>(),
+        [row(1, "first"), row(2, "second"), row(3, "third")],
+        "a row keeps its number, its text and its place"
+    );
+}
+
+#[test]
+fn threads_keep_their_own_rows_and_a_save_replaces_them() {
+    let store = store();
+    store.put_thread(&thread("thr_one", 1)).unwrap();
+    store.put_thread(&thread("thr_two", 2)).unwrap();
+    store
+        .save_queued(&id("thr_one"), &[row(1, "one"), row(2, "two")])
+        .unwrap();
+    store
+        .save_queued(&id("thr_two"), &[row(1, "other")])
+        .unwrap();
+
+    store
+        .save_queued(&id("thr_one"), &[row(2, "two, edited")])
+        .unwrap();
+
+    let all = store.queued_messages().unwrap();
+    assert_eq!(
+        all,
+        [
+            (id("thr_one"), row(2, "two, edited")),
+            (id("thr_two"), row(1, "other")),
+        ]
+    );
+}
+
+#[test]
+fn deleting_a_thread_takes_its_waiting_messages() {
+    let store = store();
+    store.put_thread(&thread("thr_gone", 1)).unwrap();
+    store
+        .save_queued(&id("thr_gone"), &[row(1, "never sent")])
+        .unwrap();
+    store.conn.execute("DELETE FROM threads", []).unwrap();
+    assert!(store.queued_messages().unwrap().is_empty());
+}
