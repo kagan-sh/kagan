@@ -111,6 +111,9 @@ impl Tone {
                         .xsmall()
                         .text_color(cx.theme().foreground)
                         .with_animation("busy-spin", spin(), |icon, delta| {
+                            // The test recorder sees the angle the mark really drew.
+                            #[cfg(test)]
+                            crate::theme::drew_busy_mark(delta);
                             icon.transform(Transformation::rotate(percentage(delta)))
                         }),
                 )

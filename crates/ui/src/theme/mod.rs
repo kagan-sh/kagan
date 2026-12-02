@@ -1,3 +1,5 @@
+#[cfg(test)]
+use std::cell::Cell;
 use std::time::Duration;
 
 use gpui_kit::component::ActiveTheme as _;
@@ -15,6 +17,22 @@ pub(crate) fn spin() -> Animation {
     Animation::new(Duration::from_secs_f64(0.8))
         .repeat_synced()
         .with_easing(ease_in_out)
+}
+
+// The phase each drawn busy mark reported, 0 at the top of the turn, so a test can watch it turn.
+#[cfg(test)]
+thread_local! {
+    static BUSY_MARK_PHASE: Cell<Option<f32>> = const { Cell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn drew_busy_mark(phase: f32) {
+    BUSY_MARK_PHASE.with(|drawn| drawn.set(Some(phase)));
+}
+
+#[cfg(test)]
+pub(crate) fn busy_mark_phase() -> Option<f32> {
+    BUSY_MARK_PHASE.with(Cell::get)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
