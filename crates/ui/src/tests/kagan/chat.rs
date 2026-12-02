@@ -72,6 +72,18 @@ fn seed_acp_thread(data: &std::path::Path) -> ThreadId {
     seed_thread(data, Vec::new())
 }
 
+// The seeded chat under another id, so a test can show two threads in turn.
+fn seed_sibling(data: &std::path::Path, id: &str) -> ThreadId {
+    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
+    let mut thread = store
+        .thread(&ThreadId("thr_chat".into()))
+        .unwrap()
+        .expect("the seeded chat");
+    thread.id = ThreadId(id.into());
+    store.put_thread(&thread).unwrap();
+    thread.id
+}
+
 fn show_chat_with(
     cx: &mut TestAppContext,
     events: Vec<EventKind>,
@@ -1061,6 +1073,51 @@ fn a_pending_permission_takes_the_place_of_the_box_and_gives_it_back(cx: &mut Te
         Some(true),
         "the box takes the focus back"
     );
+}
+
+#[gpui_kit::test]
+fn a_draft_waits_for_its_thread_across_a_switch(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let first = seed_running_thread(data.path(), Vec::new());
+    let second = seed_sibling(data.path(), "thr_elsewhere");
+    reveal(cx, window, &first);
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "keep me");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("keep me")
+    });
+
+    wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", second.0)));
+    click(cx, window, &format!("thread-{}", second.0));
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)) == Some(second.clone())
+    });
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some(""),
+        "another thread brings no draft with it"
+    );
+
+    click(cx, window, &format!("thread-{}", first.0));
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)) == Some(first.clone())
+    });
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("keep me"),
+        "the draft came back to its thread"
+    );
+    assert_eq!(
+        focused_of(cx, window, "chat-prompt"),
+        Some(true),
+        "the box takes the focus back"
+    );
+    cx.simulate_input(window, "!");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("keep me!")
+    });
 }
 
 #[gpui_kit::test]
