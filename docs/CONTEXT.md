@@ -166,7 +166,7 @@ A tab of the right sidebar that shows one web page. On Linux the page is WebKitG
 _Avoid_: Web view, embedded browser
 
 **Browser session**:
-The page a thread drives through `kg browser` or `kagan/browser`: one per window, owned by one thread, ending on Stop agent, `kg browser close`, its tab, or kagan quitting.
+The page a thread drives through `kg browser` or `kagan/browser`: one per window, owned by one thread, ending on Take back page, `kg browser close`, its tab, or kagan quitting.
 _Avoid_: Automation, headless browser
 
 **Offscreen window**:

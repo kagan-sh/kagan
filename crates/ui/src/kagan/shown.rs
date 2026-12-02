@@ -397,6 +397,9 @@ impl Kagan {
             .read(cx)
             .thread(&thread.id)
             .is_some_and(|thread| thread.read(cx).busy());
+        // A chat's Stop ends its turn, so it has nothing to do between turns. A terminal program is
+        // stopped whatever its pty title says, so that control stays live while it runs.
+        let off = thread.link == kg_domain::Link::Acp && !turn;
         h_flex()
             .gap_2()
             .children(super::header::buttons(cx))
@@ -405,14 +408,14 @@ impl Kagan {
                 header.child(control(
                     "stop",
                     Facts {
-                        disabled: !turn,
+                        disabled: off,
                         ..Facts::button("Stop agent")
                     },
                     Button::new("stop-button")
                         .small()
                         .ghost()
                         .label("Stop agent")
-                        .disabled(!turn)
+                        .disabled(off)
                         .tooltip(tip)
                         .on_click(
                             cx.listener(|this, _, window, cx| this.stop(&StopThread, window, cx)),

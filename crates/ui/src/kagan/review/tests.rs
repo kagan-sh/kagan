@@ -25,6 +25,13 @@ pub(crate) fn review_matched_text(kagan: &Kagan) -> Option<String> {
     }
 }
 
+pub(crate) fn review_scroll_offset(kagan: &Kagan) -> Option<f32> {
+    kagan
+        .screen
+        .review()
+        .map(|review| review.scroll.offset().y.as_f32())
+}
+
 pub(crate) fn review_horizontal_limit(kagan: &Kagan) -> Option<f32> {
     kagan
         .screen

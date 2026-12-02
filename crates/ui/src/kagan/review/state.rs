@@ -119,6 +119,10 @@ impl Kagan {
             review.anchor = Some(lines[next]);
         }
         review.cursor = Some(lines[next]);
+        // A cursor the person cannot see is no cursor: the row it stands on comes into view.
+        if let Some(row) = super::page::line_row(&review.rows, lines[next]) {
+            review.scroll.scroll_to_item(row);
+        }
         cx.notify();
     }
 
@@ -136,11 +140,16 @@ impl Kagan {
         let anchor = review.anchor.unwrap_or(cursor);
         let lines = super::page::line_keys(&review.rows);
         let at = |key: (kg_domain::DiffSide, u32)| lines.iter().position(|line| *line == key);
-        let (low, high) = match (at(anchor), at(cursor)) {
+        let (start, end) = match (at(anchor), at(cursor)) {
+            // A range has one side: stepping onto a line of the other column, a removal under an
+            // addition say, comments on the line the person stepped to, never across both schemes.
+            (Some(_), Some(_)) if anchor.0 != cursor.0 => (cursor, cursor),
             (Some(from), Some(to)) if from > to => (cursor, anchor),
-            _ => (anchor, cursor),
+            (Some(_), Some(_)) => (anchor, cursor),
+            // A patch that reloaded under the cursor: the standing line is the whole selection.
+            _ => (cursor, cursor),
         };
-        self.begin_comment(low.0, low.1.min(high.1), low.1.max(high.1), window, cx);
+        self.begin_comment(start.0, start.1.min(end.1), start.1.max(end.1), window, cx);
     }
 
     fn go_to_change(&mut self, at: usize, cx: &mut Context<Self>) {

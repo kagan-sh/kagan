@@ -112,6 +112,26 @@ fn comment_bindings() -> Vec<KeyBinding> {
     ]
 }
 
+// A comment's own box types the review's letters and keeps its arrows: the draft's context sits
+// deeper than the patch's, so these suppress the gutter's keys without hiding them elsewhere.
+fn draft_bindings() -> Vec<KeyBinding> {
+    [
+        "c",
+        "j",
+        "k",
+        "n",
+        "p",
+        "v",
+        "up",
+        "down",
+        "shift-up",
+        "shift-down",
+    ]
+    .into_iter()
+    .map(|chord| KeyBinding::new(chord, NoAction, Some(super::review::DRAFT)))
+    .collect()
+}
+
 fn tree_bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new(
@@ -233,6 +253,7 @@ pub(crate) fn install_keys(cx: &mut App) {
         ),
     ]);
     cx.bind_keys(comment_bindings());
+    cx.bind_keys(draft_bindings());
     let workspace = Workspace::global(cx);
     let mut applied = workspace.read(cx).keymap().clone();
     let bindings = chord_bindings(&applied, cx);

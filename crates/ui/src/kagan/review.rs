@@ -32,6 +32,8 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 pub(crate) const CONTEXT: &str = "Review";
+// A comment's box: deeper than the patch, so its own typing and arrows keep their keys.
+pub(crate) const DRAFT: &str = "CommentDraft";
 
 actions!(
     review,

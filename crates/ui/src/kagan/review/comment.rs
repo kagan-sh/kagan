@@ -276,6 +276,7 @@ impl Kagan {
         let label = line_label(&draft.note);
         let line = format!("Comment on line {label} for the agent · Enter to add");
         v_flex()
+            .key_context(super::DRAFT)
             .gap_1()
             .child(
                 div()
@@ -480,9 +481,14 @@ impl Kagan {
     }
 }
 
-// The count is on the button, and the footer's hint above it says why an empty one is off.
+// The count is on the button once there is one; the footer's hint above it says why an empty one
+// is off, so the button never reads `(0)`.
 fn send_label(count: usize) -> String {
-    format!("Send review to terminal ({count})")
+    if count == 0 {
+        "Send review to terminal".to_owned()
+    } else {
+        format!("Send review to terminal ({count})")
+    }
 }
 
 fn clean(text: &str) -> String {

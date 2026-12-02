@@ -345,22 +345,10 @@ impl Kagan {
                             .text_color(cx.theme().muted_foreground)
                             .child(format!("Driven by {thread}")),
                     )
-                    .child(self.external_button(cx))
-                    .child(
-                        div().flex_none().child(control(
-                            "browser-stop-agent",
-                            Facts::button("Stop agent"),
-                            Button::new("browser-stop-agent-button")
-                                .small()
-                                .outline()
-                                .label("Stop agent")
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.stop_agent(window, cx)),
-                                ),
-                        )),
-                    ),
+                    .child(self.external_button(cx)),
             )
-            // The address keeps a line of its own under the name.
+            // The address keeps a line of its own under the name, with the one control that gives
+            // the page back at its end: the words it needs fit here and not beside the name.
             .child(
                 h_flex()
                     .items_center()
@@ -376,7 +364,21 @@ impl Kagan {
                             .text_color(cx.theme().muted_foreground)
                             .child(url.clone()),
                     )
-                    .when(secure(&url), |line| line.child(Self::secure_mark(cx))),
+                    .when(secure(&url), |line| line.child(Self::secure_mark(cx)))
+                    .child(
+                        div().flex_none().child(control(
+                            "browser-take-back",
+                            Facts::button("Take back page"),
+                            Button::new("browser-take-back-button")
+                                .small()
+                                .outline()
+                                .label("Take back page")
+                                .tooltip("Take the page back from this thread")
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.stop_agent(window, cx)),
+                                ),
+                        )),
+                    ),
             );
         let page = self.browser.page.clone();
         v_flex()

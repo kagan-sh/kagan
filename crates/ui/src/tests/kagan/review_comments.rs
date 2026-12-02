@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use super::chord;
 use crate::kagan::review_read;
 #[cfg(unix)]
@@ -16,9 +18,12 @@ use crate::kagan::changes::POLL;
 
 #[cfg(unix)]
 use super::notice_of;
+use gpui_kit::component::ActiveTheme as _;
+
 use super::{
-    add_project, approvals_waiting, click, focused_of, hover_to, label, open, present, repo_thread,
-    run_shell, selected_of, set_preference, shell, shows, two_changes, value_of, wait_until,
+    add_project, approvals_waiting, border_at_row, click, focused_of, git, hover_to, label, open,
+    present, repo_thread, run_shell, selected_of, set_preference, shell, shows, two_changes,
+    value_of, wait_until,
 };
 #[cfg(unix)]
 use super::{grid_text, line, run_program, thread_status};
@@ -495,10 +500,7 @@ fn review_closes_the_overlay_and_restores_navigation(cx: &mut TestAppContext) {
         let (x, width) = crate::tests::sidebar::layout::span(cx, window, id).expect(id);
         assert!(x >= 0. && x + width <= 528.5, "{id}: {x}+{width}");
     }
-    assert_eq!(
-        label(cx, window, "review-send"),
-        "Send review to terminal (0)"
-    );
+    assert_eq!(label(cx, window, "review-send"), "Send review to terminal");
     assert_eq!(label(cx, window, "review-discard"), "Discard comments");
     let first = label(cx, window, "review");
     click(cx, window, "right-sidebar-toggle");
@@ -641,10 +643,7 @@ fn the_empty_send_button_says_why_it_is_off(cx: &mut TestAppContext) {
         crate::tests::plugin::panels::disabled_of(cx, window, "review-send"),
         Some(true)
     );
-    assert_eq!(
-        label(cx, window, "review-send"),
-        "Send review to terminal (0)"
-    );
+    assert_eq!(label(cx, window, "review-send"), "Send review to terminal");
     assert!(
         label(cx, window, "review-comment-hint")
             .to_lowercase()
@@ -652,4 +651,97 @@ fn the_empty_send_button_says_why_it_is_off(cx: &mut TestAppContext) {
         "the footer says why the button is off: {}",
         label(cx, window, "review-comment-hint")
     );
+}
+
+// A range that steps onto a removal comments on that removed line, never on a span made by mixing
+// the old and new numbers.
+#[gpui_kit::test]
+fn a_keyboard_range_never_straddles_the_two_numbering_schemes(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (_thread, repo) = repo_thread(cx, window, data.path());
+    std::fs::write(repo.join("notes.txt"), "one\ntwo\nthree\n").unwrap();
+    git(&repo, &["add", "notes.txt"]);
+    git(&repo, &["commit", "-qm", "three lines"]);
+    std::fs::write(repo.join("notes.txt"), "one\nthree\n").unwrap();
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
+    click(cx, window, "change-notes.txt");
+    wait_until(cx, |cx| shows(cx, window, "review"));
+
+    // The cursor stands on the context line above the removal; one Shift+Down steps onto it.
+    cx.simulate_keystrokes(window, "shift-down");
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "c");
+    wait_until(cx, |cx| shows(cx, window, "review-comment-input"));
+    let line = value_of(cx, window, "review-draft-line").expect("the draft's line");
+    assert!(
+        line.contains("old 2"),
+        "the removed line on its own side: {line}"
+    );
+    assert!(
+        !line.contains('\u{2013}'),
+        "no range across the two schemes: {line}"
+    );
+}
+
+// The review's keys sit on a real area with a ring, and the cursor's row is scrolled into view.
+#[gpui_kit::test]
+fn the_reviews_keys_are_a_real_area_and_the_cursor_follows_them(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (_thread, repo) = repo_thread(cx, window, data.path());
+    let mut tall = String::new();
+    for n in 1..=200 {
+        let _ = writeln!(tall, "line {n}");
+    }
+    std::fs::write(repo.join("tall.txt"), tall).unwrap();
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "change-tall.txt"));
+    click(cx, window, "change-tall.txt");
+    wait_until(cx, |cx| focused_of(cx, window, "review-keys") == Some(true));
+
+    let (_, _, width, height) = bounds(cx, window, "review-keys").expect("the keys area");
+    assert!(
+        width > 100. && height > 100.,
+        "a real area holds the keys: {width}x{height}"
+    );
+    // The cursor's own line draws a ring too, so step off the first row before reading the
+    // body's border at its top edge.
+    cx.simulate_keystrokes(window, "down down down");
+    cx.run_until_parked();
+    let ring = cx.update(|cx| cx.theme().ring);
+    assert!(
+        border_at_row(cx, window, "review-keys", ring),
+        "the focused review draws its ring"
+    );
+
+    let downs = ["down"; 60].join(" ");
+    cx.simulate_keystrokes(window, &downs);
+    cx.run_until_parked();
+    // Scrolling down moves the content up, so the offset it kept is negative.
+    wait_until(cx, |cx| {
+        cx.update(|cx| review_read::review_scroll_offset(kagan.read(cx)))
+            .is_some_and(|offset| offset < 0.)
+    });
+}
+
+/// The bounds of an element, as x, y, width and height in points.
+fn bounds(
+    cx: &mut TestAppContext,
+    window: gpui_kit::AnyWindowHandle,
+    id: &str,
+) -> Option<(f32, f32, f32, f32)> {
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::find(window, &ElementId::Name(id.into())).map(|element| {
+            let bounds = element.bounds;
+            (
+                f32::from(bounds.origin.x),
+                f32::from(bounds.origin.y),
+                f32::from(bounds.size.width),
+                f32::from(bounds.size.height),
+            )
+        })
+    })
+    .unwrap()
 }

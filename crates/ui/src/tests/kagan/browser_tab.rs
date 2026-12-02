@@ -4,7 +4,7 @@
 use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Entity, Pixels, TestAppContext, px};
 
 use crate::kagan::Kagan;
-use crate::tests::kagan::{click, open, run_shell, shows};
+use crate::tests::kagan::{click, label, open, run_shell, shows};
 
 fn driven_browser(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>) {
     let id = run_shell(cx);
@@ -35,7 +35,7 @@ fn another_threads_browser_is_not_shown_in_this_one(cx: &mut TestAppContext) {
     });
     click(cx, window, "right-tab-add");
     click(cx, window, "right-add-browser");
-    assert!(!shows(cx, window, "browser-stop-agent"));
+    assert!(!shows(cx, window, "browser-take-back"));
     assert!(shows(cx, window, "browser-held"));
 }
 
@@ -109,12 +109,12 @@ fn the_stop_button_stays_inside_the_narrowest_panel(cx: &mut TestAppContext) {
     })
     .unwrap();
     let panel = bounds_of(cx, window, "right-sidebar");
-    let stop = bounds_of(cx, window, "browser-stop-agent");
+    let stop = bounds_of(cx, window, "browser-take-back");
     let panel_right = f32::from(panel.origin.x + panel.size.width);
     let stop_right = f32::from(stop.origin.x + stop.size.width);
     assert!(
         stop_right <= panel_right,
-        "Stop agent ends {} px past the panel edge",
+        "the page button ends {} px past the panel edge",
         stop_right - panel_right
     );
 }
@@ -242,5 +242,20 @@ fn the_driven_row_keeps_the_thread_and_gives_the_url_its_own_line(cx: &mut TestA
     assert!(
         url.origin.y >= thread.origin.y + thread.size.height - gpui_kit::px(1.),
         "the URL is on its own line: {url:?} under {thread:?}"
+    );
+}
+
+// One action ends the program, the other only takes the page back: they never share a name.
+#[gpui_kit::test]
+fn the_driven_page_and_the_title_bar_do_not_name_one_action_twice(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    driven_browser(cx, window, &kagan);
+    assert!(shows(cx, window, "stop"));
+    assert!(shows(cx, window, "browser-take-back"));
+    assert_eq!(label(cx, window, "stop"), "Stop agent");
+    assert_eq!(label(cx, window, "browser-take-back"), "Take back page");
+    assert_ne!(
+        label(cx, window, "stop"),
+        label(cx, window, "browser-take-back")
     );
 }

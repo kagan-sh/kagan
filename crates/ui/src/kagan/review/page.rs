@@ -528,6 +528,12 @@ pub(super) fn line_keys(rows: &[ReviewRow]) -> Vec<(kg_domain::DiffSide, u32)> {
         .collect()
 }
 
+// The row a line's key draws, for scrolling the cursor into view.
+pub(super) fn line_row(rows: &[ReviewRow], key: (kg_domain::DiffSide, u32)) -> Option<usize> {
+    rows.iter()
+        .position(|row| matches!(row, ReviewRow::Line { line, .. } if line_key(line) == Some(key)))
+}
+
 fn painted_line(
     text: &str,
     spans: &[(std::ops::Range<usize>, String)],
@@ -552,18 +558,9 @@ fn painted_line(
 }
 
 fn line_width(text: &str, cx: &Context<Kagan>) -> gpui_kit::Pixels {
-    let columns = text
-        .chars()
-        .map(|ch| {
-            if ch == '\t' {
-                4
-            } else if ch.is_ascii() {
-                1
-            } else {
-                2
-            }
-        })
-        .sum::<usize>();
-    let columns = u16::try_from(columns).unwrap_or(u16::MAX);
-    f32::from(columns.saturating_add(8)) * cx.theme().mono_font_size * 0.8
+    // The gutter takes about eight columns on the left of the code.
+    gpui_kit::px(crate::theme::mono_width(
+        crate::theme::mono_columns(text).saturating_add(8),
+        cx,
+    ))
 }
