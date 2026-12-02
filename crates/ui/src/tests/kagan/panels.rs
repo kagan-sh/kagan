@@ -9,8 +9,8 @@ use crate::kagan::changes::POLL;
 use kg_core::TYPING_QUIET;
 
 use super::{
-    PAGE, click, open, open_lines, open_surface, open_with_plugins, pending, repo_thread,
-    run_hidden_shell, run_shell, set_preference, setup, shows, wait_until,
+    PAGE, click, focused_of, open, open_lines, open_surface, open_with_plugins, pending,
+    repo_thread, run_hidden_shell, run_shell, set_preference, setup, shows, wait_until,
 };
 
 #[gpui_kit::test]
@@ -180,6 +180,25 @@ fn disabling_a_plugin_takes_its_panel_away(cx: &mut TestAppContext) {
     });
     cx.foreground_executor().block_test(off).unwrap();
     wait_until(cx, |cx| !shows(cx, window, "page-button"));
+}
+
+// Full screen stops drawing the center, so the terminal keeps a focus handle with no node in the
+// frame. The exit button still gives the window back.
+#[gpui_kit::test]
+fn exit_full_screen_gives_the_window_back_with_the_terminal_focused(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| focused_of(cx, window, "terminal") == Some(true));
+
+    click(cx, window, "right-full");
+    assert!(!shows(cx, window, "center"), "full screen hides the center");
+
+    click(cx, window, "right-full");
+    assert!(
+        shows(cx, window, "center"),
+        "the exit gives the center back"
+    );
 }
 
 #[gpui_kit::test]
