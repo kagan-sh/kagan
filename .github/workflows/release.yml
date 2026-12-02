@@ -148,8 +148,9 @@ jobs:
           esac
           file="$tools/AppRun-$arch"
           if [ ! -f "$file" ]; then
-            curl -fsSL --retry 3 -o "$file" \
+            curl -fsSL --retry 3 -o "$file.part" \
               "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$arch"
+            mv -- "$file.part" "$file"
           fi
           chmod 0755 "$file"
       - name: Package
