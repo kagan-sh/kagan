@@ -1114,6 +1114,13 @@ fn a_draft_waits_for_its_thread_across_a_switch(cx: &mut TestAppContext) {
         Some(true),
         "the box takes the focus back"
     );
+    cx.dispatch_action(window, Undo);
+    cx.run_until_parked();
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("keep me"),
+        "a restored draft is not an edit to undo"
+    );
     cx.simulate_input(window, "!");
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-prompt").as_deref() == Some("keep me!")

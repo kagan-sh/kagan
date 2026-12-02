@@ -77,10 +77,11 @@ impl ChatView {
     ) -> Self {
         let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 6));
         // Back in this thread, the box holds the draft waiting for it, with the caret after it.
+        // A box built for a thread starts with an empty history, so the restore is not an edit.
         if let Some(draft) = draft::of(&thread, cx) {
             let end = draft.len();
             prompt.update(cx, |prompt, cx| {
-                prompt.replace_all(draft, window, cx);
+                prompt.set_value(draft, window, cx);
                 prompt.set_selected_range(end..end, cx);
             });
         }
