@@ -139,11 +139,12 @@ fn a_shown_thread_that_goes_idle_is_never_needs_you(cx: &mut TestAppContext) {
     );
 }
 
-// A busy row asks for the next frame on every frame the window draws, which is what turns its
-// spinner: the mark keeps asking instead of freezing at its first angle.
+// A rebuilt row keeps turning: the busy mark's angle comes from the window's shared clock, so a row
+// drawn again in the middle of a turn joins the turn where it is instead of snapping back to the
+// top, and it keeps asking for the next frame as it turns.
 #[cfg(unix)]
 #[gpui_kit::test]
-fn a_busy_row_asks_for_the_next_frame_on_every_frame(cx: &mut TestAppContext) {
+fn a_rebuilt_busy_row_keeps_its_spinner_phase(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt;
     let (_kagan, window, _data) = open(cx);
     let folder = tempfile::tempdir().unwrap();
@@ -155,18 +156,26 @@ fn a_busy_row_asks_for_the_next_frame_on_every_frame(cx: &mut TestAppContext) {
     .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     let thread = run_program(cx, &program.display().to_string());
-    wait_for_mark(cx, window, &format!("thread-mark-{}", thread.0), "busy");
+    let mark = format!("thread-mark-{}", thread.0);
+    wait_for_mark(cx, window, &mark, "busy");
+    let row = format!("thread-{}", thread.0);
     for frame in 0..3 {
         cx.executor().advance_clock(Duration::from_millis(200));
+        click(cx, window, &row);
         let asked = cx
             .update_window(window, |_, window, cx| window.simulate_next_frame(cx))
             .unwrap();
         cx.run_until_parked();
         assert!(
             asked > 0,
-            "frame {frame} with the busy mark on screen asked for no frame"
+            "frame {frame} with the rebuilt busy row on screen asked for no frame"
         );
     }
+    assert!(
+        crate::theme::spin().synced,
+        "the busy mark starts its own clock on every rebuild, so a row rebuilt mid-turn draws it \
+         at the top again and stays there"
+    );
 }
 
 pub(in crate::tests) fn wait_for_mark(

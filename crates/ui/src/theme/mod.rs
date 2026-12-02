@@ -1,11 +1,21 @@
+use std::time::Duration;
+
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{App, Hsla, Styled, px, rgb};
+use gpui_kit::{Animation, App, Hsla, Styled, ease_in_out, px, rgb};
 use kg_domain::Color;
 
 mod terminal;
 
 pub(crate) const MARK_IDLE: f32 = 4.;
 const REM_BASE: f32 = 16.;
+
+/// The busy mark takes its angle from the window's shared clock, so a row rebuilt in the middle of
+/// a turn keeps that turn instead of starting again at the top.
+pub(crate) fn spin() -> Animation {
+    Animation::new(Duration::from_secs_f64(0.8))
+        .repeat_synced()
+        .with_easing(ease_in_out)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SpaceStep {
