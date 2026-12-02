@@ -3,7 +3,7 @@ use kg_core::Workspace;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{AnyWindowHandle, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
 use kg_domain::{InteractionOption, Op, OpResult, Plugin, PluginId, PluginOp, ThreadOp};
 
 #[cfg(unix)]
@@ -137,6 +137,36 @@ fn a_shown_thread_that_goes_idle_is_never_needs_you(cx: &mut TestAppContext) {
         !seen.iter().any(|word| word == "needs you"),
         "a shown thread went idle without needing the person: {seen:?}"
     );
+}
+
+// A busy row asks for the next frame on every frame the window draws, which is what turns its
+// spinner: the mark keeps asking instead of freezing at its first angle.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_busy_row_asks_for_the_next_frame_on_every_frame(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt;
+    let (_kagan, window, _data) = open(cx);
+    let folder = tempfile::tempdir().unwrap();
+    let program = folder.path().join("agent");
+    std::fs::write(
+        &program,
+        "#!/bin/sh\nprintf '\\033]2;\\342\\227\\220 work\\007'; sleep 30\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let thread = run_program(cx, &program.display().to_string());
+    wait_for_mark(cx, window, &format!("thread-mark-{}", thread.0), "busy");
+    for frame in 0..3 {
+        cx.executor().advance_clock(Duration::from_millis(200));
+        let asked = cx
+            .update_window(window, |_, window, cx| window.simulate_next_frame(cx))
+            .unwrap();
+        cx.run_until_parked();
+        assert!(
+            asked > 0,
+            "frame {frame} with the busy mark on screen asked for no frame"
+        );
+    }
 }
 
 pub(in crate::tests) fn wait_for_mark(
