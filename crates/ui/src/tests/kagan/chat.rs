@@ -8,8 +8,8 @@ use kg_domain::{
 };
 
 use super::{
-    click, disabled, focused_of, hint_of, label, open, pending, row_top, run_shell, selected_of,
-    set_preference, shows, shows_within, thread_record, value_of, wait_until,
+    bounds_of, click, disabled, focused_of, hint_of, label, open, pending, row_top, run_shell,
+    selected_of, set_preference, shows, shows_within, thread_record, value_of, wait_until,
 };
 use crate::tests::sidebar::layout::span;
 
@@ -2078,15 +2078,7 @@ fn choosing_a_model_names_it_in_the_refusal(cx: &mut TestAppContext) {
 }
 
 fn height_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> f32 {
-    cx.update_window(window, |_, window, _| {
-        crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
-            .expect("an element")
-            .bounds
-            .size
-            .height
-            .as_f32()
-    })
-    .unwrap()
+    bounds_of(cx, window, name).size.height.as_f32()
 }
 
 // A chat whose box takes typing, drawn on its own so the box has the window's keyboard.
@@ -2488,4 +2480,70 @@ fn the_approval_card_states_what_always_allow_grants(cx: &mut TestAppContext) {
 fn a_card_without_always_allow_offers_no_scope(cx: &mut TestAppContext) {
     let (window, _data) = show_approval(cx, ToolKind::Execute, permission_options(), None);
     assert!(!shows(cx, window, "chat-approval-scope-pn_1"));
+}
+
+#[gpui_kit::test]
+fn a_short_output_block_is_only_as_tall_as_its_lines(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::Completed,
+            "Ran command",
+            Some(serde_json::json!({"command": "ls"})),
+            Some("one"),
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    let height = height_of(cx, window, "chat-terminal-1");
+    assert!(height < 60., "a one-line block took {height}");
+}
+
+#[gpui_kit::test]
+fn a_long_output_block_stops_at_its_maximum(cx: &mut TestAppContext) {
+    let lines = (0..40)
+        .map(|n| format!("line {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::Completed,
+            "Ran command",
+            Some(serde_json::json!({"command": "ls"})),
+            Some(&lines),
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    let height = height_of(cx, window, "chat-terminal-1");
+    assert_eq!(height, 240., "a forty-line block took {height}");
+}
+
+#[gpui_kit::test]
+fn an_output_block_reads_without_the_agents_fence(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::Completed,
+            "Ran command",
+            Some(serde_json::json!({"command": "ls"})),
+            Some("```console\none\ntwo\n```"),
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    assert_eq!(
+        value_of(cx, window, "chat-terminal-1").as_deref(),
+        Some("one\ntwo")
+    );
 }

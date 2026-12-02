@@ -209,6 +209,23 @@ fn file_name(path: &str) -> &str {
         .unwrap_or(path)
 }
 
+// An agent may wrap a command's output in a markdown fence. A block is already mono, so its fence
+// lines are noise; only a first line that opens one and a last line that closes it go.
+pub(super) fn unfenced(output: &str) -> &str {
+    let text = output.trim();
+    let Some(first) = text.lines().next() else {
+        return text;
+    };
+    if !first.trim_start().starts_with("```") {
+        return text;
+    }
+    let body = text[first.len()..].trim_start_matches('\n');
+    match body.rsplit_once('\n') {
+        Some((rest, last)) if last.trim() == "```" => rest,
+        _ => body,
+    }
+}
+
 pub(crate) fn cut(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_owned();
@@ -238,7 +255,10 @@ pub(super) fn span_text(span: Duration) -> String {
 }
 
 fn exit_word(output: &str) -> Option<String> {
-    let line = output.lines().rev().find(|line| !line.trim().is_empty())?;
+    let line = unfenced(output)
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())?;
     let mut words = line.split_whitespace();
     while let Some(word) = words.next() {
         let names_code = word.eq_ignore_ascii_case("exit") || word.eq_ignore_ascii_case("code");

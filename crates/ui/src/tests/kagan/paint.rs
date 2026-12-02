@@ -180,20 +180,27 @@ pub(in crate::tests) fn label(
     .unwrap()
 }
 
+pub(in crate::tests) fn bounds_of(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    name: &str,
+) -> gpui_kit::Bounds<gpui_kit::Pixels> {
+    let bounds = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
+                .expect("an element")
+                .bounds
+        })
+        .unwrap();
+    bounds
+}
+
 pub(in crate::tests) fn row_top(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
     name: &str,
 ) -> f32 {
-    cx.update_window(window, |_, window, _| {
-        crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
-            .expect("a row")
-            .bounds
-            .origin
-            .y
-            .as_f32()
-    })
-    .unwrap()
+    bounds_of(cx, window, name).origin.y.as_f32()
 }
 
 /// Whether a quad of `color` paints at the top edge of the named row.

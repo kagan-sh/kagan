@@ -9,6 +9,7 @@ use gpui_kit::{
 use kg_domain::{PlanEntry, PlanStatus, ToolDiff};
 
 use crate::kagan::chat::ChatView;
+use crate::kagan::chat::kind;
 use crate::kagan::chat::part::ToolRow;
 use crate::theme::{Tone, TypeScale as _, added, terminal_color, type_mono};
 use crate::ui_observe::UiObserveExt as _;
@@ -357,8 +358,7 @@ fn output_block(
         .overflow_y_scrollbar()
         .id(gpui_kit::ElementId::Name(format!("{name}-scroll").into()))
         .px_2()
-        .py_1_5()
-        .mb_1()
+        .py_1()
         .rounded(cx.theme().radius)
         .font_family(cx.theme().mono_font_family.clone())
         .text_size(px(type_mono(cx)));
@@ -392,7 +392,7 @@ fn output_line(line: &str) -> gpui_kit::Div {
 
 fn plain_out(row: u64, output: Option<&str>, cx: &mut App) -> Option<AnyElement> {
     let output = output?;
-    let lines: Vec<&str> = output.lines().take(OUTPUT_LINES).collect();
+    let lines: Vec<&str> = kind::unfenced(output).lines().take(OUTPUT_LINES).collect();
     let fact = output_fact(&lines);
     let block = output_block(
         &format!("chat-output-{row}"),
@@ -408,7 +408,7 @@ fn plain_out(row: u64, output: Option<&str>, cx: &mut App) -> Option<AnyElement>
 }
 
 fn terminal_out(row: u64, output: Option<&str>, live: bool, cx: &mut App) -> Option<AnyElement> {
-    let output = output?;
+    let output = kind::unfenced(output?);
     // A running command shows its newest lines, so the body stays at the bottom as it streams.
     let mut lines: Vec<&str> = if live {
         output.lines().rev().take(OUTPUT_LINES).collect()
