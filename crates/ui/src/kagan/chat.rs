@@ -29,6 +29,7 @@ mod message;
 mod mode;
 mod option_menu;
 mod part;
+mod rail;
 mod work;
 
 use message::{message_view, notice_view};
@@ -478,45 +479,54 @@ impl ChatView {
         let muted = cx.theme().muted_foreground;
         let empty = self.transcript.rows.is_empty();
         let empty_text = composer::empty_text(self, cx);
+        let rail = rail::rail(self, &weak, cx);
         // One rhythm for the whole transcript: 8 px at its ends, then 12 px under every top-level
-        // row, so a turn, its answer and the next turn read as three blocks.
+        // row, so a turn, its answer and the next turn read as three blocks. The scroller fills the
+        // panel and every row carries the 16 px inset, so the bar sits at the panel's edge and the
+        // words stay in the one column the box uses.
         let list = MessageScroller::new("chat-rows", scroller, move |index, window, cx| {
             row_at(&weak, index, window, cx)
         })
-        .with_row_style(StyleRefinement::default().px(px(0.)).pb(px(0.)))
+        .with_row_style(StyleRefinement::default().px(px(16.)).pb(px(0.)))
         .with_list_style(StyleRefinement::default().pt(px(8.)).pb(px(8.)))
         .with_bottom_fade(cx.theme().background)
         .with_jump_button_label("Jump to latest");
         v_flex()
             .id("chat-transcript")
             .ui_container()
+            .relative()
             .flex_1()
             .min_h_0()
-            .px_4()
             .child(
                 v_flex()
-                    .id("chat-column")
-                    .ui_container()
-                    .max_w(px(composer::COLUMN))
-                    .mx_auto()
-                    .w_full()
                     .flex_1()
                     .min_h_0()
                     .gap_1()
                     .when(empty, |column| {
-                        column.items_center().justify_center().child(
-                            div()
-                                .id("chat-empty")
-                                .ui_observe_as(Facts::label(empty_text.clone(), empty_text.clone()))
-                                .type_body(cx)
-                                .text_color(muted)
-                                .child(empty_text),
-                        )
+                        column
+                            .max_w(px(composer::COLUMN))
+                            .mx_auto()
+                            .w_full()
+                            .px_4()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .id("chat-empty")
+                                    .ui_observe_as(Facts::label(
+                                        empty_text.clone(),
+                                        empty_text.clone(),
+                                    ))
+                                    .type_body(cx)
+                                    .text_color(muted)
+                                    .child(empty_text),
+                            )
                     })
                     .when(!empty, |column| {
                         column.child(div().flex_1().min_h_0().child(list))
                     }),
             )
+            .children(rail)
     }
 
     fn compact(tokens: u64) -> String {
@@ -547,7 +557,10 @@ fn row_at(
         .unwrap_or((None, true));
     let gap = if tail { 0. } else { 12. };
     let Some(row) = row else {
-        return div().pb(px(gap)).child(working_row(cx)).into_any_element();
+        return column()
+            .pb(px(gap))
+            .child(working_row(cx))
+            .into_any_element();
     };
     let open = weak
         .read_with(cx, |this, cx| this.is_open(index, cx))
@@ -557,10 +570,16 @@ fn row_at(
             this.answering(cx) && index + 1 == this.transcript.rows.len()
         })
         .unwrap_or(false);
-    div()
+    column()
         .pb(px(gap))
         .child(work::row_element(&row, open, live, false, weak, window, cx))
         .into_any_element()
+}
+
+// The one column the transcript and the prompt box share: the scroller fills the panel, so every
+// row brings the column back to COLUMN wide and centres it.
+fn column() -> gpui_kit::Div {
+    div().max_w(px(composer::COLUMN)).mx_auto().w_full()
 }
 
 fn working_row(cx: &mut App) -> AnyElement {

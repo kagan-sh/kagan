@@ -156,6 +156,8 @@ pub(super) fn composer(
         .pb_4()
         .child(
             v_flex()
+                .id("chat-column")
+                .ui_container()
                 .max_w(px(COLUMN))
                 .mx_auto()
                 .w_full()
