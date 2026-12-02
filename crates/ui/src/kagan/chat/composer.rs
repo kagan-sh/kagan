@@ -282,6 +282,7 @@ fn toolbar(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> An
         .gap_2()
         .px_2()
         .py_2()
+        .min_w_0()
         .children(super::mode::chips(view, shown, cx))
         .children(crate::kagan::header::prompt(cx))
         .children(menu)
@@ -396,6 +397,22 @@ fn action(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> Opt
             .into_any_element(),
         );
     }
+    let send = Button::new("chat-send-button")
+        .small()
+        .icon(IconName::ArrowUp)
+        .rounded(px(999.))
+        .accessibility_label("Send")
+        .tooltip("Send (Enter). Shift+Enter adds a line.")
+        .loading(view.sending.is_some())
+        .disabled(!shown.ready)
+        .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
+    // Ready, the round button takes the primary fill; with nothing to send it keeps a quiet grey
+    // one, so the action is still a button a person can find.
+    let send = if shown.ready {
+        send.primary()
+    } else {
+        send.secondary()
+    };
     Some(
         control(
             "chat-send",
@@ -403,16 +420,7 @@ fn action(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> Opt
                 disabled: !shown.ready,
                 ..Facts::button("Send")
             },
-            Button::new("chat-send-button")
-                .small()
-                .primary()
-                .icon(IconName::ArrowUp)
-                .rounded(px(999.))
-                .accessibility_label("Send")
-                .tooltip("Send (Enter). Shift+Enter adds a line.")
-                .loading(view.sending.is_some())
-                .disabled(!shown.ready)
-                .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
+            send,
         )
         .into_any_element(),
     )
