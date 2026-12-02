@@ -25,10 +25,9 @@ use crate::kagan::controls::{CONTROL_HEIGHT, control, dispatch, note};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-// A card fills its column and is this tall: the mark on top, the name, then its caption.
-const CARD_HEIGHT: f32 = 96.;
-// The mark, the name and the caption sit this far apart.
-const CARD_GAP: f32 = 6.;
+// A card fills its column and is this tall: the mark on the left, the name and its caption, then a
+// saved program's buttons along the bottom.
+const CARD_HEIGHT: f32 = 68.;
 // The grid shows this many rows of cards, then scrolls: three rows hold nine cards, and a tenth
 // scrolls into view.
 const VISIBLE_ROWS: f32 = 3.;
@@ -41,9 +40,59 @@ struct ProgramCard {
     picker: WeakEntity<Picker>,
 }
 
+#[derive(IntoElement)]
+struct CardBody {
+    program: Program,
+    key: String,
+    name: String,
+    label: String,
+    caption: Option<(String, String)>,
+}
+
+impl RenderOnce for CardBody {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        h_flex()
+            .flex_1()
+            .min_h_0()
+            .items_center()
+            .gap(px(space(SpaceStep::Sm, cx)))
+            .px(px(space(SpaceStep::Md, cx)))
+            .child(program_mark(&self.program, cx))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(space(SpaceStep::Xs, cx)))
+                    .child(
+                        div()
+                            .id(format!("program-name-{}", self.key))
+                            .ui_container()
+                            .max_w_full()
+                            .type_body(cx)
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .aria_label(self.name)
+                            .child(self.label),
+                    )
+                    .children(self.caption.map(|(id, text)| {
+                        div()
+                            .id(id)
+                            .ui_container()
+                            .type_caption(cx)
+                            .text_color(cx.theme().muted_foreground)
+                            .max_w_full()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .aria_label(text.clone())
+                            .child(text)
+                    })),
+            )
+    }
+}
+
 impl RenderOnce for ProgramCard {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
         let Version {
             shown: version,
             full: full_version,
@@ -72,7 +121,7 @@ impl RenderOnce for ProgramCard {
         let actions = saved::card_actions(&self.program, &self.picker, &card_group, self.selected);
         let picker = self.picker.clone();
         let index = self.index;
-        div()
+        v_flex()
             .id(format!("program-{key}"))
             .when_some(tooltip, |card, tip| {
                 card.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
@@ -85,21 +134,18 @@ impl RenderOnce for ProgramCard {
             .group(card_group)
             .w_full()
             .h(px(CARD_HEIGHT))
-            .px_2()
-            .py_1()
             .relative()
             .overflow_hidden()
             .rounded(cx.theme().radius_lg)
             .border_1()
             .border_color(if self.selected {
-                crate::theme::brand_color(cx)
+                cx.theme().foreground
             } else {
                 cx.theme().border
             })
-            .when(self.selected, |card| card.bg(cx.theme().secondary))
             .when(self.selected, |card| {
                 // The chosen card's own edge, inside the corner, so it reads as chosen and not hovered.
-                card.child(
+                card.bg(cx.theme().secondary).child(
                     div()
                         .absolute()
                         .left_0()
@@ -112,71 +158,59 @@ impl RenderOnce for ProgramCard {
             .on_click(move |_, window, cx| {
                 _ = picker.update(cx, |this, cx| this.pick(index, window, cx));
             })
-            .child(
-                v_flex()
-                    .size_full()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(CARD_GAP))
-                    .child(program_mark(&self.program, cx))
-                    .child(
-                        div()
-                            .id(format!("program-name-{key}"))
-                            .ui_container()
-                            .max_w_full()
-                            .type_body(cx)
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .aria_label(name.clone())
-                            .child(label),
-                    )
-                    .children(caption.map(|(id, text)| {
-                        div()
-                            .id(id)
-                            .ui_container()
-                            .type_caption(cx)
-                            .text_color(muted)
-                            .max_w_full()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .aria_label(text.clone())
-                            .child(text)
-                    }))
-                    .children(actions),
-            )
+            .child(CardBody {
+                program: self.program,
+                key,
+                name,
+                label,
+                caption,
+            })
+            .children(actions.map(|actions| {
+                h_flex()
+                    .w_full()
+                    .justify_end()
+                    .px(px(space(SpaceStep::Md, cx)))
+                    .pb(px(space(SpaceStep::Xs, cx)))
+                    .child(actions)
+            }))
     }
 }
 
-// The Custom command button under the grid. It opens the program line fields below it.
+// The Custom command button under the grid. It opens the program line fields below it, and spans
+// the column so it reads as this section's own button rather than a stray one.
 fn custom_toggle(open: bool, cx: &App) -> AnyElement {
     let label = if open {
         "Hide custom command"
     } else {
         "Custom command"
     };
-    // A row, so the button keeps its own width under the grid's full-width column.
     h_flex()
+        .w_full()
         .key_context(CUSTOM_CONTEXT)
-        .child(control(
-            "custom-command-toggle",
-            Facts::button(label),
-            Button::new("custom-command-toggle-button")
-                .outline()
-                .h(px(CONTROL_HEIGHT))
-                .px(px(space(SpaceStep::Md, cx)))
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .child(
-                            Icon::new(gpui_kit::assets::IconName::SquareTerminal)
-                                .with_size(px(14.)),
-                        )
-                        .child(div().type_body(cx).child(label)),
-                )
-                .on_click(dispatch(crate::kagan::ToggleCustomCommand)),
-        ))
+        .child(
+            control(
+                "custom-command-toggle",
+                Facts::button(label),
+                Button::new("custom-command-toggle-button")
+                    .outline()
+                    .w_full()
+                    .h(px(CONTROL_HEIGHT))
+                    .px(px(space(SpaceStep::Md, cx)))
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap_2()
+                            .items_center()
+                            .child(
+                                Icon::new(gpui_kit::assets::IconName::SquareTerminal)
+                                    .with_size(px(14.)),
+                            )
+                            .child(div().type_body(cx).child(label)),
+                    )
+                    .on_click(dispatch(crate::kagan::ToggleCustomCommand)),
+            )
+            .w_full(),
+        )
         .into_any_element()
 }
 

@@ -22,7 +22,7 @@ use crate::kagan::{Kagan, UseChatLink, UseTerminalLink};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-// The form is one left-aligned column this wide, however wide the center is.
+// The form is one centred column this wide, however wide the center is.
 const COLUMN_WIDTH: f32 = 760.;
 // The key that starts the thread sits this far from Start's label.
 const KEY_GAP: f32 = 6.;
@@ -47,7 +47,7 @@ impl Kagan {
         v_flex()
             .id("start-form")
             .size_full()
-            .items_start()
+            .items_center()
             .key_context(START_CONTEXT)
             .when_some(self.start.form_focus.clone(), |form, focus| {
                 form.track_focus(&focus).tab_stop(false)
@@ -163,6 +163,7 @@ impl Kagan {
         let row = crate::kagan::controls::segments(cx)
             .id("run-as-segments")
             .ui_container()
+            .w_full()
             .h(px(CONTROL_HEIGHT))
             .when_some(focus, |row, focus| row.track_focus(&focus).tab_stop(false))
             .when(focused, |row| row.border_color(cx.theme().ring))
@@ -190,7 +191,7 @@ impl Kagan {
                         .aria_label("Run as")
                         .child("Run as"),
                 )
-                .child(h_flex().gap_2().items_center().child(row))
+                .child(row)
                 .children(chat.then(|| {
                     div()
                         .id("run-as-chat-note")
@@ -272,6 +273,7 @@ impl Kagan {
         );
         v_flex()
             .flex_shrink_0()
+            .w_full()
             .gap_2()
             .children(reason.map(|text| note("start-reason", text, muted, cx)))
             .child(

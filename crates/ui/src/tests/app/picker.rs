@@ -373,15 +373,30 @@ fn start_sits_under_the_last_field_and_on_screen_in_a_worktree(cx: &mut TestAppC
 fn the_program_form_keeps_a_readable_width_and_reads_top_down(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
-    for width in [1120., 528.] {
+    for width in [2000., 1120., 528.] {
         cx.simulate_window_resize(window, size(px(width), px(720.)));
         cx.run_until_parked();
         let (list_x, list_y, list_width, _) = bounds(cx, window, "program-list").unwrap();
-        // The form is one 760-point column, so it never stretches across a wide window.
-        assert!(list_width <= 760. + 1., "list {list_width} at {width}");
+        // The form is one 760-point column with 24 points of padding, so its fields are 712 wide
+        // and they never stretch across a wide window.
+        assert!(list_width <= 712. + 1., "list {list_width} at {width}");
+        if width >= 1120. {
+            assert!(
+                (list_width - 712.).abs() < 1.,
+                "list {list_width} at {width}"
+            );
+        }
         assert!(
             list_x + list_width <= width + 0.5,
             "list leaves the window at {width}"
+        );
+        // The column is centred in the centre panel, not hugging its left edge.
+        let (center_x, _, center_width, _) = bounds(cx, window, "center").unwrap();
+        assert!(
+            ((list_x + list_width / 2.) - (center_x + center_width / 2.)).abs() < 0.5,
+            "list centre {} vs panel centre {} at {width}",
+            list_x + list_width / 2.,
+            center_x + center_width / 2.
         );
         let (_, start_y, _, _) = bounds(cx, window, "start").unwrap();
         assert!(

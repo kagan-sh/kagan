@@ -204,6 +204,7 @@ impl Kagan {
         crate::kagan::controls::segments(cx)
             .id("folder-segments")
             .ui_container()
+            .w_full()
             .h(px(CONTROL_HEIGHT))
             .when_some(focus, |row, focus| row.track_focus(&focus).tab_stop(false))
             .when(focused, |row| row.border_color(cx.theme().ring))

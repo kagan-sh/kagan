@@ -510,6 +510,7 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
     wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
 
     let (column_x, _, column_width, _) = bounds(cx, window, "start-fields").unwrap();
+    // One left and right edge for every field and segmented control: they all span the column.
     for id in [
         "program-search",
         "program-list",
@@ -518,12 +519,26 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
         "run-as-segments",
         "branch-from",
     ] {
-        let (x, _, _, _) = bounds(cx, window, id).unwrap();
+        let (x, _, width, _) = bounds(cx, window, id).unwrap();
         assert!(
             (x - column_x).abs() < 0.5,
             "{id} starts at {x}, not {column_x}"
         );
+        assert!(
+            (x + width - (column_x + column_width)).abs() < 0.5,
+            "{id} ends at {}, not {}",
+            x + width,
+            column_x + column_width
+        );
     }
+    // The column is centred in the centre panel.
+    let (center_x, _, center_width, _) = bounds(cx, window, "center").unwrap();
+    assert!(
+        ((column_x + column_width / 2.) - (center_x + center_width / 2.)).abs() < 0.5,
+        "column centre {} vs panel centre {}",
+        column_x + column_width / 2.,
+        center_x + center_width / 2.
+    );
     for id in [
         "program-search",
         "folder-segments",
@@ -557,8 +572,8 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
     );
     let (_, _, _, card_height) = bounds(cx, window, "program-claude").unwrap();
     assert!(
-        (card_height - 96.).abs() < 0.5,
-        "a program card is {card_height} high, not 96"
+        (card_height - 68.).abs() < 0.5,
+        "a program card is {card_height} high, not 68"
     );
     assert_eq!(cx.update(|cx| cx.theme().radius_lg), px(12.));
     for (left, right) in [
