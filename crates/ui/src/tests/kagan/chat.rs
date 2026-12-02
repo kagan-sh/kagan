@@ -2547,3 +2547,30 @@ fn an_output_block_reads_without_the_agents_fence(cx: &mut TestAppContext) {
         Some("one\ntwo")
     );
 }
+
+#[gpui_kit::test]
+fn a_blocks_copy_waits_for_the_pointer_and_copies_what_it_shows(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::Completed,
+            "Ran command",
+            Some(serde_json::json!({"command": "ls"})),
+            Some("one\ntwo"),
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    assert!(
+        !shows(cx, window, "chat-terminal-1-copy"),
+        "a block's Copy waits for the pointer"
+    );
+    crate::tests::sidebar::layout::hover_row(cx, window, "chat-terminal-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1-copy"));
+    click(cx, window, "chat-terminal-1-copy");
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some("one\ntwo"));
+}

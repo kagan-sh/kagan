@@ -17,7 +17,7 @@ use crate::ui_registry::Facts;
 
 mod row;
 
-pub(super) use row::disclosure;
+pub(super) use row::{chevron, disclosure};
 
 use row::{Face, Fold, face};
 

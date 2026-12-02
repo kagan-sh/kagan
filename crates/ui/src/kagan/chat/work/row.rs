@@ -21,6 +21,10 @@ use gpui_kit::{
 };
 
 use super::pick;
+use crate::kagan::chat::kind::cut;
+
+// The most of a command a row shows before the row's own edge cuts it.
+const SHOWN: usize = 120;
 
 pub(super) struct Face {
     pub(super) id: gpui_kit::ElementId,
@@ -114,7 +118,7 @@ fn line(
     let word = matches!(face.tone, Tone::Busy | Tone::Failed).then(|| face.tone.word());
     let name = face.title.as_ref().map_or_else(
         || face.label.clone(),
-        |title| format!("{} {}", face.label, title),
+        |title| format!("{} {}", face.label, cut(title, SHOWN)),
     );
     let name = match word {
         Some(word) => format!("{name} {word}"),
@@ -130,8 +134,9 @@ fn line(
     let expandable = face.fold.expandable();
     let toggle: Rc<dyn Fn(&mut App)> = if expandable { toggle } else { Rc::new(|_| {}) };
     let hint = SharedString::from(face.word);
-    let row = disclosure(id, focus, face.fold.open(), expandable, toggle, cx);
+    let row = disclosure(id, focus, toggle, cx);
     content(row, face, cx)
+        .group("chat-row")
         .ui_observe_as(Facts {
             role: gpui_kit::Role::Button,
             name: name.into(),
@@ -153,27 +158,61 @@ fn line(
         })
 }
 
+// The one slot a row leads with: its kind, the state it is in, or the chevron that opens it. The
+// chevron takes the slot while the pointer is on the row, so no row ever shows two icons.
+fn lead(face: &Face, cx: &App) -> gpui_kit::Div {
+    let muted = cx.theme().muted_foreground;
+    let glyph = match (face.tone, face.fold.open()) {
+        (_, true) => chevron(true, cx),
+        (Tone::Waiting | Tone::Busy | Tone::Failed, false) => face.tone.mark(cx),
+        _ => Icon::new(face.icon)
+            .xsmall()
+            .text_color(muted)
+            .into_any_element(),
+    };
+    let slot = div()
+        .w(px(16.))
+        .h_full()
+        .flex_none()
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(glyph);
+    if !face.fold.expandable() || face.fold.open() {
+        return slot;
+    }
+    slot.child(
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .invisible()
+            .group_hover("chat-row", gpui_kit::Styled::visible)
+            .bg(cx.theme().list_hover)
+            .child(chevron(false, cx)),
+    )
+}
+
+pub(crate) fn chevron(open: bool, cx: &App) -> AnyElement {
+    Icon::new(if open {
+        IconName::ChevronDown
+    } else {
+        IconName::ChevronRight
+    })
+    .xsmall()
+    .text_color(cx.theme().muted_foreground)
+    .into_any_element()
+}
+
 pub(crate) fn disclosure(
     id: ElementId,
     focus: &FocusHandle,
-    open: bool,
-    has_body: bool,
     toggle: Rc<dyn Fn(&mut App)>,
     cx: &App,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let muted = cx.theme().muted_foreground;
-    let chevron = if has_body {
-        Icon::new(if open {
-            IconName::ChevronDown
-        } else {
-            IconName::ChevronRight
-        })
-        .xsmall()
-        .text_color(muted)
-        .into_any_element()
-    } else {
-        div().w(px(12.)).flex_none().into_any_element()
-    };
     let on_key = toggle.clone();
     div()
         .id(id)
@@ -186,7 +225,6 @@ pub(crate) fn disclosure(
                 on_key(cx);
             }
         })
-        .child(chevron)
 }
 
 fn content(
@@ -195,26 +233,15 @@ fn content(
     cx: &mut App,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let muted = cx.theme().muted_foreground;
-    let foreground = cx.theme().foreground;
     let label_color = match (face.tone, face.fold.open()) {
         (Tone::Failed, _) => Tone::Failed.color(cx),
         (Tone::Busy, _) => Tone::Busy.color(cx),
-        (_, true) => foreground,
+        (_, true) => cx.theme().foreground,
         _ => muted,
     };
-    let mut line = row.child(
+    let mut line = row.child(lead(&face, cx)).child(
         div()
-            .w(px(16.))
-            .flex()
-            .justify_center()
-            .child(Icon::new(face.icon).xsmall().text_color(muted)),
-    );
-    if matches!(face.tone, Tone::Busy | Tone::Waiting | Tone::Failed) {
-        line = line.child(div().flex_none().child(face.tone.mark(cx)));
-    }
-    line = line.child(
-        div()
-            .type_body(cx)
+            .type_small(cx)
             .font_weight(face.weight)
             .whitespace_nowrap()
             .text_color(label_color)
@@ -226,8 +253,8 @@ fn content(
             .overflow_hidden()
             .text_ellipsis()
             .whitespace_nowrap()
-            .text_color(foreground)
-            .child(text);
+            .text_color(muted)
+            .child(cut(&text, SHOWN));
         let title = if face.title_mono {
             title
                 .font_family(cx.theme().mono_font_family.clone())

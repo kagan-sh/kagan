@@ -185,14 +185,12 @@ pub(in crate::tests) fn bounds_of(
     window: AnyWindowHandle,
     name: &str,
 ) -> gpui_kit::Bounds<gpui_kit::Pixels> {
-    let bounds = cx
-        .update_window(window, |_, window, _| {
-            crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
-                .expect("an element")
-                .bounds
-        })
-        .unwrap();
-    bounds
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
+            .expect("an element")
+            .bounds
+    })
+    .unwrap()
 }
 
 pub(in crate::tests) fn row_top(

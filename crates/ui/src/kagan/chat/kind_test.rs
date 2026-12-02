@@ -131,3 +131,23 @@ fn a_span_reads_in_seconds_then_minutes() {
     assert_eq!(span_text(Duration::from_secs(18)), "18 s");
     assert_eq!(span_text(Duration::from_secs(72)), "1 min 12 s");
 }
+
+#[test]
+fn a_fenced_output_still_names_its_exit() {
+    let mut row = tool(
+        None,
+        ToolKind::Execute,
+        "Ran command",
+        serde_json::json!({"command": "ls"}),
+    );
+    row.call.output = Some("```console\none\nexit code 0\n```".into());
+    assert_eq!(meta(&WorkKind::Execute, &row), Some("1 s · exit 0".into()));
+}
+
+#[test]
+fn a_fence_goes_and_a_line_that_only_looks_like_one_stays() {
+    assert_eq!(unfenced("```console\none\ntwo\n```"), "one\ntwo");
+    assert_eq!(unfenced("one\n```\ntwo"), "one\n```\ntwo");
+    assert_eq!(unfenced("```\nunclosed"), "unclosed");
+    assert_eq!(unfenced("plain"), "plain");
+}

@@ -478,7 +478,7 @@ impl ChatView {
         let muted = cx.theme().muted_foreground;
         let empty = self.transcript.rows.is_empty();
         let empty_text = composer::empty_text(self, cx);
-        // One rhythm for the whole transcript: 8 px at its ends, then 12 px under every top-level
+        // One rhythm for the whole transcript: 8 px at its ends, then 8 px under every top-level
         // row, so a turn, its answer and the next turn read as three blocks.
         let list = MessageScroller::new("chat-rows", scroller, move |index, window, cx| {
             row_at(&weak, index, window, cx)
@@ -545,7 +545,7 @@ fn row_at(
             )
         })
         .unwrap_or((None, true));
-    let gap = if tail { 0. } else { 12. };
+    let gap = if tail { 0. } else { 8. };
     let Some(row) = row else {
         return div().pb(px(gap)).child(working_row(cx)).into_any_element();
     };

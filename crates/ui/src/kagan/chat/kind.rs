@@ -121,9 +121,7 @@ pub(super) fn title(kind: &WorkKind, call: &ToolCall) -> Option<String> {
         WorkKind::Skill { name } => Some(name.clone()),
         WorkKind::Mcp { .. } | WorkKind::Think | WorkKind::Other => None,
     };
-    named
-        .or_else(|| call.title.clone())
-        .map(|title| cut(&title, 120))
+    named.or_else(|| call.title.clone())
 }
 
 pub(super) fn meta(kind: &WorkKind, tool: &ToolRow) -> Option<String> {
@@ -259,16 +257,20 @@ fn exit_word(output: &str) -> Option<String> {
         .lines()
         .rev()
         .find(|line| !line.trim().is_empty())?;
-    let mut words = line.split_whitespace();
+    let mut words = line.split_whitespace().peekable();
     while let Some(word) = words.next() {
         let names_code = word.eq_ignore_ascii_case("exit") || word.eq_ignore_ascii_case("code");
-        if names_code
-            && let Some(code) = words.next().and_then(|word| {
-                word.trim_matches(|c: char| !c.is_ascii_digit())
-                    .parse::<u32>()
-                    .ok()
-            })
-        {
+        if !names_code {
+            continue;
+        }
+        // `exit code 0` names the code twice, so the word that follows is only the number once
+        // the one after it is not.
+        let code = words.peek().and_then(|word| {
+            word.trim_matches(|c: char| !c.is_ascii_digit())
+                .parse::<u32>()
+                .ok()
+        });
+        if let Some(code) = code {
             return Some(format!("exit {code}"));
         }
     }

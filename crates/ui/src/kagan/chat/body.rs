@@ -335,18 +335,20 @@ fn value_text(value: &serde_json::Value) -> String {
     }
 }
 
-fn output_fact(lines: &[&str]) -> Facts {
+fn output_fact(text: &str) -> Facts {
     Facts {
         role: gpui_kit::Role::Label,
-        value: Some(lines.join("\n").into()),
+        value: Some(text.to_owned().into()),
         ..Facts::button("Output")
     }
 }
 
+// A block states its text as its value and copies the same text, so neither can drift from what
+// the person sees.
 fn output_block(
     name: &str,
     lines: Vec<AnyElement>,
-    fact: Option<Facts>,
+    text: String,
     terminal: bool,
     cx: &mut App,
 ) -> AnyElement {
@@ -374,14 +376,41 @@ fn output_block(
     }
     .children(lines)
     .into_any_element();
-    match fact {
-        Some(fact) => div()
-            .id(id)
-            .ui_observe_as(fact)
-            .child(block)
-            .into_any_element(),
-        None => div().id(id).child(block).into_any_element(),
-    }
+    div()
+        .id(id)
+        .group("chat-block")
+        .relative()
+        .ui_observe_as(output_fact(&text))
+        .child(block)
+        .child(copy_block(name, text, cx))
+        .into_any_element()
+}
+
+// The block's Copy waits for the pointer, like a message's, and sits over the block's top right
+// on its own chip so it reads on the terminal's dark fill as well as the quieter one.
+fn copy_block(name: &str, text: String, cx: &mut App) -> AnyElement {
+    let id = format!("{name}-copy");
+    div()
+        .id(gpui_kit::ElementId::Name(id.clone().into()))
+        .ui_observe_as(Facts::button("Copy output"))
+        .absolute()
+        .top(px(2.))
+        .right(px(2.))
+        .invisible()
+        .group_hover("chat-block", gpui_kit::Styled::visible)
+        .rounded(cx.theme().radius)
+        .bg(cx.theme().secondary)
+        .child(
+            Button::new(SharedString::from(format!("{id}-button")))
+                .small()
+                .ghost()
+                .icon(gpui_kit::assets::IconName::Copy)
+                .tooltip("Copy the output")
+                .on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone()));
+                }),
+        )
+        .into_any_element()
 }
 
 fn output_line(line: &str) -> gpui_kit::Div {
@@ -393,18 +422,16 @@ fn output_line(line: &str) -> gpui_kit::Div {
 fn plain_out(row: u64, output: Option<&str>, cx: &mut App) -> Option<AnyElement> {
     let output = output?;
     let lines: Vec<&str> = kind::unfenced(output).lines().take(OUTPUT_LINES).collect();
-    let fact = output_fact(&lines);
-    let block = output_block(
+    Some(output_block(
         &format!("chat-output-{row}"),
         lines
-            .into_iter()
+            .iter()
             .map(|line| output_line(line).into_any_element())
             .collect(),
-        Some(fact),
+        lines.join("\n"),
         false,
         cx,
-    );
-    Some(block)
+    ))
 }
 
 fn terminal_out(row: u64, output: Option<&str>, live: bool, cx: &mut App) -> Option<AnyElement> {
@@ -418,18 +445,16 @@ fn terminal_out(row: u64, output: Option<&str>, live: bool, cx: &mut App) -> Opt
     if live {
         lines.reverse();
     }
-    let fact = output_fact(&lines);
-    let block = output_block(
+    Some(output_block(
         &format!("chat-terminal-{row}"),
         lines
-            .into_iter()
+            .iter()
             .map(|line| output_line(line).into_any_element())
             .collect(),
-        Some(fact),
+        lines.join("\n"),
         true,
         cx,
-    );
-    Some(block)
+    ))
 }
 
 fn thought_text(row: u64, text: &str, cx: &mut App) -> Option<AnyElement> {
@@ -447,6 +472,7 @@ fn diff_out(
     }
     let foreground = terminal_color(kg_core::Color::Foreground, cx);
     let mut lines: Vec<AnyElement> = Vec::new();
+    let mut copied = String::new();
     for diff in diffs {
         let text =
             similar::TextDiff::from_lines(diff.old.as_deref().unwrap_or_default(), &diff.new)
@@ -466,6 +492,8 @@ fn diff_out(
                     foreground
                 };
             lines.push(output_line(line).text_color(color).into_any_element());
+            copied.push_str(line);
+            copied.push('\n');
         }
         if lines.len() >= DIFF_LINES {
             lines.push(
@@ -481,7 +509,7 @@ fn diff_out(
     Some(output_block(
         &format!("chat-diff-{row}"),
         lines,
-        None,
+        copied,
         true,
         cx,
     ))
