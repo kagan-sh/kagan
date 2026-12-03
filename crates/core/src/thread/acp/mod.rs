@@ -476,12 +476,21 @@ pub(super) async fn prompt(
     if !running(this, id, cx)? {
         return Err(OpError::Invalid(NO_AGENT.into()));
     }
-    if thread.read_with(cx, |thread, _| thread.turn.open()) {
+    if thread.read_with(cx, |thread, _| thread.turn.open()) || super::queue::draining(this, id, cx)
+    {
         // One prompt runs at a time: a message sent while it does waits its turn (decision 301).
-        return super::queue::send(this, id, text.to_owned(), cx);
+        return super::queue::send(this, id, text.to_owned(), cx).await;
     }
     // The send is synchronous, so a refused one leaves no message and no turn behind.
     send(this, id, AcpCommand::Prompt(text.to_owned()), cx)?;
+    // The turn is open the moment the command goes: a second send now waits rather than putting a
+    // second prompt in flight for the same turn.
+    let now = cx.background_executor().now();
+    thread.update(cx, |thread, cx| {
+        thread.turn.apply(Signal::Prompt, now);
+        thread.busy = thread.turn.open();
+        cx.notify();
+    });
     let kinds = vec![
         EventKind::Message {
             role: Role::User,
@@ -492,12 +501,6 @@ pub(super) async fn prompt(
         EventKind::TurnStarted,
     ];
     Workspace::events(this, id.clone(), kinds, cx).await?;
-    let now = cx.background_executor().now();
-    thread.update(cx, |thread, cx| {
-        thread.turn.apply(Signal::Prompt, now);
-        thread.busy = thread.turn.open();
-        cx.notify();
-    });
     Ok(OpResult::Done)
 }
 

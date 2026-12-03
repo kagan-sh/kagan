@@ -2299,6 +2299,183 @@ async fn a_full_queue_refuses_the_next_message(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
+#[gpui_kit::test]
+async fn a_restart_keeps_the_waiting_messages_in_order(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_kept"], &[holding(), turn(&["b"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    said(&id, "two", cx).await;
+    said(&id, "three", cx).await;
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+
+    let _fixture = fixture.restart(cx, |_| {}).await;
+    assert_eq!(
+        waiting(&rows(&id, cx).await),
+        ["two", "three"],
+        "the open keeps both rows, in the order they send"
+    );
+    op(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    // The agent's first turn after the restart holds, so the test ends it for the last row.
+    wait_for_users(&id, &["one", "two"], cx).await;
+    op(Op::Thread(ThreadOp::Cancel { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_users(&id, &["one", "two", "three"], cx).await;
+    assert!(
+        rows(&id, cx).await.is_empty(),
+        "every kept row went once and only once: {:?}",
+        kinds_of(&id, cx).await
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_crash_after_a_row_leaves_the_store_never_sends_it_again(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_crash"], &[holding(), turn(&["b"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    said(&id, "two", cx).await;
+    // The drain stops between the row leaving the store and its prompt going, where a crash is.
+    let (release, held) = async_channel::bounded(1);
+    fixture
+        .workspace
+        .update(cx, |workspace, _| workspace.hold_queue(held));
+    let stored = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    op(Op::Thread(ThreadOp::Cancel { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let mut left = stored.queued_messages().unwrap();
+    while !left.is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the row never left the store: {left:?}"
+        );
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(20));
+        cx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        left = stored.queued_messages().unwrap();
+    }
+    assert_eq!(
+        users(&kinds_of(&id, cx).await),
+        ["one"],
+        "the prompt had not gone when the row left"
+    );
+
+    let _fixture = fixture.restart(cx, |_| {}).await;
+    drop(release);
+    assert!(
+        rows(&id, cx).await.is_empty(),
+        "the row the store no longer holds does not come back"
+    );
+    // The thread was live when the old process died, so the open starts its agent again.
+    wait_for(
+        &id,
+        |kinds| {
+            kinds
+                .iter()
+                .filter(|kind| matches!(kind, EventKind::Started))
+                .count()
+                == 2
+        },
+        cx,
+    )
+    .await;
+    cx.run_until_parked();
+    assert_eq!(
+        users(&kinds_of(&id, cx).await),
+        ["one"],
+        "a restart after the row left never sends it again"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_send_while_the_reply_ends_waits_behind_the_message_already_waiting(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_behind"], &[holding(), turn(&["b"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    said(&id, "two", cx).await;
+    // Hold the drain after it takes "two", so the send lands while the reply is ending.
+    let (release, held) = async_channel::bounded(1);
+    fixture
+        .workspace
+        .update(cx, |workspace, _| workspace.hold_queue(held));
+    op(Op::Thread(ThreadOp::Cancel { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !rows(&id, cx).await.is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the front row never left: {:?}",
+            kinds_of(&id, cx).await
+        );
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(20));
+        cx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let told = said(&id, "three", cx).await;
+    assert!(
+        matches!(&told, OpResult::Text(text) if text.contains("Queued")),
+        "a send during the drain waits: {told:?}"
+    );
+    assert_eq!(
+        waiting(&rows(&id, cx).await),
+        ["three"],
+        "the later message waits behind the row whose turn is opening"
+    );
+    drop(release);
+    wait_for_users(&id, &["one", "two", "three"], cx).await;
+    assert!(rows(&id, cx).await.is_empty(), "both rows went once");
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn steering_a_waiting_message_with_no_turn_changes_nothing_when_it_is_refused(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_refused"], &[holding()]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    said(&id, "two", cx).await;
+    said(&id, "three", cx).await;
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    let row = rows(&id, cx).await[1].id;
+    let refused = op(
+        Op::Thread(ThreadOp::Steer {
+            id: id.clone(),
+            text: None,
+            message: Some(row),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(refused.to_string().contains("not running"), "{refused}");
+    assert_eq!(
+        waiting(&rows(&id, cx).await),
+        ["two", "three"],
+        "a refused steer leaves the row where it was"
+    );
+}
+
 fn reply(id: &Value, result: &Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "result": result })
 }

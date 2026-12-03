@@ -29,12 +29,18 @@ pub(super) async fn turn_done(
         thread.busy = thread.turn.open();
         cx.notify();
     });
+    // The turn is closed, and the front row stays put until it goes, so a send that lands now waits
+    // behind it instead of opening the next turn first.
+    queue::begin_drain(this, id, cx);
     // A question the agent asked and left behind is about a turn that is over: the card goes.
-    withdraw_questions(this, id, cx).await?;
-    waiting(this, id.clone(), Some((outcome, error)), cx).await?;
+    let ended = withdraw_questions(this, id, cx).await;
+    let ended = match ended {
+        Ok(()) => waiting(this, id.clone(), Some((outcome, error)), cx).await,
+        Err(error) => Err(error),
+    };
     // The turn is over, so the oldest message written during it goes now, once.
     queue::drain(this, id, cx).await;
-    Ok(())
+    ended
 }
 
 pub(super) async fn withdraw_questions(

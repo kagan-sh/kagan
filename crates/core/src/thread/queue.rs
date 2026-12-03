@@ -19,6 +19,8 @@ const LIMIT: usize = 32;
 pub(crate) struct Queue {
     next: u64,
     rows: Vec<QueuedMessage>,
+    /// The front row has left for its prompt, which is about to go: a send waits behind it.
+    draining: bool,
 }
 
 /// Where a waiting message goes: after the ones already waiting, or before them because it is
@@ -32,6 +34,16 @@ enum At {
 impl Queue {
     pub(crate) fn rows(&self) -> &[QueuedMessage] {
         &self.rows
+    }
+
+    pub(crate) fn draining(&self) -> bool {
+        self.draining
+    }
+
+    /// One row the store kept from the last time this process ran, oldest first.
+    fn restored(&mut self, row: QueuedMessage) {
+        self.next = self.next.max(row.id);
+        self.rows.push(row);
     }
 
     fn hold(&mut self, text: String, at: At) -> Option<u64> {
@@ -60,14 +72,18 @@ impl Queue {
         }
     }
 
-    fn take(&mut self, id: u64) -> Option<QueuedMessage> {
+    fn take(&mut self, id: u64) -> Option<(usize, QueuedMessage)> {
         let at = self.rows.iter().position(|row| row.id == id)?;
-        Some(self.rows.remove(at))
+        Some((at, self.rows.remove(at)))
+    }
+
+    fn insert(&mut self, at: usize, row: QueuedMessage) {
+        self.rows.insert(at.min(self.rows.len()), row);
     }
 
     fn promote(&mut self, id: u64) -> bool {
         match self.take(id) {
-            Some(row) => {
+            Some((_, row)) => {
                 self.rows.insert(0, row);
                 true
             }
@@ -75,23 +91,34 @@ impl Queue {
         }
     }
 
-    fn pop(&mut self) -> Option<QueuedMessage> {
-        (!self.rows.is_empty()).then(|| self.rows.remove(0))
+    /// Holds a send behind the front row while the turn's end gets ready to take it.
+    fn begin_drain(&mut self) {
+        self.draining = !self.rows.is_empty();
     }
 
-    fn replace_front(&mut self, row: QueuedMessage) {
-        self.rows.insert(0, row);
+    fn take_front(&mut self) -> Option<QueuedMessage> {
+        if self.rows.is_empty() {
+            self.draining = false;
+            return None;
+        }
+        self.draining = true;
+        Some(self.rows.remove(0))
+    }
+
+    fn release(&mut self) {
+        self.draining = false;
     }
 }
 
 /// Holds a message until the running reply ends. Called from the one chat send path.
-pub(crate) fn send(
+pub(crate) async fn send(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     text: String,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let number = hold(this, id, text, At::End, cx)?;
+    save(this, id, cx).await?;
     changed(this, id, cx)?;
     Ok(OpResult::Text(format!(
         "Queued as {number}; it sends when the reply ends."
@@ -105,17 +132,12 @@ pub(crate) fn list(
 ) -> Result<OpResult> {
     chat(this, id, cx)?;
     let rows = this
-        .update(cx, |workspace, _| {
-            workspace
-                .runs
-                .get(id)
-                .map_or_else(Vec::new, |run| run.queue.rows().to_vec())
-        })
+        .update(cx, |workspace, _| workspace.queued(id).to_vec())
         .map_err(closed)?;
     Ok(OpResult::Queued(rows))
 }
 
-pub(crate) fn edit(
+pub(crate) async fn edit(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     message: u64,
@@ -134,11 +156,12 @@ pub(crate) fn edit(
     if !set {
         return Err(missing("queued message", &message));
     }
+    save(this, id, cx).await?;
     changed(this, id, cx)?;
     Ok(OpResult::Done)
 }
 
-pub(crate) fn remove(
+pub(crate) async fn remove(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     message: u64,
@@ -156,23 +179,9 @@ pub(crate) fn remove(
     if !took {
         return Err(missing("queued message", &message));
     }
+    save(this, id, cx).await?;
     changed(this, id, cx)?;
     Ok(OpResult::Done)
-}
-
-/// What a steer acts on: text the person just wrote, or a message already waiting.
-enum Target {
-    Text(String),
-    Row(QueuedMessage),
-}
-
-impl Target {
-    fn text(&self) -> &str {
-        match self {
-            Self::Text(text) => text,
-            Self::Row(row) => &row.text,
-        }
-    }
 }
 
 /// Sends a message now. The agent's reply is cancelled, because ACP has no way to add to a turn
@@ -185,23 +194,16 @@ pub(crate) async fn steer(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     chat(this, id, cx)?;
-    let answering =
-        crate::thread::thread(this, id, cx)?.read_with(cx, |thread, _| thread.turn.open());
-    if !answering {
+    let open = crate::thread::thread(this, id, cx)?.read_with(cx, |thread, _| thread.turn.open());
+    if !open && !draining(this, id, cx) {
         // No reply to cancel, so this is an ordinary send.
-        let target = match (text, message) {
-            (Some(text), _) => Target::Text(text),
-            (None, Some(message)) => Target::Row(take(this, id, message, cx)?),
-            (None, None) => return Err(nothing_to_steer()),
-        };
-        return match acp::prompt(this, id, target.text(), cx).await {
-            Ok(result) => Ok(result),
-            Err(error) => {
-                if let Target::Row(row) = target {
-                    restore(this, id, row, cx);
-                }
-                Err(error)
+        return match (text, message) {
+            (Some(text), _) => acp::prompt(this, id, &text, cx).await,
+            (None, Some(message)) => {
+                let (at, row) = take_for_send(this, id, message, cx)?;
+                send_row(this, id, at, row, cx).await
             }
+            (None, None) => Err(nothing_to_steer()),
         };
     }
     match (text, message) {
@@ -209,33 +211,79 @@ pub(crate) async fn steer(
         (None, Some(message)) => promote(this, id, message, cx)?,
         (None, None) => return Err(nothing_to_steer()),
     }
+    save(this, id, cx).await?;
     changed(this, id, cx)?;
     // A reply that ended between the check above and this cancel drained on its own way out, so a
     // refused cancel is the one case where the front still waits for a turn end.
-    if acp::cancel(this, id, cx).await.is_err() {
+    if open && acp::cancel(this, id, cx).await.is_err() {
         drain(this, id, cx).await;
     }
-    Ok(OpResult::Text(
-        "Steering: the reply is cancelled and this message sends next.".into(),
-    ))
+    Ok(OpResult::Text(if open {
+        "Steering: the reply is cancelled and this message sends next.".into()
+    } else {
+        "Steering: this message sends next.".into()
+    }))
 }
 
-/// Sends the oldest waiting message, once, when a reply ends. The row leaves the queue before the
-/// send, so one turn end cannot send a message twice.
+/// Holds a send behind the front row while the reply's end gets ready to take it: the turn is
+/// already closed, and only the row's own prompt may open the next one.
+pub(crate) fn begin_drain(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) {
+    let _ = this.update(cx, |workspace, _| {
+        if let Some(run) = workspace.runs.get_mut(id) {
+            run.queue.begin_drain();
+        }
+    });
+}
+
+/// Sends the oldest waiting message, once. The row leaves the queue, and its removal reaches the
+/// store, before the prompt goes, so a crash in between loses the message rather than sending it
+/// twice.
 pub(crate) async fn drain(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) {
     let row = this
         .update(cx, |workspace, _| {
-            workspace.runs.get_mut(id).and_then(|run| run.queue.pop())
+            workspace
+                .runs
+                .get_mut(id)
+                .and_then(|run| run.queue.take_front())
         })
         .ok()
         .flatten();
     let Some(row) = row else {
+        release(this, id, cx);
         return;
     };
-    let _ = changed(this, id, cx);
-    if let Err(error) = acp::prompt(this, id, &row.text, cx).await {
-        restore(this, id, row, cx);
+    if let Err(error) = send_row(this, id, 0, row, cx).await {
         eprintln!("kg: could not send a waiting message: {error}");
+    }
+}
+
+/// Sends a row that has already left the queue, and puts it back where it was if anything fails.
+async fn send_row(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    at: usize,
+    row: QueuedMessage,
+    cx: &mut AsyncApp,
+) -> Result<OpResult> {
+    let _ = changed(this, id, cx);
+    if let Err(error) = save(this, id, cx).await {
+        restore(this, id, at, row, cx);
+        release(this, id, cx);
+        let _ = changed(this, id, cx);
+        return Err(error);
+    }
+    // A test pauses here, between the row leaving the store and its prompt, to send during it.
+    crate::workspace::hold(this, crate::workspace::Hold::Queue, cx).await;
+    // Nothing may queue behind a row that is about to open the turn itself.
+    release(this, id, cx);
+    match acp::prompt(this, id, &row.text, cx).await {
+        Ok(result) => Ok(result),
+        Err(error) => {
+            restore(this, id, at, row, cx);
+            let _ = save(this, id, cx).await;
+            let _ = changed(this, id, cx);
+            Err(error)
+        }
     }
 }
 
@@ -259,6 +307,16 @@ fn full() -> OpError {
     OpError::Failed(format!(
         "the thread holds {LIMIT} messages already; remove one first"
     ))
+}
+
+pub(crate) fn draining(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) -> bool {
+    this.update(cx, |workspace, _| {
+        workspace
+            .runs
+            .get(id)
+            .is_some_and(|run| run.queue.draining())
+    })
+    .unwrap_or(false)
 }
 
 fn hold(
@@ -299,28 +357,67 @@ fn promote(
     }
 }
 
-fn take(
+fn take_for_send(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     message: u64,
     cx: &mut AsyncApp,
-) -> Result<QueuedMessage> {
+) -> Result<(usize, QueuedMessage)> {
     this.update(cx, |workspace, _| {
-        workspace
-            .runs
-            .get_mut(id)
-            .and_then(|run| run.queue.take(message))
+        workspace.runs.get_mut(id).and_then(|run| {
+            let taken = run.queue.take(message)?;
+            run.queue.draining = true;
+            Some(taken)
+        })
     })
     .map_err(closed)?
     .ok_or_else(|| missing("queued message", &message))
 }
 
-fn restore(this: &WeakEntity<Workspace>, id: &ThreadId, row: QueuedMessage, cx: &mut AsyncApp) {
+fn restore(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    at: usize,
+    row: QueuedMessage,
+    cx: &mut AsyncApp,
+) {
     let _ = this.update(cx, |workspace, _| {
         if let Some(run) = workspace.runs.get_mut(id) {
-            run.queue.replace_front(row);
+            run.queue.insert(at, row);
         }
     });
+}
+
+fn release(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) {
+    let _ = this.update(cx, |workspace, _| {
+        if let Some(run) = workspace.runs.get_mut(id) {
+            run.queue.release();
+        }
+    });
+}
+
+/// Writes this thread's rows over the store's, so the next open holds what this one does.
+async fn save(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) -> Result<()> {
+    let rows = this
+        .update(cx, |workspace, _| workspace.queued(id).to_vec())
+        .map_err(closed)?;
+    let database = crate::workspace::database(this, cx)?;
+    let id = id.clone();
+    database
+        .call(move |store| store.save_queued(&id, &rows))
+        .await
+}
+
+/// Puts back what the last process kept, before any program resumes and sends the front row.
+pub(crate) async fn recover(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
+    let database = crate::workspace::database(this, cx)?;
+    let rows = database.call(|store| store.queued_messages()).await?;
+    this.update(cx, |workspace, _| {
+        for (id, row) in rows {
+            workspace.run_mut(&id).queue.restored(row);
+        }
+    })
+    .map_err(closed)
 }
 
 fn changed(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) -> Result<()> {

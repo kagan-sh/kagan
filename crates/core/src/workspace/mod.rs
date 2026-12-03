@@ -45,6 +45,7 @@ pub(crate) enum Hold {
     Delete,
     Screen,
     Start,
+    Queue,
 }
 
 #[cfg(any(test, feature = "test"))]
@@ -391,6 +392,7 @@ impl Workspace {
             .update(cx, |workspace, _| workspace.submit(Request::Leftovers))
             .map_err(closed)?;
         submitted.await?;
+        crate::thread::queue::recover(this, cx).await?;
         recovery::resume_programs(this, cx).await
     }
     #[must_use]

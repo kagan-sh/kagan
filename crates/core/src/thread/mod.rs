@@ -134,8 +134,10 @@ pub(crate) async fn dispatch_thread(
         ThreadOp::Send { id, text } => type_text(this, &id, &text, cx).await,
         ThreadOp::Steer { id, text, message } => queue::steer(this, &id, text, message, cx).await,
         ThreadOp::Queue { id } => queue::list(this, &id, cx),
-        ThreadOp::EditQueued { id, message, text } => queue::edit(this, &id, message, text, cx),
-        ThreadOp::Unqueue { id, message } => queue::remove(this, &id, message, cx),
+        ThreadOp::EditQueued { id, message, text } => {
+            queue::edit(this, &id, message, text, cx).await
+        }
+        ThreadOp::Unqueue { id, message } => queue::remove(this, &id, message, cx).await,
         ThreadOp::Cancel { id } => acp::cancel(this, &id, cx).await,
         ThreadOp::Option { id, option, value } => acp::option(this, &id, &option, &value, cx).await,
         ThreadOp::Turn(op) => terminal::turn_hook(this, op, cx).await,
