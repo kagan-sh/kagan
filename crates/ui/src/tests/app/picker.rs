@@ -1255,9 +1255,22 @@ fn the_selected_card_is_not_the_focused_card(cx: &mut TestAppContext) {
 #[cfg(unix)]
 #[gpui_kit::test]
 fn a_short_program_list_counts_its_cards_alone(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    fixture_programs(cx, data.path(), &["codex", "gemini"]);
+    let (kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["codex"]);
+    for name in ["Pick A", "Pick B"] {
+        let saved = cx.update(|cx| {
+            Workspace::dispatch(
+                Op::Program(ProgramOp::Save {
+                    name: name.to_owned(),
+                    line: "codex".to_owned(),
+                }),
+                cx,
+            )
+        });
+        cx.foreground_executor().block_test(saved).unwrap();
+    }
     start_in_plain_folder(cx, window, data.path());
+    search(cx, window, &kagan, "Pick");
     wait_until(cx, |cx| shows(cx, window, "program-list"));
     assert_eq!(label(cx, window, "program-count"), "2 programs");
 }
