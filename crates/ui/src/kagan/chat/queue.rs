@@ -5,7 +5,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Disableable as _, Icon, Placement, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Placement, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, ElementId, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -37,9 +37,6 @@ pub(super) fn rows(view: &mut ChatView, cx: &mut Context<ChatView>) -> Option<An
         .is_some_and(|editing| !held.iter().any(|row| row.id == editing.message))
     {
         view.editing = None;
-    }
-    if held.is_empty() {
-        return None;
     }
     let editing = view.editing.as_ref().map(|editing| editing.message);
     let mut list = v_flex().id("chat-queue").w_full().gap_1();
@@ -130,7 +127,6 @@ fn editor(view: &mut ChatView, cx: &mut Context<ChatView>) -> AnyElement {
     let Some(editing) = view.editing.as_ref() else {
         return div().into_any_element();
     };
-    let empty = editing.text.read(cx).value().trim().is_empty();
     v_flex()
         .id("chat-queue-edit")
         .ui_container()
@@ -164,16 +160,12 @@ fn editor(view: &mut ChatView, cx: &mut Context<ChatView>) -> AnyElement {
                 ))
                 .child(control(
                     "chat-queue-save",
-                    Facts {
-                        disabled: empty,
-                        ..Facts::button("Save")
-                    },
+                    Facts::button("Save"),
                     Button::new("chat-queue-save-button")
                         .small()
                         .primary()
                         .label("Save")
                         .tooltip("Send this text when the reply ends")
-                        .disabled(empty)
                         .on_click(cx.listener(|this, _, window, cx| this.save_edit(window, cx))),
                 )),
         )
@@ -292,6 +284,8 @@ impl ChatView {
         let message = editing.message;
         let text = editing.text.read(cx).value().trim().to_owned();
         if text.is_empty() {
+            self.notice = Some("A message needs text.".into());
+            cx.notify();
             return;
         }
         self.run(

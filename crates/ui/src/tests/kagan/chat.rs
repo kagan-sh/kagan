@@ -2612,3 +2612,32 @@ fn edit_rewrites_the_waiting_message_and_cancel_leaves_it(cx: &mut TestAppContex
     wait_until(cx, |cx| !shows(cx, window, "chat-queue-edit"));
     assert_eq!(waiting(&id, cx), ["twox"], "cancel keeps the text");
 }
+
+#[gpui_kit::test]
+fn saving_an_empty_waiting_message_says_it_needs_text(cx: &mut TestAppContext) {
+    let (kagan, window, _data, id) = answering_chat(cx);
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("the chat on screen");
+    cx.update_window(window, |_, window, cx| {
+        chat.update(cx, |chat, cx| chat.set_draft("two".into(), window, cx));
+    })
+    .unwrap();
+    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
+    click(cx, window, "chat-send");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
+    click(cx, window, "chat-queue-edit-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-edit"));
+    for _ in 0..3 {
+        cx.simulate_keystrokes(window, "backspace");
+    }
+    click(cx, window, "chat-queue-save");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice").is_some_and(|text| text == "A message needs text.")
+    });
+    assert_eq!(
+        waiting(&id, cx),
+        ["two"],
+        "a save with no text keeps the message as it was"
+    );
+}
