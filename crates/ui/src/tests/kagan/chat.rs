@@ -210,6 +210,27 @@ fn effort(current: &str, values: &[(&str, &str)]) -> EventKind {
     }
 }
 
+// Any group the agent names, such as `fast_mode`, with its values and no description.
+fn group(id: &str, name: &str, current: &str, values: &[(&str, &str)]) -> EventKind {
+    EventKind::Options {
+        options: vec![ThreadOption {
+            id: id.into(),
+            name: name.into(),
+            category: None,
+            description: None,
+            value: current.into(),
+            values: values
+                .iter()
+                .map(|(value, name)| ThreadOptionValue {
+                    value: (*value).into(),
+                    name: (*name).into(),
+                    description: None,
+                })
+                .collect(),
+        }],
+    }
+}
+
 // One answer carries every option the agent offered, so two helpers become one event.
 fn offers(events: Vec<EventKind>) -> EventKind {
     let mut offered = Vec::new();
@@ -2248,8 +2269,8 @@ fn an_empty_box_is_one_line_and_a_draft_stops_at_six(cx: &mut TestAppContext) {
         "an empty box is one input line, not two: {empty}"
     );
     assert!(
-        (80. ..120.).contains(&boxed),
-        "one line and its toolbar make a box of about 96: {boxed}"
+        (72. ..96.).contains(&boxed),
+        "one line and its bar make a box of about 82: {boxed}"
     );
 
     set(cx, "one line");
@@ -2561,13 +2582,367 @@ fn a_chip_names_its_group_and_still_opens_its_menu(cx: &mut TestAppContext) {
         vec![mode("default", &[("default", "Manual"), ("plan", "Plan")])],
     );
     wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
-    assert_eq!(label(cx, window, "chat-option-mode"), "Mode · Manual");
+    // The group's word is not drawn, so the name carries it for a reader who cannot see the icon.
+    assert_eq!(label(cx, window, "chat-option-mode"), "Mode: Manual");
     assert_eq!(
         value_of(cx, window, "chat-option-mode").as_deref(),
         Some("Manual")
     );
     click(cx, window, "chat-option-mode");
     wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
+}
+
+#[gpui_kit::test]
+fn an_off_and_on_group_is_one_switch_that_flips_in_a_click(cx: &mut TestAppContext) {
+    use gpui_kit::component::ActiveTheme as _;
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![group(
+            "fast_mode",
+            "Fast mode",
+            "off",
+            &[("off", "Off"), ("on", "On")],
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-option-fast_mode"));
+    assert_eq!(label(cx, window, "chat-option-fast_mode"), "Fast mode: Off");
+    assert_eq!(
+        selected_of(cx, window, "chat-option-fast_mode"),
+        Some(false),
+        "off is not lit"
+    );
+    let lit = cx.update(|cx| cx.theme().primary);
+    assert!(
+        !filled_with(cx, window, "chat-option-fast_mode", lit),
+        "an off switch carries no fill"
+    );
+    assert!(
+        !shows(cx, window, "chat-option-fast_mode-off"),
+        "a switch has no menu of two rows"
+    );
+    click(cx, window, "chat-option-fast_mode");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice")
+            .is_some_and(|text| text.contains("Could not change Fast mode"))
+    });
+}
+
+#[gpui_kit::test]
+fn a_switch_named_by_its_on_value_is_lit(cx: &mut TestAppContext) {
+    use gpui_kit::component::ActiveTheme as _;
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![group(
+            "fast_mode",
+            "Fast mode",
+            "on",
+            &[("off", "Off"), ("on", "On")],
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-option-fast_mode"));
+    assert_eq!(label(cx, window, "chat-option-fast_mode"), "Fast mode: On");
+    assert_eq!(
+        selected_of(cx, window, "chat-option-fast_mode"),
+        Some(true),
+        "on is lit"
+    );
+    let lit = cx.update(|cx| cx.theme().primary);
+    assert!(
+        filled_with(cx, window, "chat-option-fast_mode", lit),
+        "the on switch is a filled pill, not the box's own tint"
+    );
+}
+
+#[gpui_kit::test]
+fn a_risky_switch_asks_once_before_it_turns_on(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![mode("off", &[("off", "Off"), ("on", "Bypass permissions")])],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    assert_eq!(label(cx, window, "chat-option-mode"), "Mode: Off");
+    click(cx, window, "chat-option-mode");
+    wait_until(cx, |cx| dialog(cx, window));
+    assert!(
+        !shows(cx, window, "chat-notice"),
+        "a risky mode reaches the agent only after the person confirms"
+    );
+    cx.dispatch_action(window, gpui_kit::base::actions::Cancel);
+    wait_until(cx, |cx| !dialog(cx, window));
+    assert!(
+        !shows(cx, window, "chat-notice"),
+        "cancel dispatches nothing"
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-option-mode").as_deref(),
+        Some("Off"),
+        "the switch stays where it was"
+    );
+
+    click(cx, window, "chat-option-mode");
+    wait_until(cx, |cx| dialog(cx, window));
+    cx.dispatch_action(
+        window,
+        gpui_kit::base::actions::Confirm { secondary: false },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
+    assert!(
+        value_of(cx, window, "chat-notice").is_some_and(|text| text
+            .contains("Could not change Mode")
+            && text.contains("not running")),
+        "the confirmed value is the one the agent is asked for"
+    );
+}
+
+/// Whether a quad of `color` fills the middle of the named element, in window pixels.
+fn filled_with(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    name: &str,
+    color: gpui_kit::Hsla,
+) -> bool {
+    cx.update_window(window, |_, window, _| {
+        let bounds = crate::ui_registry::find(window, &ElementId::Name(name.into()))
+            .expect("an element")
+            .bounds;
+        let scale = window.scale_factor();
+        let (left, top) = (
+            f32::from(bounds.origin.x) * scale,
+            f32::from(bounds.origin.y) * scale,
+        );
+        let (right, bottom) = (
+            left + f32::from(bounds.size.width) * scale,
+            top + f32::from(bounds.size.height) * scale,
+        );
+        window.painted_quads().iter().any(|quad| {
+            let middle = quad.bounds.center();
+            let (x, y) = (middle.x.as_f32(), middle.y.as_f32());
+            quad.background == color.into() && x > left && x < right && y > top && y < bottom
+        })
+    })
+    .unwrap()
+}
+
+/// Whether a quad inside the named element draws its border in `color`, in window pixels.
+fn ringed_with(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    name: &str,
+    color: gpui_kit::Hsla,
+) -> bool {
+    cx.update_window(window, |_, window, _| {
+        let bounds = crate::ui_registry::find(window, &ElementId::Name(name.into()))
+            .expect("an element")
+            .bounds;
+        let scale = window.scale_factor();
+        let (left, top) = (
+            f32::from(bounds.origin.x) * scale,
+            f32::from(bounds.origin.y) * scale,
+        );
+        let (right, bottom) = (
+            left + f32::from(bounds.size.width) * scale,
+            top + f32::from(bounds.size.height) * scale,
+        );
+        window.painted_quads().iter().any(|quad| {
+            let middle = quad.bounds.center();
+            let (x, y) = (middle.x.as_f32(), middle.y.as_f32());
+            quad.border_color == color && x > left && x < right && y > top && y < bottom
+        })
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn send_is_quiet_until_there_is_something_to_say(cx: &mut TestAppContext) {
+    use gpui_kit::component::ActiveTheme as _;
+    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
+    wait_until(cx, |cx| shows(cx, window, "chat-send"));
+    let (box_fill, quiet, ready) = cx.update(|cx| {
+        (
+            cx.theme().secondary,
+            cx.theme().muted_foreground,
+            cx.theme().primary,
+        )
+    });
+    assert!(
+        ringed_with(cx, window, "chat-send", quiet),
+        "an empty box keeps a quiet Send: a ring in the muted ink"
+    );
+    assert!(
+        !filled_with(cx, window, "chat-send", box_fill),
+        "the quiet disc is not the box's own fill"
+    );
+    assert!(
+        !filled_with(cx, window, "chat-send", ready),
+        "nothing to send, no fill"
+    );
+
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "hello");
+    cx.run_until_parked();
+    wait_until(cx, |cx| filled_with(cx, window, "chat-send", ready));
+}
+
+#[gpui_kit::test]
+fn the_chips_and_send_share_one_height_down_the_bar(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![offers(vec![
+            mode("default", &[("default", "Manual"), ("plan", "Plan")]),
+            group(
+                "fast_mode",
+                "Fast mode",
+                "off",
+                &[("off", "Off"), ("on", "On")],
+            ),
+        ])],
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-send") && shows(cx, window, "chat-option-fast_mode")
+    });
+    let height = |cx: &mut TestAppContext, name: &str| {
+        cx.update_window(window, |_, window, _| {
+            crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
+                .map(|element| f32::from(element.bounds.size.height))
+                .expect("an element")
+        })
+        .unwrap()
+    };
+    let (chip_x, chip_w) = span(cx, window, "chat-option-mode").expect("the mode chip");
+    let (switch_x, _) = span(cx, window, "chat-option-fast_mode").expect("the switch");
+    let (send_x, send_w) = span(cx, window, "chat-send").expect("Send");
+    assert_eq!(
+        height(cx, "chat-send"),
+        height(cx, "chat-option-mode"),
+        "the bar is one height"
+    );
+    assert_eq!(
+        height(cx, "chat-option-fast_mode"),
+        height(cx, "chat-option-mode"),
+        "the switch is at its neighbours' height"
+    );
+    assert!(
+        (send_w - height(cx, "chat-send")).abs() < 1.,
+        "Send is round: {send_w} wide"
+    );
+    assert!(
+        send_x > switch_x && switch_x > chip_x && chip_x + chip_w <= switch_x,
+        "the chips run left to right, and Send comes after them: {chip_x} {switch_x} {send_x}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_long_chip_value_truncates_and_leaves_send_in_the_row(cx: &mut TestAppContext) {
+    let long = "OpenCode Go / DeepSeek V4.1 Flash 1017, a reasoning model with a very long name \
+                that no chip should ever push Send out of the bar for";
+    let (_kagan, window, _data) =
+        show_running_chat(cx, vec![group("model", "Model", long, &[(long, long)])]);
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-model") && shows(cx, window, "chat-send")
+    });
+    let (box_x, _, box_w, _) = {
+        let bounds = cx
+            .update_window(window, |_, window, _| {
+                crate::ui_registry::find(window, &ElementId::Name("chat-box".into()))
+                    .expect("the box")
+                    .bounds
+            })
+            .unwrap();
+        (
+            f32::from(bounds.origin.x),
+            f32::from(bounds.origin.y),
+            f32::from(bounds.size.width),
+            f32::from(bounds.size.height),
+        )
+    };
+    let (chip_x, chip_w) = span(cx, window, "chat-option-model").expect("the model chip");
+    let (send_x, send_w) = span(cx, window, "chat-send").expect("Send");
+    assert!(
+        send_x + send_w <= box_x + box_w - 8.,
+        "Send stays inside the box: {} of {}",
+        send_x + send_w,
+        box_x + box_w
+    );
+    assert!(
+        chip_x + chip_w < send_x,
+        "the chip gives way rather than overlapping Send: {} of {send_x}",
+        chip_x + chip_w
+    );
+    assert!(
+        chip_w < 720.,
+        "the value is cut to the room the bar has: {chip_w} wide"
+    );
+    assert_eq!(
+        label(cx, window, "chat-option-model"),
+        format!("Model: {long}"),
+        "the whole value stays in the name and the tooltip"
+    );
+}
+
+#[gpui_kit::test]
+fn the_text_the_first_chip_and_send_share_one_inset(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![offers(vec![
+            mode("default", &[("default", "Manual"), ("plan", "Plan")]),
+            group(
+                "fast_mode",
+                "Fast mode",
+                "off",
+                &[("off", "Off"), ("on", "On")],
+            ),
+        ])],
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-send") && shows(cx, window, "chat-option-mode")
+    });
+    let bounds = |cx: &mut TestAppContext, name: &str| {
+        cx.update_window(window, |_, window, _| {
+            let bounds = crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
+                .expect("an element")
+                .bounds;
+            (
+                f32::from(bounds.origin.x),
+                f32::from(bounds.origin.y),
+                f32::from(bounds.size.width),
+                f32::from(bounds.size.height),
+            )
+        })
+        .unwrap()
+    };
+    let (box_x, box_y, box_w, box_h) = bounds(cx, "chat-box");
+    let (prompt_x, prompt_y, _, prompt_h) = bounds(cx, "chat-prompt");
+    let (chip_x, chip_y, _, chip_h) = bounds(cx, "chat-option-mode");
+    let (send_x, _, send_w, _) = bounds(cx, "chat-send");
+    let inset = prompt_x - box_x;
+    assert!(
+        (inset - 13.).abs() < 1.,
+        "the box's 1 px border and 12 px padding put the text 13 px in: {inset}"
+    );
+    assert!(
+        (prompt_x - chip_x).abs() < 1.,
+        "the text and the first chip share a left edge: {prompt_x} against {chip_x}"
+    );
+    assert!(
+        (box_x + box_w - (send_x + send_w) - (inset + 8.)).abs() < 1.,
+        "Send mirrors the text's edge, 8 px for the chip's own inset: {}",
+        box_x + box_w - (send_x + send_w)
+    );
+    assert!(
+        (prompt_y - box_y - inset).abs() < 1.,
+        "the text sits as far from the top as the bar from the sides: {}",
+        prompt_y - box_y
+    );
+    assert!(
+        (box_y + box_h - (chip_y + chip_h) - inset).abs() < 1.,
+        "the bar sits as far from the bottom as from the sides: {}",
+        box_y + box_h - (chip_y + chip_h)
+    );
+    assert!(
+        (chip_y - (prompt_y + prompt_h) - 8.).abs() < 1.,
+        "the chip row sits one step under the line: {}",
+        chip_y - (prompt_y + prompt_h)
+    );
 }
 
 fn always_options() -> Vec<InteractionOption> {

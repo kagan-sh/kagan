@@ -210,6 +210,9 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
         .id("chat-box")
         .ui_container()
         .w_full()
+        .px_3()
+        .pt_3()
+        .pb_3()
         .border_1()
         .border_color(border)
         .rounded(cx.theme().radius)
@@ -218,7 +221,7 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
         .children(stopped.map(|line| {
             div()
                 .id("chat-stopped")
-                .px_3()
+                .px_2()
                 .py_1()
                 .w_full()
                 .min_w_0()
@@ -232,7 +235,7 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
             div()
                 .id("chat-notice")
                 .ui_observe_as(Facts::label("Notice", notice.clone()))
-                .px_3()
+                .px_2()
                 .py_1()
                 .w_full()
                 .min_w_0()
@@ -247,7 +250,7 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
 
 fn area(view: &ChatView, stopped: bool, hint: &str, cx: &App) -> impl IntoElement {
     let value = view.prompt.read(cx).value().to_string();
-    div().relative().overflow_hidden().min_h(px(48.)).child(
+    div().relative().overflow_hidden().pb_2().child(
         div()
             .id("chat-prompt")
             .ui_observe_as(Facts {
@@ -280,8 +283,7 @@ fn toolbar(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> An
     h_flex()
         .items_center()
         .gap_2()
-        .px_2()
-        .py_2()
+        .min_w_0()
         .children(super::mode::chips(view, shown, cx))
         .children(crate::kagan::header::prompt(cx))
         .children(menu)
@@ -396,6 +398,25 @@ fn action(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> Opt
             .into_any_element(),
         );
     }
+    let send = Button::new("chat-send-button")
+        .small()
+        .icon(IconName::ArrowUp)
+        .rounded(px(999.))
+        .accessibility_label("Send")
+        .tooltip("Send (Enter). Shift+Enter adds a line.")
+        .loading(view.sending.is_some())
+        .disabled(!shown.ready)
+        .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
+    // Ready, the round button takes the primary fill; with nothing to send it keeps a ring in the
+    // muted ink, because the box is `raised` and a filled quiet Send would be the box itself.
+    let send = if shown.ready {
+        send.primary()
+    } else {
+        send.ghost()
+            .border_1()
+            .border_color(cx.theme().muted_foreground)
+            .text_color(cx.theme().muted_foreground)
+    };
     Some(
         control(
             "chat-send",
@@ -403,17 +424,11 @@ fn action(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> Opt
                 disabled: !shown.ready,
                 ..Facts::button("Send")
             },
-            Button::new("chat-send-button")
-                .small()
-                .primary()
-                .icon(IconName::ArrowUp)
-                .rounded(px(999.))
-                .accessibility_label("Send")
-                .tooltip("Send (Enter). Shift+Enter adds a line.")
-                .loading(view.sending.is_some())
-                .disabled(!shown.ready)
-                .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
+            send,
         )
+        // The disc has no padding of its own, so it takes the chip's 8 px and lands on the line
+        // the text and the chip's icon share.
+        .mr_2()
         .into_any_element(),
     )
 }
