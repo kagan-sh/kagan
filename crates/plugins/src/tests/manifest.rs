@@ -613,9 +613,6 @@ fn a_manifest_declares_theme_files_inside_the_plugin() {
     }
 }
 
-/// One good theme and one of each bad kind. The returned folder holds the target of a symlink
-/// that leaves the plugin.
-
 #[test]
 fn instruct_is_an_install_line_and_needs_approval_again() {
     let plugin = plugin_dir();

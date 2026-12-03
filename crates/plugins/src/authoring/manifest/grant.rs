@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 use super::fetch::{Clipboard, Env, Fetch, FetchKind, Method, Powers};
 use super::{Manifest, Setting};
 
-/// The approved form of [`Powers`], and the whole of what a plugin may do.
 /// The command a click on the strip line runs, as the install screen names it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct StatusCommand {

@@ -99,8 +99,7 @@ impl super::Store {
             .optional()?)
     }
 
-    /// Newest first by `created_at`; `archived` and `before` filter only when given.
-    /// Every thread, visible or hidden, archived or live.
+    /// Every thread, visible or hidden, archived or live, newest first by `created_at`.
     pub fn all_threads(&self) -> Result<Vec<Thread>> {
         self.threads(None, None, None, None)
     }

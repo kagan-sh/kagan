@@ -20,7 +20,7 @@ type Request = (Op, kg_core::Requester, Sender<Result<OpResult, OpError>>);
 struct Opened;
 impl gpui_kit::Global for Opened {}
 
-/// Offscreen windows need no display, so they run on the headless platform on every OS.
+// Offscreen windows need no display, so they run on the headless platform on every OS.
 fn desktop(presentation: kg_ui::Presentation) -> gpui_kit::Application {
     match presentation {
         kg_ui::Presentation::Offscreen => {

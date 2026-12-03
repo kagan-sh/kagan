@@ -1,5 +1,3 @@
-// The tick column at the transcript's right edge: one tick per message the person sent.
-
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{

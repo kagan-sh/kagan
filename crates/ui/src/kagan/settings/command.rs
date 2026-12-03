@@ -101,7 +101,6 @@ fn path_check(platform: Platform) -> PathCheck {
     }
 }
 
-// Pure: the folder kagan runs from, and whether kg is in it.
 pub(super) fn locate(
     folder: Option<&Path>,
     appimage: bool,

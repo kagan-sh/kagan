@@ -27,8 +27,6 @@ pub(super) fn named(part: &'static str, id: impl std::fmt::Display) -> gpui_kit:
     gpui_kit::ElementId::Name(format!("chat-{part}-{id}").into())
 }
 
-// How one row is drawn right now: whether its body shows, whether it is the live one, whether its
-// body hangs off a rail of its own, and how far the row sits in from the transcript's row width.
 #[derive(Clone, Copy)]
 pub(super) struct Frame {
     open: bool,
