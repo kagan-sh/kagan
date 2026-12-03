@@ -27,7 +27,7 @@ similar = "=2.7.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
-webkit2gtk = { version = "=2.0.1", features = ["v2_38"] }
+webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 raw-window-handle.workspace = true

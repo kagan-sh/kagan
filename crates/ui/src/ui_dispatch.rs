@@ -217,11 +217,7 @@ fn observed(elements: &[ElementSnapshot]) -> Vec<kg_domain::UiElement> {
         .iter()
         .map(|element| {
             let path = element.path.iter().map(|id| format!("{id:?}")).collect();
-            let id = element
-                .path
-                .last()
-                .map(|id| format!("{id:?}"))
-                .unwrap_or_default();
+            let id = element.path.last().map_or_default(|id| format!("{id:?}"));
             let bounds = element.bounds;
             kg_domain::UiElement {
                 id,

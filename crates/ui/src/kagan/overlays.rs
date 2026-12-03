@@ -26,14 +26,12 @@ impl Kagan {
         let Some(host) = PluginHost::try_global(cx) else {
             return;
         };
-        let declared: Vec<PluginId> = kg_plugins::contributions(cx)
-            .map(|list| {
-                list.into_iter()
-                    .filter(|(_, ui)| ui.overlay.as_deref().is_some())
-                    .map(|(plugin, _)| plugin)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let declared: Vec<PluginId> = kg_plugins::contributions(cx).map_or_default(|list| {
+            list.into_iter()
+                .filter(|(_, ui)| ui.overlay.as_deref().is_some())
+                .map(|(plugin, _)| plugin)
+                .collect()
+        });
         let current = |plugin: &PluginId, cx: &App| {
             let host = host.read(cx);
             (host.activation(plugin), host.generation(plugin))

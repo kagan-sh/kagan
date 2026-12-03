@@ -43,13 +43,11 @@ fn start(path: &Path) -> PluginOp {
 }
 
 fn preview_folders(data: &Path) -> Vec<PathBuf> {
-    std::fs::read_dir(previews_dir(data))
-        .map(|entries| {
-            entries
-                .map(|entry| entry.unwrap().path())
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default()
+    std::fs::read_dir(previews_dir(data)).map_or_default(|entries| {
+        entries
+            .map(|entry| entry.unwrap().path())
+            .collect::<Vec<_>>()
+    })
 }
 
 fn host_of(cx: &mut TestAppContext) -> Entity<PluginHost> {

@@ -102,8 +102,7 @@ pub(super) fn entries(kagan: &Kagan, groups: &[Group], cx: &App) -> Vec<Entry> {
         let section_label = listed
             .iter()
             .find(|item| item.section == group.section)
-            .map(|item| item.label.clone())
-            .unwrap_or_default();
+            .map_or_default(|item| item.label.clone());
         // The position among this section's groups; settings_activate adds the Questions block.
         let at = groups
             .iter()

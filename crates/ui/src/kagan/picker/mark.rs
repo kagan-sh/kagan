@@ -45,8 +45,7 @@ pub(crate) fn program_mark(program: &Program, cx: &App) -> AnyElement {
     let letter = label
         .chars()
         .next()
-        .map(|letter| letter.to_uppercase().to_string())
-        .unwrap_or_default();
+        .map_or_default(|letter| letter.to_uppercase().to_string());
     frame
         .id(format!("program-mark-{key}"))
         .ui_container()

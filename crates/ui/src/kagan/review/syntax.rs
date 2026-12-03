@@ -461,8 +461,7 @@ fn with_background(
         let mut style = syntax
             .iter()
             .find(|(span, _)| span.start <= range.start && range.end <= span.end)
-            .map(|(_, style)| *style)
-            .unwrap_or_default();
+            .map_or_default(|(_, style)| *style);
         if changed.start <= range.start && range.end <= changed.end {
             style.background_color = Some(background);
         }

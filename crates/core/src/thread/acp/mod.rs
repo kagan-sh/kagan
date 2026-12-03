@@ -552,8 +552,7 @@ async fn withdraw_questions(
                 .runs
                 .get_mut(id)
                 .and_then(|run| run.acp.as_mut())
-                .map(|acp| std::mem::take(&mut acp.raised))
-                .unwrap_or_default()
+                .map_or_default(|acp| std::mem::take(&mut acp.raised))
                 .into_iter()
                 .filter(|raised| open.contains(&raised.id))
                 .collect::<Vec<_>>()

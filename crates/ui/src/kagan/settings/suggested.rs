@@ -31,8 +31,7 @@ pub(super) fn list() -> &'static [Suggested] {
     static LIST: OnceLock<Vec<Suggested>> = OnceLock::new();
     LIST.get_or_init(|| {
         serde_json::from_str::<Shipped>(include_str!("suggested_plugins.json"))
-            .map(|shipped| shipped.plugins)
-            .unwrap_or_default()
+            .map_or_default(|shipped| shipped.plugins)
     })
 }
 

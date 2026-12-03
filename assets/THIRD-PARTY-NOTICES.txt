@@ -1,5 +1,5 @@
 Third-party notices for the kg binary.
-cargo-lock 4f65d1987f9548c6171a5867a97905dbff1b672329efeefa942c6c783ff6639b
+cargo-lock 9ef2cff28f0df154453b51d0bc7d247ae9a00d09b13631fba8048499a3b1d474
 
 kagan itself is Apache-2.0. See LICENSE.
 
@@ -1400,7 +1400,6 @@ crc32c 0.6.9
 ctutils 0.4.8
 encoding_rs 0.8.44
 halfbrown 0.4.0
-kurbo 0.11.3
 kurbo 0.13.1
 multiversion-macros 0.8.1
 multiversion 0.8.1
@@ -2354,14 +2353,11 @@ rangemap 1.8.0
 Apache-2.0
 windows-collections 0.2.0
 windows-collections 0.3.2
-windows-core 0.58.0
 windows-core 0.61.2
 windows-core 0.62.2
 windows-future 0.2.1
 windows-future 0.3.2
-windows-implement 0.58.0
 windows-implement 0.60.2
-windows-interface 0.58.0
 windows-interface 0.59.3
 windows-link 0.1.3
 windows-link 0.2.1
@@ -2369,10 +2365,8 @@ windows-numerics 0.2.0
 windows-numerics 0.3.1
 windows-registry 0.4.0
 windows-registry 0.6.1
-windows-result 0.2.0
 windows-result 0.3.4
 windows-result 0.4.1
-windows-strings 0.1.0
 windows-strings 0.3.1
 windows-strings 0.4.2
 windows-strings 0.5.1
@@ -2386,7 +2380,6 @@ windows-targets 0.53.5
 windows-threading 0.1.0
 windows-threading 0.2.1
 windows-version 0.1.7
-windows 0.58.0
 windows 0.61.3
 windows 0.62.2
 windows_x86_64_gnu 0.48.5
@@ -8037,7 +8030,7 @@ limitations under the License.
 
 ================================================================================
 Apache-2.0
-notify-types 2.3.0
+notify-types 2.3.1
 
                               Apache License
                         Version 2.0, January 2004
@@ -8661,7 +8654,6 @@ limitations under the License.
 ================================================================================
 Apache-2.0
 core_detect 1.0.0
-gif 0.13.3
 gif 0.14.2
 rsa 0.10.0-rc.19
 weezl 0.1.12
@@ -8870,7 +8862,7 @@ limitations under the License.
 
 ================================================================================
 Apache-2.0
-lb-wry 0.53.3
+lb-wry 0.57.3
 addr2line 0.27.1
 ahash 0.8.12
 ambient-authority 0.0.2
@@ -8960,7 +8952,6 @@ io-extras 0.19.0
 io-lifetimes 2.0.4
 io-lifetimes 3.0.1
 itertools 0.11.0
-itertools 0.13.0
 itertools 0.14.0
 khronos-egl 6.0.0
 lazy_static 1.5.1
@@ -8990,7 +8981,6 @@ parking_lot_core 0.9.12
 percent-encoding 2.3.2
 piper 0.2.5
 pkg-config 0.3.34
-png 0.17.16
 png 0.18.1
 polling 3.11.0
 pollster 0.2.5
@@ -9037,7 +9027,6 @@ socket2 0.6.5
 stable_deref_trait 1.2.1
 string_cache 0.8.9
 string_cache_codegen 0.5.4
-svgtypes 0.15.3
 svgtypes 0.16.2
 swash 0.2.10
 syn 1.0.109
@@ -9051,11 +9040,8 @@ ttf-parser 0.25.1
 tungstenite 0.29.0
 two-face 0.4.5
 unicase 2.10.0
-unicode-bidi-mirroring 0.4.0
 unicode-bidi 0.3.18
-unicode-ccc 0.4.0
 unicode-id 0.3.7
-unicode-properties 0.1.3
 unicode-segmentation 1.13.3
 unicode-vo 0.1.0
 unicode-width 0.2.3
@@ -14341,18 +14327,18 @@ limitations under the License.
 
 ================================================================================
 Apache-2.0
-gpui-fast 0.1.17
-gpui-fast-apple 0.1.17
-gpui-fast-linux 0.1.17
-gpui-fast-macos 0.1.17
-gpui-fast-macros 0.1.17
-gpui-fast-platform 0.1.17
-gpui-fast-wgpu 0.1.17
-gpui-fast-windows 0.1.17
-gpui-kit 0.10.0
-gpui-fps 0.10.0
-gpui-kit-assets 0.10.0
-gpui-webview 0.10.0
+gpui-fast 0.1.20
+gpui-fast-apple 0.1.20
+gpui-fast-linux 0.1.20
+gpui-fast-macos 0.1.20
+gpui-fast-macros 0.1.20
+gpui-fast-platform 0.1.20
+gpui-fast-wgpu 0.1.20
+gpui-fast-windows 0.1.20
+gpui-kit 0.12.0
+gpui-fps 0.12.0
+gpui-kit-assets 0.12.0
+gpui-webview 0.12.0
 kg-core 0.1.0
 kg-domain 0.1.0
 kg 0.1.0
@@ -14362,11 +14348,17 @@ kg-store 0.1.0
 kg-terminal 0.1.0
 kg-ui 0.1.0
 accesskit 0.24.1
+accesskit 0.25.2
 accesskit_atspi_common 0.19.1
+accesskit_atspi_common 0.21.1
 accesskit_consumer 0.38.0
+accesskit_consumer 0.39.2
 accesskit_macos 0.26.3
+accesskit_macos 0.27.2
 accesskit_unix 0.22.1
+accesskit_unix 0.24.1
 accesskit_windows 0.34.0
+accesskit_windows 0.35.2
 agent-client-protocol-derive 5.5.1
 agent-client-protocol-schema 1.21.2
 agent-client-protocol 5.5.1
@@ -14380,6 +14372,7 @@ dirs-sys 0.4.1
 dirs-sys 0.5.0
 dirs 5.0.1
 dirs 6.0.0
+dirs 7.0.0
 dispatch2 0.3.1
 document-features 0.2.12
 dunce 1.0.5
@@ -14389,6 +14382,7 @@ etagere 0.2.15
 fdeflate 0.3.7
 field-offset 0.3.6
 gl_generator 0.14.0
+gpui-fast-scheduler 0.1.20
 granit-parser 1.3.0
 half 2.7.1
 ident_case 1.0.1
@@ -14400,11 +14394,8 @@ khronos_api 3.1.0
 libc 0.2.191
 linebender_resource_handle 0.1.1
 litrs 1.0.1
-lyon 1.0.19
-lyon_algorithms 1.0.22
 lyon_geom 1.0.20
 lyon_path 1.0.19
-lyon_tessellation 1.0.23
 mac-notification-sys 0.6.15
 mac 0.1.1
 mach2 0.6.0
@@ -14451,8 +14442,7 @@ range-alloc 0.1.5
 raw-window-handle 0.6.2
 ref-cast-impl 1.0.27
 ref-cast 1.0.27
-resvg 0.45.1
-resvg 0.46.0
+resvg 0.49.0
 rpassword 7.5.5
 rtoolbox 0.0.6
 rustc-hash 2.1.3
@@ -14489,8 +14479,7 @@ tree-sitter-astro-next 0.1.1
 tree-sitter-elixir 0.3.5
 tree-sitter-svelte-next 0.1.1
 unicode-ident 1.0.27
-usvg 0.45.1
-usvg 0.46.0
+usvg 0.49.0
 utf-8 0.7.6
 utf8parse 0.2.2
 vte 0.15.0
@@ -14502,9 +14491,7 @@ wgpu-naga-bridge 30.0.1
 wgpu-types 30.0.1
 wgpu 30.0.1
 widestring 1.2.1
-zune-core 0.4.12
 zune-inflate 0.2.54
-zune-jpeg 0.4.21
 
 Apache License
 Version 2.0, January 2004
@@ -14583,24 +14570,24 @@ limitations under the License.
 
 ================================================================================
 Apache-2.0
-gpui-pre-apple 0.3.12
-gpui-pre-collections 0.3.12
-gpui-pre-derive-refineable 0.3.12
-gpui-pre-http-client 0.3.12
-gpui-pre-linux 0.3.12
-gpui-pre-macos 0.3.12
-gpui-pre-macros 0.3.12
-gpui-pre-platform 0.3.12
-gpui-pre-refineable 0.3.12
-gpui-pre-scheduler 0.3.12
-gpui-pre-shared-string 0.3.12
-gpui-pre-sum-tree 0.3.12
-gpui-pre-util 0.3.12
-gpui-pre-wgpu 0.3.12
-gpui-pre-windows 0.3.12
-gpui-pre-ztracing-macro 0.3.12
-gpui-pre-ztracing 0.3.12
-gpui-pre 0.3.12
+gpui-pre-apple 0.3.15
+gpui-pre-collections 0.3.15
+gpui-pre-derive-refineable 0.3.15
+gpui-pre-http-client 0.3.15
+gpui-pre-linux 0.3.15
+gpui-pre-macos 0.3.15
+gpui-pre-macros 0.3.15
+gpui-pre-platform 0.3.15
+gpui-pre-refineable 0.3.15
+gpui-pre-scheduler 0.3.15
+gpui-pre-shared-string 0.3.15
+gpui-pre-sum-tree 0.3.15
+gpui-pre-util 0.3.15
+gpui-pre-wgpu 0.3.15
+gpui-pre-windows 0.3.15
+gpui-pre-ztracing-macro 0.3.15
+gpui-pre-ztracing 0.3.15
+gpui-pre 0.3.15
 
 Copyright 2022 - 2025 Zed Industries, Inc.
 
@@ -14828,10 +14815,10 @@ Apache License
 
 ================================================================================
 Apache-2.0
-gpui-base 0.10.0
-gpui-component-macros 0.10.0
-gpui-component 0.10.0
-gpui-shell 0.10.0
+gpui-base 0.12.0
+gpui-component-macros 0.12.0
+gpui-component 0.12.0
+gpui-shell 0.12.0
 
 Copyright 2024 - 2026 Longbridge <https://longbridge.com>
 
@@ -15366,8 +15353,8 @@ pub(crate) static GB18030_2022_OVERRIDE_BYTES: [[u8; 2]; 18] = [
 
 ================================================================================
 BSD-3-Clause
-tiny-skia-path 0.11.4
-tiny-skia 0.11.4
+tiny-skia-path 0.12.0
+tiny-skia 0.12.0
 
 Copyright (c) 2011 Google Inc. All rights reserved.
 Copyright (c) 2020 Yevhenii Reizner All rights reserved.
@@ -15678,8 +15665,37 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
+BSL-1.0
+xxhash-rust 0.8.21
+
+Boost Software License - Version 1.0 - August 17th, 2003
+
+Permission is hereby granted, free of charge, to any person or organization
+obtaining a copy of the software and accompanying documentation covered by
+this license (the "Software") to use, reproduce, display, distribute,
+execute, and transmit the Software, and to prepare derivative works of the
+Software, and to permit third-parties to whom the Software is furnished to
+do so, all subject to the following:
+
+The copyright notices in the Software and this entire statement, including
+the above license grant, this restriction and the following disclaimer,
+must be included in all copies of the Software, in whole or in part, and
+all derivative works of the Software, unless such copies or derivative
+works are solely in the form of machine-executable object code generated by
+a source language processor.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
+FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+================================================================================
 CC0-1.0
-notify 8.2.2
+notify 9.0.0
 
 Creative Commons CC0 1.0 Universal
 
@@ -16531,33 +16547,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-
-================================================================================
-MIT
-rustybuzz 0.20.1
-
-    MIT License
-
-    Copyright (c) Microsoft Corporation.
-
-    Permission is hereby granted, free of charge, to any person obtaining a copy
-    of this software and associated documentation files (the "Software"), to deal
-    in the Software without restriction, including without limitation the rights
-    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-    copies of the Software, and to permit persons to whom the Software is
-    furnished to do so, subject to the following conditions:
-
-    The above copyright notice and this permission notice shall be included in all
-    copies or substantial portions of the Software.
-
-    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-    SOFTWARE
 
 
 ================================================================================
@@ -17533,7 +17522,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 MIT
-webkit2gtk-sys 2.0.1
+webkit2gtk-sys 2.0.2
 
 Copyright (c) 2016 Boucher, Antoni <bouanto@zoho.com>
 
@@ -17557,7 +17546,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 MIT
-webkit2gtk 2.0.1
+webkit2gtk 2.0.2
 
 Copyright (c) 2016 Boucher, Antoni <bouanto@zoho.com>
 Copyright (c) 2017-2021, The Gtk-rs Project Developers.
@@ -18285,6 +18274,33 @@ SOFTWARE.
 
 ================================================================================
 MIT
+imagesize 0.15.0
+
+MIT License
+
+Copyright (c) 2017 Maiddog
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+================================================================================
+MIT
 darling 0.24.1
 darling_core 0.24.1
 darling_macro 0.24.1
@@ -18686,35 +18702,6 @@ SOFTWARE.
 
 ================================================================================
 MIT
-float_next_after 1.0.0
-
-MIT License
-
-Copyright (c) 2020 Scripta Qumranica Electronica
-
-Created by Bronson Brown-deVost
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
-================================================================================
-MIT
 jsonschema 0.61.1
 referencing 0.61.2
 
@@ -19087,8 +19074,8 @@ tree-sitter-zig 1.1.2
 uuid-simd 0.8.0
 vsimd 0.8.0
 webview2-com-macros 0.8.1
-webview2-com-sys 0.38.2
-webview2-com 0.38.2
+webview2-com-sys 0.39.1
+webview2-com 0.39.1
 xim-ctext 0.3.0
 xim-parser 0.2.2
 
@@ -19147,34 +19134,6 @@ simd-adler32 0.3.10
 MIT License
 
 Copyright (c) [2021] [Marvin Countryman]
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
-================================================================================
-MIT
-imagesize 0.13.0
-imagesize 0.14.0
-
-MIT License
-
-Copyright (c) 2017 Maiddog
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -20195,6 +20154,7 @@ SOFTWARE.
 ================================================================================
 MIT
 fontdb 0.23.0
+fontdb 0.24.0
 
 The MIT License (MIT)
 
@@ -20221,7 +20181,7 @@ SOFTWARE.
 
 ================================================================================
 MIT
-rustybuzz 0.20.1
+harfrust 0.12.0
 
 The MIT License (MIT)
 
@@ -21425,69 +21385,4 @@ the following restrictions:
     misrepresented as being the original software.
 
 3. This notice may not be removed or altered from any source distribution.
-
-================================================================================
-Zlib
-nanorand 0.7.0
-
-The zlib/libpng License
-=======================
-
-Copyright (c) 2021 lucy
-
-This software is provided 'as-is', without any express or implied warranty. In
-no event will the authors be held liable for any damages arising from the use of
-this software.
-
-Permission is granted to anyone to use this software for any purpose, including
-commercial applications, and to alter it and redistribute it freely, subject to
-the following restrictions:
-
-1.  The origin of this software must not be misrepresented; you must not claim
-    that you wrote the original software. If you use this software in a product,
-    an acknowledgment in the product documentation would be appreciated but is
-    not required.
-
-2.  Altered source versions must be plainly marked as such, and must not be
-    misrepresented as being the original software.
-
-3.  This notice may not be removed or altered from any source distribution.
-
-
-================================================================================
-Zlib
-nanorand 0.7.0
-
-[![crates.io](https://img.shields.io/crates/v/nanorand.svg)](https://crates.io/crates/nanorand) [![docs.rs](https://docs.rs/nanorand/badge.svg)](https://docs.rs/nanorand)  [![License: Zlib](https://img.shields.io/badge/License-Zlib-brightgreen.svg)](https://opensource.org/licenses/Zlib) [![Tests](https://github.com/Absolucy/nanorand-rs/workflows/Tests/badge.svg?event=push&branch=master)](https://github.com/Absolucy/nanorand-rs/actions?query=workflow%3A%22Run+Tests%22) [![Average time to resolve an issue](https://isitmaintained.com/badge/resolution/Absolucy/nanorand-rs.svg)](https://isitmaintained.com/project/Absolucy/nanorand-rs "Average time to resolve an issue") [![Percentage of issues still open](https://isitmaintained.com/badge/open/Absolucy/nanorand-rs.svg)](https://isitmaintained.com/project/Absolucy/nanorand-rs "Percentage of issues still open") ![Maintenance](https://img.shields.io/badge/maintenance-activly--developed-brightgreen.svg)
-
-# {{crate}}
-
-Current version: **{{version}}**
-
-{{readme}}
-
-## License
-
-The zlib/libpng License
-
-Copyright (c) 2022 Lucy <lucy@absolucy.moe>
-
-This software is provided 'as-is', without any express or implied warranty. In
-no event will the authors be held liable for any damages arising from the use of
-this software.
-
-Permission is granted to anyone to use this software for any purpose, including
-commercial applications, and to alter it and redistribute it freely, subject to
-the following restrictions:
-
-1.  The origin of this software must not be misrepresented; you must not claim
-    that you wrote the original software. If you use this software in a product,
-    an acknowledgment in the product documentation would be appreciated but is
-    not required.
-
-2.  Altered source versions must be plainly marked as such, and must not be
-    misrepresented as being the original software.
-
-3.  This notice may not be removed or altered from any source distribution.
-
 

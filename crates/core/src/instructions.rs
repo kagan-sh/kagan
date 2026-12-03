@@ -80,9 +80,7 @@ pub(crate) async fn for_thread(
         .map_err(closed)?;
     Ok(cx
         .background_spawn(async move {
-            let project = project
-                .map(|path| read_for_start(&path))
-                .unwrap_or_default();
+            let project = project.map_or_default(|path| read_for_start(&path));
             compose(&read_for_start(&global), &project)
         })
         .await)

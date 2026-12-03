@@ -13,15 +13,13 @@ pub(super) fn row(kagan: &Kagan, slot: Slot, cx: &App) -> Row {
         .replaced
         .chosen(slot)
         .map_or(SlotChoice::Kagan, |id| SlotChoice::Plugin(id.clone()));
-    let names: Vec<(PluginId, String)> = PluginHost::try_global(cx)
-        .map(|host| {
-            host.read(cx)
-                .status()
-                .into_iter()
-                .map(|status| (status.id.clone(), status.name.as_str().to_owned()))
-                .collect()
-        })
-        .unwrap_or_default();
+    let names: Vec<(PluginId, String)> = PluginHost::try_global(cx).map_or_default(|host| {
+        host.read(cx)
+            .status()
+            .into_iter()
+            .map(|status| (status.id.clone(), status.name.as_str().to_owned()))
+            .collect()
+    });
     let offers = kg_plugins::contributions(cx)
         .unwrap_or_default()
         .into_iter()

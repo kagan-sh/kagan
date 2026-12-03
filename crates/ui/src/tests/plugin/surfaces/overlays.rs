@@ -194,18 +194,17 @@ pub(in crate::tests) fn install_example_overlay(data: &Path) {
         .unwrap();
 }
 
-/// The example's bubble: a 96 point square box, painted.
-pub(in crate::tests) fn bubbles(cx: &mut TestAppContext, window: AnyWindowHandle) -> usize {
+/// Whether the example's bubble, a 96 point square box, is painted.
+///
+/// A rounded box reaches the scene as one quad per content mask (its corners
+/// and the rest), so this asks whether one is there rather than how many.
+pub(in crate::tests) fn bubble_shown(cx: &mut TestAppContext, window: AnyWindowHandle) -> bool {
     cx.update_window(window, |_, window, _| {
         let side = 96. * window.scale_factor();
-        window
-            .painted_quads()
-            .iter()
-            .filter(|quad| {
-                (quad.bounds.size.width.0 - side).abs() < 1.
-                    && (quad.bounds.size.height.0 - side).abs() < 1.
-            })
-            .count()
+        window.painted_quads().iter().any(|quad| {
+            (quad.bounds.size.width.0 - side).abs() < 1.
+                && (quad.bounds.size.height.0 - side).abs() < 1.
+        })
     })
     .unwrap()
 }
@@ -217,7 +216,7 @@ fn the_example_overlay_draws_and_its_setting_hides_it(cx: &mut TestAppContext) {
     wide(cx, window);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    wait_until(cx, |cx| bubbles(cx, window) == 1);
+    wait_until(cx, |cx| bubble_shown(cx, window));
     assert!(shows(cx, window, &format!("plugin-overlay-{plugin}")));
     run(
         cx,
@@ -231,7 +230,7 @@ fn the_example_overlay_draws_and_its_setting_hides_it(cx: &mut TestAppContext) {
         }),
     )
     .unwrap();
-    wait_until(cx, |cx| bubbles(cx, window) == 0);
+    wait_until(cx, |cx| !bubble_shown(cx, window));
     let log = plugin_log(cx, plugin);
     assert!(
         !log.contains("crashed") && !log.contains("paint-only"),
