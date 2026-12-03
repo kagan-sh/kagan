@@ -1,4 +1,18 @@
-use super::{is_web, page_url, secure};
+use super::{Retry, ask, is_web, page_url, secure};
+
+#[test]
+fn a_linux_retry_asks_only_an_idle_page_of_its_own() {
+    // Nothing arrived and nothing is on its way: the dropped navigation is asked for again.
+    assert_eq!(ask(1, 1, false, false), Retry::Ask);
+    // A navigation is on its way: a slow page is never restarted.
+    assert_eq!(ask(1, 1, false, true), Retry::Wait);
+    // The page committed: nothing is left to ask for.
+    assert_eq!(ask(1, 1, true, true), Retry::Stop);
+    assert_eq!(ask(1, 1, true, false), Retry::Stop);
+    // A newer address replaced this one, in flight or not: the retry never takes it back.
+    assert_eq!(ask(1, 2, false, false), Retry::Stop);
+    assert_eq!(ask(1, 2, false, true), Retry::Stop);
+}
 
 #[test]
 fn a_bare_name_opens_over_https() {

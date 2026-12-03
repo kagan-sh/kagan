@@ -17,6 +17,11 @@ use crate::ui_registry::Facts;
 
 use std::time::Instant;
 
+#[cfg(target_os = "linux")]
+use gpui_kit::Task;
+#[cfg(target_os = "linux")]
+use std::time::Duration;
+
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::h_flex;
@@ -43,6 +48,9 @@ pub(super) struct Browser {
     pub(super) agent: Option<Agent>,
     driven_focus: FocusHandle,
     follow: u64,
+    // Asking a Linux page for its address again, held so closing the tab stops it.
+    #[cfg(target_os = "linux")]
+    asks: Option<Task<()>>,
     note: Option<String>,
     _enter: Subscription,
 }
@@ -64,6 +72,8 @@ impl Browser {
             agent: None,
             driven_focus: cx.focus_handle().tab_stop(true),
             follow: 0,
+            #[cfg(target_os = "linux")]
+            asks: None,
             note: None,
             _enter: enter,
         }
@@ -95,21 +105,49 @@ impl Browser {
                 .with_navigation_handler(|target| is_web(&target))
         })?;
         #[cfg(target_os = "linux")]
-        Self::load_sized(page.clone(), again, window, cx);
+        {
+            self.asks = Some(Self::load_when_idle(page.clone(), again, window, cx));
+        }
         Ok(page)
     }
-    // The view is built at empty bounds. WebKitGTK drops a navigation that starts there.
+
+    // 100 asks, 100 ms apart: the 10 s an agent's own load wait is given.
     #[cfg(target_os = "linux")]
-    fn load_sized(page: Entity<WebPage>, url: String, window: &mut Window, cx: &mut App) {
-        window
-            .spawn(cx, async move |cx| {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(80))
-                    .await;
-                cx.update(|_, cx| page.update(cx, |page, cx| page.load_url(&url, cx)))
-                    .ok(); // The app is gone; there is no page to load.
-            })
-            .detach();
+    const ASKS: u32 = 100;
+
+    #[cfg(target_os = "linux")]
+    const ASK_EVERY: Duration = Duration::from_millis(100);
+
+    // The view is built at empty bounds, and WebKitGTK drops a navigation that starts there, so
+    // the page can sit blank with nothing on its way. Ask again while the view is idle, until the
+    // page commits or a newer address takes its place.
+    #[cfg(target_os = "linux")]
+    fn load_when_idle(
+        page: Entity<WebPage>,
+        url: String,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Task<()> {
+        let first = page.read(cx).requests();
+        window.spawn(cx, async move |cx| {
+            for _ in 0..Self::ASKS {
+                cx.background_executor().timer(Self::ASK_EVERY).await;
+                let Ok(step) = cx.update(|_, cx| {
+                    let page = page.read(cx);
+                    ask(first, page.requests(), page.committed(), page.in_flight(cx))
+                }) else {
+                    return; // The app is gone.
+                };
+                match step {
+                    Retry::Stop => return,
+                    Retry::Wait => {}
+                    Retry::Ask => {
+                        cx.update(|_, cx| page.update(cx, |page, cx| page.load_url(&url, cx)))
+                            .ok(); // The app is gone; there is no page to load.
+                    }
+                }
+            }
+        })
     }
 
     pub(super) fn driven(&self) -> bool {
@@ -144,6 +182,10 @@ impl Browser {
             self.page = None;
             self.agent = None;
             self.follow = self.follow.wrapping_add(1);
+            #[cfg(target_os = "linux")]
+            {
+                self.asks = None;
+            }
         }
         self.note = None;
         self.address.update(cx, |address, cx| {
@@ -157,6 +199,10 @@ impl Browser {
             self.follow = self.follow.wrapping_add(1);
             if self.agent.is_none() {
                 self.page = None;
+            }
+            #[cfg(target_os = "linux")]
+            {
+                self.asks = None;
             }
         }
         self.note = None;
@@ -202,6 +248,31 @@ pub(super) fn page_url(typed: &str) -> Option<url::Url> {
 }
 
 const HINT: &str = "Type an address and press Enter.";
+
+// What the Linux load retry does on one tick.
+#[cfg(any(test, target_os = "linux"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Retry {
+    // The page committed, or a newer address took this one's place: nothing to ask for.
+    Stop,
+    // A navigation is on its way and may still commit: give it time.
+    Wait,
+    // Nothing is in flight and nothing arrived: ask for the address again.
+    Ask,
+}
+
+// A newer address, or one that committed, ends the asking, and a navigation in flight is never
+// restarted: WebKitGTK drops a navigation that starts at 0×0, and a dropped one is not loading.
+#[cfg(any(test, target_os = "linux"))]
+fn ask(first: u64, requests: u64, committed: bool, in_flight: bool) -> Retry {
+    if requests != first || committed {
+        Retry::Stop
+    } else if in_flight {
+        Retry::Wait
+    } else {
+        Retry::Ask
+    }
+}
 
 pub(super) fn is_web(url: &str) -> bool {
     url::Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
