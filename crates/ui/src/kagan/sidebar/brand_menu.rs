@@ -88,7 +88,6 @@ pub(super) fn button(sidebar: &Sidebar, cx: &mut Context<Sidebar>) -> impl IntoE
         .when_some(menu, |button, menu| button.child(popup(menu)))
 }
 
-// The menu opens below the button and to its right, because the rail is the window's left edge.
 fn popup(menu: Entity<PopupMenu>) -> impl IntoElement {
     div()
         .absolute()

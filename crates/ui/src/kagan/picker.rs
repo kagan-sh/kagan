@@ -56,7 +56,6 @@ enum Mode {
     Custom,
 }
 
-// The program cards: the programs that match the search, then the custom command card.
 pub(super) struct Cards {
     // The one search model every searchable list reads.
     pub(super) search: crate::kagan::search::Search<Program>,
@@ -65,13 +64,11 @@ pub(super) struct Cards {
     columns: usize,
 }
 
-// A program matches on its name or on its command line.
 fn keeps(program: &Program, needle: &str) -> bool {
     program.label.to_lowercase().contains(needle) || program.command.to_lowercase().contains(needle)
 }
 
 impl Picker {
-    // The form's field width decides the grid's columns: two under 600 points, otherwise three.
     pub(crate) fn set_form_width(&mut self, width: f32) -> bool {
         let columns = if width > 0. && width < TWO_COLUMN_WIDTH {
             2

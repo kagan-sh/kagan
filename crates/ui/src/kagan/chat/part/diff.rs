@@ -11,7 +11,6 @@ pub(in crate::kagan::chat) struct DiffBody {
     pub(in crate::kagan::chat) more: bool,
 }
 
-// One pass over a call's diffs gives the counts its row says and the lines its body shows.
 pub(super) fn of(diffs: &[ToolDiff]) -> ((usize, usize), Option<DiffBody>) {
     if diffs.is_empty() {
         return ((0, 0), None);
