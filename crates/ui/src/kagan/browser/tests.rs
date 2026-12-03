@@ -1,5 +1,4 @@
-use super::{Retry, ask};
-use super::{is_web, page_url, secure};
+use super::{Retry, ask, is_web, page_url, secure};
 
 #[test]
 fn a_linux_retry_asks_only_an_idle_page_of_its_own() {
