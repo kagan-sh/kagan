@@ -260,19 +260,22 @@ impl Transcript {
                 _ => None,
             }
         }
-        self.rows.iter().find_map(|row| find(row, id))
+        // The card waits on the turn's newest call, so the rows are read from the live end.
+        self.rows.iter().rev().find_map(|row| find(row, id))
     }
 
     // A message or a notice ends the run of work before it, so the group it follows stops saying
-    // `Working`; the turn itself goes on, and the work after it starts the next group.
+    // `Working`; the turn itself goes on, and the work after it starts the next group. Only the
+    // last row can be an open group, so a message finds it without reading the transcript.
     fn close_run(&mut self, at: Timestamp) {
-        let Some((_, turn)) = self.group_mut() else {
+        let Some(group) = self.live_group() else {
             return;
         };
-        if turn.state == GroupState::Open {
-            turn.state = GroupState::RunEnded;
-            turn.to = at;
-        }
+        let RowKind::Turn(turn) = &mut Rc::make_mut(&mut self.rows[group]).kind else {
+            return;
+        };
+        turn.state = GroupState::RunEnded;
+        turn.to = at;
     }
 
     // The turn's last group takes how the turn ended. A run a message ended keeps the message's
@@ -295,13 +298,14 @@ impl Transcript {
         Fold::Dirty(top)
     }
 
-    // The row of the group the open turn last opened, and the group itself.
+    // The row of the group the open turn last opened, and the group itself. The group is the turn's
+    // newest row, so the scan starts at the live end.
     fn group_mut(&mut self) -> Option<(usize, &mut TurnRow)> {
         let id = self.group?;
         let top = self
             .rows
             .iter()
-            .position(|row| row.id == id && matches!(row.kind, RowKind::Turn(_)))?;
+            .rposition(|row| row.id == id && matches!(row.kind, RowKind::Turn(_)))?;
         match &mut Rc::make_mut(&mut self.rows[top]).kind {
             RowKind::Turn(turn) => Some((top, turn)),
             _ => None,
