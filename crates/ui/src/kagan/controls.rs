@@ -131,7 +131,18 @@ pub(super) fn segment(id: impl Into<gpui_kit::ElementId>, selected: Selected, cx
         } else {
             cx.theme().muted_foreground
         })
-        .when(selected, |button| button.bg(cx.theme().secondary))
+        // Both halves carry the border, so the selected one's edge never changes its width.
+        .border_1()
+        .border_color(if selected {
+            cx.theme().border
+        } else {
+            cx.theme().transparent
+        })
+        .when(selected, |button| {
+            button
+                .bg(cx.theme().secondary)
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+        })
 }
 
 pub(super) fn note(
@@ -146,6 +157,24 @@ pub(super) fn note(
         .ui_container()
         .aria_label(text.clone())
         .type_small(cx)
+        .text_color(color)
+        .child(text)
+        .into_any_element()
+}
+
+// A helper line under a form control: caption size, as look.md sets hints.
+pub(super) fn hint(
+    id: &'static str,
+    text: impl Into<SharedString>,
+    color: Hsla,
+    cx: &App,
+) -> AnyElement {
+    let text = text.into();
+    div()
+        .id(id)
+        .ui_container()
+        .aria_label(text.clone())
+        .type_caption(cx)
         .text_color(color)
         .child(text)
         .into_any_element()

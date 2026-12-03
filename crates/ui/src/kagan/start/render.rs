@@ -3,10 +3,11 @@ use gpui_kit::Role;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::kbd::Kbd;
+use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement,
+    Action, AnyElement, App, AppContext as _, Context, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     px,
 };
@@ -16,16 +17,21 @@ use std::path::PathBuf;
 
 use super::{CONTROLS_CONTEXT, LeaveStart, START_CONTEXT, StartThread, project_kind};
 use crate::kagan::controls::{
-    CONTROL_HEIGHT, SEGMENT_WIDTH, Selected, bound_strokes, control, keys_text, note,
+    CONTROL_HEIGHT, SEGMENT_WIDTH, Selected, bound_strokes, control, hint, keys_text,
 };
 use crate::kagan::{Kagan, UseChatLink, UseTerminalLink};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 // The form is one centred column this wide, however wide the center is.
-const COLUMN_WIDTH: f32 = 760.;
+pub(in crate::kagan) const COLUMN_WIDTH: f32 = 760.;
 // The key that starts the thread sits this far from Start's label.
 const KEY_GAP: f32 = 6.;
+// The fields' width inside the centred form column, as the program grid needs it.
+pub(in crate::kagan) fn form_width(centre: f32, cx: &App) -> f32 {
+    (centre.min(COLUMN_WIDTH) - 2. * space(SpaceStep::Xl, cx)).max(0.)
+}
+
 impl Kagan {
     pub(in crate::kagan) fn render_start(
         &self,
@@ -42,12 +48,10 @@ impl Kagan {
         let heading = self.start_heading(&name);
         let ready = self.start_ready(kind, cx);
         let section = space(SpaceStep::Xl, cx);
-        // The column is as tall as the window, less its top offset, so the fields scroll inside it
-        // and the actions stay its last child, under the fields.
+        // The fields scroll inside the centre, and the actions sit in a fixed bar under them.
         v_flex()
             .id("start-form")
             .size_full()
-            .items_center()
             .key_context(START_CONTEXT)
             .when_some(self.start.form_focus.clone(), |form, focus| {
                 form.track_focus(&focus).tab_stop(false)
@@ -61,66 +65,96 @@ impl Kagan {
             .child(
                 v_flex()
                     .w_full()
-                    .max_w(px(COLUMN_WIDTH))
-                    .h_full()
+                    .flex_1()
                     .min_h_0()
-                    .pt(px(section))
-                    .px(px(section))
-                    .pb(px(space(SpaceStep::Lg, cx)))
-                    .key_context(CONTROLS_CONTEXT)
+                    .items_center()
                     .child(
                         v_flex()
-                            .id("start-fields")
-                            .ui_container()
                             .w_full()
+                            .max_w(px(COLUMN_WIDTH))
+                            .h_full()
                             .min_h_0()
-                            .overflow_y_scroll()
+                            .pt(px(section))
+                            .px(px(section))
+                            .key_context(CONTROLS_CONTEXT)
                             .child(
-                                v_flex()
-                                    .flex_shrink_0()
-                                    .gap(px(section))
-                                    .pb(px(space(SpaceStep::Lg, cx)))
-                                    .child(
-                                        div()
-                                            .id("start-prompt")
-                                            .ui_container()
-                                            .aria_label(heading.clone())
-                                            .type_title(cx)
-                                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                            .child(heading),
-                                    )
+                                div()
+                                    .relative()
+                                    .w_full()
+                                    .flex_1()
+                                    .min_h_0()
                                     .child(
                                         v_flex()
-                                            .gap_2()
+                                            .id("start-fields")
+                                            .ui_container()
+                                            .size_full()
+                                            .min_h_0()
+                                            .overflow_y_scroll()
+                                            .track_scroll(&self.start.scroll)
                                             .child(
-                                                div()
-                                                    .id("program-caption")
-                                                    .ui_container()
-                                                    .type_small(cx)
-                                                    .text_color(cx.theme().muted_foreground)
-                                                    .aria_label("Program")
-                                                    .child("Program"),
-                                            )
-                                            .child(self.picker.clone()),
+                                                v_flex()
+                                                    .flex_shrink_0()
+                                                    .gap(px(section))
+                                                    .pb(px(section))
+                                                    .child(self.start_title(&name, &heading, cx))
+                                                    .child(self.picker.clone())
+                                                    .children(self.run_as(window, cx))
+                                                    .children(
+                                                        kind.map(|kind| {
+                                                            self.render_folder(kind, window, cx)
+                                                        }),
+                                                    )
+                                                    .children(self.start.prompt.is_some().then(|| {
+                                                        div()
+                                                            .id("start-fork-note")
+                                                            .type_caption(cx)
+                                                            .text_color(cx.theme().muted_foreground)
+                                                            .ui_observe_as(Facts {
+                                                                role: Role::Status,
+                                                                ..Facts::button("Fork prompt")
+                                                            })
+                                                            .child("The skill's fork prompt is typed into the program after Start.")
+                                                    }))
+                                                    .children(self.setup_block(cx)),
+                                            ),
                                     )
-                                    .children(kind.map(|kind| self.render_folder(kind, window, cx)))
-                                    .children(self.run_as(window, cx))
-                                    .children(self.start.prompt.is_some().then(|| {
-                                        div()
-                                            .id("start-fork-note")
-                                            .type_caption(cx)
-                                            .text_color(cx.theme().muted_foreground)
-                                            .ui_observe_as(Facts {
-                                                role: Role::Status,
-                                                ..Facts::button("Fork prompt")
-                                            })
-                                            .child("The skill's fork prompt is typed into the program after Start.")
-                                    }))
-                                    .children(self.setup_block(cx)),
+                                    .child(
+                                        div().absolute().inset_0().child(
+                                            Scrollbar::vertical(&self.start.scroll)
+                                                .id("start-fields-bar")
+                                                .viewport_from_layout(),
+                                        ),
+                                    ),
                             ),
-                    )
-                    .child(self.start_actions(kind, ready, cx)),
+                    ),
             )
+            .child(self.start_actions(kind, ready, cx))
+            .into_any_element()
+    }
+
+    // "New thread" in ink, then the project in muted: the project is the context, not the action.
+    fn start_title(&self, name: &str, heading: &str, cx: &App) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let heading: SharedString = heading.to_owned().into();
+        let project = self.start.reuse.is_none().then(|| format!("in {name}"));
+        div()
+            .id("start-prompt")
+            .ui_container()
+            .aria_label(heading.clone())
+            .flex()
+            .items_center()
+            .gap(px(space(SpaceStep::Xs, cx)))
+            .child(
+                div()
+                    .type_title(cx)
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .child(if project.is_some() {
+                        "New thread".into()
+                    } else {
+                        heading.clone()
+                    }),
+            )
+            .children(project.map(|project| div().type_title(cx).text_color(muted).child(project)))
             .into_any_element()
     }
 
@@ -212,9 +246,6 @@ impl Kagan {
     ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let retry = self.setup_retry_pending();
-        let keys = bound_strokes(&StartThread, cx);
-        let key_label = keys_text(&keys);
-        let enter = matches!(keys.as_slice(), [key] if key.key == "enter");
         let label = if retry { "Retry setup" } else { "Start" };
         // Start waits for the branch's setup script, so say so while it is missing.
         let reason = if retry {
@@ -223,17 +254,25 @@ impl Kagan {
             (kind.is_some() && !self.setup_ready())
                 .then_some("Start is off until kagan reads this branch’s setup script.")
         };
-        let cancel = control(
-            "start-cancel",
-            Facts::button("Cancel"),
-            Button::new("start-cancel-button")
-                .ghost()
-                .h(px(CONTROL_HEIGHT))
-                .px(px(space(SpaceStep::Md, cx)))
-                .child(div().type_body(cx).child("Cancel"))
-                .on_click(cx.listener(|this, _, window, cx| this.leave_start(window, cx))),
-        );
-        let start = control(
+        footer(
+            reason,
+            cancel_control(cx),
+            self.start_control(label, ready, cx),
+            muted,
+            cx,
+        )
+    }
+
+    fn start_control(
+        &self,
+        label: &'static str,
+        ready: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let keys = bound_strokes(&StartThread, cx);
+        let key_label = keys_text(&keys);
+        let enter = matches!(keys.as_slice(), [key] if key.key == "enter");
+        control(
             "start",
             Facts {
                 disabled: !ready,
@@ -270,21 +309,8 @@ impl Kagan {
                         ),
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.start(window, cx))),
-        );
-        v_flex()
-            .flex_shrink_0()
-            .w_full()
-            .gap_2()
-            .children(reason.map(|text| note("start-reason", text, muted, cx)))
-            .child(
-                h_flex()
-                    .w_full()
-                    .justify_end()
-                    .gap_2()
-                    .child(cancel)
-                    .child(start),
-            )
-            .into_any_element()
+        )
+        .into_any_element()
     }
 
     pub(crate) fn add_picked_project(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -306,4 +332,93 @@ impl Kagan {
         })
         .detach();
     }
+}
+
+// The fixed bar under the fields: a top line, the setup reason at the left, and the two actions.
+fn footer(
+    reason: Option<&'static str>,
+    cancel: AnyElement,
+    start: AnyElement,
+    muted: Hsla,
+    cx: &App,
+) -> AnyElement {
+    div()
+        .id("start-footer")
+        .ui_container()
+        .flex_shrink_0()
+        .relative()
+        .w_full()
+        .key_context(CONTROLS_CONTEXT)
+        .border_t_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().background)
+        // The fields pass under this bar, so their cut edge fades instead of ending hard.
+        .child(
+            div()
+                .id("start-footer-fade")
+                .ui_container()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(px(-16.))
+                .h(px(16.))
+                .bg(gpui_kit::linear_gradient(
+                    0.,
+                    gpui_kit::linear_color_stop(cx.theme().background, 0.),
+                    gpui_kit::linear_color_stop(cx.theme().background.opacity(0.), 1.),
+                )),
+        )
+        .child(
+            v_flex()
+                .w_full()
+                .max_w(px(COLUMN_WIDTH))
+                .mx_auto()
+                .px(px(space(SpaceStep::Xl, cx)))
+                .py(px(space(SpaceStep::Md, cx)))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .gap_2()
+                        .children(reason.map(|text| {
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .child(hint("start-reason", text, muted, cx))
+                        }))
+                        .children(reason.is_none().then(|| div().flex_1()))
+                        .child(cancel)
+                        .child(start),
+                ),
+        )
+        .into_any_element()
+}
+
+fn cancel_control(cx: &mut Context<Kagan>) -> AnyElement {
+    let cancel_key = bound_strokes(&LeaveStart, cx).into_iter().next();
+    control(
+        "start-cancel",
+        Facts::button("Cancel"),
+        Button::new("start-cancel-button")
+            .ghost()
+            .h(px(CONTROL_HEIGHT))
+            .px(px(space(SpaceStep::Md, cx)))
+            .child(
+                h_flex()
+                    .gap(px(KEY_GAP))
+                    .items_center()
+                    .child(div().type_body(cx).child("Cancel"))
+                    .children(cancel_key.map(|key| {
+                        div()
+                            .id("cancel-key")
+                            .ui_container()
+                            .aria_label(Kbd::format(&key))
+                            .child(Kbd::new(key))
+                    })),
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.leave_start(window, cx))),
+    )
+    .into_any_element()
 }

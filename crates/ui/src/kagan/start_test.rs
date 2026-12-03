@@ -32,3 +32,24 @@ fn reset_forgets_the_reused_thread_and_the_setup_view() {
     assert!(matches!(state.pick, BranchPick::Current));
     assert!(matches!(state.intent, ProjectIntent::Current));
 }
+
+#[test]
+fn a_long_path_keeps_its_last_three_whole_segments() {
+    let sep = std::path::MAIN_SEPARATOR;
+    let long = format!(
+        "{sep}private{sep}var{sep}folders{sep}8j{sep}x{sep}T{sep}kg-form-proof2{sep}data{sep}worktrees"
+    );
+    assert_eq!(
+        super::folder::short_path(&long),
+        format!("…{sep}kg-form-proof2{sep}data{sep}worktrees")
+    );
+    let home = format!("~{sep}.kagan{sep}worktrees{sep}repo");
+    assert_eq!(super::folder::short_path(&home), home);
+    let deep = format!("~{sep}.kagan{sep}worktrees{sep}kagan{sep}branch");
+    assert_eq!(
+        super::folder::short_path(&deep),
+        format!("~{sep}…{sep}worktrees{sep}kagan{sep}branch")
+    );
+    let short = format!("{sep}data{sep}worktrees");
+    assert_eq!(super::folder::short_path(&short), short);
+}

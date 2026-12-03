@@ -12,7 +12,7 @@ use gpui_kit::{
 use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
 
 use super::{BranchPick, Branches, Reuse, StartFolder, base_label};
-use crate::kagan::controls::{CONTROL_HEIGHT, SEGMENT_WIDTH, Selected, control, dispatch, note};
+use crate::kagan::controls::{CONTROL_HEIGHT, SEGMENT_WIDTH, Selected, control, dispatch, hint};
 use crate::kagan::{Kagan, RetryBranches, UseProjectFolder, UseWorktreeFolder};
 use crate::ui_registry::Facts;
 use kg_domain::{BranchList, ProjectKind};
@@ -32,6 +32,29 @@ pub(super) fn shown_path(path: &Path) -> String {
         None => path.display().to_string(),
     }
 }
+
+// A long path cut at a separator, keeping its last three segments. Home keeps its `~`, so the
+// person can still see that the folder is theirs, and the full path is in the tooltip.
+pub(super) fn short_path(shown: &str) -> String {
+    let sep = std::path::MAIN_SEPARATOR;
+    let parts: Vec<&str> = shown
+        .split(['/', '\\'])
+        .filter(|part| !part.is_empty())
+        .collect();
+    let joiner = sep.to_string();
+    if parts.first() == Some(&"~") {
+        if parts.len() <= 4 {
+            return shown.to_owned();
+        }
+        let keep = &parts[parts.len() - 3..];
+        return format!("~{sep}…{sep}{}", keep.join(&joiner));
+    }
+    if parts.len() <= 3 {
+        return shown.to_owned();
+    }
+    let keep = &parts[parts.len() - 3..];
+    format!("…{sep}{}", keep.join(&joiner))
+}
 impl Kagan {
     pub(super) fn render_folder(
         &self,
@@ -44,15 +67,15 @@ impl Kagan {
             return Self::reuse_hint(reuse, cx);
         }
         if kind == ProjectKind::Personal {
-            return note("folder", "Runs in your Personal folder.", muted, cx);
+            return hint("folder", "Runs in your Personal folder.", muted, cx);
         }
         let branches = match &self.start.branches {
-            Branches::Loading => return note("folder", "Checking the folder…", muted, cx),
+            Branches::Loading => return hint("folder", "Checking the folder…", muted, cx),
             Branches::Failed(message) => {
                 return v_flex()
                     .gap_2()
                     .items_start()
-                    .child(note(
+                    .child(hint(
                         "folder",
                         format!("Couldn’t read the git branches: {message}"),
                         muted,
@@ -76,7 +99,7 @@ impl Kagan {
             Branches::Loaded(branches) => branches,
         };
         if branches.head.is_none() {
-            return note(
+            return hint(
                 "folder",
                 "No git commit to start a worktree from, so the thread runs in the folder itself.",
                 muted,
@@ -84,10 +107,10 @@ impl Kagan {
             );
         }
         let chosen = self.chosen_folder();
-        let hint = if chosen == Some(StartFolder::Worktree) {
+        let where_hint = if chosen == Some(StartFolder::Worktree) {
             self.worktree_hint(branches, cx)
         } else {
-            note(
+            hint(
                 "project-hint",
                 "Changes land in the project folder.",
                 muted,
@@ -108,28 +131,30 @@ impl Kagan {
             )
             .child(self.folder_toggles(chosen, window, cx))
             .child(self.branch_control(branches, cx))
-            .child(hint)
+            .child(where_hint)
             .into_any_element()
     }
 
-    // One line. The folder is cut from its start, so its end stays visible, and a tooltip has the rest.
+    // One line, cut at a separator so no segment is split, with the full path in the tooltip.
     fn worktree_hint(&self, branches: &BranchList, cx: &App) -> AnyElement {
         let base = match &self.start.pick {
             BranchPick::Current => base_label(branches),
             BranchPick::Named(name) | BranchPick::NewFrom(name) => name.clone(),
         };
         let root = self.start.worktree_root.clone();
-        let full = format!("New folder on a branch from {base}, in {root}.");
-        let tip = root.clone();
+        let shown = short_path(&root);
+        let text = format!("New folder on a branch from {base}, in {shown}");
+        let tip = root;
         h_flex()
             .id("worktree-hint")
             .ui_container()
             .w_full()
             .min_w_0()
             .whitespace_nowrap()
-            .type_small(cx)
+            .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
-            .aria_label(full)
+            .aria_label(text.clone())
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             .child(
                 div()
                     .flex_shrink_0()
@@ -139,9 +164,8 @@ impl Kagan {
                 div()
                     .id("worktree-root")
                     .min_w_0()
-                    .text_ellipsis_start()
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                    .child(format!("{root}.")),
+                    .text_ellipsis()
+                    .child(shown),
             )
             .into_any_element()
     }
@@ -153,7 +177,7 @@ impl Kagan {
         div()
             .id("reuse-hint")
             .ui_container()
-            .type_small(cx)
+            .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
             .aria_label(text.clone())
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
@@ -170,6 +194,12 @@ impl Kagan {
     ) -> AnyElement {
         let starting = self.start.starting;
         let focus = self.start.segments_focus.clone();
+        let muted = cx.theme().muted_foreground;
+        // The Project folder half names the branch the agent will write to.
+        let branch = match &self.start.branches {
+            Branches::Loaded(list) => list.current.clone().map(SharedString::from),
+            Branches::Loading | Branches::Failed(_) => None,
+        };
         // Keyboard only, as GPUI's focus_visible: a mouse click moves focus but draws no ring.
         let focused = window.last_input_was_keyboard()
             && focus
@@ -177,11 +207,16 @@ impl Kagan {
                 .is_some_and(|focus| focus.contains_focused(window, cx));
         let toggle = |id: &'static str,
                       button: &'static str,
-                      name: SharedString,
+                      label: &'static str,
+                      detail: Option<SharedString>,
                       folder: StartFolder,
                       action: Box<dyn Action>| {
             let on = chosen == Some(folder);
             let selected = if on { Selected::Yes } else { Selected::No };
+            let name: SharedString = match &detail {
+                Some(detail) => format!("{label} · {detail}").into(),
+                None => label.into(),
+            };
             crate::kagan::controls::segment(button, selected, cx)
                 .type_body(cx)
                 .h_full()
@@ -195,9 +230,23 @@ impl Kagan {
                         role: Role::RadioButton,
                         disabled: starting,
                         selected: Some(on),
-                        ..Facts::button(name.clone())
+                        ..Facts::button(name)
                     },
-                    name,
+                    h_flex()
+                        .w_full()
+                        .min_w_0()
+                        .items_center()
+                        .justify_center()
+                        .gap_1()
+                        .child(div().flex_shrink_0().type_body(cx).child(label))
+                        .children(detail.map(|detail| {
+                            div()
+                                .min_w_0()
+                                .text_ellipsis()
+                                .type_small(cx)
+                                .text_color(muted)
+                                .child(format!("· {detail}"))
+                        })),
                 ))
                 .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
         };
@@ -211,14 +260,16 @@ impl Kagan {
             .child(toggle(
                 "folder-project",
                 "folder-project-button",
-                "Project folder".into(),
+                "Project folder",
+                branch,
                 StartFolder::Project,
                 Box::new(UseProjectFolder),
             ))
             .child(toggle(
                 "folder-worktree",
                 "folder-worktree-button",
-                "New worktree".into(),
+                "New worktree",
+                None,
                 StartFolder::Worktree,
                 Box::new(UseWorktreeFolder),
             ))
