@@ -1534,7 +1534,7 @@ fn a_long_name_takes_the_rows_width_and_keeps_its_whole_self_in_a_tooltip(cx: &m
     });
 }
 
-// Decision 294: the chosen project is one fill across its row, its hover controls drawn on it,
+// Decision 301: the chosen project is one fill across its row, its hover controls drawn on it,
 // so it never reads as two pills glued together.
 #[gpui_kit::test]
 fn a_selected_project_row_is_one_fill_across_the_row(cx: &mut TestAppContext) {

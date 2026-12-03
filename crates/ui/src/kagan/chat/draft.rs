@@ -4,7 +4,7 @@ use gpui_kit::{App, Global};
 use kg_domain::ThreadId;
 
 // Each thread's prompt text while the app runs: the center drops a chat's box when it shows
-// another thread, so the draft waits here between visits (decisions 285 and 293).
+// another thread, so the draft waits here between visits (decisions 285 and 294).
 #[derive(Default)]
 struct Drafts(BTreeMap<ThreadId, String>);
 
