@@ -5,7 +5,7 @@ use kg_core::Workspace;
 use kg_domain::{Op, SurfaceOp};
 
 use super::tabs::NewTerminal;
-use super::{BUILT_IN, Fill, Tab, ToggleDetails, ToggleFill};
+use super::{BUILT_IN, Fill, Tab, ToggleDetails};
 use crate::kagan::Kagan;
 use crate::kagan::controls::control;
 use crate::ui_registry::Facts;
@@ -183,12 +183,7 @@ impl Kagan {
 }
 
 impl Kagan {
-    pub(in crate::kagan) fn toggle_fill_action(
-        &mut self,
-        _: &ToggleFill,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(in crate::kagan) fn toggle_fill(&mut self, cx: &mut Context<Self>) {
         self.right.fill = match self.right.fill {
             Fill::Column => Fill::Window,
             Fill::Window => Fill::Column,
