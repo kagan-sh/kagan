@@ -658,6 +658,7 @@ Rules out: persisting the deploy key, and pointing the tap at an app token this 
 Why: a person on Linux asked for the same page the other two systems already show.
 Cost: a Linux window with `DISPLAY` set goes through X11. Pages can differ from other browsers. A build needs WebKitGTK 4.1 (`libwebkit2gtk-4.1-dev`).
 Rules out: a bundled browser engine, embedding WebKit in a Wayland surface kagan does not own, a WebKit store, and a page that uses the camera or microphone.
+Cost: product Rust went from main's 95754 to 95780 (+26): the Linux Browser asks for its address again until WebKit reports the load began, and the page reports whether it did.
 
 **165. The release builds Linux for ARM as well as x86_64.** This amends 116. `.github/workflows/release.yml` packages Linux on `ubuntu-22.04` and `ubuntu-22.04-arm`. `update.json` includes `linux-aarch64` beside `linux-x86_64`. Each arch uploads its `.deb` and its AppImage. The `.deb` still does not update itself. CI builds `kg` on `ubuntu-22.04-arm` before a pull request merges.
 Why: an ARM Linux machine asks for `linux-aarch64` and finds nothing when the list has only `linux-x86_64`.
