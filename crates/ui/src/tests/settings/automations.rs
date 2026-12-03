@@ -146,7 +146,6 @@ fn an_empty_program_uses_the_project_default(cx: &mut TestAppContext) {
     assert_eq!(rows(cx).remove(0).program, program());
 }
 
-// The project menu's Automations item opens the page with its automations in view.
 #[gpui_kit::test]
 fn the_automations_item_opens_the_project_page_at_its_automations(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);

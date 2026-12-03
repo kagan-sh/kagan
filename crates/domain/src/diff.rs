@@ -61,7 +61,6 @@ pub fn format_notes(notes: &[DiffNote]) -> String {
     text
 }
 
-/// A changed file and its added and removed line counts.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiffFile {

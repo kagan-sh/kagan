@@ -94,7 +94,6 @@ fn the_page_starts_clear_of_the_divider_band(cx: &mut TestAppContext) {
     );
 }
 
-// The toolbar of a driven tab keeps its Stop button inside the narrowest right panel.
 #[gpui_kit::test]
 fn the_stop_button_stays_inside_the_narrowest_panel(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
@@ -173,7 +172,6 @@ fn dismissing_the_right_overlay_hides_the_page_in_that_step(cx: &mut TestAppCont
     assert!(!shown.unwrap());
 }
 
-// A held tab's close leaves the other thread's drive running.
 #[gpui_kit::test]
 fn closing_a_held_browser_tab_leaves_the_drive_running(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);

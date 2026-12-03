@@ -107,7 +107,6 @@ pub(super) fn thread_indent(kind: &Kind) -> Option<f32> {
 
 const PERSONAL_TIP: &str = "Threads that are not in a project. Each one gets its own folder.";
 
-// The whole name behind a row: a title the row cuts, a project's path, or what Personal holds.
 pub(super) fn row_tip(row: &Row) -> SharedString {
     match &row.kind {
         Kind::Project {
@@ -116,7 +115,6 @@ pub(super) fn row_tip(row: &Row) -> SharedString {
         } => PERSONAL_TIP.into(),
         Kind::Project { name, path, .. } if path.as_os_str().is_empty() => name.clone(),
         Kind::Project { name, path, .. } => format!("{name} · {}", path.display()).into(),
-        // A title that is cut keeps its whole self in the tooltip.
         Kind::Thread { .. } => row.label.clone(),
     }
 }
@@ -211,7 +209,6 @@ pub(super) fn thread_controls(
     Some(controls.into_any_element())
 }
 
-// An item that opens the project's page, at `section` when one is given.
 fn project_page_item(
     project: &ProjectId,
     id: &'static str,

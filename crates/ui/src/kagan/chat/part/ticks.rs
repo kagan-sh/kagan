@@ -1,5 +1,3 @@
-// The tick column's marks: one per message the person sent, built with the rows they name.
-
 use std::rc::Rc;
 
 use gpui_kit::{ElementId, SharedString};

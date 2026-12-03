@@ -58,7 +58,6 @@ pub(super) struct Plugins {
     pub(super) updates: Option<Updates>,
     /// What the last Update all did, shown until the next check.
     pub(super) note: Option<String>,
-    /// True while a check or an update runs, so its buttons wait.
     pub(super) busy: bool,
     pub(super) source: Entity<InputState>,
     pub(super) form: bool,

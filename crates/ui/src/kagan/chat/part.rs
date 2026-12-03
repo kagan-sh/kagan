@@ -67,7 +67,6 @@ pub(super) enum GroupState {
     Open,
     // A message or a notice ended this run of work, and the turn goes on.
     RunEnded,
-    // The turn ended, and this is how.
     Ended(TurnOutcome),
 }
 

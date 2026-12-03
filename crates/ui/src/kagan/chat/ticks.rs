@@ -1,5 +1,4 @@
-// The ticks on the scroll bar's track: one mark per message the person sent, at that message's
-// share of the transcript, merged where marks would crowd.
+// The ticks on the scroll bar's track: one mark per message sent, at its share of the transcript.
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::tooltip::Tooltip;
@@ -27,7 +26,6 @@ const ACTIVE: f32 = 5.;
 const GAP: f32 = 6.;
 const IDLE_INK: f32 = 0.35;
 
-// One mark: the first tick it stands for, the last tick it carries, and where it sits.
 struct Plot<'a> {
     first: &'a Tick,
     last: usize,

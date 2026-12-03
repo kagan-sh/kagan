@@ -120,7 +120,6 @@ pub(super) struct Sidebar {
     row_focus: BTreeMap<String, FocusHandle>,
     row_menu: Option<(Entity<PopupMenu>, Subscription, ThreadId)>,
     options: ListOptions,
-    // Plugins whose rail icons are hidden. Read from the saved preference.
     pub(super) hidden_rail: BTreeSet<PluginId>,
     // The rail icon's menu that is open, the row it belongs to, and its dismiss subscription.
     pub(super) rail_menu: Option<(Entity<PopupMenu>, Subscription, String)>,

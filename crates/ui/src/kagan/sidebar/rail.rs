@@ -258,7 +258,6 @@ fn rail_menu(menu: PopupMenu, plugin: &PluginId, list: &FocusHandle) -> PopupMen
     )
 }
 
-// The menu opens beside the icon, at the rail's right edge.
 fn popup(menu: Entity<PopupMenu>) -> impl IntoElement {
     div().absolute().top_0().right_0().size_0().child(deferred(
         anchored().anchor(Anchor::TopLeft).child(
