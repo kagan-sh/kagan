@@ -109,27 +109,29 @@ pub(super) fn mono_title(kind: &WorkKind) -> bool {
     }
 }
 
+fn probe<'a>(call: &'a ToolCall, keys: &[&str]) -> Option<&'a str> {
+    keys.iter()
+        .find_map(|key| call.input.as_ref()?.get(*key)?.as_str())
+}
+
+// The command a call runs, whole: a row's title folds it to one line, so the body draws it too.
+pub(super) fn command(call: &ToolCall) -> Option<&str> {
+    probe(call, &["command", "cmd"])
+}
+
 pub(super) fn title(kind: &WorkKind, call: &ToolCall) -> Option<String> {
-    let probe = |keys: &[&str]| {
-        keys.iter().find_map(|key| {
-            call.input
-                .as_ref()
-                .and_then(|input| input.get(*key))
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned)
-        })
-    };
     let named = match kind {
-        WorkKind::Read => probe(&["file_path", "path"]),
-        WorkKind::Search => probe(&["pattern", "query", "glob"]),
-        WorkKind::Execute => probe(&["command", "cmd"]),
-        WorkKind::Edit | WorkKind::Delete | WorkKind::Move => probe(&["file_path", "path"])
+        WorkKind::Read => probe(call, &["file_path", "path"]).map(str::to_owned),
+        WorkKind::Search => probe(call, &["pattern", "query", "glob"]).map(str::to_owned),
+        WorkKind::Execute => command(call).map(str::to_owned),
+        WorkKind::Edit | WorkKind::Delete | WorkKind::Move => probe(call, &["file_path", "path"])
+            .map(str::to_owned)
             .or_else(|| {
                 call.diff
                     .first()
                     .map(|diff| file_name(&diff.path).to_owned())
             }),
-        WorkKind::Fetch => probe(&["url"]),
+        WorkKind::Fetch => probe(call, &["url"]).map(str::to_owned),
         WorkKind::Skill { name } => Some(name.clone()),
         WorkKind::Mcp { .. } | WorkKind::Think | WorkKind::Other => None,
     };
@@ -242,7 +244,7 @@ pub(super) fn unfenced(output: &str) -> &str {
     if !first.trim_start().starts_with("```") {
         return text;
     }
-    let body = text[first.len()..].trim_start_matches('\n');
+    let body = text[first.len()..].trim_start_matches(['\r', '\n']);
     match body.rsplit_once('\n') {
         Some((rest, last)) if last.trim() == "```" => rest,
         _ => body,

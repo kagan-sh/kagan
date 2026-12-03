@@ -2622,7 +2622,7 @@ fn call_again(id: &str, command: &str, status: ToolStatus) -> EventKind {
 
 #[gpui_kit::test]
 fn a_running_turn_reads_as_one_live_row(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
+    let (_kagan, window, _data) = show_running_chat(
         cx,
         vec![
             EventKind::TurnStarted,
@@ -2641,7 +2641,7 @@ fn a_running_turn_reads_as_one_live_row(cx: &mut TestAppContext) {
         Some("collapsed · busy")
     );
     assert!(
-        value_of(cx, window, "chat-row-meta-2").as_deref() == Some("1 s"),
+        value_of(cx, window, "chat-row-turn-meta-2").as_deref() == Some("1 s"),
         "the live row says how long it has run, with its unit"
     );
     assert!(
@@ -2793,5 +2793,137 @@ fn an_unrecognised_call_names_the_tools_own_name(cx: &mut TestAppContext) {
         label(cx, window, "chat-work-1"),
         "Used execute",
         "a call kagan does not know still names the tool that ran"
+    );
+}
+
+#[gpui_kit::test]
+fn a_turn_whose_thread_stopped_does_not_read_working(cx: &mut TestAppContext) {
+    // The quit path writes no end event for the turn, so the log's last turn is still open.
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            EventKind::TurnStarted,
+            call_again("t1", "cargo t", ToolStatus::Completed),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
+    assert_eq!(
+        label(cx, window, "chat-turn-2"),
+        "Worked for 1 s · stopped",
+        "a thread that is not running has no answer coming"
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-turn-2").as_deref(),
+        Some("collapsed · done"),
+        "the group carries no busy mark once its thread stopped"
+    );
+}
+
+#[gpui_kit::test]
+fn an_expanded_command_shows_the_whole_command(cx: &mut TestAppContext) {
+    let command = "cd repo && python3 - <<'PY'\nfrom pathlib import Path\nprint(Path('src/lib.rs').read_text())\nPY";
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::Completed,
+            "Ran command",
+            Some(serde_json::json!({ "command": command })),
+            Some("ok"),
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-command-1"));
+    let shown = value_of(cx, window, "chat-command-1").unwrap_or_default();
+    assert!(
+        shown.lines().any(|line| line == "from pathlib import Path"),
+        "a heredoc's own lines are in the body, not only in the tooltip: {shown:?}"
+    );
+    crate::tests::sidebar::layout::hover_row(cx, window, "chat-command-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-command-1-copy"));
+    click(cx, window, "chat-command-1-copy");
+    assert_eq!(
+        cx.read_from_clipboard()
+            .and_then(|item| item.text())
+            .as_deref(),
+        Some(command),
+        "the command's own Copy copies it whole"
+    );
+}
+
+#[gpui_kit::test]
+fn a_group_and_its_first_step_name_their_own_nodes(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![
+            EventKind::TurnStarted,
+            call_again("t1", "cargo t", ToolStatus::InProgress),
+        ],
+    );
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 3,
+            at: Timestamp(29_000),
+            kind: call_again("t1", "cargo t", ToolStatus::Completed),
+        },
+    );
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
+    click(cx, window, "chat-turn-2");
+    wait_until(cx, |cx| shows(cx, window, "chat-work-2"));
+    assert!(
+        shows(cx, window, "chat-row-turn-meta-2"),
+        "the group's own time is a node of its own"
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-row-meta-2").as_deref(),
+        Some("28 s"),
+        "the first step keeps its own number, and the group does not take it"
+    );
+}
+
+#[gpui_kit::test]
+fn a_long_command_is_cut_on_a_word_at_the_narrowest_row(cx: &mut TestAppContext) {
+    let command = "cargo test --workspace --locked --all-targets";
+    let (window, _data) = chat_window(cx, vec![call_again("t1", command, ToolStatus::InProgress)]);
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(480.), gpui_kit::px(600.)),
+    );
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    assert_eq!(
+        label(cx, window, "chat-work-1"),
+        "Running command cargo test --workspace --locked… busy",
+        "a title wider than the narrowest row is cut on a word there, not at the row's edge"
+    );
+}
+
+#[gpui_kit::test]
+fn a_rows_body_starts_on_the_label_own_spine(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::Completed,
+            "Ran command",
+            Some(serde_json::json!({ "command": "ls" })),
+            Some("one"),
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-work-body-1"));
+    let row = bounds_of(cx, window, "chat-work-1").origin.x;
+    let body = bounds_of(cx, window, "chat-work-body-1").origin.x;
+    assert_eq!(
+        (body - row).as_f32(),
+        24.,
+        "the body's words start on the label's own spine, 16 of slot and 8 of gap"
     );
 }

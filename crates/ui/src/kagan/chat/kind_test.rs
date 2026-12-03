@@ -211,4 +211,9 @@ fn a_fence_goes_and_a_line_that_only_looks_like_one_stays() {
     assert_eq!(unfenced("one\n```\ntwo"), "one\n```\ntwo");
     assert_eq!(unfenced("```\nunclosed"), "unclosed");
     assert_eq!(unfenced("plain"), "plain");
+    assert_eq!(
+        unfenced("```console\r\none\r\ntwo\r\n```").lines().next(),
+        Some("one"),
+        "a fence written with CRLF leaves no blank first line"
+    );
 }

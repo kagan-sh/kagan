@@ -23,8 +23,9 @@ use gpui_kit::{
 use super::pick;
 use crate::kagan::chat::kind::cut;
 
-// The most of a command a row shows before the row's own edge cuts it.
-const SHOWN: usize = 120;
+// The most of a title a row shows, in the narrowest column a chat can have: the row's own edge
+// would otherwise cut the last word in half. The tooltip carries the whole title.
+const SHOWN: usize = 38;
 
 pub(super) struct Face {
     pub(super) id: gpui_kit::ElementId,
@@ -104,7 +105,7 @@ pub(super) fn face(
                     .pt(px(6.))
                     .when(rail, |body| {
                         body.ml(px(10.))
-                            .pl(px(12.))
+                            .pl(px(13.))
                             .border_l_1()
                             .border_color(cx.theme().border)
                     })
@@ -116,14 +117,16 @@ pub(super) fn face(
 }
 
 fn line(
-    face: Face,
+    mut face: Face,
     focus: &gpui_kit::FocusHandle,
     toggle: Rc<dyn Fn(&mut App)>,
     cx: &mut App,
 ) -> impl IntoElement {
-    let name = face.title.as_ref().map_or_else(
+    // One cut serves the row's name and the title it draws, so neither is shorter than the other.
+    let shown = face.title.as_deref().map(|title| cut(title, SHOWN));
+    let name = shown.as_ref().map_or_else(
         || face.label.clone(),
-        |title| format!("{} {}", face.label, cut(title, SHOWN)),
+        |title| format!("{} {title}", face.label),
     );
     let name = match face.state {
         Some(word) => format!("{name} {word}"),
@@ -134,7 +137,8 @@ fn line(
         pick(face.fold.open(), "expanded", "collapsed"),
         face.tone.word()
     );
-    let tooltip = face.title.clone();
+    let tooltip = face.title.take();
+    face.title = shown;
     let id = face.id.clone();
     let expandable = face.fold.expandable();
     let toggle: Rc<dyn Fn(&mut App)> = if expandable { toggle } else { Rc::new(|_| {}) };
@@ -158,6 +162,7 @@ fn line(
         .gap_2()
         .pr_2()
         .rounded(cx.theme().radius)
+        .overflow_hidden()
         .when_some(tooltip, |line, tip| {
             line.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         })
@@ -199,6 +204,15 @@ fn lead(face: &Face, cx: &App) -> gpui_kit::Div {
             .bg(cx.theme().list_hover)
             .child(chevron(false, cx)),
     )
+}
+
+// A group's id is its first step's, so a node names its row's kind as well as its id.
+fn node(key: RowKey, part: &str) -> ElementId {
+    match key {
+        RowKey::Row(id) => ElementId::Name(format!("chat-row-{part}-{id}").into()),
+        RowKey::Bundle(id) => ElementId::Name(format!("chat-row-bundle-{part}-{id}").into()),
+        RowKey::Turn(id) => ElementId::Name(format!("chat-row-turn-{part}-{id}").into()),
+    }
 }
 
 pub(crate) fn chevron(open: bool, cx: &App) -> AnyElement {
@@ -262,7 +276,7 @@ fn content(
             .text_ellipsis()
             .whitespace_nowrap()
             .text_color(muted)
-            .child(cut(&text, SHOWN));
+            .child(text);
         let title = if face.title_mono {
             title
                 .font_family(cx.theme().mono_font_family.clone())
@@ -296,11 +310,8 @@ fn content(
     }
     // The state word sits in the row's right-hand slot, so it never reads as part of the command.
     if face.state.is_some() || face.meta.is_some() {
-        let id = match face.key {
-            RowKey::Row(id) | RowKey::Bundle(id) | RowKey::Turn(id) => id,
-        };
-        let word_id = ElementId::Name(format!("chat-row-word-{id}").into());
-        let meta_id = ElementId::Name(format!("chat-row-meta-{id}").into());
+        let word_id = node(face.key, "word");
+        let meta_id = node(face.key, "meta");
         line = line.child(
             h_flex()
                 .ml_auto()

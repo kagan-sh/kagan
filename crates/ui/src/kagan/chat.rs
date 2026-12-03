@@ -554,7 +554,7 @@ fn row_at(
         .unwrap_or(false);
     let live = weak
         .read_with(cx, |this, cx| {
-            this.answering(cx) && index + 1 == this.transcript.rows.len()
+            this.running(cx) && index + 1 == this.transcript.rows.len()
         })
         .unwrap_or(false);
     div()

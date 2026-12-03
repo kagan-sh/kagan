@@ -69,7 +69,7 @@ pub(super) fn row_element(
         RowKind::Work(tool) => work_row(row, tool, frame, weak, window, cx),
         RowKind::Bundle(members) => bundle_row(row, members, frame, weak, window, cx),
         RowKind::Notice(text) => super::notice_view(row.id, text, cx),
-        RowKind::Turn(turn) => turn_row(row, turn, open, weak, window, cx),
+        RowKind::Turn(turn) => turn_row(row, turn, frame, weak, window, cx),
     }
 }
 
@@ -314,7 +314,7 @@ fn current(members: &[Rc<Row>]) -> Option<String> {
 pub(super) fn turn_row(
     row: &Row,
     turn: &TurnRow,
-    open: bool,
+    frame: Frame,
     weak: &WeakEntity<ChatView>,
     window: &mut Window,
     cx: &mut App,
@@ -326,11 +326,20 @@ pub(super) fn turn_row(
         running,
         members,
     } = turn;
+    // The group works only while its thread can still answer: a turn whose thread stopped before
+    // its own end event, because kagan quit, is over and reads `stopped`.
+    let stopped = *running && !frame.live;
+    let running = *running && frame.live;
+    let outcome = if stopped {
+        TurnOutcome::Interrupted
+    } else {
+        *outcome
+    };
     let span = span_text(kind::span_of(*from, *to));
     let steps = members.len();
     // Running and done read as the same group: the live row says what it is doing, and the fold
     // says what it did.
-    let label = if *running {
+    let label = if running {
         format!("Working · {steps} {}", plural(steps, "step", "steps"))
     } else {
         match outcome {
@@ -342,14 +351,15 @@ pub(super) fn turn_row(
             ),
         }
     };
-    let tone = match (*running, outcome) {
+    let tone = match (running, outcome) {
         (true, _) => Tone::Busy,
         (false, TurnOutcome::Failed) => Tone::Failed,
         (false, _) => Tone::Done,
     };
     // The failure that ended the turn keeps its body open inside the open fold.
-    let body =
-        open.then(|| members_under(members, *outcome == TurnOutcome::Failed, weak, window, cx));
+    let body = frame
+        .open
+        .then(|| members_under(members, outcome == TurnOutcome::Failed, weak, window, cx));
     face(
         Face {
             id: named("turn", row.id),
@@ -363,9 +373,9 @@ pub(super) fn turn_row(
             meta: running.then_some(span),
             icons: Vec::new(),
             word: "turn",
-            fold: Fold::of(!members.is_empty(), open),
+            fold: Fold::of(!members.is_empty(), frame.open),
             tone,
-            state: if *running { None } else { state_of(tone) },
+            state: if running { None } else { state_of(tone) },
             weight: FontWeight::MEDIUM,
             rail: true,
             body,

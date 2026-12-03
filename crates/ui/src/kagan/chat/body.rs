@@ -57,6 +57,9 @@ pub(super) fn work_body(
     )
     .then(|| args(tool, more, row, weak, cx))
     .flatten();
+    let command = matches!(kind, WorkKind::Execute)
+        .then(|| command_out(row, tool, cx))
+        .flatten();
     div()
         .id(gpui_kit::ElementId::Name(
             format!("chat-work-body-{row}").into(),
@@ -66,6 +69,7 @@ pub(super) fn work_body(
         .flex()
         .flex_col()
         .min_w_0()
+        .children(command)
         .children(args)
         .children(output)
         .children(link)
@@ -335,11 +339,11 @@ fn value_text(value: &serde_json::Value) -> String {
     }
 }
 
-fn output_fact(text: &str) -> Facts {
+fn output_fact(text: &str, word: &'static str) -> Facts {
     Facts {
         role: gpui_kit::Role::Label,
         value: Some(text.to_owned().into()),
-        ..Facts::button("Output")
+        ..Facts::button(word)
     }
 }
 
@@ -347,6 +351,7 @@ fn output_fact(text: &str) -> Facts {
 // the person sees.
 fn output_block(
     name: &str,
+    word: &'static str,
     lines: Vec<AnyElement>,
     text: String,
     terminal: bool,
@@ -380,19 +385,20 @@ fn output_block(
         .id(id)
         .group("chat-block")
         .relative()
-        .ui_observe_as(output_fact(&text))
+        .ui_observe_as(output_fact(&text, word))
         .child(block)
-        .child(copy_block(name, text, cx))
+        .child(copy_block(name, text, word, cx))
         .into_any_element()
 }
 
 // The block's Copy waits for the pointer, like a message's, and sits over the block's top right
 // on its own chip so it reads on the terminal's dark fill as well as the quieter one.
-fn copy_block(name: &str, text: String, cx: &mut App) -> AnyElement {
+fn copy_block(name: &str, text: String, word: &'static str, cx: &mut App) -> AnyElement {
     let id = format!("{name}-copy");
+    let label = format!("Copy the {}", word.to_lowercase());
     div()
         .id(gpui_kit::ElementId::Name(id.clone().into()))
-        .ui_observe_as(Facts::button("Copy output"))
+        .ui_observe_as(Facts::button(label.clone()))
         .absolute()
         .top(px(2.))
         .right(px(2.))
@@ -405,7 +411,7 @@ fn copy_block(name: &str, text: String, cx: &mut App) -> AnyElement {
                 .small()
                 .ghost()
                 .icon(gpui_kit::assets::IconName::Copy)
-                .tooltip("Copy the output")
+                .tooltip(label)
                 .on_click(move |_, _, cx| {
                     cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone()));
                 }),
@@ -419,11 +425,30 @@ fn output_line(line: &str) -> gpui_kit::Div {
         .child(SharedString::from(line.to_owned()))
 }
 
+// A command reads here in full, newlines and all: the row's title is one line, so a heredoc has
+// nowhere else to be read.
+fn command_out(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
+    let command = kind::command(&tool.call)?;
+    let lines: Vec<&str> = command.lines().collect();
+    Some(output_block(
+        &format!("chat-command-{row}"),
+        "Command",
+        lines
+            .iter()
+            .map(|line| output_line(line).into_any_element())
+            .collect(),
+        lines.join("\n"),
+        false,
+        cx,
+    ))
+}
+
 fn plain_out(row: u64, output: Option<&str>, cx: &mut App) -> Option<AnyElement> {
     let output = output?;
     let lines: Vec<&str> = kind::unfenced(output).lines().take(OUTPUT_LINES).collect();
     Some(output_block(
         &format!("chat-output-{row}"),
+        "Output",
         lines
             .iter()
             .map(|line| output_line(line).into_any_element())
@@ -447,6 +472,7 @@ fn terminal_out(row: u64, output: Option<&str>, live: bool, cx: &mut App) -> Opt
     }
     Some(output_block(
         &format!("chat-terminal-{row}"),
+        "Output",
         lines
             .iter()
             .map(|line| output_line(line).into_any_element())
@@ -508,6 +534,7 @@ fn diff_out(
     }
     Some(output_block(
         &format!("chat-diff-{row}"),
+        "Diff",
         lines,
         copied,
         true,
