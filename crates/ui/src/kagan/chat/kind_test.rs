@@ -132,6 +132,26 @@ fn an_unrecognised_call_is_named_by_the_agents_own_tool() {
 }
 
 #[test]
+fn a_tool_name_a_row_cannot_hold_is_cut() {
+    let long = "a_name_that_goes_on_and_on_and_on";
+    let call = tool(Some(long), ToolKind::Other, "x", serde_json::json!({})).call;
+    assert_eq!(
+        label(&WorkKind::Other, &call, ToolStage::Settled),
+        "Used a_name_that_goes_on_and_on_…",
+        "the label keeps to its width, so the row's right end still fits"
+    );
+    assert_eq!(
+        badge(&WorkKind::Mcp {
+            server: long.into(),
+            tool: "read".into(),
+        })
+        .as_deref(),
+        Some("a_name_that_g…"),
+        "the badge is a chip, and it keeps to its own width too"
+    );
+}
+
+#[test]
 fn a_commands_title_is_one_line() {
     let row = tool(
         None,
@@ -159,6 +179,11 @@ fn a_row_shows_a_span_only_once_it_has_run() {
 fn a_title_is_cut_at_a_word() {
     assert_eq!(cut("one two three", 60), "one two three");
     assert_eq!(cut("one two three four", 9), "one two…");
+    assert_eq!(
+        cut("a_single_long_token_here", 10),
+        "a_single_…",
+        "a token with no space is cut anyway, and says so"
+    );
 }
 
 #[test]

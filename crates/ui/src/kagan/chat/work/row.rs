@@ -245,12 +245,10 @@ fn content(
         _ => muted,
     };
     let mut line = row.child(lead(&face, cx)).child(
-        // The label gives way like the title does, so a long name never pushes the row's own
-        // state word or its number past the row's edge, where it would be cut without an ellipsis.
+        // The label is what the row is, so it keeps its whole width: `kind::label` bounds the name
+        // it may carry, and the title is the one part that gives way.
         div()
-            .min_w_0()
-            .overflow_hidden()
-            .text_ellipsis()
+            .flex_none()
             .type_small(cx)
             .font_weight(face.weight)
             .whitespace_nowrap()
@@ -277,7 +275,10 @@ fn content(
     if let Some(badge) = face.badge {
         line = line.child(
             div()
-                .flex_none()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
                 .h(px(16.))
                 .px(px(4.))
                 .flex()

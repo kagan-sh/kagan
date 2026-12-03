@@ -1,6 +1,4 @@
-use std::collections::BTreeMap;
-use std::rc::Rc;
-use std::time::Duration;
+use std::{collections::BTreeMap, rc::Rc, time::Duration};
 
 use kg_domain::{
     Event, EventKind, PendingInteractionId, PlanEntry, Role, ThreadOption, Timestamp, ToolCall,
@@ -20,11 +18,11 @@ pub(super) struct Row {
 pub(super) enum RowKey {
     Row(u64),
     Bundle(u64),
-    // A turn's group is keyed apart from its steps, because its own id is its first step's.
     Turn(u64),
 }
 
 impl Row {
+    // A turn's group is keyed apart from its steps, because its own id is its first step's.
     pub(super) fn key(&self) -> RowKey {
         match self.kind {
             RowKind::Bundle(_) => RowKey::Bundle(self.id),
@@ -225,8 +223,7 @@ impl Transcript {
 
     // A finished turn's groups stop running, and the last one carries how the turn ended.
     fn turn_ended(&mut self, outcome: TurnOutcome) -> Fold {
-        let mut first = None;
-        let mut last = None;
+        let (mut first, mut last) = (None, None);
         for (index, row) in self.rows.iter_mut().enumerate() {
             if !matches!(&row.kind, RowKind::Turn(turn) if turn.running) {
                 continue;
@@ -546,11 +543,11 @@ fn bundle(rows: &mut Vec<Rc<Row>>, index: usize) -> usize {
 }
 
 fn joins(rows: &[Rc<Row>], index: usize) -> bool {
-    match rows.get(index).map(|row| &row.kind) {
-        Some(RowKind::Work(tool)) => tool.folds(),
-        Some(RowKind::Bundle(_)) => true,
+    rows.get(index).is_some_and(|row| match &row.kind {
+        RowKind::Work(tool) => tool.folds(),
+        RowKind::Bundle(_) => true,
         _ => false,
-    }
+    })
 }
 
 fn join(rows: &mut Vec<Rc<Row>>, first: usize) -> usize {

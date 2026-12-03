@@ -22,10 +22,11 @@ pub(super) fn icon(kind: &WorkKind) -> IconName {
     }
 }
 
-// What a call reads as when the agent gives no name kagan knows, and how much of a server's name
-// its badge shows before the row's own edge would cut it.
+// What a call reads as when the agent gives no name kagan knows, and how much of a name a row
+// shows: a row is one line, and a name is the one part an agent can make as long as it likes.
 const A_TOOL: &str = "a tool";
-const BADGE: usize = 24;
+const NAME: usize = 28;
+const BADGE: usize = 14;
 
 pub(crate) fn label(kind: &WorkKind, call: &ToolCall, stage: ToolStage) -> String {
     let word = match kind {
@@ -58,10 +59,11 @@ pub(crate) fn label(kind: &WorkKind, call: &ToolCall, stage: ToolStage) -> Strin
         ),
         WorkKind::Think => tell(stage, "Waiting to think", "Thinking", "Thought"),
         WorkKind::Mcp { server, tool } => {
+            let named = cut(&format!("{server}.{tool}"), NAME);
             return match stage {
-                ToolStage::Waiting => format!("Waiting to call {server}.{tool}"),
-                ToolStage::Running => format!("Calling {server}.{tool}"),
-                ToolStage::Settled => format!("Called {server}.{tool}"),
+                ToolStage::Waiting => format!("Waiting to call {named}"),
+                ToolStage::Running => format!("Calling {named}"),
+                ToolStage::Settled => format!("Called {named}"),
             };
         }
         WorkKind::Skill { .. } => tell(
@@ -73,7 +75,7 @@ pub(crate) fn label(kind: &WorkKind, call: &ToolCall, stage: ToolStage) -> Strin
         // A call kagan did not recognise still names its tool: the agent's own word for it is
         // better than `a tool`, and the row's title says what it did.
         WorkKind::Other => {
-            let name = call.name.as_deref().unwrap_or(A_TOOL);
+            let name = cut(call.name.as_deref().unwrap_or(A_TOOL), NAME);
             return match stage {
                 ToolStage::Waiting => format!("Waiting to use {name}"),
                 ToolStage::Running => format!("Using {name}"),
@@ -261,7 +263,10 @@ pub(crate) fn cut(text: &str, max: usize) -> String {
         }
     }
     if end == 0 {
-        return text.chars().take(max).collect();
+        return format!(
+            "{}…",
+            text.chars().take(max.saturating_sub(1)).collect::<String>()
+        );
     }
     format!("{}…", text[..end].trim_end())
 }

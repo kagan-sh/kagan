@@ -2658,14 +2658,15 @@ fn a_running_turn_reads_as_one_live_row(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_narrow_row_keeps_its_state_word_and_its_number_whole(cx: &mut TestAppContext) {
+fn the_narrowest_row_keeps_its_state_word_and_its_number_whole(cx: &mut TestAppContext) {
     let (window, _data) = chat_window(
         cx,
         vec![call_again("t1", "cargo t", ToolStatus::InProgress)],
     );
+    // The narrowest the window lets a chat's column be, where a row has the least room.
     cx.simulate_window_resize(
         window,
-        gpui_kit::size(gpui_kit::px(200.), gpui_kit::px(600.)),
+        gpui_kit::size(gpui_kit::px(480.), gpui_kit::px(600.)),
     );
     // A call that has been running for 28 s: the row's number is a span, with its unit.
     emit(
@@ -2700,7 +2701,7 @@ fn a_narrow_row_keeps_its_state_word_and_its_number_whole(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn a_long_tool_name_yields_so_the_rows_state_word_shows(cx: &mut TestAppContext) {
+fn a_long_tool_name_is_cut_so_the_rows_state_word_shows(cx: &mut TestAppContext) {
     let long = "a_name_that_goes_on_and_on".repeat(10);
     let (window, _data) = chat_window(
         cx,
@@ -2717,13 +2718,28 @@ fn a_long_tool_name_yields_so_the_rows_state_word_shows(cx: &mut TestAppContext)
             approval: None,
         })],
     );
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(480.), gpui_kit::px(600.)),
+    );
+    cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
     let row = bounds_of(cx, window, "chat-work-1");
     let word = bounds_of(cx, window, "chat-row-word-1");
     assert!(
         word.origin.x + word.size.width <= row.origin.x + row.size.width,
-        "the label yields, so the state word stays inside the row"
+        "a name the agent makes long is cut, so the state word stays inside the row"
     );
+    let name = label(cx, window, "chat-work-1");
+    assert!(
+        name.starts_with("Calling a_name_that_goes_on"),
+        "the row names the tool it is calling: {name}"
+    );
+    assert!(
+        name.contains('…'),
+        "the name is cut where it is too long: {name}"
+    );
+    assert!(name.ends_with("busy"), "the state word is whole: {name}");
 }
 
 #[gpui_kit::test]
