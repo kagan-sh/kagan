@@ -9,6 +9,7 @@ use gpui_kit::{
 use kg_domain::{PlanEntry, PlanStatus, ToolDiff};
 
 use crate::kagan::chat::ChatView;
+use crate::kagan::chat::kind;
 use crate::kagan::chat::part::ToolRow;
 use crate::theme::{Tone, TypeScale as _, added, terminal_color, type_mono};
 use crate::ui_observe::UiObserveExt as _;
@@ -56,6 +57,9 @@ pub(super) fn work_body(
     )
     .then(|| args(tool, more, row, weak, cx))
     .flatten();
+    let command = matches!(kind, WorkKind::Execute)
+        .then(|| command_out(row, tool, cx))
+        .flatten();
     div()
         .id(gpui_kit::ElementId::Name(
             format!("chat-work-body-{row}").into(),
@@ -65,6 +69,7 @@ pub(super) fn work_body(
         .flex()
         .flex_col()
         .min_w_0()
+        .children(command)
         .children(args)
         .children(output)
         .children(link)
@@ -334,18 +339,21 @@ fn value_text(value: &serde_json::Value) -> String {
     }
 }
 
-fn output_fact(lines: &[&str]) -> Facts {
+fn output_fact(text: &str, word: &'static str) -> Facts {
     Facts {
         role: gpui_kit::Role::Label,
-        value: Some(lines.join("\n").into()),
-        ..Facts::button("Output")
+        value: Some(text.to_owned().into()),
+        ..Facts::button(word)
     }
 }
 
+// A block states its text as its value and copies the same text, so neither can drift from what
+// the person sees.
 fn output_block(
     name: &str,
+    word: &'static str,
     lines: Vec<AnyElement>,
-    fact: Option<Facts>,
+    text: String,
     terminal: bool,
     cx: &mut App,
 ) -> AnyElement {
@@ -357,8 +365,7 @@ fn output_block(
         .overflow_y_scrollbar()
         .id(gpui_kit::ElementId::Name(format!("{name}-scroll").into()))
         .px_2()
-        .py_1_5()
-        .mb_1()
+        .py_1()
         .rounded(cx.theme().radius)
         .font_family(cx.theme().mono_font_family.clone())
         .text_size(px(type_mono(cx)));
@@ -374,14 +381,42 @@ fn output_block(
     }
     .children(lines)
     .into_any_element();
-    match fact {
-        Some(fact) => div()
-            .id(id)
-            .ui_observe_as(fact)
-            .child(block)
-            .into_any_element(),
-        None => div().id(id).child(block).into_any_element(),
-    }
+    div()
+        .id(id)
+        .group("chat-block")
+        .relative()
+        .ui_observe_as(output_fact(&text, word))
+        .child(block)
+        .child(copy_block(name, text, word, cx))
+        .into_any_element()
+}
+
+// The block's Copy waits for the pointer, like a message's, and sits over the block's top right
+// on its own chip so it reads on the terminal's dark fill as well as the quieter one.
+fn copy_block(name: &str, text: String, word: &'static str, cx: &mut App) -> AnyElement {
+    let id = format!("{name}-copy");
+    let label = format!("Copy the {}", word.to_lowercase());
+    div()
+        .id(gpui_kit::ElementId::Name(id.clone().into()))
+        .ui_observe_as(Facts::button(label.clone()))
+        .absolute()
+        .top(px(2.))
+        .right(px(2.))
+        .invisible()
+        .group_hover("chat-block", gpui_kit::Styled::visible)
+        .rounded(cx.theme().radius)
+        .bg(cx.theme().secondary)
+        .child(
+            Button::new(SharedString::from(format!("{id}-button")))
+                .small()
+                .ghost()
+                .icon(gpui_kit::assets::IconName::Copy)
+                .tooltip(label)
+                .on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone()));
+                }),
+        )
+        .into_any_element()
 }
 
 fn output_line(line: &str) -> gpui_kit::Div {
@@ -390,25 +425,42 @@ fn output_line(line: &str) -> gpui_kit::Div {
         .child(SharedString::from(line.to_owned()))
 }
 
-fn plain_out(row: u64, output: Option<&str>, cx: &mut App) -> Option<AnyElement> {
-    let output = output?;
-    let lines: Vec<&str> = output.lines().take(OUTPUT_LINES).collect();
-    let fact = output_fact(&lines);
-    let block = output_block(
-        &format!("chat-output-{row}"),
+// A command reads here in full, newlines and all: the row's title is one line, so a heredoc has
+// nowhere else to be read.
+fn command_out(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
+    let command = kind::command(&tool.call)?;
+    let lines: Vec<&str> = command.lines().collect();
+    Some(output_block(
+        &format!("chat-command-{row}"),
+        "Command",
         lines
-            .into_iter()
+            .iter()
             .map(|line| output_line(line).into_any_element())
             .collect(),
-        Some(fact),
+        lines.join("\n"),
         false,
         cx,
-    );
-    Some(block)
+    ))
+}
+
+fn plain_out(row: u64, output: Option<&str>, cx: &mut App) -> Option<AnyElement> {
+    let output = output?;
+    let lines: Vec<&str> = kind::unfenced(output).lines().take(OUTPUT_LINES).collect();
+    Some(output_block(
+        &format!("chat-output-{row}"),
+        "Output",
+        lines
+            .iter()
+            .map(|line| output_line(line).into_any_element())
+            .collect(),
+        lines.join("\n"),
+        false,
+        cx,
+    ))
 }
 
 fn terminal_out(row: u64, output: Option<&str>, live: bool, cx: &mut App) -> Option<AnyElement> {
-    let output = output?;
+    let output = kind::unfenced(output?);
     // A running command shows its newest lines, so the body stays at the bottom as it streams.
     let mut lines: Vec<&str> = if live {
         output.lines().rev().take(OUTPUT_LINES).collect()
@@ -418,18 +470,17 @@ fn terminal_out(row: u64, output: Option<&str>, live: bool, cx: &mut App) -> Opt
     if live {
         lines.reverse();
     }
-    let fact = output_fact(&lines);
-    let block = output_block(
+    Some(output_block(
         &format!("chat-terminal-{row}"),
+        "Output",
         lines
-            .into_iter()
+            .iter()
             .map(|line| output_line(line).into_any_element())
             .collect(),
-        Some(fact),
+        lines.join("\n"),
         true,
         cx,
-    );
-    Some(block)
+    ))
 }
 
 fn thought_text(row: u64, text: &str, cx: &mut App) -> Option<AnyElement> {
@@ -447,6 +498,7 @@ fn diff_out(
     }
     let foreground = terminal_color(kg_core::Color::Foreground, cx);
     let mut lines: Vec<AnyElement> = Vec::new();
+    let mut copied = String::new();
     for diff in diffs {
         let text =
             similar::TextDiff::from_lines(diff.old.as_deref().unwrap_or_default(), &diff.new)
@@ -466,6 +518,8 @@ fn diff_out(
                     foreground
                 };
             lines.push(output_line(line).text_color(color).into_any_element());
+            copied.push_str(line);
+            copied.push('\n');
         }
         if lines.len() >= DIFF_LINES {
             lines.push(
@@ -480,8 +534,9 @@ fn diff_out(
     }
     Some(output_block(
         &format!("chat-diff-{row}"),
+        "Diff",
         lines,
-        None,
+        copied,
         true,
         cx,
     ))

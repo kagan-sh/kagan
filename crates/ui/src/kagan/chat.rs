@@ -7,9 +7,9 @@ use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerStat
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StyleRefinement, Styled as _,
-    Subscription, Window, div, px,
+    AnyElement, App, AppContext as _, Bounds, Context, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
+    StyleRefinement, Styled as _, Subscription, Window, div, px,
 };
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{Event, Op, ThreadId, ThreadOp, program_label};
@@ -41,6 +41,9 @@ pub(crate) use kind::{cut, step};
 
 pub(crate) const CONTEXT: &str = "Chat";
 
+// The inset each transcript row carries, so the kit's bar at the panel's edge never sits on a word.
+const ROW_INSET: f32 = 16.;
+
 // The waiting message the person is rewriting, with its own box and the Enter that saves it.
 pub(super) struct Editing {
     pub(super) message: u64,
@@ -63,6 +66,8 @@ pub(crate) struct ChatView {
     // The waiting message being rewritten, when one is.
     editing: Option<Editing>,
     working: bool,
+    // The width the transcript's rows had at the last paint, which a row cuts its title to.
+    row_width: Option<f32>,
     notice: Option<SharedString>,
     sending: Option<gpui_kit::Task<()>>,
     cards: above::Cards,
@@ -162,6 +167,7 @@ impl ChatView {
             option_menu: None,
             editing: None,
             working: false,
+            row_width: None,
             notice: None,
             sending: None,
             cards: above::Cards::default(),
@@ -521,14 +527,14 @@ impl ChatView {
         let empty = self.transcript.rows.is_empty();
         let empty_text = composer::empty_text(self, cx);
         let tick_column = ticks::column(self, &weak, cx);
-        // One rhythm for the whole transcript: 8 px at its ends, then 12 px under every top-level
+        // One rhythm for the whole transcript: 8 px at its ends, then 8 px under every top-level
         // row, so a turn, its answer and the next turn read as three blocks. The scroller fills the
         // panel and every row carries the 16 px inset, so the bar sits at the panel's edge and the
         // words stay in the one column the box uses.
         let list = MessageScroller::new("chat-rows", scroller, move |index, window, cx| {
             row_at(&weak, index, window, cx)
         })
-        .with_row_style(StyleRefinement::default().px(px(16.)).pb(px(0.)))
+        .with_row_style(StyleRefinement::default().px(px(ROW_INSET)).pb(px(0.)))
         .with_list_style(StyleRefinement::default().pt(px(8.)).pb(px(8.)))
         .with_bottom_fade(cx.theme().background)
         .with_jump_button_label("Jump to latest");
@@ -564,7 +570,31 @@ impl ChatView {
                             )
                     })
                     .when(!empty, |column| {
-                        column.child(div().flex_1().min_h_0().child(list))
+                        // A row cuts its title to the width it had at the last paint, so the list
+                        // tells the view how wide it is.
+                        let measured = cx.weak_entity();
+                        column.child(
+                            div()
+                                .flex_1()
+                                .min_h_0()
+                                .on_children_prepainted(
+                                    move |bounds: Vec<Bounds<Pixels>>, _, cx| {
+                                        let width = bounds
+                                            .first()
+                                            .map(|b| b.size.width.as_f32() - 2. * ROW_INSET);
+                                        _ = measured.update(cx, |this, cx| {
+                                            if this.row_width != width {
+                                                this.row_width = width;
+                                                // A width fixed during paint is the next frame's:
+                                                // ask for that frame, once.
+                                                let view = cx.entity_id();
+                                                cx.defer(move |cx| cx.notify(view));
+                                            }
+                                        });
+                                    },
+                                )
+                                .child(list),
+                        )
                     }),
             )
             .children(tick_column)
@@ -596,7 +626,7 @@ fn row_at(
             )
         })
         .unwrap_or((None, true));
-    let gap = if tail { 0. } else { 12. };
+    let gap = if tail { 0. } else { 8. };
     let Some(row) = row else {
         return column()
             .pb(px(gap))
@@ -608,12 +638,12 @@ fn row_at(
         .unwrap_or(false);
     let live = weak
         .read_with(cx, |this, cx| {
-            this.answering(cx) && index + 1 == this.transcript.rows.len()
+            this.running(cx) && index + 1 == this.transcript.rows.len()
         })
         .unwrap_or(false);
     column()
         .pb(px(gap))
-        .child(work::row_element(&row, open, live, false, weak, window, cx))
+        .child(work::row_element(&row, open, live, 0., weak, window, cx))
         .into_any_element()
 }
 

@@ -15,12 +15,37 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    AnyElement, App, ElementId, FocusHandle, Font, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Styled as _, TextRun, Window, div, px,
 };
 
 use super::pick;
+use crate::kagan::chat::kind::cut;
+
+// The row's own geometry: its 16-point leading slot, the 8-point gaps between its parts and the
+// 8-point inset at its right. A title's cut needs what its own row has left.
+const LEAD: f32 = 16.;
+const GAP: f32 = 8.;
+const INSET: f32 = 8.;
+// The points a row's body sets its steps in from the row's own edge: the rail's 10-point margin,
+// its 1-point border and its 13-point padding, or a nested body's own 12-point padding.
+const RAIL_MARGIN: f32 = 10.;
+const RAIL_PAD: f32 = 13.;
+const NESTED_PAD: f32 = 12.;
+// The right-hand slot's 12-point left padding, the 6 between its word and its time, and the
+// badge's 4-point padding either side plus its 1-point border.
+const SLOT_PAD: f32 = 12.;
+const SLOT_GAP: f32 = 6.;
+const BADGE_PAD: f32 = 10.;
+
+pub(super) fn body_indent(rail: bool) -> f32 {
+    if rail {
+        RAIL_MARGIN + 1. + RAIL_PAD
+    } else {
+        NESTED_PAD
+    }
+}
 
 pub(super) struct Face {
     pub(super) id: gpui_kit::ElementId,
@@ -28,6 +53,8 @@ pub(super) struct Face {
     pub(super) icon: IconName,
     pub(super) label: String,
     pub(super) title: Option<String>,
+    // The whole name behind a label that cut it, for the tooltip when the row draws no title.
+    pub(super) name: Option<String>,
     pub(super) title_mono: bool,
     pub(super) badge: Option<String>,
     pub(super) meta: Option<String>,
@@ -35,11 +62,113 @@ pub(super) struct Face {
     pub(super) word: &'static str,
     pub(super) fold: Fold,
     pub(super) tone: Tone,
+    // The word a row says at its right end for its state, when its label does not already say it.
+    pub(super) state: Option<&'static str>,
     pub(super) weight: FontWeight,
     // A body hangs off one 1 px rail under its own header. A row already inside a fold draws no
     // second rail, so the transcript never stacks rails level after level.
     pub(super) rail: bool,
+    // The points the row sits in from the transcript's row width, so its title is cut to the room
+    // this row really has.
+    pub(super) indent: f32,
     pub(super) body: Option<AnyElement>,
+}
+
+// Nothing depends on colour: a busy or failed row carries its status as a word too.
+pub(super) fn state_of(tone: Tone) -> Option<&'static str> {
+    matches!(tone, Tone::Busy | Tone::Failed).then(|| tone.word())
+}
+
+// A row's title is the one part that gives way, so it is cut on a word to the room the row has
+// left after the points it sits in, its leading slot, its label, its badge and its right-hand
+// slot; the tooltip carries the whole title.
+fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx: &App) -> String {
+    let Some(width) = width else {
+        return title.to_owned();
+    };
+    let mono = face.title_mono;
+    let family = if mono {
+        cx.theme().mono_font_family.clone()
+    } else {
+        cx.theme().font_family.clone()
+    };
+    let size = crate::theme::type_small(cx);
+    let room = room(face, width, window, cx);
+    let full = text_width(title, &family, size, FontWeight::NORMAL, window);
+    if full <= room {
+        return title.to_owned();
+    }
+    // The longest cut that fits, searched by count because only a measured cut can say so.
+    let mut fits = |keep: usize| {
+        text_width(&cut(title, keep), &family, size, FontWeight::NORMAL, window) <= room
+    };
+    let (mut lo, mut hi) = (0, title.chars().count());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if fits(mid) {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    cut(title, lo)
+}
+
+// The points a row's title has: the row's width less the points it sits in, its 16-point slot,
+// its label, its badge and its right-hand slot, and the 8-point gap in front of each.
+fn room(face: &Face, width: f32, window: &mut Window, cx: &App) -> f32 {
+    let ui = cx.theme().font_family.clone();
+    let small = crate::theme::type_small(cx);
+    let caption = crate::theme::type_caption(cx);
+    let mut spare = width
+        - face.indent
+        - INSET
+        - LEAD
+        - GAP
+        - text_width(&face.label, &ui, small, face.weight, window)
+        - GAP;
+    if let Some(badge) = face.badge.as_deref() {
+        spare -= GAP + BADGE_PAD + text_width(badge, &ui, caption, FontWeight::NORMAL, window);
+    }
+    if face.state.is_some() || face.meta.is_some() {
+        spare -= GAP + SLOT_PAD;
+        if let Some(word) = face.state {
+            spare -= text_width(word, &ui, caption, FontWeight::NORMAL, window);
+        }
+        if face.state.is_some() && face.meta.is_some() {
+            spare -= SLOT_GAP;
+        }
+        if let Some(meta) = face.meta.as_deref() {
+            spare -= text_width(meta, &ui, caption, FontWeight::NORMAL, window);
+        }
+    }
+    spare
+}
+
+fn text_width(
+    text: &str,
+    family: &SharedString,
+    size: f32,
+    weight: FontWeight,
+    window: &mut Window,
+) -> f32 {
+    let run = TextRun {
+        len: text.len(),
+        font: Font {
+            family: family.clone(),
+            weight,
+            ..Default::default()
+        },
+        color: Hsla::default(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(SharedString::from(text), px(size), &[run], None)
+        .width()
+        .as_f32()
 }
 
 // What a row's body is doing: nothing to show, folded away, or open.
@@ -84,7 +213,7 @@ pub(super) fn face(
     };
     let body = face.body.take();
     let rail = face.rail;
-    let line = line(face, &focus, toggle, cx);
+    let line = line(face, &focus, toggle, weak, window, cx);
     div()
         .child(line)
         .when_some(body, |row, body| {
@@ -92,12 +221,12 @@ pub(super) fn face(
                 div()
                     .pt(px(6.))
                     .when(rail, |body| {
-                        body.ml(px(10.))
-                            .pl(px(12.))
+                        body.ml(px(RAIL_MARGIN))
+                            .pl(px(RAIL_PAD))
                             .border_l_1()
                             .border_color(cx.theme().border)
                     })
-                    .when(!rail, |body| body.pl(px(12.)))
+                    .when(!rail, |body| body.pl(px(NESTED_PAD)))
                     .child(body),
             )
         })
@@ -105,18 +234,24 @@ pub(super) fn face(
 }
 
 fn line(
-    face: Face,
+    mut face: Face,
     focus: &gpui_kit::FocusHandle,
     toggle: Rc<dyn Fn(&mut App)>,
+    weak: &WeakEntity<ChatView>,
+    window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
-    // Nothing depends on colour: a running or failed row carries its status as a word too.
-    let word = matches!(face.tone, Tone::Busy | Tone::Failed).then(|| face.tone.word());
-    let name = face.title.as_ref().map_or_else(
+    // One cut serves the row's name and the title it draws, so neither is shorter than the other.
+    let width = weak.read_with(cx, |this, _| this.row_width).ok().flatten();
+    let shown = face
+        .title
+        .as_deref()
+        .map(|title| cut_to(title, &face, width, window, cx));
+    let name = shown.as_ref().map_or_else(
         || face.label.clone(),
-        |title| format!("{} {}", face.label, title),
+        |title| format!("{} {title}", face.label),
     );
-    let name = match word {
+    let name = match face.state {
         Some(word) => format!("{name} {word}"),
         None => name,
     };
@@ -125,13 +260,15 @@ fn line(
         pick(face.fold.open(), "expanded", "collapsed"),
         face.tone.word()
     );
-    let tooltip = face.title.clone();
+    let tooltip = face.title.take().or(face.name.take());
+    face.title = shown;
     let id = face.id.clone();
     let expandable = face.fold.expandable();
     let toggle: Rc<dyn Fn(&mut App)> = if expandable { toggle } else { Rc::new(|_| {}) };
     let hint = SharedString::from(face.word);
-    let row = disclosure(id, focus, face.fold.open(), expandable, toggle, cx);
+    let row = disclosure(id, focus, toggle, cx);
     content(row, face, cx)
+        .group("chat-row")
         .ui_observe_as(Facts {
             role: gpui_kit::Role::Button,
             name: name.into(),
@@ -148,32 +285,76 @@ fn line(
         .gap_2()
         .pr_2()
         .rounded(cx.theme().radius)
+        .overflow_hidden()
         .when_some(tooltip, |line, tip| {
             line.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         })
 }
 
+// The one slot a row leads with: its kind, the state it is in, or the chevron that opens it. The
+// chevron takes the slot while the pointer is on the row, so no row ever shows two icons.
+fn lead(face: &Face, cx: &App) -> gpui_kit::Div {
+    let muted = cx.theme().muted_foreground;
+    let glyph = match (face.tone, face.fold.open()) {
+        (_, true) => chevron(true, cx),
+        (Tone::Waiting | Tone::Busy | Tone::Failed, false) => face.tone.mark(cx),
+        _ => Icon::new(face.icon)
+            .xsmall()
+            .text_color(muted)
+            .into_any_element(),
+    };
+    let slot = div()
+        .w(px(16.))
+        .h_full()
+        .flex_none()
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(glyph);
+    if !face.fold.expandable() || face.fold.open() {
+        return slot;
+    }
+    slot.child(
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .invisible()
+            .group_hover("chat-row", gpui_kit::Styled::visible)
+            .bg(cx.theme().list_hover)
+            .child(chevron(false, cx)),
+    )
+}
+
+// A group's id is its first step's, so a node names its row's kind as well as its id.
+fn node(key: RowKey, part: &str) -> ElementId {
+    match key {
+        RowKey::Row(id) => ElementId::Name(format!("chat-row-{part}-{id}").into()),
+        RowKey::Bundle(id) => ElementId::Name(format!("chat-row-bundle-{part}-{id}").into()),
+        RowKey::Turn(id) => ElementId::Name(format!("chat-row-turn-{part}-{id}").into()),
+    }
+}
+
+pub(crate) fn chevron(open: bool, cx: &App) -> AnyElement {
+    Icon::new(if open {
+        IconName::ChevronDown
+    } else {
+        IconName::ChevronRight
+    })
+    .xsmall()
+    .text_color(cx.theme().muted_foreground)
+    .into_any_element()
+}
+
 pub(crate) fn disclosure(
     id: ElementId,
     focus: &FocusHandle,
-    open: bool,
-    has_body: bool,
     toggle: Rc<dyn Fn(&mut App)>,
     cx: &App,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let muted = cx.theme().muted_foreground;
-    let chevron = if has_body {
-        Icon::new(if open {
-            IconName::ChevronDown
-        } else {
-            IconName::ChevronRight
-        })
-        .xsmall()
-        .text_color(muted)
-        .into_any_element()
-    } else {
-        div().w(px(12.)).flex_none().into_any_element()
-    };
     let on_key = toggle.clone();
     div()
         .id(id)
@@ -186,7 +367,6 @@ pub(crate) fn disclosure(
                 on_key(cx);
             }
         })
-        .child(chevron)
 }
 
 fn content(
@@ -195,26 +375,18 @@ fn content(
     cx: &mut App,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let muted = cx.theme().muted_foreground;
-    let foreground = cx.theme().foreground;
     let label_color = match (face.tone, face.fold.open()) {
         (Tone::Failed, _) => Tone::Failed.color(cx),
         (Tone::Busy, _) => Tone::Busy.color(cx),
-        (_, true) => foreground,
+        (_, true) => cx.theme().foreground,
         _ => muted,
     };
-    let mut line = row.child(
+    let mut line = row.child(lead(&face, cx)).child(
+        // The label is what the row is, so it keeps its whole width: `kind::label` bounds the name
+        // it may carry, and the title is the one part that gives way.
         div()
-            .w(px(16.))
-            .flex()
-            .justify_center()
-            .child(Icon::new(face.icon).xsmall().text_color(muted)),
-    );
-    if matches!(face.tone, Tone::Busy | Tone::Waiting | Tone::Failed) {
-        line = line.child(div().flex_none().child(face.tone.mark(cx)));
-    }
-    line = line.child(
-        div()
-            .type_body(cx)
+            .flex_none()
+            .type_small(cx)
             .font_weight(face.weight)
             .whitespace_nowrap()
             .text_color(label_color)
@@ -222,11 +394,13 @@ fn content(
     );
     if let Some(text) = face.title {
         let title = div()
+            .id(node(face.key, "title"))
+            .ui_container()
             .min_w_0()
             .overflow_hidden()
             .text_ellipsis()
             .whitespace_nowrap()
-            .text_color(foreground)
+            .text_color(muted)
             .child(text);
         let title = if face.title_mono {
             title
@@ -240,7 +414,10 @@ fn content(
     if let Some(badge) = face.badge {
         line = line.child(
             div()
-                .flex_none()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
                 .h(px(16.))
                 .px(px(4.))
                 .flex()
@@ -257,13 +434,9 @@ fn content(
         line = line.child(div().flex().flex_none().gap(px(2.)).children(face.icons));
     }
     // The state word sits in the row's right-hand slot, so it never reads as part of the command.
-    let state = matches!(face.tone, Tone::Busy | Tone::Failed).then(|| face.tone.word());
-    if state.is_some() || face.meta.is_some() {
-        let word_id = match face.key {
-            RowKey::Row(id) | RowKey::Bundle(id) => {
-                ElementId::Name(format!("chat-row-word-{id}").into())
-            }
-        };
+    if face.state.is_some() || face.meta.is_some() {
+        let word_id = node(face.key, "word");
+        let meta_id = node(face.key, "meta");
         line = line.child(
             h_flex()
                 .ml_auto()
@@ -271,7 +444,7 @@ fn content(
                 .flex_none()
                 .items_center()
                 .gap(px(6.))
-                .when_some(state, |slot, word| {
+                .when_some(face.state, |slot, word| {
                     slot.child(
                         div()
                             .id(word_id)
@@ -285,6 +458,8 @@ fn content(
                 })
                 .children(face.meta.map(|meta| {
                     div()
+                        .id(meta_id)
+                        .ui_observe_as(Facts::label(meta.clone(), meta.clone()))
                         .flex_none()
                         .whitespace_nowrap()
                         .type_caption(cx)

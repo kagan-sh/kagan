@@ -22,7 +22,13 @@ pub(super) fn icon(kind: &WorkKind) -> IconName {
     }
 }
 
-pub(crate) fn label(kind: &WorkKind, stage: ToolStage) -> String {
+// What a call reads as when the agent gives no name kagan knows, and how much of a name a row
+// shows: a row is one line, and a name is the one part an agent can make as long as it likes.
+const A_TOOL: &str = "a tool";
+const NAME: usize = 28;
+const BADGE: usize = 14;
+
+pub(crate) fn label(kind: &WorkKind, call: &ToolCall, stage: ToolStage) -> String {
     let word = match kind {
         WorkKind::Read => tell(stage, "Waiting to read file", "Reading file", "Read file"),
         WorkKind::Search => tell(
@@ -53,10 +59,11 @@ pub(crate) fn label(kind: &WorkKind, stage: ToolStage) -> String {
         ),
         WorkKind::Think => tell(stage, "Waiting to think", "Thinking", "Thought"),
         WorkKind::Mcp { server, tool } => {
+            let named = cut(&format!("{server}.{tool}"), NAME);
             return match stage {
-                ToolStage::Waiting => format!("Waiting to call {server}.{tool}"),
-                ToolStage::Running => format!("Calling {server}.{tool}"),
-                ToolStage::Settled => format!("Called {server}.{tool}"),
+                ToolStage::Waiting => format!("Waiting to call {named}"),
+                ToolStage::Running => format!("Calling {named}"),
+                ToolStage::Settled => format!("Called {named}"),
             };
         }
         WorkKind::Skill { .. } => tell(
@@ -65,19 +72,33 @@ pub(crate) fn label(kind: &WorkKind, stage: ToolStage) -> String {
             "Loading skill",
             "Loaded skill",
         ),
-        WorkKind::Other => tell(
-            stage,
-            "Waiting to use a tool",
-            "Using a tool",
-            "Used a tool",
-        ),
+        // A call kagan did not recognise still names its tool: the agent's own word for it is
+        // better than `a tool`, and the row's title says what it did.
+        WorkKind::Other => {
+            let name = cut(call.name.as_deref().unwrap_or(A_TOOL), NAME);
+            return match stage {
+                ToolStage::Waiting => format!("Waiting to use {name}"),
+                ToolStage::Running => format!("Using {name}"),
+                ToolStage::Settled => format!("Used {name}"),
+            };
+        }
     };
     word.to_owned()
 }
 
-pub(super) fn badge(kind: &WorkKind) -> Option<String> {
+// The whole name a row's label may have cut, so the tooltip can still say it.
+pub(super) fn name(kind: &WorkKind, call: &ToolCall) -> Option<String> {
     match kind {
-        WorkKind::Mcp { server, .. } => Some(server.clone()),
+        WorkKind::Mcp { server, tool } => Some(format!("{server}.{tool}")),
+        WorkKind::Other => call.name.clone(),
+        _ => None,
+    }
+}
+
+pub(super) fn badge(kind: &WorkKind) -> Option<String> {
+    // The badge is a chip on one line: a server's whole name would widen the row past its edge.
+    match kind {
+        WorkKind::Mcp { server, .. } => Some(cut(server, BADGE)),
         WorkKind::Skill { .. } => Some("skill".into()),
         _ => None,
     }
@@ -97,40 +118,50 @@ pub(super) fn mono_title(kind: &WorkKind) -> bool {
     }
 }
 
+fn probe<'a>(call: &'a ToolCall, keys: &[&str]) -> Option<&'a str> {
+    keys.iter()
+        .find_map(|key| call.input.as_ref()?.get(*key)?.as_str())
+}
+
+// The command a call runs, whole: a row's title folds it to one line, so the body draws it too.
+pub(super) fn command(call: &ToolCall) -> Option<&str> {
+    probe(call, &["command", "cmd"])
+}
+
 pub(super) fn title(kind: &WorkKind, call: &ToolCall) -> Option<String> {
-    let probe = |keys: &[&str]| {
-        keys.iter().find_map(|key| {
-            call.input
-                .as_ref()
-                .and_then(|input| input.get(*key))
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned)
-        })
-    };
     let named = match kind {
-        WorkKind::Read => probe(&["file_path", "path"]),
-        WorkKind::Search => probe(&["pattern", "query", "glob"]),
-        WorkKind::Execute => probe(&["command", "cmd"]),
-        WorkKind::Edit | WorkKind::Delete | WorkKind::Move => probe(&["file_path", "path"])
+        WorkKind::Read => probe(call, &["file_path", "path"]).map(str::to_owned),
+        WorkKind::Search => probe(call, &["pattern", "query", "glob"]).map(str::to_owned),
+        WorkKind::Execute => command(call).map(str::to_owned),
+        WorkKind::Edit | WorkKind::Delete | WorkKind::Move => probe(call, &["file_path", "path"])
+            .map(str::to_owned)
             .or_else(|| {
                 call.diff
                     .first()
                     .map(|diff| file_name(&diff.path).to_owned())
             }),
-        WorkKind::Fetch => probe(&["url"]),
+        WorkKind::Fetch => probe(call, &["url"]).map(str::to_owned),
         WorkKind::Skill { name } => Some(name.clone()),
         WorkKind::Mcp { .. } | WorkKind::Think | WorkKind::Other => None,
     };
+    // A title the label already says is a repeat: `Used execute  execute` reads as a stutter.
     named
         .or_else(|| call.title.clone())
-        .map(|title| cut(&title, 120))
+        .filter(|title| Some(title.as_str()) != call.name.as_deref())
+        .map(|title| one_line(&title))
+}
+
+// A row's title is one line. A command may carry a heredoc, and a newline in the title would draw
+// its lines over the rows around it.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 pub(super) fn meta(kind: &WorkKind, tool: &ToolRow) -> Option<String> {
     let span = tool.span().map(span_text);
     let outcome = match kind {
         WorkKind::Read => tool.call.output.as_ref().map(|output| {
-            let lines = output.lines().count();
+            let lines = unfenced(output).lines().count();
             format!("{lines} {}", plural(lines, "line", "lines"))
         }),
         WorkKind::Execute => tool.call.output.as_deref().and_then(exit_word),
@@ -174,7 +205,10 @@ pub(super) fn title_of(tool: &ToolRow) -> Option<String> {
 // The word and the name a compact chat card shows for the work in progress.
 pub(crate) fn step(call: &ToolCall) -> (String, Option<String>) {
     let kind = of(call);
-    (label(&kind, stage_of(call.status)), title(&kind, call))
+    (
+        label(&kind, call, stage_of(call.status)),
+        title(&kind, call),
+    )
 }
 
 pub(crate) fn stage_of(status: Option<ToolStatus>) -> ToolStage {
@@ -209,6 +243,26 @@ fn file_name(path: &str) -> &str {
         .unwrap_or(path)
 }
 
+// An agent may wrap a command's output in a markdown fence. A block is already mono, so its fence
+// lines are noise; only a first line that opens one and a last line that closes it go.
+pub(super) fn unfenced(output: &str) -> &str {
+    let text = output.trim();
+    let Some(first) = text.lines().next() else {
+        return text;
+    };
+    if !first.trim_start().starts_with("```") {
+        return text;
+    }
+    let body = text[first.len()..].trim_start_matches(['\r', '\n']);
+    if body.trim() == "```" {
+        return "";
+    }
+    match body.rsplit_once('\n') {
+        Some((rest, last)) if last.trim() == "```" => rest,
+        _ => body,
+    }
+}
+
 pub(crate) fn cut(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_owned();
@@ -223,7 +277,10 @@ pub(crate) fn cut(text: &str, max: usize) -> String {
         }
     }
     if end == 0 {
-        return text.chars().take(max).collect();
+        return format!(
+            "{}…",
+            text.chars().take(max.saturating_sub(1)).collect::<String>()
+        );
     }
     format!("{}…", text[..end].trim_end())
 }
@@ -238,17 +295,23 @@ pub(super) fn span_text(span: Duration) -> String {
 }
 
 fn exit_word(output: &str) -> Option<String> {
-    let line = output.lines().rev().find(|line| !line.trim().is_empty())?;
-    let mut words = line.split_whitespace();
+    let line = unfenced(output)
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())?;
+    let mut words = line.split_whitespace().peekable();
     while let Some(word) = words.next() {
         let names_code = word.eq_ignore_ascii_case("exit") || word.eq_ignore_ascii_case("code");
-        if names_code
-            && let Some(code) = words.next().and_then(|word| {
-                word.trim_matches(|c: char| !c.is_ascii_digit())
-                    .parse::<u32>()
-                    .ok()
-            })
-        {
+        if !names_code {
+            continue;
+        }
+        // `exit code 0` names the code twice, so the next word must parse as the number.
+        let code = words.peek().and_then(|word| {
+            word.trim_matches(|c: char| !c.is_ascii_digit())
+                .parse::<u32>()
+                .ok()
+        });
+        if let Some(code) = code {
             return Some(format!("exit {code}"));
         }
     }

@@ -161,7 +161,7 @@ fn card(
         .rounded(cx.theme().radius)
         .bg(cx.theme().secondary)
         .child(
-            work::disclosure(id, &focus, head.open, true, toggle, cx)
+            work::disclosure(id, &focus, toggle, cx)
                 .ui_observe_as(Facts {
                     role: Role::Button,
                     name: head.name.into(),
@@ -183,6 +183,7 @@ fn card(
                 } else {
                     muted
                 })
+                .child(work::chevron(head.open, cx))
                 .child(Icon::new(head.icon).xsmall().text_color(muted))
                 .child(
                     div()
