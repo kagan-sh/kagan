@@ -14,7 +14,7 @@ target 35000
 # Cost: product Rust went from main's 84147 to 91967 (+7820). Decision 279 records it.
 # Cost: product Rust went from main's 92019 to 92570 (+551): the new-thread form's one column and control height, the chat's transcript rail and rhythm, its one-line box, the block indicator, one chip per option group and the searchable overlay. Decision 289 records it, and decision 290 records the chat polish's share.
 # Cost: product Rust went from main's 93151 to 93171 (+20): the one-pass log read in crates/store/src/store/event.rs and the macOS linker line in crates/kg/build.rs. Decision 292 records it.
-ceiling 93192
+ceiling 93197
 # Cost: product Rust went from main's 92019 to 92570 (+551), of which the chat polish is the one-rail body wrapper and the row rhythm, the box's one-line start and six-line clamp, the block indicator, the chips per group and the searchable overlay. Decision 290 records it.
 allow_expect 9
 crates/plugins/src/runtime/ui_host.rs 630

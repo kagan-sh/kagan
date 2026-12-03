@@ -139,6 +139,46 @@ fn a_shown_thread_that_goes_idle_is_never_needs_you(cx: &mut TestAppContext) {
     );
 }
 
+// A rebuilt row keeps turning: the busy mark draws the angle the window's clock is at, so a row
+// built again in the middle of a turn joins that turn instead of starting again at the top.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_rebuilt_busy_row_keeps_its_spinner_phase(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt;
+    let (_kagan, window, _data) = open(cx);
+    let folder = tempfile::tempdir().unwrap();
+    let program = folder.path().join("agent");
+    std::fs::write(
+        &program,
+        "#!/bin/sh\nprintf '\\033]2;\\342\\227\\220 work\\007'; sleep 30\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let thread = run_program(cx, &program.display().to_string());
+    let mark = format!("thread-mark-{}", thread.0);
+    wait_for_mark(cx, window, &mark, "busy");
+    let row = format!("thread-{}", thread.0);
+    let turn = |cx: &mut TestAppContext| {
+        click(cx, window, &row);
+        crate::theme::busy_mark_phase().expect("the busy row drew a mark that reports no angle")
+    };
+    let first = turn(cx);
+    cx.executor().advance_clock(Duration::from_millis(200));
+    let second = turn(cx);
+    assert_ne!(
+        first, second,
+        "a busy row rebuilt 200 ms into its turn drew the turn's first angle again, so the mark \
+         starts its own clock on every rebuild and stands still while the row is drawn again"
+    );
+    cx.executor().advance_clock(Duration::from_millis(200));
+    let third = turn(cx);
+    assert_ne!(
+        second, third,
+        "two busy rows rebuilt 200 ms apart drew the same angle, so the mark is not turning on the \
+         window's clock"
+    );
+}
+
 pub(in crate::tests) fn wait_for_mark(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,

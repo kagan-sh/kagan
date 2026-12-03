@@ -6,13 +6,16 @@ use gpui_kit::component::highlighter::{HighlightTheme, HighlightThemeStyle};
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Theme, ThemeConfig, ThemeConfigColors, ThemeMode,
 };
-use gpui_kit::{App, Hsla, SharedString, rgb};
+use gpui_kit::{
+    AnimationExt as _, App, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _,
+    Transformation, div, percentage, rgb,
+};
 use kg_domain::{Color, ThemeFile, Thread, ThreadStatus};
 
 use super::ThemeState;
 use super::palette::palette;
 use super::terminal;
-use crate::theme::{MARK_IDLE, REM_BASE, token_color};
+use crate::theme::{MARK_IDLE, REM_BASE, spin, token_color};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Shape {
     Spinner,
@@ -99,13 +102,21 @@ impl Tone {
 
     pub(crate) fn mark(self, cx: &App) -> gpui_kit::AnyElement {
         use gpui_kit::component::Sizable as _;
-        use gpui_kit::component::spinner::Spinner;
-        use gpui_kit::{IntoElement, ParentElement as _, Styled as _, div, px};
+        use gpui_kit::px;
         let color = self.color(cx);
         match self.shape() {
-            Shape::Spinner => Spinner::new()
-                .xsmall()
-                .color(cx.theme().foreground)
+            Shape::Spinner => div()
+                .child(
+                    Icon::new(IconName::Loader)
+                        .xsmall()
+                        .text_color(cx.theme().foreground)
+                        .with_animation("busy-spin", spin(), |icon, delta| {
+                            // The test recorder sees the angle the mark really drew.
+                            #[cfg(test)]
+                            crate::theme::drew_busy_mark(delta);
+                            icon.transform(Transformation::rotate(percentage(delta)))
+                        }),
+                )
                 .into_any_element(),
             Shape::Dot => div()
                 .size(px(MARK_IDLE))
