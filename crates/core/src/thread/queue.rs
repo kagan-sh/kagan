@@ -14,13 +14,24 @@ use super::acp;
 /// here instead of growing the window.
 const LIMIT: usize = 32;
 
-/// What a thread holds until its reply ends, oldest first. A row's id is never reused.
+/// What a thread holds until its reply ends, oldest first. A row's id is never reused while it or
+/// a later row is kept.
 #[derive(Default)]
 pub(crate) struct Queue {
     next: u64,
     rows: Vec<QueuedMessage>,
     /// The front row has left for its prompt, which is about to go: a send waits behind it.
     draining: bool,
+    /// A drain has taken a row and not yet released it: a second drain takes nothing.
+    sending: bool,
+}
+
+/// What a drain finds when it reaches for the front row.
+enum Next {
+    Row(QueuedMessage),
+    Empty,
+    /// A row is already out for its prompt.
+    Busy,
 }
 
 /// Where a waiting message goes: after the ones already waiting, or before them because it is
@@ -80,6 +91,7 @@ impl Queue {
     fn take_for_send(&mut self, id: u64) -> Option<(usize, QueuedMessage)> {
         let taken = self.take(id)?;
         self.draining = true;
+        self.sending = true;
         Some(taken)
     }
 
@@ -102,17 +114,22 @@ impl Queue {
         self.draining = !self.rows.is_empty();
     }
 
-    fn take_front(&mut self) -> Option<QueuedMessage> {
+    fn take_front(&mut self) -> Next {
+        if self.sending {
+            return Next::Busy;
+        }
         if self.rows.is_empty() {
             self.draining = false;
-            return None;
+            return Next::Empty;
         }
         self.draining = true;
-        Some(self.rows.remove(0))
+        self.sending = true;
+        Next::Row(self.rows.remove(0))
     }
 
     fn release(&mut self) {
         self.draining = false;
+        self.sending = false;
     }
 }
 
@@ -245,21 +262,22 @@ pub(crate) fn begin_drain(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut 
 /// store, before the prompt goes, so a crash in between loses the message rather than sending it
 /// twice.
 pub(crate) async fn drain(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) {
-    let row = this
+    let next = this
         .update(cx, |workspace, _| {
-            workspace
-                .runs
-                .get_mut(id)
-                .and_then(|run| run.queue.take_front())
+            workspace.runs.get_mut(id).map(|run| run.queue.take_front())
         })
         .ok()
         .flatten();
-    let Some(row) = row else {
-        release(this, id, cx);
-        return;
-    };
-    if let Err(error) = send_row(this, id, 0, row, cx).await {
-        eprintln!("kg: could not send a waiting message: {error}");
+    match next {
+        Some(Next::Row(row)) => {
+            if let Err(error) = send_row(this, id, 0, row, cx).await {
+                eprintln!("kg: could not send a waiting message: {error}");
+            }
+        }
+        // A drain already has a row out for its prompt; it sends the next one when that ends.
+        Some(Next::Busy) => {}
+        // Nothing left, or the thread is gone, so nothing holds a send now.
+        Some(Next::Empty) | None => release(this, id, cx),
     }
 }
 
@@ -419,7 +437,11 @@ pub(crate) async fn recover(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> 
     let rows = database.call(|store| store.queued_messages()).await?;
     this.update(cx, |workspace, _| {
         for (id, row) in rows {
-            workspace.run_mut(&id).queue.restored(row);
+            let queue = &mut workspace.run_mut(&id).queue;
+            queue.restored(row);
+            // The rows that waited own the turn until a session opens and drains the front one, so
+            // a send during the agent's start waits behind them.
+            queue.begin_drain();
         }
     })
     .map_err(closed)
@@ -450,5 +472,28 @@ impl Workspace {
                 cx.notify();
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{At, Next, Queue};
+
+    #[test]
+    fn a_drain_with_a_row_out_takes_nothing_else() {
+        let mut queue = Queue::default();
+        queue.hold("one".into(), At::End).unwrap();
+        queue.hold("two".into(), At::End).unwrap();
+        let Next::Row(first) = queue.take_front() else {
+            panic!("the front row goes")
+        };
+        assert_eq!(first.text, "one");
+        assert!(matches!(queue.take_front(), Next::Busy));
+        assert_eq!(queue.rows().len(), 1, "the second row still waits");
+        queue.release();
+        let Next::Row(second) = queue.take_front() else {
+            panic!("the second row goes once the first is out")
+        };
+        assert_eq!(second.text, "two");
     }
 }

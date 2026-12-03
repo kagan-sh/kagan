@@ -2318,15 +2318,28 @@ async fn a_restart_keeps_the_waiting_messages_in_order(cx: &mut TestAppContext) 
         ["two", "three"],
         "the open keeps both rows, in the order they send"
     );
+    // The agent runs but its session stays closed, so a send lands while the agent starts.
+    std::fs::write(agent.path("modes"), "hold_session\n").unwrap();
     op(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx)
         .await
         .unwrap();
-    // The agent's first turn after the restart holds, so the test ends it for the last row.
+    let told = said(&id, "four", cx).await;
+    assert!(
+        matches!(&told, OpResult::Text(text) if text.contains("Queued")),
+        "a send while the agent starts waits behind the kept rows: {told:?}"
+    );
+    assert_eq!(
+        waiting(&rows(&id, cx).await),
+        ["two", "three", "four"],
+        "the kept rows stay in front of the new message"
+    );
+    std::fs::write(agent.path("session-now"), "").unwrap();
+    // The agent's first turn after the restart holds, so the test ends it for the next row.
     wait_for_users(&id, &["one", "two"], cx).await;
     op(Op::Thread(ThreadOp::Cancel { id: id.clone() }), cx)
         .await
         .unwrap();
-    wait_for_users(&id, &["one", "two", "three"], cx).await;
+    wait_for_users(&id, &["one", "two", "three", "four"], cx).await;
     assert!(
         rows(&id, cx).await.is_empty(),
         "every kept row went once and only once: {:?}",
@@ -2573,7 +2586,7 @@ fn fake_agent() {
             }
             "session/new" => {
                 let _ = std::fs::write(dir.join("new"), &line);
-                if let Some(named) = new_session(&dir, &mut out, &id) {
+                if let Some(named) = new_session(&dir, &mut out, &id, &modes) {
                     session = named;
                 }
             }
@@ -2800,12 +2813,21 @@ fn permission_step(
     answered
 }
 
-fn new_session(dir: &Path, out: &mut std::io::Stdout, id: &Value) -> Option<String> {
+fn new_session(dir: &Path, out: &mut std::io::Stdout, id: &Value, modes: &str) -> Option<String> {
     if let Ok(refused) = std::fs::read_to_string(dir.join("refuse")) {
         let error = serde_json::from_str::<Value>(&refused)
             .unwrap_or_else(|_| json!({"code": -1, "message": refused}));
         write(out, &json!({"jsonrpc": "2.0", "id": id, "error": error}));
         return None;
+    }
+    // A test holds the session closed to send while the agent runs but the session is not open.
+    if modes.lines().any(|line| line == "hold_session") {
+        for _ in 0..600 {
+            if dir.join("session-now").exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
     let session = take_session(dir);
     write(out, &reply(id, &answered(dir, "new", &session)));
