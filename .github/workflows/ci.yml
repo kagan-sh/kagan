@@ -395,15 +395,14 @@ jobs:
         with:
           persist-credentials: false
       # The target directory and the crate cache sit on ReFS, where a debug build's
-      # many small files move faster. `dev` is inside the workspace, so the paths
-      # stay the same from one run to the next and the cache key does not move.
+      # many small files move faster. The mount is the workspace's own `target`, so
+      # every test job extracts the archive to the path this build compiled in.
       - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
         with:
           drive-size: 20GB
-          mount-path: dev
+          mount-path: target
           env-mapping: |
             CARGO_HOME,{{ DEV_DRIVE }}/.cargo
-            CARGO_TARGET_DIR,{{ DEV_DRIVE }}/target
       - run: rustup toolchain install --profile minimal
       - name: dlltool
         # getrandom's build fails with "dlltool.exe: program not found" when MinGW is missing.
@@ -417,9 +416,6 @@ jobs:
         with:
           shared-key: windows
           cache-all-crates: true
-          # The target directory is not `<workspace>/target`, so name it.
-          cache-targets: false
-          cache-directories: ${{ env.CARGO_TARGET_DIR }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - id: nextest
         run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
@@ -474,20 +470,19 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: nextest-windows
-      # The build job compiled into the Dev Drive at `dev/target`, and a test's
-      # compiled-in paths name that directory, so the archive goes back there.
-      - run: mkdir -p dev
+      # Extract into the workspace's own target, the path the build job compiled in,
+      # so a test's compiled-in paths (CARGO_BIN_EXE_kg, CARGO_MANIFEST_DIR) exist here.
       - name: Tests
         env:
           SHARD: ${{ matrix.shard }}
         run: >-
-          cargo-nextest nextest run --archive-file nextest-archive.tar.zst --extract-to dev --extract-overwrite
+          cargo-nextest nextest run --archive-file nextest-archive.tar.zst --extract-to . --extract-overwrite
           --workspace-remap . --partition "hash:$SHARD/2" --profile ci
           --failure-output=immediate --status-level=all
           -E 'not test(release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui)'
       - name: Browser page
         if: matrix.shard == 1
-        run: sh scripts/browser.sh dev/target/debug/kg.exe
+        run: sh scripts/browser.sh
 
   windows-clippy:
     needs: scope
