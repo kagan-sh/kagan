@@ -245,7 +245,12 @@ fn content(
         _ => muted,
     };
     let mut line = row.child(lead(&face, cx)).child(
+        // The label gives way like the title does, so a long name never pushes the row's own
+        // state word or its number past the row's edge, where it would be cut without an ellipsis.
         div()
+            .min_w_0()
+            .overflow_hidden()
+            .text_ellipsis()
             .type_small(cx)
             .font_weight(face.weight)
             .whitespace_nowrap()

@@ -2656,3 +2656,72 @@ fn a_running_turn_reads_as_one_live_row(cx: &mut TestAppContext) {
         "opening the steps does not change what the row says"
     );
 }
+
+#[gpui_kit::test]
+fn a_narrow_row_keeps_its_state_word_and_its_number_whole(cx: &mut TestAppContext) {
+    let (window, _data) = chat_window(
+        cx,
+        vec![call_again("t1", "cargo t", ToolStatus::InProgress)],
+    );
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(200.), gpui_kit::px(600.)),
+    );
+    // A call that has been running for 28 s: the row's number is a span, with its unit.
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 2,
+            at: Timestamp(29_000),
+            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
+        },
+    );
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    let row = bounds_of(cx, window, "chat-work-1");
+    let right = row.origin.x + row.size.width;
+    let word = bounds_of(cx, window, "chat-row-word-1");
+    assert!(
+        word.origin.x + word.size.width <= right,
+        "the busy word ends past the row's edge, where it is cut to `bus`: {} of {right}",
+        word.origin.x + word.size.width
+    );
+    let meta = bounds_of(cx, window, "chat-row-meta-1");
+    assert!(
+        meta.origin.x + meta.size.width <= right,
+        "the number ends past the row's edge, where its unit is cut: {} of {right}",
+        meta.origin.x + meta.size.width
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-row-meta-1").as_deref(),
+        Some("28 s")
+    );
+}
+
+#[gpui_kit::test]
+fn a_long_tool_name_yields_so_the_rows_state_word_shows(cx: &mut TestAppContext) {
+    let long = "a_name_that_goes_on_and_on".repeat(10);
+    let (window, _data) = chat_window(
+        cx,
+        vec![EventKind::Tool(ToolCall {
+            id: "t1".into(),
+            name: Some(format!("mcp__{long}__{long}")),
+            kind: Some(ToolKind::Other),
+            title: Some("Do a thing".into()),
+            status: Some(ToolStatus::InProgress),
+            input: None,
+            output: None,
+            diff: Vec::new(),
+            locations: Vec::new(),
+            approval: None,
+        })],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    let row = bounds_of(cx, window, "chat-work-1");
+    let word = bounds_of(cx, window, "chat-row-word-1");
+    assert!(
+        word.origin.x + word.size.width <= row.origin.x + row.size.width,
+        "the label yields, so the state word stays inside the row"
+    );
+}

@@ -22,6 +22,9 @@ pub(super) fn icon(kind: &WorkKind) -> IconName {
     }
 }
 
+// The most of a server's name a badge shows before the row's own edge would cut it.
+const BADGE: usize = 24;
+
 pub(crate) fn label(kind: &WorkKind, call: &ToolCall, stage: ToolStage) -> String {
     let word = match kind {
         WorkKind::Read => tell(stage, "Waiting to read file", "Reading file", "Read file"),
@@ -76,8 +79,9 @@ pub(crate) fn label(kind: &WorkKind, call: &ToolCall, stage: ToolStage) -> Strin
 }
 
 pub(super) fn badge(kind: &WorkKind) -> Option<String> {
+    // The badge is a chip on one line: a server's whole name would widen the row past its edge.
     match kind {
-        WorkKind::Mcp { server, .. } => Some(server.clone()),
+        WorkKind::Mcp { server, .. } => Some(cut(server, BADGE)),
         WorkKind::Skill { .. } => Some("skill".into()),
         _ => None,
     }
