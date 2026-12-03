@@ -189,7 +189,7 @@ fn cancel_leaves_the_new_thread_screen(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "start"));
 }
 
-// The form's controls in the order Tab reaches them, after the program search.
+// The form's controls in the order Tab reaches them from the form root.
 const FORM_STOPS: [&str; 7] = [
     "custom-command-toggle-button",
     "saved-program-save-button",
@@ -200,7 +200,6 @@ const FORM_STOPS: [&str; 7] = [
     "start-button-control",
 ];
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn tab_visits_each_control_of_the_form_in_order_then_escape_leaves(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_git_form(cx);
@@ -359,6 +358,26 @@ fn the_start_key_badge_shows_the_key_that_starts_the_thread(cx: &mut TestAppCont
     assert_eq!(
         label(cx, window, "start-key"),
         Kbd::format(&kg_core::parse_key("enter").unwrap())
+    );
+}
+
+// The Cancel cap is the word, not the platform's escape glyph, so it cannot read as undo.
+#[gpui_kit::test]
+fn the_cancel_key_cap_reads_esc(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_git_form(cx);
+    assert_eq!(label(cx, window, "cancel-key"), "esc");
+}
+
+// The fields' scrollbar sits in the column's 24-point padding, so no field's text is under it.
+#[gpui_kit::test]
+fn the_fields_scrollbar_clears_the_fields(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_git_form(cx);
+    let (fields_x, _, fields_width, _) = bounds(cx, window, "start-fields").expect("the fields");
+    let (bar_x, _, _, _) = bounds(cx, window, "start-fields-bar").expect("the bar");
+    assert!(
+        bar_x >= fields_x + fields_width - 0.5,
+        "the bar starts at {bar_x}, inside the fields' {} end",
+        fields_x + fields_width
     );
 }
 

@@ -181,6 +181,7 @@ impl StartState {
         self.setup = None;
         self.setup_open = false;
         self.setup_failure = None;
+        self.scroll = gpui_kit::ScrollHandle::default();
     }
 }
 

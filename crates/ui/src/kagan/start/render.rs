@@ -7,9 +7,9 @@ use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, AnyElement, App, AppContext as _, Context, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px,
+    Action, AnyElement, App, AppContext as _, Context, Half as _, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px, relative,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProjectId, ProjectKind, ProjectOp};
@@ -119,11 +119,21 @@ impl Kagan {
                                             ),
                                     )
                                     .child(
-                                        div().absolute().inset_0().child(
-                                            Scrollbar::vertical(&self.start.scroll)
-                                                .id("start-fields-bar")
-                                                .viewport_from_layout(),
-                                        ),
+                                        // In the column's 24-point padding, so no field's text
+                                        // passes under the bar.
+                                        div()
+                                            .id("start-fields-bar")
+                                            .ui_container()
+                                            .absolute()
+                                            .top_0()
+                                            .bottom_0()
+                                            .right(-Scrollbar::width())
+                                            .w(Scrollbar::width())
+                                            .child(
+                                                Scrollbar::vertical(&self.start.scroll)
+                                                    .id("start-fields-bar-scroll")
+                                                    .viewport_from_layout(),
+                                            ),
                                     ),
                             ),
                     ),
@@ -410,12 +420,24 @@ fn cancel_control(cx: &mut Context<Kagan>) -> AnyElement {
                     .gap(px(KEY_GAP))
                     .items_center()
                     .child(div().type_body(cx).child("Cancel"))
-                    .children(cancel_key.map(|key| {
+                    .children(cancel_key.map(|_| {
+                        // The word, not the platform's escape glyph, in the cap `Kbd` draws.
                         div()
                             .id("cancel-key")
                             .ui_container()
-                            .aria_label(Kbd::format(&key))
-                            .child(Kbd::new(key))
+                            .aria_label("esc")
+                            .py_0p5()
+                            .px_1()
+                            .min_w_5()
+                            .text_center()
+                            .rounded(cx.theme().radius.half())
+                            .line_height(relative(1.))
+                            .text_xs()
+                            .whitespace_normal()
+                            .flex_shrink_0()
+                            .text_color(cx.theme().muted_foreground)
+                            .bg(cx.theme().tokens.muted)
+                            .child("esc")
                     })),
             )
             .on_click(cx.listener(|this, _, window, cx| this.leave_start(window, cx))),
