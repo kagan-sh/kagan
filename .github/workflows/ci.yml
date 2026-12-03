@@ -161,11 +161,11 @@ jobs:
       # The release build has no test cfg, so lint the product without --all-targets too.
       - run: cargo clippy --workspace --locked -- -D warnings
 
-  linux-tests:
+  linux-build:
     needs: [scope, checks]
     if: needs.scope.outputs.skip != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       RUSTFLAGS: -C link-arg=-fuse-ld=mold
     steps:
@@ -190,9 +190,57 @@ jobs:
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-nextest@${{ steps.nextest.outputs.version }}
+      - name: Archive the tests
+        run: cargo nextest archive --workspace --all-targets --locked --archive-file nextest-archive.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nextest-linux
+          path: nextest-archive.tar.zst
+          retention-days: 1
+          # The archive is already a zstd tarball.
+          compression-level: 0
+
+  linux-tests:
+    needs: [scope, linux-build]
+    if: needs.scope.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Linux build packages
+        timeout-minutes: 10
+        run: |
+          sh scripts/apt-update.sh
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libvulkan1 libasound2-dev libwebkit2gtk-4.1-dev libgtk-3-dev mold
+          # gcc resolves -fuse-ld=mold to ld.mold. Some packages ship only mold.
+          command -v ld.mold >/dev/null || sudo ln -sf "$(command -v mold)" /usr/local/bin/ld.mold
+      # A test runs `cargo tree`; nothing else here compiles.
+      - run: rustup toolchain install --profile minimal
+      - id: nextest
+        run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest@${{ steps.nextest.outputs.version }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nextest-linux
+      # Extract into the workspace's own target, the path the build job compiled in,
+      # so a test's compiled-in paths (CARGO_BIN_EXE_kg, CARGO_MANIFEST_DIR) exist here.
       - name: Tests
-        run: cargo nextest run --workspace --all-targets --locked --profile ci --failure-output=immediate --status-level=all
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: >-
+          cargo nextest run --archive-file nextest-archive.tar.zst --extract-to . --extract-overwrite
+          --workspace-remap . --partition "hash:$SHARD/2" --profile ci
+          --failure-output=immediate --status-level=all
       - name: Browser page
+        if: matrix.shard == 1
         run: |
           sudo apt-get install -y xvfb
           sh scripts/browser.sh
@@ -247,15 +295,11 @@ jobs:
       - name: Intel Mac build check
         run: cargo check -p kg --target x86_64-apple-darwin --locked
 
-  macos-tests:
-    needs: scope
+  macos-build:
+    needs: [scope, checks]
     if: needs.scope.outputs.skip != 'true'
     runs-on: macos-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -272,33 +316,65 @@ jobs:
         with:
           shared-key: macos
           cache-all-crates: true
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - id: nextest
         run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-nextest@${{ steps.nextest.outputs.version }}
-      - name: Tests
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: >-
-          cargo nextest run --workspace --all-targets --locked --profile ci --failure-output=immediate --status-level=all
-          --partition "hash:$SHARD/2"
-      - name: Browser page
-        if: matrix.shard == 1
-        run: sh scripts/browser.sh
+      - name: Archive the tests
+        run: cargo nextest archive --workspace --all-targets --locked --archive-file nextest-archive.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nextest-macos
+          path: nextest-archive.tar.zst
+          retention-days: 1
+          # The archive is already a zstd tarball.
+          compression-level: 0
 
-  windows-tests:
-    needs: scope
+  macos-tests:
+    needs: [scope, macos-build]
     if: needs.scope.outputs.skip != 'true'
-    runs-on: windows-latest
-    timeout-minutes: 40
+    runs-on: macos-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A test runs `cargo tree`; nothing else here compiles.
+      - run: rustup toolchain install --profile minimal
+      - id: nextest
+        run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest@${{ steps.nextest.outputs.version }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nextest-macos
+      # Extract into the workspace's own target, the path the build job compiled in,
+      # so a test's compiled-in paths (CARGO_BIN_EXE_kg, CARGO_MANIFEST_DIR) exist here.
+      - name: Tests
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: >-
+          cargo nextest run --archive-file nextest-archive.tar.zst --extract-to . --extract-overwrite
+          --workspace-remap . --partition "hash:$SHARD/2" --profile ci
+          --failure-output=immediate --status-level=all
+      - name: Browser page
+        if: matrix.shard == 1
+        run: sh scripts/browser.sh
+
+  windows-build:
+    needs: [scope, checks]
+    if: needs.scope.outputs.skip != 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
     env:
-      # The runner image ships LLVM, which provides lld-link. Only these test builds use it.
+      # The runner image ships LLVM, which provides lld-link. Only the test builds use it.
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: lld-link
     defaults:
       run:
@@ -307,6 +383,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The target directory and the crate cache sit on ReFS, where a debug build's
+      # many small files move faster. `dev` is inside the workspace, so the paths
+      # stay the same from one run to the next and the cache key does not move.
+      - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
+        with:
+          drive-size: 20GB
+          mount-path: dev
+          env-mapping: |
+            CARGO_HOME,{{ DEV_DRIVE }}/.cargo
+            CARGO_TARGET_DIR,{{ DEV_DRIVE }}/target
       - run: rustup toolchain install --profile minimal
       - name: dlltool
         # getrandom's build fails with "dlltool.exe: program not found" when MinGW is missing.
@@ -320,20 +406,18 @@ jobs:
         with:
           shared-key: windows
           cache-all-crates: true
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
+          # The target directory is not `<workspace>/target`, so name it.
+          cache-targets: false
+          cache-directories: ${{ env.CARGO_TARGET_DIR }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - id: nextest
         run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-nextest@${{ steps.nextest.outputs.version }}
-      - name: Tests
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: >-
-          cargo nextest run --workspace --all-targets --locked --profile ci --failure-output=immediate --status-level=all
-          --partition "hash:$SHARD/2"
+      - name: Archive the tests
+        run: cargo nextest archive --workspace --all-targets --locked --archive-file nextest-archive.tar.zst
       - name: Window procedure
-        if: matrix.shard == 1
         run: |
           log=$(mktemp)
           status=0
@@ -341,6 +425,49 @@ jobs:
           cat "$log"
           grep -q "1 passed; 0 failed" "$log" || exit 1
           exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nextest-windows
+          path: nextest-archive.tar.zst
+          retention-days: 1
+          # The archive is already a zstd tarball.
+          compression-level: 0
+
+  windows-tests:
+    needs: [scope, windows-build]
+    if: needs.scope.outputs.skip != 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A test runs `cargo tree`; nothing else here compiles.
+      - run: rustup toolchain install --profile minimal
+      - id: nextest
+        run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest@${{ steps.nextest.outputs.version }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nextest-windows
+      # Extract into the workspace's own target, the path the build job compiled in,
+      # so a test's compiled-in paths (CARGO_BIN_EXE_kg, CARGO_MANIFEST_DIR) exist here.
+      - name: Tests
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: >-
+          cargo nextest run --archive-file nextest-archive.tar.zst --extract-to . --extract-overwrite
+          --workspace-remap . --partition "hash:$SHARD/2" --profile ci
+          --failure-output=immediate --status-level=all
       - name: Browser page
         if: matrix.shard == 1
         run: sh scripts/browser.sh
@@ -376,7 +503,7 @@ jobs:
   # The ruleset requires the checks linux, macos and windows. Each passes only when every job
   # for its OS passed; a skipped job would otherwise count as a pass.
   linux:
-    needs: [scope, linux-clippy, linux-tests, linux-arm]
+    needs: [scope, linux-clippy, linux-build, linux-tests, linux-arm]
     if: always() && needs.scope.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -387,7 +514,7 @@ jobs:
         run: for result in $RESULTS; do echo "$result"; [ "$result" = success ] || exit 1; done
 
   macos:
-    needs: [scope, macos-clippy, macos-tests]
+    needs: [scope, macos-clippy, macos-build, macos-tests]
     if: always() && needs.scope.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -398,7 +525,7 @@ jobs:
         run: for result in $RESULTS; do echo "$result"; [ "$result" = success ] || exit 1; done
 
   windows:
-    needs: [scope, windows-tests, windows-clippy]
+    needs: [scope, windows-build, windows-tests, windows-clippy]
     if: always() && needs.scope.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
