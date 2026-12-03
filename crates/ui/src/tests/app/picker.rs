@@ -359,8 +359,10 @@ fn start_sits_under_the_last_field_and_on_screen_in_a_worktree(cx: &mut TestAppC
     scroll_form_to_end(cx, window);
     let (_, hint_y, _, hint_height) = bounds(cx, window, "worktree-hint").unwrap();
     let (_, start_y, _, start_height) = bounds(cx, window, "start").unwrap();
+    // The fields' bottom padding and the footer's top padding stand between them.
+    // The footer is fixed at the window's bottom, so a short form leaves space above it.
     let gap = start_y - (hint_y + hint_height);
-    assert!((0. ..=24.).contains(&gap), "gap {gap}");
+    assert!(gap >= 0., "Start sits above the last field: gap {gap}");
     assert!(
         start_y + start_height <= 720.,
         "start ends at {}",
@@ -373,15 +375,30 @@ fn start_sits_under_the_last_field_and_on_screen_in_a_worktree(cx: &mut TestAppC
 fn the_program_form_keeps_a_readable_width_and_reads_top_down(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
-    for width in [1120., 528.] {
+    for width in [2000., 1120., 528.] {
         cx.simulate_window_resize(window, size(px(width), px(720.)));
         cx.run_until_parked();
         let (list_x, list_y, list_width, _) = bounds(cx, window, "program-list").unwrap();
-        // The form is one 760-point column, so it never stretches across a wide window.
-        assert!(list_width <= 760. + 1., "list {list_width} at {width}");
+        // The form is one 760-point column with 24 points of padding, so its fields are 712 wide
+        // and they never stretch across a wide window.
+        assert!(list_width <= 712. + 1., "list {list_width} at {width}");
+        if width >= 1120. {
+            assert!(
+                (list_width - 712.).abs() < 1.,
+                "list {list_width} at {width}"
+            );
+        }
         assert!(
             list_x + list_width <= width + 0.5,
             "list leaves the window at {width}"
+        );
+        // The column is centred in the centre panel, not hugging its left edge.
+        let (center_x, _, center_width, _) = bounds(cx, window, "center").unwrap();
+        assert!(
+            ((list_x + list_width / 2.) - (center_x + center_width / 2.)).abs() < 0.5,
+            "list centre {} vs panel centre {} at {width}",
+            list_x + list_width / 2.,
+            center_x + center_width / 2.
         );
         let (_, start_y, _, _) = bounds(cx, window, "start").unwrap();
         assert!(
@@ -1150,32 +1167,158 @@ fn painted_border(
     window: AnyWindowHandle,
     id: &str,
 ) -> Option<gpui_kit::Hsla> {
-    let (x, y, width, height) = bounds(cx, window, id)?;
+    painted_borders(cx, window, id).first().copied()
+}
+
+// Every border colour the window paints on the quads that cover the bounds, in points.
+#[cfg(unix)]
+fn painted_borders_at(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    (x, y, width, height): (f32, f32, f32, f32),
+) -> Vec<gpui_kit::Hsla> {
     cx.update_window(window, |_, window, _| {
-        // Quads are in device pixels; the element bounds are in points.
         let scale = window.scale_factor();
         window
             .painted_quads()
             .into_iter()
-            .find(|quad| {
+            .filter(|quad| {
                 let bounds = quad.bounds;
-                let (qx, qy) = (
-                    bounds.origin.x.as_f32() / scale,
-                    bounds.origin.y.as_f32() / scale,
-                );
-                let (qw, qh) = (
-                    bounds.size.width.as_f32() / scale,
-                    bounds.size.height.as_f32() / scale,
-                );
                 quad.border_widths.top.as_f32() > 0.
-                    && (qx - x).abs() < 1.
-                    && (qy - y).abs() < 1.
-                    && (qw - width).abs() < 1.
-                    && (qh - height).abs() < 1.
+                    && (bounds.origin.x.as_f32() / scale - x).abs() < 1.
+                    && (bounds.origin.y.as_f32() / scale - y).abs() < 1.
+                    && (bounds.size.width.as_f32() / scale - width).abs() < 1.
+                    && (bounds.size.height.as_f32() / scale - height).abs() < 1.
             })
             .map(|quad| quad.border_color)
+            .collect()
     })
     .unwrap()
+}
+
+// Every border colour the window paints on the quads that cover the element's bounds.
+#[cfg(unix)]
+fn painted_borders(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    id: &str,
+) -> Vec<gpui_kit::Hsla> {
+    let Some(bounds) = bounds(cx, window, id) else {
+        return Vec::new();
+    };
+    painted_borders_at(cx, window, bounds)
+}
+
+// The chosen card keeps a 1-point brand-accent edge at rest; keyboard focus adds its own 2-point
+// ring just outside that edge, so a person never reads the choice as the focus box.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_selected_card_is_not_the_focused_card(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let bin = fixture_programs(cx, data.path(), &["codex"]);
+    start_in_plain_folder(cx, window, data.path());
+    let (brand, fill, ring) = cx.update(|cx| {
+        use gpui_kit::component::ActiveTheme as _;
+        (
+            crate::theme::brand_color(cx),
+            cx.theme().secondary,
+            cx.theme().ring,
+        )
+    });
+    assert_ne!(brand, fill, "the edge must differ from the chosen fill");
+    // The search keeps the keyboard, so the chosen card shows no focus ring.
+    search(cx, window, &kagan, "");
+    let rest = painted_borders(cx, window, "program-codex");
+    assert!(rest.contains(&brand), "the chosen card has its accent edge");
+    assert!(!rest.contains(&ring), "no focus ring without the keyboard");
+    // The grid takes the keyboard, so the chosen card draws the ring as well.
+    focus_grid(cx, window, &kagan);
+    let shell = bin.join("fixture-shell").display().to_string();
+    cx.simulate_keystrokes(window, "right");
+    wait_until(cx, |cx| {
+        label(cx, window, &format!("program-name-{shell}")) == "Shell, selected"
+    });
+    let card = format!("program-{shell}");
+    assert!(
+        painted_borders(cx, window, &card).contains(&brand),
+        "the focused chosen card keeps its accent edge"
+    );
+    let (x, y, width, height) = bounds(cx, window, &card).expect("the chosen card");
+    let ring_bounds = (x - 2., y - 2., width + 4., height + 4.);
+    assert!(
+        painted_borders_at(cx, window, ring_bounds).contains(&ring),
+        "the focus ring is its own frame just outside the accent edge"
+    );
+}
+
+// A list longer than the grid says how many cards are below, on the label row and never over a
+// card, so the rows below it read as reachable without fading any text.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_program_list_longer_than_the_grid_says_how_many_are_below(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["codex"]);
+    for n in 0..10 {
+        let saved = cx.update(|cx| {
+            Workspace::dispatch(
+                Op::Program(ProgramOp::Save {
+                    name: format!("Prog{n:02}"),
+                    line: format!("codex --p{n:02}"),
+                }),
+                cx,
+            )
+        });
+        cx.foreground_executor().block_test(saved).unwrap();
+    }
+    start_in_plain_folder(cx, window, data.path());
+    search(cx, window, &kagan, "codex");
+    wait_until(cx, |cx| shows(cx, window, "program-list"));
+    // Nine cards fit, so the count says the two others are below.
+    assert_eq!(label(cx, window, "program-count"), "11 programs · 2 more");
+    assert!(
+        !shows(cx, window, "program-more"),
+        "no overlay sits on the cards"
+    );
+    let (_, cue_y, _, cue_height) = bounds(cx, window, "program-count").expect("the count");
+    let (_, grid_y, _, grid_height) = bounds(cx, window, "program-list").expect("the grid");
+    assert!(
+        cue_y + cue_height <= grid_y,
+        "the cue sits above the grid, clear of every card"
+    );
+    // A card is laid out below the grid's own height, so the grid scrolls to reach it.
+    let cut = grid_y + grid_height - 1.;
+    let below = (0..10).any(|n| {
+        bounds(cx, window, &format!("program-saved-Prog{n:02}"))
+            .is_some_and(|(_, y, _, _)| y >= cut)
+    });
+    assert!(below, "a tenth card sits below the grid's {cut}");
+    // The custom command folds the grid to one row, so the cue counts the other eight.
+    click(cx, window, "custom-command-toggle");
+    wait_until(cx, |cx| {
+        label(cx, window, "program-count") == "11 programs · 8 more"
+    });
+}
+
+// Under 600 points of column the cards read two a row, so a long name still fits.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_narrow_column_puts_the_cards_in_two_columns(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["codex", "gemini"]);
+    start_in_plain_folder(cx, window, data.path());
+    let ids: Vec<String> = programs(cx)
+        .iter()
+        .take(3)
+        .map(|program| format!("program-{}", program.command))
+        .collect();
+    let y = |cx: &mut TestAppContext, id: &str| bounds(cx, window, id).unwrap().1;
+    // Three columns at the default window: the first three cards share a row.
+    assert_eq!(y(cx, &ids[0]), y(cx, &ids[1]));
+    assert_eq!(y(cx, &ids[0]), y(cx, &ids[2]));
+    cx.simulate_window_resize(window, size(px(528.), px(720.)));
+    wait_until(cx, |cx| {
+        (y(cx, &ids[0]) - y(cx, &ids[1])).abs() < 0.5 && y(cx, &ids[2]) > y(cx, &ids[0])
+    });
 }
 
 #[cfg(unix)]
@@ -1211,16 +1354,18 @@ fn enter_on_the_custom_command_button_opens_its_fields_and_starts_nothing(cx: &m
     fixture_programs(cx, data.path(), &["codex"]);
     let project = start_in_plain_folder(cx, window, data.path());
     let before = threads_in(cx, &project).len();
-    let picker = picker(cx, &kagan);
+    // Custom command is the form's first Tab stop, on the Program label row.
     cx.update_window(window, |_, window, cx| {
-        picker.update(cx, |picker, cx| picker.focus(window, cx));
+        kagan.update(cx, |kagan, cx| kagan.focus_start_form(window, cx));
     })
     .unwrap();
-    // Search, then the grid, then the Custom command button. The button sits below the fold in a
-    // short window, so the form scrolls to it.
+    cx.run_until_parked();
     cx.simulate_keystrokes(window, "tab");
-    cx.simulate_keystrokes(window, "tab");
-    scroll_form_to_end(cx, window);
+    assert_eq!(
+        crate::tests::kagan::choice_focused(cx, window, "custom-command-toggle-button"),
+        Some(true),
+        "the form's first Tab stop is Custom command"
+    );
     cx.simulate_keystrokes(window, "enter");
     wait_until(cx, |cx| shows(cx, window, "custom-program"));
     cx.run_until_parked();
@@ -1245,8 +1390,11 @@ fn the_custom_fields_sit_under_one_row_of_cards(cx: &mut TestAppContext) {
         folded_height < tall_height,
         "the grid folds: {folded_height} against {tall_height}"
     );
-    // One row of 96 points, then the fields, without scrolling past a full grid.
-    assert!(folded_height <= 120.);
+    // One row of 56 points, then the fields, without scrolling past a full grid.
+    assert!(
+        folded_height <= 60.,
+        "the folded grid is {folded_height} high"
+    );
     let (_, fields_y, _, _) = bounds(cx, window, "custom-program").expect("the program field");
     // The folded grid, its Custom command button, and then the fields.
     let gap = fields_y - (folded_y + folded_height);

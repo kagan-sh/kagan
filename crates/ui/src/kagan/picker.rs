@@ -44,8 +44,10 @@ enum Programs {
     Failed(String),
 }
 
-// The cards in a row, when the grid is at its widest. A narrower grid wraps to fewer.
+// The cards in a row, when the grid is at its widest. A narrower form draws two.
 const COLUMNS: u16 = 3;
+// Under this much form width, three cards a row are too narrow.
+const TWO_COLUMN_WIDTH: f32 = 600.;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Mode {
@@ -66,6 +68,20 @@ pub(super) struct Cards {
 // A program matches on its name or on its command line.
 fn keeps(program: &Program, needle: &str) -> bool {
     program.label.to_lowercase().contains(needle) || program.command.to_lowercase().contains(needle)
+}
+
+impl Picker {
+    // The form's field width decides the grid's columns: two under 600 points, otherwise three.
+    pub(crate) fn set_form_width(&mut self, width: f32) -> bool {
+        let columns = if width > 0. && width < TWO_COLUMN_WIDTH {
+            2
+        } else {
+            usize::from(COLUMNS)
+        };
+        let changed = self.cards.columns != columns;
+        self.cards.columns = columns;
+        changed
+    }
 }
 
 impl Cards {

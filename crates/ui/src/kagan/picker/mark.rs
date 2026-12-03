@@ -49,9 +49,10 @@ pub(crate) fn program_mark(program: &Program, cx: &App) -> AnyElement {
     frame
         .id(format!("program-mark-{key}"))
         .ui_container()
-        .rounded(cx.theme().radius)
-        .bg(cx.theme().muted)
-        .type_small(cx)
+        .rounded(px(crate::theme::radius_xs(cx)))
+        .bg(cx.theme().border)
+        .type_body(cx)
+        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
         .text_color(cx.theme().foreground)
         .child(letter)
         .into_any_element()

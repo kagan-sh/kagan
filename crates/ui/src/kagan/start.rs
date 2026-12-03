@@ -134,6 +134,7 @@ pub(super) struct StartState {
     pub(super) branch_focus: Option<FocusHandle>,
     pub(super) segments_focus: Option<FocusHandle>,
     pub(super) form_focus: Option<FocusHandle>,
+    pub(super) scroll: gpui_kit::ScrollHandle,
     branch_query: Option<Entity<InputState>>,
     branch_watch: Option<Subscription>,
     branches: Branches,
@@ -179,6 +180,7 @@ impl StartState {
         self.setup = None;
         self.setup_open = false;
         self.setup_failure = None;
+        self.scroll = gpui_kit::ScrollHandle::default();
     }
 }
 
@@ -281,6 +283,7 @@ mod render;
 mod setup;
 
 pub(super) use menu::{BRANCH_CONTEXT, CloseBranchMenu};
+pub(in crate::kagan) use render::form_width;
 
 pub(crate) const START_CONTEXT: &str = "NewThreadScreen";
 // The form's controls. Enter is theirs (a focused button activates itself), so this context

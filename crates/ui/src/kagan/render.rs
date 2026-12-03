@@ -72,6 +72,8 @@ impl Render for Kagan {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let main = self.center_body(window, cx);
         self.fit_to_window(window, cx);
+        // The grid must know a resize before its cards lay out; the setter notifies only on a change.
+        self.fit_picker_columns(cx);
         self.sync_browser(cx);
         crate::components::sync_pages(&self.shown_plugin_views(cx), cx);
         web_panel::sync(self, cx);
@@ -214,6 +216,31 @@ impl Kagan {
                 )
             })
             .into_any_element()
+    }
+
+    // The program grid is two columns on a narrow form and three on a wide one.
+    fn fit_picker_columns(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.screen.shown(), Shown::Start(_)) {
+            return;
+        }
+        let centre = f32::from(self.viewport)
+            - layout::RAIL_WIDTH
+            - if self.panes.left {
+                f32::from(self.layout.left_width)
+            } else {
+                0.
+            }
+            - if self.panes.right {
+                f32::from(self.layout.right_width)
+            } else {
+                0.
+            };
+        let width = super::start::form_width(centre, cx);
+        self.picker.update(cx, |picker, cx| {
+            if picker.set_form_width(width) {
+                cx.notify();
+            }
+        });
     }
 
     pub(super) fn center_column(

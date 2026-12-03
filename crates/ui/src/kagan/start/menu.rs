@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use super::{BranchPick, Branches, ProjectIntent, StartFolder, base_label};
 use crate::kagan::Kagan;
-use crate::kagan::controls::{CONTROL_HEIGHT, control, note};
+use crate::kagan::controls::{CONTROL_HEIGHT, control, hint};
 use crate::theme::{SpaceStep, TypeScale as _, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -30,6 +30,16 @@ impl Kagan {
         let label = self.branch_label(branches);
         let open = self.start.panel == super::Panel::Open;
         let muted = cx.theme().muted_foreground;
+        // The label is muted and the branch in ink, so the value is what the eye lands on.
+        let value = if self.chosen_folder() == Some(StartFolder::Project) {
+            None
+        } else {
+            let branch = match &self.start.pick {
+                BranchPick::Current => base_label(branches),
+                BranchPick::Named(name) | BranchPick::NewFrom(name) => name.clone(),
+            };
+            Some(branch)
+        };
         v_flex()
             .w_full()
             .gap_1()
@@ -49,25 +59,45 @@ impl Kagan {
                     .w_full()
                     .disabled(self.start.starting)
                     .tooltip(label.clone())
-                    .child(
+                    .child({
+                        let split = value.is_some();
                         h_flex()
                             .w_full()
                             .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_ellipsis()
-                                    .type_body(cx)
-                                    .child(label.clone()),
-                            )
+                            .gap_1()
+                            .when_some(value, |row, value| {
+                                row.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .type_body(cx)
+                                        .text_color(muted)
+                                        .child("Branch from"),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_ellipsis()
+                                        .type_body(cx)
+                                        .child(value),
+                                )
+                            })
+                            .when(!split, |row| {
+                                row.child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_ellipsis()
+                                        .type_body(cx)
+                                        .child(label.clone()),
+                                )
+                            })
                             .child(
                                 Icon::new(IconName::ChevronDown)
                                     .with_size(px(12.))
                                     .text_color(muted),
-                            ),
-                    )
+                            )
+                    })
                     .on_click(
                         cx.listener(|this, _, window, cx| this.toggle_branch_menu(window, cx)),
                     ),
@@ -271,7 +301,7 @@ impl Kagan {
                         cx,
                     ))
             })
-            .children(block.map(|message| note("branch-block", message, muted, cx)))
+            .children(block.map(|message| hint("branch-block", message, muted, cx)))
             .when(show_list, |rows| {
                 let heading = if project && self.start.intent == ProjectIntent::Checkout {
                     "Checkout:"
@@ -347,7 +377,7 @@ impl Kagan {
                 } else {
                     "No branches match.".into()
                 };
-                rows.child(note("branch-empty", text, cx.theme().muted_foreground, cx))
+                rows.child(hint("branch-empty", text, cx.theme().muted_foreground, cx))
             })
             .into_any_element()
     }

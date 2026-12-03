@@ -58,7 +58,7 @@ pub(in crate::tests) use remove::right_click;
 pub(in crate::tests) use remove::{only_worktree, worktree_dirs};
 pub(in crate::tests) use review::two_changes;
 pub(in crate::tests) use setup::{commit_setup, disabled};
-pub(in crate::tests) use start::press_key;
+pub(in crate::tests) use start::{choice_focused, press_key};
 #[cfg(unix)]
 pub(in crate::tests) use support::app_then;
 pub(in crate::tests) use support::setup_with;
