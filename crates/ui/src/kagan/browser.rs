@@ -113,7 +113,7 @@ impl Browser {
                         .timer(std::time::Duration::from_millis(100))
                         .await;
                     if cx
-                        .update(|_, cx| page.read(cx).load_begun())
+                        .update(|_, cx| page.read(cx).load_began())
                         .unwrap_or(true)
                     {
                         return;

@@ -70,10 +70,11 @@ pub(crate) struct WebPage {
     mark: Arc<LoadMark>,
 }
 
-// A request that WebKit began is the latest one asked for.
+// Whether WebKit reported that a load began. The address the page is built with counts as a
+// request, so the first report is a load the page asked for.
 #[cfg(any(test, target_os = "linux"))]
-fn begun(mark: &LoadMark) -> bool {
-    mark.started.load(Relaxed) == mark.armed.load(Relaxed)
+fn began(mark: &LoadMark) -> bool {
+    mark.started.load(Relaxed) > 0
 }
 
 impl WebPage {
@@ -82,8 +83,8 @@ impl WebPage {
     }
 
     #[cfg(target_os = "linux")]
-    pub(crate) fn load_begun(&self) -> bool {
-        begun(&self.mark)
+    pub(crate) fn load_began(&self) -> bool {
+        began(&self.mark)
     }
 
     pub(crate) fn loading(&self) -> LoadWait {

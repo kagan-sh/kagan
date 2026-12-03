@@ -1,21 +1,21 @@
 use super::*;
 
 #[test]
-fn a_page_reports_a_load_only_after_webkit_began_it() {
+fn a_page_reports_a_load_only_after_webkit_began_one() {
     let mark = LoadMark {
         armed: AtomicU64::new(1),
         started: AtomicU64::new(0),
     };
     assert!(
-        !begun(&mark),
+        !began(&mark),
         "the address the page was built with has not begun"
     );
     mark.started.store(1, Relaxed);
-    assert!(begun(&mark), "WebKit began the load the page was asked for");
-    mark.armed.store(2, Relaxed);
+    assert!(began(&mark), "WebKit began the load the page was asked for");
+    mark.started.store(4, Relaxed);
     assert!(
-        !begun(&mark),
-        "a newer address has not begun, so it is asked for again"
+        began(&mark),
+        "a later address that began is still a load that began"
     );
 }
 
