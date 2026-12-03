@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, rc::Rc, time::Duration};
 
 use kg_domain::{
     Event, EventKind, PendingInteractionId, PlanEntry, Role, ThreadOption, Timestamp, ToolCall,
-    ToolDiff, ToolKind, ToolStatus, TurnOutcome, WorkKind,
+    ToolKind, ToolStatus, TurnOutcome, WorkKind,
 };
 
 mod diff;
@@ -103,10 +103,11 @@ pub(crate) enum ToolStage {
 impl ToolRow {
     // A call as it arrives, with the things its row reads that cost more than a field to take.
     pub(super) fn new(call: ToolCall, at: Timestamp) -> Self {
+        let (counts, diff_body) = diff::of(&call.diff);
         Self {
-            counts: diff_counts(&call.diff),
+            counts,
             lines: kind::lines(&call),
-            diff_body: diff::of(&call.diff),
+            diff_body,
             call,
             from: at,
             to: at,
@@ -314,7 +315,7 @@ impl Transcript {
     }
 
     // The row of the group the open turn last opened, and the group itself. The group is the turn's
-    // newest row, so the scan starts at the live end.
+    // newest group row, so the scan starts at the live end.
     fn group_mut(&mut self) -> Option<(usize, &mut TurnRow)> {
         let id = self.group?;
         let top = self
@@ -605,19 +606,6 @@ impl Transcript {
             }
         })
     }
-}
-
-fn diff_counts(diffs: &[ToolDiff]) -> (usize, usize) {
-    diffs.iter().fold((0, 0), |(more, less), diff| {
-        let old = diff.old.as_deref().unwrap_or_default();
-        similar::TextDiff::from_lines(old, &diff.new)
-            .iter_all_changes()
-            .fold((more, less), |(more, less), change| match change.tag() {
-                similar::ChangeTag::Insert => (more + 1, less),
-                similar::ChangeTag::Delete => (more, less + 1),
-                similar::ChangeTag::Equal => (more, less),
-            })
-    })
 }
 
 // A run of looking work is one row, whether it sits in the transcript or in a turn's group.
