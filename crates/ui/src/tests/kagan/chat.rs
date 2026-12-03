@@ -8,8 +8,8 @@ use kg_domain::{
 };
 
 use super::{
-    click, disabled, focused_of, hint_of, label, open, pending, row_top, run_shell, selected_of,
-    set_preference, shows, shows_within, thread_record, value_of, wait_until,
+    click, disabled, focused_of, hint_of, label, open, pending, press_key, row_top, run_shell,
+    selected_of, set_preference, shown, shows, shows_within, thread_record, value_of, wait_until,
 };
 use crate::tests::sidebar::layout::span;
 
@@ -1794,6 +1794,58 @@ fn the_child_threads_card_counts_the_ones_that_run(cx: &mut TestAppContext) {
     click(cx, window, "chat-card-children");
     wait_until(cx, |cx| shows(cx, window, "chat-card-children-body"));
     assert!(shows(cx, window, &format!("chat-card-child-{}", child.0)));
+}
+
+#[gpui_kit::test]
+fn a_child_row_in_the_card_opens_that_child(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let parent = seed_thread(data.path(), Vec::new());
+    let child = seed_child(
+        data.path(),
+        &parent,
+        "thr_child_open",
+        "Review the migration",
+        ThreadStatus::Active,
+    );
+    reveal(cx, window, &parent);
+    wait_until(cx, |cx| shows(cx, window, "chat-card-children"));
+    click(cx, window, "chat-card-children");
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("chat-card-child-{}", child.0))
+    });
+    click(cx, window, &format!("chat-card-child-{}", child.0));
+    assert_eq!(shown(cx, &kagan), Some(child.clone()));
+}
+
+#[gpui_kit::test]
+fn a_child_row_in_the_card_opens_from_the_keys(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let parent = seed_thread(data.path(), Vec::new());
+    let child = seed_child(
+        data.path(),
+        &parent,
+        "thr_child_keys",
+        "Review the migration",
+        ThreadStatus::Active,
+    );
+    reveal(cx, window, &parent);
+    wait_until(cx, |cx| shows(cx, window, "chat-card-children"));
+    click(cx, window, "chat-card-children");
+    let row = format!("chat-card-child-{}", child.0);
+    wait_until(cx, |cx| shows(cx, window, &row));
+    for _ in 0..20 {
+        if focused_of(cx, window, &row) == Some(true) {
+            break;
+        }
+        press_key(cx, window, "tab");
+    }
+    assert_eq!(
+        focused_of(cx, window, &row),
+        Some(true),
+        "{row} never took focus"
+    );
+    press_key(cx, window, "enter");
+    assert_eq!(shown(cx, &kagan), Some(child.clone()));
 }
 
 #[gpui_kit::test]
