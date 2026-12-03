@@ -214,10 +214,9 @@ impl ChatView {
             }),
             window,
             cx,
-            |this, result, _, _| {
-                if let Err(error) = result {
-                    this.notice = Some(format!("{error}").into());
-                }
+            |this, result, _, _| match result {
+                Ok(_) => this.notice = None,
+                Err(error) => this.notice = Some(format!("{error}").into()),
             },
         );
     }
@@ -230,10 +229,9 @@ impl ChatView {
             }),
             window,
             cx,
-            |this, result, _, _| {
-                if let Err(error) = result {
-                    this.notice = Some(format!("{error}").into());
-                }
+            |this, result, _, _| match result {
+                Ok(_) => this.notice = None,
+                Err(error) => this.notice = Some(format!("{error}").into()),
             },
         );
     }
@@ -298,6 +296,7 @@ impl ChatView {
             cx,
             |this, result, _, cx| match result {
                 Ok(_) => {
+                    this.notice = None;
                     this.editing = None;
                     cx.notify();
                 }

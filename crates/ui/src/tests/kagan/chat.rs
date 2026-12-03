@@ -2640,4 +2640,22 @@ fn saving_an_empty_waiting_message_says_it_needs_text(cx: &mut TestAppContext) {
         ["two"],
         "a save with no text keeps the message as it was"
     );
+    cx.simulate_keystrokes(window, "fixed");
+    click(cx, window, "chat-queue-save");
+    wait_until(cx, |cx| waiting(&id, cx) == ["fixed"]);
+    wait_until(cx, |cx| value_of(cx, window, "chat-notice").is_none());
+    click(cx, window, "chat-queue-edit-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-edit"));
+    for _ in 0..5 {
+        cx.simulate_keystrokes(window, "backspace");
+    }
+    click(cx, window, "chat-queue-save");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice").is_some_and(|text| text == "A message needs text.")
+    });
+    click(cx, window, "chat-queue-cancel");
+    wait_until(cx, |cx| !shows(cx, window, "chat-queue-edit"));
+    click(cx, window, "chat-queue-delete-1");
+    wait_until(cx, |cx| waiting(&id, cx).is_empty());
+    wait_until(cx, |cx| value_of(cx, window, "chat-notice").is_none());
 }
