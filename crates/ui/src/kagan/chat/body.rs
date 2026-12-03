@@ -6,7 +6,7 @@ use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     Styled as _, WeakEntity, Window, div, px,
 };
-use kg_domain::{PlanEntry, PlanStatus, ToolDiff};
+use kg_domain::{PlanEntry, PlanStatus};
 
 use crate::kagan::chat::ChatView;
 use crate::kagan::chat::kind;
@@ -18,7 +18,6 @@ use kg_domain::WorkKind;
 
 const OUTPUT_LINES: usize = 40;
 const ARG_LINES: usize = 3;
-const DIFF_LINES: usize = 120;
 const BODY_MAX: f32 = 240.;
 
 pub(super) fn work_body(
@@ -34,7 +33,7 @@ pub(super) fn work_body(
     let output = match kind {
         WorkKind::Execute => terminal_out(row, tool.call.output.as_deref(), tool.running(), cx),
         WorkKind::Edit | WorkKind::Delete | WorkKind::Move => {
-            diff_out(row, &tool.call.diff, tool.call.output.as_deref(), cx)
+            diff_out(row, tool, tool.call.output.as_deref(), cx)
         }
         WorkKind::Think => thought_text(row, tool.call.output.as_deref().unwrap_or_default(), cx),
         WorkKind::Mcp { .. } => mcp_out(row, tool, cx),
@@ -487,50 +486,36 @@ fn thought_text(row: u64, text: &str, cx: &mut App) -> Option<AnyElement> {
     (!text.trim().is_empty()).then(|| thought_body(row, text, cx).into_any_element())
 }
 
-fn diff_out(
-    row: u64,
-    diffs: &[ToolDiff],
-    output: Option<&str>,
-    cx: &mut App,
-) -> Option<AnyElement> {
-    if diffs.is_empty() {
+fn diff_out(row: u64, tool: &ToolRow, output: Option<&str>, cx: &mut App) -> Option<AnyElement> {
+    let Some(body) = tool.diff_body.as_ref() else {
         return plain_out(row, output, cx);
-    }
+    };
     let foreground = terminal_color(kg_core::Color::Foreground, cx);
-    let mut lines: Vec<AnyElement> = Vec::new();
+    let mut lines: Vec<AnyElement> = Vec::with_capacity(body.lines.len() + usize::from(body.more));
     let mut copied = String::new();
-    for diff in diffs {
-        let text =
-            similar::TextDiff::from_lines(diff.old.as_deref().unwrap_or_default(), &diff.new)
-                .unified_diff()
-                .context_radius(3)
-                .header(&diff.path, &diff.path)
-                .to_string();
-        for line in text.lines().take(DIFF_LINES.saturating_sub(lines.len())) {
-            let color =
-                if line.starts_with("+++") || line.starts_with("---") || line.starts_with("@@") {
-                    cx.theme().muted_foreground
-                } else if line.starts_with('+') {
-                    added(cx)
-                } else if line.starts_with('-') {
-                    Tone::Failed.color(cx)
-                } else {
-                    foreground
-                };
-            lines.push(output_line(line).text_color(color).into_any_element());
-            copied.push_str(line);
-            copied.push('\n');
-        }
-        if lines.len() >= DIFF_LINES {
-            lines.push(
-                div()
-                    .type_caption(cx)
-                    .text_color(cx.theme().muted_foreground)
-                    .child("… (truncated)")
-                    .into_any_element(),
-            );
-            break;
-        }
+    for line in &body.lines {
+        let color = if line.starts_with("+++") || line.starts_with("---") || line.starts_with("@@")
+        {
+            cx.theme().muted_foreground
+        } else if line.starts_with('+') {
+            added(cx)
+        } else if line.starts_with('-') {
+            Tone::Failed.color(cx)
+        } else {
+            foreground
+        };
+        lines.push(output_line(line).text_color(color).into_any_element());
+        copied.push_str(line);
+        copied.push('\n');
+    }
+    if body.more {
+        lines.push(
+            div()
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child("… (truncated)")
+                .into_any_element(),
+        );
     }
     Some(output_block(
         &format!("chat-diff-{row}"),

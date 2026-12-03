@@ -268,6 +268,96 @@ fn a_read_row_counts_the_output_it_received() {
 }
 
 #[test]
+fn a_diff_body_keeps_the_lines_it_shows_and_says_when_more_wait() {
+    let mut transcript = Transcript::default();
+    let diff = vec![ToolDiff {
+        path: "a.ts".into(),
+        old: Some("old\n".repeat(200)),
+        new: "new\n".repeat(200),
+    }];
+    transcript.absorb(&event(
+        1,
+        EventKind::Tool(ToolCall {
+            id: "t1".into(),
+            name: None,
+            kind: Some(ToolKind::Edit),
+            title: Some("Edited file".into()),
+            status: Some(ToolStatus::InProgress),
+            input: None,
+            output: None,
+            diff,
+            locations: Vec::new(),
+            approval: None,
+        }),
+    ));
+    transcript.absorb(&event(
+        2,
+        EventKind::Tool(ToolCall {
+            id: "t1".into(),
+            name: None,
+            kind: None,
+            title: None,
+            status: Some(ToolStatus::Completed),
+            input: None,
+            output: Some("done".into()),
+            diff: Vec::new(),
+            locations: Vec::new(),
+            approval: None,
+        }),
+    ));
+    let RowKind::Work(tool) = &transcript.rows[0].kind else {
+        panic!("the edit");
+    };
+    let body = tool
+        .diff_body
+        .as_ref()
+        .expect("the body a later delta leaves in place");
+    assert_eq!(
+        body.lines.len(),
+        120,
+        "the body keeps to the lines it shows"
+    );
+    assert!(body.more, "the body says its diff holds more");
+    assert!(
+        body.lines.iter().any(|line| line.starts_with('+')),
+        "the lines it keeps are the ones the diff says"
+    );
+    assert_eq!(tool.counts, (200, 200), "the row counts the whole diff");
+}
+
+#[test]
+fn a_short_diff_body_says_it_is_whole() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(
+        1,
+        EventKind::Tool(ToolCall {
+            id: "t1".into(),
+            name: None,
+            kind: Some(ToolKind::Edit),
+            title: Some("Edited file".into()),
+            status: Some(ToolStatus::Completed),
+            input: None,
+            output: None,
+            diff: vec![ToolDiff {
+                path: "a.ts".into(),
+                old: Some("one\ntwo".into()),
+                new: "one\nthree".into(),
+            }],
+            locations: Vec::new(),
+            approval: None,
+        }),
+    ));
+    let RowKind::Work(tool) = &transcript.rows[0].kind else {
+        panic!("the edit");
+    };
+    let body = tool.diff_body.as_ref().expect("a diff body");
+    assert!(
+        !body.more,
+        "a body that shows its whole diff says nothing more"
+    );
+}
+
+#[test]
 fn a_failure_that_ends_the_turn_stays_open() {
     let mut transcript = Transcript::default();
     transcript.absorb(&event(1, EventKind::TurnStarted));

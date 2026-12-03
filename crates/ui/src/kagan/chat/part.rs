@@ -5,9 +5,11 @@ use kg_domain::{
     ToolDiff, ToolKind, ToolStatus, TurnOutcome, WorkKind,
 };
 
+mod diff;
 mod ticks;
 
 use super::kind;
+use diff::DiffBody;
 pub(in crate::kagan::chat) use ticks::Tick;
 
 // id is the seq of the first event the row came from, so it is stable across appends.
@@ -84,6 +86,9 @@ pub(super) struct ToolRow {
     // The lines the call's output holds, taken when the output arrives: a read's row says them on
     // every frame, and counting them there would read the whole output on every frame.
     pub(super) lines: Option<usize>,
+    // The diff its body shows, taken when the diff arrives: diffing the file in a frame would read
+    // it whole on every frame.
+    pub(super) diff_body: Option<DiffBody>,
     pub(super) from: Timestamp,
     pub(super) to: Timestamp,
 }
@@ -96,11 +101,12 @@ pub(crate) enum ToolStage {
 }
 
 impl ToolRow {
-    // A call as it arrives, with the two things its row reads that cost more than a field to take.
+    // A call as it arrives, with the things its row reads that cost more than a field to take.
     pub(super) fn new(call: ToolCall, at: Timestamp) -> Self {
         Self {
             counts: diff_counts(&call.diff),
             lines: kind::lines(&call),
+            diff_body: diff::of(&call.diff),
             call,
             from: at,
             to: at,
@@ -673,12 +679,21 @@ fn tool_at(members: &mut [Rc<Row>], index: usize) -> Option<&mut ToolRow> {
 }
 
 fn merge(seen: &mut ToolRow, delta: ToolRow) {
-    seen.lines = delta.lines.or(seen.lines);
-    if !delta.call.diff.is_empty() {
-        seen.counts = diff_counts(&delta.call.diff);
+    let ToolRow {
+        call,
+        counts,
+        lines,
+        diff_body,
+        to,
+        ..
+    } = delta;
+    seen.lines = lines.or(seen.lines);
+    if !call.diff.is_empty() {
+        seen.counts = counts;
+        seen.diff_body = diff_body;
     }
-    seen.call.merge(delta.call);
-    seen.to = delta.to;
+    seen.call.merge(call);
+    seen.to = to;
 }
 
 #[cfg(test)]
