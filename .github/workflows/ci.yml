@@ -192,6 +192,12 @@ jobs:
           tool: cargo-nextest@${{ steps.nextest.outputs.version }}
       - name: Archive the tests
         run: cargo nextest archive --workspace --all-targets --locked --archive-file nextest-archive.tar.zst
+      # This test runs `cargo tree`, so it needs Cargo and the crate index, which the test
+      # jobs have neither of; here the build has already fetched both.
+      - name: The dependency-tree test
+        run: >-
+          cargo nextest run -p kg --locked --profile ci
+          -E 'test(release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui)'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nextest-linux
@@ -221,12 +227,6 @@ jobs:
           # gcc resolves -fuse-ld=mold to ld.mold. Some packages ship only mold.
           command -v ld.mold >/dev/null || sudo ln -sf "$(command -v mold)" /usr/local/bin/ld.mold
       # A test runs `cargo tree`; nothing else here compiles.
-      - run: rustup toolchain install --profile minimal
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          # The crate index for the `cargo tree` test, never the target directory.
-          cache-targets: false
-          save-if: false
       - id: nextest
         run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
@@ -241,9 +241,10 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: >-
-          cargo nextest run --archive-file nextest-archive.tar.zst --extract-to . --extract-overwrite
+          cargo-nextest nextest run --archive-file nextest-archive.tar.zst --extract-to . --extract-overwrite
           --workspace-remap . --partition "hash:$SHARD/2" --profile ci
           --failure-output=immediate --status-level=all
+          -E 'not test(release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui)'
       - name: Browser page
         if: matrix.shard == 1
         run: |
@@ -329,6 +330,12 @@ jobs:
           tool: cargo-nextest@${{ steps.nextest.outputs.version }}
       - name: Archive the tests
         run: cargo nextest archive --workspace --all-targets --locked --archive-file nextest-archive.tar.zst
+      # This test runs `cargo tree`, so it needs Cargo and the crate index, which the test
+      # jobs have neither of; here the build has already fetched both.
+      - name: The dependency-tree test
+        run: >-
+          cargo nextest run -p kg --locked --profile ci
+          -E 'test(release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui)'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nextest-macos
@@ -350,14 +357,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # A test runs `cargo tree`; nothing else here compiles.
-      - run: rustup toolchain install --profile minimal
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: macos
-          # The crate index for the `cargo tree` test, never the target directory.
-          cache-targets: false
-          save-if: false
       - id: nextest
         run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
@@ -372,9 +371,10 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: >-
-          cargo nextest run --archive-file nextest-archive.tar.zst --extract-to . --extract-overwrite
+          cargo-nextest nextest run --archive-file nextest-archive.tar.zst --extract-to . --extract-overwrite
           --workspace-remap . --partition "hash:$SHARD/2" --profile ci
           --failure-output=immediate --status-level=all
+          -E 'not test(release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui)'
       - name: Browser page
         if: matrix.shard == 1
         run: sh scripts/browser.sh
@@ -428,6 +428,12 @@ jobs:
           tool: cargo-nextest@${{ steps.nextest.outputs.version }}
       - name: Archive the tests
         run: cargo nextest archive --workspace --all-targets --locked --archive-file nextest-archive.tar.zst
+      # This test runs `cargo tree`, so it needs Cargo and the crate index, which the test
+      # jobs have neither of; here the build has already fetched both.
+      - name: The dependency-tree test
+        run: >-
+          cargo nextest run -p kg --locked --profile ci
+          -E 'test(release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui)'
       - name: Window procedure
         run: |
           log=$(mktemp)
@@ -460,14 +466,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # A test runs `cargo tree`; nothing else here compiles.
-      - run: rustup toolchain install --profile minimal
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: windows
-          # The crate index for the `cargo tree` test, never the target directory.
-          cache-targets: false
-          save-if: false
       - id: nextest
         run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
@@ -483,9 +481,10 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: >-
-          cargo nextest run --archive-file nextest-archive.tar.zst --extract-to dev --extract-overwrite
+          cargo-nextest nextest run --archive-file nextest-archive.tar.zst --extract-to dev --extract-overwrite
           --workspace-remap . --partition "hash:$SHARD/2" --profile ci
           --failure-output=immediate --status-level=all
+          -E 'not test(release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui)'
       - name: Browser page
         if: matrix.shard == 1
         run: sh scripts/browser.sh dev/target/debug/kg.exe
