@@ -30,7 +30,7 @@ pub(crate) fn drew_busy_mark(phase: f32) {
     BUSY_MARK_PHASE.with(|drawn| drawn.set(Some(phase)));
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn busy_mark_phase() -> Option<f32> {
     BUSY_MARK_PHASE.with(Cell::get)
 }
