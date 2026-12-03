@@ -2754,3 +2754,28 @@ fn a_heredoc_command_reads_on_one_line(cx: &mut TestAppContext) {
         "a command with newlines is still one row tall"
     );
 }
+
+#[gpui_kit::test]
+fn an_unrecognised_call_names_the_tools_own_name(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![EventKind::Tool(ToolCall {
+            id: "t1".into(),
+            name: Some("execute".into()),
+            kind: Some(ToolKind::Other),
+            title: Some("execute".into()),
+            status: Some(ToolStatus::Completed),
+            input: Some(serde_json::json!({ "command": "pwd" })),
+            output: Some("one".into()),
+            diff: Vec::new(),
+            locations: Vec::new(),
+            approval: None,
+        })],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    assert_eq!(
+        label(cx, window, "chat-work-1"),
+        "Used execute",
+        "a call kagan does not know still names the tool that ran"
+    );
+}

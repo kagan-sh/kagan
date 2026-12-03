@@ -111,6 +111,27 @@ fn an_unknown_agent_tool_keeps_its_kind_and_title() {
 }
 
 #[test]
+fn an_unrecognised_call_is_named_by_the_agents_own_tool() {
+    let call = tool(
+        Some("execute"),
+        ToolKind::Other,
+        "execute",
+        serde_json::json!({}),
+    )
+    .call;
+    assert_eq!(
+        label(&WorkKind::Other, &call, ToolStage::Settled),
+        "Used execute",
+        "a call kagan does not know still names its tool"
+    );
+    assert_eq!(
+        title(&WorkKind::Other, &call),
+        None,
+        "the title does not repeat the name the label now says"
+    );
+}
+
+#[test]
 fn a_commands_title_is_one_line() {
     let row = tool(
         None,
