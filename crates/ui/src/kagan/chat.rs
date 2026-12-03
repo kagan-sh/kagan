@@ -30,6 +30,7 @@ mod message;
 mod mode;
 mod option_menu;
 mod part;
+mod picker;
 mod queue;
 mod ticks;
 mod work;
@@ -63,6 +64,15 @@ pub(crate) struct ChatView {
     more: BTreeSet<u64>,
     // The long option group whose searchable overlay is open.
     option_menu: Option<option_menu::Menu>,
+    // The command or file list open over the draft.
+    picker: Option<picker::Picker>,
+    // The token a list was closed with, until the person types something else.
+    dismissed: Option<String>,
+    // The folder's files, read once per chat; None until a file list asks for them.
+    files: Option<Vec<String>>,
+    files_task: Option<gpui_kit::Task<()>>,
+    // The command a picked draft leads with, and the hint it asked for.
+    command_hint: Option<(String, String)>,
     // The waiting message being rewritten, when one is.
     editing: Option<Editing>,
     working: bool,
@@ -81,6 +91,30 @@ pub(crate) struct ChatView {
     _prompt: Subscription,
     _scroller: Subscription,
     _questions: Subscription,
+    _keys: Subscription,
+}
+
+// The box's own keys, taken before the text area's bindings and the window's Escape: only while a
+// command or file list is open and this box has the keyboard.
+fn box_keys(window: &Window, cx: &mut Context<ChatView>) -> Subscription {
+    let this = cx.weak_entity();
+    let here = window.window_handle();
+    cx.intercept_keystrokes(move |event, window, cx| {
+        if window.window_handle() != here
+            || !matches!(
+                event.keystroke.key.as_str(),
+                "up" | "down" | "enter" | "tab" | "escape"
+            )
+        {
+            return;
+        }
+        let taken = this
+            .update(cx, |this, cx| this.picker_key(&event.keystroke, window, cx))
+            .unwrap_or(false);
+        if taken {
+            cx.stop_propagation();
+        }
+    })
 }
 
 impl ChatView {
@@ -107,6 +141,7 @@ impl ChatView {
             if matches!(event, InputEvent::Change) {
                 let text = this.prompt.read(cx).value().to_string();
                 draft::keep(&this.thread, text, cx);
+                this.track_picker(cx);
             }
             match event {
                 InputEvent::PressEnter {
@@ -125,6 +160,7 @@ impl ChatView {
         // The list lives inside this view's element tree, so a scroll that changes what the
         // scroller draws (the jump button, the bottom fade) has to bring the view back.
         let scroller_watch = cx.observe(&scroller, |_, _, cx| cx.notify());
+        let keys = box_keys(window, cx);
         // A permission this thread waits on takes the box's place, so the card comes and goes
         // with the questions, not with the transcript.
         let attention = attention::global(cx);
@@ -165,6 +201,11 @@ impl ChatView {
             scroller,
             more: BTreeSet::new(),
             option_menu: None,
+            picker: None,
+            dismissed: None,
+            files: None,
+            files_task: None,
+            command_hint: None,
             editing: None,
             working: false,
             row_width: None,
@@ -180,6 +221,7 @@ impl ChatView {
             _prompt: prompt_watch,
             _scroller: scroller_watch,
             _questions: questions,
+            _keys: keys,
         };
         if place == embed::Place::Embedded {
             let chat = cx.weak_entity();
