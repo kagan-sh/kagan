@@ -66,14 +66,14 @@ impl std::fmt::Display for Containment {
 pub struct Terminal {
     master: Option<Box<dyn MasterPty + Send>>,
     input: Sender<Outgoing>,
-    /// Person or agent input the writer has not yet handed to the pty; see `stream::INPUT_MAX`.
+    // Person or agent input the writer has not yet handed to the pty; see `stream::INPUT_MAX`.
     queued_input: Arc<AtomicUsize>,
     child: Mutex<Option<Box<dyn Child + Send + Sync>>>,
     reader: Option<JoinHandle<()>>,
     writer: Option<JoinHandle<()>>,
     view: View,
     ended: Arc<AtomicBool>,
-    /// Finish sets this so a non-blocking write waiting on a full pty can exit.
+    // Finish sets this so a non-blocking write waiting on a full pty can exit.
     write_stop: Arc<AtomicBool>,
     process_id: u32,
     epoch: Instant,

@@ -14,7 +14,6 @@ pub(in crate::kagan) enum ReviewRow {
     },
 }
 
-/// Builds review rows from a patch and the new side of the file.
 #[must_use]
 pub(super) fn review_rows(view: &DiffFileView) -> Vec<ReviewRow> {
     let file: Vec<&str> = view.file.as_deref().unwrap_or("").lines().collect();

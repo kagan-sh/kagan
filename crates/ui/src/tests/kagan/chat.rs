@@ -365,7 +365,7 @@ fn message(message_id: &str, text: &str) -> EventKind {
     }
 }
 
-// One prompt and its answer per turn, so the person's rows and the agent's alternates.
+// One prompt and its answer per turn, so the person's and the agent's rows alternate.
 fn turns(count: usize) -> Vec<EventKind> {
     (0..count)
         .flat_map(|turn| {

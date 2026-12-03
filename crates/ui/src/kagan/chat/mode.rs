@@ -88,7 +88,6 @@ pub(super) fn icon(option: &ThreadOption) -> IconName {
     }
 }
 
-// The group and the value in force, then the agent's own words for it when it has any.
 pub(super) fn describe(option: &ThreadOption, current: &ThreadOptionValue) -> String {
     match (&current.description, &option.description) {
         (Some(description), _) | (None, Some(description)) => {
@@ -160,7 +159,6 @@ fn value_chip(
     .into_any_element()
 }
 
-// The two ends of one switch, off first, when the group offers exactly those and nothing else.
 pub(super) struct Ends<'a> {
     pub(super) off: &'a ThreadOptionValue,
     pub(super) on: &'a ThreadOptionValue,
@@ -200,7 +198,7 @@ fn end(value: &ThreadOptionValue) -> Option<End> {
     }
 }
 
-// What one click on a switch sends. A mode that asks nothing is asked about once, before it is on.
+// A mode that asks nothing is confirmed once, before it is on.
 enum Click<'a> {
     Send(&'a ThreadOptionValue),
     Confirm(&'a ThreadOptionValue),

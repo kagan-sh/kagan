@@ -226,7 +226,6 @@ impl Page {
             .count()
     }
 
-    // A skill's folder is removed by Remove; the list reloads and the page returns to it.
     fn delete(&mut self, cx: &mut Context<Self>) {
         let Some(shown) = self.selected.as_ref() else {
             return;

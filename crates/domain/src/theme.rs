@@ -196,7 +196,6 @@ impl Default for Look {
     }
 }
 
-/// A terminal's default colors and its 16 named colors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TerminalColors {

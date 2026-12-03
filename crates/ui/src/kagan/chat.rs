@@ -63,7 +63,6 @@ pub(crate) struct ChatView {
     more: BTreeSet<u64>,
     // The long option group whose searchable overlay is open.
     option_menu: Option<option_menu::Menu>,
-    // The waiting message being rewritten, when one is.
     editing: Option<Editing>,
     working: bool,
     // The width the transcript's rows had at the last paint, which a row cuts its title to.
@@ -330,8 +329,6 @@ impl ChatView {
         cx.notify();
     }
 
-    // The ops the box sends share one shape: guard, dispatch, then clear the guard, say what
-    // happened, and redraw once.
     fn run(
         &mut self,
         op: Op,

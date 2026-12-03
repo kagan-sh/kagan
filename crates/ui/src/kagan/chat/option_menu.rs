@@ -31,7 +31,6 @@ const CARD_MAX: f32 = 560.;
 pub(super) const ROW: f32 = 32.;
 const SEARCH: &str = "Search models";
 
-// A value matches on its name or on the agent's description of it.
 fn keeps(value: &ThreadOptionValue, needle: &str) -> bool {
     value.name.to_lowercase().contains(needle)
         || value
