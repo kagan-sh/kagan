@@ -23,6 +23,7 @@ mod above;
 mod body;
 mod card;
 mod composer;
+mod draft;
 mod embed;
 mod kind;
 mod message;
@@ -75,7 +76,22 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Self {
         let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 6));
+        // Back in this thread, the box holds the draft waiting for it, with the caret after it.
+        // A box built for a thread starts with an empty history, so the restore is not an edit.
+        if let Some(draft) = draft::of(&thread, cx) {
+            let end = draft.len();
+            prompt.update(cx, |prompt, cx| {
+                prompt.set_value(draft, window, cx);
+                prompt.set_selected_range(end..end, cx);
+            });
+        }
         let prompt_watch = cx.subscribe_in(&prompt, window, |this, _, event, window, cx| {
+            // The box goes with this view when the center shows another thread, so every change
+            // is kept with its thread.
+            if matches!(event, InputEvent::Change) {
+                let text = this.prompt.read(cx).value().to_string();
+                draft::keep(&this.thread, text, cx);
+            }
             if let InputEvent::PressEnter {
                 shift: false,
                 secondary: false,
@@ -328,6 +344,7 @@ impl ChatView {
                 this.notice = None;
                 this.prompt
                     .update(cx, |prompt, cx| prompt.set_value("", window, cx));
+                draft::keep(&this.thread, String::new(), cx);
             }
             Err(error) => this.notice = Some(format!("{error}").into()),
         });
