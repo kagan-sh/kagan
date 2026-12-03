@@ -240,6 +240,14 @@ fn ended(kinds: &[EventKind], outcome: TurnOutcome) -> bool {
         .any(|kind| matches!(kind, EventKind::TurnEnded { outcome: got, .. } if *got == outcome))
 }
 
+// An agent that ends settles the thread on one of two events: Idle after a clean exit, and
+// Failed when the process ended another way (`exit_end`). Both mean the agent is gone.
+fn settled(kinds: &[EventKind]) -> bool {
+    kinds
+        .iter()
+        .any(|kind| matches!(kind, EventKind::Idle | EventKind::Failed { .. }))
+}
+
 fn failed(kinds: &[EventKind]) -> Option<String> {
     kinds.iter().find_map(|kind| match kind {
         EventKind::Failed { error } => error.clone(),
@@ -806,7 +814,7 @@ async fn acp_agent_that_quits_is_gone_and_a_prompt_is_refused(cx: &mut TestAppCo
     let id = started(&fixture, &agent, cx).await;
     send(&id, "go", cx).await;
     wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
-    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    wait_for(&id, settled, cx).await;
     let before = kinds_of(&id, cx).await.len();
     let refused = op(
         Op::Thread(ThreadOp::Input {
@@ -847,7 +855,7 @@ async fn acp_an_answer_that_ends_with_the_agent_is_kept(cx: &mut TestAppContext)
         "the last word",
         "the agent's last frames are read before its output ends: {kinds:?}"
     );
-    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    wait_for(&id, settled, cx).await;
 }
 
 #[gpui_kit::test]
@@ -917,22 +925,27 @@ async fn acp_message_ids_are_kept_with_their_chunks(cx: &mut TestAppContext) {
     let id = started(&fixture, &agent, cx).await;
     send(&id, "one", cx).await;
     wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
-    let ids: Vec<_> = events(&id, cx)
-        .await
-        .into_iter()
-        .filter_map(|event| match event.kind {
-            EventKind::Message {
-                role: Role::Agent,
-                message_id,
-                ..
-            } => Some(message_id),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        ids,
-        vec![Some("msg_1".into())],
-        "the chunk's own id, joined once"
+    // Two chunks written a line at a time are one row when both have arrived before the log is
+    // read and two when they have not; `a_burst_of_one_message_becomes_one_write` pins which, and
+    // this test pins the id each row keeps.
+    let mut said = String::new();
+    let mut ids = Vec::new();
+    for event in events(&id, cx).await {
+        if let EventKind::Message {
+            role: Role::Agent,
+            text,
+            message_id,
+            ..
+        } = event.kind
+        {
+            said.push_str(&text);
+            ids.push(message_id);
+        }
+    }
+    assert_eq!(said, "ab", "every chunk is kept, in order");
+    assert!(
+        ids.iter().all(|id| id.as_deref() == Some("msg_1")),
+        "each chunk keeps the message id the agent gave it: {ids:?}"
     );
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
