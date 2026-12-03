@@ -322,6 +322,23 @@ fn message(message_id: &str, text: &str) -> EventKind {
     }
 }
 
+// One prompt and its answer per turn, so the person's rows and the agent's alternates.
+fn turns(count: usize) -> Vec<EventKind> {
+    (0..count)
+        .flat_map(|turn| {
+            [
+                EventKind::Message {
+                    role: Role::User,
+                    text: format!("question {turn}"),
+                    message_id: Some(format!("q{turn}")),
+                    attachments: Vec::new(),
+                },
+                message(&format!("a{turn}"), &format!("answer {turn}")),
+            ]
+        })
+        .collect()
+}
+
 #[gpui_kit::test]
 fn an_acp_thread_shows_its_transcript_and_prompt_box(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat(cx);
@@ -1350,6 +1367,120 @@ fn the_transcript_follows_the_tail_and_offers_jump_to_latest(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
+fn a_transcript_that_fits_draws_no_ticks(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat(cx);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    assert!(
+        !shows(cx, window, "chat-tick-1"),
+        "two rows fit, so there is nowhere to jump"
+    );
+}
+
+#[gpui_kit::test]
+fn a_frame_maps_the_cached_ticks_without_rebuilding_them(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-49"));
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("the chat on screen");
+    let built = cx.update(|cx| chat.read(cx).tick_builds());
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::scroll_within(
+            window,
+            &ElementId::Name("chat-message-49".into()),
+            None,
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(1200.))),
+            cx,
+        )
+        .expect("the transcript scrolls");
+    })
+    .unwrap();
+    wait_until(cx, |cx| {
+        selected_of(cx, window, "chat-tick-49") == Some(false)
+    });
+    assert_eq!(
+        cx.update(|cx| chat.read(cx).tick_builds()),
+        built,
+        "scrolling redraws the ticks without rebuilding their labels"
+    );
+    // A row change does rebuild the one tick it reached, so the counter proves the frame read.
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 51,
+            at: Timestamp(3),
+            kind: EventKind::Message {
+                role: Role::User,
+                text: "one more question".into(),
+                message_id: Some("q25".into()),
+                attachments: Vec::new(),
+            },
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-51"));
+    assert!(
+        cx.update(|cx| chat.read(cx).tick_builds()) > built,
+        "a new message adds its tick"
+    );
+}
+
+#[gpui_kit::test]
+fn a_long_transcript_draws_a_tick_for_each_message_sent(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-1"));
+    for seq in [1_u64, 3, 27, 49] {
+        assert!(shows(cx, window, &format!("chat-tick-{seq}")), "turn {seq}");
+    }
+    assert!(!shows(cx, window, "chat-tick-2"), "an answer draws no tick");
+    assert_eq!(label(cx, window, "chat-tick-1"), "Your message: question 0");
+}
+
+#[gpui_kit::test]
+fn ninety_two_turns_fill_the_tick_column(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(92));
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-183"));
+    let column_top = row_top(cx, window, "chat-ticks");
+    let column_bottom = column_top + height_of(cx, window, "chat-ticks");
+    // The slots shrink to their 2 px line, so a 552 px transcript holds 92 ticks without clipping.
+    for turn in 0..92 {
+        let name = format!("chat-tick-{}", 2 * turn + 1);
+        let top = row_top(cx, window, &name);
+        assert!(
+            top >= column_top && top + height_of(cx, window, &name) <= column_bottom,
+            "tick {name} is outside the column"
+        );
+    }
+    assert_eq!(selected_of(cx, window, "chat-tick-183"), Some(true));
+    assert!(
+        height_of(cx, window, "chat-tick-183") > height_of(cx, window, "chat-tick-181"),
+        "the turn in view is the taller tick"
+    );
+    click(cx, window, "chat-tick-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    assert_eq!(selected_of(cx, window, "chat-tick-1"), Some(true));
+}
+
+#[gpui_kit::test]
+fn a_tick_brings_its_message_into_view_and_is_the_turn_in_view(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-49"));
+    assert_eq!(
+        selected_of(cx, window, "chat-tick-49"),
+        Some(true),
+        "at the tail the newest turn is the one in view"
+    );
+    assert!(
+        !shows(cx, window, "chat-message-1"),
+        "the first message is far above the tail"
+    );
+    click(cx, window, "chat-tick-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    assert_eq!(selected_of(cx, window, "chat-tick-1"), Some(true));
+    assert_eq!(selected_of(cx, window, "chat-tick-49"), Some(false));
+}
+
+#[gpui_kit::test]
 fn escape_with_no_reply_open_says_nothing(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat(cx);
     cx.dispatch_action(window, crate::kagan::CancelTurn);
@@ -1489,23 +1620,34 @@ fn a_rewritten_draft_undoes_with_the_normal_key(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_prompt_box_is_one_box_in_the_transcripts_column(cx: &mut TestAppContext) {
+fn the_prompt_box_and_a_transcript_row_share_one_column(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(
         cx,
-        vec![EventKind::Usage {
-            used: 42_000,
-            size: 200_000,
-        }],
+        vec![
+            message("m0", "hi there"),
+            EventKind::Usage {
+                used: 42_000,
+                size: 200_000,
+            },
+        ],
     );
-    let (column_x, column_w) = span(cx, window, "chat-column").expect("the transcript column");
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    // The scroller fills the panel, so its bar sits at the panel's edge, not in the words.
+    let (panel_x, panel_w) = span(cx, window, "center").expect("the panel");
+    let (transcript_x, transcript_w) = span(cx, window, "chat-transcript").expect("the scroller");
+    assert!(
+        (transcript_x - panel_x).abs() <= 0.5 && (transcript_w - panel_w).abs() <= 0.5,
+        "the transcript's scroll area spans the panel: {transcript_x} + {transcript_w} against {panel_x} + {panel_w}"
+    );
+    let (row_x, row_w) = span(cx, window, "chat-message-1").expect("the message row");
     let (box_x, box_w) = span(cx, window, "chat-box").expect("the box");
     assert!(
-        (column_x - box_x).abs() <= 0.5,
-        "the box starts where the transcript does: {box_x} against {column_x}"
+        (row_x - box_x).abs() <= 0.5,
+        "the row starts where the box does: {row_x} against {box_x}"
     );
     assert!(
-        (column_w - box_w).abs() <= 0.5,
-        "the box is as wide as the transcript column: {box_w} against {column_w}"
+        (row_w - box_w).abs() <= 0.5,
+        "the row is as wide as the box: {row_w} against {box_w}"
     );
     let (prompt_x, prompt_w) = span(cx, window, "chat-prompt").expect("the text area");
     assert!(prompt_x >= box_x && prompt_x + prompt_w <= box_x + box_w);
