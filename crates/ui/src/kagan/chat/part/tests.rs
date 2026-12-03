@@ -316,7 +316,7 @@ fn a_running_turn_reads_as_one_group_of_its_steps() {
     let RowKind::Turn(turn) = &transcript.rows[0].kind else {
         panic!("one group");
     };
-    assert!(turn.running);
+    assert_eq!(turn.state, GroupState::Open);
     assert_eq!(
         turn.members.len(),
         3,
@@ -355,8 +355,7 @@ fn a_turn_that_ends_is_the_same_group_and_keeps_the_persons_choice() {
     let RowKind::Turn(turn) = &transcript.rows[0].kind else {
         panic!("one group");
     };
-    assert!(!turn.running);
-    assert_eq!(turn.outcome, TurnOutcome::Completed);
+    assert_eq!(turn.state, GroupState::Ended(TurnOutcome::Completed));
     assert!(transcript.is_open(0, false), "the open group stays open");
 }
 
@@ -375,11 +374,24 @@ fn a_message_stays_outside_the_group_and_the_work_after_it_starts_another() {
     let RowKind::Turn(second) = &transcript.rows[2].kind else {
         panic!("the work after the message");
     };
-    assert!(second.running);
+    assert_eq!(second.state, GroupState::Open);
     assert_eq!(
         second.members.len(),
         1,
         "the message ends the run of work before it"
+    );
+    let RowKind::Turn(first) = &transcript.rows[0].kind else {
+        panic!("the first group");
+    };
+    assert_eq!(
+        first.state,
+        GroupState::RunEnded,
+        "the message ends the run of work before it, so the group stops saying `Working`"
+    );
+    assert_eq!(
+        first.to,
+        Timestamp(3000),
+        "the run ended at the message that ended it"
     );
     transcript.absorb(&event(
         5,
@@ -391,7 +403,11 @@ fn a_message_stays_outside_the_group_and_the_work_after_it_starts_another() {
     let RowKind::Turn(second) = &transcript.rows[2].kind else {
         panic!("the second group");
     };
-    assert!(!second.running, "the turn's last group closes with it");
+    assert_eq!(
+        second.state,
+        GroupState::Ended(TurnOutcome::Completed),
+        "the turn's last group closes with it"
+    );
 }
 
 #[test]
@@ -532,6 +548,49 @@ fn a_plan_is_the_card_over_the_box_and_never_a_transcript_row() {
     assert_eq!(entries.len(), 2);
 }
 
+#[test]
+fn a_groups_span_is_the_turns_not_only_its_works() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
+    transcript.absorb(&event(
+        60,
+        EventKind::TurnEnded {
+            outcome: TurnOutcome::Completed,
+            error: None,
+        },
+    ));
+    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
+        panic!("one group");
+    };
+    assert_eq!(
+        turn.from,
+        Timestamp(1000),
+        "the group starts when the turn did, not with its first step"
+    );
+    assert_eq!(
+        turn.to,
+        Timestamp(60_000),
+        "the group ends when the turn ended, not with its last step"
+    );
+}
+
+#[test]
+fn a_turn_that_starts_after_a_quit_stops_the_group_it_left_open() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
+    transcript.absorb(&event(3, EventKind::TurnStarted));
+    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
+        panic!("the group the quit left open");
+    };
+    assert_eq!(
+        turn.state,
+        GroupState::Ended(TurnOutcome::Interrupted),
+        "a turn that stops before its own end reads stopped, not working"
+    );
+}
+
 fn said(seq: u64, role: Role, text: &str) -> Event {
     event(
         seq,
@@ -577,7 +636,7 @@ fn a_finished_turn_folds_before_its_answer() {
     let RowKind::Turn(turn) = &transcript.rows[1].kind else {
         panic!("the work folds into one row");
     };
-    assert_eq!(turn.outcome, TurnOutcome::Completed);
+    assert_eq!(turn.state, GroupState::Ended(TurnOutcome::Completed));
     assert_eq!(turn.members.len(), 2, "the thought and the bundle");
     assert!(
         matches!(
@@ -601,7 +660,7 @@ fn a_live_turn_is_one_group_row() {
     transcript.absorb(&event(1, EventKind::TurnStarted));
     transcript.absorb(&tool(2, ToolKind::Read, ToolStatus::Completed));
     assert!(
-        matches!(&transcript.rows[0].kind, RowKind::Turn(turn) if turn.running),
+        matches!(&transcript.rows[0].kind, RowKind::Turn(turn) if turn.state == GroupState::Open),
         "the turn's one row is its open group"
     );
 }

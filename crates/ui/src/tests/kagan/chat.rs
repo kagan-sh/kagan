@@ -1,3 +1,4 @@
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::Undo;
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext};
@@ -2658,6 +2659,70 @@ fn a_running_turn_reads_as_one_live_row(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_group_a_mid_turn_message_closed_does_not_read_stopped(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![
+            EventKind::TurnStarted,
+            call_again("t1", "cargo t", ToolStatus::Completed),
+            message("m1", "one moment"),
+            call_again("t2", "cargo test one", ToolStatus::InProgress),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
+    assert_eq!(
+        label(cx, window, "chat-turn-2"),
+        "Worked for 1 s · 1 step",
+        "a group a message closed on a running thread is done, not stopped"
+    );
+    assert_eq!(
+        label(cx, window, "chat-turn-4"),
+        "Working · 1 step Running command cargo test one",
+        "the work after the message is the turn's live group"
+    );
+}
+
+#[gpui_kit::test]
+fn a_groups_span_is_the_turn_it_belongs_to(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![EventKind::TurnStarted]);
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 2,
+            at: Timestamp(41_000),
+            kind: call_again("t1", "cargo t", ToolStatus::Completed),
+        },
+    );
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-row-turn-meta-2"));
+    assert_eq!(
+        value_of(cx, window, "chat-row-turn-meta-2").as_deref(),
+        Some("40 s"),
+        "the live row counts from the turn's start, not from its first step"
+    );
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 3,
+            at: Timestamp(60_000),
+            kind: EventKind::TurnEnded {
+                outcome: kg_domain::TurnOutcome::Completed,
+                error: None,
+            },
+        },
+    );
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
+    assert_eq!(
+        label(cx, window, "chat-turn-2"),
+        "Worked for 59 s · 1 step",
+        "the finished group spans the turn, not only its one call"
+    );
+}
+
+#[gpui_kit::test]
 fn the_narrowest_row_keeps_its_state_word_and_its_number_whole(cx: &mut TestAppContext) {
     let (window, _data) = chat_window(
         cx,
@@ -2880,6 +2945,11 @@ fn a_group_and_its_first_step_name_their_own_nodes(cx: &mut TestAppContext) {
         "the group's own time is a node of its own"
     );
     assert_eq!(
+        value_of(cx, window, "chat-row-turn-meta-2").as_deref(),
+        Some("28 s"),
+        "the group still says how long it has run"
+    );
+    assert_eq!(
         value_of(cx, window, "chat-row-meta-2").as_deref(),
         Some("28 s"),
         "the first step keeps its own number, and the group does not take it"
@@ -2895,11 +2965,98 @@ fn a_long_command_is_cut_on_a_word_at_the_narrowest_row(cx: &mut TestAppContext)
         gpui_kit::size(gpui_kit::px(480.), gpui_kit::px(600.)),
     );
     cx.run_until_parked();
+    // The row is cut to the width the list reported at its last paint, which the resize moves.
     wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    wait_until(cx, |cx| label(cx, window, "chat-work-1").contains('…'));
     assert_eq!(
         label(cx, window, "chat-work-1"),
         "Running command cargo test --workspace --locked… busy",
         "a title wider than the narrowest row is cut on a word there, not at the row's edge"
+    );
+}
+
+// The width of a title at the row's own type: the theme's mono face at the small size.
+fn mono_width(cx: &mut TestAppContext, window: AnyWindowHandle, text: &str) -> f32 {
+    cx.update_window(window, |_, window, cx| {
+        let run = gpui_kit::TextRun {
+            len: text.len(),
+            font: gpui_kit::Font {
+                family: cx.theme().mono_font_family.clone(),
+                ..Default::default()
+            },
+            color: gpui_kit::black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let size = gpui_kit::px(crate::theme::type_small(cx));
+        window
+            .text_system()
+            .shape_line(gpui_kit::SharedString::from(text), size, &[run], None)
+            .width()
+            .as_f32()
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn the_painted_title_keeps_the_cut_titles_whole_width(cx: &mut TestAppContext) {
+    // The widest right-hand slot: `busy`, the span and the exit word at once.
+    let command = "cargo test --workspace --locked --all-targets";
+    let (window, _data) = chat_window(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::InProgress,
+            "Ran command",
+            Some(serde_json::json!({ "command": command })),
+            None,
+        )],
+    );
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(480.), gpui_kit::px(600.)),
+    );
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 2,
+            at: Timestamp(29_000),
+            kind: tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::InProgress,
+                "Ran command",
+                Some(serde_json::json!({ "command": command })),
+                Some("one\nexit code 0"),
+            ),
+        },
+    );
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-row-title-1"));
+    let name = label(cx, window, "chat-work-1");
+    let title = name
+        .strip_prefix("Running command ")
+        .and_then(|rest| rest.strip_suffix(" busy"))
+        .unwrap_or_default();
+    let painted = bounds_of(cx, window, "chat-row-title-1");
+    let shaped = mono_width(cx, window, title);
+    assert!(
+        (painted.size.width.as_f32() - shaped).abs() < 1.,
+        "the row paints the whole title its name says ({title:?}: {} points, shaped {shaped}) and \
+         does not halve its last word again, at the narrowest row with the widest slot",
+        painted.size.width.as_f32()
+    );
+    let word = bounds_of(cx, window, "chat-row-word-1");
+    assert!(
+        painted.origin.x + painted.size.width <= word.origin.x,
+        "the title ends before the state word's own slot"
+    );
+    assert_eq!(
+        name, "Running command cargo test… busy",
+        "the cut gives the worst slot its room, and the label, the state word and the time stay whole"
     );
 }
 

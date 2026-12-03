@@ -12,7 +12,7 @@ use kg_domain::{Role, Timestamp, TurnOutcome, WorkKind};
 use crate::kagan::chat::ChatView;
 use crate::kagan::chat::body;
 use crate::kagan::chat::kind::{self, pick, plural, span_text};
-use crate::kagan::chat::part::{Row, RowKind, ThoughtRow, ToolRow, ToolStage, TurnRow};
+use crate::kagan::chat::part::{GroupState, Row, RowKind, ThoughtRow, ToolRow, ToolStage, TurnRow};
 use crate::theme::{Tone, TypeScale as _};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -100,6 +100,7 @@ pub(super) fn work_row(
             icon: kind::icon(&kind),
             label: kind::label(&kind, &tool.call, stage),
             title: kind::title(&kind, &tool.call),
+            name: kind::name(&kind, &tool.call),
             title_mono: kind::mono_title(&kind),
             badge: kind::badge(&kind),
             meta: kind::meta(&kind, tool),
@@ -126,7 +127,11 @@ fn live_preview(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
     if !tool.running() || kind::of(&tool.call) != WorkKind::Execute {
         return None;
     }
-    let lines: Vec<&str> = tool.call.output.as_deref()?.lines().rev().take(3).collect();
+    let lines: Vec<&str> = kind::unfenced(tool.call.output.as_deref()?)
+        .lines()
+        .rev()
+        .take(3)
+        .collect();
     if lines.is_empty() {
         return None;
     }
@@ -184,6 +189,7 @@ pub(super) fn thought_row(
             icon: IconName::Brain,
             label,
             title: None,
+            name: None,
             title_mono: false,
             badge: None,
             meta: None,
@@ -245,6 +251,7 @@ pub(super) fn bundle_row(
             icon: IconName::Layers,
             label: explored(members),
             title: None,
+            name: None,
             title_mono: false,
             badge: None,
             meta: span,
@@ -322,60 +329,56 @@ pub(super) fn turn_row(
     let TurnRow {
         from,
         to,
-        outcome,
-        running,
+        state,
         members,
     } = turn;
     // The group works only while its thread can still answer: a turn whose thread stopped before
     // its own end event, because kagan quit, is over and reads `stopped`.
-    let stopped = *running && !frame.live;
-    let running = *running && frame.live;
-    let outcome = if stopped {
-        TurnOutcome::Interrupted
-    } else {
-        *outcome
+    let state = match state {
+        GroupState::Open if !frame.live => GroupState::Ended(TurnOutcome::Interrupted),
+        state => *state,
     };
+    let live = state == GroupState::Open;
     let span = span_text(kind::span_of(*from, *to));
     let steps = members.len();
     // Running and done read as the same group: the live row says what it is doing, and the fold
     // says what it did.
-    let label = if running {
-        format!("Working · {steps} {}", plural(steps, "step", "steps"))
-    } else {
-        match outcome {
-            TurnOutcome::Failed => format!("Worked for {span} ·"),
-            TurnOutcome::Interrupted => format!("Worked for {span} · stopped"),
-            TurnOutcome::Completed => format!(
-                "Worked for {span} · {steps} {}",
-                plural(steps, "step", "steps")
-            ),
-        }
+    let label = match state {
+        GroupState::Open => format!("Working · {steps} {}", plural(steps, "step", "steps")),
+        GroupState::RunEnded | GroupState::Ended(TurnOutcome::Completed) => format!(
+            "Worked for {span} · {steps} {}",
+            plural(steps, "step", "steps")
+        ),
+        GroupState::Ended(TurnOutcome::Failed) => format!("Worked for {span} ·"),
+        GroupState::Ended(TurnOutcome::Interrupted) => format!("Worked for {span} · stopped"),
     };
-    let tone = match (running, outcome) {
-        (true, _) => Tone::Busy,
-        (false, TurnOutcome::Failed) => Tone::Failed,
-        (false, _) => Tone::Done,
+    let tone = match state {
+        GroupState::Open => Tone::Busy,
+        GroupState::Ended(TurnOutcome::Failed) => Tone::Failed,
+        GroupState::RunEnded | GroupState::Ended(_) => Tone::Done,
     };
     // The failure that ended the turn keeps its body open inside the open fold.
+    let failed = state == GroupState::Ended(TurnOutcome::Failed);
     let body = frame
         .open
-        .then(|| members_under(members, outcome == TurnOutcome::Failed, weak, window, cx));
+        .then(|| members_under(members, failed, weak, window, cx));
     face(
         Face {
             id: named("turn", row.id),
             key: row.key(),
             icon: IconName::Footprints,
             label,
-            title: running.then(|| current(members)).flatten(),
+            title: live.then(|| current(members)).flatten(),
+            name: None,
             title_mono: false,
             badge: None,
             // The live row carries the time the turn has taken; the fold's span is in its label.
-            meta: running.then_some(span),
+            meta: live.then_some(span),
             icons: Vec::new(),
             word: "turn",
             fold: Fold::of(!members.is_empty(), frame.open),
             tone,
-            state: if running { None } else { state_of(tone) },
+            state: if live { None } else { state_of(tone) },
             weight: FontWeight::MEDIUM,
             rail: true,
             body,

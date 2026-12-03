@@ -15,17 +15,24 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    AnyElement, App, ElementId, FocusHandle, Font, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Styled as _, TextRun, Window, div, px,
 };
 
 use super::pick;
 use crate::kagan::chat::kind::cut;
 
-// The most of a title a row shows, in the narrowest column a chat can have: the row's own edge
-// would otherwise cut the last word in half. The tooltip carries the whole title.
-const SHOWN: usize = 38;
+// The row's own geometry: its 16-point leading slot, the 8-point gaps between its parts and the
+// 8-point inset at its right. A title's cut needs what its own row has left.
+const LEAD: f32 = 16.;
+const GAP: f32 = 8.;
+const INSET: f32 = 8.;
+// The right-hand slot's 12-point left padding, the 6 between its word and its time, and the
+// badge's 4-point padding either side plus its 1-point border.
+const SLOT_PAD: f32 = 12.;
+const SLOT_GAP: f32 = 6.;
+const BADGE_PAD: f32 = 10.;
 
 pub(super) struct Face {
     pub(super) id: gpui_kit::ElementId,
@@ -33,6 +40,8 @@ pub(super) struct Face {
     pub(super) icon: IconName,
     pub(super) label: String,
     pub(super) title: Option<String>,
+    // The whole name behind a label that cut it, for the tooltip when the row draws no title.
+    pub(super) name: Option<String>,
     pub(super) title_mono: bool,
     pub(super) badge: Option<String>,
     pub(super) meta: Option<String>,
@@ -52,6 +61,93 @@ pub(super) struct Face {
 // Nothing depends on colour: a busy or failed row carries its status as a word too.
 pub(super) fn state_of(tone: Tone) -> Option<&'static str> {
     matches!(tone, Tone::Busy | Tone::Failed).then(|| tone.word())
+}
+
+// A row's title is the one part that gives way, so it is cut on a word to the room the row has
+// left after its leading slot, its label, its badge and its right-hand slot; the tooltip carries
+// the whole title.
+fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx: &App) -> String {
+    let Some(width) = width else {
+        return title.to_owned();
+    };
+    let mono = face.title_mono;
+    let family = if mono {
+        cx.theme().mono_font_family.clone()
+    } else {
+        cx.theme().font_family.clone()
+    };
+    let size = crate::theme::type_small(cx);
+    let room = room(face, width, window, cx);
+    let full = text_width(title, &family, size, FontWeight::NORMAL, window);
+    if full <= room {
+        return title.to_owned();
+    }
+    // The longest cut that fits, searched by count because only a measured cut can say so.
+    let mut fits = |keep: usize| {
+        text_width(&cut(title, keep), &family, size, FontWeight::NORMAL, window) <= room
+    };
+    let (mut lo, mut hi) = (0, title.chars().count());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if fits(mid) {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    cut(title, lo)
+}
+
+// The points a row's title has: the row's width less its 16-point slot, its label, its badge and
+// its right-hand slot, and the 8-point gap in front of each.
+fn room(face: &Face, width: f32, window: &mut Window, cx: &App) -> f32 {
+    let ui = cx.theme().font_family.clone();
+    let small = crate::theme::type_small(cx);
+    let caption = crate::theme::type_caption(cx);
+    let mut spare =
+        width - INSET - LEAD - GAP - text_width(&face.label, &ui, small, face.weight, window) - GAP;
+    if let Some(badge) = face.badge.as_deref() {
+        spare -= GAP + BADGE_PAD + text_width(badge, &ui, caption, FontWeight::NORMAL, window);
+    }
+    if face.state.is_some() || face.meta.is_some() {
+        spare -= GAP + SLOT_PAD;
+        if let Some(word) = face.state {
+            spare -= text_width(word, &ui, caption, FontWeight::NORMAL, window);
+        }
+        if face.state.is_some() && face.meta.is_some() {
+            spare -= SLOT_GAP;
+        }
+        if let Some(meta) = face.meta.as_deref() {
+            spare -= text_width(meta, &ui, caption, FontWeight::NORMAL, window);
+        }
+    }
+    spare
+}
+
+fn text_width(
+    text: &str,
+    family: &SharedString,
+    size: f32,
+    weight: FontWeight,
+    window: &mut Window,
+) -> f32 {
+    let run = TextRun {
+        len: text.len(),
+        font: Font {
+            family: family.clone(),
+            weight,
+            ..Default::default()
+        },
+        color: Hsla::default(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(SharedString::from(text), px(size), &[run], None)
+        .width()
+        .as_f32()
 }
 
 // What a row's body is doing: nothing to show, folded away, or open.
@@ -96,7 +192,7 @@ pub(super) fn face(
     };
     let body = face.body.take();
     let rail = face.rail;
-    let line = line(face, &focus, toggle, cx);
+    let line = line(face, &focus, toggle, weak, window, cx);
     div()
         .child(line)
         .when_some(body, |row, body| {
@@ -120,10 +216,16 @@ fn line(
     mut face: Face,
     focus: &gpui_kit::FocusHandle,
     toggle: Rc<dyn Fn(&mut App)>,
+    weak: &WeakEntity<ChatView>,
+    window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
     // One cut serves the row's name and the title it draws, so neither is shorter than the other.
-    let shown = face.title.as_deref().map(|title| cut(title, SHOWN));
+    let width = weak.read_with(cx, |this, _| this.row_width).ok().flatten();
+    let shown = face
+        .title
+        .as_deref()
+        .map(|title| cut_to(title, &face, width, window, cx));
     let name = shown.as_ref().map_or_else(
         || face.label.clone(),
         |title| format!("{} {title}", face.label),
@@ -137,7 +239,7 @@ fn line(
         pick(face.fold.open(), "expanded", "collapsed"),
         face.tone.word()
     );
-    let tooltip = face.title.take();
+    let tooltip = face.title.take().or(face.name.take());
     face.title = shown;
     let id = face.id.clone();
     let expandable = face.fold.expandable();
@@ -271,6 +373,8 @@ fn content(
     );
     if let Some(text) = face.title {
         let title = div()
+            .id(node(face.key, "title"))
+            .ui_container()
             .min_w_0()
             .overflow_hidden()
             .text_ellipsis()

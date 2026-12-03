@@ -7,9 +7,9 @@ use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerStat
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StyleRefinement, Styled as _,
-    Subscription, Window, div, px,
+    AnyElement, App, AppContext as _, Bounds, Context, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
+    StyleRefinement, Styled as _, Subscription, Window, div, px,
 };
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{Event, Op, ThreadId, ThreadOp, program_label};
@@ -51,6 +51,8 @@ pub(crate) struct ChatView {
     // The long option group whose searchable overlay is open.
     option_menu: Option<option_menu::Menu>,
     working: bool,
+    // The width the transcript's rows had at the last paint, which a row cuts its title to.
+    row_width: Option<f32>,
     notice: Option<SharedString>,
     sending: Option<gpui_kit::Task<()>>,
     cards: above::Cards,
@@ -127,6 +129,7 @@ impl ChatView {
             more: BTreeSet::new(),
             option_menu: None,
             working: false,
+            row_width: None,
             notice: None,
             sending: None,
             cards: above::Cards::default(),
@@ -514,7 +517,29 @@ impl ChatView {
                         )
                     })
                     .when(!empty, |column| {
-                        column.child(div().flex_1().min_h_0().child(list))
+                        // A row cuts its title to the width it had at the last paint, so the list
+                        // tells the view how wide it is.
+                        let measured = cx.weak_entity();
+                        column.child(
+                            div()
+                                .flex_1()
+                                .min_h_0()
+                                .on_children_prepainted(
+                                    move |bounds: Vec<Bounds<Pixels>>, _, cx| {
+                                        let width = bounds.first().map(|b| b.size.width.as_f32());
+                                        _ = measured.update(cx, |this, cx| {
+                                            if this.row_width != width {
+                                                this.row_width = width;
+                                                // A width fixed during paint is the next frame's:
+                                                // ask for that frame, once.
+                                                let view = cx.entity_id();
+                                                cx.defer(move |cx| cx.notify(view));
+                                            }
+                                        });
+                                    },
+                                )
+                                .child(list),
+                        )
                     }),
             )
     }

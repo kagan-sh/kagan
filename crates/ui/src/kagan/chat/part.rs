@@ -51,10 +51,19 @@ pub(super) enum RowKind {
 pub(super) struct TurnRow {
     pub(super) from: Timestamp,
     pub(super) to: Timestamp,
-    pub(super) outcome: TurnOutcome,
-    // The turn is still open: the group takes its work as it comes, and says `Working`.
-    pub(super) running: bool,
+    pub(super) state: GroupState,
     pub(super) members: Vec<Rc<Row>>,
+}
+
+// How a turn's group ended. Only the turn's last group can still be open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum GroupState {
+    // The turn is open: the group takes its work as it comes, and says `Working`.
+    Open,
+    // A message or a notice ended this run of work, and the turn goes on.
+    RunEnded,
+    // The turn ended, and this is how.
+    Ended(TurnOutcome),
 }
 
 #[derive(Clone, Debug)]
@@ -130,8 +139,10 @@ pub(super) struct Transcript {
     pub(super) last_outcome: Option<TurnOutcome>,
     open: BTreeMap<RowKey, bool>,
     last_seq: Option<u64>,
-    // A turn is open: its work folds into one group row at a time until it ends.
-    running: bool,
+    // The open turn's start, so its first group spans the turn, and the id of the group it last
+    // opened, which the turn's end settles. A turn that never wrote its end leaves both set.
+    started: Option<Timestamp>,
+    group: Option<u64>,
     // The plan card over the box reads the turn's latest plan; the transcript draws no row for it.
     plan: Option<(u64, Vec<PlanEntry>)>,
 }
@@ -148,7 +159,11 @@ impl Transcript {
                 text,
                 message_id,
                 ..
-            } => self.chunk(*role, text, message_id.clone(), event, false),
+            } => {
+                // A message's group never says `Working` after the answer, so the message ends it.
+                self.close_run(event.at);
+                self.chunk(*role, text, message_id.clone(), event, false)
+            }
             EventKind::Thought { text, message_id } => {
                 self.chunk(Role::Agent, text, message_id.clone(), event, true)
             }
@@ -175,23 +190,28 @@ impl Transcript {
                 Fold::Ignored
             }
             EventKind::TurnStarted => {
-                self.running = true;
+                // The group of a turn that stopped without its own end, because kagan quit, is over.
+                let settled = self.finish(GroupState::Ended(TurnOutcome::Interrupted), None);
+                self.started = Some(event.at);
                 self.plan = None;
                 self.last_outcome = None;
-                Fold::Ignored
+                settled
             }
             EventKind::TurnEnded { outcome, .. } => {
                 self.last_outcome = Some(*outcome);
                 self.plan = None;
-                if !std::mem::take(&mut self.running) {
+                if self.started.take().is_none() {
                     return Fold::Ignored;
                 }
-                self.turn_ended(*outcome)
+                self.finish(GroupState::Ended(*outcome), Some(event.at))
             }
-            EventKind::Notice { text, .. } => self.push(Row {
-                id: event.seq,
-                kind: RowKind::Notice(text.clone()),
-            }),
+            EventKind::Notice { text, .. } => {
+                self.close_run(event.at);
+                self.push(Row {
+                    id: event.seq,
+                    kind: RowKind::Notice(text.clone()),
+                })
+            }
             _ => Fold::Ignored,
         }
     }
@@ -221,32 +241,51 @@ impl Transcript {
         self.rows.iter().find_map(|row| find(row, id))
     }
 
-    // A finished turn's groups stop running, and the last one carries how the turn ended.
-    fn turn_ended(&mut self, outcome: TurnOutcome) -> Fold {
-        let (mut first, mut last) = (None, None);
-        for (index, row) in self.rows.iter_mut().enumerate() {
-            if !matches!(&row.kind, RowKind::Turn(turn) if turn.running) {
-                continue;
-            }
-            if let RowKind::Turn(turn) = &mut Rc::make_mut(row).kind {
-                turn.running = false;
-            }
-            first.get_or_insert(index);
-            last = Some(index);
-        }
-        let Some(last) = last else {
-            return Fold::Ignored;
+    // A message or a notice ends the run of work before it, so the group it follows stops saying
+    // `Working`; the turn itself goes on, and the work after it starts the next group.
+    fn close_run(&mut self, at: Timestamp) {
+        let Some((_, turn)) = self.group_mut() else {
+            return;
         };
-        if let RowKind::Turn(turn) = &mut Rc::make_mut(&mut self.rows[last]).kind {
-            turn.outcome = outcome;
+        if turn.state == GroupState::Open {
+            turn.state = GroupState::RunEnded;
+            turn.to = at;
         }
-        Fold::Dirty(first.unwrap_or(last))
     }
 
-    // The row the open turn's newest work joins: the last row, while it is that turn's group.
+    // The turn's last group takes how the turn ended, and the time it ended at.
+    fn finish(&mut self, state: GroupState, to: Option<Timestamp>) -> Fold {
+        let Some((top, turn)) = self.group_mut() else {
+            return Fold::Ignored;
+        };
+        if !matches!(turn.state, GroupState::Ended(_)) {
+            turn.state = state;
+            if let Some(to) = to {
+                turn.to = to;
+            }
+        }
+        self.group = None;
+        Fold::Dirty(top)
+    }
+
+    // The row of the group the open turn last opened, and the group itself.
+    fn group_mut(&mut self) -> Option<(usize, &mut TurnRow)> {
+        let id = self.group?;
+        let top = self
+            .rows
+            .iter()
+            .position(|row| row.id == id && matches!(row.kind, RowKind::Turn(_)))?;
+        match &mut Rc::make_mut(&mut self.rows[top]).kind {
+            RowKind::Turn(turn) => Some((top, turn)),
+            _ => None,
+        }
+    }
+
+    // The row the open turn's newest work joins: the last row, while it is that turn's open group.
     fn live_group(&self) -> Option<usize> {
         let last = self.rows.len().checked_sub(1)?;
-        matches!(&self.rows[last].kind, RowKind::Turn(turn) if turn.running).then_some(last)
+        matches!(&self.rows[last].kind, RowKind::Turn(turn) if turn.state == GroupState::Open)
+            .then_some(last)
     }
 
     fn find_tool(&self, id: &str) -> Option<(usize, Option<usize>)> {
@@ -283,7 +322,7 @@ impl Transcript {
     ) -> Fold {
         // A thought is one of the turn's steps, so it joins the live group: a stream of chunks
         // of one message stays one step, and a new message is a new step.
-        if thought && self.running {
+        if thought && self.started.is_some() {
             if let Some(group) = self.live_group() {
                 let row = Rc::make_mut(&mut self.rows[group]);
                 let RowKind::Turn(turn) = &mut row.kind else {
@@ -399,7 +438,7 @@ impl Transcript {
             kind: RowKind::Work(Box::new(delta)),
         });
         // The open turn's work joins its group, so a turn of calls and thoughts reads as one row.
-        if self.running {
+        if self.started.is_some() {
             return Fold::Dirty(self.group_step(row, at));
         }
         self.rows.push(row);
@@ -421,16 +460,22 @@ impl Transcript {
             return group;
         }
         let id = row.id;
+        // A turn's first group starts when the turn did, so its span covers the thinking before its
+        // first step; a later group starts with its own first step.
+        let from = match self.group {
+            None => self.started.unwrap_or(at),
+            Some(_) => at,
+        };
         self.rows.push(Rc::new(Row {
             id,
             kind: RowKind::Turn(Box::new(TurnRow {
-                from: at,
+                from,
                 to: at,
-                outcome: TurnOutcome::Completed,
-                running: true,
+                state: GroupState::Open,
                 members: vec![row],
             })),
         }));
+        self.group = Some(id);
         self.rows.len() - 1
     }
 
@@ -438,7 +483,7 @@ impl Transcript {
         match self.rows.last().map(|row| &row.kind) {
             Some(RowKind::Thought(thought)) => !thought.text.is_empty(),
             Some(RowKind::Work(tool)) => tool.live_body(),
-            Some(RowKind::Turn(turn)) => turn.running,
+            Some(RowKind::Turn(turn)) => turn.state == GroupState::Open,
             _ => false,
         }
     }
@@ -455,7 +500,7 @@ impl Transcript {
             RowKind::Work(tool) => {
                 last && ((answering && tool.live_body()) || (failed && tool.failed()))
             }
-            RowKind::Turn(turn) => last && !turn.running && turn.outcome == TurnOutcome::Failed,
+            RowKind::Turn(turn) => last && turn.state == GroupState::Ended(TurnOutcome::Failed),
             _ => false,
         }
     }

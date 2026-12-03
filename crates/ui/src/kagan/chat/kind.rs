@@ -86,6 +86,15 @@ pub(crate) fn label(kind: &WorkKind, call: &ToolCall, stage: ToolStage) -> Strin
     word.to_owned()
 }
 
+// The whole name a row's label may have cut, so the tooltip can still say it.
+pub(super) fn name(kind: &WorkKind, call: &ToolCall) -> Option<String> {
+    match kind {
+        WorkKind::Mcp { server, tool } => Some(format!("{server}.{tool}")),
+        WorkKind::Other => call.name.clone(),
+        _ => None,
+    }
+}
+
 pub(super) fn badge(kind: &WorkKind) -> Option<String> {
     // The badge is a chip on one line: a server's whole name would widen the row past its edge.
     match kind {
@@ -152,7 +161,7 @@ pub(super) fn meta(kind: &WorkKind, tool: &ToolRow) -> Option<String> {
     let span = tool.span().map(span_text);
     let outcome = match kind {
         WorkKind::Read => tool.call.output.as_ref().map(|output| {
-            let lines = output.lines().count();
+            let lines = unfenced(output).lines().count();
             format!("{lines} {}", plural(lines, "line", "lines"))
         }),
         WorkKind::Execute => tool.call.output.as_deref().and_then(exit_word),
@@ -245,6 +254,9 @@ pub(super) fn unfenced(output: &str) -> &str {
         return text;
     }
     let body = text[first.len()..].trim_start_matches(['\r', '\n']);
+    if body.trim() == "```" {
+        return "";
+    }
     match body.rsplit_once('\n') {
         Some((rest, last)) if last.trim() == "```" => rest,
         _ => body,
@@ -293,8 +305,7 @@ fn exit_word(output: &str) -> Option<String> {
         if !names_code {
             continue;
         }
-        // `exit code 0` names the code twice, so the word that follows is only the number once
-        // the one after it is not.
+        // `exit code 0` names the code twice, so the next word must parse as the number.
         let code = words.peek().and_then(|word| {
             word.trim_matches(|c: char| !c.is_ascii_digit())
                 .parse::<u32>()

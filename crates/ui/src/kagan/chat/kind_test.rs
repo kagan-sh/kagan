@@ -152,6 +152,32 @@ fn a_tool_name_a_row_cannot_hold_is_cut() {
 }
 
 #[test]
+fn a_cut_name_is_still_whole_in_the_rows_name_slot() {
+    let long = "a_name_that_goes_on_and_on_and_on";
+    let mcp = WorkKind::Mcp {
+        server: "a_very_long_server".into(),
+        tool: "a_very_long_tool".into(),
+    };
+    let call = tool(None, ToolKind::Other, "x", serde_json::json!({})).call;
+    assert_eq!(
+        name(&mcp, &call).as_deref(),
+        Some("a_very_long_server.a_very_long_tool"),
+        "the tooltip holds the whole MCP name the label cut"
+    );
+    let other = tool(Some(long), ToolKind::Other, "x", serde_json::json!({})).call;
+    assert_eq!(
+        name(&WorkKind::Other, &other).as_deref(),
+        Some(long),
+        "the tooltip holds the whole tool name the label cut"
+    );
+    assert_eq!(
+        name(&WorkKind::Read, &other),
+        None,
+        "a title is its own name"
+    );
+}
+
+#[test]
 fn a_commands_title_is_one_line() {
     let row = tool(
         None,
@@ -163,6 +189,22 @@ fn a_commands_title_is_one_line() {
         title(&WorkKind::Execute, &row.call).as_deref(),
         Some("cat <<'PY' one two PY"),
         "a heredoc's newlines would draw over the rows around it"
+    );
+}
+
+#[test]
+fn a_fenced_read_counts_the_lines_its_block_shows() {
+    let mut row = tool(
+        None,
+        ToolKind::Read,
+        "Read file",
+        serde_json::json!({"file_path": "a.ts"}),
+    );
+    row.call.output = Some("```console\none\ntwo\nthree\n```".into());
+    assert_eq!(
+        meta(&WorkKind::Read, &row).as_deref(),
+        Some("1 s · 3 lines"),
+        "the block draws three lines, so the row counts three"
     );
 }
 
@@ -215,5 +257,10 @@ fn a_fence_goes_and_a_line_that_only_looks_like_one_stays() {
         unfenced("```console\r\none\r\ntwo\r\n```").lines().next(),
         Some("one"),
         "a fence written with CRLF leaves no blank first line"
+    );
+    assert_eq!(
+        unfenced("```console\n```"),
+        "",
+        "an empty fenced block holds no fence line"
     );
 }
