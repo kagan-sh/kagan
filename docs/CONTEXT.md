@@ -39,7 +39,7 @@ _Avoid_: task
 
 **Turn**:
 The stretch a program's title shows a spinner, until that title stays plain, or the program stops or exits while the spinner is up. `turn.started` and `turn.ended` record it. An ACP thread's turn is one prompt, from sending it to the agent's stop reason.
-_Avoid_: Run, step
+_Avoid_: Run
 
 **Session**:
 A chat agent's own record of the thread, which the agent names with an id. Kagan stores that id as the thread's conversation.
@@ -49,12 +49,28 @@ _Avoid_: Chat, thread
 The center of an ACP thread: the thread's events as a transcript, and one prompt box. The agent answers here instead of in a terminal.
 _Avoid_: Terminal, session view
 
+**Queued message**:
+A chat message the person sent while the agent was still replying. It waits in order, is sent once when that reply ends, and can be edited, deleted or steered.
+_Avoid_: Draft, backlog, buffer
+
+**Steer**:
+Sending a queued message, or the text just typed, as the next prompt: it goes first in the queue and the running reply is cancelled, because ACP cannot add to a turn that already runs.
+_Avoid_: Interrupt, inject, barge in
+
 **Work**:
-A chat row for something the agent did rather than said: a tool call, an MCP call, a skill load, or its thinking. One compact row, collapsed until the person opens it or it is the live last row. The row is a `ToolRow` and the event under it stays a `tool` event.
+A chat row for something the agent did rather than said: a tool call, an MCP call, a skill load, or its thinking. One compact row, collapsed until the person opens it; a command that is running shows its last lines under the row instead, and the row that failed and ended a failed turn stays open. The row is a `ToolRow` and the event under it stays a `tool` event.
 _Avoid_: Step
 
+**Turn group**:
+The one chat row a turn's work folds into: `Working · 6 steps` while the turn runs, with the step in hand beside it and the steps hidden until the person opens it, and the same row as `Worked for 12 s · 6 steps` once it ends. A message the agent sends stays outside it, and the work after that message is the turn's next group.
+_Avoid_: Fold, cluster
+
+**Step**:
+One thing a turn did, as one row inside its group: a tool call, a bundle, or a thought. The group's label counts them.
+_Avoid_: Entry, element
+
 **Bundle**:
-One chat row holding a run of consecutive finished looking work, such as reads, searches and fetches, labelled by what they did. Editing, commands, MCP calls, skill loads and failures never fold.
+One chat row holding a run of consecutive finished looking steps, such as reads, searches and fetches, labelled by what they did. Editing, commands, MCP calls, skill loads and failures never fold.
 _Avoid_: Group, cluster
 
 **Event**:

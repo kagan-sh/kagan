@@ -185,14 +185,13 @@ pub(crate) fn snapshots(window: &Window) -> Vec<ElementSnapshot> {
         registry
             .borrow()
             .get(&window_key(window))
-            .map(|entries| {
+            .map_or_default(|entries| {
                 entries
                     .values()
                     .filter_map(Weak::upgrade)
                     .map(|entry| entry.facts.borrow().clone())
                     .collect()
             })
-            .unwrap_or_default()
     });
     elements.extend(
         gpui_shell::drag_elements(window)

@@ -127,8 +127,7 @@ impl Store {
         let mut secrets: Vec<&str> = known
             .texts
             .get(id)
-            .map(|texts| texts.values().map(String::as_str).collect())
-            .unwrap_or_default();
+            .map_or_default(|texts| texts.values().map(String::as_str).collect());
         secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
         secrets
             .into_iter()

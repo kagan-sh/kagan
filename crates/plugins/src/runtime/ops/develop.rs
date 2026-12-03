@@ -153,8 +153,7 @@ pub(in crate::runtime::ops) async fn remove(
     let declared = host.read_with(cx, |host, _| {
         host.active
             .get(&id)
-            .map(|active| active.manifest.settings.secrets())
-            .unwrap_or_default()
+            .map_or_default(|active| active.manifest.settings.secrets())
     });
     let paused = host.update(cx, |host, _| host.pause_activation(&id));
     let workspace = cx.update(|cx| Workspace::global(cx));

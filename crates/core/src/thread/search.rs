@@ -65,8 +65,7 @@ pub(crate) fn search(
             let project = projects
                 .iter()
                 .find(|project| project.id == thread.project_id)
-                .map(|project| project.name.clone())
-                .unwrap_or_default();
+                .map_or_default(|project| project.name.clone());
             found.push(Found {
                 archived: thread.archived_at.is_some(),
                 thread_id: thread.id,

@@ -7,9 +7,9 @@ use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerStat
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StyleRefinement, Styled as _,
-    Subscription, Window, div, px,
+    AnyElement, App, AppContext as _, Bounds, Context, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
+    StyleRefinement, Styled as _, Subscription, Window, div, px,
 };
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{Event, Op, ThreadId, ThreadOp, program_label};
@@ -23,12 +23,15 @@ mod above;
 mod body;
 mod card;
 mod composer;
+mod draft;
 mod embed;
 mod kind;
 mod message;
 mod mode;
 mod option_menu;
 mod part;
+mod queue;
+mod ticks;
 mod work;
 
 use message::{message_view, notice_view};
@@ -37,6 +40,16 @@ pub(crate) use embed::{Place, boxed, shown_threads};
 pub(crate) use kind::{cut, step};
 
 pub(crate) const CONTEXT: &str = "Chat";
+
+// The inset each transcript row carries, so the kit's bar at the panel's edge never sits on a word.
+const ROW_INSET: f32 = 16.;
+
+// The waiting message the person is rewriting, with its own box and the Enter that saves it.
+pub(super) struct Editing {
+    pub(super) message: u64,
+    pub(super) text: gpui_kit::Entity<TextareaState>,
+    pub(super) _watch: Subscription,
+}
 
 pub(crate) struct ChatView {
     thread: ThreadId,
@@ -50,7 +63,11 @@ pub(crate) struct ChatView {
     more: BTreeSet<u64>,
     // The long option group whose searchable overlay is open.
     option_menu: Option<option_menu::Menu>,
+    // The waiting message being rewritten, when one is.
+    editing: Option<Editing>,
     working: bool,
+    // The width the transcript's rows had at the last paint, which a row cuts its title to.
+    row_width: Option<f32>,
     notice: Option<SharedString>,
     sending: Option<gpui_kit::Task<()>>,
     cards: above::Cards,
@@ -75,13 +92,33 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Self {
         let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 6));
+        // Back in this thread, the box holds the draft waiting for it, with the caret after it.
+        // A box built for a thread starts with an empty history, so the restore is not an edit.
+        if let Some(draft) = draft::of(&thread, cx) {
+            let end = draft.len();
+            prompt.update(cx, |prompt, cx| {
+                prompt.set_value(draft, window, cx);
+                prompt.set_selected_range(end..end, cx);
+            });
+        }
         let prompt_watch = cx.subscribe_in(&prompt, window, |this, _, event, window, cx| {
-            if let InputEvent::PressEnter {
-                shift: false,
-                secondary: false,
-            } = event
-            {
-                this.submit(window, cx);
+            // The box goes with this view when the center shows another thread, so every change
+            // is kept with its thread.
+            if matches!(event, InputEvent::Change) {
+                let text = this.prompt.read(cx).value().to_string();
+                draft::keep(&this.thread, text, cx);
+            }
+            match event {
+                InputEvent::PressEnter {
+                    shift: false,
+                    secondary: false,
+                } => this.submit(window, cx),
+                // The secondary Enter sends now: it cancels the reply and holds this text first.
+                InputEvent::PressEnter {
+                    shift: false,
+                    secondary: true,
+                } => this.steer_draft(window, cx),
+                _ => {}
             }
         });
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
@@ -108,7 +145,9 @@ impl ChatView {
                     this.read_children(cx);
                     true
                 }
-                WorkspaceEvent::Waiting(id) | WorkspaceEvent::Finished(id) => *id == this.thread,
+                WorkspaceEvent::Queue(id)
+                | WorkspaceEvent::Waiting(id)
+                | WorkspaceEvent::Finished(id) => *id == this.thread,
                 _ => false,
             };
             if sync {
@@ -126,7 +165,9 @@ impl ChatView {
             scroller,
             more: BTreeSet::new(),
             option_menu: None,
+            editing: None,
             working: false,
+            row_width: None,
             notice: None,
             sending: None,
             cards: above::Cards::default(),
@@ -162,6 +203,12 @@ impl ChatView {
             state.logical_scroll_top().item_ix,
             state.is_scrolled_up(),
         )
+    }
+
+    // How often the tick column's labels have been built, for the test that a frame reads them.
+    #[cfg(test)]
+    pub(crate) fn tick_builds(&self) -> usize {
+        self.transcript.tick_builds
     }
 
     pub(crate) fn draft(&self, cx: &App) -> String {
@@ -328,6 +375,7 @@ impl ChatView {
                 this.notice = None;
                 this.prompt
                     .update(cx, |prompt, cx| prompt.set_value("", window, cx));
+                draft::keep(&this.thread, String::new(), cx);
             }
             Err(error) => this.notice = Some(format!("{error}").into()),
         });
@@ -478,45 +526,78 @@ impl ChatView {
         let muted = cx.theme().muted_foreground;
         let empty = self.transcript.rows.is_empty();
         let empty_text = composer::empty_text(self, cx);
-        // One rhythm for the whole transcript: 8 px at its ends, then 12 px under every top-level
-        // row, so a turn, its answer and the next turn read as three blocks.
+        let tick_column = ticks::column(self, &weak, cx);
+        // One rhythm for the whole transcript: 8 px at its ends, then 8 px under every top-level
+        // row, so a turn, its answer and the next turn read as three blocks. The scroller fills the
+        // panel and every row carries the 16 px inset, so the bar sits at the panel's edge and the
+        // words stay in the one column the box uses.
         let list = MessageScroller::new("chat-rows", scroller, move |index, window, cx| {
             row_at(&weak, index, window, cx)
         })
-        .with_row_style(StyleRefinement::default().px(px(0.)).pb(px(0.)))
+        .with_row_style(StyleRefinement::default().px(px(ROW_INSET)).pb(px(0.)))
         .with_list_style(StyleRefinement::default().pt(px(8.)).pb(px(8.)))
         .with_bottom_fade(cx.theme().background)
         .with_jump_button_label("Jump to latest");
         v_flex()
             .id("chat-transcript")
             .ui_container()
+            .relative()
             .flex_1()
             .min_h_0()
-            .px_4()
             .child(
                 v_flex()
-                    .id("chat-column")
-                    .ui_container()
-                    .max_w(px(composer::COLUMN))
-                    .mx_auto()
-                    .w_full()
                     .flex_1()
                     .min_h_0()
                     .gap_1()
                     .when(empty, |column| {
-                        column.items_center().justify_center().child(
-                            div()
-                                .id("chat-empty")
-                                .ui_observe_as(Facts::label(empty_text.clone(), empty_text.clone()))
-                                .type_body(cx)
-                                .text_color(muted)
-                                .child(empty_text),
-                        )
+                        column
+                            .max_w(px(composer::COLUMN))
+                            .mx_auto()
+                            .w_full()
+                            .px_4()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .id("chat-empty")
+                                    .ui_observe_as(Facts::label(
+                                        empty_text.clone(),
+                                        empty_text.clone(),
+                                    ))
+                                    .type_body(cx)
+                                    .text_color(muted)
+                                    .child(empty_text),
+                            )
                     })
                     .when(!empty, |column| {
-                        column.child(div().flex_1().min_h_0().child(list))
+                        // A row cuts its title to the width it had at the last paint, so the list
+                        // tells the view how wide it is.
+                        let measured = cx.weak_entity();
+                        column.child(
+                            div()
+                                .flex_1()
+                                .min_h_0()
+                                .on_children_prepainted(
+                                    move |bounds: Vec<Bounds<Pixels>>, _, cx| {
+                                        let width = bounds
+                                            .first()
+                                            .map(|b| b.size.width.as_f32() - 2. * ROW_INSET);
+                                        _ = measured.update(cx, |this, cx| {
+                                            if this.row_width != width {
+                                                this.row_width = width;
+                                                // A width fixed during paint is the next frame's:
+                                                // ask for that frame, once.
+                                                let view = cx.entity_id();
+                                                cx.defer(move |cx| cx.notify(view));
+                                            }
+                                        });
+                                    },
+                                )
+                                .child(list),
+                        )
                     }),
             )
+            .children(tick_column)
     }
 
     fn compact(tokens: u64) -> String {
@@ -545,22 +626,31 @@ fn row_at(
             )
         })
         .unwrap_or((None, true));
-    let gap = if tail { 0. } else { 12. };
+    let gap = if tail { 0. } else { 8. };
     let Some(row) = row else {
-        return div().pb(px(gap)).child(working_row(cx)).into_any_element();
+        return column()
+            .pb(px(gap))
+            .child(working_row(cx))
+            .into_any_element();
     };
     let open = weak
         .read_with(cx, |this, cx| this.is_open(index, cx))
         .unwrap_or(false);
     let live = weak
         .read_with(cx, |this, cx| {
-            this.answering(cx) && index + 1 == this.transcript.rows.len()
+            this.running(cx) && index + 1 == this.transcript.rows.len()
         })
         .unwrap_or(false);
-    div()
+    column()
         .pb(px(gap))
-        .child(work::row_element(&row, open, live, false, weak, window, cx))
+        .child(work::row_element(&row, open, live, 0., weak, window, cx))
         .into_any_element()
+}
+
+// The one column the transcript and the prompt box share: the scroller fills the panel, so every
+// row brings the column back to COLUMN wide and centres it.
+fn column() -> gpui_kit::Div {
+    div().max_w(px(composer::COLUMN)).mx_auto().w_full()
 }
 
 fn working_row(cx: &mut App) -> AnyElement {

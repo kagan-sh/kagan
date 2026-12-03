@@ -53,16 +53,14 @@ pub fn find_program(
     path: Option<&OsStr>,
     pathext: Option<&OsStr>,
 ) -> Option<PathBuf> {
-    let extensions: Vec<String> = pathext
-        .map(|pathext| {
-            pathext
-                .to_string_lossy()
-                .split(';')
-                .filter(|extension| !extension.is_empty())
-                .map(str::to_ascii_lowercase)
-                .collect()
-        })
-        .unwrap_or_default();
+    let extensions: Vec<String> = pathext.map_or_else(Vec::new, |pathext| {
+        pathext
+            .to_string_lossy()
+            .split(';')
+            .filter(|extension| !extension.is_empty())
+            .map(str::to_ascii_lowercase)
+            .collect()
+    });
     let candidates = |base: PathBuf| -> Vec<PathBuf> {
         if pathext.is_none() {
             return vec![base];

@@ -156,8 +156,7 @@ impl Kagan {
             .review_drafts
             .0
             .get(&thread)
-            .map(|notes| notes.saved.clone())
-            .unwrap_or_default();
+            .map_or_default(|notes| notes.saved.clone());
         if notes.is_empty() {
             return;
         }

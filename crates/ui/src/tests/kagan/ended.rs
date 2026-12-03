@@ -116,8 +116,7 @@ fn save_diagnostics_is_in_the_thread_menu(cx: &mut TestAppContext) {
         .unwrap()
         .filter_map(Result::ok)
         .find(|entry| entry.path().extension().is_some_and(|ext| ext == "txt"))
-        .map(|entry| std::fs::read_to_string(entry.path()).unwrap())
-        .unwrap_or_default();
+        .map_or_default(|entry| std::fs::read_to_string(entry.path()).unwrap());
     assert!(text.contains(&id.0), "{text}");
     assert!(!text.contains("MENU-MARKER"), "{text}");
 }

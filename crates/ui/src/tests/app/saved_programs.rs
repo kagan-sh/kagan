@@ -9,7 +9,9 @@ use super::picker::start_in_plain_folder;
 use crate::tests::kagan::shown;
 #[cfg(unix)]
 use crate::tests::kagan::thread_record;
-use crate::tests::kagan::{chord, click, label, open, shows, value_of, wait_until};
+use crate::tests::kagan::{
+    choice_focused, chord, click, label, open, press_key, shows, value_of, wait_until,
+};
 
 fn save(cx: &mut TestAppContext, name: &str, line: &str) {
     let task = cx.update(|cx| {
@@ -62,6 +64,12 @@ fn approve_delete(cx: &mut TestAppContext) {
 
 fn row_id(name: &str) -> String {
     format!("program-saved-{name}")
+}
+
+// A saved card keeps its actions in a menu, so a test opens the card's menu first.
+fn open_card_menu(cx: &mut TestAppContext, window: AnyWindowHandle, key: &str) {
+    click(cx, window, &format!("program-actions-{key}"));
+    wait_until(cx, |cx| shows(cx, window, &format!("program-pin-{key}")));
 }
 
 // Puts the picker's search on `text`, so the first match is the selected row.
@@ -120,10 +128,12 @@ fn two_names_sharing_a_line_each_pin_rename_and_delete_their_own_row(cx: &mut Te
     assert!(label(cx, window, &row_id("Alpha")).starts_with("Alpha"));
     assert!(label(cx, window, &row_id("Zulu")).starts_with("Zulu"));
 
+    open_card_menu(cx, window, "saved-Zulu");
     click(cx, window, "program-pin-saved-Zulu");
     wait_until(cx, |cx| pinned(cx, "Zulu"));
     assert!(!pinned(cx, "Alpha"), "pinning one name leaves the other");
 
+    open_card_menu(cx, window, "saved-Alpha");
     click(cx, window, "program-rename-saved-Alpha");
     wait_until(cx, |cx| shows(cx, window, "custom-name"));
     cx.simulate_input(window, " two");
@@ -132,6 +142,7 @@ fn two_names_sharing_a_line_each_pin_rename_and_delete_their_own_row(cx: &mut Te
         saved(cx).iter().any(|program| program.label == "Alpha two")
     });
 
+    open_card_menu(cx, window, "saved-Zulu");
     click(cx, window, "program-delete-saved-Zulu");
     approve_delete(cx);
     wait_until(cx, |cx| {
@@ -248,6 +259,7 @@ fn enter_in_the_rename_box_renames_once_and_leaves_no_error(cx: &mut TestAppCont
     save(cx, "Second", "codex --second");
     start_in_plain_folder(cx, window, data.path());
     search(cx, window, "second");
+    open_card_menu(cx, window, "saved-Second");
     click(cx, window, "program-rename-saved-Second");
     wait_until(cx, |cx| shows(cx, window, "custom-name"));
     for _ in 0.."Second".len() {
@@ -282,6 +294,7 @@ fn pinning_keeps_the_selected_row_in_place(cx: &mut TestAppContext) {
     }
     assert!(label(cx, window, &row_id("Zulu")).contains("selected"));
 
+    open_card_menu(cx, window, "saved-Alpha");
     click(cx, window, "program-pin-saved-Alpha");
     wait_until(cx, |cx| pinned(cx, "Alpha"));
     cx.run_until_parked();
@@ -324,7 +337,7 @@ fn focus_grid(
 }
 
 #[gpui_kit::test]
-fn a_saved_row_shows_its_buttons_only_while_it_is_selected(cx: &mut TestAppContext) {
+fn a_saved_row_shows_its_menu_only_while_it_is_selected(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     save(cx, "Alpha", "codex --alpha");
     save(cx, "Zulu", "codex --zulu");
@@ -339,13 +352,50 @@ fn a_saved_row_shows_its_buttons_only_while_it_is_selected(cx: &mut TestAppConte
     }
     assert!(label(cx, window, &row_id("Zulu")).contains("selected"));
     assert!(
-        shows(cx, window, "program-pin-saved-Zulu"),
-        "the selected row shows its buttons"
+        shows(cx, window, "program-actions-saved-Zulu"),
+        "the selected row shows its menu"
     );
     assert!(
-        !shows(cx, window, "program-pin-saved-Alpha"),
+        !shows(cx, window, "program-actions-saved-Alpha"),
         "a row that is not selected or under the pointer shows none"
     );
+    open_card_menu(cx, window, "saved-Zulu");
+    assert!(
+        shows(cx, window, "program-pin-saved-Zulu"),
+        "the menu holds Pin"
+    );
+    assert!(shows(cx, window, "program-rename-saved-Zulu"));
+    assert!(shows(cx, window, "program-delete-saved-Zulu"));
+}
+
+// The selected card's menu is a Tab stop, so the keyboard reaches Pin, Rename and Delete.
+#[gpui_kit::test]
+fn the_keyboard_opens_a_saved_cards_menu(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    save(cx, "Zulu", "codex --zulu");
+    start_in_plain_folder(cx, window, data.path());
+    search(cx, window, "zulu");
+    focus_grid(cx, window, &kagan);
+    let button = "program-actions-saved-Zulu-button";
+    for _ in 0..4 {
+        if choice_focused(cx, window, button) == Some(true) {
+            break;
+        }
+        press_key(cx, window, "tab");
+    }
+    assert_eq!(
+        choice_focused(cx, window, button),
+        Some(true),
+        "the selected card's menu is a Tab stop"
+    );
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "program-pin-saved-Zulu"));
+    assert!(shows(cx, window, "program-rename-saved-Zulu"));
+    assert!(shows(cx, window, "program-delete-saved-Zulu"));
+    // The menu works from there: Pin is its first item.
+    press_key(cx, window, "down");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| pinned(cx, "Zulu"));
 }
 
 #[gpui_kit::test]

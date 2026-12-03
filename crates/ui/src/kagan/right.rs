@@ -64,7 +64,7 @@ pub(super) struct ToggleDetails {
     pub(super) panel: String,
 }
 
-actions!(right, [ActivatePanelHeader, ToggleFill]);
+actions!(right, [ActivatePanelHeader]);
 
 pub(crate) fn bindings() -> Vec<KeyBinding> {
     vec![

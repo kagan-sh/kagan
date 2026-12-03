@@ -8,6 +8,7 @@ mod op;
 pub mod prefs;
 mod preview;
 mod program;
+mod queue;
 mod record;
 #[cfg(test)]
 mod tests;
@@ -55,6 +56,7 @@ pub use program::{
     Program, ProgramList, ProgramSource, SAVED_NAME_MAX, SavedProgram, SplitProgramError,
     acp_command, agent_mark, program_label, saved_name, split_program,
 };
+pub use queue::QueuedMessage;
 pub use record::{
     ASK_TEXT_MAX_CHARS, AgentTool, AskField, Environment, EnvironmentProvider, EnvironmentStatus,
     Found, GIT_SOURCE, IndexEntry, InteractionOption, Link, Listing, LogCounts, OptionRole,

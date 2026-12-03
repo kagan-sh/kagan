@@ -72,8 +72,7 @@ pub(crate) fn rebind(cx: &mut App) {
 
 pub(crate) fn refused(cx: &App) -> Vec<Refused> {
     cx.try_global::<PluginBindings>()
-        .map(|global| global.bindings.read(cx).refused.clone())
-        .unwrap_or_default()
+        .map_or_default(|global| global.bindings.read(cx).refused.clone())
 }
 
 impl Bindings {

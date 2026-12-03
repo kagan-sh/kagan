@@ -239,8 +239,7 @@ pub(in crate::tests) fn bound_keycap(cx: &mut TestAppContext, action: &str) -> S
         });
         stroke
             .and_then(|binding| binding.keystrokes().first())
-            .map(|key| gpui_kit::component::kbd::Kbd::format(key.inner()))
-            .unwrap_or_default()
+            .map_or_default(|key| gpui_kit::component::kbd::Kbd::format(key.inner()))
     })
 }
 

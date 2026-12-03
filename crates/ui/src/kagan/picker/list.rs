@@ -4,10 +4,11 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::v_flex;
 use gpui_kit::{
     App, Entity, Focusable as _, Hsla, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div,
+    ParentElement as _, Styled as _, div,
 };
 use kg_domain::{Program, split_program};
 
+use crate::kagan::controls::hint;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -87,15 +88,7 @@ pub(super) fn custom_field(
                         .border_color(focus_border(focused, cx))
                         .text_size(gpui_kit::px(crate::theme::type_body(cx))),
                 )
-                .children(note.map(|(id, text)| {
-                    div()
-                        .id(id)
-                        .ui_container()
-                        .type_small(cx)
-                        .text_color(muted)
-                        .aria_label(text.clone())
-                        .child(text)
-                })),
+                .children(note.map(|(id, text)| hint(id, text, muted, cx))),
         )
 }
 
@@ -138,8 +131,15 @@ pub(super) fn version_of(program: &Program) -> Version {
         .next()
         .unwrap_or_default()
         .trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
+    // An agent whose version cannot be read still says so, so a blank line does not read as a
+    // failed load.
+    let shown = if number.is_empty() {
+        "version unknown".to_owned()
+    } else {
+        number.to_owned()
+    };
     Version {
-        shown: number.to_owned(),
+        shown,
         full: (!line.is_empty()).then(|| line.to_owned()),
     }
 }

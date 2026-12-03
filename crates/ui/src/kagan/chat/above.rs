@@ -3,10 +3,11 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    Role, SharedString, Styled as _, WeakEntity, Window, div, px,
+    Role, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_domain::PlanStatus;
 
@@ -31,7 +32,7 @@ pub(super) fn stack(
     let mut cards = Vec::new();
     if !view.children.is_empty() {
         let open = view.cards.open.contains("chat-card-children");
-        let body = open.then(|| children_body(view, cx));
+        let body = open.then(|| children_body(view, window, cx));
         cards.push(
             card(
                 Head {
@@ -83,19 +84,37 @@ pub(super) fn stack(
     cards
 }
 
-fn children_body(view: &ChatView, cx: &App) -> AnyElement {
+fn children_body(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView>) -> AnyElement {
+    let kagan = view.kagan.clone();
     let rows: Vec<AnyElement> = view
         .children
         .iter()
         .map(|(id, title)| {
+            let row = ElementId::Name(format!("chat-card-child-{}", id.0).into());
+            let focus = crate::kagan::tab_stop(window, cx, row.clone());
+            let open_name = format!("Open {title}");
+            let tip = title.clone();
+            let child = id.clone();
+            let kagan = kagan.clone();
             h_flex()
-                .id(ElementId::Name(format!("chat-card-child-{}", id.0).into()))
+                .id(row)
+                .track_focus(&focus)
                 .h(px(control_height(cx)))
                 .gap_2()
                 .px_2()
                 .items_center()
+                .rounded(cx.theme().radius)
+                .hover(|line| line.bg(cx.theme().list_hover))
+                .focus_visible(|line| line.border_1().border_color(cx.theme().ring))
                 .type_small(cx)
-                .ui_observe_as(Facts::label("Child thread", title.clone()))
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .ui_observe_as(Facts {
+                    focus: Some(focus),
+                    ..Facts::button(open_name)
+                })
+                .on_click(move |_, window, cx| {
+                    _ = kagan.update(cx, |kagan, cx| kagan.select(child.clone(), window, cx));
+                })
                 .child(Tone::Busy.mark(cx))
                 .child(div().min_w_0().text_ellipsis().child(title.clone()))
                 .into_any_element()
@@ -142,7 +161,7 @@ fn card(
         .rounded(cx.theme().radius)
         .bg(cx.theme().secondary)
         .child(
-            work::disclosure(id, &focus, head.open, true, toggle, cx)
+            work::disclosure(id, &focus, toggle, cx)
                 .ui_observe_as(Facts {
                     role: Role::Button,
                     name: head.name.into(),
@@ -164,6 +183,7 @@ fn card(
                 } else {
                     muted
                 })
+                .child(work::chevron(head.open, cx))
                 .child(Icon::new(head.icon).xsmall().text_color(muted))
                 .child(
                     div()

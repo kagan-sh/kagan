@@ -62,6 +62,7 @@ pub(super) fn project_line(
     );
     let line = project_shell(
         id,
+        row.selected,
         sidebar.drag.as_ref() == Some(id),
         sidebar.drop.as_ref(),
         cx,
@@ -127,6 +128,7 @@ pub(super) fn project_line(
 
 pub(super) fn project_shell(
     id: &ProjectId,
+    selected: bool,
     dragged: bool,
     drop: Option<&(ProjectId, Place)>,
     cx: &App,
@@ -143,7 +145,12 @@ pub(super) fn project_shell(
         .px(px(space(SpaceStep::Sm, cx)))
         .items_center()
         .rounded(cx.theme().radius)
-        .hover(|line| line.bg(cx.theme().list_hover))
+        // One fill across the whole row, its hover controls drawn on it, so the selected row is
+        // not two tones.
+        .when(selected, |line| line.bg(cx.theme().sidebar_accent))
+        .when(!selected, |line| {
+            line.hover(|line| line.bg(cx.theme().list_hover))
+        })
         .when(dragged, |line| line.opacity(0.5))
         .when(
             drop.is_some_and(|(target, place)| target == id && *place == Place::Before),

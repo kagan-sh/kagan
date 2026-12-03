@@ -44,11 +44,10 @@ pub(super) fn constructor_call<'tree>(node: Node<'tree>, source: &str) -> Option
 
 pub(super) fn argument_nodes(node: Node<'_>) -> Vec<Node<'_>> {
     node.child_by_field_name("arguments")
-        .map(|arguments| {
+        .map_or_default(|arguments| {
             let mut cursor = arguments.walk();
             arguments.named_children(&mut cursor).collect()
         })
-        .unwrap_or_default()
 }
 
 pub(super) fn args_problem(

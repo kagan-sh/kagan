@@ -13,7 +13,7 @@ use kg_domain::{Op, SurfaceOp};
 use crate::theme::{SpaceStep, radius_md, space};
 
 use super::tabs::{self, CloseTab};
-use super::{ActivatePanelHeader, BUILT_IN, Fill, Tab, ToggleFill, plugin_body};
+use super::{ActivatePanelHeader, BUILT_IN, Fill, Tab, plugin_body};
 use crate::kagan::controls::{control, menu_popup};
 use crate::kagan::surface::{Slot, body_id, fills};
 use crate::kagan::{Kagan, tab_stop};
@@ -115,11 +115,11 @@ pub(super) fn tab_bar(
         )
         .child(overflow_button(kagan, cx))
         .child(plus_button(kagan, cx))
-        .when(kagan.panes.right, |bar| bar.child(full_button(kagan)))
+        .when(kagan.panes.right, |bar| bar.child(full_button(kagan, cx)))
         .into_any_element()
 }
 
-fn full_button(kagan: &Kagan) -> impl IntoElement {
+fn full_button(kagan: &Kagan, cx: &mut Context<Kagan>) -> impl IntoElement {
     let (icon, label) = match kagan.right.fill {
         Fill::Column => (IconName::Maximize, "Full screen"),
         Fill::Window => (IconName::Minimize, "Exit full screen"),
@@ -136,7 +136,7 @@ fn full_button(kagan: &Kagan) -> impl IntoElement {
             .icon(icon)
             .accessibility_label(label)
             .tooltip(label)
-            .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleFill), cx)),
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_fill(cx))),
     )
 }
 

@@ -197,8 +197,7 @@ impl Draft {
                     let text = self
                         .texts
                         .get(id)
-                        .map(|input| input.read(cx).value().to_string())
-                        .unwrap_or_default();
+                        .map_or_default(|input| input.read(cx).value().to_string());
                     if text.chars().count() > ASK_TEXT_MAX_CHARS {
                         return Err((
                             id.clone(),
@@ -211,8 +210,7 @@ impl Draft {
                     let text = self
                         .texts
                         .get(id)
-                        .map(|input| input.read(cx).value().to_string())
-                        .unwrap_or_default();
+                        .map_or_default(|input| input.read(cx).value().to_string());
                     let text = text.trim();
                     let number: i64 = text.parse().map_err(|_| {
                         (
