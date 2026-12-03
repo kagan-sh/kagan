@@ -36,7 +36,7 @@ Keep `CLAUDE.md` and `CLAUDE.local.md` out of this repo: Claude Code reads `AGEN
 
 ## Windows
 
-- `cfg(windows)` code builds only in the Windows CI jobs (`windows-clippy`, decision 253, and `windows-tests`). A clean macOS run proves nothing about it; wait for those jobs before you call a change done.
+- `cfg(windows)` code builds only in the Windows CI jobs (`windows-clippy`, decision 253, and `windows-build`). A clean macOS run proves nothing about it; wait for those jobs before you call a change done.
 - `#[cfg(...)]` covers the one item below it. When you delete a gated line, check what the attribute now covers: a leftover gate on a `use` passes on macOS and Linux and fails Windows with an unresolved name.
 - A test that starts a shell is `#[cfg(unix)]`. Keep the rest of the logic in a test without a gate, so Windows runs it.
 - A Windows-only failure has a cause. Find it; do not change behaviour just to make the test pass.
