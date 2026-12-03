@@ -13,7 +13,7 @@ Read `kg guide skills` for the live contract.
 
 A higher source wins the same name. Two skills with the same name in one source are both dropped, and `kg skill list` reports it. Use `kg skill new <name>` or `kg skill new <name> --project` to scaffold a user or project skill. Only user and project skills can be removed.
 
-`--project` reads `KG_PROJECT_ID`, and a Personal thread's id is `personal`, so in a thread that names another project pass `--project --project-id <id>`, and pass `--project-id <id>` to `list`, `show` and `files` too.
+`--project` uses the project in `KG_PROJECT_ID`, and a Personal thread's id is `personal`, so in a thread that names another project pass `--project --project-id <id>`, and pass `--project-id <id>` to `list`, `show` and `files` too.
 
 ## Write the file
 
