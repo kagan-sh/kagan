@@ -438,6 +438,10 @@ jobs:
           cat "$log"
           grep -q "1 passed; 0 failed" "$log" || exit 1
           exit "$status"
+      # A debug build compiles gpui's HLSL when a window opens, from the dependency's cargo
+      # checkout and its build-script output, and a job that never runs cargo has neither.
+      - name: Browser page
+        run: sh scripts/browser.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nextest-windows
@@ -480,9 +484,6 @@ jobs:
           --workspace-remap . --partition "hash:$SHARD/2" --profile ci
           --failure-output=immediate --status-level=all
           -E 'not test(release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui)'
-      - name: Browser page
-        if: matrix.shard == 1
-        run: sh scripts/browser.sh
 
   windows-clippy:
     needs: scope
