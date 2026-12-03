@@ -194,7 +194,7 @@ jobs:
         run: cargo nextest run --workspace --all-targets --locked --profile ci --failure-output=immediate --status-level=all
       - name: Browser page
         run: |
-          sudo apt-get install -y xvfb
+          sudo apt-get install -y xvfb imagemagick
           sh scripts/browser.sh
 
   linux-arm:

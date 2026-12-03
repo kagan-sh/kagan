@@ -1,9 +1,12 @@
-# Count pixels near the Browser check's page color. Prints one integer.
+# Count pixels near a page color. Prints one integer. The color is hex RRGGBB,
+# defaulting to the Browser check's pink.
 import struct
 import sys
 import zlib
 
 MARKER = (255, 0, 128)
+if len(sys.argv) > 2:
+    MARKER = tuple(int(sys.argv[2][at : at + 2], 16) for at in (0, 2, 4))
 TOLERANCE = 24
 
 

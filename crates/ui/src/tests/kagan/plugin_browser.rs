@@ -1,9 +1,8 @@
-//! A plugin with the browser area opens the built-in Browser tab and adds no panel of its own.
+//! A plugin with the browser area opens the built-in Browser tab, adds no panel of its own, and
+//! its browser calls reach that tab's one session.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
-
-use std::io::Write as _;
 
 use gpui_kit::AppContext as _;
 use gpui_kit::TestAppContext;
@@ -11,9 +10,7 @@ use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, Plugin, PluginId, ThreadOp};
 use serde_json::json;
 
-use crate::tests::kagan::selected_of;
 use crate::tests::kagan::{click, open_with_plugins_then, present, run_shell, shows};
-use crate::tests::plugin::panels::disabled_of;
 
 const DRIVE: &str = "dev.test.drive";
 
@@ -30,7 +27,7 @@ fn install_drive(data: &Path) {
         "powers": { "areas": ["browser"] },
         "tools": [{
             "name": "drive",
-            "description": "Open a page in the Browser tab",
+            "description": "Read the Browser tab's page",
             "input": "schemas/any.json",
             "scope": "all"
         }]
@@ -51,7 +48,7 @@ export default class Plugin extends View {
             reply(job.id, { text: "skip" });
             continue;
           }
-          const view = await browser.open(job.threadId, job.input.url);
+          const view = await browser.status(job.threadId);
           reply(job.id, { text: JSON.stringify(view) });
         } catch (error) {
           reply(job.id, { text: String(error), isError: true });
@@ -132,29 +129,8 @@ fn answer(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
     panic!("the browser call did not answer");
 }
 
-fn serve_page() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || {
-        let body =
-            b"<html><head><title>Driven page</title></head><body><button>Go</button></body></html>";
-        let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            body.len()
-        );
-        for _ in 0..8 {
-            let Ok((mut stream, _)) = listener.accept() else {
-                break;
-            };
-            let _ = stream.write_all(header.as_bytes());
-            let _ = stream.write_all(body);
-        }
-    });
-    port
-}
-
 #[gpui_kit::test]
-fn a_plugin_opens_the_built_in_browser_and_adds_no_panel(cx: &mut TestAppContext) {
+fn a_plugin_with_the_browser_area_adds_no_panel_and_reaches_the_session(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_drive);
     with_sh(cx);
     let id = run_shell(cx);
@@ -172,35 +148,22 @@ fn a_plugin_opens_the_built_in_browser_and_adds_no_panel(cx: &mut TestAppContext
     cx.dispatch_action(window, gpui_kit::base::actions::Cancel);
     cx.run_until_parked();
 
-    {
-        let port = serve_page();
-        let url = format!("http://127.0.0.1:{port}/");
-        let OpResult::ToolReply { text, is_error } = answer(
-            cx,
-            Op::Thread(ThreadOp::CallTool {
-                id: id.clone(),
-                name: "drive".into(),
-                input: json!({ "url": url }),
-            }),
-        )
-        .unwrap() else {
-            panic!("tool reply");
-        };
-        if is_error {
-            // The test window has no native page. The call still reached that opener.
-            assert!(
-                text.contains("The page could not open") || text.contains("X11 window"),
-                "{text}"
-            );
-            assert!(!shows(cx, window, "browser-driven"));
-        } else {
-            assert!(text.contains("Driven page"), "{text}");
-            assert!(shows(cx, window, "browser-driven"));
-            assert_eq!(selected_of(cx, window, "right-tab-browser"), Some(true));
-            assert_eq!(disabled_of(cx, window, "browser-back"), Some(false));
-            click(cx, window, "right-tab-add");
-            assert!(!present(cx, window, "right-add-browser"));
-            assert!(present(cx, window, "right-add-terminal"));
-        }
-    }
+    // A test window has no native page, so this verb is answered by the tab rather than by a page.
+    let OpResult::ToolReply { text, is_error } = answer(
+        cx,
+        Op::Thread(ThreadOp::CallTool {
+            id: id.clone(),
+            name: "drive".into(),
+            input: json!({}),
+        }),
+    )
+    .unwrap() else {
+        panic!("tool reply");
+    };
+    assert!(is_error, "{text}");
+    assert!(
+        text.contains("no browser session; run kg browser open <url> first"),
+        "{text}"
+    );
+    assert!(!shows(cx, window, "browser-driven"));
 }

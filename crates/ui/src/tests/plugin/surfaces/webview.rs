@@ -99,16 +99,16 @@ pub(in crate::tests) fn install_webview(data: &Path) {
         .unwrap();
 }
 
-pub(in crate::tests) fn placed(native: Option<bool>, note: &str) -> bool {
-    native == Some(true)
-        || note.contains("could not open")
+// A GPUI test window exposes no native handle, so no native page can mount in a test on any
+// platform. The Browser check in scripts/browser.sh proves the page on the platforms that can.
+fn harness_cannot_mount_a_page(note: &str) -> bool {
+    note.contains("could not open")
         || note.contains("WebView2 Runtime")
         || note.contains("needs an X11 window")
-        || platform_note(note)
 }
 
-pub(in crate::tests) const fn platform_note(_note: &str) -> bool {
-    false
+pub(in crate::tests) fn placed(native: Option<bool>, note: &str) -> bool {
+    native == Some(true) || harness_cannot_mount_a_page(note)
 }
 
 pub(in crate::tests) fn page_place(
