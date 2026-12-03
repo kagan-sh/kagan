@@ -44,6 +44,7 @@ pub(super) async fn launch(
         session: Session {
             resume,
             servers: mcp_servers(&record.id, &cli, socket.as_deref()),
+            note: integration.note,
         },
     })
 }

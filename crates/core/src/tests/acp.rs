@@ -651,6 +651,112 @@ fn assert_mcp_server(params: &Value, id: &ThreadId) {
     );
 }
 
+// The pinned claude adapter reads both from the session: `_meta.claudeCode.options.disallowedTools`
+// and the protocol's `systemPrompt` in append mode (decision 303).
+#[cfg(unix)]
+fn assert_guard(params: &Value) {
+    assert_eq!(
+        params["_meta"]["claudeCode"]["options"]["disallowedTools"],
+        json!(["Task", "Agent"]),
+        "{params}"
+    );
+    assert_eq!(params["systemPrompt"]["mode"], "append", "{params}");
+    let note = params["systemPrompt"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        note.contains("You are running inside kagan thread"),
+        "the chat appends the same note a terminal thread writes: {params}"
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_claude_chat_refuses_its_own_subagents_and_appends_the_note(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::named("claude", &["ses_guard"], &[], None);
+    std::fs::write(
+        agent.path("initialize.json"),
+        json!({ "loadSession": true, "sessionCapabilities": { "systemPrompt": {} } }).to_string(),
+    )
+    .unwrap();
+    fixture.workspace.update(cx, |workspace, _| {
+        workspace.use_program_environment(agent.bin(), Path::new(super::program()));
+    });
+    let id = started(&fixture, &agent, cx).await;
+    let new = read_json(&agent.path("new"), cx);
+    assert_guard(&new["params"]);
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    op(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_status(&id, ThreadStatus::Active, cx).await;
+    let load = read_json(&agent.path("load"), cx);
+    assert_guard(&load["params"]);
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn agent_integration_off_leaves_a_claude_chat_without_the_guard(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    op(
+        Op::Preference(PreferenceOp::Set {
+            key: "agent-integration".into(),
+            value: json!(false),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let agent = Agent::named("claude", &["ses_plain"], &[], None);
+    std::fs::write(
+        agent.path("initialize.json"),
+        json!({ "sessionCapabilities": { "systemPrompt": {} } }).to_string(),
+    )
+    .unwrap();
+    fixture.workspace.update(cx, |workspace, _| {
+        workspace.use_program_environment(agent.bin(), Path::new(super::program()));
+    });
+    let id = started(&fixture, &agent, cx).await;
+    let new = read_json(&agent.path("new"), cx);
+    assert!(
+        new["params"]["_meta"].is_null(),
+        "the person turned integration off: {new}"
+    );
+    assert!(
+        new["params"]["systemPrompt"].is_null(),
+        "the person turned integration off: {new}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_claude_chat_sends_no_prompt_to_an_agent_without_the_capability(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::named("claude", &["ses_quiet"], &[], None);
+    std::fs::write(agent.path("initialize.json"), "{}").unwrap();
+    fixture.workspace.update(cx, |workspace, _| {
+        workspace.use_program_environment(agent.bin(), Path::new(super::program()));
+    });
+    let id = started(&fixture, &agent, cx).await;
+    let new = read_json(&agent.path("new"), cx);
+    assert!(
+        new["params"]["systemPrompt"].is_null(),
+        "the spec forbids a system prompt the agent does not advertise: {new}"
+    );
+    assert_eq!(
+        new["params"]["_meta"]["claudeCode"]["options"]["disallowedTools"],
+        json!(["Task", "Agent"]),
+        "the tool guard does not depend on the prompt capability: {new}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
 #[gpui_kit::test]
 async fn acp_claude_without_npx_is_refused_before_the_thread_starts(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;

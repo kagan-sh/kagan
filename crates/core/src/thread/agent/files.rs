@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::host::database::Result;
 
-use super::{Known, cursor_rule, note_with};
+use super::Known;
 
 const CURSOR_RULE: &str = ".cursor/rules/kagan.mdc";
 
@@ -18,8 +18,8 @@ pub(super) struct AgentFiles<'a> {
     pub(super) folder: &'a Path,
     pub(super) cli: &'a Path,
     pub(super) socket: Option<&'a OsStr>,
-    pub(super) instructions: &'a str,
-    pub(super) extra: &'a str,
+    pub(super) note: &'a str,
+    pub(super) rule: &'a str,
     pub(super) skills_root: &'a Path,
     pub(super) kimi_home: Option<&'a Path>,
 }
@@ -36,25 +36,19 @@ pub(super) async fn write_agent_files(
         folder,
         cli,
         socket,
-        instructions,
-        extra,
+        note,
+        rule,
         skills_root,
         kimi_home: _,
     } = files;
     match known {
-        Known::Claude => {
-            write_files(
-                claude_files(agent, id, cli, socket, instructions, extra, hooks),
-                cx,
-            )
-            .await
-        }
+        Known::Claude => write_files(claude_files(agent, id, cli, socket, note, hooks), cx).await,
         Known::Cursor => {
             let dir = cursor_dir(agent, id);
-            let rule = cursor_rule(instructions, extra);
-            write_files(cursor_files(&dir, &rule), cx).await?;
+            write_files(cursor_files(&dir, rule), cx).await?;
             let skills = skills_root.to_owned();
             let folder = folder.to_owned();
+            let rule = rule.to_owned();
             cx.background_spawn(async move {
                 write_workspace_rule(&folder, &rule)?;
                 exclude_cursor_rule(&folder)?;
@@ -63,7 +57,7 @@ pub(super) async fn write_agent_files(
             .await?;
             Ok(())
         }
-        Known::Pi => write_files(pi_files(agent, id, instructions, extra), cx).await,
+        Known::Pi => write_files(pi_files(agent, id, note), cx).await,
         Known::Codex | Known::Kimi | Known::OpenCode => Ok(()),
     }
 }
@@ -482,8 +476,7 @@ fn claude_files(
     id: &str,
     cli: &Path,
     socket: Option<&OsStr>,
-    instructions: &str,
-    extra: &str,
+    note: &str,
     hooks: bool,
 ) -> Vec<(PathBuf, String)> {
     let mut files = vec![
@@ -491,7 +484,7 @@ fn claude_files(
             thread_dir(agent, id).join("mcp.json"),
             mcp_config(id, cli, socket),
         ),
-        (note_path(agent, id), note_with(id, instructions, extra)),
+        (note_path(agent, id), note.to_owned()),
     ];
     if hooks {
         files.push((claude_settings_path(agent, id), claude_settings(cli)));
@@ -517,8 +510,8 @@ fn claude_settings(cli: &Path) -> String {
     .to_string()
 }
 
-fn pi_files(agent: &Path, id: &str, instructions: &str, extra: &str) -> Vec<(PathBuf, String)> {
-    vec![(note_path(agent, id), note_with(id, instructions, extra))]
+fn pi_files(agent: &Path, id: &str, note: &str) -> Vec<(PathBuf, String)> {
+    vec![(note_path(agent, id), note.to_owned())]
 }
 
 async fn write_files(files: Vec<(PathBuf, String)>, cx: &mut AsyncApp) -> Result<()> {

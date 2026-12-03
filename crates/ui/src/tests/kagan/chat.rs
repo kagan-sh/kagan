@@ -196,6 +196,43 @@ fn model(current: &str, values: &[(&str, &str)]) -> EventKind {
     }
 }
 
+// A group long enough to search, with the description the agent puts under each name.
+fn described_model(current: &str, values: &[(&str, &str, &str)]) -> EventKind {
+    EventKind::Options {
+        options: vec![ThreadOption {
+            id: "model".into(),
+            name: "Model".into(),
+            category: Some("model".into()),
+            description: None,
+            value: current.into(),
+            values: values
+                .iter()
+                .map(|(value, name, description)| ThreadOptionValue {
+                    value: (*value).into(),
+                    name: (*name).into(),
+                    description: Some((*description).into()),
+                })
+                .collect(),
+        }],
+    }
+}
+
+// Eight or more values open the searchable overlay instead of a menu.
+const SEARCHABLE_MODELS: &[(&str, &str, &str)] = &[
+    ("default", "Default (recommended)", "Opus 5.5"),
+    ("opus", "Opus 5.5", "For complex work and everyday tasks"),
+    ("fable", "Fable 5.2", "For your toughest challenges"),
+    ("sonnet", "Sonnet 5.5", "A quick answer for small edits"),
+    ("haiku", "Haiku 5.5", "The fastest of them all"),
+    ("deepseek", "DeepSeek V4.1 Flash", "Cheap and steady"),
+    (
+        "gemini",
+        "Gemini 3.8 Flash",
+        "A wide context for long files",
+    ),
+    ("flint", "Flint 40B Free", "Runs without a plan"),
+];
+
 fn effort(current: &str, values: &[(&str, &str)]) -> EventKind {
     EventKind::Options {
         options: vec![ThreadOption {
@@ -2193,6 +2230,61 @@ fn the_mode_menu_opens_above_the_chip(cx: &mut TestAppContext) {
     assert!(
         last.bottom() <= chip.top(),
         "the menu's bottom edge is at the chip's top: {last:?} against {chip:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn the_search_overlay_keeps_its_field_and_rows_on_one_left_edge(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) =
+        show_running_chat(cx, vec![described_model("opus", SEARCHABLE_MODELS)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-option-model"));
+    click(cx, window, "chat-option-model");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-opus"));
+    let field = bounds_of(cx, window, "chat-option-search");
+    let row = bounds_of(cx, window, "chat-option-row-model-opus");
+    assert!(
+        f32::from(field.left() - row.left()).abs() < 0.5,
+        "the field {field:?} and the row {row:?} share one left edge"
+    );
+    cx.simulate_input(window, "op");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-count"));
+    let count = bounds_of(cx, window, "chat-option-count");
+    assert!(
+        f32::from(count.left() - row.left()).abs() < 0.5,
+        "the count line {count:?} and the row {row:?} share one left edge"
+    );
+}
+
+#[gpui_kit::test]
+fn the_search_overlay_leaves_a_gap_under_its_field(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) =
+        show_running_chat(cx, vec![described_model("opus", SEARCHABLE_MODELS)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-option-model"));
+    click(cx, window, "chat-option-model");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-opus"));
+    let field = bounds_of(cx, window, "chat-option-search");
+    let row = bounds_of(cx, window, "chat-option-row-model-default");
+    assert!(
+        f32::from(row.top() - field.bottom()) >= 8.,
+        "the first row clears the field by {}",
+        f32::from(row.top() - field.bottom())
+    );
+}
+
+#[gpui_kit::test]
+fn the_search_overlay_insets_a_rows_text(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) =
+        show_running_chat(cx, vec![described_model("opus", SEARCHABLE_MODELS)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-option-model"));
+    click(cx, window, "chat-option-model");
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-row-model-default-text")
+    });
+    let row = bounds_of(cx, window, "chat-option-row-model-default");
+    let text = bounds_of(cx, window, "chat-option-row-model-default-text");
+    assert!(
+        f32::from(text.top() - row.top()) >= 4.,
+        "the row insets its text: {text:?} in {row:?}"
     );
 }
 
