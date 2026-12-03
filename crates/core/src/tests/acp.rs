@@ -653,6 +653,7 @@ fn assert_mcp_server(params: &Value, id: &ThreadId) {
 
 // The pinned claude adapter reads both from the session: `_meta.claudeCode.options.disallowedTools`
 // and the protocol's `systemPrompt` in append mode (decision 303).
+#[cfg(unix)]
 fn assert_guard(params: &Value) {
     assert_eq!(
         params["_meta"]["claudeCode"]["options"]["disallowedTools"],
