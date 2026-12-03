@@ -10,7 +10,7 @@ use gpui_kit::{
 
 use super::{StartFolder, setup_announcement, setup_script};
 use crate::kagan::Kagan;
-use crate::kagan::controls::{control, note};
+use crate::kagan::controls::{control, hint};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 impl Kagan {
@@ -80,13 +80,13 @@ impl Kagan {
         let failed = cx.theme().danger;
         let mut rows = Vec::new();
         if let Some(message) = self.start.setup.as_ref().and_then(setup_announcement) {
-            rows.push(note("setup-script", message, muted, cx));
+            rows.push(hint("setup-script", message, muted, cx));
         }
         if let Some(seen) = self.start.setup.as_ref().and_then(setup_script) {
             rows.push(self.setup_disclosure(seen, cx));
         }
         if let Some(failure) = &self.start.setup_failure {
-            rows.push(note("setup-failure", failure.to_string(), failed, cx));
+            rows.push(hint("setup-failure", failure.to_string(), failed, cx));
         }
         (!rows.is_empty()).then(|| {
             v_flex()

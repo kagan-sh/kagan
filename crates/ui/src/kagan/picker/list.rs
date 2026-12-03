@@ -4,10 +4,11 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::v_flex;
 use gpui_kit::{
     App, Entity, Focusable as _, Hsla, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div,
+    ParentElement as _, Styled as _, div,
 };
 use kg_domain::{Program, split_program};
 
+use crate::kagan::controls::hint;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -87,15 +88,7 @@ pub(super) fn custom_field(
                         .border_color(focus_border(focused, cx))
                         .text_size(gpui_kit::px(crate::theme::type_body(cx))),
                 )
-                .children(note.map(|(id, text)| {
-                    div()
-                        .id(id)
-                        .ui_container()
-                        .type_small(cx)
-                        .text_color(muted)
-                        .aria_label(text.clone())
-                        .child(text)
-                })),
+                .children(note.map(|(id, text)| hint(id, text, muted, cx))),
         )
 }
 
