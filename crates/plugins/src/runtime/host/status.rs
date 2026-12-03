@@ -254,17 +254,14 @@ impl PluginHost {
     /// Hosts this plugin's `powers.fetch` names.
     #[must_use]
     pub fn fetch_hosts(&self, id: &PluginId) -> Vec<String> {
-        self.active
-            .get(id)
-            .map(|active| {
-                active
-                    .grant
-                    .powers
-                    .fetch
-                    .iter()
-                    .map(|fetch| fetch.host.clone())
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.active.get(id).map_or_default(|active| {
+            active
+                .grant
+                .powers
+                .fetch
+                .iter()
+                .map(|fetch| fetch.host.clone())
+                .collect()
+        })
     }
 }

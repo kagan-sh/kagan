@@ -66,8 +66,7 @@ pub(crate) fn open_diff_lines(kagan: &Kagan) -> Vec<String> {
     kagan
         .screen
         .review()
-        .map(|review| review.shown.lines().map(str::to_owned).collect())
-        .unwrap_or_default()
+        .map_or_default(|review| review.shown.lines().map(str::to_owned).collect())
 }
 
 #[test]

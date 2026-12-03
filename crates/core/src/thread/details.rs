@@ -60,19 +60,17 @@ fn git_details(root: &Path, hint: Option<&str>) -> Option<GitDetails> {
                 behind,
             })
         });
-    let commits = git(root, &["log", "-n", COMMITS, "--format=%h%x09%s"])
-        .map(|text| {
-            text.lines()
-                .filter_map(|line| {
-                    let (rev, summary) = line.split_once('\t')?;
-                    Some(DiffCommit {
-                        rev: rev.to_owned(),
-                        summary: summary.to_owned(),
-                    })
+    let commits = git(root, &["log", "-n", COMMITS, "--format=%h%x09%s"]).map_or_default(|text| {
+        text.lines()
+            .filter_map(|line| {
+                let (rev, summary) = line.split_once('\t')?;
+                Some(DiffCommit {
+                    rev: rev.to_owned(),
+                    summary: summary.to_owned(),
                 })
-                .collect()
-        })
-        .unwrap_or_default();
+            })
+            .collect()
+    });
     Some(GitDetails {
         branch: current_branch(root),
         base,

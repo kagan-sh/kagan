@@ -38,14 +38,13 @@ fn add(cx: &mut TestAppContext, window: AnyWindowHandle, item: &str) {
 
 fn tab_text(cx: &mut TestAppContext, kagan: &Entity<Kagan>, number: u32) -> String {
     cx.update(|cx| tab_grid(kagan.read(cx), number, cx))
-        .map(|grid| {
+        .map_or_default(|grid| {
             grid.lines
                 .iter()
                 .map(|line| line.iter().map(|cell| cell.c).collect::<String>())
                 .collect::<Vec<_>>()
                 .join("\n")
         })
-        .unwrap_or_default()
 }
 
 fn tabs(cx: &mut TestAppContext, kagan: &Entity<Kagan>) -> (Vec<u32>, Option<u32>) {

@@ -339,7 +339,7 @@ pub(crate) async fn ready_environment(
 }
 
 pub(crate) fn child_notice(title: &str, error: Option<&str>, before_turn: bool) -> String {
-    let because = error.map(|error| format!(": {error}")).unwrap_or_default();
+    let because = error.map_or_default(|error| format!(": {error}"));
     if before_turn {
         format!("Child thread \"{title}\" failed before its first turn{because}.")
     } else {

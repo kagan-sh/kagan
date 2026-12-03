@@ -203,14 +203,13 @@ pub(super) fn bound_strokes(action: &dyn Action, cx: &App) -> Vec<Keystroke> {
         .borrow()
         .bindings()
         .find(|binding| binding.action().partial_eq(action))
-        .map(|binding| {
+        .map_or_default(|binding| {
             binding
                 .keystrokes()
                 .iter()
                 .map(|stroke| stroke.inner().clone())
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 pub(super) fn bound_keys(action: &dyn Action, cx: &App) -> String {

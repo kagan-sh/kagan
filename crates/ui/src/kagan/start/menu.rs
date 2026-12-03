@@ -226,8 +226,7 @@ impl Kagan {
             .start
             .branch_query
             .as_ref()
-            .map(|query| query.read(cx).value().to_string())
-            .unwrap_or_default();
+            .map_or_default(|query| query.read(cx).value().to_string());
         let show_list = self.branch_search_shown() && block.is_none();
         let focus = self.start.branch_focus.clone();
         v_flex()

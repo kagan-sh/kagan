@@ -263,8 +263,7 @@ impl Kagan {
         let prefs = self.prefs.read(cx);
         let mut plugins: Vec<StatusItem> = if prefs.loaded && prefs.plugin_status {
             PluginStrip::global(cx)
-                .map(|strip| strip.read(cx).items().cloned().collect())
-                .unwrap_or_default()
+                .map_or_default(|strip| strip.read(cx).items().cloned().collect())
         } else {
             Vec::new()
         };

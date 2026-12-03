@@ -684,9 +684,7 @@ fn the_strip_draws_four_of_five_items(cx: &mut TestAppContext) {
     });
     assert!(!shows(cx, window, &names[4]), "the fifth item was drawn");
     let kept = cx.read(|cx| {
-        kg_plugins::PluginStrip::global(cx)
-            .map(|strip| strip.read(cx).items().count())
-            .unwrap_or_default()
+        kg_plugins::PluginStrip::global(cx).map_or_default(|strip| strip.read(cx).items().count())
     });
     assert_eq!(kept, 5, "the host dropped an item instead of the strip");
 }

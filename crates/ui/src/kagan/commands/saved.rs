@@ -259,8 +259,7 @@ impl Kagan {
         let query = self
             .commands
             .as_ref()
-            .map(|list| list.state.read(cx).query(cx).to_string())
-            .unwrap_or_default();
+            .map_or_default(|list| list.state.read(cx).query(cx).to_string());
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             _ = this.update_in(cx, |this, window, cx| {

@@ -91,8 +91,7 @@ impl Reuse {
         let name = environment
             .path
             .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
+            .map_or_default(|name| name.to_string_lossy().into_owned());
         Some(Self {
             project: record.project_id,
             thread: thread.clone(),

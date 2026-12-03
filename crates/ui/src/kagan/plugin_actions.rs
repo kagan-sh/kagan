@@ -170,15 +170,13 @@ impl Kagan {
             plugin: None,
             thread_id: None,
         };
-        let before: Vec<_> = PluginHost::try_global(cx)
-            .map(|host| {
-                host.read(cx)
-                    .status()
-                    .into_iter()
-                    .map(|status| status.id.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let before: Vec<_> = PluginHost::try_global(cx).map_or_default(|host| {
+            host.read(cx)
+                .status()
+                .into_iter()
+                .map(|status| status.id.clone())
+                .collect()
+        });
         self.plugin_op(
             op,
             "install the plugin",
