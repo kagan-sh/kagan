@@ -199,12 +199,12 @@ impl Page {
     }
 
     fn back(&mut self, cx: &mut Context<Self>) {
+        self.refocus = true;
         if self.new.take().is_some() {
             self.notice = None;
             cx.notify();
             return;
         }
-        self.refocus = true;
         self.selected = None;
         self.editor = None;
         self.confirming = false;
@@ -484,5 +484,13 @@ impl Kagan {
             cx,
         );
         cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn skills_page_focused(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        match self.screen.current() {
+            Center::Skills(open) => open.page.read(cx).focus.is_focused(window),
+            _ => false,
+        }
     }
 }

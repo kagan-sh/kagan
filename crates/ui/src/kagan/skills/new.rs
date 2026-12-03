@@ -128,6 +128,6 @@ fn build_prompt(description: &str, project: Option<&ProjectId>) -> String {
         None => "Write it in the user skills folder with `kg skill new <name>`, then check it with `kg skill list`, `kg skill show <name>` and `kg skill files <name>`.".to_owned(),
     };
     format!(
-        "Build a kagan skill that {description}. Load the `kg-skill-creator` skill first, or read it with `kg skill show kg-skill-creator`, and follow it end to end. {write}"
+        "Build a kagan skill that does this: {description}. Load the `kg-skill-creator` skill first, or read it with `kg skill show kg-skill-creator`, and follow it end to end. {write}"
     )
 }

@@ -338,6 +338,10 @@ fn yours_with_no_skills_says_so_and_points_at_new_skill(cx: &mut TestAppContext)
         label(cx, window, "skills-empty"),
         "You have no skills yet. Make one with New skill."
     );
+    click(cx, window, "skills-new");
+    wait_until(cx, |cx| {
+        label(cx, window, "skills-empty") == "Describe the first one above."
+    });
 }
 
 #[gpui_kit::test]
@@ -391,6 +395,22 @@ fn build_skill_without_a_description_says_what_to_type(cx: &mut TestAppContext) 
     });
 }
 
+#[gpui_kit::test]
+fn escape_from_the_new_skill_box_keeps_the_page_on_the_keyboard(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skills-new");
+    wait_until(cx, |cx| shows(cx, window, "skills-ask"));
+    cx.simulate_keystrokes(window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "skills-ask"));
+    let focused = cx
+        .update_window(window, |_, window, cx| {
+            kagan.read(cx).skills_page_focused(window, cx)
+        })
+        .unwrap();
+    assert!(focused, "Escape left the page without the keyboard");
+}
+
 #[cfg(unix)]
 #[gpui_kit::test]
 fn build_skill_starts_a_personal_thread_with_the_creator_skill(cx: &mut TestAppContext) {
@@ -403,11 +423,13 @@ fn build_skill_starts_a_personal_thread_with_the_creator_skill(cx: &mut TestAppC
     show_skills(cx, &kagan, window);
     click(cx, window, "skills-new");
     cx.run_until_parked();
-    cx.simulate_input(window, "reviews pull requests");
+    cx.simulate_input(window, "review pull requests and name the files to check");
     cx.run_until_parked();
     click(cx, window, "skills-build");
     wait_until(cx, |cx| {
-        grid_text(cx, &kagan).contains("Build a kagan skill that reviews pull requests")
+        grid_text(cx, &kagan).contains(
+            "Build a kagan skill that does this: review pull requests and name the files to check",
+        )
     });
     let id = cx.update(|cx| kagan.read(cx).shown_thread(cx)).unwrap();
     let thread = thread_record(cx, &id);
@@ -430,7 +452,7 @@ fn build_skill_saves_in_the_project_when_the_person_picks_it(cx: &mut TestAppCon
     show_skills(cx, &kagan, window);
     click(cx, window, "skills-new");
     cx.run_until_parked();
-    cx.simulate_input(window, "writes release notes");
+    cx.simulate_input(window, "write release notes");
     cx.run_until_parked();
     click(cx, window, "skills-scope");
     cx.run_until_parked();

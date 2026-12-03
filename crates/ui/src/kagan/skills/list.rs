@@ -34,12 +34,12 @@ pub(super) fn render(page: &Page, window: &mut Window, cx: &mut Context<Page>) -
             cx,
         )
     } else if skills.is_empty() && page.query_is_empty(cx) && page.yours_is_empty() {
-        note(
-            "skills-empty",
-            "You have no skills yet. Make one with New skill.",
-            cx.theme().muted_foreground,
-            cx,
-        )
+        let text = if page.new.is_some() {
+            "Describe the first one above."
+        } else {
+            "You have no skills yet. Make one with New skill."
+        };
+        note("skills-empty", text, cx.theme().muted_foreground, cx)
     } else if skills.is_empty() {
         note(
             "skills-none-match",
@@ -133,7 +133,12 @@ const TEMPLATES: [SkillTemplate; 4] = [
 fn toolbar(page: &Page, cx: &mut Context<Page>) -> impl IntoElement {
     h_flex()
         .gap(gpui_kit::px(space(SpaceStep::Sm, cx)))
-        .child(div().flex_1().min_w_0().child(Input::new(&page.query)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(Input::new(&page.query).small()),
+        )
         .child(filter_menu(page, cx))
         .child(sort_menu(page, cx))
         .child(control(
@@ -164,7 +169,7 @@ fn ask_row(
                         .ui_observe_as(Facts::input("What should the skill do?", input, cx))
                         .flex_1()
                         .min_w_0()
-                        .child(Input::new(input)),
+                        .child(Input::new(input).small()),
                 )
                 .child(scope_menu(page, cx))
                 .child(control(
@@ -187,19 +192,24 @@ fn ask_row(
                 )),
         )
         .when(page.project.is_none(), |column| {
-            column.child(note(
-                "skills-scope-reason",
-                "Save in Project needs a project. Pick one in the project list.",
-                cx.theme().muted_foreground,
-                cx,
-            ))
+            column.child(scope_reason(cx))
         })
         .child(hint(
             "skills-build-hint",
-            "Starts a Personal thread with your agent, which writes the skill and checks it.",
+            "Starts a Personal thread with your agent, which writes the skill and checks it. Press Enter in the thread to send it.",
             cx.theme().muted_foreground,
             cx,
         ))
+}
+
+// The reason the Project row is off, under both new-skill rows.
+fn scope_reason(cx: &App) -> AnyElement {
+    hint(
+        "skills-scope-reason",
+        "Save in Project needs a project. Pick one in the project list.",
+        cx.theme().muted_foreground,
+        cx,
+    )
 }
 
 fn filter_menu(page: &Page, cx: &mut Context<Page>) -> impl IntoElement {
@@ -344,7 +354,7 @@ fn create_row(
                         .ui_observe_as(Facts::input("Skill name", input, cx))
                         .flex_1()
                         .min_w_0()
-                        .child(Input::new(input)),
+                        .child(Input::new(input).small()),
                 )
                 .child(template_menu(page, cx))
                 .child(scope_menu(page, cx))
@@ -358,14 +368,7 @@ fn create_row(
                         .on_click(cx.listener(|this, _, _, cx| this.create(cx))),
                 )),
         )
-        .when(no_project, |column| {
-            column.child(note(
-                "skills-scope-reason",
-                "Save in Project needs a project. Pick one in the project list.",
-                cx.theme().muted_foreground,
-                cx,
-            ))
-        })
+        .when(no_project, |column| column.child(scope_reason(cx)))
 }
 
 fn template_menu(page: &Page, cx: &mut Context<Page>) -> impl IntoElement {
