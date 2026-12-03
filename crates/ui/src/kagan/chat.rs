@@ -66,8 +66,12 @@ pub(crate) struct ChatView {
     // The waiting message being rewritten, when one is.
     editing: Option<Editing>,
     working: bool,
-    // The width the transcript's rows had at the last paint, which a row cuts its title to.
+    // The width the transcript's rows had at the last paint, which a row cuts its title to, and
+    // the height of the scroll track, which a tick's place in the transcript is mapped onto.
     row_width: Option<f32>,
+    track_height: Option<f32>,
+    // The width the tick strip takes while the pointer is on it; None while it keeps the lane.
+    tick_lane: Option<f32>,
     notice: Option<SharedString>,
     sending: Option<gpui_kit::Task<()>>,
     cards: above::Cards,
@@ -168,6 +172,8 @@ impl ChatView {
             editing: None,
             working: false,
             row_width: None,
+            track_height: None,
+            tick_lane: None,
             notice: None,
             sending: None,
             cards: above::Cards::default(),
@@ -582,10 +588,14 @@ impl ChatView {
                                         let width = bounds
                                             .first()
                                             .map(|b| b.size.width.as_f32() - 2. * ROW_INSET);
+                                        let height = bounds.first().map(|b| b.size.height.as_f32());
                                         _ = measured.update(cx, |this, cx| {
-                                            if this.row_width != width {
+                                            if this.row_width != width
+                                                || this.track_height != height
+                                            {
                                                 this.row_width = width;
-                                                // A width fixed during paint is the next frame's:
+                                                this.track_height = height;
+                                                // A size fixed during paint is the next frame's:
                                                 // ask for that frame, once.
                                                 let view = cx.entity_id();
                                                 cx.defer(move |cx| cx.notify(view));
