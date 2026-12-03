@@ -53,7 +53,7 @@ _Avoid_: Terminal, session view
 A chat row for something the agent did rather than said: a tool call, an MCP call, a skill load, or its thinking. One compact row, collapsed until the person opens it; a command that is running shows its last lines under the row instead, and the row that failed and ended a failed turn stays open. The row is a `ToolRow` and the event under it stays a `tool` event.
 _Avoid_: Step
 
-**Group**:
+**Turn group**:
 The one chat row a turn's work folds into: `Working · 6 steps` while the turn runs, with the step in hand beside it and the steps hidden until the person opens it, and the same row as `Worked for 12 s · 6 steps` once it ends. A message the agent sends stays outside it, and the work after that message is the turn's next group.
 _Avoid_: Fold, cluster
 
