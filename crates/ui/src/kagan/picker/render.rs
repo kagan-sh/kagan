@@ -147,7 +147,7 @@ impl RenderOnce for ProgramCard {
                     .rounded(cx.theme().radius_lg)
                     .border_1()
                     .border_color(if self.selected {
-                        cx.theme().accent
+                        crate::theme::brand_color(cx)
                     } else {
                         cx.theme().border
                     })
@@ -253,6 +253,11 @@ fn programs_failed(message: &str, muted: Hsla, cx: &App) -> AnyElement {
 impl Picker {
     // The Program label row: the name, the count, and Custom command at its right.
     fn label_row(&self, custom: bool, muted: Hsla, cx: &App) -> AnyElement {
+        let matches = self.cards.search.matches.len();
+        let count = count_text(
+            matches,
+            matches.saturating_sub(self.rows() * self.cards.columns),
+        );
         h_flex()
             .w_full()
             .h(px(24.))
@@ -273,21 +278,26 @@ impl Picker {
                     .ui_container()
                     .type_caption(cx)
                     .text_color(muted)
-                    .child(count_text(self.cards.search.matches.len())),
+                    .aria_label(count.clone())
+                    .child(count),
             )
             .child(div().flex_1())
             .child(custom_toggle(custom, cx))
             .into_any_element()
     }
 
-    fn grid(&self, focused: bool, cx: &mut Context<Self>) -> AnyElement {
-        let gap = space(SpaceStep::Md, cx);
-        // The custom command's fields sit under the grid, so its grid folds to one row of cards.
-        let rows = if self.mode == Mode::Custom {
+    // The custom command's fields sit under the grid, so its grid folds to one row of cards.
+    fn rows(&self) -> usize {
+        if self.mode == Mode::Custom {
             1
         } else {
             VISIBLE_ROWS
-        };
+        }
+    }
+
+    fn grid(&self, focused: bool, cx: &mut Context<Self>) -> AnyElement {
+        let gap = space(SpaceStep::Md, cx);
+        let rows = self.rows();
         let rows_drawn = f32::from(u16::try_from(rows).unwrap_or(1));
         let height = rows_drawn * CARD_HEIGHT + (rows_drawn - 1.) * gap;
         let picker: WeakEntity<Picker> = cx.weak_entity();
@@ -323,31 +333,7 @@ impl Picker {
                 picker: picker.clone(),
             });
         }
-        // More cards than the grid shows: the third row fades into the form, so the grid reads
-        // as scrollable and the count is not the only cue.
-        let more = cards.search.matches.len() > rows * columns;
-        div()
-            .relative()
-            .w_full()
-            .child(grid)
-            .when(more, |frame| {
-                frame.child(
-                    div()
-                        .id("program-more")
-                        .ui_container()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .bottom_0()
-                        .h(px(16.))
-                        .bg(gpui_kit::linear_gradient(
-                            0.,
-                            gpui_kit::linear_color_stop(cx.theme().background.opacity(0.), 0.),
-                            gpui_kit::linear_color_stop(cx.theme().background, 1.),
-                        )),
-                )
-            })
-            .into_any_element()
+        grid.into_any_element()
     }
 }
 
@@ -448,11 +434,16 @@ impl Render for Picker {
     }
 }
 
-fn count_text(count: usize) -> String {
-    if count == 1 {
+fn count_text(count: usize, more: usize) -> String {
+    let programs = if count == 1 {
         "1 program".to_owned()
     } else {
         format!("{count} programs")
+    };
+    if more == 0 {
+        programs
+    } else {
+        format!("{programs} · {more} more")
     }
 }
 

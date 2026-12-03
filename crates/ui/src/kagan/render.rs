@@ -72,6 +72,7 @@ impl Render for Kagan {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let main = self.center_body(window, cx);
         self.fit_to_window(window, cx);
+        // The grid must know a resize before its cards lay out; the setter notifies only on a change.
         self.fit_picker_columns(cx);
         self.sync_browser(cx);
         crate::components::sync_pages(&self.shown_plugin_views(cx), cx);

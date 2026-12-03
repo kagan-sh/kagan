@@ -1209,25 +1209,27 @@ fn painted_borders(
     painted_borders_at(cx, window, bounds)
 }
 
-// The chosen card keeps a 1-point accent edge at rest; keyboard focus adds its own 2-point ring
-// just outside that edge, so a person never reads the choice as the focus box.
+// The chosen card keeps a 1-point brand-accent edge at rest; keyboard focus adds its own 2-point
+// ring just outside that edge, so a person never reads the choice as the focus box.
 #[cfg(unix)]
 #[gpui_kit::test]
 fn the_selected_card_is_not_the_focused_card(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let bin = fixture_programs(cx, data.path(), &["codex"]);
     start_in_plain_folder(cx, window, data.path());
-    let (accent, ring) = cx.update(|cx| {
+    let (brand, fill, ring) = cx.update(|cx| {
         use gpui_kit::component::ActiveTheme as _;
-        (cx.theme().accent, cx.theme().ring)
+        (
+            crate::theme::brand_color(cx),
+            cx.theme().secondary,
+            cx.theme().ring,
+        )
     });
+    assert_ne!(brand, fill, "the edge must differ from the chosen fill");
     // The search keeps the keyboard, so the chosen card shows no focus ring.
     search(cx, window, &kagan, "");
     let rest = painted_borders(cx, window, "program-codex");
-    assert!(
-        rest.contains(&accent),
-        "the chosen card has its accent edge"
-    );
+    assert!(rest.contains(&brand), "the chosen card has its accent edge");
     assert!(!rest.contains(&ring), "no focus ring without the keyboard");
     // The grid takes the keyboard, so the chosen card draws the ring as well.
     focus_grid(cx, window, &kagan);
@@ -1238,7 +1240,7 @@ fn the_selected_card_is_not_the_focused_card(cx: &mut TestAppContext) {
     });
     let card = format!("program-{shell}");
     assert!(
-        painted_borders(cx, window, &card).contains(&accent),
+        painted_borders(cx, window, &card).contains(&brand),
         "the focused chosen card keeps its accent edge"
     );
     let (x, y, width, height) = bounds(cx, window, &card).expect("the chosen card");
@@ -1249,10 +1251,11 @@ fn the_selected_card_is_not_the_focused_card(cx: &mut TestAppContext) {
     );
 }
 
-// A list longer than the grid fades at its cut, so the rows below it read as reachable.
+// A list longer than the grid says how many cards are below, on the label row and never over a
+// card, so the rows below it read as reachable without fading any text.
 #[cfg(unix)]
 #[gpui_kit::test]
-fn a_program_list_longer_than_the_grid_fades_at_its_cut(cx: &mut TestAppContext) {
+fn a_program_list_longer_than_the_grid_says_how_many_are_below(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex"]);
     for n in 0..10 {
@@ -1270,18 +1273,30 @@ fn a_program_list_longer_than_the_grid_fades_at_its_cut(cx: &mut TestAppContext)
     start_in_plain_folder(cx, window, data.path());
     search(cx, window, &kagan, "codex");
     wait_until(cx, |cx| shows(cx, window, "program-list"));
+    // Nine cards fit, so the count says the two others are below.
+    assert_eq!(label(cx, window, "program-count"), "11 programs · 2 more");
     assert!(
-        shows(cx, window, "program-more"),
-        "the grid says more cards are below the cut"
+        !shows(cx, window, "program-more"),
+        "no overlay sits on the cards"
+    );
+    let (_, cue_y, _, cue_height) = bounds(cx, window, "program-count").expect("the count");
+    let (_, grid_y, _, grid_height) = bounds(cx, window, "program-list").expect("the grid");
+    assert!(
+        cue_y + cue_height <= grid_y,
+        "the cue sits above the grid, clear of every card"
     );
     // A card is laid out below the grid's own height, so the grid scrolls to reach it.
-    let (_, grid_y, _, grid_height) = bounds(cx, window, "program-list").expect("the grid");
     let cut = grid_y + grid_height - 1.;
     let below = (0..10).any(|n| {
         bounds(cx, window, &format!("program-saved-Prog{n:02}"))
             .is_some_and(|(_, y, _, _)| y >= cut)
     });
     assert!(below, "a tenth card sits below the grid's {cut}");
+    // The custom command folds the grid to one row, so the cue counts the other eight.
+    click(cx, window, "custom-command-toggle");
+    wait_until(cx, |cx| {
+        label(cx, window, "program-count") == "11 programs · 8 more"
+    });
 }
 
 // Under 600 points of column the cards read two a row, so a long name still fits.
