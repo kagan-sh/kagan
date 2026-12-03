@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use kg_domain::{EventKind, Order, Role, Timestamp, TurnOutcome};
 use serde_json::json;
 
@@ -150,6 +152,14 @@ fn rewind_keeps_the_log_append_only_and_never_resurrects_discarded_turns() {
         events.iter().map(|event| event.seq).collect::<Vec<_>>(),
         [1, 7]
     );
+    let newest = store
+        .events_after(&thread.id, Some(1), Some(1), kg_domain::Order::Desc)
+        .unwrap();
+    assert_eq!(
+        newest.iter().map(|event| event.seq).collect::<Vec<_>>(),
+        [7],
+        "the limit counts the rows that are still current"
+    );
     let raw: u64 = store
         .conn
         .query_row("SELECT COUNT(*) FROM events", [], |row| row.get(0))
@@ -162,6 +172,43 @@ fn rewind_keeps_the_log_append_only_and_never_resurrects_discarded_turns() {
             .is_err()
     );
 }
+// The range a rewind took back opens at its `beforeSeq` and closes at the rewind's own seq. Read
+// the two ends in the other order and the range is empty, which brings the discarded turns back.
+#[test]
+fn a_rewind_hides_the_range_between_its_before_seq_and_its_own_seq() {
+    let mut store = store();
+    let thread = thread("thr_1", 1);
+    store.put_thread(&thread).unwrap();
+    store
+        .append_events(
+            &thread.id,
+            Timestamp(1),
+            [
+                EventKind::Created,
+                EventKind::Idle,
+                EventKind::Idle,
+                EventKind::Idle,
+                EventKind::Idle,
+            ],
+        )
+        .unwrap();
+    store
+        .append_events(
+            &thread.id,
+            Timestamp(2),
+            [EventKind::Rewound { before_seq: 3 }],
+        )
+        .unwrap();
+    let events = store
+        .events_after(&thread.id, None, None, Order::Asc)
+        .unwrap();
+    assert_eq!(
+        events.iter().map(|event| event.seq).collect::<Vec<_>>(),
+        [1, 2, 6],
+        "the range opens at beforeSeq 3 and closes at the rewind at 6, so 3, 4 and 5 are gone"
+    );
+}
+
 #[test]
 fn old_experiment_rows_and_the_predict_setting_still_load() {
     let mut store = store();
@@ -234,5 +281,31 @@ fn endings_are_the_newest_ends_since_the_latest_start() {
     assert_eq!(
         store.endings().unwrap(),
         vec![(id("thr_1"), vec![failed, exited])]
+    );
+}
+
+// Reading the `current_events` view asks, per row, whether a rewind took that row back, and no
+// index answers it, so one read of a busy log walked every later event for every event: 4,000
+// events took seconds. This is the guard that keeps a chat opening in one pass.
+#[test]
+fn a_five_thousand_event_log_reads_in_under_a_budget() {
+    let mut store = store();
+    store.put_thread(&thread("thr_1", 1)).unwrap();
+    let kinds = (0..5_000).map(|chunk| EventKind::Thought {
+        text: format!("step {chunk} of the reasoning "),
+        message_id: Some(format!("th{}", chunk / 100)),
+    });
+    store
+        .append_events(&id("thr_1"), Timestamp(1), kinds)
+        .unwrap();
+    let started = Instant::now();
+    let events = store
+        .events_after(&id("thr_1"), None, None, Order::Asc)
+        .unwrap();
+    let read = started.elapsed();
+    assert_eq!(events.len(), 5_000);
+    assert!(
+        read < Duration::from_millis(300),
+        "a 5,000-event log read in {read:?}"
     );
 }
