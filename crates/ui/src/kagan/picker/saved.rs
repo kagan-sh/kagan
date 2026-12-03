@@ -4,10 +4,12 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::{
-    AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, div,
+    AnyElement, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
+    WeakEntity, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, Program, ProgramOp, ProgramSource};
@@ -16,7 +18,7 @@ use super::list::custom_command;
 use super::{Mode, Picker};
 use crate::kagan::SaveSavedProgram;
 use crate::kagan::controls::{control, dispatch, program_key};
-use crate::theme::TypeScale as _;
+use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -164,84 +166,93 @@ pub(super) fn notice(text: SharedString, cx: &gpui_kit::App) -> impl IntoElement
         .child(text)
 }
 
-// A saved program's card buttons: pin or unpin, rename, and delete. Other cards have none. They are
-// icons, always shown, so the card keeps its size.
+// A saved program's card menu: pin or unpin, rename, and delete. Other cards have none. The menu
+// keeps the card at its one height, where a strip of buttons would shorten every name.
 pub(super) fn card_actions(
     program: &Program,
     picker: &WeakEntity<Picker>,
     card_group: &str,
     selected: bool,
+    cx: &gpui_kit::App,
 ) -> Option<AnyElement> {
     if program.source != ProgramSource::Saved {
         return None;
     }
-    let picker = picker.clone();
     let key = program_key(program);
     let name = program.label.clone();
-    let (pin_label, pinned) = if program.pinned {
-        ("Unpin", false)
-    } else {
-        ("Pin", true)
-    };
-    let (pin_name, rename_name, delete_name) = (name.clone(), name.clone(), name.clone());
-    // The buttons show on the selected card or the one under the pointer, so a grid of names is
-    // not a grid of buttons.
+    let pinned = program.pinned;
+    // The button shows on the selected card or the one under the pointer, so a grid of names is
+    // not a grid of menus.
     let shown = h_flex()
-        .gap_1()
+        .pr(px(space(SpaceStep::Sm, cx)))
         .flex_shrink_0()
         .invisible()
         .group_hover(card_group.to_owned(), gpui_kit::Styled::visible);
-    Some(
-        if selected { shown.visible() } else { shown }
-            .child(card_button(
-                format!("program-pin-{key}"),
-                pin_label,
-                Some(IconName::Pin),
-                &name,
+    let picker = picker.clone();
+    let menu_key = key.clone();
+    let button = Button::new(format!("program-actions-{key}-button"))
+        .small()
+        .ghost()
+        .icon(IconName::Ellipsis)
+        .accessibility_label(format!("Actions for {name}"))
+        .tooltip("Program actions")
+        .tab_stop(false)
+        .dropdown_menu(move |menu, _, _| {
+            let pin = if pinned {
+                ("Unpin", false)
+            } else {
+                ("Pin", true)
+            };
+            let pin_name = name.clone();
+            let rename_name = name.clone();
+            let delete_name = name.clone();
+            menu.item(action_item(
+                format!("program-pin-{menu_key}"),
+                pin.0.to_owned(),
                 picker.clone(),
-                move |this, window, cx| this.set_pinned(pin_name.clone(), pinned, window, cx),
+                move |this, window, cx| this.set_pinned(pin_name.clone(), pin.1, window, cx),
             ))
-            .child(card_button(
-                format!("program-rename-{key}"),
-                "Rename",
-                None,
-                &name,
+            .item(action_item(
+                format!("program-rename-{menu_key}"),
+                "Rename".to_owned(),
                 picker.clone(),
                 move |this, window, cx| this.begin_rename(&rename_name, window, cx),
             ))
-            .child(card_button(
-                format!("program-delete-{key}"),
-                "Delete",
-                None,
-                &name,
-                picker,
+            .item(action_item(
+                format!("program-delete-{menu_key}"),
+                "Delete".to_owned(),
+                picker.clone(),
                 move |this, window, cx| this.remove_saved(delete_name.clone(), window, cx),
+            ))
+        });
+    Some(
+        if selected { shown.visible() } else { shown }
+            .child(control(
+                format!("program-actions-{key}"),
+                Facts::button("Program actions"),
+                button,
             ))
             .into_any_element(),
     )
 }
 
-fn card_button(
+fn action_item(
     id: String,
-    label: &'static str,
-    icon: Option<IconName>,
-    subject: &str,
+    label: String,
     picker: WeakEntity<Picker>,
     run: impl Fn(&mut Picker, &mut Window, &mut Context<Picker>) + 'static,
-) -> AnyElement {
-    let button = format!("{id}-button");
-    div()
-        .id(id)
-        .ui_observe_as(Facts::button(format!("{label} {subject}")))
-        .child(
-            match icon {
-                Some(icon) => Button::new(button).small().ghost().icon(icon),
-                None => Button::new(button).small().ghost().label(label),
-            }
-            .on_click(move |_, window, cx| {
-                cx.stop_propagation();
-                _ = picker.update(cx, |this, cx| run(this, window, cx));
-            }),
-        )
-        .into_any_element()
+) -> PopupMenuItem {
+    PopupMenuItem::element(move |_, _| {
+        div()
+            .id(ElementId::Name(id.clone().into()))
+            .ui_observe_as(Facts {
+                role: Role::MenuItem,
+                ..Facts::button(label.clone())
+            })
+            .child(label.clone())
+    })
+    .on_click(move |_, window, cx| {
+        cx.stop_propagation();
+        _ = picker.update(cx, |this, cx| run(this, window, cx));
+    })
 }

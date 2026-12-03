@@ -138,8 +138,15 @@ pub(super) fn version_of(program: &Program) -> Version {
         .next()
         .unwrap_or_default()
         .trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
+    // An agent whose version cannot be read still says so, so a blank line does not read as a
+    // failed load.
+    let shown = if number.is_empty() {
+        "version unknown".to_owned()
+    } else {
+        number.to_owned()
+    };
     Version {
-        shown: number.to_owned(),
+        shown,
         full: (!line.is_empty()).then(|| line.to_owned()),
     }
 }

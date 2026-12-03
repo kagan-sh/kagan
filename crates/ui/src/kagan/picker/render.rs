@@ -3,15 +3,15 @@ use gpui_kit::Focusable as _;
 use gpui_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::FocusableExt as _;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, RenderOnce, Role, StatefulInteractiveElement as _,
-    Styled as _, WeakEntity, Window, div, px,
+    AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, RenderOnce, Role, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
+    div, px,
 };
 use kg_domain::{Program, ProgramSource};
 
@@ -25,17 +25,15 @@ use crate::kagan::controls::{CONTROL_HEIGHT, control, dispatch, note};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-// A card fills its column and is this tall: the mark on the left, the name and its caption, then a
-// saved program's buttons along the bottom.
-const CARD_HEIGHT: f32 = 68.;
-// The grid shows this many rows of cards, then scrolls: three rows hold nine cards, and a tenth
-// scrolls into view.
+// A card is this tall: the mark on the left, the name and its caption.
+const CARD_HEIGHT: f32 = 56.;
+// The grid shows this many rows of cards, then scrolls: three rows hold nine cards.
 const VISIBLE_ROWS: f32 = 3.;
-
 #[derive(IntoElement)]
 struct ProgramCard {
     program: Program,
     selected: bool,
+    focused: bool,
     index: usize,
     picker: WeakEntity<Picker>,
 }
@@ -53,23 +51,24 @@ impl RenderOnce for CardBody {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         h_flex()
             .flex_1()
+            .min_w_0()
             .min_h_0()
             .items_center()
-            .gap(px(space(SpaceStep::Sm, cx)))
+            .gap(px(space(SpaceStep::Md, cx)))
             .px(px(space(SpaceStep::Md, cx)))
             .child(program_mark(&self.program, cx))
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(space(SpaceStep::Xs, cx)))
+                    .gap(px(2.))
                     .child(
                         div()
                             .id(format!("program-name-{}", self.key))
                             .ui_container()
                             .max_w_full()
                             .type_body(cx)
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                             .whitespace_nowrap()
                             .text_ellipsis()
                             .aria_label(self.name)
@@ -79,7 +78,7 @@ impl RenderOnce for CardBody {
                         div()
                             .id(id)
                             .ui_container()
-                            .type_caption(cx)
+                            .type_small(cx)
                             .text_color(cx.theme().muted_foreground)
                             .max_w_full()
                             .whitespace_nowrap()
@@ -118,10 +117,11 @@ impl RenderOnce for ProgramCard {
             label.clone()
         };
         let card_group = format!("program-card-{key}");
-        let actions = saved::card_actions(&self.program, &self.picker, &card_group, self.selected);
+        let actions =
+            saved::card_actions(&self.program, &self.picker, &card_group, self.selected, cx);
         let picker = self.picker.clone();
         let index = self.index;
-        v_flex()
+        h_flex()
             .id(format!("program-{key}"))
             .when_some(tooltip, |card, tip| {
                 card.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
@@ -134,23 +134,26 @@ impl RenderOnce for ProgramCard {
             .group(card_group)
             .w_full()
             .h(px(CARD_HEIGHT))
+            .items_center()
             .relative()
-            .overflow_hidden()
             .rounded(cx.theme().radius_lg)
-            .border_1()
-            .border_color(if self.selected {
-                cx.theme().foreground
+            .when(self.focused, gpui_kit::Styled::border_2)
+            .when(!self.focused, gpui_kit::Styled::border_1)
+            .border_color(if self.focused {
+                cx.theme().ring
+            } else if self.selected {
+                cx.theme().accent
             } else {
                 cx.theme().border
             })
             .when(self.selected, |card| {
-                // The chosen card's own edge, inside the corner, so it reads as chosen and not hovered.
+                // The chosen card's own bar, inside the corner so it reads as chosen, not hovered.
                 card.bg(cx.theme().secondary).child(
                     div()
                         .absolute()
                         .left_0()
-                        .top_0()
-                        .bottom_0()
+                        .top(px(8.))
+                        .bottom(px(8.))
                         .w(px(2.))
                         .bg(crate::theme::brand_color(cx)),
                 )
@@ -160,24 +163,17 @@ impl RenderOnce for ProgramCard {
             })
             .child(CardBody {
                 program: self.program,
-                key,
+                key: key.clone(),
                 name,
                 label,
                 caption,
             })
-            .children(actions.map(|actions| {
-                h_flex()
-                    .w_full()
-                    .justify_end()
-                    .px(px(space(SpaceStep::Md, cx)))
-                    .pb(px(space(SpaceStep::Xs, cx)))
-                    .child(actions)
-            }))
+            .children(actions)
     }
 }
 
-// The Custom command button under the grid. It opens the program line fields below it, and spans
-// the column so it reads as this section's own button rather than a stray one.
+// The Custom command button on the Program label row. It opens the program line fields below the
+// grid, and is small enough to read as that row's action rather than a field.
 fn custom_toggle(open: bool, cx: &App) -> AnyElement {
     let label = if open {
         "Hide custom command"
@@ -185,45 +181,29 @@ fn custom_toggle(open: bool, cx: &App) -> AnyElement {
         "Custom command"
     };
     h_flex()
-        .w_full()
+        .flex_shrink_0()
         .key_context(CUSTOM_CONTEXT)
-        .child(
-            control(
-                "custom-command-toggle",
-                Facts::button(label),
-                Button::new("custom-command-toggle-button")
-                    .outline()
-                    .w_full()
-                    .h(px(CONTROL_HEIGHT))
-                    .px(px(space(SpaceStep::Md, cx)))
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                Icon::new(gpui_kit::assets::IconName::SquareTerminal)
-                                    .with_size(px(14.)),
-                            )
-                            .child(div().type_body(cx).child(label)),
-                    )
-                    .on_click(dispatch(crate::kagan::ToggleCustomCommand)),
-            )
-            .w_full(),
-        )
+        .child(control(
+            "custom-command-toggle",
+            Facts::button(label),
+            Button::new("custom-command-toggle-button")
+                .ghost()
+                .h(px(24.))
+                .px(px(space(SpaceStep::Sm, cx)))
+                .tab_stop(true)
+                .child(
+                    h_flex()
+                        .gap(px(6.))
+                        .items_center()
+                        .child(
+                            Icon::new(gpui_kit::assets::IconName::SquareTerminal)
+                                .with_size(px(14.)),
+                        )
+                        .child(div().type_small(cx).child(label)),
+                )
+                .on_click(dispatch(crate::kagan::ToggleCustomCommand)),
+        ))
         .into_any_element()
-}
-
-// The first row's cards share a top edge, so the cards in that row are the columns.
-fn columns_of(bounds: &[Bounds<Pixels>]) -> usize {
-    let Some(first) = bounds.first() else {
-        return usize::from(COLUMNS);
-    };
-    bounds
-        .iter()
-        .take_while(|bounds| bounds.origin.y == first.origin.y)
-        .count()
-        .max(1)
 }
 
 fn programs_failed(message: &str, muted: Hsla, cx: &App) -> AnyElement {
@@ -251,7 +231,36 @@ fn programs_failed(message: &str, muted: Hsla, cx: &App) -> AnyElement {
 }
 
 impl Picker {
-    fn grid(&self, cx: &mut Context<Self>) -> AnyElement {
+    // The Program label row: the name, the count, and Custom command at its right.
+    fn label_row(&self, custom: bool, muted: Hsla, cx: &App) -> AnyElement {
+        h_flex()
+            .w_full()
+            .h(px(24.))
+            .items_center()
+            .gap(px(space(SpaceStep::Sm, cx)))
+            .child(
+                div()
+                    .id("program-caption")
+                    .ui_container()
+                    .type_small(cx)
+                    .text_color(muted)
+                    .aria_label("Program")
+                    .child("Program"),
+            )
+            .child(
+                div()
+                    .id("program-count")
+                    .ui_container()
+                    .type_caption(cx)
+                    .text_color(muted)
+                    .child(count_text(self.cards.search.matches.len())),
+            )
+            .child(div().flex_1())
+            .child(custom_toggle(custom, cx))
+            .into_any_element()
+    }
+
+    fn grid(&self, focused: bool, cx: &mut Context<Self>) -> AnyElement {
         let gap = space(SpaceStep::Md, cx);
         // The custom command's fields sit under the grid, so its grid folds to one row of cards.
         let rows = if self.mode == Mode::Custom {
@@ -262,12 +271,8 @@ impl Picker {
         let height = px(rows * CARD_HEIGHT + (rows - 1.) * gap);
         let picker: WeakEntity<Picker> = cx.weak_entity();
         let cards = &self.cards;
-        let measured = picker.clone();
+        let columns = self.cards.columns.clamp(1, usize::from(COLUMNS));
         let mut grid = div()
-            .on_children_prepainted(move |bounds: Vec<Bounds<Pixels>>, _, cx| {
-                let columns = columns_of(&bounds);
-                _ = measured.update(cx, |this, _| this.cards.columns = columns);
-            })
             .id("program-list")
             .key_context(GRID_CONTEXT)
             .ui_observe_as(Facts {
@@ -279,13 +284,15 @@ impl Picker {
             .overflow_y_scroll()
             .w_full()
             .grid()
-            .grid_cols(COLUMNS)
+            // narrowing the grid moves the cards to two a row, so names still read.
+            .grid_cols(u16::try_from(columns).unwrap_or(COLUMNS))
             .gap(px(gap))
             .max_h(height);
         for (index, program) in cards.search.matches.iter().enumerate() {
             grid = grid.child(ProgramCard {
                 program: program.clone(),
                 selected: cards.search.cursor == index && self.mode == Mode::Catalog,
+                focused: focused && cards.search.cursor == index && self.mode == Mode::Catalog,
                 index,
                 picker: picker.clone(),
             });
@@ -297,6 +304,10 @@ impl Picker {
 impl Render for Picker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
+        let custom = self.mode == Mode::Custom;
+        let empty = self.cards.search.matches.is_empty();
+        // The grid's own focus draws the card's ring; a click into the search keeps it off.
+        let focused = self.grid.is_focused(window);
         let body: AnyElement = match &self.state {
             Programs::Failed(message) => programs_failed(message, muted, cx),
             Programs::Loading => div()
@@ -311,12 +322,20 @@ impl Render for Picker {
                 .aria_label("Looking for programs…")
                 .child("Looking for programs…")
                 .into_any_element(),
-            Programs::Loaded => self.grid(cx),
+            // One sentence in place of the grid: an empty grid reads as a failed load.
+            Programs::Loaded if empty => div()
+                .id("program-empty")
+                .ui_container()
+                .type_body(cx)
+                .text_color(muted)
+                .aria_label(empty_programs(self.cards.search.query.trim()))
+                .child(empty_programs(self.cards.search.query.trim()))
+                .into_any_element(),
+            Programs::Loaded => self.grid(focused, cx),
         };
         // Off while the custom command is open: its field shows the same reason beside it.
-        // Off with no match too: the grid's own card says what to do.
-        let custom = self.mode == Mode::Custom;
-        let matched = !self.cards.search.matches.is_empty();
+        // Off with no match too: the grid's own line says what to do.
+        let matched = !empty;
         let reason = self.command(cx).err().filter(|_| !custom && matched);
         v_flex()
             .key_context(CONTEXT)
@@ -343,6 +362,7 @@ impl Render for Picker {
                 }
                 this.confirm(cx);
             }))
+            .child(self.label_row(custom, muted, cx))
             .child(
                 control(
                     "program-search",
@@ -351,6 +371,11 @@ impl Render for Picker {
                         // One ring: the field's own border in the focus token, inside its bounds, so
                         // no parent clips it. The outer ring doubled it.
                         .focus_ring(false)
+                        .prefix(
+                            Icon::new(gpui_kit::assets::IconName::Search)
+                                .with_size(px(14.))
+                                .text_color(muted),
+                        )
                         .border_color(super::list::focus_border(
                             self.search.focus_handle(cx).is_focused(window),
                             cx,
@@ -362,30 +387,7 @@ impl Render for Picker {
                 .flex()
                 .h(px(CONTROL_HEIGHT)),
             )
-            .when(!matched && matches!(self.state, Programs::Loaded), |this| {
-                this.child(
-                    div()
-                        .id("program-empty")
-                        .ui_container()
-                        .type_body(cx)
-                        .text_color(muted)
-                        .aria_label(format!(
-                            "No program matches “{}”. Clear the search to see them all.",
-                            self.cards.search.query
-                        ))
-                        .child(format!(
-                            "No program matches “{}”. Clear the search to see them all.",
-                            self.cards.search.query
-                        )),
-                )
-            })
             .child(body)
-            // 8 above the grid's own 8: sixteen between the grid and the button.
-            .child(
-                div()
-                    .pt(px(space(SpaceStep::Sm, cx)))
-                    .child(custom_toggle(custom, cx)),
-            )
             .when_some(reason, |this, reason| {
                 this.child(note("program-reason", reason, muted, cx))
             })
@@ -393,5 +395,21 @@ impl Render for Picker {
                 this.child(saved::notice(text, cx))
             })
             .when(custom, |this| this.child(self.render_custom(window, cx)))
+    }
+}
+
+fn count_text(count: usize) -> String {
+    if count == 1 {
+        "1 program".to_owned()
+    } else {
+        format!("{count} programs")
+    }
+}
+
+fn empty_programs(query: &str) -> String {
+    if query.is_empty() {
+        "No programs found. Use Custom command to run any command.".to_owned()
+    } else {
+        format!("No program matches “{query}”. Clear the search to see them all.")
     }
 }
