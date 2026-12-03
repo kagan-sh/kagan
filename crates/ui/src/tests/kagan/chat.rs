@@ -3122,3 +3122,173 @@ fn a_card_without_always_allow_offers_no_scope(cx: &mut TestAppContext) {
     let (window, _data) = show_approval(cx, ToolKind::Execute, permission_options(), None);
     assert!(!shows(cx, window, "chat-approval-scope-pn_1"));
 }
+
+// A chat whose agent is answering, so a send waits instead of going out.
+fn answering(id: &ThreadId, cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        kg_core::Workspace::global(cx).update(cx, |workspace, cx| workspace.pretend_chat(id, cx));
+    });
+    cx.run_until_parked();
+}
+
+fn waiting(id: &ThreadId, cx: &mut TestAppContext) -> Vec<String> {
+    cx.read(|cx| {
+        kg_core::Workspace::global(cx)
+            .read(cx)
+            .queued(id)
+            .iter()
+            .map(|row| row.text.clone())
+            .collect()
+    })
+}
+
+fn answering_chat(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+    ThreadId,
+) {
+    let (kagan, window, data) = open(cx);
+    let id = seed_thread(data.path(), Vec::new());
+    set_status(data.path(), &id, ThreadStatus::Active);
+    reveal(cx, window, &id);
+    answering(&id, cx);
+    wait_until(cx, |cx| shows(cx, window, "chat-send"));
+    (kagan, window, data, id)
+}
+
+#[gpui_kit::test]
+fn a_send_while_the_agent_answers_waits_over_the_box_and_deletes(cx: &mut TestAppContext) {
+    let (kagan, window, _data, id) = answering_chat(cx);
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("the chat on screen");
+    cx.update_window(window, |_, window, cx| {
+        chat.update(cx, |chat, cx| chat.set_draft("two".into(), window, cx));
+    })
+    .unwrap();
+    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
+    click(cx, window, "chat-send");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
+    assert_eq!(waiting(&id, cx), ["two"]);
+    assert_eq!(value_of(cx, window, "chat-queue-1").as_deref(), Some("two"));
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some(""),
+        "the box gave the text to the queue"
+    );
+    assert!(
+        row_top(cx, window, "chat-queue-1") < row_top(cx, window, "chat-box"),
+        "the queue sits over the box"
+    );
+    for action in [
+        "chat-queue-steer-1",
+        "chat-queue-edit-1",
+        "chat-queue-delete-1",
+    ] {
+        assert!(shows(cx, window, action), "{action} is a row action");
+    }
+    click(cx, window, "chat-queue-delete-1");
+    wait_until(cx, |cx| !shows(cx, window, "chat-queue-1"));
+    assert!(
+        waiting(&id, cx).is_empty(),
+        "a deleted message is never sent"
+    );
+}
+
+#[gpui_kit::test]
+fn the_secondary_enter_steers_the_draft_into_the_queue_first(cx: &mut TestAppContext) {
+    let (kagan, window, _data, id) = answering_chat(cx);
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("the chat on screen");
+    cx.update_window(window, |_, window, cx| {
+        chat.update(cx, |chat, cx| chat.set_draft("now".into(), window, cx));
+    })
+    .unwrap();
+    click(cx, window, "chat-prompt");
+    wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
+    let steer = if cfg!(target_os = "macos") {
+        "cmd-enter"
+    } else {
+        "ctrl-enter"
+    };
+    cx.simulate_keystrokes(window, steer);
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
+    assert_eq!(waiting(&id, cx), ["now"]);
+}
+
+#[gpui_kit::test]
+fn edit_rewrites_the_waiting_message_and_cancel_leaves_it(cx: &mut TestAppContext) {
+    let (kagan, window, _data, id) = answering_chat(cx);
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("the chat on screen");
+    cx.update_window(window, |_, window, cx| {
+        chat.update(cx, |chat, cx| chat.set_draft("two".into(), window, cx));
+    })
+    .unwrap();
+    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
+    click(cx, window, "chat-send");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
+    click(cx, window, "chat-queue-edit-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-edit"));
+    cx.simulate_keystrokes(window, "x");
+    click(cx, window, "chat-queue-save");
+    wait_until(cx, |cx| waiting(&id, cx) == ["twox"]);
+    wait_until(cx, |cx| !shows(cx, window, "chat-queue-edit"));
+    click(cx, window, "chat-queue-edit-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-edit"));
+    click(cx, window, "chat-queue-cancel");
+    wait_until(cx, |cx| !shows(cx, window, "chat-queue-edit"));
+    assert_eq!(waiting(&id, cx), ["twox"], "cancel keeps the text");
+}
+
+#[gpui_kit::test]
+fn saving_an_empty_waiting_message_says_it_needs_text(cx: &mut TestAppContext) {
+    let (kagan, window, _data, id) = answering_chat(cx);
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("the chat on screen");
+    cx.update_window(window, |_, window, cx| {
+        chat.update(cx, |chat, cx| chat.set_draft("two".into(), window, cx));
+    })
+    .unwrap();
+    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
+    click(cx, window, "chat-send");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
+    click(cx, window, "chat-queue-edit-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-edit"));
+    for _ in 0..3 {
+        cx.simulate_keystrokes(window, "backspace");
+    }
+    click(cx, window, "chat-queue-save");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice").is_some_and(|text| text == "A message needs text.")
+    });
+    assert_eq!(
+        waiting(&id, cx),
+        ["two"],
+        "a save with no text keeps the message as it was"
+    );
+    cx.simulate_keystrokes(window, "fixed");
+    click(cx, window, "chat-queue-save");
+    wait_until(cx, |cx| waiting(&id, cx) == ["fixed"]);
+    wait_until(cx, |cx| value_of(cx, window, "chat-notice").is_none());
+    click(cx, window, "chat-queue-edit-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-edit"));
+    for _ in 0..5 {
+        cx.simulate_keystrokes(window, "backspace");
+    }
+    click(cx, window, "chat-queue-save");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice").is_some_and(|text| text == "A message needs text.")
+    });
+    click(cx, window, "chat-queue-cancel");
+    wait_until(cx, |cx| !shows(cx, window, "chat-queue-edit"));
+    click(cx, window, "chat-queue-delete-1");
+    wait_until(cx, |cx| waiting(&id, cx).is_empty());
+    wait_until(cx, |cx| value_of(cx, window, "chat-notice").is_none());
+}

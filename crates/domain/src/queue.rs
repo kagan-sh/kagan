@@ -1,0 +1,14 @@
+//! A chat message that waits for the running reply to end.
+
+use serde::{Deserialize, Serialize};
+
+/// One message a chat thread holds until its reply ends.
+///
+/// `id` names the row inside its thread and is never reused, so a window can edit, delete or steer
+/// the row the person pointed at even when a turn ended and the front row went.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueuedMessage {
+    pub id: u64,
+    pub text: String,
+}

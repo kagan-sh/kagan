@@ -30,6 +30,7 @@ mod message;
 mod mode;
 mod option_menu;
 mod part;
+mod queue;
 mod ticks;
 mod work;
 
@@ -39,6 +40,13 @@ pub(crate) use embed::{Place, boxed, shown_threads};
 pub(crate) use kind::{cut, step};
 
 pub(crate) const CONTEXT: &str = "Chat";
+
+// The waiting message the person is rewriting, with its own box and the Enter that saves it.
+pub(super) struct Editing {
+    pub(super) message: u64,
+    pub(super) text: gpui_kit::Entity<TextareaState>,
+    pub(super) _watch: Subscription,
+}
 
 pub(crate) struct ChatView {
     thread: ThreadId,
@@ -52,6 +60,8 @@ pub(crate) struct ChatView {
     more: BTreeSet<u64>,
     // The long option group whose searchable overlay is open.
     option_menu: Option<option_menu::Menu>,
+    // The waiting message being rewritten, when one is.
+    editing: Option<Editing>,
     working: bool,
     notice: Option<SharedString>,
     sending: Option<gpui_kit::Task<()>>,
@@ -93,12 +103,17 @@ impl ChatView {
                 let text = this.prompt.read(cx).value().to_string();
                 draft::keep(&this.thread, text, cx);
             }
-            if let InputEvent::PressEnter {
-                shift: false,
-                secondary: false,
-            } = event
-            {
-                this.submit(window, cx);
+            match event {
+                InputEvent::PressEnter {
+                    shift: false,
+                    secondary: false,
+                } => this.submit(window, cx),
+                // The secondary Enter sends now: it cancels the reply and holds this text first.
+                InputEvent::PressEnter {
+                    shift: false,
+                    secondary: true,
+                } => this.steer_draft(window, cx),
+                _ => {}
             }
         });
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
@@ -125,7 +140,9 @@ impl ChatView {
                     this.read_children(cx);
                     true
                 }
-                WorkspaceEvent::Waiting(id) | WorkspaceEvent::Finished(id) => *id == this.thread,
+                WorkspaceEvent::Queue(id)
+                | WorkspaceEvent::Waiting(id)
+                | WorkspaceEvent::Finished(id) => *id == this.thread,
                 _ => false,
             };
             if sync {
@@ -143,6 +160,7 @@ impl ChatView {
             scroller,
             more: BTreeSet::new(),
             option_menu: None,
+            editing: None,
             working: false,
             notice: None,
             sending: None,

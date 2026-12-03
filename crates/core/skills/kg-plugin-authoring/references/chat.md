@@ -102,7 +102,7 @@ an approval, and it never answers one.
    ```js
    const text = await draft(job.threadId);
    await setDraft(job.threadId, `Improve this:\n\n${text}`);
-   await send(job.threadId, text); // the prompt; refused while a turn is open or the agent is not running
+   await send(job.threadId, text); // the prompt; waits in the queue while a turn is open, refused when the agent is not running
    await cancel(job.threadId); // ends the reply, keeps the agent; refused when no turn is open
    ```
 

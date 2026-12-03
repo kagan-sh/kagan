@@ -1,7 +1,6 @@
 use gpui_kit::{AppContext as _, AsyncApp, Entity, Task, WeakEntity};
 use kg_domain::{
     Conversation, EventKind, Link, NoticeSeverity, OpError, OpResult, Role, ThreadId, ThreadStatus,
-    TurnOutcome,
 };
 
 use crate::Thread;
@@ -9,12 +8,15 @@ use crate::host::database::Result;
 use crate::thread::agent::Start;
 use crate::thread::finish;
 use crate::thread::halt::status;
-use crate::thread::terminal::{exit_end, waiting};
+use crate::thread::terminal::exit_end;
 use crate::thread::turn_state::{Signal, Source};
 use crate::workspace::closed;
 use crate::{Workspace, thread::Raised};
 
 mod client;
+mod end;
+#[cfg(any(test, feature = "test"))]
+pub(crate) mod fake;
 mod launch;
 mod map;
 mod option;
@@ -26,6 +28,7 @@ mod transport;
 mod tests;
 
 use client::{AcpCommand, AcpEvent, Restored};
+use end::{turn_done, withdraw_questions};
 use option::{kept, last_options, mode_name};
 
 const NO_AGENT: &str = "the agent is not running; start the thread again";
@@ -200,7 +203,12 @@ async fn consume(
                     restored,
                     options,
                 };
-                named(this, &id, opened, again, at, cx).await
+                let opened = named(this, &id, opened, again, at, cx).await;
+                // A message held while the agent was away goes once a session is open.
+                if opened.is_ok() {
+                    super::queue::drain(this, &id, cx).await;
+                }
+                opened
             }
             AcpEvent::Options(options) => {
                 Workspace::events(this, id.clone(), vec![EventKind::Options { options }], cx).await
@@ -458,30 +466,6 @@ async fn notice(
     Workspace::events(this, id.clone(), kinds, cx).await
 }
 
-async fn turn_done(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    outcome: TurnOutcome,
-    error: Option<String>,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let thread = crate::thread::thread(this, id, cx)?;
-    // A response that arrives after Stop or the end must not write a turn or a wait on a stopped
-    // thread.
-    if thread.read_with(cx, |thread, _| thread.record.status) != ThreadStatus::Active {
-        return Ok(());
-    }
-    let now = cx.background_executor().now();
-    thread.update(cx, |thread, cx| {
-        thread.turn.apply(Signal::PromptDone, now);
-        thread.busy = thread.turn.open();
-        cx.notify();
-    });
-    // A question the agent asked and left behind is about a turn that is over: the card goes.
-    withdraw_questions(this, id, cx).await?;
-    waiting(this, id.clone(), Some((outcome, error)), cx).await
-}
-
 pub(super) async fn prompt(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
@@ -492,13 +476,21 @@ pub(super) async fn prompt(
     if !running(this, id, cx)? {
         return Err(OpError::Invalid(NO_AGENT.into()));
     }
-    if thread.read_with(cx, |thread, _| thread.turn.open()) {
-        return Err(OpError::Invalid(
-            "the agent is answering; cancel its reply first".into(),
-        ));
+    if thread.read_with(cx, |thread, _| thread.turn.open()) || super::queue::draining(this, id, cx)
+    {
+        // One prompt runs at a time: a message sent while it does waits its turn (decision 301).
+        return super::queue::send(this, id, text.to_owned(), cx).await;
     }
     // The send is synchronous, so a refused one leaves no message and no turn behind.
     send(this, id, AcpCommand::Prompt(text.to_owned()), cx)?;
+    // The turn is open the moment the command goes: a second send now waits rather than putting a
+    // second prompt in flight for the same turn.
+    let now = cx.background_executor().now();
+    thread.update(cx, |thread, cx| {
+        thread.turn.apply(Signal::Prompt, now);
+        thread.busy = thread.turn.open();
+        cx.notify();
+    });
     let kinds = vec![
         EventKind::Message {
             role: Role::User,
@@ -509,12 +501,6 @@ pub(super) async fn prompt(
         EventKind::TurnStarted,
     ];
     Workspace::events(this, id.clone(), kinds, cx).await?;
-    let now = cx.background_executor().now();
-    thread.update(cx, |thread, cx| {
-        thread.turn.apply(Signal::Prompt, now);
-        thread.busy = thread.turn.open();
-        cx.notify();
-    });
     Ok(OpResult::Done)
 }
 
@@ -538,30 +524,6 @@ pub(super) async fn cancel(
     // not this connection's, so it stays.
     withdraw_questions(this, id, cx).await?;
     Ok(OpResult::Done)
-}
-
-async fn withdraw_questions(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let raised = this
-        .update(cx, |workspace, _| {
-            let open: std::collections::BTreeSet<_> = workspace.pending.keys().cloned().collect();
-            workspace
-                .runs
-                .get_mut(id)
-                .and_then(|run| run.acp.as_mut())
-                .map_or_default(|acp| std::mem::take(&mut acp.raised))
-                .into_iter()
-                .filter(|raised| open.contains(&raised.id))
-                .collect::<Vec<_>>()
-        })
-        .map_err(closed)?;
-    for raised in raised {
-        crate::thread::withdraw(this, raised, cx).await?;
-    }
-    Ok(())
 }
 
 fn running(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) -> Result<bool> {

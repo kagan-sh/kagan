@@ -1,0 +1,307 @@
+//! The messages a chat holds while its reply runs, drawn over the box.
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Icon, Placement, Sizable as _, h_flex, v_flex};
+use gpui_kit::{
+    AnyElement, AppContext as _, Context, ElementId, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
+};
+use kg_core::Workspace;
+use kg_domain::{Op, QueuedMessage, ThreadOp};
+
+use super::{ChatView, Editing};
+use crate::kagan::controls::control;
+use crate::theme::{TypeScale as _, row_height};
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
+
+const STEER: &str = "Steer now: cancel the reply and send this next";
+
+// The queue for the thread on screen, in the order the messages will go.
+pub(super) fn rows(view: &mut ChatView, cx: &mut Context<ChatView>) -> Option<AnyElement> {
+    let held: Vec<QueuedMessage> = Workspace::global(cx).read(cx).queued(&view.thread).to_vec();
+    // An archived thread takes no send, so a row over its box would offer nothing that works.
+    if held.is_empty() || view.archived(cx) {
+        view.editing = None;
+        return None;
+    }
+    // An edit whose message went, sent or deleted, closes rather than rewriting a row that is gone.
+    if view
+        .editing
+        .as_ref()
+        .is_some_and(|editing| !held.iter().any(|row| row.id == editing.message))
+    {
+        view.editing = None;
+    }
+    let editing = view.editing.as_ref().map(|editing| editing.message);
+    let mut list = v_flex().id("chat-queue").w_full().gap_1();
+    for row in &held {
+        list = list.child(if editing == Some(row.id) {
+            editor(view, cx)
+        } else {
+            line(row, cx)
+        });
+    }
+    Some(list.into_any_element())
+}
+
+fn line(row: &QueuedMessage, cx: &mut Context<ChatView>) -> AnyElement {
+    let text: SharedString = row.text.clone().into();
+    let full = text.clone();
+    let message = row.id;
+    h_flex()
+        .id(named(&format!("chat-queue-{message}")))
+        .ui_observe_as(Facts::label("Queued message", text.clone()))
+        .h(px(row_height(cx)))
+        .px_2()
+        .gap_2()
+        .items_center()
+        .rounded(cx.theme().radius)
+        .bg(cx.theme().secondary)
+        .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
+        .child(
+            Icon::new(IconName::CornerDownRight)
+                .xsmall()
+                .text_color(cx.theme().muted_foreground),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_ellipsis()
+                .type_small(cx)
+                .child(text),
+        )
+        .child(action(
+            &format!("chat-queue-steer-{message}"),
+            "Steer now",
+            IconName::CornerDownRight,
+            STEER,
+            cx.listener(move |this, _, window, cx| this.steer_queued(message, window, cx)),
+        ))
+        .child(action(
+            &format!("chat-queue-edit-{message}"),
+            "Edit",
+            IconName::Pencil,
+            "Edit this message",
+            cx.listener(move |this, _, window, cx| this.start_edit(message, window, cx)),
+        ))
+        .child(action(
+            &format!("chat-queue-delete-{message}"),
+            "Delete",
+            IconName::Trash,
+            "Delete this message, so it is never sent",
+            cx.listener(move |this, _, window, cx| this.delete_queued(message, window, cx)),
+        ))
+        .into_any_element()
+}
+
+fn action(
+    id: &str,
+    label: &'static str,
+    icon: IconName,
+    tip: &'static str,
+    click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+) -> AnyElement {
+    control(
+        named(id),
+        Facts::button(label),
+        Button::new(named(&format!("{id}-button")))
+            .small()
+            .ghost()
+            .icon(icon)
+            .accessibility_label(label)
+            .tooltip(tip)
+            .tooltip_placement(Placement::Top)
+            .on_click(click),
+    )
+    .into_any_element()
+}
+
+fn editor(view: &mut ChatView, cx: &mut Context<ChatView>) -> AnyElement {
+    let Some(editing) = view.editing.as_ref() else {
+        return div().into_any_element();
+    };
+    v_flex()
+        .id("chat-queue-edit")
+        .ui_container()
+        .w_full()
+        .gap_1()
+        .p_2()
+        .border_1()
+        .border_color(cx.theme().accent)
+        .rounded(cx.theme().radius)
+        .bg(cx.theme().secondary)
+        .child(
+            Textarea::new(&editing.text)
+                .bordered(false)
+                .appearance(false)
+                .text_size(px(crate::theme::type_small(cx)))
+                .small(),
+        )
+        .child(
+            h_flex()
+                .justify_end()
+                .gap_2()
+                .child(control(
+                    "chat-queue-cancel",
+                    Facts::button("Cancel"),
+                    Button::new("chat-queue-cancel-button")
+                        .small()
+                        .ghost()
+                        .label("Cancel")
+                        .tooltip("Keep this message as it was")
+                        .on_click(cx.listener(|this, _, _, cx| this.stop_editing(cx))),
+                ))
+                .child(control(
+                    "chat-queue-save",
+                    Facts::button("Save"),
+                    Button::new("chat-queue-save-button")
+                        .small()
+                        .primary()
+                        .label("Save")
+                        .tooltip("Send this text when the reply ends")
+                        .on_click(cx.listener(|this, _, window, cx| this.save_edit(window, cx))),
+                )),
+        )
+        .into_any_element()
+}
+
+fn named(id: &str) -> ElementId {
+    ElementId::Name(id.to_owned().into())
+}
+
+impl ChatView {
+    // The draft leaves the box and becomes the first waiting message: the reply is cancelled, and
+    // this is what the agent gets next.
+    pub(super) fn steer_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.prompt.read(cx).value().trim().to_owned();
+        if text.is_empty() {
+            self.notice = Some("Type a prompt.".into());
+            cx.notify();
+            return;
+        }
+        self.run(
+            Op::Thread(ThreadOp::Steer {
+                id: self.thread.clone(),
+                text: Some(text),
+                message: None,
+            }),
+            window,
+            cx,
+            |this, result, window, cx| match result {
+                Ok(_) => {
+                    this.notice = None;
+                    this.prompt
+                        .update(cx, |prompt, cx| prompt.set_value("", window, cx));
+                }
+                Err(error) => this.notice = Some(format!("{error}").into()),
+            },
+        );
+    }
+
+    fn steer_queued(&mut self, message: u64, window: &mut Window, cx: &mut Context<Self>) {
+        self.run(
+            Op::Thread(ThreadOp::Steer {
+                id: self.thread.clone(),
+                text: None,
+                message: Some(message),
+            }),
+            window,
+            cx,
+            |this, result, _, _| match result {
+                Ok(_) => this.notice = None,
+                Err(error) => this.notice = Some(format!("{error}").into()),
+            },
+        );
+    }
+
+    fn delete_queued(&mut self, message: u64, window: &mut Window, cx: &mut Context<Self>) {
+        self.run(
+            Op::Thread(ThreadOp::Unqueue {
+                id: self.thread.clone(),
+                message,
+            }),
+            window,
+            cx,
+            |this, result, _, _| match result {
+                Ok(_) => this.notice = None,
+                Err(error) => this.notice = Some(format!("{error}").into()),
+            },
+        );
+    }
+
+    fn start_edit(&mut self, message: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = Workspace::global(cx)
+            .read(cx)
+            .queued(&self.thread)
+            .iter()
+            .find(|row| row.id == message)
+            .cloned()
+        else {
+            return;
+        };
+        let text = cx.new(|cx| {
+            let mut text = TextareaState::new(window, cx).auto_grow(1, 6);
+            text.insert(row.text, window, cx);
+            text
+        });
+        let focus = text.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        let watch = cx.subscribe_in(&text, window, |this, _, event, window, cx| {
+            if let InputEvent::PressEnter {
+                shift: false,
+                secondary: false,
+            } = event
+            {
+                this.save_edit(window, cx);
+            }
+        });
+        self.editing = Some(Editing {
+            message,
+            text,
+            _watch: watch,
+        });
+        cx.notify();
+    }
+
+    pub(super) fn stop_editing(&mut self, cx: &mut Context<Self>) {
+        self.editing = None;
+        cx.notify();
+    }
+
+    pub(super) fn save_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editing) = self.editing.as_ref() else {
+            return;
+        };
+        let message = editing.message;
+        let text = editing.text.read(cx).value().trim().to_owned();
+        if text.is_empty() {
+            self.notice = Some("A message needs text.".into());
+            cx.notify();
+            return;
+        }
+        self.run(
+            Op::Thread(ThreadOp::EditQueued {
+                id: self.thread.clone(),
+                message,
+                text,
+            }),
+            window,
+            cx,
+            |this, result, _, cx| match result {
+                Ok(_) => {
+                    this.notice = None;
+                    this.editing = None;
+                    cx.notify();
+                }
+                Err(error) => this.notice = Some(format!("{error}").into()),
+            },
+        );
+    }
+}
