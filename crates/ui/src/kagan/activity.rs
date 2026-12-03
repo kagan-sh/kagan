@@ -84,7 +84,6 @@ impl Strip {
         .clone()
     }
 
-    // A handle for each plugin item the host has, and none for an item that is gone.
     fn sync_plugins(&mut self, ids: &[PluginId], cx: &mut App) {
         self.plugins.retain(|id, _| ids.contains(id));
         for id in ids {

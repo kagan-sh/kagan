@@ -200,7 +200,6 @@ fn plugin_tab(slot: &Slot, selected: Option<&Tab>, cx: &mut Context<Kagan>) -> A
     )
 }
 
-// Every tab, including the ones the row cannot fit: the strip's own order, with its own names.
 fn overflow_button(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
     let menu = kagan
         .right

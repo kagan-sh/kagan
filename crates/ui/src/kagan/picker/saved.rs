@@ -1,5 +1,4 @@
-// Saved programs in the new thread picker: a custom command saved under a name, and a saved
-// program's pin, rename and delete. The rows themselves come from `Discover`.
+// Saved programs in the new thread picker: pin, rename and delete; the rows come from `Discover`.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
@@ -23,7 +22,6 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 impl Picker {
-    // Saves the custom command under the typed name, or renames the saved program being edited.
     pub(crate) fn save_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.mode != Mode::Custom || self.saving {
             return;

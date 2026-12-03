@@ -218,7 +218,6 @@ impl Kagan {
             .into_any_element()
     }
 
-    // The program grid is two columns on a narrow form and three on a wide one.
     fn fit_picker_columns(&mut self, cx: &mut Context<Self>) {
         if !matches!(self.screen.shown(), Shown::Start(_)) {
             return;

@@ -169,7 +169,6 @@ fn a_save_without_a_program_points_at_the_program_field(cx: &mut TestAppContext)
     assert!(saved(cx).is_empty());
 }
 
-// The server's refusal shows as a notice, and typing in the name clears it.
 #[gpui_kit::test]
 fn a_refused_save_says_why_and_the_notice_clears_when_the_name_changes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);

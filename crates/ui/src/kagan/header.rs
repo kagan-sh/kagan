@@ -51,7 +51,6 @@ pub(crate) fn prompt_id_for(plugin: &PluginId, id: &str) -> ElementId {
     ElementId::Name(format!("prompt/{}", encoded(plugin, id)).into())
 }
 
-// One ghost button, with no icon, sized like the buttons beside it.
 fn row(
     command: &CommandContribution,
     id: ElementId,
@@ -95,7 +94,7 @@ fn encoded(plugin: &PluginId, id: &str) -> String {
         } else {
             use std::fmt::Write as _;
             // Writing to a String cannot fail.
-            let _ = write!(command, "%{byte:02X}"); // Writing to a String cannot fail.
+            let _ = write!(command, "%{byte:02X}");
         }
     }
     // Plugin ids are reverse-DNS, so they contain neither '/' nor '%'.

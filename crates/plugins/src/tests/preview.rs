@@ -299,7 +299,6 @@ fn stop_of_an_unknown_id_says_what_is_running(cx: &mut TestAppContext) {
     assert_eq!(message, "no preview p-ffffff; none is running");
 }
 
-// A second preview for the same thread and plugin replaces the first, and the first comes back.
 #[gpui_kit::test]
 fn replacing_a_thread_preview_returns_the_one_it_replaces(cx: &mut TestAppContext) {
     let data = tempfile::tempdir().unwrap();

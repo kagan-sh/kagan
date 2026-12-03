@@ -24,7 +24,6 @@ impl<T> Default for Search<T> {
 }
 
 impl<T: Clone> Search<T> {
-    /// Replace the list, keeping the query, and filter again.
     pub(crate) fn set_all(&mut self, all: Vec<T>, keeps: impl Fn(&T, &str) -> bool) {
         self.all = all;
         self.filter(keeps);
@@ -54,7 +53,6 @@ impl<T: Clone> Search<T> {
         self.matches.get(self.cursor)
     }
 
-    /// Move the cursor by `step`, held inside the matches.
     pub(crate) fn move_by(&mut self, step: isize) {
         let last = self.matches.len().saturating_sub(1).cast_signed();
         let next = (self.cursor.cast_signed() + step).clamp(0, last);

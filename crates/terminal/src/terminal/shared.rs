@@ -28,10 +28,10 @@ pub(super) struct Shared {
     pub(super) snapshot_bound: Arc<AtomicUsize>,
     #[cfg(test)]
     pub(super) builds: Arc<AtomicUsize>,
-    /// Test only: the reader waits on this before it reports end of file.
+    // Test only: the reader waits on this before it reports end of file.
     #[cfg(test)]
     pub(super) eof_gate: Arc<Mutex<Option<std::sync::mpsc::Receiver<()>>>>,
-    /// Test only: the teardown waits on this before it publishes the final screen.
+    // Test only: the teardown waits on this before it publishes the final screen.
     #[cfg(test)]
     pub(super) publish_gate: Arc<Mutex<Option<std::sync::mpsc::Receiver<()>>>>,
     // Test only: the reader sends on the first channel when it reaches its poll, then waits on the second.

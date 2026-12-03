@@ -46,7 +46,6 @@ pub(super) fn sort_threads(threads: &mut [&Thread], options: ListOptions) {
     });
 }
 
-// Pinned threads are the first band. Unread is the next band only when that option is on.
 fn band(thread: &Thread, options: ListOptions) -> u8 {
     if thread.pinned {
         0

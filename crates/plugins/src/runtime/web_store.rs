@@ -66,7 +66,6 @@ pub(crate) fn clear_removed_stores(data: &Path, removed: &[[u8; 16]]) {
         }
     }
     if std::fs::read_dir(&pages).is_ok_and(|mut entries| entries.next().is_none()) {
-        // Only an empty folder goes; one that is not empty is left as it is.
         let _ = std::fs::remove_dir(&pages);
     }
 }

@@ -146,8 +146,8 @@ fn a_replacement_panel_names_one_slot_in_its_own_place() {
     assert!(read_manifest(plugin.path()).is_ok());
 }
 
-/// Install and check both read the manifest first, so a manifest for a spot kagan does not draw is
-/// refused before any code runs.
+// Install and check both read the manifest first, so a manifest for a spot kagan does not draw is
+// refused before any code runs.
 
 #[test]
 fn a_manifest_for_a_spot_kagan_does_not_draw_is_refused() {
@@ -241,8 +241,6 @@ fn a_prompt_command_needs_when_thread_and_at_most_four() {
     assert!(error.contains("at most 4 prompt commands"), "{error}");
 }
 
-/// A plugin's theme is a file in its folder, checked at install and at check with the schema of
-/// a person's theme file.
 #[test]
 fn an_overlay_names_one_exported_view() {
     let plugin = plugin_dir();

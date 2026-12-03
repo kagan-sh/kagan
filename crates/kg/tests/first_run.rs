@@ -193,7 +193,6 @@ fn first_run_commands() -> Vec<Vec<String>> {
     commands
 }
 
-/// Decodes a PNG and counts its distinct colours.
 #[cfg(target_os = "macos")]
 fn distinct_colours(path: &Path) -> usize {
     let image = image::open(path).expect("the capture is a PNG").to_rgba8();

@@ -51,7 +51,6 @@ pub(super) fn menu_item(id: &'static str, label: &'static str) -> impl IntoEleme
     )
 }
 
-// One choice in a dropdown menu. Its check mark is the current choice.
 pub(super) fn choice_item(id: String, label: String, selected: bool) -> PopupMenuItem {
     PopupMenuItem::element(move |_, _| {
         div()
@@ -66,7 +65,6 @@ pub(super) fn choice_item(id: String, label: String, selected: bool) -> PopupMen
     .checked(selected)
 }
 
-// A button that opens a menu of choices. Its label is the current choice, and so is its value.
 pub(super) fn choice_trigger(
     id: &str,
     shown: String,
