@@ -222,6 +222,11 @@ jobs:
           command -v ld.mold >/dev/null || sudo ln -sf "$(command -v mold)" /usr/local/bin/ld.mold
       # A test runs `cargo tree`; nothing else here compiles.
       - run: rustup toolchain install --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # The crate index for the `cargo tree` test, never the target directory.
+          cache-targets: false
+          save-if: false
       - id: nextest
         run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
@@ -347,6 +352,12 @@ jobs:
           persist-credentials: false
       # A test runs `cargo tree`; nothing else here compiles.
       - run: rustup toolchain install --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: macos
+          # The crate index for the `cargo tree` test, never the target directory.
+          cache-targets: false
+          save-if: false
       - id: nextest
         run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
@@ -451,6 +462,12 @@ jobs:
           persist-credentials: false
       # A test runs `cargo tree`; nothing else here compiles.
       - run: rustup toolchain install --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: windows
+          # The crate index for the `cargo tree` test, never the target directory.
+          cache-targets: false
+          save-if: false
       - id: nextest
         run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
@@ -459,18 +476,19 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: nextest-windows
-      # Extract into the workspace's own target, the path the build job compiled in,
-      # so a test's compiled-in paths (CARGO_BIN_EXE_kg, CARGO_MANIFEST_DIR) exist here.
+      # The build job compiled into the Dev Drive at `dev/target`, and a test's
+      # compiled-in paths name that directory, so the archive goes back there.
+      - run: mkdir -p dev
       - name: Tests
         env:
           SHARD: ${{ matrix.shard }}
         run: >-
-          cargo nextest run --archive-file nextest-archive.tar.zst --extract-to . --extract-overwrite
+          cargo nextest run --archive-file nextest-archive.tar.zst --extract-to dev --extract-overwrite
           --workspace-remap . --partition "hash:$SHARD/2" --profile ci
           --failure-output=immediate --status-level=all
       - name: Browser page
         if: matrix.shard == 1
-        run: sh scripts/browser.sh
+        run: sh scripts/browser.sh dev/target/debug/kg.exe
 
   windows-clippy:
     needs: scope
