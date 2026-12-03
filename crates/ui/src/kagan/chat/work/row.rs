@@ -39,11 +39,18 @@ pub(super) struct Face {
     pub(super) word: &'static str,
     pub(super) fold: Fold,
     pub(super) tone: Tone,
+    // The word a row says at its right end for its state, when its label does not already say it.
+    pub(super) state: Option<&'static str>,
     pub(super) weight: FontWeight,
     // A body hangs off one 1 px rail under its own header. A row already inside a fold draws no
     // second rail, so the transcript never stacks rails level after level.
     pub(super) rail: bool,
     pub(super) body: Option<AnyElement>,
+}
+
+// Nothing depends on colour: a busy or failed row carries its status as a word too.
+pub(super) fn state_of(tone: Tone) -> Option<&'static str> {
+    matches!(tone, Tone::Busy | Tone::Failed).then(|| tone.word())
 }
 
 // What a row's body is doing: nothing to show, folded away, or open.
@@ -114,13 +121,11 @@ fn line(
     toggle: Rc<dyn Fn(&mut App)>,
     cx: &mut App,
 ) -> impl IntoElement {
-    // Nothing depends on colour: a running or failed row carries its status as a word too.
-    let word = matches!(face.tone, Tone::Busy | Tone::Failed).then(|| face.tone.word());
     let name = face.title.as_ref().map_or_else(
         || face.label.clone(),
         |title| format!("{} {}", face.label, cut(title, SHOWN)),
     );
-    let name = match word {
+    let name = match face.state {
         Some(word) => format!("{name} {word}"),
         None => name,
     };
@@ -284,13 +289,12 @@ fn content(
         line = line.child(div().flex().flex_none().gap(px(2.)).children(face.icons));
     }
     // The state word sits in the row's right-hand slot, so it never reads as part of the command.
-    let state = matches!(face.tone, Tone::Busy | Tone::Failed).then(|| face.tone.word());
-    if state.is_some() || face.meta.is_some() {
-        let word_id = match face.key {
-            RowKey::Row(id) | RowKey::Bundle(id) => {
-                ElementId::Name(format!("chat-row-word-{id}").into())
-            }
+    if face.state.is_some() || face.meta.is_some() {
+        let id = match face.key {
+            RowKey::Row(id) | RowKey::Bundle(id) => id,
         };
+        let word_id = ElementId::Name(format!("chat-row-word-{id}").into());
+        let meta_id = ElementId::Name(format!("chat-row-meta-{id}").into());
         line = line.child(
             h_flex()
                 .ml_auto()
@@ -298,7 +302,7 @@ fn content(
                 .flex_none()
                 .items_center()
                 .gap(px(6.))
-                .when_some(state, |slot, word| {
+                .when_some(face.state, |slot, word| {
                     slot.child(
                         div()
                             .id(word_id)
@@ -312,6 +316,8 @@ fn content(
                 })
                 .children(face.meta.map(|meta| {
                     div()
+                        .id(meta_id)
+                        .ui_observe_as(Facts::label(meta.clone(), meta.clone()))
                         .flex_none()
                         .whitespace_nowrap()
                         .type_caption(cx)

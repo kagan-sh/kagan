@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::{Icon, Sizable as _};
@@ -19,7 +21,7 @@ mod row;
 
 pub(super) use row::{chevron, disclosure};
 
-use row::{Face, Fold, face};
+use row::{Face, Fold, face, state_of};
 
 pub(super) fn named(part: &'static str, id: impl std::fmt::Display) -> gpui_kit::ElementId {
     gpui_kit::ElementId::Name(format!("chat-{part}-{id}").into())
@@ -85,12 +87,18 @@ pub(super) fn work_row(
         .open
         .then(|| body::work_body(row.id, tool, &kind, weak, cx))
         .map(IntoElement::into_any_element);
+    let tone = match (tool.failed(), stage) {
+        (true, _) => Tone::Failed,
+        (false, ToolStage::Waiting) => Tone::Waiting,
+        (false, ToolStage::Running) => Tone::Busy,
+        (false, ToolStage::Settled) => Tone::Done,
+    };
     let face = face(
         Face {
             id: named("work", row.id),
             key: row.key(),
             icon: kind::icon(&kind),
-            label: kind::label(&kind, stage),
+            label: kind::label(&kind, &tool.call, stage),
             title: kind::title(&kind, &tool.call),
             title_mono: kind::mono_title(&kind),
             badge: kind::badge(&kind),
@@ -98,12 +106,8 @@ pub(super) fn work_row(
             icons: Vec::new(),
             word: kind.word(),
             fold: Fold::of(kind::has_body(&kind, tool), frame.open),
-            tone: match (tool.failed(), stage) {
-                (true, _) => Tone::Failed,
-                (false, ToolStage::Waiting) => Tone::Waiting,
-                (false, ToolStage::Running) => Tone::Busy,
-                (false, ToolStage::Settled) => Tone::Done,
-            },
+            tone,
+            state: state_of(tone),
             weight: FontWeight::NORMAL,
             rail: frame.rail,
             body,
@@ -172,6 +176,7 @@ pub(super) fn thought_row(
         .open
         .then(|| body::thought_body(row.id, &thought.text, cx))
         .map(IntoElement::into_any_element);
+    let tone = if frame.live { Tone::Busy } else { Tone::Done };
     face(
         Face {
             id: named("thought", row.id),
@@ -185,7 +190,8 @@ pub(super) fn thought_row(
             icons: Vec::new(),
             word: "thought",
             fold: Fold::of(!thought.text.is_empty(), frame.open),
-            tone: if frame.live { Tone::Busy } else { Tone::Done },
+            tone,
+            state: state_of(tone),
             weight: FontWeight::NORMAL,
             rail: frame.rail,
             body,
@@ -198,42 +204,12 @@ pub(super) fn thought_row(
 
 pub(super) fn bundle_row(
     row: &Row,
-    members: &[Row],
+    members: &[Rc<Row>],
     frame: Frame,
     weak: &WeakEntity<ChatView>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let (files, searches, pages) = members.iter().fold((0, 0, 0), |counts, member| {
-        let RowKind::Work(tool) = &member.kind else {
-            return counts;
-        };
-        match kind::of(&tool.call) {
-            WorkKind::Read => (counts.0 + 1, counts.1, counts.2),
-            WorkKind::Search => (counts.0, counts.1 + 1, counts.2),
-            WorkKind::Fetch => (counts.0, counts.1, counts.2 + 1),
-            _ => counts,
-        }
-    });
-    let mut words = Vec::new();
-    if files > 0 {
-        words.push(format!(
-            "Explored {files} {}",
-            plural(files, "file", "files")
-        ));
-    }
-    if searches > 0 {
-        words.push(format!(
-            "searched {searches} {}",
-            plural(searches, "time", "times")
-        ));
-    }
-    if pages > 0 {
-        words.push(format!(
-            "fetched {pages} {}",
-            plural(pages, "page", "pages")
-        ));
-    }
     let span = members
         .iter()
         .filter_map(|member| match &member.kind {
@@ -267,7 +243,7 @@ pub(super) fn bundle_row(
             id: named("bundle", row.id),
             key: row.key(),
             icon: IconName::Layers,
-            label: words.join(", "),
+            label: explored(members),
             title: None,
             title_mono: false,
             badge: None,
@@ -276,6 +252,7 @@ pub(super) fn bundle_row(
             word: "bundle",
             fold: Fold::of(!members.is_empty(), frame.open),
             tone: Tone::Done,
+            state: None,
             weight: FontWeight::NORMAL,
             rail: frame.rail,
             body: inner,
@@ -284,6 +261,54 @@ pub(super) fn bundle_row(
         window,
         cx,
     )
+}
+
+// One line for a run of looking work: `Explored 3 files, searched 2 times`.
+fn explored(members: &[Rc<Row>]) -> String {
+    let (files, searches, pages) = members.iter().fold((0, 0, 0), |counts, member| {
+        let RowKind::Work(tool) = &member.kind else {
+            return counts;
+        };
+        match kind::of(&tool.call) {
+            WorkKind::Read => (counts.0 + 1, counts.1, counts.2),
+            WorkKind::Search => (counts.0, counts.1 + 1, counts.2),
+            WorkKind::Fetch => (counts.0, counts.1, counts.2 + 1),
+            _ => counts,
+        }
+    });
+    let mut words = Vec::new();
+    if files > 0 {
+        words.push(format!(
+            "Explored {files} {}",
+            plural(files, "file", "files")
+        ));
+    }
+    if searches > 0 {
+        words.push(format!(
+            "searched {searches} {}",
+            plural(searches, "time", "times")
+        ));
+    }
+    if pages > 0 {
+        words.push(format!(
+            "fetched {pages} {}",
+            plural(pages, "page", "pages")
+        ));
+    }
+    words.join(", ")
+}
+
+// The step the open turn is on: the verb it is doing and what it names, short for one line.
+fn current(members: &[Rc<Row>]) -> Option<String> {
+    match &members.last()?.kind {
+        RowKind::Work(tool) => Some(match kind::step(&tool.call) {
+            (label, Some(title)) => format!("{label} {title}"),
+            (label, None) => label,
+        }),
+        RowKind::Thought(_) => Some("Thinking…".to_owned()),
+        RowKind::Bundle(inner) => Some(explored(inner)),
+        _ => None,
+    }
 }
 
 pub(super) fn turn_row(
@@ -298,21 +323,29 @@ pub(super) fn turn_row(
         from,
         to,
         outcome,
+        running,
         members,
     } = turn;
     let span = span_text(kind::span_of(*from, *to));
-    // The failed and stopped words come from the row's own tone, so the label stops at its
-    // separator: the outcome is the word, not a count of steps.
-    let label = match outcome {
-        TurnOutcome::Failed => format!("Worked for {span} ·"),
-        TurnOutcome::Interrupted => format!("Worked for {span} · stopped"),
-        TurnOutcome::Completed => {
-            let steps = members.len();
-            format!(
+    let steps = members.len();
+    // Running and done read as the same group: the live row says what it is doing, and the fold
+    // says what it did.
+    let label = if *running {
+        format!("Working · {steps} {}", plural(steps, "step", "steps"))
+    } else {
+        match outcome {
+            TurnOutcome::Failed => format!("Worked for {span} ·"),
+            TurnOutcome::Interrupted => format!("Worked for {span} · stopped"),
+            TurnOutcome::Completed => format!(
                 "Worked for {span} · {steps} {}",
                 plural(steps, "step", "steps")
-            )
+            ),
         }
+    };
+    let tone = match (*running, outcome) {
+        (true, _) => Tone::Busy,
+        (false, TurnOutcome::Failed) => Tone::Failed,
+        (false, _) => Tone::Done,
     };
     // The failure that ended the turn keeps its body open inside the open fold.
     let body =
@@ -323,18 +356,16 @@ pub(super) fn turn_row(
             key: row.key(),
             icon: IconName::Footprints,
             label,
-            title: None,
+            title: running.then(|| current(members)).flatten(),
             title_mono: false,
             badge: None,
-            meta: None,
+            // The live row carries the time the turn has taken; the fold's span is in its label.
+            meta: running.then_some(span),
             icons: Vec::new(),
             word: "turn",
             fold: Fold::of(!members.is_empty(), open),
-            tone: if *outcome == TurnOutcome::Failed {
-                Tone::Failed
-            } else {
-                Tone::Done
-            },
+            tone,
+            state: if *running { None } else { state_of(tone) },
             weight: FontWeight::MEDIUM,
             rail: true,
             body,
@@ -346,7 +377,7 @@ pub(super) fn turn_row(
 }
 
 fn members_under(
-    members: &[Row],
+    members: &[Rc<Row>],
     failed_turn: bool,
     weak: &WeakEntity<ChatView>,
     window: &mut Window,

@@ -42,7 +42,7 @@ pub(super) enum RowKind {
     },
     Thought(Box<ThoughtRow>),
     Work(Box<ToolRow>),
-    Bundle(Vec<Row>),
+    Bundle(Vec<Rc<Row>>),
     Notice(String),
     Turn(Box<TurnRow>),
 }
@@ -52,7 +52,9 @@ pub(super) struct TurnRow {
     pub(super) from: Timestamp,
     pub(super) to: Timestamp,
     pub(super) outcome: TurnOutcome,
-    pub(super) members: Vec<Row>,
+    // The turn is still open: the group takes its work as it comes, and says `Working`.
+    pub(super) running: bool,
+    pub(super) members: Vec<Rc<Row>>,
 }
 
 #[derive(Clone, Debug)]
@@ -128,7 +130,8 @@ pub(super) struct Transcript {
     pub(super) last_outcome: Option<TurnOutcome>,
     open: BTreeMap<RowKey, bool>,
     last_seq: Option<u64>,
-    turn: Option<(u64, Timestamp)>,
+    // A turn is open: its work folds into one group row at a time until it ends.
+    running: bool,
     // The plan card over the box reads the turn's latest plan; the transcript draws no row for it.
     plan: Option<(u64, Vec<PlanEntry>)>,
 }
@@ -172,7 +175,7 @@ impl Transcript {
                 Fold::Ignored
             }
             EventKind::TurnStarted => {
-                self.turn = Some((event.seq, event.at));
+                self.running = true;
                 self.plan = None;
                 self.last_outcome = None;
                 Fold::Ignored
@@ -180,10 +183,10 @@ impl Transcript {
             EventKind::TurnEnded { outcome, .. } => {
                 self.last_outcome = Some(*outcome);
                 self.plan = None;
-                let Some((seq, from)) = self.turn.take() else {
+                if !std::mem::take(&mut self.running) {
                     return Fold::Ignored;
-                };
-                self.turn_ended(seq, from, event, *outcome)
+                }
+                self.turn_ended(*outcome)
             }
             EventKind::Notice { text, .. } => self.push(Row {
                 id: event.seq,
@@ -218,72 +221,33 @@ impl Transcript {
         self.rows.iter().find_map(|row| find(row, id))
     }
 
-    // A finished turn folds the rows before its answer into one row, so the answer stays in view.
-    // A failed turn folds the same rows and stays open while it is the last row; a turn with no
-    // work draws no row.
-    fn turn_ended(
-        &mut self,
-        started: u64,
-        from: Timestamp,
-        event: &Event,
-        outcome: TurnOutcome,
-    ) -> Fold {
-        // The turn's prompt comes before its start, so its rows are the ones after that start.
-        let start = self
-            .rows
-            .iter()
-            .position(|row| row.id > started)
-            .unwrap_or(self.rows.len());
-        let work = self.rows[start..]
-            .iter()
-            .rposition(|row| {
-                matches!(
-                    &row.kind,
-                    RowKind::Thought(_) | RowKind::Work(_) | RowKind::Bundle(_)
-                )
-            })
-            .map(|index| start + index);
-        let Some(work) = work else {
-            return Fold::Ignored;
-        };
-        let end = if outcome == TurnOutcome::Failed {
-            self.rows.len()
-        } else {
-            let answer = self.rows.iter().rposition(|row| {
-                matches!(
-                    &row.kind,
-                    RowKind::Message {
-                        role: Role::Agent,
-                        ..
-                    }
-                )
-            });
-            match answer {
-                Some(answer) if answer > work => answer,
-                _ => return Fold::Ignored,
+    // A finished turn's groups stop running, and the last one carries how the turn ended.
+    fn turn_ended(&mut self, outcome: TurnOutcome) -> Fold {
+        let mut first = None;
+        let mut last = None;
+        for (index, row) in self.rows.iter_mut().enumerate() {
+            if !matches!(&row.kind, RowKind::Turn(turn) if turn.running) {
+                continue;
             }
-        };
-        if end <= start {
-            return Fold::Ignored;
+            if let RowKind::Turn(turn) = &mut Rc::make_mut(row).kind {
+                turn.running = false;
+            }
+            first.get_or_insert(index);
+            last = Some(index);
         }
-        let members: Vec<Row> = self
-            .rows
-            .drain(start..end)
-            .map(|row| Rc::try_unwrap(row).unwrap_or_else(|row| (*row).clone()))
-            .collect();
-        self.rows.insert(
-            start,
-            Rc::new(Row {
-                id: event.seq,
-                kind: RowKind::Turn(Box::new(TurnRow {
-                    from,
-                    to: event.at,
-                    outcome,
-                    members,
-                })),
-            }),
-        );
-        Fold::Dirty(start)
+        let Some(last) = last else {
+            return Fold::Ignored;
+        };
+        if let RowKind::Turn(turn) = &mut Rc::make_mut(&mut self.rows[last]).kind {
+            turn.outcome = outcome;
+        }
+        Fold::Dirty(first.unwrap_or(last))
+    }
+
+    // The row the open turn's newest work joins: the last row, while it is that turn's group.
+    fn live_group(&self) -> Option<usize> {
+        let last = self.rows.len().checked_sub(1)?;
+        matches!(&self.rows[last].kind, RowKind::Turn(turn) if turn.running).then_some(last)
     }
 
     fn find_tool(&self, id: &str) -> Option<(usize, Option<usize>)> {
@@ -318,6 +282,38 @@ impl Transcript {
         event: &Event,
         thought: bool,
     ) -> Fold {
+        // A thought is one of the turn's steps, so it joins the live group: a stream of chunks
+        // of one message stays one step, and a new message is a new step.
+        if thought && self.running {
+            if let Some(group) = self.live_group() {
+                let row = Rc::make_mut(&mut self.rows[group]);
+                let RowKind::Turn(turn) = &mut row.kind else {
+                    return Fold::Ignored;
+                };
+                if let Some(tail) = turn.members.last_mut()
+                    && let RowKind::Thought(seen) = &mut Rc::make_mut(tail).kind
+                    && seen.message_id == message_id
+                {
+                    seen.text.push_str(text);
+                    seen.to = event.at;
+                    turn.to = event.at;
+                    return Fold::Dirty(group);
+                }
+            }
+            let group = self.group_step(
+                Rc::new(Row {
+                    id: event.seq,
+                    kind: RowKind::Thought(Box::new(ThoughtRow {
+                        text: text.to_owned(),
+                        message_id,
+                        from: event.at,
+                        to: event.at,
+                    })),
+                }),
+                event.at,
+            );
+            return Fold::Dirty(group);
+        }
         let last = self.rows.len().checked_sub(1);
         if let Some(index) = last {
             let row = Rc::make_mut(&mut self.rows[index]);
@@ -368,88 +364,82 @@ impl Transcript {
     }
 
     fn tool(&mut self, seq: u64, delta: ToolRow) -> Fold {
-        if let Some((top, member)) = self.find_tool(&delta.call.id) {
-            let row = Rc::make_mut(&mut self.rows[top]);
-            let seen = match (&mut row.kind, member) {
-                (RowKind::Work(tool), None) => Some(tool.as_mut()),
-                (RowKind::Bundle(members), Some(member)) => match &mut members[member].kind {
-                    RowKind::Work(tool) => Some(tool.as_mut()),
+        if let Some((top, index)) = self.find_tool(&delta.call.id) {
+            let at = delta.to;
+            let inward = {
+                let row = Rc::make_mut(&mut self.rows[top]);
+                let seen = match (&mut row.kind, index) {
+                    (RowKind::Work(tool), None) => Some(tool.as_mut()),
+                    (RowKind::Bundle(members), Some(index)) => tool_at(members, index),
+                    (RowKind::Turn(turn), Some(index)) => tool_at(&mut turn.members, index),
                     _ => None,
-                },
-                (RowKind::Turn(turn), Some(member)) => match &mut turn.members[member].kind {
-                    RowKind::Work(tool) => Some(tool.as_mut()),
-                    _ => None,
-                },
-                _ => None,
+                };
+                if let Some(seen) = seen {
+                    merge(seen, delta);
+                }
+                match (index, &mut row.kind) {
+                    // A step that has just finished may fold with its neighbours in its group.
+                    (Some(index), RowKind::Turn(turn)) => {
+                        turn.to = at;
+                        bundle(&mut turn.members, index);
+                        true
+                    }
+                    (Some(_), _) => true,
+                    (None, _) => false,
+                }
             };
-            if let Some(seen) = seen {
-                merge(seen, delta);
-                return Fold::Dirty(self.bundle(top));
-            }
+            return Fold::Dirty(if inward {
+                top
+            } else {
+                bundle(&mut self.rows, top)
+            });
         }
-        self.rows.push(Rc::new(Row {
+        let at = delta.to;
+        let row = Rc::new(Row {
             id: seq,
             kind: RowKind::Work(Box::new(delta)),
-        }));
+        });
+        // The open turn's work joins its group, so a turn of calls and thoughts reads as one row.
+        if self.running {
+            return Fold::Dirty(self.group_step(row, at));
+        }
+        self.rows.push(row);
         let index = self.rows.len() - 1;
-        Fold::Dirty(self.bundle(index))
+        Fold::Dirty(bundle(&mut self.rows, index))
     }
 
-    fn bundle(&mut self, index: usize) -> usize {
-        let index = self.join_before(index);
-        self.join_after(index)
-    }
-
-    fn join_before(&mut self, index: usize) -> usize {
-        if index == 0 || !self.bundles(index) || !self.bundles(index - 1) {
-            return index;
+    // Puts one step into the open turn's group, starting the group when the run of work starts.
+    fn group_step(&mut self, row: Rc<Row>, at: Timestamp) -> usize {
+        if let Some(group) = self.live_group() {
+            let group_row = Rc::make_mut(&mut self.rows[group]);
+            let RowKind::Turn(turn) = &mut group_row.kind else {
+                return group;
+            };
+            turn.members.push(row);
+            turn.to = at;
+            let last = turn.members.len() - 1;
+            bundle(&mut turn.members, last);
+            return group;
         }
-        self.join(index - 1)
-    }
-
-    fn join_after(&mut self, index: usize) -> usize {
-        if !self.bundles(index) || !self.bundles(index + 1) {
-            return index;
-        }
-        self.join(index)
-    }
-
-    fn bundles(&self, index: usize) -> bool {
-        match self.rows.get(index).map(|row| &row.kind) {
-            Some(RowKind::Work(tool)) => tool.folds(),
-            Some(RowKind::Bundle(_)) => true,
-            _ => false,
-        }
-    }
-
-    fn join(&mut self, first: usize) -> usize {
-        let second = self.rows.remove(first + 1);
-        let second = Rc::try_unwrap(second).unwrap_or_else(|row| (*row).clone());
-        let lead = self.rows.remove(first);
-        let lead = Rc::try_unwrap(lead).unwrap_or_else(|row| (*row).clone());
-        let mut members = match lead.kind {
-            RowKind::Bundle(members) => members,
-            _ => vec![lead],
-        };
-        match second.kind {
-            RowKind::Bundle(more) => members.extend(more),
-            _ => members.push(second),
-        }
-        let id = members[0].id;
-        self.rows.insert(
-            first,
-            Rc::new(Row {
-                id,
-                kind: RowKind::Bundle(members),
-            }),
-        );
-        first
+        let id = row.id;
+        self.rows.push(Rc::new(Row {
+            id,
+            kind: RowKind::Turn(Box::new(TurnRow {
+                from: at,
+                to: at,
+                outcome: TurnOutcome::Completed,
+                running: true,
+                members: vec![row],
+            })),
+        }));
+        self.rows.len() - 1
     }
 
     pub(super) fn live_last(&self) -> bool {
         match self.rows.last().map(|row| &row.kind) {
             Some(RowKind::Thought(thought)) => !thought.text.is_empty(),
             Some(RowKind::Work(tool)) => tool.live_body(),
+            Some(RowKind::Turn(turn)) => turn.running,
             _ => false,
         }
     }
@@ -466,7 +456,7 @@ impl Transcript {
             RowKind::Work(tool) => {
                 last && ((answering && tool.live_body()) || (failed && tool.failed()))
             }
-            RowKind::Turn(turn) => last && turn.outcome == TurnOutcome::Failed,
+            RowKind::Turn(turn) => last && !turn.running && turn.outcome == TurnOutcome::Failed,
             _ => false,
         }
     }
@@ -504,7 +494,7 @@ impl Transcript {
 
     // The top row that holds `key`: the row itself, or the fold it sits in.
     fn place(&self, key: RowKey) -> Option<usize> {
-        fn holds(rows: &[Row], key: RowKey) -> bool {
+        fn holds(rows: &[Rc<Row>], key: RowKey) -> bool {
             rows.iter().any(|row| {
                 row.key() == key
                     || match &row.kind {
@@ -538,6 +528,64 @@ fn diff_counts(diffs: &[ToolDiff]) -> (usize, usize) {
                 similar::ChangeTag::Equal => (more, less),
             })
     })
+}
+
+// A run of looking work is one row, whether it sits in the transcript or in a turn's group.
+fn bundle(rows: &mut Vec<Rc<Row>>, index: usize) -> usize {
+    let first = if index > 0 && joins(rows, index - 1) {
+        index - 1
+    } else {
+        index
+    };
+    if joins(rows, first) && joins(rows, first + 1) {
+        return join(rows, first);
+    }
+    first
+}
+
+fn joins(rows: &[Rc<Row>], index: usize) -> bool {
+    match rows.get(index).map(|row| &row.kind) {
+        Some(RowKind::Work(tool)) => tool.folds(),
+        Some(RowKind::Bundle(_)) => true,
+        _ => false,
+    }
+}
+
+fn join(rows: &mut Vec<Rc<Row>>, first: usize) -> usize {
+    let second = rows.remove(first + 1);
+    let lead = rows.remove(first);
+    let id = lead.id;
+    let second_id = second.id;
+    let mut members = match shared(lead).kind {
+        RowKind::Bundle(members) => members,
+        kind => vec![Rc::new(Row { id, kind })],
+    };
+    match shared(second).kind {
+        RowKind::Bundle(more) => members.extend(more),
+        kind => members.push(Rc::new(Row {
+            id: second_id,
+            kind,
+        })),
+    }
+    rows.insert(
+        first,
+        Rc::new(Row {
+            id,
+            kind: RowKind::Bundle(members),
+        }),
+    );
+    first
+}
+
+fn shared(row: Rc<Row>) -> Row {
+    Rc::try_unwrap(row).unwrap_or_else(|row| (*row).clone())
+}
+
+fn tool_at(members: &mut [Rc<Row>], index: usize) -> Option<&mut ToolRow> {
+    match &mut Rc::make_mut(members.get_mut(index)?).kind {
+        RowKind::Work(tool) => Some(tool.as_mut()),
+        _ => None,
+    }
 }
 
 fn merge(seen: &mut ToolRow, delta: ToolRow) {

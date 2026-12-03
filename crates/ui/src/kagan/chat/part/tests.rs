@@ -299,24 +299,7 @@ fn a_new_turn_clears_the_outcome_the_last_one_ended_with() {
 }
 
 #[test]
-fn the_live_bundle_opens_while_the_turn_runs_and_closes_after_it() {
-    let mut transcript = Transcript::default();
-    transcript.absorb(&event(1, EventKind::TurnStarted));
-    transcript.absorb(&tool(2, ToolKind::Read, ToolStatus::Completed));
-    transcript.absorb(&tool(3, ToolKind::Read, ToolStatus::Completed));
-    assert!(transcript.is_open(0, true));
-    transcript.absorb(&event(
-        4,
-        EventKind::TurnEnded {
-            outcome: TurnOutcome::Completed,
-            error: None,
-        },
-    ));
-    assert!(!transcript.is_open(0, false));
-}
-
-#[test]
-fn a_live_thought_opens_only_while_the_turn_runs() {
+fn a_running_turn_reads_as_one_group_of_its_steps() {
     let mut transcript = Transcript::default();
     transcript.absorb(&event(1, EventKind::TurnStarted));
     transcript.absorb(&event(
@@ -326,8 +309,143 @@ fn a_live_thought_opens_only_while_the_turn_runs() {
             message_id: None,
         },
     ));
-    assert!(transcript.is_open(0, true));
-    assert!(!transcript.is_open(0, false));
+    transcript.absorb(&tool(3, ToolKind::Execute, ToolStatus::Completed));
+    transcript.absorb(&tool(4, ToolKind::Read, ToolStatus::Completed));
+    transcript.absorb(&tool(5, ToolKind::Read, ToolStatus::Completed));
+    assert_eq!(transcript.rows.len(), 1, "one group for the whole turn");
+    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
+        panic!("one group");
+    };
+    assert!(turn.running);
+    assert_eq!(
+        turn.members.len(),
+        3,
+        "the thought, the command and the reads as one bundle are the group's steps"
+    );
+    assert_eq!(
+        transcript.rows[0].id, 2,
+        "the group keeps the id its first step gave it"
+    );
+    assert!(
+        !transcript.is_open(0, true),
+        "the steps stay hidden until the person opens them"
+    );
+}
+
+#[test]
+fn a_turn_that_ends_is_the_same_group_and_keeps_the_persons_choice() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
+    let key = transcript.rows[0].key();
+    assert_eq!(transcript.toggle(key, true), Some(0));
+    transcript.absorb(&tool(3, ToolKind::Execute, ToolStatus::Completed));
+    assert!(
+        transcript.is_open(0, true),
+        "the group keeps the person's choice as it grows"
+    );
+    transcript.absorb(&event(
+        4,
+        EventKind::TurnEnded {
+            outcome: TurnOutcome::Completed,
+            error: None,
+        },
+    ));
+    assert_eq!(transcript.rows.len(), 1, "running and done are one row");
+    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
+        panic!("one group");
+    };
+    assert!(!turn.running);
+    assert_eq!(turn.outcome, TurnOutcome::Completed);
+    assert!(transcript.is_open(0, false), "the open group stays open");
+}
+
+#[test]
+fn a_message_stays_outside_the_group_and_the_work_after_it_starts_another() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
+    transcript.absorb(&said(3, Role::Agent, "one moment"));
+    transcript.absorb(&tool(4, ToolKind::Execute, ToolStatus::Completed));
+    assert_eq!(transcript.rows.len(), 3, "group, message, group");
+    assert!(
+        matches!(transcript.rows[1].kind, RowKind::Message { .. }),
+        "the agent's message stays in view"
+    );
+    let RowKind::Turn(second) = &transcript.rows[2].kind else {
+        panic!("the work after the message");
+    };
+    assert!(second.running);
+    assert_eq!(
+        second.members.len(),
+        1,
+        "the message ends the run of work before it"
+    );
+    transcript.absorb(&event(
+        5,
+        EventKind::TurnEnded {
+            outcome: TurnOutcome::Completed,
+            error: None,
+        },
+    ));
+    let RowKind::Turn(second) = &transcript.rows[2].kind else {
+        panic!("the second group");
+    };
+    assert!(!second.running, "the turn's last group closes with it");
+}
+
+#[test]
+fn a_group_that_grows_says_its_own_row_changed() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    assert_eq!(
+        transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed)),
+        Fold::Dirty(0)
+    );
+    // The group is one list item, so every step it takes reports that same item as changed: the
+    // list takes its new height instead of the height it measured at the first step.
+    assert_eq!(
+        transcript.absorb(&tool(3, ToolKind::Execute, ToolStatus::Completed)),
+        Fold::Dirty(0)
+    );
+    assert_eq!(
+        transcript.absorb(&event(
+            4,
+            EventKind::Thought {
+                text: "look".into(),
+                message_id: None,
+            }
+        )),
+        Fold::Dirty(0)
+    );
+    assert_eq!(transcript.rows.len(), 1, "one item, however many steps");
+}
+
+#[test]
+fn a_new_turn_starts_collapsed() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
+    let key = transcript.rows[0].key();
+    assert_eq!(transcript.toggle(key, true), Some(0));
+    transcript.absorb(&event(
+        3,
+        EventKind::TurnEnded {
+            outcome: TurnOutcome::Completed,
+            error: None,
+        },
+    ));
+    transcript.absorb(&event(4, EventKind::TurnStarted));
+    transcript.absorb(&tool(5, ToolKind::Execute, ToolStatus::Completed));
+    assert_eq!(transcript.rows.len(), 2);
+    assert!(
+        transcript.is_open(0, false),
+        "the old group keeps its own state"
+    );
+    assert!(
+        !transcript.is_open(1, true),
+        "a new turn starts with its steps hidden"
+    );
 }
 
 #[test]
@@ -457,13 +575,13 @@ fn a_finished_turn_folds_before_its_answer() {
 }
 
 #[test]
-fn a_live_turn_is_not_folded() {
+fn a_live_turn_is_one_group_row() {
     let mut transcript = Transcript::default();
     transcript.absorb(&event(1, EventKind::TurnStarted));
     transcript.absorb(&tool(2, ToolKind::Read, ToolStatus::Completed));
     assert!(
-        matches!(transcript.rows[0].kind, RowKind::Work(_)),
-        "nothing folds before the turn ends"
+        matches!(&transcript.rows[0].kind, RowKind::Turn(turn) if turn.running),
+        "the turn's one row is its open group"
     );
 }
 

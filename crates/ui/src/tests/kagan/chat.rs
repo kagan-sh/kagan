@@ -87,8 +87,15 @@ fn show_chat_with(
 }
 
 fn reveal(cx: &mut TestAppContext, window: AnyWindowHandle, id: &ThreadId) {
-    // A thread written behind the window's back arrives with the next refresh, which marking it
-    // read asks for.
+    refresh(cx, id);
+    wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", id.0)));
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| shows(cx, window, "chat-transcript"));
+}
+
+// A thread written behind the window's back arrives with the next refresh, which marking it read
+// asks for.
+fn refresh(cx: &mut TestAppContext, id: &ThreadId) {
     let read = cx.update(|cx| {
         kg_core::Workspace::dispatch(
             kg_domain::Op::Thread(kg_domain::ThreadOp::MarkRead { id: id.clone() }),
@@ -96,9 +103,6 @@ fn reveal(cx: &mut TestAppContext, window: AnyWindowHandle, id: &ThreadId) {
         )
     });
     let _ = cx.foreground_executor().block_test(read);
-    wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", id.0)));
-    click(cx, window, &format!("thread-{}", id.0));
-    wait_until(cx, |cx| shows(cx, window, "chat-transcript"));
 }
 
 fn seed_child(
@@ -467,14 +471,14 @@ fn a_failure_that_ends_the_turn_reads_expanded(cx: &mut TestAppContext) {
             },
         ],
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-turn-3"));
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
     assert_eq!(
-        label(cx, window, "chat-turn-3"),
+        label(cx, window, "chat-turn-2"),
         "Worked for 1 s · failed",
         "the failed turn says why it stays open"
     );
     assert_eq!(
-        value_of(cx, window, "chat-turn-3").as_deref(),
+        value_of(cx, window, "chat-turn-2").as_deref(),
         Some("expanded · failed"),
         "the fold row says the failed word once"
     );
@@ -523,14 +527,14 @@ fn an_old_failed_turn_folds_once_the_next_one_ends(cx: &mut TestAppContext) {
             },
         ],
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-turn-7"));
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-5"));
     assert_eq!(
-        value_of(cx, window, "chat-turn-3").as_deref(),
+        value_of(cx, window, "chat-turn-2").as_deref(),
         Some("collapsed · failed"),
         "a failure folds once a later turn is the last row"
     );
     assert_eq!(
-        value_of(cx, window, "chat-turn-7").as_deref(),
+        value_of(cx, window, "chat-turn-5").as_deref(),
         Some("collapsed · done")
     );
 }
@@ -583,7 +587,7 @@ fn looking_work_folds_into_one_bundle(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_bundle_closes_when_the_turn_ends(cx: &mut TestAppContext) {
+fn a_turn_that_ends_hides_its_work_until_the_person_opens_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(
         cx,
         vec![
@@ -610,15 +614,22 @@ fn a_bundle_closes_when_the_turn_ends(cx: &mut TestAppContext) {
             },
         ],
     );
-    // The turn started at seq 1, the reads folded at 2, and the divider is seq 4.
-    wait_until(cx, |cx| shows(cx, window, "chat-bundle-2"));
+    // The turn started at seq 1, the first read at 2, and it ended at 4.
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
     assert_eq!(
-        value_of(cx, window, "chat-bundle-2").as_deref(),
+        value_of(cx, window, "chat-turn-2").as_deref(),
         Some("collapsed · done")
     );
     assert!(
-        !shows(cx, window, "chat-turn-4"),
-        "a turn with no answer has no fold row"
+        !shows(cx, window, "chat-bundle-2"),
+        "the finished turn's steps stay hidden"
+    );
+    click(cx, window, "chat-turn-2");
+    wait_until(cx, |cx| shows(cx, window, "chat-bundle-2"));
+    assert_eq!(
+        label(cx, window, "chat-bundle-2"),
+        "Explored 2 files",
+        "the two reads are one step of the group"
     );
 }
 
@@ -654,10 +665,10 @@ fn a_finished_turn_folds_its_work_and_keeps_the_answer(cx: &mut TestAppContext) 
             },
         ],
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-turn-5"));
-    assert_eq!(label(cx, window, "chat-turn-5"), "Worked for 1 s · 1 step");
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-3"));
+    assert_eq!(label(cx, window, "chat-turn-3"), "Worked for 1 s · 1 step");
     assert_eq!(
-        value_of(cx, window, "chat-turn-5").as_deref(),
+        value_of(cx, window, "chat-turn-3").as_deref(),
         Some("collapsed · done")
     );
     assert!(!shows(cx, window, "chat-work-3"), "the work folds away");
@@ -665,7 +676,7 @@ fn a_finished_turn_folds_its_work_and_keeps_the_answer(cx: &mut TestAppContext) 
         value_of(cx, window, "chat-message-4").is_some_and(|text| text.contains("Found it.")),
         "the answer stays in view"
     );
-    click(cx, window, "chat-turn-5");
+    click(cx, window, "chat-turn-3");
     wait_until(cx, |cx| shows(cx, window, "chat-work-3"));
 }
 
@@ -2400,8 +2411,8 @@ fn a_cancelled_turn_says_it_stopped(cx: &mut TestAppContext) {
             },
         ],
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-turn-5"));
-    assert_eq!(label(cx, window, "chat-turn-5"), "Worked for 1 s · stopped");
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-3"));
+    assert_eq!(label(cx, window, "chat-turn-3"), "Worked for 1 s · stopped");
 }
 
 #[gpui_kit::test]
@@ -2573,4 +2584,75 @@ fn a_blocks_copy_waits_for_the_pointer_and_copies_what_it_shows(cx: &mut TestApp
     click(cx, window, "chat-terminal-1-copy");
     let copied = cx.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(copied.as_deref(), Some("one\ntwo"));
+}
+
+// A chat on a window of its own: a resize reaches the row without the sidebars' minimums.
+fn chat_window(
+    cx: &mut TestAppContext,
+    events: Vec<EventKind>,
+) -> (AnyWindowHandle, tempfile::TempDir) {
+    let (kagan, _window, data) = open(cx);
+    let id = seed_thread(data.path(), events);
+    refresh(cx, &id);
+    let handle = cx.add_window(|window, cx| {
+        crate::kagan::chat::ChatView::new(
+            id.clone(),
+            kagan.downgrade(),
+            crate::kagan::chat::Place::Center,
+            window,
+            cx,
+        )
+    });
+    let window: AnyWindowHandle = handle.into();
+    wait_until(cx, |cx| shows(cx, window, "chat-transcript"));
+    (window, data)
+}
+
+// The same call twice: the row's span is what the two events are apart.
+fn call_again(id: &str, command: &str, status: ToolStatus) -> EventKind {
+    tool(
+        id,
+        ToolKind::Execute,
+        status,
+        "Ran command",
+        Some(serde_json::json!({ "command": command })),
+        None,
+    )
+}
+
+#[gpui_kit::test]
+fn a_running_turn_reads_as_one_live_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            EventKind::TurnStarted,
+            call_again("t1", "cargo t", ToolStatus::Completed),
+            call_again("t2", "cargo test one", ToolStatus::InProgress),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
+    assert_eq!(
+        label(cx, window, "chat-turn-2"),
+        "Working · 2 steps Running command cargo test one",
+        "the live row counts its steps and names the one it is on"
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-turn-2").as_deref(),
+        Some("collapsed · busy")
+    );
+    assert!(
+        value_of(cx, window, "chat-row-meta-2").as_deref() == Some("1 s"),
+        "the live row says how long it has run, with its unit"
+    );
+    assert!(
+        !shows(cx, window, "chat-work-2"),
+        "the steps stay hidden until the person opens them"
+    );
+    click(cx, window, "chat-turn-2");
+    wait_until(cx, |cx| shows(cx, window, "chat-work-2"));
+    assert_eq!(
+        label(cx, window, "chat-turn-2"),
+        "Working · 2 steps Running command cargo test one",
+        "opening the steps does not change what the row says"
+    );
 }

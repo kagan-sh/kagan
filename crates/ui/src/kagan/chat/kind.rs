@@ -22,7 +22,7 @@ pub(super) fn icon(kind: &WorkKind) -> IconName {
     }
 }
 
-pub(crate) fn label(kind: &WorkKind, stage: ToolStage) -> String {
+pub(crate) fn label(kind: &WorkKind, call: &ToolCall, stage: ToolStage) -> String {
     let word = match kind {
         WorkKind::Read => tell(stage, "Waiting to read file", "Reading file", "Read file"),
         WorkKind::Search => tell(
@@ -172,7 +172,10 @@ pub(super) fn title_of(tool: &ToolRow) -> Option<String> {
 // The word and the name a compact chat card shows for the work in progress.
 pub(crate) fn step(call: &ToolCall) -> (String, Option<String>) {
     let kind = of(call);
-    (label(&kind, stage_of(call.status)), title(&kind, call))
+    (
+        label(&kind, call, stage_of(call.status)),
+        title(&kind, call),
+    )
 }
 
 pub(crate) fn stage_of(status: Option<ToolStatus>) -> ToolStage {
