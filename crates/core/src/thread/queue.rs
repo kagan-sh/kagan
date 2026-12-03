@@ -77,6 +77,12 @@ impl Queue {
         Some((at, self.rows.remove(at)))
     }
 
+    fn take_for_send(&mut self, id: u64) -> Option<(usize, QueuedMessage)> {
+        let taken = self.take(id)?;
+        self.draining = true;
+        Some(taken)
+    }
+
     fn insert(&mut self, at: usize, row: QueuedMessage) {
         self.rows.insert(at.min(self.rows.len()), row);
     }
@@ -272,7 +278,7 @@ async fn send_row(
         let _ = changed(this, id, cx);
         return Err(error);
     }
-    // A test pauses here, between the row leaving the store and its prompt, to send during it.
+    // A test pauses here, between the row leaving the queue and its prompt, to send or to crash.
     crate::workspace::hold(this, crate::workspace::Hold::Queue, cx).await;
     // Nothing may queue behind a row that is about to open the turn itself.
     release(this, id, cx);
@@ -364,11 +370,10 @@ fn take_for_send(
     cx: &mut AsyncApp,
 ) -> Result<(usize, QueuedMessage)> {
     this.update(cx, |workspace, _| {
-        workspace.runs.get_mut(id).and_then(|run| {
-            let taken = run.queue.take(message)?;
-            run.queue.draining = true;
-            Some(taken)
-        })
+        workspace
+            .runs
+            .get_mut(id)
+            .and_then(|run| run.queue.take_for_send(message))
     })
     .map_err(closed)?
     .ok_or_else(|| missing("queued message", &message))
