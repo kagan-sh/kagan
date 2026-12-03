@@ -17,6 +17,7 @@ mod client;
 mod end;
 #[cfg(any(test, feature = "test"))]
 pub(crate) mod fake;
+mod guard;
 mod launch;
 mod map;
 mod option;

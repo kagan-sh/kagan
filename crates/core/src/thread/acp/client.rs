@@ -17,6 +17,7 @@ use kg_domain::{NoticeSeverity, ThreadOption, ToolStatus, TurnOutcome};
 use kg_process::Process;
 use kg_terminal::Exit;
 
+use super::guard;
 use super::map;
 use super::option::{Options, choose};
 use super::permission::Asking;
@@ -112,6 +113,7 @@ pub(super) enum Restored {
 pub(super) struct Session {
     pub(super) resume: Option<kg_domain::Conversation>,
     pub(super) servers: Vec<McpServer>,
+    pub(super) note: Option<String>,
 }
 
 pub(super) struct Launch {
@@ -227,7 +229,11 @@ async fn talk(
     commands: async_channel::Receiver<AcpCommand>,
     executor: &BackgroundExecutor,
 ) -> Result<(), AcpError> {
-    let Session { resume, servers } = session;
+    let Session {
+        resume,
+        servers,
+        note,
+    } = session;
     let handshake = async {
         let initialized = cx
             .send_request(InitializeRequest::new(ProtocolVersion::V1))
@@ -236,8 +242,20 @@ async fn talk(
         // A conversation is loaded only when the agent says it can load one: the answer,
         // never the agent's name, decides.
         let resume = resume.filter(|_| initialized.agent_capabilities.load_session);
+        // The pinned claude adapter reads its guard from the session's `_meta`, and takes the note
+        // as the protocol's system prompt while it advertises one (decision 303).
+        let advertised = initialized
+            .agent_capabilities
+            .session_capabilities
+            .system_prompt
+            .is_some();
+        let prompt = guard::prompt(note.as_deref(), advertised);
+        let meta = guard::meta(note.as_deref());
         let new = async {
-            let request = NewSessionRequest::new(&folder).mcp_servers(servers.clone());
+            let request = NewSessionRequest::new(&folder)
+                .mcp_servers(servers.clone())
+                .system_prompt(prompt.clone())
+                .meta(meta.clone());
             let SessionSetup {
                 session, response, ..
             } = cx
@@ -250,7 +268,9 @@ async fn talk(
         };
         let (session, restored, options): (_, Restored, _) = if let Some(conversation) = resume {
             let request = LoadSessionRequest::new(conversation.to_string(), &folder)
-                .mcp_servers(servers.clone());
+                .mcp_servers(servers.clone())
+                .system_prompt(prompt.clone())
+                .meta(meta.clone());
             match cx
                 .load_session_from(request)
                 .block_task()
