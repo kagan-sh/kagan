@@ -95,19 +95,32 @@ impl Browser {
                 .with_navigation_handler(|target| is_web(&target))
         })?;
         #[cfg(target_os = "linux")]
-        Self::load_sized(page.clone(), again, window, cx);
+        Self::load_until_begun(page.clone(), again, window, cx);
         Ok(page)
     }
-    // The view is built at empty bounds. WebKitGTK drops a navigation that starts there.
+    // The view is built at empty bounds, and WebKitGTK can drop a navigation that starts there.
+    // The frame that sizes the view arrives when it arrives, so keep asking until the page
+    // reports that a load began.
     #[cfg(target_os = "linux")]
-    fn load_sized(page: Entity<WebPage>, url: String, window: &mut Window, cx: &mut App) {
+    const ASKS: u32 = 100;
+
+    #[cfg(target_os = "linux")]
+    fn load_until_begun(page: Entity<WebPage>, url: String, window: &mut Window, cx: &mut App) {
         window
             .spawn(cx, async move |cx| {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(80))
-                    .await;
-                cx.update(|_, cx| page.update(cx, |page, cx| page.load_url(&url, cx)))
-                    .ok(); // The app is gone; there is no page to load.
+                for _ in 0..Self::ASKS {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(100))
+                        .await;
+                    if cx
+                        .update(|_, cx| page.read(cx).load_begun())
+                        .unwrap_or(true)
+                    {
+                        return;
+                    }
+                    cx.update(|_, cx| page.update(cx, |page, cx| page.load_url(&url, cx)))
+                        .ok(); // The app is gone; there is no page to load.
+                }
             })
             .detach();
     }

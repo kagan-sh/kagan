@@ -1,6 +1,25 @@
 use super::*;
 
 #[test]
+fn a_page_reports_a_load_only_after_webkit_began_it() {
+    let mark = LoadMark {
+        armed: AtomicU64::new(1),
+        started: AtomicU64::new(0),
+    };
+    assert!(
+        !begun(&mark),
+        "the address the page was built with has not begun"
+    );
+    mark.started.store(1, Relaxed);
+    assert!(begun(&mark), "WebKit began the load the page was asked for");
+    mark.armed.store(2, Relaxed);
+    assert!(
+        !begun(&mark),
+        "a newer address has not begun, so it is asked for again"
+    );
+}
+
+#[test]
 fn a_missing_runtime_names_the_download() {
     let message = failure(&format!(
         "creating the environment failed: {}",

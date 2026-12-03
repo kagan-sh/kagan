@@ -70,9 +70,20 @@ pub(crate) struct WebPage {
     mark: Arc<LoadMark>,
 }
 
+// A request that WebKit began is the latest one asked for.
+#[cfg(any(test, target_os = "linux"))]
+fn begun(mark: &LoadMark) -> bool {
+    mark.started.load(Relaxed) == mark.armed.load(Relaxed)
+}
+
 impl WebPage {
     pub(crate) fn load_url(&self, url: &str, cx: &mut App) {
         self.view.update(cx, |view, _| view.load_url(url));
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn load_begun(&self) -> bool {
+        begun(&self.mark)
     }
 
     pub(crate) fn loading(&self) -> LoadWait {
@@ -166,7 +177,9 @@ pub(crate) fn open(
 ) -> Result<Entity<WebPage>, String> {
     let (loads, finished) = async_channel::unbounded();
     let mark = Arc::new(LoadMark {
-        armed: AtomicU64::new(0),
+        // The address the builder is given is the page's first request, so a load that began is
+        // the first one even before WebKit reports it.
+        armed: AtomicU64::new(1),
         started: AtomicU64::new(0),
     });
     let view = open_view_with_loads(
