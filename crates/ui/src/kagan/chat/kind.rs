@@ -160,10 +160,9 @@ fn one_line(text: &str) -> String {
 pub(super) fn meta(kind: &WorkKind, tool: &ToolRow) -> Option<String> {
     let span = tool.span().map(span_text);
     let outcome = match kind {
-        WorkKind::Read => tool.call.output.as_ref().map(|output| {
-            let lines = unfenced(output).lines().count();
-            format!("{lines} {}", plural(lines, "line", "lines"))
-        }),
+        WorkKind::Read => tool
+            .lines
+            .map(|lines| format!("{lines} {}", plural(lines, "line", "lines"))),
         WorkKind::Execute => tool.call.output.as_deref().and_then(exit_word),
         WorkKind::Edit | WorkKind::Delete | WorkKind::Move => {
             let (more, less) = tool.counts;
@@ -180,6 +179,13 @@ pub(super) fn meta(kind: &WorkKind, tool: &ToolRow) -> Option<String> {
         (Some(span), Some(outcome)) => Some(format!("{span} · {outcome}")),
         (span, outcome) => outcome.or(span),
     }
+}
+
+// The lines a call's output holds, as the read row's right-hand slot counts them.
+pub(super) fn lines(call: &ToolCall) -> Option<usize> {
+    call.output
+        .as_deref()
+        .map(|output| unfenced(output).lines().count())
 }
 
 pub(super) fn has_body(kind: &WorkKind, tool: &ToolRow) -> bool {

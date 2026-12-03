@@ -239,6 +239,35 @@ fn a_diff_is_counted_once_as_it_arrives() {
 }
 
 #[test]
+fn a_read_row_counts_the_output_it_received() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&call(1, "t1", ToolKind::Read, ToolStatus::InProgress, None));
+    transcript.absorb(&event(
+        2,
+        EventKind::Tool(ToolCall {
+            id: "t1".into(),
+            name: None,
+            kind: None,
+            title: None,
+            status: Some(ToolStatus::Completed),
+            input: None,
+            output: Some("```console\none\ntwo\nthree\n```".into()),
+            diff: Vec::new(),
+            locations: Vec::new(),
+            approval: None,
+        }),
+    ));
+    let RowKind::Work(tool) = &transcript.rows[0].kind else {
+        panic!("the read");
+    };
+    assert_eq!(
+        kind::meta(&WorkKind::Read, tool).as_deref(),
+        Some("1 s · 3 lines"),
+        "the row counts the lines it was given, fence and all taken off"
+    );
+}
+
+#[test]
 fn a_failure_that_ends_the_turn_stays_open() {
     let mut transcript = Transcript::default();
     transcript.absorb(&event(1, EventKind::TurnStarted));

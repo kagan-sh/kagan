@@ -81,6 +81,9 @@ pub(super) struct ThoughtRow {
 pub(super) struct ToolRow {
     pub(super) call: ToolCall,
     pub(super) counts: (usize, usize),
+    // The lines the call's output holds, taken when the output arrives: a read's row says them on
+    // every frame, and counting them there would read the whole output on every frame.
+    pub(super) lines: Option<usize>,
     pub(super) from: Timestamp,
     pub(super) to: Timestamp,
 }
@@ -93,6 +96,17 @@ pub(crate) enum ToolStage {
 }
 
 impl ToolRow {
+    // A call as it arrives, with the two things its row reads that cost more than a field to take.
+    pub(super) fn new(call: ToolCall, at: Timestamp) -> Self {
+        Self {
+            counts: diff_counts(&call.diff),
+            lines: kind::lines(&call),
+            call,
+            from: at,
+            to: at,
+        }
+    }
+
     pub(super) fn stage(&self) -> ToolStage {
         kind::stage_of(self.call.status)
     }
@@ -175,12 +189,7 @@ impl Transcript {
                 self.chunk(Role::Agent, text, message_id.clone(), event, true)
             }
             EventKind::Tool(call) => {
-                let delta = ToolRow {
-                    call: call.clone(),
-                    counts: diff_counts(&call.diff),
-                    from: event.at,
-                    to: event.at,
-                };
+                let delta = ToolRow::new(call.clone(), event.at);
                 self.tool(event.seq, delta)
             }
             EventKind::Plan { entries } => {
@@ -664,6 +673,7 @@ fn tool_at(members: &mut [Rc<Row>], index: usize) -> Option<&mut ToolRow> {
 }
 
 fn merge(seen: &mut ToolRow, delta: ToolRow) {
+    seen.lines = delta.lines.or(seen.lines);
     if !delta.call.diff.is_empty() {
         seen.counts = diff_counts(&delta.call.diff);
     }

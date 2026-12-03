@@ -2,23 +2,21 @@ use super::*;
 use kg_domain::{Timestamp, ToolCall, ToolKind, ToolStatus};
 
 fn tool(name: Option<&str>, kind: ToolKind, title: &str, input: serde_json::Value) -> ToolRow {
-    ToolRow {
-        call: ToolCall {
-            id: "t1".into(),
-            name: name.map(str::to_owned),
-            kind: Some(kind),
-            title: Some(title.into()),
-            status: Some(ToolStatus::Completed),
-            input: Some(input),
-            output: None,
-            diff: Vec::new(),
-            locations: Vec::new(),
-            approval: None,
-        },
-        counts: (0, 0),
-        from: Timestamp(0),
-        to: Timestamp(1000),
-    }
+    let call = ToolCall {
+        id: "t1".into(),
+        name: name.map(str::to_owned),
+        kind: Some(kind),
+        title: Some(title.into()),
+        status: Some(ToolStatus::Completed),
+        input: Some(input),
+        output: None,
+        diff: Vec::new(),
+        locations: Vec::new(),
+        approval: None,
+    };
+    let mut row = ToolRow::new(call, Timestamp(0));
+    row.to = Timestamp(1000);
+    row
 }
 
 #[test]
@@ -189,22 +187,6 @@ fn a_commands_title_is_one_line() {
         title(&WorkKind::Execute, &row.call).as_deref(),
         Some("cat <<'PY' one two PY"),
         "a heredoc's newlines would draw over the rows around it"
-    );
-}
-
-#[test]
-fn a_fenced_read_counts_the_lines_its_block_shows() {
-    let mut row = tool(
-        None,
-        ToolKind::Read,
-        "Read file",
-        serde_json::json!({"file_path": "a.ts"}),
-    );
-    row.call.output = Some("```console\none\ntwo\nthree\n```".into());
-    assert_eq!(
-        meta(&WorkKind::Read, &row).as_deref(),
-        Some("1 s · 3 lines"),
-        "the block draws three lines, so the row counts three"
     );
 }
 
