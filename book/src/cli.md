@@ -137,7 +137,7 @@ Usage: kg skill [OPTIONS] <COMMAND>
 
 Commands:
   open    Show the skills page, opening the window if it is closed
-  start   Start a thread to build a skill
+  start   Show the skills page with the New skill box open
   list    List skills
   show    Show one skill
   files   List a skill's files
@@ -170,7 +170,7 @@ Options:
 ## `kg skill start`
 
 ```text
-Start a thread to build a skill
+Show the skills page with the New skill box open
 
 Usage: kg skill start
 

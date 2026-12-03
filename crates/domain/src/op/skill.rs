@@ -12,7 +12,7 @@ use super::OpError;
 pub enum SkillOp {
     /// Show the skills page, opening the window if it is closed
     Open,
-    /// Start a thread to build a skill
+    /// Show the skills page with the New skill box open
     Start,
     /// List skills
     List {
