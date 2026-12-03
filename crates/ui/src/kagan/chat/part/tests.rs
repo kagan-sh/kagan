@@ -422,6 +422,27 @@ fn a_group_that_grows_says_its_own_row_changed() {
 }
 
 #[test]
+fn opening_a_group_leaves_its_steps_closed() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&event(
+        2,
+        EventKind::Thought {
+            text: "look".into(),
+            message_id: None,
+        },
+    ));
+    let group = transcript.rows[0].key();
+    assert_eq!(transcript.toggle(group, true), Some(0));
+    assert!(transcript.is_open(0, true), "the group opens");
+    assert_eq!(
+        transcript.member_choice(RowKey::Row(2)),
+        None,
+        "the group's own id is its first step's, and its toggle is not the step's"
+    );
+}
+
+#[test]
 fn a_new_turn_starts_collapsed() {
     let mut transcript = Transcript::default();
     transcript.absorb(&event(1, EventKind::TurnStarted));

@@ -20,14 +20,16 @@ pub(super) struct Row {
 pub(super) enum RowKey {
     Row(u64),
     Bundle(u64),
+    // A turn's group is keyed apart from its steps, because its own id is its first step's.
+    Turn(u64),
 }
 
 impl Row {
     pub(super) fn key(&self) -> RowKey {
-        if matches!(self.kind, RowKind::Bundle(_)) {
-            RowKey::Bundle(self.id)
-        } else {
-            RowKey::Row(self.id)
+        match self.kind {
+            RowKind::Bundle(_) => RowKey::Bundle(self.id),
+            RowKind::Turn(_) => RowKey::Turn(self.id),
+            _ => RowKey::Row(self.id),
         }
     }
 }

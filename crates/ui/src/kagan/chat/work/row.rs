@@ -296,7 +296,7 @@ fn content(
     // The state word sits in the row's right-hand slot, so it never reads as part of the command.
     if face.state.is_some() || face.meta.is_some() {
         let id = match face.key {
-            RowKey::Row(id) | RowKey::Bundle(id) => id,
+            RowKey::Row(id) | RowKey::Bundle(id) | RowKey::Turn(id) => id,
         };
         let word_id = ElementId::Name(format!("chat-row-word-{id}").into());
         let meta_id = ElementId::Name(format!("chat-row-meta-{id}").into());
