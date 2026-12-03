@@ -196,7 +196,9 @@ pub(super) fn card_actions(
         .icon(IconName::Ellipsis)
         .accessibility_label(format!("Actions for {name}"))
         .tooltip("Program actions")
-        .tab_stop(false)
+        // Only the selected card shows the button, and only then is it a Tab stop: Enter opens the
+        // menu, so Pin, Rename and Delete are reachable without a pointer.
+        .tab_stop(selected)
         .dropdown_menu(move |menu, _, _| {
             let pin = if pinned {
                 ("Unpin", false)

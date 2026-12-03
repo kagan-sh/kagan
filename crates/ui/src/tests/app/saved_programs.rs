@@ -9,7 +9,9 @@ use super::picker::start_in_plain_folder;
 use crate::tests::kagan::shown;
 #[cfg(unix)]
 use crate::tests::kagan::thread_record;
-use crate::tests::kagan::{chord, click, label, open, shows, value_of, wait_until};
+use crate::tests::kagan::{
+    choice_focused, chord, click, label, open, press_key, shows, value_of, wait_until,
+};
 
 fn save(cx: &mut TestAppContext, name: &str, line: &str) {
     let task = cx.update(|cx| {
@@ -364,6 +366,36 @@ fn a_saved_row_shows_its_menu_only_while_it_is_selected(cx: &mut TestAppContext)
     );
     assert!(shows(cx, window, "program-rename-saved-Zulu"));
     assert!(shows(cx, window, "program-delete-saved-Zulu"));
+}
+
+// The selected card's menu is a Tab stop, so the keyboard reaches Pin, Rename and Delete.
+#[gpui_kit::test]
+fn the_keyboard_opens_a_saved_cards_menu(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    save(cx, "Zulu", "codex --zulu");
+    start_in_plain_folder(cx, window, data.path());
+    search(cx, window, "zulu");
+    focus_grid(cx, window, &kagan);
+    let button = "program-actions-saved-Zulu-button";
+    for _ in 0..4 {
+        if choice_focused(cx, window, button) == Some(true) {
+            break;
+        }
+        press_key(cx, window, "tab");
+    }
+    assert_eq!(
+        choice_focused(cx, window, button),
+        Some(true),
+        "the selected card's menu is a Tab stop"
+    );
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "program-pin-saved-Zulu"));
+    assert!(shows(cx, window, "program-rename-saved-Zulu"));
+    assert!(shows(cx, window, "program-delete-saved-Zulu"));
+    // The menu works from there: Pin is its first item.
+    press_key(cx, window, "down");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| pinned(cx, "Zulu"));
 }
 
 #[gpui_kit::test]
