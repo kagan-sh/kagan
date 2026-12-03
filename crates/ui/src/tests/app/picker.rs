@@ -1251,6 +1251,17 @@ fn the_selected_card_is_not_the_focused_card(cx: &mut TestAppContext) {
     );
 }
 
+// A grid that holds every card counts them and says nothing about cards below.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_short_program_list_counts_its_cards_alone(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["codex", "gemini"]);
+    start_in_plain_folder(cx, window, data.path());
+    wait_until(cx, |cx| shows(cx, window, "program-list"));
+    assert_eq!(label(cx, window, "program-count"), "2 programs");
+}
+
 // A list longer than the grid says how many cards are below, on the label row and never over a
 // card, so the rows below it read as reachable without fading any text.
 #[cfg(unix)]
@@ -1299,7 +1310,7 @@ fn a_program_list_longer_than_the_grid_says_how_many_are_below(cx: &mut TestAppC
     });
 }
 
-// Under 600 points of column the cards read two a row, so a long name still fits.
+// Under 600 points of fields the cards read two a row, so a long name still fits.
 #[cfg(unix)]
 #[gpui_kit::test]
 fn a_narrow_column_puts_the_cards_in_two_columns(cx: &mut TestAppContext) {

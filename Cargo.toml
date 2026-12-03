@@ -118,7 +118,7 @@ cargo-nextest = { version = "=0.9.151", locked = true }
 [patch.crates-io]
 lb-wry = { git = "https://github.com/kagan-sh/wry", rev = "831d9a8beaaeb9fa8d2047e788f1b48b3bf3032b" }
 gpui-fast-windows = { git = "https://github.com/kagan-sh/gpui-fast", rev = "fdd5fdd34c6804e1a59581edd1379fefb1f82824" }
-# GPUI Fast: one rev for every gpui-fast crate. It is kagan's Windows pin plus the offscreen feature.
+# GPUI Fast: one rev for every gpui-fast crate kagan patches (the scheduler comes from crates.io). It is kagan's Windows pin plus the offscreen feature.
 gpui-fast = { git = "https://github.com/kagan-sh/gpui-fast", rev = "fdd5fdd34c6804e1a59581edd1379fefb1f82824" }
 gpui-fast-apple = { git = "https://github.com/kagan-sh/gpui-fast", rev = "fdd5fdd34c6804e1a59581edd1379fefb1f82824" }
 gpui-fast-macos = { git = "https://github.com/kagan-sh/gpui-fast", rev = "fdd5fdd34c6804e1a59581edd1379fefb1f82824" }

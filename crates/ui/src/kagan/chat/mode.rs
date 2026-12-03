@@ -300,7 +300,8 @@ fn switch_chip(
         }
     };
     // The on switch is a filled pill, so its state is a shape the off chip does not have: the ink
-    // fill with the window's ink, or the warning fill for a mode that asks nothing.
+    // fill with the window's `bg` (its primary foreground), or the warning fill for a mode
+    // that asks nothing.
     let (fill, ink) = if risky {
         (cx.theme().warning, cx.theme().warning_foreground)
     } else {

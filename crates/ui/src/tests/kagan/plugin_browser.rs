@@ -1,5 +1,5 @@
-//! A plugin with the browser area opens the built-in Browser tab, adds no panel of its own, and
-//! its browser calls reach that tab's one session.
+//! A plugin with the browser area adds no panel, its plus menu lists one Browser, and its browser
+//! calls reach the Browser's one session, which answers with the documented no-session refusal.
 
 use std::path::Path;
 use std::time::{Duration, Instant};

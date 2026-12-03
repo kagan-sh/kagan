@@ -352,7 +352,7 @@ while :; do
   if KG_THREAD_ID=$thread "$binary" --json browser snapshot >"$tmp/snap.json" 2>/dev/null &&
     grep -Fq "\"name\":\"Mark\"" "$tmp/snap.json" &&
     grep -Fq "\"name\":\"Upload\"" "$tmp/snap.json" &&
-    grep -Fq "$token" "$tmp/snap.json"; then
+    grep -Fq "kagan browser page $token" "$tmp/snap.json"; then
     break
   fi
   alive || fail "the app exited while reading the page"

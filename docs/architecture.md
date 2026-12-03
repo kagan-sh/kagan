@@ -58,7 +58,7 @@ Built-in thread commands include `stop` and `archive`. A thread's work is the pr
 
 Pinned in the workspace `Cargo.toml`, and upgraded on purpose:
 
-- `gpui-kit` and `gpui-shell` come from one git rev of `kagan-sh/gpui-kit`, branch `kagan/upstream-rebase` (tagged `kagan-pin-<rev>`): upstream `longbridge/gpui-kit` with kagan's shell commits on top.
+- `gpui-kit` and `gpui-shell` come from one git rev of `kagan-sh/gpui-kit`, on a `kagan/upstream-sync-<date>` branch: upstream `longbridge/gpui-kit` with kagan's shell commits on top.
 - `crates/ui` builds `gpui-kit` and `gpui-shell` with the `gpui-fast` feature, so the window runs on GPUI Fast on macOS, Windows and Linux (decisions 117, 131 and 161). `gpui-shell` keeps only its `quickjs` and `components` features: its `webview` feature stays off. A plugin `WebView` loads one page through `gpui-webview` directly, the same path as the Browser tab. A web panel serves the plugin folder on `kagan-plugin://` through `gpui-webview` (decisions 133, 142 and 161). There is no general plugin browser and no address bar.
 - That rev uses `gpui-pre` =0.3.15 for its upstream parts, and GPUI Fast (`gpui-fast` 0.1.20) when the `gpui-fast` feature is on, which it is on macOS, Windows and Linux. It needs Rust 1.100 (`rust-toolchain.toml`): `gpui-pre` 0.3.15 trims doc comments with `str::trim_prefix`, which is stable from 1.100. Crates reach it through `gpui-kit`.
 
