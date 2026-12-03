@@ -79,7 +79,7 @@ document.getElementById("go").addEventListener("click", function () {
 EOF
 cat >"$tmp/serve.py" <<'PY'
 import sys
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 page = open(sys.argv[1], "rb").read()
 kept = sys.argv[2]
@@ -101,7 +101,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
 
-HTTPServer(("127.0.0.1", int(sys.argv[3])), Handler).serve_forever()
+# One thread per connection: a page that opens a second one, or leaves one idle, must not hold
+# back the request the run waits for.
+ThreadingHTTPServer(("127.0.0.1", int(sys.argv[3])), Handler).serve_forever()
 PY
 port=$("$py" -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
 "$py" "$tmp/serve.py" "$page/index.html" "$tmp/tokens" "$port" >"$tmp/http.log" 2>&1 &
@@ -149,6 +151,10 @@ fail() {
   echo "browser: kept $tmp" >&2
   if [ -f "$log" ]; then
     tail -40 "$log" >&2
+  fi
+  if [ -f "$tmp/http.log" ]; then
+    echo "browser: page server:" >&2
+    tail -20 "$tmp/http.log" >&2 || true
   fi
   if [ -f "$snapshot" ]; then
     echo "browser: snapshot:" >&2

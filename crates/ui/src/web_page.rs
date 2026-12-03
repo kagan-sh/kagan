@@ -70,9 +70,44 @@ pub(crate) struct WebPage {
     mark: Arc<LoadMark>,
 }
 
+// wry reports WebKit's `Committed` event as its `Started` event, so a load it reported is one
+// whose response arrived. The request that answer belongs to is the number stored when it began.
+#[cfg(any(test, target_os = "linux"))]
+fn committed(mark: &LoadMark) -> bool {
+    mark.started.load(Relaxed) != 0
+}
+
+impl LoadMark {
+    // The address the builder is given is the page's first request, so a load WebKit reports is
+    // the first one even before it arrives.
+    fn opening() -> Self {
+        Self {
+            armed: AtomicU64::new(1),
+            started: AtomicU64::new(0),
+        }
+    }
+}
+
 impl WebPage {
     pub(crate) fn load_url(&self, url: &str, cx: &mut App) {
         self.view.update(cx, |view, _| view.load_url(url));
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn requests(&self) -> u64 {
+        self.mark.armed.load(Relaxed)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn committed(&self) -> bool {
+        committed(&self.mark)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn in_flight(&self, cx: &App) -> bool {
+        use webkit2gtk::WebViewExt as _;
+        use wry::WebViewExtUnix as _;
+        self.view.read(cx).raw().webview().is_loading()
     }
 
     pub(crate) fn loading(&self) -> LoadWait {
@@ -165,10 +200,7 @@ pub(crate) fn open(
     configure: impl for<'a> FnOnce(wry::WebViewBuilder<'a>) -> wry::WebViewBuilder<'a>,
 ) -> Result<Entity<WebPage>, String> {
     let (loads, finished) = async_channel::unbounded();
-    let mark = Arc::new(LoadMark {
-        armed: AtomicU64::new(0),
-        started: AtomicU64::new(0),
-    });
+    let mark = Arc::new(LoadMark::opening());
     let view = open_view_with_loads(
         window,
         cx,
