@@ -21,19 +21,20 @@ mod row;
 
 pub(super) use row::{chevron, disclosure};
 
-use row::{Face, Fold, face, state_of};
+use row::{Face, Fold, body_indent, face, state_of};
 
 pub(super) fn named(part: &'static str, id: impl std::fmt::Display) -> gpui_kit::ElementId {
     gpui_kit::ElementId::Name(format!("chat-{part}-{id}").into())
 }
 
-// How one row is drawn right now: whether its body shows, whether it is the live one, and
-// whether its body hangs off a rail of its own.
+// How one row is drawn right now: whether its body shows, whether it is the live one, whether its
+// body hangs off a rail of its own, and how far the row sits in from the transcript's row width.
 #[derive(Clone, Copy)]
 pub(super) struct Frame {
     open: bool,
     live: bool,
     rail: bool,
+    indent: f32,
 }
 
 // One match for a row, wherever it is drawn: the transcript's top level, or inside a fold.
@@ -41,7 +42,7 @@ pub(super) fn row_element(
     row: &Row,
     open: bool,
     live: bool,
-    indented: bool,
+    indent: f32,
     weak: &WeakEntity<ChatView>,
     window: &mut Window,
     cx: &mut App,
@@ -49,7 +50,8 @@ pub(super) fn row_element(
     let frame = Frame {
         open,
         live,
-        rail: !indented,
+        rail: indent == 0.,
+        indent,
     };
     match &row.kind {
         RowKind::Message { role, text, at, .. } => {
@@ -111,6 +113,7 @@ pub(super) fn work_row(
             state: state_of(tone),
             weight: FontWeight::NORMAL,
             rail: frame.rail,
+            indent: frame.indent,
             body,
         },
         weak,
@@ -200,6 +203,7 @@ pub(super) fn thought_row(
             state: state_of(tone),
             weight: FontWeight::NORMAL,
             rail: frame.rail,
+            indent: frame.indent,
             body,
         },
         weak,
@@ -241,9 +245,16 @@ pub(super) fn bundle_row(
             _ => None,
         })
         .collect();
-    let inner = frame
-        .open
-        .then(|| members_under(members, false, weak, window, cx));
+    let inner = frame.open.then(|| {
+        members_under(
+            members,
+            false,
+            frame.indent + body_indent(frame.rail),
+            weak,
+            window,
+            cx,
+        )
+    });
     face(
         Face {
             id: named("bundle", row.id),
@@ -262,6 +273,7 @@ pub(super) fn bundle_row(
             state: None,
             weight: FontWeight::NORMAL,
             rail: frame.rail,
+            indent: frame.indent,
             body: inner,
         },
         weak,
@@ -359,9 +371,16 @@ pub(super) fn turn_row(
     };
     // The failure that ended the turn keeps its body open inside the open fold.
     let failed = state == GroupState::Ended(TurnOutcome::Failed);
-    let body = frame
-        .open
-        .then(|| members_under(members, failed, weak, window, cx));
+    let body = frame.open.then(|| {
+        members_under(
+            members,
+            failed,
+            frame.indent + body_indent(frame.rail),
+            weak,
+            window,
+            cx,
+        )
+    });
     face(
         Face {
             id: named("turn", row.id),
@@ -381,6 +400,7 @@ pub(super) fn turn_row(
             state: if live { None } else { state_of(tone) },
             weight: FontWeight::MEDIUM,
             rail: true,
+            indent: frame.indent,
             body,
         },
         weak,
@@ -392,6 +412,7 @@ pub(super) fn turn_row(
 fn members_under(
     members: &[Rc<Row>],
     failed_turn: bool,
+    indent: f32,
     weak: &WeakEntity<ChatView>,
     window: &mut Window,
     cx: &mut App,
@@ -405,7 +426,7 @@ fn members_under(
                 .flatten();
             let failed = matches!(&member.kind, RowKind::Work(tool) if tool.failed());
             let open = chosen.unwrap_or(failed_turn && failed);
-            row_element(member, open, false, true, weak, window, cx)
+            row_element(member, open, false, indent, weak, window, cx)
         })
         .collect();
     div()

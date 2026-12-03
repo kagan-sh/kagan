@@ -3060,6 +3060,80 @@ fn the_painted_title_keeps_the_cut_titles_whole_width(cx: &mut TestAppContext) {
     );
 }
 
+// A step sits inside its group's body: the cut must use the row's own room, never the
+// transcript's, or the row's edge halves the last word the name kept.
+#[gpui_kit::test]
+fn a_step_keeps_the_whole_title_its_group_leaves_room_for(cx: &mut TestAppContext) {
+    let command = "/Users/someone/projects/kagan/target/debug/deps/chat_rows-9f8e7d6c5b4a --exact";
+    let (window, _data) = chat_window(
+        cx,
+        vec![
+            EventKind::TurnStarted,
+            call_again("t1", command, ToolStatus::InProgress),
+        ],
+    );
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(480.), gpui_kit::px(600.)),
+    );
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
+    click(cx, window, "chat-turn-2");
+    wait_until(cx, |cx| shows(cx, window, "chat-work-2"));
+    wait_until(cx, |cx| label(cx, window, "chat-work-2").contains('…'));
+    let name = label(cx, window, "chat-work-2");
+    let title = name
+        .strip_prefix("Running command ")
+        .and_then(|rest| rest.strip_suffix(" busy"))
+        .unwrap_or_default();
+    let painted = bounds_of(cx, window, "chat-row-title-2");
+    let shaped = mono_width(cx, window, title);
+    assert!(
+        (painted.size.width.as_f32() - shaped).abs() < 1.,
+        "the step paints the whole title its name says ({title:?}: {} points, shaped {shaped}) and \
+         does not halve its last word again, 24 points inside the width the cut assumed",
+        painted.size.width.as_f32()
+    );
+}
+
+// A bundle inside a group adds 12 more points, so its steps sit 36 in.
+#[gpui_kit::test]
+fn a_steps_title_fits_the_bundle_in_its_group(cx: &mut TestAppContext) {
+    let path = "/Users/someone/projects/kagan/crates/ui/src/tests/kagan/chat_helpers.rs";
+    let read = |id: &str| {
+        tool(
+            id,
+            ToolKind::Read,
+            ToolStatus::Completed,
+            "Read file",
+            Some(serde_json::json!({ "file_path": path })),
+            Some("one"),
+        )
+    };
+    let (window, _data) = chat_window(cx, vec![EventKind::TurnStarted, read("t1"), read("t2")]);
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(480.), gpui_kit::px(600.)),
+    );
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
+    click(cx, window, "chat-turn-2");
+    wait_until(cx, |cx| shows(cx, window, "chat-bundle-2"));
+    click(cx, window, "chat-bundle-2");
+    wait_until(cx, |cx| shows(cx, window, "chat-work-2"));
+    wait_until(cx, |cx| label(cx, window, "chat-work-2").contains('…'));
+    let name = label(cx, window, "chat-work-2");
+    let title = name.strip_prefix("Read file ").unwrap_or_default();
+    let painted = bounds_of(cx, window, "chat-row-title-2");
+    let shaped = mono_width(cx, window, title);
+    assert!(
+        (painted.size.width.as_f32() - shaped).abs() < 1.,
+        "the read paints the whole path its name says ({title:?}: {} points, shaped {shaped}) and \
+         does not halve its last word again, 36 points inside the width the cut assumed",
+        painted.size.width.as_f32()
+    );
+}
+
 #[gpui_kit::test]
 fn a_rows_body_starts_on_the_label_own_spine(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(

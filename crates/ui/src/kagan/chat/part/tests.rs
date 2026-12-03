@@ -575,6 +575,35 @@ fn a_groups_span_is_the_turns_not_only_its_works() {
     );
 }
 
+// A message ends the run of work before it, so the turn's later end cannot move that run's end.
+#[test]
+fn a_run_a_message_ended_keeps_the_messages_time() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
+    transcript.absorb(&said(3, Role::Agent, "done"));
+    transcript.absorb(&event(
+        60,
+        EventKind::TurnEnded {
+            outcome: TurnOutcome::Completed,
+            error: None,
+        },
+    ));
+    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
+        panic!("one group");
+    };
+    assert_eq!(
+        turn.state,
+        GroupState::Ended(TurnOutcome::Completed),
+        "the turn's own outcome still lands on the group"
+    );
+    assert_eq!(
+        turn.to,
+        Timestamp(3_000),
+        "the group ends at the message that ended the run, not at the turn's later end"
+    );
+}
+
 #[test]
 fn a_turn_that_starts_after_a_quit_stops_the_group_it_left_open() {
     let mut transcript = Transcript::default();

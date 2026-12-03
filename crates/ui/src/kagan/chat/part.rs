@@ -253,14 +253,19 @@ impl Transcript {
         }
     }
 
-    // The turn's last group takes how the turn ended, and the time it ended at.
+    // The turn's last group takes how the turn ended. A run a message ended keeps the message's
+    // time, and only a turn that wrote its own end can change the outcome of a finished run: a
+    // turn that quit without one leaves that run finished.
     fn finish(&mut self, state: GroupState, to: Option<Timestamp>) -> Fold {
         let Some((top, turn)) = self.group_mut() else {
             return Fold::Ignored;
         };
         if !matches!(turn.state, GroupState::Ended(_)) {
-            turn.state = state;
-            if let Some(to) = to {
+            let open = turn.state == GroupState::Open;
+            if open || to.is_some() {
+                turn.state = state;
+            }
+            if open && let Some(to) = to {
                 turn.to = to;
             }
         }

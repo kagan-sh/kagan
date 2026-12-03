@@ -28,11 +28,24 @@ use crate::kagan::chat::kind::cut;
 const LEAD: f32 = 16.;
 const GAP: f32 = 8.;
 const INSET: f32 = 8.;
+// The points a row's body sets its steps in from the row's own edge: the rail's 10-point margin,
+// its 1-point border and its 13-point padding, or a nested body's own 12-point padding.
+const RAIL_MARGIN: f32 = 10.;
+const RAIL_PAD: f32 = 13.;
+const NESTED_PAD: f32 = 12.;
 // The right-hand slot's 12-point left padding, the 6 between its word and its time, and the
 // badge's 4-point padding either side plus its 1-point border.
 const SLOT_PAD: f32 = 12.;
 const SLOT_GAP: f32 = 6.;
 const BADGE_PAD: f32 = 10.;
+
+pub(super) fn body_indent(rail: bool) -> f32 {
+    if rail {
+        RAIL_MARGIN + 1. + RAIL_PAD
+    } else {
+        NESTED_PAD
+    }
+}
 
 pub(super) struct Face {
     pub(super) id: gpui_kit::ElementId,
@@ -55,6 +68,9 @@ pub(super) struct Face {
     // A body hangs off one 1 px rail under its own header. A row already inside a fold draws no
     // second rail, so the transcript never stacks rails level after level.
     pub(super) rail: bool,
+    // The points the row sits in from the transcript's row width, so its title is cut to the room
+    // this row really has.
+    pub(super) indent: f32,
     pub(super) body: Option<AnyElement>,
 }
 
@@ -64,8 +80,8 @@ pub(super) fn state_of(tone: Tone) -> Option<&'static str> {
 }
 
 // A row's title is the one part that gives way, so it is cut on a word to the room the row has
-// left after its leading slot, its label, its badge and its right-hand slot; the tooltip carries
-// the whole title.
+// left after the points it sits in, its leading slot, its label, its badge and its right-hand
+// slot; the tooltip carries the whole title.
 fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx: &App) -> String {
     let Some(width) = width else {
         return title.to_owned();
@@ -98,14 +114,19 @@ fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx:
     cut(title, lo)
 }
 
-// The points a row's title has: the row's width less its 16-point slot, its label, its badge and
-// its right-hand slot, and the 8-point gap in front of each.
+// The points a row's title has: the row's width less the points it sits in, its 16-point slot,
+// its label, its badge and its right-hand slot, and the 8-point gap in front of each.
 fn room(face: &Face, width: f32, window: &mut Window, cx: &App) -> f32 {
     let ui = cx.theme().font_family.clone();
     let small = crate::theme::type_small(cx);
     let caption = crate::theme::type_caption(cx);
-    let mut spare =
-        width - INSET - LEAD - GAP - text_width(&face.label, &ui, small, face.weight, window) - GAP;
+    let mut spare = width
+        - face.indent
+        - INSET
+        - LEAD
+        - GAP
+        - text_width(&face.label, &ui, small, face.weight, window)
+        - GAP;
     if let Some(badge) = face.badge.as_deref() {
         spare -= GAP + BADGE_PAD + text_width(badge, &ui, caption, FontWeight::NORMAL, window);
     }
@@ -200,12 +221,12 @@ pub(super) fn face(
                 div()
                     .pt(px(6.))
                     .when(rail, |body| {
-                        body.ml(px(10.))
-                            .pl(px(13.))
+                        body.ml(px(RAIL_MARGIN))
+                            .pl(px(RAIL_PAD))
                             .border_l_1()
                             .border_color(cx.theme().border)
                     })
-                    .when(!rail, |body| body.pl(px(12.)))
+                    .when(!rail, |body| body.pl(px(NESTED_PAD)))
                     .child(body),
             )
         })

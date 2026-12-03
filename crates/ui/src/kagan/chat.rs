@@ -584,7 +584,7 @@ fn row_at(
         .unwrap_or(false);
     div()
         .pb(px(gap))
-        .child(work::row_element(&row, open, live, false, weak, window, cx))
+        .child(work::row_element(&row, open, live, 0., weak, window, cx))
         .into_any_element()
 }
 
