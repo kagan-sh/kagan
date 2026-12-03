@@ -1,22 +1,12 @@
 use super::*;
 
 #[test]
-fn a_page_reports_a_load_only_after_webkit_began_one() {
-    let mark = LoadMark {
-        armed: AtomicU64::new(1),
-        started: AtomicU64::new(0),
-    };
-    assert!(
-        !began(&mark),
-        "the address the page was built with has not begun"
-    );
-    mark.started.store(1, Relaxed);
-    assert!(began(&mark), "WebKit began the load the page was asked for");
-    mark.started.store(4, Relaxed);
-    assert!(
-        began(&mark),
-        "a later address that began is still a load that began"
-    );
+fn a_page_reports_a_committed_load() {
+    let mark = LoadMark::opening();
+    assert!(!committed(&mark), "nothing has arrived yet");
+    // What wry's `Started` event stores: the request WebKit's `Committed` answers.
+    mark.started.store(mark.armed.load(Relaxed), Relaxed);
+    assert!(committed(&mark), "a committed load is reported");
 }
 
 #[test]
