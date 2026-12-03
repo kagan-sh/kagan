@@ -682,17 +682,20 @@ fn merge(seen: &mut ToolRow, delta: ToolRow) {
     let ToolRow {
         call,
         counts,
-        lines,
         diff_body,
         to,
         ..
     } = delta;
-    seen.lines = lines.or(seen.lines);
+    // The line count follows the kind and the output, so only a delta that changes one retakes it.
+    let recount = call.output.is_some() || call.kind.is_some();
     if !call.diff.is_empty() {
         seen.counts = counts;
         seen.diff_body = diff_body;
     }
     seen.call.merge(call);
+    if recount {
+        seen.lines = kind::lines(&seen.call);
+    }
     seen.to = to;
 }
 

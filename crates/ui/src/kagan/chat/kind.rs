@@ -2,7 +2,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use kg_domain::{Timestamp, ToolCall, ToolStatus, WorkKind};
+use kg_domain::{Timestamp, ToolCall, ToolKind, ToolStatus, WorkKind};
 
 use crate::kagan::chat::part::{ToolRow, ToolStage};
 
@@ -181,8 +181,12 @@ pub(super) fn meta(kind: &WorkKind, tool: &ToolRow) -> Option<String> {
     }
 }
 
-// The lines a call's output holds, as the read row's right-hand slot counts them.
+// The lines a read's output holds, as the read row's right-hand slot counts them. Only a read's
+// row says them, so no other call pays to count.
 pub(super) fn lines(call: &ToolCall) -> Option<usize> {
+    if call.kind != Some(ToolKind::Read) {
+        return None;
+    }
     call.output
         .as_deref()
         .map(|output| unfenced(output).lines().count())
