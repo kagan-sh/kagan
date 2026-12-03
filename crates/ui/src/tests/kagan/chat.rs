@@ -2725,3 +2725,32 @@ fn a_long_tool_name_yields_so_the_rows_state_word_shows(cx: &mut TestAppContext)
         "the label yields, so the state word stays inside the row"
     );
 }
+
+#[gpui_kit::test]
+fn a_heredoc_command_reads_on_one_line(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::Completed,
+            "Ran command",
+            Some(serde_json::json!({
+                "command": "cd repo && python3 - <<'PY'\nfrom pathlib import Path\nprint(Path('src/lib.rs').read_text())\nPY"
+            })),
+            Some("ok"),
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    let name = label(cx, window, "chat-work-1");
+    assert!(
+        !name.contains('\n'),
+        "the row's title is one line, or its lines draw over its neighbours: {name:?}"
+    );
+    let one = cx.update(|cx| crate::theme::row_height(cx));
+    assert_eq!(
+        height_of(cx, window, "chat-work-1"),
+        one,
+        "a command with newlines is still one row tall"
+    );
+}

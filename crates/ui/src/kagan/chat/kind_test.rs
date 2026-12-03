@@ -111,6 +111,21 @@ fn an_unknown_agent_tool_keeps_its_kind_and_title() {
 }
 
 #[test]
+fn a_commands_title_is_one_line() {
+    let row = tool(
+        None,
+        ToolKind::Execute,
+        "Ran command",
+        serde_json::json!({"command": "cat <<'PY'\none\ntwo\nPY"}),
+    );
+    assert_eq!(
+        title(&WorkKind::Execute, &row.call).as_deref(),
+        Some("cat <<'PY' one two PY"),
+        "a heredoc's newlines would draw over the rows around it"
+    );
+}
+
+#[test]
 fn a_row_shows_a_span_only_once_it_has_run() {
     let mut row = tool(None, ToolKind::Execute, "cargo t", serde_json::json!({}));
     row.call.status = Some(ToolStatus::Pending);

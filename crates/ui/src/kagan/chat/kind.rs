@@ -125,7 +125,17 @@ pub(super) fn title(kind: &WorkKind, call: &ToolCall) -> Option<String> {
         WorkKind::Skill { name } => Some(name.clone()),
         WorkKind::Mcp { .. } | WorkKind::Think | WorkKind::Other => None,
     };
-    named.or_else(|| call.title.clone())
+    // A title the label already says is a repeat: `Used execute  execute` reads as a stutter.
+    named
+        .or_else(|| call.title.clone())
+        .filter(|title| Some(title.as_str()) != call.name.as_deref())
+        .map(|title| one_line(&title))
+}
+
+// A row's title is one line. A command may carry a heredoc, and a newline in the title would draw
+// its lines over the rows around it.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 pub(super) fn meta(kind: &WorkKind, tool: &ToolRow) -> Option<String> {
