@@ -21,14 +21,16 @@ use super::saved;
 use super::{COLUMNS, CONTEXT, CUSTOM_CONTEXT, GRID_CONTEXT, Mode, Picker, Programs};
 use super::{CloseCustomCommand, RetryPrograms};
 use crate::kagan::controls::program_key;
-use crate::kagan::controls::{CONTROL_HEIGHT, control, dispatch, note};
+use crate::kagan::controls::{CONTROL_HEIGHT, control, dispatch, hint};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 // A card is this tall: the mark on the left, the name and its caption.
 const CARD_HEIGHT: f32 = 56.;
+// The focus ring is this thick, hugging the card's accent edge.
+const RING: f32 = 2.;
 // The grid shows this many rows of cards, then scrolls: three rows hold nine cards.
-const VISIBLE_ROWS: f32 = 3.;
+const VISIBLE_ROWS: usize = 3;
 #[derive(IntoElement)]
 struct ProgramCard {
     program: Program,
@@ -121,54 +123,72 @@ impl RenderOnce for ProgramCard {
             saved::card_actions(&self.program, &self.picker, &card_group, self.selected, cx);
         let picker = self.picker.clone();
         let index = self.index;
-        h_flex()
-            .id(format!("program-{key}"))
-            .when_some(tooltip, |card, tip| {
-                card.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-            })
-            .ui_observe_as(Facts {
-                role: Role::ListBoxOption,
-                selected: Some(self.selected),
-                ..Facts::button(name.clone())
-            })
-            .group(card_group)
-            .w_full()
-            .h(px(CARD_HEIGHT))
-            .items_center()
+        // The ring lives in a wrapper with no border or padding, so its negative inset measures
+        // from the card's own edge and the grid clips nothing on the sides.
+        div()
             .relative()
-            .rounded(cx.theme().radius_lg)
-            .when(self.focused, gpui_kit::Styled::border_2)
-            .when(!self.focused, gpui_kit::Styled::border_1)
-            .border_color(if self.focused {
-                cx.theme().ring
-            } else if self.selected {
-                cx.theme().accent
-            } else {
-                cx.theme().border
-            })
-            .when(self.selected, |card| {
-                // The chosen card's own bar, inside the corner so it reads as chosen, not hovered.
-                card.bg(cx.theme().secondary).child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top(px(8.))
-                        .bottom(px(8.))
-                        .w(px(2.))
-                        .bg(crate::theme::brand_color(cx)),
-                )
-            })
-            .on_click(move |_, window, cx| {
-                _ = picker.update(cx, |this, cx| this.pick(index, window, cx));
-            })
-            .child(CardBody {
-                program: self.program,
-                key: key.clone(),
-                name,
-                label,
-                caption,
-            })
-            .children(actions)
+            .w_full()
+            .child(
+                h_flex()
+                    .id(format!("program-{key}"))
+                    .when_some(tooltip, |card, tip| {
+                        card.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    })
+                    .ui_observe_as(Facts {
+                        role: Role::ListBoxOption,
+                        selected: Some(self.selected),
+                        ..Facts::button(name.clone())
+                    })
+                    .group(card_group)
+                    .w_full()
+                    .h(px(CARD_HEIGHT))
+                    .items_center()
+                    .relative()
+                    .rounded(cx.theme().radius_lg)
+                    .border_1()
+                    .border_color(if self.selected {
+                        cx.theme().accent
+                    } else {
+                        cx.theme().border
+                    })
+                    .when(self.selected, |card| {
+                        // The chosen card's own bar, inside the corner so it reads as chosen, not
+                        // hovered.
+                        card.bg(cx.theme().secondary).child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top(px(8.))
+                                .bottom(px(8.))
+                                .w(px(2.))
+                                .bg(crate::theme::brand_color(cx)),
+                        )
+                    })
+                    .on_click(move |_, window, cx| {
+                        _ = picker.update(cx, |this, cx| this.pick(index, window, cx));
+                    })
+                    .child(CardBody {
+                        program: self.program,
+                        key: key.clone(),
+                        name,
+                        label,
+                        caption,
+                    })
+                    .children(actions),
+            )
+            // Its own frame just outside the accent edge, so the chosen card keeps that edge
+            // while the grid has the keyboard.
+            .children(self.focused.then(|| {
+                div()
+                    .absolute()
+                    .top(px(-RING))
+                    .left(px(-RING))
+                    .right(px(-RING))
+                    .bottom(px(-RING))
+                    .border_2()
+                    .border_color(cx.theme().ring)
+                    .rounded(cx.theme().radius_lg + px(RING))
+            }))
     }
 }
 
@@ -264,11 +284,12 @@ impl Picker {
         let gap = space(SpaceStep::Md, cx);
         // The custom command's fields sit under the grid, so its grid folds to one row of cards.
         let rows = if self.mode == Mode::Custom {
-            1.
+            1
         } else {
             VISIBLE_ROWS
         };
-        let height = px(rows * CARD_HEIGHT + (rows - 1.) * gap);
+        let rows_drawn = f32::from(u16::try_from(rows).unwrap_or(1));
+        let height = rows_drawn * CARD_HEIGHT + (rows_drawn - 1.) * gap;
         let picker: WeakEntity<Picker> = cx.weak_entity();
         let cards = &self.cards;
         let columns = self.cards.columns.clamp(1, usize::from(COLUMNS));
@@ -287,7 +308,12 @@ impl Picker {
             // narrowing the grid moves the cards to two a row, so names still read.
             .grid_cols(u16::try_from(columns).unwrap_or(COLUMNS))
             .gap(px(gap))
-            .max_h(height);
+            // The padding and its equal negative margin are the room the focus ring paints in, so
+            // the cards sit exactly where they did and the scroll never clips the ring's top or
+            // bottom. The ring's sides need no room: this scroll clips only downwards.
+            .py(px(RING))
+            .my(px(-RING))
+            .max_h(px(height + 2. * RING));
         for (index, program) in cards.search.matches.iter().enumerate() {
             grid = grid.child(ProgramCard {
                 program: program.clone(),
@@ -297,7 +323,31 @@ impl Picker {
                 picker: picker.clone(),
             });
         }
-        grid.into_any_element()
+        // More cards than the grid shows: the third row fades into the form, so the grid reads
+        // as scrollable and the count is not the only cue.
+        let more = cards.search.matches.len() > rows * columns;
+        div()
+            .relative()
+            .w_full()
+            .child(grid)
+            .when(more, |frame| {
+                frame.child(
+                    div()
+                        .id("program-more")
+                        .ui_container()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(px(16.))
+                        .bg(gpui_kit::linear_gradient(
+                            0.,
+                            gpui_kit::linear_color_stop(cx.theme().background.opacity(0.), 0.),
+                            gpui_kit::linear_color_stop(cx.theme().background, 1.),
+                        )),
+                )
+            })
+            .into_any_element()
     }
 }
 
@@ -389,7 +439,7 @@ impl Render for Picker {
             )
             .child(body)
             .when_some(reason, |this, reason| {
-                this.child(note("program-reason", reason, muted, cx))
+                this.child(hint("program-reason", reason, muted, cx))
             })
             .when_some(self.notice.clone(), |this, text| {
                 this.child(saved::notice(text, cx))

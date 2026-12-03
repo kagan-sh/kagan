@@ -1167,46 +1167,16 @@ fn painted_border(
     window: AnyWindowHandle,
     id: &str,
 ) -> Option<gpui_kit::Hsla> {
-    let (x, y, width, height) = bounds(cx, window, id)?;
-    cx.update_window(window, |_, window, _| {
-        // Quads are in device pixels; the element bounds are in points.
-        let scale = window.scale_factor();
-        window
-            .painted_quads()
-            .into_iter()
-            .find(|quad| {
-                let bounds = quad.bounds;
-                let (qx, qy) = (
-                    bounds.origin.x.as_f32() / scale,
-                    bounds.origin.y.as_f32() / scale,
-                );
-                let (qw, qh) = (
-                    bounds.size.width.as_f32() / scale,
-                    bounds.size.height.as_f32() / scale,
-                );
-                quad.border_widths.top.as_f32() > 0.
-                    && (qx - x).abs() < 1.
-                    && (qy - y).abs() < 1.
-                    && (qw - width).abs() < 1.
-                    && (qh - height).abs() < 1.
-            })
-            .map(|quad| quad.border_color)
-    })
-    .unwrap()
+    painted_borders(cx, window, id).first().copied()
 }
 
-// The chosen card keeps a 1-point accent edge at rest; keyboard focus adds its own 2-point ring,
-// so a person never reads the choice as the focus box.
-// Every border colour the window paints on the quads that cover the element's bounds.
+// Every border colour the window paints on the quads that cover the bounds, in points.
 #[cfg(unix)]
-fn painted_borders(
+fn painted_borders_at(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
-    id: &str,
+    (x, y, width, height): (f32, f32, f32, f32),
 ) -> Vec<gpui_kit::Hsla> {
-    let Some((x, y, width, height)) = bounds(cx, window, id) else {
-        return Vec::new();
-    };
     cx.update_window(window, |_, window, _| {
         let scale = window.scale_factor();
         window
@@ -1226,6 +1196,21 @@ fn painted_borders(
     .unwrap()
 }
 
+// Every border colour the window paints on the quads that cover the element's bounds.
+#[cfg(unix)]
+fn painted_borders(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    id: &str,
+) -> Vec<gpui_kit::Hsla> {
+    let Some(bounds) = bounds(cx, window, id) else {
+        return Vec::new();
+    };
+    painted_borders_at(cx, window, bounds)
+}
+
+// The chosen card keeps a 1-point accent edge at rest; keyboard focus adds its own 2-point ring
+// just outside that edge, so a person never reads the choice as the focus box.
 #[cfg(unix)]
 #[gpui_kit::test]
 fn the_selected_card_is_not_the_focused_card(cx: &mut TestAppContext) {
@@ -1251,15 +1236,52 @@ fn the_selected_card_is_not_the_focused_card(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         label(cx, window, &format!("program-name-{shell}")) == "Shell, selected"
     });
-    let focused = painted_borders(cx, window, &format!("program-{shell}"));
+    let card = format!("program-{shell}");
     assert!(
-        focused.contains(&ring),
-        "the focused chosen card draws the ring"
+        painted_borders(cx, window, &card).contains(&accent),
+        "the focused chosen card keeps its accent edge"
     );
+    let (x, y, width, height) = bounds(cx, window, &card).expect("the chosen card");
+    let ring_bounds = (x - 2., y - 2., width + 4., height + 4.);
     assert!(
-        !focused.contains(&accent),
-        "focus takes the card's edge, so the two states do not read alike"
+        painted_borders_at(cx, window, ring_bounds).contains(&ring),
+        "the focus ring is its own frame just outside the accent edge"
     );
+}
+
+// A list longer than the grid fades at its cut, so the rows below it read as reachable.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_program_list_longer_than_the_grid_fades_at_its_cut(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["codex"]);
+    for n in 0..10 {
+        let saved = cx.update(|cx| {
+            Workspace::dispatch(
+                Op::Program(ProgramOp::Save {
+                    name: format!("Prog{n:02}"),
+                    line: format!("codex --p{n:02}"),
+                }),
+                cx,
+            )
+        });
+        cx.foreground_executor().block_test(saved).unwrap();
+    }
+    start_in_plain_folder(cx, window, data.path());
+    search(cx, window, &kagan, "codex");
+    wait_until(cx, |cx| shows(cx, window, "program-list"));
+    assert!(
+        shows(cx, window, "program-more"),
+        "the grid says more cards are below the cut"
+    );
+    // A card is laid out below the grid's own height, so the grid scrolls to reach it.
+    let (_, grid_y, _, grid_height) = bounds(cx, window, "program-list").expect("the grid");
+    let cut = grid_y + grid_height - 1.;
+    let below = (0..10).any(|n| {
+        bounds(cx, window, &format!("program-saved-Prog{n:02}"))
+            .is_some_and(|(_, y, _, _)| y >= cut)
+    });
+    assert!(below, "a tenth card sits below the grid's {cut}");
 }
 
 // Under 600 points of column the cards read two a row, so a long name still fits.
