@@ -1,5 +1,5 @@
 use super::*;
-use kg_domain::{EventKind, ThreadId};
+use kg_domain::{EventKind, ThreadId, ToolDiff};
 
 fn event(seq: u64, kind: EventKind) -> Event {
     Event {
@@ -12,6 +12,24 @@ fn event(seq: u64, kind: EventKind) -> Event {
 
 fn tool(seq: u64, kind: ToolKind, status: ToolStatus) -> Event {
     call(seq, &format!("call-{seq}"), kind, status, None)
+}
+
+fn diffed(seq: u64, status: ToolStatus, diff: Vec<ToolDiff>) -> Event {
+    event(
+        seq,
+        EventKind::Tool(ToolCall {
+            id: "t1".into(),
+            name: None,
+            kind: Some(ToolKind::Edit),
+            title: Some("Edited file".into()),
+            status: Some(status),
+            input: None,
+            output: None,
+            diff,
+            locations: Vec::new(),
+            approval: None,
+        }),
+    )
 }
 
 fn call(
@@ -268,12 +286,92 @@ fn a_read_row_counts_the_output_it_received() {
 }
 
 #[test]
+fn a_commands_output_leaves_the_line_count_unset() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&call(
+        1,
+        "t1",
+        ToolKind::Execute,
+        ToolStatus::InProgress,
+        None,
+    ));
+    transcript.absorb(&event(
+        2,
+        EventKind::Tool(ToolCall {
+            id: "t1".into(),
+            name: None,
+            kind: None,
+            title: None,
+            status: Some(ToolStatus::Completed),
+            input: None,
+            output: Some("one\ntwo\nthree".into()),
+            diff: Vec::new(),
+            locations: Vec::new(),
+            approval: None,
+        }),
+    ));
+    let RowKind::Work(tool) = &transcript.rows[0].kind else {
+        panic!("the command");
+    };
+    assert_eq!(
+        tool.lines, None,
+        "only a read's row says a line count, so a command never pays to count"
+    );
+}
+
+#[test]
+fn a_new_diff_replaces_the_counts_and_the_body() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&diffed(
+        1,
+        ToolStatus::InProgress,
+        vec![ToolDiff {
+            path: "a.ts".into(),
+            old: Some("one\ntwo".into()),
+            new: "one\nthree".into(),
+        }],
+    ));
+    let RowKind::Work(first) = &transcript.rows[0].kind else {
+        panic!("the edit");
+    };
+    assert_eq!(first.counts, (1, 1), "the first diff's counts");
+    let before = first.diff_body.as_ref().expect("the first diff's body");
+    assert!(
+        before.lines.iter().any(|line| line == "+three"),
+        "the body shows the line the first diff added"
+    );
+    let before = before.clone();
+    transcript.absorb(&diffed(
+        2,
+        ToolStatus::Completed,
+        vec![ToolDiff {
+            path: "a.ts".into(),
+            old: Some("one\ntwo".into()),
+            new: "one\nthree\nfour".into(),
+        }],
+    ));
+    let RowKind::Work(tool) = &transcript.rows[0].kind else {
+        panic!("the edit");
+    };
+    assert_eq!(tool.counts, (2, 1), "the second diff's counts take over");
+    let after = tool.diff_body.as_ref().expect("the second diff's body");
+    assert_ne!(
+        after.lines, before.lines,
+        "the second diff's body takes over"
+    );
+    assert!(
+        after.lines.iter().any(|line| line == "+four"),
+        "the body shows the line the second diff added"
+    );
+}
+
+#[test]
 fn a_diff_body_keeps_the_lines_it_shows_and_says_when_more_wait() {
     let mut transcript = Transcript::default();
     let diff = vec![ToolDiff {
         path: "a.ts".into(),
-        old: Some("old\n".repeat(200)),
-        new: "new\n".repeat(200),
+        old: Some("old\nsame\n".repeat(100)),
+        new: "new\nsame\n".repeat(100),
     }];
     transcript.absorb(&event(
         1,
@@ -319,10 +417,10 @@ fn a_diff_body_keeps_the_lines_it_shows_and_says_when_more_wait() {
     );
     assert!(body.more, "the body says its diff holds more");
     assert!(
-        body.lines.iter().any(|line| line.starts_with('+')),
-        "the lines it keeps are the ones the diff says"
+        body.lines.iter().any(|line| line == "+new"),
+        "the lines it keeps are the ones the diff added"
     );
-    assert_eq!(tool.counts, (200, 200), "the row counts the whole diff");
+    assert_eq!(tool.counts, (100, 100), "the row counts the whole diff");
 }
 
 #[test]
