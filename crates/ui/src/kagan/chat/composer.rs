@@ -144,7 +144,12 @@ pub(super) fn composer(
     }
     let cards = super::above::stack(view, window, cx);
     let queued = super::queue::rows(view, cx);
-    let place = match view.asked(cx) {
+    let asked = view.asked(cx);
+    // The popover belongs to the chip it covers; when the box or the chip goes, it goes with them.
+    if (asked.is_some() || !shown.chip()) && view.option_menu.is_some() {
+        view.option_menu = None;
+    }
+    let place = match asked {
         Some((asked, total)) => {
             view.asking = true;
             asked_card(view, asked, total, window, cx)
@@ -288,7 +293,7 @@ fn toolbar(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> An
         .items_center()
         .gap_2()
         .min_w_0()
-        .children(super::mode::chips(view, shown, cx))
+        .children(super::mode::controls(view, shown, cx))
         .children(crate::kagan::header::prompt(cx))
         .children(menu)
         .child(div().flex_1())

@@ -1,3 +1,5 @@
+use kg_domain::MODE_CATEGORY;
+
 use super::*;
 
 fn two(option_id: &str, name: &str, current: &str, values: &[(&str, &str)]) -> ThreadOption {

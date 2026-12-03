@@ -1,28 +1,35 @@
-//! The in-chat overlay for an option group too long to read by eye: a search field, the count of
-//! what the query leaves, and one row per value.
+//! The one popover a model chip opens: a search over the models, the model group's rows, and every
+//! other group the agent offers as its own section.
 
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::popover::Popover;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{FocusableExt as _, Sizable as _, v_flex};
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Role, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
+    Anchor, AnyElement, App, AppContext as _, Context, ElementId, Entity, Focusable as _,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
+    div, px,
 };
-use kg_domain::{ModeRisk, ThreadOption, ThreadOptionValue};
+use kg_domain::{ThreadOption, ThreadOptionValue};
 
 use super::ChatView;
 use super::mode;
+use crate::kagan::controls::{Selected, control, segment};
 use crate::kagan::search::Search;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-const WIDTH: f32 = 320.;
-const HEIGHT: f32 = 360.;
-const ROW: f32 = 32.;
+const WIDTH: f32 = 480.;
+const LIST_MAX: f32 = 240.;
+const CARD_MAX: f32 = 560.;
+pub(super) const ROW: f32 = 32.;
+const SEARCH: &str = "Search models";
 
 // A value matches on its name or on the agent's description of it.
 fn keeps(value: &ThreadOptionValue, needle: &str) -> bool {
@@ -33,26 +40,27 @@ fn keeps(value: &ThreadOptionValue, needle: &str) -> bool {
             .is_some_and(|description| description.to_lowercase().contains(needle))
 }
 
-fn placeholder(option: &ThreadOption) -> String {
-    format!("Search {}", option.name.to_lowercase())
-}
-
 pub(super) struct Menu {
-    pub(super) option: ThreadOption,
-    pub(super) search: Search<ThreadOptionValue>,
+    // The model group the field filters, when the agent offers one.
+    model: Option<ThreadOption>,
+    search: Search<ThreadOptionValue>,
     input: Entity<InputState>,
     scroll: ScrollHandle,
     _watch: Subscription,
 }
 
 impl Menu {
-    // One menu per open: the query starts empty, so the whole group is there.
+    // One popover per open: the query starts empty, so the whole list is there.
     pub(super) fn new(
-        option: &ThreadOption,
+        options: &[ThreadOption],
         window: &mut Window,
         cx: &mut Context<ChatView>,
     ) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder(option)));
+        let model = options
+            .iter()
+            .find(|option| option.id == mode::MODEL)
+            .cloned();
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(SEARCH));
         let watch = cx.subscribe(&input, |this, input, event, cx| {
             if matches!(event, InputEvent::Change) {
                 let query = input.read(cx).value().to_string();
@@ -63,9 +71,11 @@ impl Menu {
             }
         });
         let mut search = Search::default();
-        search.set_all(option.values.clone(), keeps);
+        if let Some(model) = &model {
+            search.set_all(model.values.clone(), keeps);
+        }
         Self {
-            option: option.clone(),
+            model,
             search,
             input,
             scroll: ScrollHandle::new(),
@@ -88,57 +98,359 @@ impl Menu {
     }
 }
 
-pub(super) fn card(
-    menu: &Menu,
+// The words the chip says and the values behind them: the model, and the effort after it.
+struct Headline<'a> {
+    primary: &'a ThreadOption,
+    value: ThreadOptionValue,
+    effort: Option<ThreadOptionValue>,
+    name: String,
+    shown: String,
+    tip: String,
+}
+
+fn headline<'a>(rest: &'a [&'a ThreadOption]) -> Headline<'a> {
+    let primary = rest
+        .iter()
+        .copied()
+        .find(|option| option.id == mode::MODEL)
+        .unwrap_or(rest[0]);
+    let value = mode::current(primary);
+    let mut name = format!("{}: {}", primary.name, value.name);
+    let mut shown = value.name.clone();
+    let mut tip = mode::describe(primary, &value);
+    let effort = rest
+        .iter()
+        .copied()
+        .find(|option| option.id == mode::EFFORT && option.id != primary.id)
+        .and_then(|option| {
+            let picked = option.current()?.clone();
+            name = format!("{name}, {}: {}", option.name, picked.name);
+            shown = format!("{shown} {}", picked.name);
+            tip = format!("{tip}. {}: {}", option.name, picked.name);
+            Some(picked)
+        });
+    tip = format!("{tip}. Opens every option the agent offers.");
+    Headline {
+        primary,
+        value,
+        effort,
+        name,
+        shown,
+        tip,
+    }
+}
+
+// The model in normal ink and the effort after it, in muted ink, behind one caret. One click
+// opens every group the agent offers, so the bar is one control rather than one per group.
+pub(super) fn model_chip(
+    rest: &[&ThreadOption],
+    open: bool,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
+    let Headline {
+        primary,
+        value,
+        effort,
+        name,
+        shown,
+        tip,
+    } = headline(rest);
+    let muted = cx.theme().muted_foreground;
+    let button = Button::new("chat-model-chip-button")
+        .small()
+        .min_w_0()
+        .flex_shrink(1.)
+        .ghost()
+        .accessibility_label(SharedString::from(name.clone()))
+        .tooltip(tip)
+        .dropdown_caret(true)
+        .child(
+            h_flex()
+                .min_w_0()
+                .items_center()
+                .gap_1()
+                .child(Icon::new(mode::icon(primary)).xsmall().text_color(muted))
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(value.name.clone()),
+                )
+                .children(effort.map(|picked| {
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .text_color(muted)
+                        .child(picked.name.clone())
+                })),
+        );
+    let weak = cx.weak_entity();
+    let opened = weak.clone();
+    let content = weak.clone();
+    let escape = weak.clone();
+    div()
+        .id("chat-model-chip")
+        .ui_observe_as(Facts {
+            value: Some(shown.into()),
+            ..Facts::button(name)
+        })
+        .min_w_0()
+        .flex_shrink(1.)
+        .capture_key_down(move |event: &KeyDownEvent, window, cx| {
+            if event.keystroke.key == "escape" {
+                cx.stop_propagation();
+                _ = escape.update(cx, |this, cx| this.close_option_menu(window, cx));
+            }
+        })
+        .child(
+            Popover::new("chat-options-popover")
+                .anchor(Anchor::BottomLeft)
+                .appearance(false)
+                .open(open)
+                .on_open_change(move |open, window, cx| {
+                    _ = opened.update(cx, |this, cx| {
+                        if *open {
+                            this.open_option_menu(window, cx);
+                        } else {
+                            this.close_option_menu(window, cx);
+                        }
+                    });
+                })
+                .trigger(button)
+                .content(move |_, _, cx| {
+                    content
+                        .update(cx, |this, cx| {
+                            this.option_menu
+                                .as_ref()
+                                .map(|menu| card(menu, &this.transcript.options, &content, cx))
+                        })
+                        .ok()
+                        .flatten()
+                        .unwrap_or_else(|| div().into_any_element())
+                }),
+        )
+        .into_any_element()
+}
+
+// A group whose two values are one off and one on, in the popover: the group's icon and name,
+// and the switch at the row's right. A click sends the other value through `ThreadOp::Option`.
+fn toggle_row(
+    option: &ThreadOption,
     weak: &WeakEntity<ChatView>,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
+    let value = mode::current(option);
+    let Some(ends) = mode::switch(option) else {
+        return div().into_any_element();
+    };
+    let live = value.value == ends.on.value;
+    let target = if live { ends.off } else { ends.on };
+    let (target_value, option_id) = (target.value.clone(), option.id.clone());
+    let weak = weak.clone();
+    let label = SharedString::from(format!("{}: {}", option.name, value.name));
+    let tip = format!(
+        "{}. {}",
+        mode::describe(option, &value),
+        if live { "Turn it off." } else { "Turn it on." }
+    );
     let muted = cx.theme().muted_foreground;
-    let query = !menu.search.query.trim().is_empty();
-    let rows: Vec<AnyElement> = menu
-        .search
-        .matches
-        .iter()
-        .enumerate()
-        .map(|(index, value)| row(menu, value, index, weak, cx))
-        .collect();
-    // The list takes whatever the card has left after the field and the count line, so a query
-    // can never push the last row past the card's floor.
-    let list = v_flex()
-        .id("chat-option-list")
-        .track_scroll(&menu.scroll)
+    h_flex()
+        .id(format!("chat-toggle-row-{}", option.id))
+        .min_h(px(ROW))
+        .px_2()
+        .items_center()
+        .gap_2()
+        .child(Icon::new(mode::icon(option)).xsmall().text_color(muted))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(option.name.clone()),
+        )
+        .child(control(
+            format!("chat-toggle-{}", option.id),
+            Facts {
+                role: Role::Switch,
+                selected: Some(live),
+                value: Some(value.name.clone().into()),
+                ..Facts::button(label.clone())
+            },
+            Switch::new(ElementId::Name(
+                format!("chat-toggle-{}-switch", option.id).into(),
+            ))
+            .checked(live)
+            .accessibility_label(label)
+            .tooltip(tip)
+            .on_click(move |_, _, cx| mode::send(&weak, &option_id, &target_value, cx)),
+        ))
+        .into_any_element()
+}
+
+// Any other group the agent offers: its own titled section and one pill per value, the value in
+// force filled. A section never becomes a chip of its own.
+fn section(
+    option: &ThreadOption,
+    weak: &WeakEntity<ChatView>,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
+    let id = format!("chat-group-{}", option.id);
+    let title = title(option.name.clone(), &format!("{id}-title"), cx);
+    let pills = h_flex()
+        .flex_wrap()
+        .gap_1()
+        .px_2()
+        .children(option.values.iter().map(|value| {
+            let chosen = value.value == option.value;
+            let pill = format!("{id}-{}", value.value);
+            let picked = weak.clone();
+            let option_id = option.id.clone();
+            let picked_value = value.value.clone();
+            control(
+                pill.clone(),
+                Facts {
+                    role: Role::RadioButton,
+                    selected: Some(chosen),
+                    value: Some(value.name.clone().into()),
+                    ..Facts::button(format!("{}: {}", option.name, value.name))
+                },
+                segment(
+                    ElementId::Name(format!("{pill}-button").into()),
+                    if chosen { Selected::Yes } else { Selected::No },
+                    cx,
+                )
+                .label(value.name.clone())
+                .tooltip(
+                    value
+                        .description
+                        .clone()
+                        .unwrap_or_else(|| value.name.clone()),
+                )
+                .on_click(move |_, _, cx| mode::send(&picked, &option_id, &picked_value, cx)),
+            )
+        }));
+    v_flex()
+        .id(id)
+        .border_t_1()
+        .border_color(cx.theme().border)
+        .pb_1()
+        .child(title)
+        .child(pills)
+        .into_any_element()
+}
+
+pub(super) fn card(
+    menu: &Menu,
+    options: &[ThreadOption],
+    weak: &WeakEntity<ChatView>,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
+    // The card is the observed element, so its id is what `kg ui` finds; the body inside it is
+    // the one scroll area, which keeps a long set of groups from running past the window.
+    let mut card = v_flex()
+        .id("chat-option-body")
         .overflow_y_scrollbar()
-        .flex_1()
-        .min_h_0()
-        .children(rows);
-    let count = query.then(|| {
-        div()
-            .id("chat-option-count")
-            .ui_observe_as(Facts::label(
-                "Matches",
-                format!("{} of {}", menu.search.matches.len(), menu.search.all.len()),
-            ))
-            .px_2()
-            .pb_1()
-            .type_caption(cx)
-            .text_color(muted)
-            .child(format!(
-                "{} of {}",
-                menu.search.matches.len(),
-                menu.search.all.len()
-            ))
-            .into_any_element()
-    });
-    let weak_keys = weak.clone();
+        .max_h(px(CARD_MAX))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .pb(px(space(SpaceStep::Sm, cx)));
+    if let Some(model) = &menu.model {
+        let query = !menu.search.query.trim().is_empty();
+        let rows: Vec<AnyElement> = menu
+            .search
+            .matches
+            .iter()
+            .enumerate()
+            .map(|(index, value)| row(menu, model, value, index, weak, cx))
+            .collect();
+        let count = query.then(|| {
+            div()
+                .id("chat-option-count")
+                .ui_observe_as(Facts::label(
+                    "Matches",
+                    format!("{} of {}", menu.search.matches.len(), menu.search.all.len()),
+                ))
+                .px_2()
+                .pb_1()
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child(format!(
+                    "{} of {}",
+                    menu.search.matches.len(),
+                    menu.search.all.len()
+                ))
+                .into_any_element()
+        });
+        card = card
+            .child(search(menu, weak, cx))
+            .children(count)
+            .child(title(model.name.clone(), "chat-model-title", cx))
+            // The list takes the height cap and scrolls inside it, so a model at the end of a
+            // long list is one arrow key away.
+            .child(
+                v_flex()
+                    .id("chat-option-list")
+                    .track_scroll(&menu.scroll)
+                    .overflow_y_scrollbar()
+                    .max_h(px(LIST_MAX))
+                    .children(rows),
+            );
+    }
+    for option in options.iter().filter(|option| {
+        !option.is_mode() && option.id != mode::MODEL && option.current().is_some()
+    }) {
+        card = if mode::switch(option).is_some() {
+            card.child(toggle_row(option, weak, cx))
+        } else {
+            card.child(section(option, weak, cx))
+        };
+    }
+    v_flex()
+        .id("chat-option-overlay")
+        .ui_container()
+        .w(px(WIDTH))
+        .max_h(px(CARD_MAX))
+        .overflow_hidden()
+        .rounded(px(crate::theme::radius_lg(cx)))
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().popover)
+        .shadow_md()
+        .child(card)
+        .into_any_element()
+}
+
+// A group's name over its control, in caption type. A section reads as one part of the popover
+// without a chip of its own.
+pub(super) fn title(text: String, id: &str, cx: &App) -> AnyElement {
+    div()
+        .id(id.to_owned())
+        .px_2()
+        .pt_2()
+        .pb_1()
+        .type_caption(cx)
+        .text_color(cx.theme().muted_foreground)
+        .ui_observe_as(Facts::label(text.clone(), text.clone()))
+        .child(text)
+        .into_any_element()
+}
+
+fn search(menu: &Menu, weak: &WeakEntity<ChatView>, cx: &Context<ChatView>) -> AnyElement {
+    let keys = weak.clone();
     // The card pads, so the field's border and every row's text share one left edge; the field's
     // own inset then comes only from the kit.
-    let input = div()
+    div()
         .pt(px(space(SpaceStep::Sm, cx)))
         .pb(px(space(SpaceStep::Sm, cx)))
         .child(
             div()
                 .id("chat-option-search")
-                .ui_observe_as(Facts::input(placeholder(&menu.option), &menu.input, cx))
+                .ui_observe_as(Facts::input(SEARCH, &menu.input, cx))
                 .child(
                     Input::new(&menu.input)
                         .focus_ring(false)
@@ -152,51 +464,35 @@ pub(super) fn card(
                 return;
             }
             cx.stop_propagation();
-            _ = weak_keys.update(cx, |this, cx| match key {
+            _ = keys.update(cx, |this, cx| match key {
                 "up" => this.option_menu_step(-1, cx),
                 "down" => this.option_menu_step(1, cx),
                 "enter" => this.option_menu_pick(window, cx),
                 _ => this.close_option_menu(window, cx),
             });
-        });
-    v_flex()
-        .id("chat-option-overlay")
-        .ui_container()
-        .w(px(WIDTH))
-        .max_h(px(HEIGHT))
-        .rounded(px(crate::theme::radius_lg(cx)))
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().popover)
-        .shadow_md()
-        .px(px(space(SpaceStep::Sm, cx)))
-        .pb(px(space(SpaceStep::Sm, cx)))
-        .child(input)
-        .children(count)
-        .child(list)
+        })
         .into_any_element()
 }
 
 fn row(
     menu: &Menu,
+    model: &ThreadOption,
     value: &ThreadOptionValue,
     index: usize,
     weak: &WeakEntity<ChatView>,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let muted = cx.theme().muted_foreground;
-    let chosen = value.value == menu.option.value;
-    let risky = menu.option.is_mode() && ModeRisk::of(&value.value, &value.name);
+    let chosen = value.value == model.value;
     let selected = menu.search.cursor == index;
-    let id = format!("chat-option-row-{}-{}", menu.option.id, value.value);
+    let id = format!("chat-option-row-{}-{}", model.id, value.value);
     let text = format!("{id}-text");
     let check = format!("{id}-check");
     let mark = format!("{id}-risk");
     let observed = value.name.clone();
     let picked = weak.clone();
-    let option = menu.option.id.clone();
+    let option = model.id.clone();
     let picked_value = value.value.clone();
-    let picked_name = value.name.clone();
     let row = div()
         .id(SharedString::from(id))
         .min_h(px(ROW))
@@ -209,7 +505,7 @@ fn row(
         .when(selected, |row| row.bg(cx.theme().list_hover))
         .on_click(move |_, window, cx| {
             _ = picked.update(cx, |this, cx| {
-                this.pick_option(&option, &picked_value, &picked_name, window, cx);
+                this.pick_option(&option, &picked_value, window, cx);
             });
         })
         .child(
@@ -218,7 +514,7 @@ fn row(
                 .ui_container()
                 .flex_1()
                 .min_w_0()
-                .child(super::mode::value_line(value, risky, &mark, cx)),
+                .child(mode::value_line(value, false, &mark, cx)),
         )
         .when(chosen, |row| {
             row.child(
@@ -233,7 +529,7 @@ fn row(
             )
         })
         .ui_observe_as(Facts {
-            role: Role::MenuItem,
+            role: gpui_kit::Role::MenuItem,
             selected: Some(chosen),
             ..Facts::button(observed)
         });
@@ -241,14 +537,11 @@ fn row(
 }
 
 impl ChatView {
-    pub(super) fn open_option_menu(
-        &mut self,
-        option: &ThreadOption,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let menu = Menu::new(option, window, cx);
-        menu.focus(window, cx);
+    pub(super) fn open_option_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let menu = Menu::new(&self.transcript.options, window, cx);
+        if menu.model.is_some() {
+            menu.focus(window, cx);
+        }
         self.option_menu = Some(menu);
         cx.notify();
     }
@@ -269,32 +562,24 @@ impl ChatView {
         let Some(menu) = self.option_menu.as_ref() else {
             return;
         };
+        let Some(model) = menu.model.as_ref() else {
+            return;
+        };
         let Some(value) = menu.selected() else {
             return;
         };
-        let option = menu.option.id.clone();
-        let name = value.name.clone();
-        self.pick_option(&option, &value.value, &name, window, cx);
+        let option = model.id.clone();
+        self.pick_option(&option, &value.value, window, cx);
     }
 
     pub(super) fn pick_option(
         &mut self,
         option: &str,
         value: &str,
-        name: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let risky = self
-            .option_menu
-            .as_ref()
-            .is_some_and(|menu| menu.option.is_mode())
-            && ModeRisk::of(value, name);
         self.close_option_menu(window, cx);
-        if risky {
-            mode::ask(&cx.weak_entity(), name, option, value, window, cx);
-        } else {
-            self.choose(option.to_owned(), value.to_owned(), cx);
-        }
+        self.choose(option.to_owned(), value.to_owned(), cx);
     }
 }

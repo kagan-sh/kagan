@@ -1,18 +1,17 @@
-//! One chip per option the agent offers, and the menu that changes it.
+//! The composer's mode control, and the helpers the model chip's popover shares with it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, ClickEvent, Context, ElementId, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Role, SharedString, Styled as _, WeakEntity, Window, div, px,
 };
-use kg_domain::{MODE_CATEGORY, ModeRisk, ThreadOption, ThreadOptionValue};
+use kg_domain::{ModeRisk, ThreadOption, ThreadOptionValue};
 
 use super::ChatView;
 use super::composer::Shown;
@@ -21,65 +20,76 @@ use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-// A group longer than this opens the searchable overlay instead of a menu.
-const SEARCH_FROM: usize = 8;
+pub(super) const MODEL: &str = "model";
+pub(super) const EFFORT: &str = "thought_level";
 
 // The words agents give the two ends of one switch, checked on a value's id and its name.
 const OFF_WORDS: [&str; 3] = ["off", "false", "disabled"];
 const ON_WORDS: [&str; 3] = ["on", "true", "enabled"];
 
-// The agent's own word for each option it offers, one chip each, in the order the session lists
-// them: mode first, then model, then effort, then any other group. Each chip opens only its own
-// group's menu, so mode, model and effort are three controls rather than three headings in one.
-pub(super) fn chips(view: &ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
+// The bar holds the mode and then one model chip. The mode is a control of its own, so a mode
+// that lets the agent act without asking stays visible in the bar instead of hiding under a chip.
+pub(super) fn controls(
+    view: &ChatView,
+    shown: &Shown,
+    cx: &mut Context<ChatView>,
+) -> Vec<AnyElement> {
     if !shown.chip() {
         return Vec::new();
     }
-    let mut options: Vec<&ThreadOption> = view
+    let offered: Vec<&ThreadOption> = view
         .transcript
         .options
         .iter()
         .filter(|option| option.current().is_some())
         .collect();
-    options.sort_by_key(|option| rank(option));
-    options
-        .into_iter()
-        .filter_map(|option| {
-            let current = option.current()?.clone();
-            let open = view
-                .option_menu
-                .as_ref()
-                .is_some_and(|menu| menu.option.id == option.id);
-            Some(chip(option, &current, open, cx))
-        })
-        .collect()
+    let mut controls: Vec<AnyElement> = offered
+        .iter()
+        .filter(|option| option.is_mode())
+        .map(|option| value_chip(option, &current(option), cx))
+        .collect();
+    let rest: Vec<&ThreadOption> = offered
+        .iter()
+        .copied()
+        .filter(|option| !option.is_mode())
+        .collect();
+    if !rest.is_empty() {
+        controls.push(super::option_menu::model_chip(
+            &rest,
+            view.option_menu.is_some(),
+            cx,
+        ));
+    }
+    controls
 }
 
-fn rank(option: &ThreadOption) -> u8 {
-    match option.id.as_str() {
-        MODE_CATEGORY => 0,
-        "model" => 1,
-        "thought_level" => 2,
-        _ => 3,
-    }
+pub(super) fn current(option: &ThreadOption) -> ThreadOptionValue {
+    option
+        .current()
+        .cloned()
+        .unwrap_or_else(|| ThreadOptionValue {
+            value: option.value.clone(),
+            name: option.value.clone(),
+            description: None,
+        })
 }
 
 // The icon that stands for a group. The group's word is in the tooltip and the name, so a person
 // who cannot see the icon still hears it.
-fn icon(option: &ThreadOption) -> IconName {
+pub(super) fn icon(option: &ThreadOption) -> IconName {
     if option.is_mode() {
         IconName::Bot
     } else {
         match option.id.as_str() {
-            "model" => IconName::Cpu,
-            "thought_level" => IconName::Gauge,
+            MODEL => IconName::Cpu,
+            EFFORT => IconName::Gauge,
             _ => IconName::SlidersHorizontal,
         }
     }
 }
 
 // The group and the value in force, then the agent's own words for it when it has any.
-fn describe(option: &ThreadOption, current: &ThreadOptionValue) -> String {
+pub(super) fn describe(option: &ThreadOption, current: &ThreadOptionValue) -> String {
     match (&current.description, &option.description) {
         (Some(description), _) | (None, Some(description)) => {
             format!("{}: {}. {description}", option.name, current.name)
@@ -88,64 +98,14 @@ fn describe(option: &ThreadOption, current: &ThreadOptionValue) -> String {
     }
 }
 
-fn chip(
+fn value_chip(
     option: &ThreadOption,
     current: &ThreadOptionValue,
-    open: bool,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     if let Some(ends) = switch(option) {
         return switch_chip(option, current, &ends, cx);
     }
-    value_chip(option, current, open, cx)
-}
-
-// The two ends of one switch, off first, when the group offers exactly those and nothing else.
-struct Ends<'a> {
-    off: &'a ThreadOptionValue,
-    on: &'a ThreadOptionValue,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum End {
-    Off,
-    On,
-}
-
-fn switch(option: &ThreadOption) -> Option<Ends<'_>> {
-    let [first, second] = option.values.as_slice() else {
-        return None;
-    };
-    match (end(first), end(second)) {
-        (Some(End::Off), Some(End::On)) => Some(Ends {
-            off: first,
-            on: second,
-        }),
-        (Some(End::On), Some(End::Off)) => Some(Ends {
-            off: second,
-            on: first,
-        }),
-        _ => None,
-    }
-}
-
-fn end(value: &ThreadOptionValue) -> Option<End> {
-    let words = [value.value.to_lowercase(), value.name.to_lowercase()];
-    if words.iter().any(|word| OFF_WORDS.contains(&word.as_str())) {
-        Some(End::Off)
-    } else if words.iter().any(|word| ON_WORDS.contains(&word.as_str())) {
-        Some(End::On)
-    } else {
-        None
-    }
-}
-
-fn value_chip(
-    option: &ThreadOption,
-    current: &ThreadOptionValue,
-    open: bool,
-    cx: &mut Context<ChatView>,
-) -> AnyElement {
     let risky = option.is_mode() && ModeRisk::of(&current.value, &current.name);
     let value = SharedString::from(current.name.clone());
     // The group's word is in the name, so `Auto` alone never has to be guessed at.
@@ -185,52 +145,12 @@ fn value_chip(
     };
     let option = option.clone();
     let weak = cx.weak_entity();
-    let facts = Facts {
-        value: Some(value),
-        ..Facts::button(label)
-    };
-    if option.values.len() >= SEARCH_FROM {
-        // A group too long to read by eye opens the searchable overlay, anchored to its chip.
-        let opened = option.clone();
-        let weak_open = weak.clone();
-        let weak_content = weak.clone();
-        return control(
-            ElementId::Name(id.clone().into()),
-            facts,
-            Popover::new(ElementId::Name(format!("chat-option-overlay-{id}").into()))
-                .anchor(Anchor::BottomLeft)
-                .appearance(false)
-                .open(open)
-                .on_open_change(move |open, window, cx| {
-                    let opened = opened.clone();
-                    _ = weak_open.update(cx, |this, cx| {
-                        if *open {
-                            this.open_option_menu(&opened, window, cx);
-                        } else {
-                            this.close_option_menu(window, cx);
-                        }
-                    });
-                })
-                .trigger(button)
-                .content(move |_, _, cx| {
-                    let card = weak_content
-                        .update(cx, |this, cx| {
-                            this.option_menu
-                                .as_ref()
-                                .map(|menu| super::option_menu::card(menu, &weak_content, cx))
-                        })
-                        .ok()
-                        .flatten();
-                    card.unwrap_or_else(|| div().into_any_element())
-                }),
-        )
-        .min_w_0()
-        .flex_shrink(1.)
-        .into_any_element();
-    }
     control(
         ElementId::Name(id.into()),
-        facts,
+        Facts {
+            value: Some(value),
+            ..Facts::button(label)
+        },
         button.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
             options_menu(menu, &option, &weak)
         }),
@@ -238,6 +158,46 @@ fn value_chip(
     .min_w_0()
     .flex_shrink(1.)
     .into_any_element()
+}
+
+// The two ends of one switch, off first, when the group offers exactly those and nothing else.
+pub(super) struct Ends<'a> {
+    pub(super) off: &'a ThreadOptionValue,
+    pub(super) on: &'a ThreadOptionValue,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum End {
+    Off,
+    On,
+}
+
+pub(super) fn switch(option: &ThreadOption) -> Option<Ends<'_>> {
+    let [first, second] = option.values.as_slice() else {
+        return None;
+    };
+    match (end(first), end(second)) {
+        (Some(End::Off), Some(End::On)) => Some(Ends {
+            off: first,
+            on: second,
+        }),
+        (Some(End::On), Some(End::Off)) => Some(Ends {
+            off: second,
+            on: first,
+        }),
+        _ => None,
+    }
+}
+
+fn end(value: &ThreadOptionValue) -> Option<End> {
+    let words = [value.value.to_lowercase(), value.name.to_lowercase()];
+    if words.iter().any(|word| OFF_WORDS.contains(&word.as_str())) {
+        Some(End::Off)
+    } else if words.iter().any(|word| ON_WORDS.contains(&word.as_str())) {
+        Some(End::On)
+    } else {
+        None
+    }
 }
 
 // What one click on a switch sends. A mode that asks nothing is asked about once, before it is on.
@@ -394,7 +354,7 @@ fn options_menu(menu: PopupMenu, option: &ThreadOption, weak: &WeakEntity<ChatVi
     menu
 }
 
-fn send(weak: &WeakEntity<ChatView>, option: &str, value: &str, cx: &mut App) {
+pub(super) fn send(weak: &WeakEntity<ChatView>, option: &str, value: &str, cx: &mut App) {
     weak.update(cx, |this, cx| {
         this.choose(option.to_owned(), value.to_owned(), cx);
     })
@@ -448,9 +408,9 @@ fn value_item(id: &str, value: &ThreadOptionValue, chosen: bool, risky: bool) ->
     .checked(chosen)
 }
 
-// One option value as the menu and the overlay card both draw it: the name in the risk colour, a
-// triangle beside a mode that asks nothing, and the agent's description under it in muted. The
-// check on the value in force stays with each row, so the menu keeps it in the kit's slot.
+// One option value as the menu draws it: the name in the risk colour, a triangle beside a mode
+// that asks nothing, and the agent's description under it in muted. The check on the value in
+// force stays with each row, so the menu keeps it in the kit's slot.
 pub(super) fn value_line(
     value: &ThreadOptionValue,
     risky: bool,
