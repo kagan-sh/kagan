@@ -50,6 +50,7 @@ pub fn init(cx: &mut App) {
                 kagan::show_project_settings(id.clone(), *section, cx)
             }
             kg_core::WorkspaceEvent::NewPlugin => kagan::start_plugin(cx),
+            kg_core::WorkspaceEvent::NewSkill => kagan::start_skill(cx),
             _ => return,
         };
         if let Err(error) = result {

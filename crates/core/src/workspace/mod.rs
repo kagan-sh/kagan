@@ -178,6 +178,7 @@ pub enum WorkspaceEvent {
     ProjectSettings(kg_domain::ProjectId, Option<kg_domain::ProjectSection>),
     SettingsPlugins,
     NewPlugin,
+    NewSkill,
     Window(kg_domain::WindowOp),
     Event {
         event: Box<Event>,

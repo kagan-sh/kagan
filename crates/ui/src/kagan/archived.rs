@@ -50,7 +50,7 @@ pub(super) fn watch(query: &Entity<InputState>, cx: &mut Context<Kagan>) -> Subs
 impl Kagan {
     pub(super) fn show_archived(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.screen.remember_center(window, cx);
-        self.cancel_plugin_start();
+        self.cancel_build_start();
         self.dismiss_thread_menus(cx);
         self.close_rename();
         self.open_center(super::screen::Center::Archived(List::Loading), window, cx);

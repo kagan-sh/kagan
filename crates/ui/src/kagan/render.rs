@@ -273,10 +273,10 @@ impl Kagan {
                         )
                     })
                     .children(
-                        self.plugin_prompt_visible(cx)
-                            .then(|| self.plugin_prompt.clone())
+                        self.shows_prompt_notice(cx)
+                            .then(|| self.prompt_notice.clone())
                             .flatten()
-                            .map(|(_, text)| Self::plugin_prompt_notice(&text, cx)),
+                            .map(|(_, text)| Self::prompt_notice_element(&text, cx)),
                     )
                     .child(main)
                     .children(overlays::render(self, cx))

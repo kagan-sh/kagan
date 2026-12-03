@@ -188,7 +188,7 @@ impl Kagan {
     }
 
     pub(super) fn typed(&mut self, cx: &mut Context<Self>) {
-        self.cancel_plugin_start();
+        self.cancel_build_start();
         if !self.typing {
             self.on_screen = self.waiting_ids(cx);
         }

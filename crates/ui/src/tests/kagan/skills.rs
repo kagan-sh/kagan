@@ -3,8 +3,13 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
     chord, click, focused_of, grid_text, label, open, scroll_form_to_end, selected_of, shell,
-    shows, wait_for_screen, wait_until,
+    shows, thread_record, wait_for_screen, wait_until,
 };
+use kg_domain::{Op, SkillOp};
+
+#[cfg(unix)]
+use crate::tests::plugin::plugin_agent;
+use crate::tests::plugin::run;
 
 fn show_skills(cx: &mut TestAppContext, kagan: &Entity<Kagan>, window: AnyWindowHandle) {
     cx.update_window(window, |_, window, cx| {
@@ -123,15 +128,18 @@ fn saving_an_edit_shows_the_new_description(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_new_skill_is_in_the_list_after_going_back(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
+fn a_blank_skill_is_in_the_list_after_going_back(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
     show_skills(cx, &kagan, window);
     click(cx, window, "skills-new");
+    cx.run_until_parked();
+    click(cx, window, "skills-blank");
     cx.run_until_parked();
     cx.simulate_input(window, "fresh-one");
     cx.run_until_parked();
     click(cx, window, "skills-create");
     wait_until(cx, |cx| shows(cx, window, "skills-back"));
+    assert!(data.path().join("skills/fresh-one/SKILL.md").exists());
     click(cx, window, "skills-back");
     cx.run_until_parked();
     assert!(shows(cx, window, "skill-row-fresh-one"));
@@ -206,7 +214,7 @@ fn a_fork_types_nothing_when_its_thread_does_not_start(cx: &mut TestAppContext) 
     start_with_program(cx, &kagan, window, "/nonexistent/kagan-no-such-program");
     cx.run_until_parked();
     assert!(!grid_text(cx, &kagan).contains("Make a new skill"));
-    assert!(!shows(cx, window, "plugin-prompt-notice"));
+    assert!(!shows(cx, window, "prompt-notice"));
 }
 
 #[gpui_kit::test]
@@ -271,6 +279,8 @@ fn a_new_skill_starts_from_the_template_picked_in_the_menu(cx: &mut TestAppConte
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
     click(cx, window, "skills-new");
+    cx.run_until_parked();
+    click(cx, window, "skills-blank");
     cx.run_until_parked();
     cx.simulate_input(window, "review-me");
     cx.run_until_parked();
@@ -343,6 +353,8 @@ fn a_name_error_clears_once_the_person_types_again(cx: &mut TestAppContext) {
     show_skills(cx, &kagan, window);
     click(cx, window, "skills-new");
     cx.run_until_parked();
+    click(cx, window, "skills-blank");
+    cx.run_until_parked();
     cx.simulate_input(window, "Bad Name!");
     click(cx, window, "skills-create");
     wait_until(cx, |cx| shows(cx, window, "skills-notice"));
@@ -357,4 +369,74 @@ fn save_in_project_says_why_it_is_unavailable_without_a_project(cx: &mut TestApp
     show_skills(cx, &kagan, window);
     click(cx, window, "skills-new");
     wait_until(cx, |cx| shows(cx, window, "skills-scope-reason"));
+}
+
+#[gpui_kit::test]
+fn the_start_op_opens_the_new_skill_box(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    run(cx, Op::Skill(SkillOp::Start)).unwrap();
+    wait_until(cx, |cx| shows(cx, window, "skills-ask"));
+    assert_eq!(focused_of(cx, window, "skills-ask"), Some(true));
+}
+
+#[gpui_kit::test]
+fn build_skill_without_a_description_says_what_to_type(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skills-new");
+    cx.run_until_parked();
+    click(cx, window, "skills-build");
+    wait_until(cx, |cx| {
+        label(cx, window, "skills-notice") == "Say what the skill should do first."
+    });
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn build_skill_starts_a_personal_thread_with_the_creator_skill(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    plugin_agent(
+        cx,
+        data.path(),
+        "printf 'Ready> '\nread line\nprintf 'SUBMITTED:%s' \"$line\"\nsleep 30",
+    );
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skills-new");
+    cx.run_until_parked();
+    cx.simulate_input(window, "reviews pull requests");
+    cx.run_until_parked();
+    click(cx, window, "skills-build");
+    wait_until(cx, |cx| {
+        grid_text(cx, &kagan).contains("Build a kagan skill that reviews pull requests")
+    });
+    let id = cx.update(|cx| kagan.read(cx).shown_thread(cx)).unwrap();
+    let thread = thread_record(cx, &id);
+    assert_eq!(thread.title, "New skill");
+    assert_eq!(thread.project_id.0, "personal");
+    assert_eq!(thread.provider, "aider");
+    let text = grid_text(cx, &kagan);
+    assert!(text.contains("kg-skill-creator"));
+    assert!(text.contains("kg skill new <name>"));
+    assert!(!text.contains("SUBMITTED:"));
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn build_skill_saves_in_the_project_when_the_person_picks_it(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    plugin_agent(cx, data.path(), "printf 'Ready> '\nread line\nsleep 30");
+    click(cx, window, "project-prj_kagan");
+    cx.run_until_parked();
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skills-new");
+    cx.run_until_parked();
+    cx.simulate_input(window, "writes release notes");
+    cx.run_until_parked();
+    click(cx, window, "skills-scope");
+    cx.run_until_parked();
+    click(cx, window, "skills-scope-Project");
+    cx.run_until_parked();
+    click(cx, window, "skills-build");
+    wait_until(cx, |cx| grid_text(cx, &kagan).contains("prj_kagan"));
+    assert!(grid_text(cx, &kagan).contains("--project"));
 }

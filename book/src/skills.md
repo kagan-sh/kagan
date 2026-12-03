@@ -20,6 +20,7 @@ The agent sees each name and description, and loads the instructions only when i
 ```bash
 kg skill list
 kg skill show kg-plugin-authoring
+kg skill start
 kg skill new my-skill
 kg skill new my-skill --project
 kg skill new review-pr --template review-pr
@@ -27,6 +28,7 @@ kg skill add <path>
 kg skill remove my-skill
 ```
 
+- `start` shows the Skills page with the new-skill box open, in the window. Say what the skill should do, and your agent writes it in a thread.
 - `new` makes a folder in your skills. `--project` makes it in the project. `--template` starts it from `blank` (the default), `review-pr`, `release-notes`, or `debug-test`.
 - `add` copies a skill folder you already have.
 - `remove` deletes one of your skills or a project skill. It cannot remove a built-in skill or a plugin skill.

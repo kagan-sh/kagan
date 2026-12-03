@@ -137,6 +137,7 @@ Usage: kg skill [OPTIONS] <COMMAND>
 
 Commands:
   open    Show the skills page, opening the window if it is closed
+  start   Start a thread to build a skill
   list    List skills
   show    Show one skill
   files   List a skill's files
@@ -160,6 +161,18 @@ Options:
 Show the skills page, opening the window if it is closed
 
 Usage: kg skill open
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg skill start`
+
+```text
+Start a thread to build a skill
+
+Usage: kg skill start
 
 Options:
   -h, --help

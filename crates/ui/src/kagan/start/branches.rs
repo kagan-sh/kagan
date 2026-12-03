@@ -386,7 +386,7 @@ impl Kagan {
                                 let pasted = follow_prompt(id.clone(), text.clone(), cx).await;
                                 _ = this.update(cx, |this, cx| {
                                     if !pasted {
-                                        this.plugin_prompt = Some((id, text));
+                                        this.prompt_notice = Some((id, text));
                                     }
                                     this.start.fork_follow = None;
                                     cx.notify();
