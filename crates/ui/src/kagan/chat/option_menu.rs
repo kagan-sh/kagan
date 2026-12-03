@@ -16,7 +16,7 @@ use kg_domain::{ModeRisk, ThreadOption, ThreadOptionValue};
 use super::ChatView;
 use super::mode;
 use crate::kagan::search::Search;
-use crate::theme::TypeScale as _;
+use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -31,6 +31,10 @@ fn keeps(value: &ThreadOptionValue, needle: &str) -> bool {
             .description
             .as_deref()
             .is_some_and(|description| description.to_lowercase().contains(needle))
+}
+
+fn placeholder(option: &ThreadOption) -> String {
+    format!("Search {}", option.name.to_lowercase())
 }
 
 pub(super) struct Menu {
@@ -48,10 +52,7 @@ impl Menu {
         window: &mut Window,
         cx: &mut Context<ChatView>,
     ) -> Self {
-        let input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(format!("Search {}", option.name.to_lowercase()))
-        });
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder(option)));
         let watch = cx.subscribe(&input, |this, input, event, cx| {
             if matches!(event, InputEvent::Change) {
                 let query = input.read(cx).value().to_string();
@@ -129,14 +130,21 @@ pub(super) fn card(
             .into_any_element()
     });
     let weak_keys = weak.clone();
+    // The card pads, so the field's border and every row's text share one left edge; the field's
+    // own inset then comes only from the kit.
     let input = div()
-        .px_2()
-        .pt_2()
+        .pt(px(space(SpaceStep::Sm, cx)))
+        .pb(px(space(SpaceStep::Sm, cx)))
         .child(
-            Input::new(&menu.input)
-                .focus_ring(false)
-                .text_size(px(crate::theme::type_body(cx)))
-                .small(),
+            div()
+                .id("chat-option-search")
+                .ui_observe_as(Facts::input(placeholder(&menu.option), &menu.input, cx))
+                .child(
+                    Input::new(&menu.input)
+                        .focus_ring(false)
+                        .text_size(px(crate::theme::type_body(cx)))
+                        .small(),
+                ),
         )
         .capture_key_down(move |event: &KeyDownEvent, window, cx| {
             let key = event.keystroke.key.as_str();
@@ -161,7 +169,8 @@ pub(super) fn card(
         .border_color(cx.theme().border)
         .bg(cx.theme().popover)
         .shadow_md()
-        .pb_2()
+        .px(px(space(SpaceStep::Sm, cx)))
+        .pb(px(space(SpaceStep::Sm, cx)))
         .child(input)
         .children(count)
         .child(list)
@@ -180,6 +189,7 @@ fn row(
     let risky = menu.option.is_mode() && ModeRisk::of(&value.value, &value.name);
     let selected = menu.search.cursor == index;
     let id = format!("chat-option-row-{}-{}", menu.option.id, value.value);
+    let text = format!("{id}-text");
     let check = format!("{id}-check");
     let mark = format!("{id}-risk");
     let observed = value.name.clone();
@@ -190,6 +200,7 @@ fn row(
     let row = div()
         .id(SharedString::from(id))
         .min_h(px(ROW))
+        .py(px(space(SpaceStep::Xs, cx)))
         .w_full()
         .px_2()
         .flex()
@@ -203,6 +214,8 @@ fn row(
         })
         .child(
             div()
+                .id(gpui_kit::ElementId::Name(text.into()))
+                .ui_container()
                 .flex_1()
                 .min_w_0()
                 .child(super::mode::value_line(value, risky, &mark, cx)),

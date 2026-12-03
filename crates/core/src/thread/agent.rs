@@ -212,6 +212,8 @@ pub(crate) struct Integration {
     pub(crate) args: Vec<OsString>,
     /// The program reports its turns through a hook kagan set, so the watcher does not guess them.
     pub(crate) hooks: bool,
+    /// The note a chat appends in its session, where a terminal line passes it in its flags.
+    pub(crate) note: Option<String>,
 }
 
 #[derive(Clone)]
@@ -291,6 +293,7 @@ pub(crate) async fn integrate(
             env,
             args: Vec::new(),
             hooks: false,
+            note: None,
         });
     };
     let setup = configure(
@@ -307,22 +310,25 @@ pub(crate) async fn integrate(
         },
         cx,
     );
-    let (flags, notice, warning, hooks) = match setup.await {
-        Ok((flags, notice, warning, hooks)) => (
-            flags,
-            notice.map(|text| (NoticeSeverity::Info, text.to_owned())),
-            warning,
-            hooks,
-        ),
-        Err(error) => (
-            Vec::new(),
-            None,
-            Some(format!(
+    let Configured {
+        args: flags,
+        notice,
+        warning,
+        hooks,
+        note,
+    } = match setup.await {
+        Ok(configured) => configured,
+        Err(error) => Configured {
+            args: Vec::new(),
+            notice: None,
+            warning: Some(format!(
                 "kagan could not set up the agent integration, so the program starts without it: {error}"
             )),
-            false,
-        ),
+            hooks: false,
+            note: None,
+        },
     };
+    let notice = notice.map(|text| (NoticeSeverity::Info, text.to_owned()));
     let mut notices = Vec::new();
     if matches!(known, Known::Claude) && record.link == Link::Terminal && !hooks {
         notices.push(EventKind::Notice {
@@ -347,7 +353,16 @@ pub(crate) async fn integrate(
         env,
         args: flags,
         hooks,
+        note,
     })
+}
+
+struct Configured {
+    args: Vec<OsString>,
+    notice: Option<&'static str>,
+    warning: Option<String>,
+    hooks: bool,
+    note: Option<String>,
 }
 
 struct Setup<'a> {
@@ -362,10 +377,7 @@ struct Setup<'a> {
     known: &'a Known,
 }
 
-async fn configure(
-    input: Setup<'_>,
-    cx: &mut AsyncApp,
-) -> Result<(Vec<OsString>, Option<&'static str>, Option<String>, bool)> {
+async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
     let Setup {
         this,
         record,
@@ -380,6 +392,8 @@ async fn configure(
     let id = record.id.0.as_str();
     let extra = collect_instruct(this, record, cx).await;
     let instructions = crate::instructions::for_thread(this, &record.project_id, cx).await?;
+    let note = note_with(id, &instructions, &extra);
+    let rule = cursor_rule(&instructions, &extra);
     let agent = data_dir.join("agent");
     let kimi_home = this
         .update(cx, |workspace, _| workspace.home_set("KIMI_CODE_HOME"))
@@ -394,12 +408,13 @@ async fn configure(
         folder,
         cli,
         socket,
-        instructions: &instructions,
-        extra: &extra,
+        note: &note,
+        rule: &rule,
         skills_root: &skills_root,
         kimi_home: kimi_home.as_deref(),
     };
     write_agent_files(known, files, cx).await?;
+
     let roots: &[&str] = match known {
         Known::Codex => &[".agents/skills"],
         Known::OpenCode => &[".opencode/skills"],
@@ -444,7 +459,15 @@ async fn configure(
         args.extend(conversation);
         notice = picked;
     }
-    Ok((args, notice, warning, hooks))
+    Ok(Configured {
+        args,
+        notice,
+        warning,
+        hooks,
+        // A chat appends the note and refuses its own subagent in the session; a codex chat has
+        // no session option for its multi-agent tools, so it keeps the MCP server's note (303).
+        note: (record.link == Link::Acp && matches!(known, Known::Claude)).then_some(note),
+    })
 }
 
 // Claude reads `--settings` as an extra source, so a line that already sets one keeps its own and

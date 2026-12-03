@@ -55,7 +55,7 @@ pub(super) fn watch(cx: &mut App) {
 
 // Opening a thread clears its notice.
 pub(super) fn clear(id: &ThreadId, cx: &App) {
-    cx.dismiss_system_notification(&tag(id));
+    cx.dismiss_system_notification(&tag(id)).detach();
 }
 
 fn tag(id: &ThreadId) -> String {

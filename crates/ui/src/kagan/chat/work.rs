@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::{Icon, Sizable as _};
@@ -10,28 +12,29 @@ use kg_domain::{Role, Timestamp, TurnOutcome, WorkKind};
 use crate::kagan::chat::ChatView;
 use crate::kagan::chat::body;
 use crate::kagan::chat::kind::{self, pick, plural, span_text};
-use crate::kagan::chat::part::{Row, RowKind, ThoughtRow, ToolRow, ToolStage, TurnRow};
+use crate::kagan::chat::part::{GroupState, Row, RowKind, ThoughtRow, ToolRow, ToolStage, TurnRow};
 use crate::theme::{Tone, TypeScale as _};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 mod row;
 
-pub(super) use row::disclosure;
+pub(super) use row::{chevron, disclosure};
 
-use row::{Face, Fold, face};
+use row::{Face, Fold, body_indent, face, state_of};
 
 pub(super) fn named(part: &'static str, id: impl std::fmt::Display) -> gpui_kit::ElementId {
     gpui_kit::ElementId::Name(format!("chat-{part}-{id}").into())
 }
 
-// How one row is drawn right now: whether its body shows, whether it is the live one, and
-// whether its body hangs off a rail of its own.
+// How one row is drawn right now: whether its body shows, whether it is the live one, whether its
+// body hangs off a rail of its own, and how far the row sits in from the transcript's row width.
 #[derive(Clone, Copy)]
 pub(super) struct Frame {
     open: bool,
     live: bool,
     rail: bool,
+    indent: f32,
 }
 
 // One match for a row, wherever it is drawn: the transcript's top level, or inside a fold.
@@ -39,7 +42,7 @@ pub(super) fn row_element(
     row: &Row,
     open: bool,
     live: bool,
-    indented: bool,
+    indent: f32,
     weak: &WeakEntity<ChatView>,
     window: &mut Window,
     cx: &mut App,
@@ -47,7 +50,8 @@ pub(super) fn row_element(
     let frame = Frame {
         open,
         live,
-        rail: !indented,
+        rail: indent == 0.,
+        indent,
     };
     match &row.kind {
         RowKind::Message { role, text, at, .. } => {
@@ -67,7 +71,7 @@ pub(super) fn row_element(
         RowKind::Work(tool) => work_row(row, tool, frame, weak, window, cx),
         RowKind::Bundle(members) => bundle_row(row, members, frame, weak, window, cx),
         RowKind::Notice(text) => super::notice_view(row.id, text, cx),
-        RowKind::Turn(turn) => turn_row(row, turn, open, weak, window, cx),
+        RowKind::Turn(turn) => turn_row(row, turn, frame, weak, window, cx),
     }
 }
 
@@ -85,27 +89,31 @@ pub(super) fn work_row(
         .open
         .then(|| body::work_body(row.id, tool, &kind, weak, cx))
         .map(IntoElement::into_any_element);
+    let tone = match (tool.failed(), stage) {
+        (true, _) => Tone::Failed,
+        (false, ToolStage::Waiting) => Tone::Waiting,
+        (false, ToolStage::Running) => Tone::Busy,
+        (false, ToolStage::Settled) => Tone::Done,
+    };
     let face = face(
         Face {
             id: named("work", row.id),
             key: row.key(),
             icon: kind::icon(&kind),
-            label: kind::label(&kind, stage),
+            label: kind::label(&kind, &tool.call, stage),
             title: kind::title(&kind, &tool.call),
+            name: kind::name(&kind, &tool.call),
             title_mono: kind::mono_title(&kind),
             badge: kind::badge(&kind),
             meta: kind::meta(&kind, tool),
             icons: Vec::new(),
             word: kind.word(),
             fold: Fold::of(kind::has_body(&kind, tool), frame.open),
-            tone: match (tool.failed(), stage) {
-                (true, _) => Tone::Failed,
-                (false, ToolStage::Waiting) => Tone::Waiting,
-                (false, ToolStage::Running) => Tone::Busy,
-                (false, ToolStage::Settled) => Tone::Done,
-            },
+            tone,
+            state: state_of(tone),
             weight: FontWeight::NORMAL,
             rail: frame.rail,
+            indent: frame.indent,
             body,
         },
         weak,
@@ -122,7 +130,11 @@ fn live_preview(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
     if !tool.running() || kind::of(&tool.call) != WorkKind::Execute {
         return None;
     }
-    let lines: Vec<&str> = tool.call.output.as_deref()?.lines().rev().take(3).collect();
+    let lines: Vec<&str> = kind::unfenced(tool.call.output.as_deref()?)
+        .lines()
+        .rev()
+        .take(3)
+        .collect();
     if lines.is_empty() {
         return None;
     }
@@ -172,6 +184,7 @@ pub(super) fn thought_row(
         .open
         .then(|| body::thought_body(row.id, &thought.text, cx))
         .map(IntoElement::into_any_element);
+    let tone = if frame.live { Tone::Busy } else { Tone::Done };
     face(
         Face {
             id: named("thought", row.id),
@@ -179,15 +192,18 @@ pub(super) fn thought_row(
             icon: IconName::Brain,
             label,
             title: None,
+            name: None,
             title_mono: false,
             badge: None,
             meta: None,
             icons: Vec::new(),
             word: "thought",
             fold: Fold::of(!thought.text.is_empty(), frame.open),
-            tone: if frame.live { Tone::Busy } else { Tone::Done },
+            tone,
+            state: state_of(tone),
             weight: FontWeight::NORMAL,
             rail: frame.rail,
+            indent: frame.indent,
             body,
         },
         weak,
@@ -198,12 +214,76 @@ pub(super) fn thought_row(
 
 pub(super) fn bundle_row(
     row: &Row,
-    members: &[Row],
+    members: &[Rc<Row>],
     frame: Frame,
     weak: &WeakEntity<ChatView>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let span = members
+        .iter()
+        .filter_map(|member| match &member.kind {
+            RowKind::Work(tool) => Some((tool.from, tool.to)),
+            _ => None,
+        })
+        .fold(None::<(Timestamp, Timestamp)>, |seen, (from, to)| {
+            Some(match seen {
+                Some((start, end)) => (start.min(from), end.max(to)),
+                None => (from, to),
+            })
+        })
+        .map(|(from, to)| span_text(kind::span_of(from, to)));
+    let icons: Vec<AnyElement> = members
+        .iter()
+        .filter_map(|member| match &member.kind {
+            RowKind::Work(tool) => Some(
+                Icon::new(kind::icon(&kind::of(&tool.call)))
+                    .xsmall()
+                    .text_color(cx.theme().muted_foreground)
+                    .into_any_element(),
+            ),
+            _ => None,
+        })
+        .collect();
+    let inner = frame.open.then(|| {
+        members_under(
+            members,
+            false,
+            frame.indent + body_indent(frame.rail),
+            weak,
+            window,
+            cx,
+        )
+    });
+    face(
+        Face {
+            id: named("bundle", row.id),
+            key: row.key(),
+            icon: IconName::Layers,
+            label: explored(members),
+            title: None,
+            name: None,
+            title_mono: false,
+            badge: None,
+            meta: span,
+            icons,
+            word: "bundle",
+            fold: Fold::of(!members.is_empty(), frame.open),
+            tone: Tone::Done,
+            state: None,
+            weight: FontWeight::NORMAL,
+            rail: frame.rail,
+            indent: frame.indent,
+            body: inner,
+        },
+        weak,
+        window,
+        cx,
+    )
+}
+
+// One line for a run of looking work: `Explored 3 files, searched 2 times`.
+fn explored(members: &[Rc<Row>]) -> String {
     let (files, searches, pages) = members.iter().fold((0, 0, 0), |counts, member| {
         let RowKind::Work(tool) = &member.kind else {
             return counts;
@@ -234,62 +314,26 @@ pub(super) fn bundle_row(
             plural(pages, "page", "pages")
         ));
     }
-    let span = members
-        .iter()
-        .filter_map(|member| match &member.kind {
-            RowKind::Work(tool) => Some((tool.from, tool.to)),
-            _ => None,
-        })
-        .fold(None::<(Timestamp, Timestamp)>, |seen, (from, to)| {
-            Some(match seen {
-                Some((start, end)) => (start.min(from), end.max(to)),
-                None => (from, to),
-            })
-        })
-        .map(|(from, to)| span_text(kind::span_of(from, to)));
-    let icons: Vec<AnyElement> = members
-        .iter()
-        .filter_map(|member| match &member.kind {
-            RowKind::Work(tool) => Some(
-                Icon::new(kind::icon(&kind::of(&tool.call)))
-                    .xsmall()
-                    .text_color(cx.theme().muted_foreground)
-                    .into_any_element(),
-            ),
-            _ => None,
-        })
-        .collect();
-    let inner = frame
-        .open
-        .then(|| members_under(members, false, weak, window, cx));
-    face(
-        Face {
-            id: named("bundle", row.id),
-            key: row.key(),
-            icon: IconName::Layers,
-            label: words.join(", "),
-            title: None,
-            title_mono: false,
-            badge: None,
-            meta: span,
-            icons,
-            word: "bundle",
-            fold: Fold::of(!members.is_empty(), frame.open),
-            tone: Tone::Done,
-            weight: FontWeight::NORMAL,
-            rail: frame.rail,
-            body: inner,
-        },
-        weak,
-        window,
-        cx,
-    )
+    words.join(", ")
+}
+
+// The step the open turn is on: the verb it is doing and what it names, short for one line.
+fn current(members: &[Rc<Row>]) -> Option<String> {
+    match &members.last()?.kind {
+        RowKind::Work(tool) => Some(match kind::step(&tool.call) {
+            (label, Some(title)) => format!("{label} {title}"),
+            (label, None) => label,
+        }),
+        RowKind::Thought(_) => Some("Thinking…".to_owned()),
+        RowKind::Bundle(inner) => Some(explored(inner)),
+        _ => None,
+    }
 }
 
 pub(super) fn turn_row(
     row: &Row,
     turn: &TurnRow,
-    open: bool,
+    frame: Frame,
     weak: &WeakEntity<ChatView>,
     window: &mut Window,
     cx: &mut App,
@@ -297,46 +341,66 @@ pub(super) fn turn_row(
     let TurnRow {
         from,
         to,
-        outcome,
+        state,
         members,
     } = turn;
+    // The group works only while its thread can still answer: a turn whose thread stopped before
+    // its own end event, because kagan quit, is over and reads `stopped`.
+    let state = match state {
+        GroupState::Open if !frame.live => GroupState::Ended(TurnOutcome::Interrupted),
+        state => *state,
+    };
+    let live = state == GroupState::Open;
     let span = span_text(kind::span_of(*from, *to));
-    // The failed and stopped words come from the row's own tone, so the label stops at its
-    // separator: the outcome is the word, not a count of steps.
-    let label = match outcome {
-        TurnOutcome::Failed => format!("Worked for {span} ·"),
-        TurnOutcome::Interrupted => format!("Worked for {span} · stopped"),
-        TurnOutcome::Completed => {
-            let steps = members.len();
-            format!(
-                "Worked for {span} · {steps} {}",
-                plural(steps, "step", "steps")
-            )
-        }
+    let steps = members.len();
+    // Running and done read as the same group: the live row says what it is doing, and the fold
+    // says what it did.
+    let label = match state {
+        GroupState::Open => format!("Working · {steps} {}", plural(steps, "step", "steps")),
+        GroupState::RunEnded | GroupState::Ended(TurnOutcome::Completed) => format!(
+            "Worked for {span} · {steps} {}",
+            plural(steps, "step", "steps")
+        ),
+        GroupState::Ended(TurnOutcome::Failed) => format!("Worked for {span} ·"),
+        GroupState::Ended(TurnOutcome::Interrupted) => format!("Worked for {span} · stopped"),
+    };
+    let tone = match state {
+        GroupState::Open => Tone::Busy,
+        GroupState::Ended(TurnOutcome::Failed) => Tone::Failed,
+        GroupState::RunEnded | GroupState::Ended(_) => Tone::Done,
     };
     // The failure that ended the turn keeps its body open inside the open fold.
-    let body =
-        open.then(|| members_under(members, *outcome == TurnOutcome::Failed, weak, window, cx));
+    let failed = state == GroupState::Ended(TurnOutcome::Failed);
+    let body = frame.open.then(|| {
+        members_under(
+            members,
+            failed,
+            frame.indent + body_indent(frame.rail),
+            weak,
+            window,
+            cx,
+        )
+    });
     face(
         Face {
             id: named("turn", row.id),
             key: row.key(),
             icon: IconName::Footprints,
             label,
-            title: None,
+            title: live.then(|| current(members)).flatten(),
+            name: None,
             title_mono: false,
             badge: None,
-            meta: None,
+            // The live row carries the time the turn has taken; the fold's span is in its label.
+            meta: live.then_some(span),
             icons: Vec::new(),
             word: "turn",
-            fold: Fold::of(!members.is_empty(), open),
-            tone: if *outcome == TurnOutcome::Failed {
-                Tone::Failed
-            } else {
-                Tone::Done
-            },
+            fold: Fold::of(!members.is_empty(), frame.open),
+            tone,
+            state: if live { None } else { state_of(tone) },
             weight: FontWeight::MEDIUM,
             rail: true,
+            indent: frame.indent,
             body,
         },
         weak,
@@ -346,8 +410,9 @@ pub(super) fn turn_row(
 }
 
 fn members_under(
-    members: &[Row],
+    members: &[Rc<Row>],
     failed_turn: bool,
+    indent: f32,
     weak: &WeakEntity<ChatView>,
     window: &mut Window,
     cx: &mut App,
@@ -361,7 +426,7 @@ fn members_under(
                 .flatten();
             let failed = matches!(&member.kind, RowKind::Work(tool) if tool.failed());
             let open = chosen.unwrap_or(failed_turn && failed);
-            row_element(member, open, false, true, weak, window, cx)
+            row_element(member, open, false, indent, weak, window, cx)
         })
         .collect();
     div()

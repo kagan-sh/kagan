@@ -366,6 +366,10 @@ Commands:
   report        Send mouse-report bytes to the program, as decimal byte values such as `27 91 77 32 128 33`. Unlike `input`, it keeps a scrolled view where it is
   paste         Paste text into the program, bracketed when the program asks for that
   send          Type text into the program and press Enter
+  queue         Messages waiting for the agent's reply to end, in the order they send
+  unqueue       Remove a waiting message, so it is never sent
+  edit-queued   Change the text of a waiting message
+  steer         Send text now: cancel the agent's reply and send it as the next message. Without it, a send while the reply runs waits its turn
   terminal      Extra terminals: login shells in the thread's folder
   details       The thread's folder, program, branch, base branch and last commits, read from git without fetching
   links         http and https links printed in the thread's terminals: the program's, then each extra one. A link printed again moves to the end
@@ -729,6 +733,85 @@ Arguments:
           
 
 Options:
+  -h, --help
+          Print help
+```
+
+## `kg thread queue`
+
+```text
+Messages waiting for the agent's reply to end, in the order they send
+
+Usage: kg thread queue <ID>
+
+Arguments:
+  <ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg thread unqueue`
+
+```text
+Remove a waiting message, so it is never sent
+
+Usage: kg thread unqueue <ID> <MESSAGE>
+
+Arguments:
+  <ID>
+          [env: KG_THREAD_ID=]
+
+  <MESSAGE>
+          The message to remove, by its number in `thread queue`
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg thread edit-queued`
+
+```text
+Change the text of a waiting message
+
+Usage: kg thread edit-queued <ID> <MESSAGE> <TEXT>
+
+Arguments:
+  <ID>
+          [env: KG_THREAD_ID=]
+
+  <MESSAGE>
+          The message to change, by its number in `thread queue`
+
+  <TEXT>
+          The text it sends instead
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg thread steer`
+
+```text
+Send text now: cancel the agent's reply and send it as the next message. Without it, a send while the reply runs waits its turn
+
+Usage: kg thread steer [OPTIONS] <ID> [TEXT]
+
+Arguments:
+  <ID>
+          [env: KG_THREAD_ID=]
+
+  [TEXT]
+          The text to send now
+
+Options:
+      --message <ID>
+          The waiting message to send now, by its number in `thread queue`
+
   -h, --help
           Print help
 ```

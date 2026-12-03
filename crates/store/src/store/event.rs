@@ -61,11 +61,24 @@ impl super::Store {
             Order::Asc => "ASC",
             Order::Desc => "DESC",
         };
-        let mut statement = self.conn.prepare(&format!(
-            "SELECT thread_id, seq, at, kind FROM current_events
-             WHERE thread_id = ?1 AND seq > ?2 ORDER BY seq {direction} LIMIT ?3"
-        ))?;
-        let events = statement
+        // The current log is the table less what a rewind took back. The `current_events` view
+        // asks that question per row and finds no index for it, so one read of a busy log scans
+        // every later event for every event; the rewinds are gathered once here instead.
+        let events = self
+            .conn
+            .prepare(&format!(
+                "WITH rewinds AS MATERIALIZED (
+                     SELECT json_extract(kind, '$.data.beforeSeq') AS since, seq AS until
+                     FROM events
+                     WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'rewound'
+                 )
+                 SELECT thread_id, seq, at, kind FROM events
+                 WHERE thread_id = ?1 AND seq > ?2
+                   AND NOT EXISTS (
+                       SELECT 1 FROM rewinds WHERE events.seq >= since AND events.seq < until
+                   )
+                 ORDER BY seq {direction} LIMIT ?3"
+            ))?
             .query_map(
                 params![
                     Text(thread_id),

@@ -44,8 +44,8 @@ pub(in crate::tests) use marks::{install_navigator, plugin_log, wait_for_mark};
 #[cfg(unix)]
 pub(in crate::tests) use paint::host_dimensions;
 pub(in crate::tests) use paint::{
-    border_at_row, focused_of, highlighted_at, hint_of, label, painted, point_at, present,
-    quad_at_row, role_of, row_top, selected_of, shows, shows_within, value_of,
+    border_at_row, bounds_of, focused_of, highlighted_at, hint_of, label, painted, point_at,
+    present, quad_at_row, role_of, row_top, selected_of, shows, shows_within, value_of,
 };
 #[cfg(unix)]
 pub(in crate::tests) use plugins::host;
@@ -58,7 +58,7 @@ pub(in crate::tests) use remove::right_click;
 pub(in crate::tests) use remove::{only_worktree, worktree_dirs};
 pub(in crate::tests) use review::two_changes;
 pub(in crate::tests) use setup::{commit_setup, disabled};
-pub(in crate::tests) use start::press_key;
+pub(in crate::tests) use start::{choice_focused, press_key};
 #[cfg(unix)]
 pub(in crate::tests) use support::app_then;
 pub(in crate::tests) use support::setup_with;

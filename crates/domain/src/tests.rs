@@ -1391,6 +1391,46 @@ fn input_and_report_stop_at_the_text_cap() {
 }
 
 #[test]
+fn a_steer_names_its_text_or_a_waiting_message_and_nothing_else() {
+    let id = ThreadId("thread".into());
+    let steer = |text: Option<String>, message: Option<u64>| {
+        crate::check(&Op::Thread(ThreadOp::Steer {
+            id: id.clone(),
+            text,
+            message,
+        }))
+    };
+    assert_eq!(steer(Some("now".into()), None), Ok(()));
+    assert_eq!(steer(None, Some(3)), Ok(()));
+    assert_eq!(
+        steer(Some("now".into()), Some(3)),
+        Err("pass the text or --message, not both".into())
+    );
+    assert_eq!(
+        steer(None, None),
+        Err("pass the text or a --message to steer".into())
+    );
+    assert_eq!(
+        steer(Some("  ".into()), None),
+        Err("a queued message needs text".into())
+    );
+    assert_eq!(
+        steer(Some("x".repeat(crate::TEXT_MAX + 1)), None),
+        Err(format!("text is over {} MiB", crate::TEXT_MAX >> 20))
+    );
+    let edit = |text: String| {
+        crate::check(&Op::Thread(ThreadOp::EditQueued {
+            id: id.clone(),
+            message: 1,
+            text,
+        }))
+    };
+    assert_eq!(edit("kept".into()), Ok(()));
+    assert_eq!(edit(" ".into()), Err("a queued message needs text".into()));
+    assert!(edit("x".repeat(crate::TEXT_MAX + 1)).is_err());
+}
+
+#[test]
 fn a_setup_revision_may_not_start_with_a_dash() {
     let setup = |rev: &str| {
         crate::check(&Op::Environment(crate::EnvironmentOp::Setup {

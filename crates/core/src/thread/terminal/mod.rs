@@ -315,6 +315,8 @@ pub(crate) struct Run {
     pub(crate) held_until: Option<std::time::Instant>,
     /// Lines queued for this thread, by child, to type into it once it is idle.
     pub(crate) notes: std::collections::BTreeMap<ThreadId, String>,
+    /// Messages the person sent while a reply ran, sent one at a time when it ends.
+    pub(crate) queue: crate::thread::queue::Queue,
 }
 
 impl Run {

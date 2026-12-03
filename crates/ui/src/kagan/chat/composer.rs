@@ -143,6 +143,7 @@ pub(super) fn composer(
         });
     }
     let cards = super::above::stack(view, window, cx);
+    let queued = super::queue::rows(view, cx);
     let place = match view.asked(cx) {
         Some((asked, total)) => {
             view.asking = true;
@@ -156,11 +157,14 @@ pub(super) fn composer(
         .pb_4()
         .child(
             v_flex()
+                .id("chat-column")
+                .ui_container()
                 .max_w(px(COLUMN))
                 .mx_auto()
                 .w_full()
                 .gap_2()
                 .children(cards)
+                .children(queued)
                 .child(place)
                 .children(context_row(view, cx)),
         )
@@ -210,6 +214,9 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
         .id("chat-box")
         .ui_container()
         .w_full()
+        .px_3()
+        .pt_3()
+        .pb_3()
         .border_1()
         .border_color(border)
         .rounded(cx.theme().radius)
@@ -218,7 +225,7 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
         .children(stopped.map(|line| {
             div()
                 .id("chat-stopped")
-                .px_3()
+                .px_2()
                 .py_1()
                 .w_full()
                 .min_w_0()
@@ -232,7 +239,7 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
             div()
                 .id("chat-notice")
                 .ui_observe_as(Facts::label("Notice", notice.clone()))
-                .px_3()
+                .px_2()
                 .py_1()
                 .w_full()
                 .min_w_0()
@@ -247,7 +254,7 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
 
 fn area(view: &ChatView, stopped: bool, hint: &str, cx: &App) -> impl IntoElement {
     let value = view.prompt.read(cx).value().to_string();
-    div().relative().overflow_hidden().min_h(px(48.)).child(
+    div().relative().overflow_hidden().pb_2().child(
         div()
             .id("chat-prompt")
             .ui_observe_as(Facts {
@@ -280,8 +287,7 @@ fn toolbar(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> An
     h_flex()
         .items_center()
         .gap_2()
-        .px_2()
-        .py_2()
+        .min_w_0()
         .children(super::mode::chips(view, shown, cx))
         .children(crate::kagan::header::prompt(cx))
         .children(menu)
@@ -365,20 +371,26 @@ fn action(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> Opt
         );
     }
     if matches!(shown.turn, Turn::Answering) {
+        // Two things to do while the agent answers: end the reply, or send this message anyway.
+        // Send waits its turn and Cmd+Enter steers it first, both said in its tooltip.
         return Some(
-            control(
-                "chat-cancel",
-                Facts::button("Cancel"),
-                Button::new("chat-cancel-button")
-                    .small()
-                    .ghost()
-                    .icon(IconName::CircleStop)
-                    .rounded(px(999.))
-                    .accessibility_label("Cancel")
-                    .tooltip("Cancel the agent's reply (Esc)")
-                    .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
-            )
-            .into_any_element(),
+            h_flex()
+                .items_center()
+                .gap_2()
+                .child(control(
+                    "chat-cancel",
+                    Facts::button("Cancel"),
+                    Button::new("chat-cancel-button")
+                        .small()
+                        .ghost()
+                        .icon(IconName::CircleStop)
+                        .rounded(px(999.))
+                        .accessibility_label("Cancel")
+                        .tooltip("Cancel the agent's reply (Esc)")
+                        .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
+                ))
+                .child(send(view, shown, cx))
+                .into_any_element(),
         );
     }
     if !shown.turn.running() {
@@ -396,26 +408,54 @@ fn action(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> Opt
             .into_any_element(),
         );
     }
-    Some(
-        control(
-            "chat-send",
-            Facts {
-                disabled: !shown.ready,
-                ..Facts::button("Send")
-            },
-            Button::new("chat-send-button")
-                .small()
-                .primary()
-                .icon(IconName::ArrowUp)
-                .rounded(px(999.))
-                .accessibility_label("Send")
-                .tooltip("Send (Enter). Shift+Enter adds a line.")
-                .loading(view.sending.is_some())
-                .disabled(!shown.ready)
-                .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
-        )
-        .into_any_element(),
+    Some(send(view, shown, cx))
+}
+
+fn send(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> AnyElement {
+    // The key that sends now is the platform's secondary modifier, so the tooltip names the key
+    // the person actually presses.
+    let steer = if cfg!(target_os = "macos") {
+        "Cmd+Enter"
+    } else {
+        "Ctrl+Enter"
+    };
+    let tip = if shown.turn.running() {
+        format!("Send (Enter) waits for the reply to end. {steer} steers it now.")
+    } else {
+        "Send (Enter). Shift+Enter adds a line.".to_owned()
+    };
+    let button = Button::new("chat-send-button")
+        .small()
+        .icon(IconName::ArrowUp)
+        .rounded(px(999.))
+        .accessibility_label("Send")
+        .tooltip(tip)
+        .loading(view.sending.is_some())
+        .disabled(!shown.ready)
+        .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
+    // Ready, the round button takes the primary fill; with nothing to send it keeps a ring in the
+    // muted ink, because the box is `raised` and a filled quiet Send would be the box itself.
+    let button = if shown.ready {
+        button.primary()
+    } else {
+        button
+            .ghost()
+            .border_1()
+            .border_color(cx.theme().muted_foreground)
+            .text_color(cx.theme().muted_foreground)
+    };
+    control(
+        "chat-send",
+        Facts {
+            disabled: !shown.ready,
+            ..Facts::button("Send")
+        },
+        button,
     )
+    // The disc has no padding of its own, so it takes the chip's 8 px and lands on the line
+    // the text and the chip's icon share.
+    .mr_2()
+    .into_any_element()
 }
 
 impl ChatView {

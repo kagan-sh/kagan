@@ -61,18 +61,16 @@ impl Kagan {
         };
         let thread = self.shown_thread(cx);
         let project = self.shown_project(cx);
-        let follows: Vec<PluginId> = kg_plugins::contributions(cx)
-            .map(|list| {
-                list.into_iter()
-                    .filter(|(_, ui)| {
-                        ui.panels
-                            .iter()
-                            .any(|panel| matches!(panel.follows, Some(Follows::Thread)))
-                    })
-                    .map(|(plugin, _)| plugin)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let follows: Vec<PluginId> = kg_plugins::contributions(cx).map_or_default(|list| {
+            list.into_iter()
+                .filter(|(_, ui)| {
+                    ui.panels
+                        .iter()
+                        .any(|panel| matches!(panel.follows, Some(Follows::Thread)))
+                })
+                .map(|(plugin, _)| plugin)
+                .collect()
+        });
         let handle = window.window_handle();
         let focused = window.is_window_active();
         host.update(cx, |host, cx| {

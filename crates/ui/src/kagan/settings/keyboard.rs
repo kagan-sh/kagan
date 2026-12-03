@@ -90,8 +90,7 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
                     .key
                     .as_deref()
                     .filter(|_| !refused.iter().any(|refused| refused.action == action))
-                    .map(parse)
-                    .unwrap_or_default();
+                    .map_or_default(parse);
                 let shortcut = Shortcut {
                     target: KeymapAction::Plugin {
                         plugin: plugin.clone(),

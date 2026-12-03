@@ -45,6 +45,7 @@ pub(crate) enum Hold {
     Delete,
     Screen,
     Start,
+    Queue,
 }
 
 #[cfg(any(test, feature = "test"))]
@@ -189,6 +190,8 @@ pub enum WorkspaceEvent {
     Finished(ThreadId),
     /// A thread may need the person; the window decides whether to post a system notification
     Notice(ThreadId, kg_domain::NotifyReason),
+    /// A thread's waiting messages changed: the window redraws the rows over its box
+    Queue(ThreadId),
     /// `kg notify test`: post one test system notification
     NotifyTest,
     /// An automation paused itself: its name, and why
@@ -389,6 +392,7 @@ impl Workspace {
             .update(cx, |workspace, _| workspace.submit(Request::Leftovers))
             .map_err(closed)?;
         submitted.await?;
+        crate::thread::queue::recover(this, cx).await?;
         recovery::resume_programs(this, cx).await
     }
     #[must_use]

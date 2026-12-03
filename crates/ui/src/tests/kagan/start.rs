@@ -165,7 +165,7 @@ fn the_runs_in_sentence_says_where_each_choice_writes(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "worktree-hint"));
     let hint = label(cx, window, "worktree-hint");
     assert!(hint.starts_with("New folder on a branch from "), "{hint}");
-    let tail = format!("{}worktrees.", std::path::MAIN_SEPARATOR);
+    let tail = format!("{}worktrees", std::path::MAIN_SEPARATOR);
     assert!(hint.ends_with(&tail), "{hint}");
     click(cx, window, "folder-project");
     wait_until(cx, |cx| shows(cx, window, "project-hint"));
@@ -189,7 +189,7 @@ fn cancel_leaves_the_new_thread_screen(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "start"));
 }
 
-// The form's controls in the order Tab reaches them, after the program search.
+// The form's controls in the order Tab reaches them from the form root.
 const FORM_STOPS: [&str; 7] = [
     "custom-command-toggle-button",
     "saved-program-save-button",
@@ -203,11 +203,21 @@ const FORM_STOPS: [&str; 7] = [
 #[gpui_kit::test]
 fn tab_visits_each_control_of_the_form_in_order_then_escape_leaves(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_git_form(cx);
-    click(cx, window, "program-search");
+    // The form root is not a Tab stop, so Tab from it starts at the first control.
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.focus_start_form(window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
     // The program grid is one stop: its cards take the arrow keys. Save sits before the folder.
     let mut order = Vec::new();
-    // The program grid is a stop too, so one more press than the controls reaches the last one.
-    for _ in 0..FORM_STOPS.len() + 4 {
+    for _ in 0..FORM_STOPS.len() + 8 {
+        if order
+            .last()
+            .is_some_and(|last| *last == "start-button-control")
+        {
+            break;
+        }
         press_key(cx, window, "tab");
         order.extend(
             FORM_STOPS
@@ -348,6 +358,26 @@ fn the_start_key_badge_shows_the_key_that_starts_the_thread(cx: &mut TestAppCont
     assert_eq!(
         label(cx, window, "start-key"),
         Kbd::format(&kg_core::parse_key("enter").unwrap())
+    );
+}
+
+// The Cancel cap is the word, not the platform's escape glyph, so it cannot read as undo.
+#[gpui_kit::test]
+fn the_cancel_key_cap_reads_esc(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_git_form(cx);
+    assert_eq!(label(cx, window, "cancel-key"), "esc");
+}
+
+// The fields' scrollbar sits in the column's 24-point padding, so no field's text is under it.
+#[gpui_kit::test]
+fn the_fields_scrollbar_clears_the_fields(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_git_form(cx);
+    let (fields_x, _, fields_width, _) = bounds(cx, window, "start-fields").expect("the fields");
+    let (bar_x, _, _, _) = bounds(cx, window, "start-fields-bar").expect("the bar");
+    assert!(
+        bar_x >= fields_x + fields_width - 0.5,
+        "the bar starts at {bar_x}, inside the fields' {} end",
+        fields_x + fields_width
     );
 }
 
@@ -510,20 +540,34 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
     wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
 
     let (column_x, _, column_width, _) = bounds(cx, window, "start-fields").unwrap();
+    // One left and right edge for every field and segmented control: they all span the column.
     for id in [
         "program-search",
         "program-list",
-        "custom-command-toggle",
         "folder-segments",
         "run-as-segments",
         "branch-from",
     ] {
-        let (x, _, _, _) = bounds(cx, window, id).unwrap();
+        let (x, _, width, _) = bounds(cx, window, id).unwrap();
         assert!(
             (x - column_x).abs() < 0.5,
             "{id} starts at {x}, not {column_x}"
         );
+        assert!(
+            (x + width - (column_x + column_width)).abs() < 0.5,
+            "{id} ends at {}, not {}",
+            x + width,
+            column_x + column_width
+        );
     }
+    // The column is centred in the centre panel.
+    let (center_x, _, center_width, _) = bounds(cx, window, "center").unwrap();
+    assert!(
+        ((column_x + column_width / 2.) - (center_x + center_width / 2.)).abs() < 0.5,
+        "column centre {} vs panel centre {}",
+        column_x + column_width / 2.,
+        center_x + center_width / 2.
+    );
     for id in [
         "program-search",
         "folder-segments",
@@ -548,17 +592,18 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
         start_x + start_width,
         column_x + column_width
     );
-    let (_, list_y, _, list_height) = bounds(cx, window, "program-list").unwrap();
-    let (_, custom_y, _, _) = bounds(cx, window, "custom-command-toggle").unwrap();
+    // The Custom command button rides on the Program label row, above the search field.
+    let (_, custom_y, _, custom_height) = bounds(cx, window, "custom-command-toggle").unwrap();
+    let (_, search_y, _, _) = bounds(cx, window, "program-search").unwrap();
     assert!(
-        (custom_y - (list_y + list_height) - 16.).abs() < 0.5,
-        "{custom_y} vs {}",
-        list_y + list_height
+        (custom_height - 24.).abs() < 0.5,
+        "Custom command is {custom_height} high, not 24"
     );
+    assert!(custom_y < search_y, "Custom command sits on the label row");
     let (_, _, _, card_height) = bounds(cx, window, "program-claude").unwrap();
     assert!(
-        (card_height - 96.).abs() < 0.5,
-        "a program card is {card_height} high, not 96"
+        (card_height - 56.).abs() < 0.5,
+        "a program card is {card_height} high, not 56"
     );
     assert_eq!(cx.update(|cx| cx.theme().radius_lg), px(12.));
     for (left, right) in [
@@ -574,6 +619,49 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
         assert!(
             left_width >= 96. - 0.5,
             "{left} is {left_width} wide, under 96"
+        );
+    }
+}
+
+// The default window is the screen the person opens: every section, including Run as and the
+// folder hint, sits above the footer without scrolling.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_default_window_shows_every_section_above_the_footer(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    // Nine cards fill the grid's three rows, and codex answers ACP, so Run as is offered.
+    fixture_programs(
+        cx,
+        data.path(),
+        &[
+            "codex",
+            "gemini",
+            "aider",
+            "opencode",
+            "cursor-agent",
+            "kimi",
+            "amp",
+            "copilot",
+        ],
+    );
+    let (_repo, project) = committed_repo(cx, data.path());
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    wait_until(cx, |cx| shows(cx, window, "program-codex"));
+    click(cx, window, "program-codex");
+    wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
+    let (_, fields_y, _, fields_height) = bounds(cx, window, "start-fields").unwrap();
+    for id in [
+        "run-as-segments",
+        "folder-segments",
+        "branch-from",
+        "worktree-hint",
+    ] {
+        let (_, y, _, height) = bounds(cx, window, id).unwrap();
+        assert!(
+            y >= fields_y && y + height <= fields_y + fields_height,
+            "{id} is cut by the footer: {y}..{} outside {fields_y}..{}",
+            y + height,
+            fields_y + fields_height
         );
     }
 }
@@ -641,7 +729,10 @@ fn the_folder_choices_are_named_and_show_which_one_a_start_uses(cx: &mut TestApp
     click(cx, window, &format!("project-new-{}", project.id.0));
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "folder-project"));
-    assert_eq!(label(cx, window, "folder-project"), "Project folder");
+    assert!(
+        label(cx, window, "folder-project").starts_with("Project folder · "),
+        "the Project folder half names the branch"
+    );
     assert_eq!(label(cx, window, "folder-worktree"), "New worktree");
     assert!(label(cx, window, "branch-from").starts_with("Branch from: "));
     assert_eq!(selected_of(cx, window, "folder-worktree"), Some(true));

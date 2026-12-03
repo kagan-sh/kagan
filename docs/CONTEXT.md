@@ -39,7 +39,7 @@ _Avoid_: task
 
 **Turn**:
 The stretch a program's title shows a spinner, until that title stays plain, or the program stops or exits while the spinner is up. `turn.started` and `turn.ended` record it. An ACP thread's turn is one prompt, from sending it to the agent's stop reason.
-_Avoid_: Run, step
+_Avoid_: Run
 
 **Session**:
 A chat agent's own record of the thread, which the agent names with an id. Kagan stores that id as the thread's conversation.
@@ -49,12 +49,28 @@ _Avoid_: Chat, thread
 The center of an ACP thread: the thread's events as a transcript, and one prompt box. The agent answers here instead of in a terminal.
 _Avoid_: Terminal, session view
 
+**Queued message**:
+A chat message the person sent while the agent was still replying. It waits in order, is sent once when that reply ends, and can be edited, deleted or steered.
+_Avoid_: Draft, backlog, buffer
+
+**Steer**:
+Sending a queued message, or the text just typed, as the next prompt: it goes first in the queue and the running reply is cancelled, because ACP cannot add to a turn that already runs.
+_Avoid_: Interrupt, inject, barge in
+
 **Work**:
-A chat row for something the agent did rather than said: a tool call, an MCP call, a skill load, or its thinking. One compact row, collapsed until the person opens it or it is the live last row. The row is a `ToolRow` and the event under it stays a `tool` event.
+A chat row for something the agent did rather than said: a tool call, an MCP call, a skill load, or its thinking. One compact row, collapsed until the person opens it; a command that is running shows its last lines under the row instead, and the row that failed and ended a failed turn stays open. The row is a `ToolRow` and the event under it stays a `tool` event.
 _Avoid_: Step
 
+**Turn group**:
+The one chat row a turn's work folds into: `Working · 6 steps` while the turn runs, with the step in hand beside it and the steps hidden until the person opens it, and the same row as `Worked for 12 s · 6 steps` once it ends. A message the agent sends stays outside it, and the work after that message is the turn's next group.
+_Avoid_: Fold, cluster
+
+**Step**:
+One thing a turn did, as one row inside its group: a tool call, a bundle, or a thought. The group's label counts them.
+_Avoid_: Entry, element
+
 **Bundle**:
-One chat row holding a run of consecutive finished looking work, such as reads, searches and fetches, labelled by what they did. Editing, commands, MCP calls, skill loads and failures never fold.
+One chat row holding a run of consecutive finished looking steps, such as reads, searches and fetches, labelled by what they did. Editing, commands, MCP calls, skill loads and failures never fold.
 _Avoid_: Group, cluster
 
 **Event**:
@@ -154,7 +170,7 @@ Text a thread's program is told when it starts: the global rules, and the projec
 _Avoid_: custom instructions, standing instructions
 
 **Agent integration**:
-What kagan adds to a thread's program so it knows it runs inside kagan: the `KG_*` variables and `kg` on `PATH` for every program. For `claude` and `codex`, the `kg mcp` server and a fixed note in its instructions. `claude` also gets `--disallowed-tools Task,Agent`. `codex` also gets `--disable multi_agent` and `--disable multi_agent_v2`. For `claude`, the composed skills as a plugin at `<dataDir>/agent/catalogs/<hash>`. For `cursor-agent`, a per-thread plugin dir under `<dataDir>/agent/threads/<id>/cursor` (skills linked from the catalog, a copy of the note as a rule there) and the note at `<thread folder>/.cursor/rules/kagan.mdc`, which names `KG_THREAD_ID` and not the thread id. A later start in that folder rewrites the file. For `codex`, the composed skills linked into the thread folder at `.agents/skills`; for `opencode`, at `.opencode/skills`; for `kimi`, `--skills-dir` for each existing native root and the composed root. For `pi`, `--skill <catalog>/skills` and `--append-system-prompt` of `<dataDir>/agent/threads/<id>/note.txt`. The note says a helper is another kagan thread and names Task and Agent as the wrong tool. `<dataDir>/instructions.md` is appended to the note, capped at 4096 bytes [decision 172]. The composed tree is immutable per content hash and holds kagan's resolved skills (bundled, plugin, user, project). Plugins that declare `instruct` may append text to that note for the current start only. For `claude`, `codex`, `cursor-agent`, and `agent`, what lets Start again resume the thread's conversation. For `claude`, nothing is added to a line that names a subcommand. For `cursor-agent`, `agent`, `kimi`, `opencode`, and `pi`, nothing is added to a line that names a subcommand. Archiving or deleting a thread removes its agent files. The links in the thread folder stay, and each one has its own `.git/info/exclude` line. The Cursor rule path has one too. The person can turn the extra arguments off with the `agent-integration` preference.
+What kagan adds to a thread's program so it knows it runs inside kagan: the `KG_*` variables and `kg` on `PATH` for every program. For `claude` and `codex`, the `kg mcp` server and a fixed note in its instructions. A chat thread gets the same two things in its session where its program has a place for them: a `claude` chat carries `Task` and `Agent` in `_meta.claudeCode.options.disallowedTools` and appends the note to its system prompt [decision 303]. The pinned `codex` adapter has no session option for its multi-agent tools, so a `codex` chat keeps the MCP server's note and nothing more. `claude` also gets `--disallowed-tools Task,Agent`. `codex` also gets `--disable multi_agent` and `--disable multi_agent_v2`. For `claude`, the composed skills as a plugin at `<dataDir>/agent/catalogs/<hash>`. For `cursor-agent`, a per-thread plugin dir under `<dataDir>/agent/threads/<id>/cursor` (skills linked from the catalog, a copy of the note as a rule there) and the note at `<thread folder>/.cursor/rules/kagan.mdc`, which names `KG_THREAD_ID` and not the thread id. A later start in that folder rewrites the file. For `codex`, the composed skills linked into the thread folder at `.agents/skills`; for `opencode`, at `.opencode/skills`; for `kimi`, `--skills-dir` for each existing native root and the composed root. For `pi`, `--skill <catalog>/skills` and `--append-system-prompt` of `<dataDir>/agent/threads/<id>/note.txt`. The note says a helper is another kagan thread and names Task and Agent as the wrong tool. `<dataDir>/instructions.md` is appended to the note, capped at 4096 bytes [decision 172]. The composed tree is immutable per content hash and holds kagan's resolved skills (bundled, plugin, user, project). Plugins that declare `instruct` may append text to that note for the current start only. For `claude`, `codex`, `cursor-agent`, and `agent`, what lets Start again resume the thread's conversation. For `claude`, nothing is added to a line that names a subcommand. For `cursor-agent`, `agent`, `kimi`, `opencode`, and `pi`, nothing is added to a line that names a subcommand. Archiving or deleting a thread removes its agent files. The links in the thread folder stay, and each one has its own `.git/info/exclude` line. The Cursor rule path has one too. The person can turn the extra arguments off with the `agent-integration` preference, and the chat's session options with it.
 _Avoid_: Injection, agent setup, wrapper
 
 **Conversation**:

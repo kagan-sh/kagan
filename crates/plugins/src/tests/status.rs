@@ -80,8 +80,7 @@ fn status_plugin(root: &Path, id: &str, title: Option<&str>, initial: &str) {
 fn items(cx: &mut TestAppContext) -> Vec<crate::StatusItem> {
     cx.read(|cx| {
         crate::PluginStrip::global(cx)
-            .map(|strip| strip.read(cx).items().cloned().collect())
-            .unwrap_or_default()
+            .map_or_default(|strip| strip.read(cx).items().cloned().collect())
     })
 }
 

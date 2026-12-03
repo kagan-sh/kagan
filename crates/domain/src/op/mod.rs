@@ -257,6 +257,7 @@ pub enum OpResult {
     },
     Thread(Thread),
     Threads(Vec<Thread>),
+    Queued(Vec<crate::QueuedMessage>),
     Automation(Automation),
     Automations(Vec<Automation>),
     Found(Vec<crate::Found>),

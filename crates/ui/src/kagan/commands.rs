@@ -267,14 +267,13 @@ fn commands(
                     let keys = match (&entry.run, entry.off) {
                         (Run::Action(action), None) => window
                             .highest_precedence_binding_for_action_in(action.as_ref(), &back)
-                            .map(|binding| {
+                            .map_or_default(|binding| {
                                 binding
                                     .keystrokes()
                                     .iter()
                                     .map(|key| key.inner().clone())
                                     .collect()
-                            })
-                            .unwrap_or_default(),
+                            }),
                         _ => Vec::new(),
                     };
                     command_item(entry, keys)

@@ -229,6 +229,7 @@ fn listen(
                 | WorkspaceEvent::Window(_)
                 | WorkspaceEvent::Notice(..)
                 | WorkspaceEvent::NotifyTest
+                | WorkspaceEvent::Queue(..)
                 | WorkspaceEvent::Screen(..) => {}
             },
         ),

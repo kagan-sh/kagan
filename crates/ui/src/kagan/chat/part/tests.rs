@@ -1,5 +1,5 @@
 use super::*;
-use kg_domain::{EventKind, ThreadId};
+use kg_domain::{EventKind, ThreadId, ToolDiff};
 
 fn event(seq: u64, kind: EventKind) -> Event {
     Event {
@@ -12,6 +12,24 @@ fn event(seq: u64, kind: EventKind) -> Event {
 
 fn tool(seq: u64, kind: ToolKind, status: ToolStatus) -> Event {
     call(seq, &format!("call-{seq}"), kind, status, None)
+}
+
+fn diffed(seq: u64, status: ToolStatus, diff: Vec<ToolDiff>) -> Event {
+    event(
+        seq,
+        EventKind::Tool(ToolCall {
+            id: "t1".into(),
+            name: None,
+            kind: Some(ToolKind::Edit),
+            title: Some("Edited file".into()),
+            status: Some(status),
+            input: None,
+            output: None,
+            diff,
+            locations: Vec::new(),
+            approval: None,
+        }),
+    )
 }
 
 fn call(
@@ -239,6 +257,205 @@ fn a_diff_is_counted_once_as_it_arrives() {
 }
 
 #[test]
+fn a_read_row_counts_the_output_it_received() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&call(1, "t1", ToolKind::Read, ToolStatus::InProgress, None));
+    transcript.absorb(&event(
+        2,
+        EventKind::Tool(ToolCall {
+            id: "t1".into(),
+            name: None,
+            kind: None,
+            title: None,
+            status: Some(ToolStatus::Completed),
+            input: None,
+            output: Some("```console\none\ntwo\nthree\n```".into()),
+            diff: Vec::new(),
+            locations: Vec::new(),
+            approval: None,
+        }),
+    ));
+    let RowKind::Work(tool) = &transcript.rows[0].kind else {
+        panic!("the read");
+    };
+    assert_eq!(
+        kind::meta(&WorkKind::Read, tool).as_deref(),
+        Some("1 s · 3 lines"),
+        "the row counts the lines it was given, fence and all taken off"
+    );
+}
+
+#[test]
+fn a_commands_output_leaves_the_line_count_unset() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&call(
+        1,
+        "t1",
+        ToolKind::Execute,
+        ToolStatus::InProgress,
+        None,
+    ));
+    transcript.absorb(&event(
+        2,
+        EventKind::Tool(ToolCall {
+            id: "t1".into(),
+            name: None,
+            kind: None,
+            title: None,
+            status: Some(ToolStatus::Completed),
+            input: None,
+            output: Some("one\ntwo\nthree".into()),
+            diff: Vec::new(),
+            locations: Vec::new(),
+            approval: None,
+        }),
+    ));
+    let RowKind::Work(tool) = &transcript.rows[0].kind else {
+        panic!("the command");
+    };
+    assert_eq!(
+        tool.lines, None,
+        "only a read's row says a line count, so a command never pays to count"
+    );
+}
+
+#[test]
+fn a_new_diff_replaces_the_counts_and_the_body() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&diffed(
+        1,
+        ToolStatus::InProgress,
+        vec![ToolDiff {
+            path: "a.ts".into(),
+            old: Some("one\ntwo".into()),
+            new: "one\nthree".into(),
+        }],
+    ));
+    let RowKind::Work(first) = &transcript.rows[0].kind else {
+        panic!("the edit");
+    };
+    assert_eq!(first.counts, (1, 1), "the first diff's counts");
+    let before = first.diff_body.as_ref().expect("the first diff's body");
+    assert!(
+        before.lines.iter().any(|line| line == "+three"),
+        "the body shows the line the first diff added"
+    );
+    let before = before.clone();
+    transcript.absorb(&diffed(
+        2,
+        ToolStatus::Completed,
+        vec![ToolDiff {
+            path: "a.ts".into(),
+            old: Some("one\ntwo".into()),
+            new: "one\nthree\nfour".into(),
+        }],
+    ));
+    let RowKind::Work(tool) = &transcript.rows[0].kind else {
+        panic!("the edit");
+    };
+    assert_eq!(tool.counts, (2, 1), "the second diff's counts take over");
+    let after = tool.diff_body.as_ref().expect("the second diff's body");
+    assert_ne!(
+        after.lines, before.lines,
+        "the second diff's body takes over"
+    );
+    assert!(
+        after.lines.iter().any(|line| line == "+four"),
+        "the body shows the line the second diff added"
+    );
+}
+
+#[test]
+fn a_diff_body_keeps_the_lines_it_shows_and_says_when_more_wait() {
+    let mut transcript = Transcript::default();
+    let diff = vec![ToolDiff {
+        path: "a.ts".into(),
+        old: Some("old\nsame\n".repeat(100)),
+        new: "new\nsame\n".repeat(100),
+    }];
+    transcript.absorb(&event(
+        1,
+        EventKind::Tool(ToolCall {
+            id: "t1".into(),
+            name: None,
+            kind: Some(ToolKind::Edit),
+            title: Some("Edited file".into()),
+            status: Some(ToolStatus::InProgress),
+            input: None,
+            output: None,
+            diff,
+            locations: Vec::new(),
+            approval: None,
+        }),
+    ));
+    transcript.absorb(&event(
+        2,
+        EventKind::Tool(ToolCall {
+            id: "t1".into(),
+            name: None,
+            kind: None,
+            title: None,
+            status: Some(ToolStatus::Completed),
+            input: None,
+            output: Some("done".into()),
+            diff: Vec::new(),
+            locations: Vec::new(),
+            approval: None,
+        }),
+    ));
+    let RowKind::Work(tool) = &transcript.rows[0].kind else {
+        panic!("the edit");
+    };
+    let body = tool
+        .diff_body
+        .as_ref()
+        .expect("the body a later delta leaves in place");
+    assert_eq!(
+        body.lines.len(),
+        120,
+        "the body keeps to the lines it shows"
+    );
+    assert!(body.more, "the body says its diff holds more");
+    assert!(
+        body.lines.iter().any(|line| line == "+new"),
+        "the lines it keeps are the ones the diff added"
+    );
+    assert_eq!(tool.counts, (100, 100), "the row counts the whole diff");
+}
+
+#[test]
+fn a_short_diff_body_says_it_is_whole() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(
+        1,
+        EventKind::Tool(ToolCall {
+            id: "t1".into(),
+            name: None,
+            kind: Some(ToolKind::Edit),
+            title: Some("Edited file".into()),
+            status: Some(ToolStatus::Completed),
+            input: None,
+            output: None,
+            diff: vec![ToolDiff {
+                path: "a.ts".into(),
+                old: Some("one\ntwo".into()),
+                new: "one\nthree".into(),
+            }],
+            locations: Vec::new(),
+            approval: None,
+        }),
+    ));
+    let RowKind::Work(tool) = &transcript.rows[0].kind else {
+        panic!("the edit");
+    };
+    let body = tool.diff_body.as_ref().expect("a diff body");
+    assert!(
+        !body.more,
+        "a body that shows its whole diff says nothing more"
+    );
+}
+
+#[test]
 fn a_failure_that_ends_the_turn_stays_open() {
     let mut transcript = Transcript::default();
     transcript.absorb(&event(1, EventKind::TurnStarted));
@@ -299,24 +516,7 @@ fn a_new_turn_clears_the_outcome_the_last_one_ended_with() {
 }
 
 #[test]
-fn the_live_bundle_opens_while_the_turn_runs_and_closes_after_it() {
-    let mut transcript = Transcript::default();
-    transcript.absorb(&event(1, EventKind::TurnStarted));
-    transcript.absorb(&tool(2, ToolKind::Read, ToolStatus::Completed));
-    transcript.absorb(&tool(3, ToolKind::Read, ToolStatus::Completed));
-    assert!(transcript.is_open(0, true));
-    transcript.absorb(&event(
-        4,
-        EventKind::TurnEnded {
-            outcome: TurnOutcome::Completed,
-            error: None,
-        },
-    ));
-    assert!(!transcript.is_open(0, false));
-}
-
-#[test]
-fn a_live_thought_opens_only_while_the_turn_runs() {
+fn a_running_turn_reads_as_one_group_of_its_steps() {
     let mut transcript = Transcript::default();
     transcript.absorb(&event(1, EventKind::TurnStarted));
     transcript.absorb(&event(
@@ -326,8 +526,180 @@ fn a_live_thought_opens_only_while_the_turn_runs() {
             message_id: None,
         },
     ));
-    assert!(transcript.is_open(0, true));
-    assert!(!transcript.is_open(0, false));
+    transcript.absorb(&tool(3, ToolKind::Execute, ToolStatus::Completed));
+    transcript.absorb(&tool(4, ToolKind::Read, ToolStatus::Completed));
+    transcript.absorb(&tool(5, ToolKind::Read, ToolStatus::Completed));
+    assert_eq!(transcript.rows.len(), 1, "one group for the whole turn");
+    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
+        panic!("one group");
+    };
+    assert_eq!(turn.state, GroupState::Open);
+    assert_eq!(
+        turn.members.len(),
+        3,
+        "the thought, the command and the reads as one bundle are the group's steps"
+    );
+    assert_eq!(
+        transcript.rows[0].id, 2,
+        "the group keeps the id its first step gave it"
+    );
+    assert!(
+        !transcript.is_open(0, true),
+        "the steps stay hidden until the person opens them"
+    );
+}
+
+#[test]
+fn a_turn_that_ends_is_the_same_group_and_keeps_the_persons_choice() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
+    let key = transcript.rows[0].key();
+    assert_eq!(transcript.toggle(key, true), Some(0));
+    transcript.absorb(&tool(3, ToolKind::Execute, ToolStatus::Completed));
+    assert!(
+        transcript.is_open(0, true),
+        "the group keeps the person's choice as it grows"
+    );
+    transcript.absorb(&event(
+        4,
+        EventKind::TurnEnded {
+            outcome: TurnOutcome::Completed,
+            error: None,
+        },
+    ));
+    assert_eq!(transcript.rows.len(), 1, "running and done are one row");
+    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
+        panic!("one group");
+    };
+    assert_eq!(turn.state, GroupState::Ended(TurnOutcome::Completed));
+    assert!(transcript.is_open(0, false), "the open group stays open");
+}
+
+#[test]
+fn a_message_stays_outside_the_group_and_the_work_after_it_starts_another() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
+    transcript.absorb(&said(3, Role::Agent, "one moment"));
+    transcript.absorb(&tool(4, ToolKind::Execute, ToolStatus::Completed));
+    assert_eq!(transcript.rows.len(), 3, "group, message, group");
+    assert!(
+        matches!(transcript.rows[1].kind, RowKind::Message { .. }),
+        "the agent's message stays in view"
+    );
+    let RowKind::Turn(second) = &transcript.rows[2].kind else {
+        panic!("the work after the message");
+    };
+    assert_eq!(second.state, GroupState::Open);
+    assert_eq!(
+        second.members.len(),
+        1,
+        "the message ends the run of work before it"
+    );
+    let RowKind::Turn(first) = &transcript.rows[0].kind else {
+        panic!("the first group");
+    };
+    assert_eq!(
+        first.state,
+        GroupState::RunEnded,
+        "the message ends the run of work before it, so the group stops saying `Working`"
+    );
+    assert_eq!(
+        first.to,
+        Timestamp(3000),
+        "the run ended at the message that ended it"
+    );
+    transcript.absorb(&event(
+        5,
+        EventKind::TurnEnded {
+            outcome: TurnOutcome::Completed,
+            error: None,
+        },
+    ));
+    let RowKind::Turn(second) = &transcript.rows[2].kind else {
+        panic!("the second group");
+    };
+    assert_eq!(
+        second.state,
+        GroupState::Ended(TurnOutcome::Completed),
+        "the turn's last group closes with it"
+    );
+}
+
+#[test]
+fn a_group_that_grows_says_its_own_row_changed() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    assert_eq!(
+        transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed)),
+        Fold::Dirty(0)
+    );
+    // The group is one list item, so every step it takes reports that same item as changed: the
+    // list takes its new height instead of the height it measured at the first step.
+    assert_eq!(
+        transcript.absorb(&tool(3, ToolKind::Execute, ToolStatus::Completed)),
+        Fold::Dirty(0)
+    );
+    assert_eq!(
+        transcript.absorb(&event(
+            4,
+            EventKind::Thought {
+                text: "look".into(),
+                message_id: None,
+            }
+        )),
+        Fold::Dirty(0)
+    );
+    assert_eq!(transcript.rows.len(), 1, "one item, however many steps");
+}
+
+#[test]
+fn opening_a_group_leaves_its_steps_closed() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&event(
+        2,
+        EventKind::Thought {
+            text: "look".into(),
+            message_id: None,
+        },
+    ));
+    let group = transcript.rows[0].key();
+    assert_eq!(transcript.toggle(group, true), Some(0));
+    assert!(transcript.is_open(0, true), "the group opens");
+    assert_eq!(
+        transcript.member_choice(RowKey::Row(2)),
+        None,
+        "the group's own id is its first step's, and its toggle is not the step's"
+    );
+}
+
+#[test]
+fn a_new_turn_starts_collapsed() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
+    let key = transcript.rows[0].key();
+    assert_eq!(transcript.toggle(key, true), Some(0));
+    transcript.absorb(&event(
+        3,
+        EventKind::TurnEnded {
+            outcome: TurnOutcome::Completed,
+            error: None,
+        },
+    ));
+    transcript.absorb(&event(4, EventKind::TurnStarted));
+    transcript.absorb(&tool(5, ToolKind::Execute, ToolStatus::Completed));
+    assert_eq!(transcript.rows.len(), 2);
+    assert!(
+        transcript.is_open(0, false),
+        "the old group keeps its own state"
+    );
+    assert!(
+        !transcript.is_open(1, true),
+        "a new turn starts with its steps hidden"
+    );
 }
 
 #[test]
@@ -393,6 +765,78 @@ fn a_plan_is_the_card_over_the_box_and_never_a_transcript_row() {
     assert_eq!(entries.len(), 2);
 }
 
+#[test]
+fn a_groups_span_is_the_turns_not_only_its_works() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
+    transcript.absorb(&event(
+        60,
+        EventKind::TurnEnded {
+            outcome: TurnOutcome::Completed,
+            error: None,
+        },
+    ));
+    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
+        panic!("one group");
+    };
+    assert_eq!(
+        turn.from,
+        Timestamp(1000),
+        "the group starts when the turn did, not with its first step"
+    );
+    assert_eq!(
+        turn.to,
+        Timestamp(60_000),
+        "the group ends when the turn ended, not with its last step"
+    );
+}
+
+// A message ends the run of work before it, so the turn's later end cannot move that run's end.
+#[test]
+fn a_run_a_message_ended_keeps_the_messages_time() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
+    transcript.absorb(&said(3, Role::Agent, "done"));
+    transcript.absorb(&event(
+        60,
+        EventKind::TurnEnded {
+            outcome: TurnOutcome::Completed,
+            error: None,
+        },
+    ));
+    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
+        panic!("one group");
+    };
+    assert_eq!(
+        turn.state,
+        GroupState::Ended(TurnOutcome::Completed),
+        "the turn's own outcome still lands on the group"
+    );
+    assert_eq!(
+        turn.to,
+        Timestamp(3_000),
+        "the group ends at the message that ended the run, not at the turn's later end"
+    );
+}
+
+#[test]
+fn a_turn_that_starts_after_a_quit_stops_the_group_it_left_open() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
+    transcript.absorb(&event(3, EventKind::TurnStarted));
+    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
+        panic!("the group the quit left open");
+    };
+    assert_eq!(
+        turn.state,
+        GroupState::Ended(TurnOutcome::Interrupted),
+        "a turn that stops before its own end reads stopped, not working"
+    );
+}
+
 fn said(seq: u64, role: Role, text: &str) -> Event {
     event(
         seq,
@@ -438,7 +882,7 @@ fn a_finished_turn_folds_before_its_answer() {
     let RowKind::Turn(turn) = &transcript.rows[1].kind else {
         panic!("the work folds into one row");
     };
-    assert_eq!(turn.outcome, TurnOutcome::Completed);
+    assert_eq!(turn.state, GroupState::Ended(TurnOutcome::Completed));
     assert_eq!(turn.members.len(), 2, "the thought and the bundle");
     assert!(
         matches!(
@@ -457,13 +901,13 @@ fn a_finished_turn_folds_before_its_answer() {
 }
 
 #[test]
-fn a_live_turn_is_not_folded() {
+fn a_live_turn_is_one_group_row() {
     let mut transcript = Transcript::default();
     transcript.absorb(&event(1, EventKind::TurnStarted));
     transcript.absorb(&tool(2, ToolKind::Read, ToolStatus::Completed));
     assert!(
-        matches!(transcript.rows[0].kind, RowKind::Work(_)),
-        "nothing folds before the turn ends"
+        matches!(&transcript.rows[0].kind, RowKind::Turn(turn) if turn.state == GroupState::Open),
+        "the turn's one row is its open group"
     );
 }
 
@@ -536,4 +980,13 @@ fn an_old_event_is_not_folded_twice() {
         transcript.absorb(&event(2, EventKind::Started)),
         Fold::Ignored
     );
+}
+
+#[test]
+fn a_tick_is_named_by_the_first_eight_words() {
+    assert_eq!(
+        ticks::first_words("one two three four five six seven eight nine").as_ref(),
+        "Your message: one two three four five six seven eight…"
+    );
+    assert_eq!(ticks::first_words("   ").as_ref(), "Your message");
 }

@@ -10,6 +10,7 @@ mod events;
 mod interactions;
 mod plugins;
 mod projects;
+mod queued;
 mod saved_programs;
 mod saved_prompts;
 mod schema;

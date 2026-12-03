@@ -1533,3 +1533,58 @@ fn a_long_name_takes_the_rows_width_and_keeps_its_whole_self_in_a_tooltip(cx: &m
         hint_of(cx, window, &format!("thread-{}", id.0)).as_deref() == Some(title)
     });
 }
+
+// Decision 301: the chosen project is one fill across its row, its hover controls drawn on it,
+// so it never reads as two pills glued together.
+#[gpui_kit::test]
+fn a_selected_project_row_is_one_fill_across_the_row(cx: &mut TestAppContext) {
+    use gpui_kit::component::ActiveTheme as _;
+    let (_kagan, window, data) = open(cx);
+    let (_repo, project) = crate::tests::kagan::committed_repo(cx, data.path());
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    wait_until(cx, |cx| shows(cx, window, "program-search"));
+    let id = format!("project-{}", project.id.0);
+    let actions_id = format!("project-actions-{}", project.id.0);
+    let (x, y, width, height) = cx
+        .update_window(window, |_, window, _| {
+            let element = crate::ui_registry::find(window, &ElementId::Name(id.clone().into()))
+                .expect("the selected project row");
+            let bounds = element.bounds;
+            (
+                f32::from(bounds.origin.x),
+                f32::from(bounds.origin.y),
+                f32::from(bounds.size.width),
+                f32::from(bounds.size.height),
+            )
+        })
+        .unwrap();
+    // The row's hidden controls still lay out at its right end, on the same fill.
+    let actions = span(cx, window, &actions_id).expect("the project controls");
+    let right = actions.0 + actions.1;
+    assert!(right > x + width, "the controls extend past the face");
+    let fill = cx.update(|cx| cx.theme().sidebar_accent);
+    let scale = cx
+        .update_window(window, |_, window, _| window.scale_factor())
+        .unwrap();
+    let covered = cx
+        .update_window(window, |_, window, _| {
+            window.painted_quads().into_iter().any(|quad| {
+                let bounds = quad.bounds;
+                let (qx, qy) = (
+                    bounds.origin.x.as_f32() / scale,
+                    bounds.origin.y.as_f32() / scale,
+                );
+                let (qw, qh) = (
+                    bounds.size.width.as_f32() / scale,
+                    bounds.size.height.as_f32() / scale,
+                );
+                quad.background == fill.into()
+                    && qx <= x + 0.5
+                    && (qy - y).abs() < 1.
+                    && (qh - height).abs() < 1.
+                    && qx + qw >= right - 1.
+            })
+        })
+        .unwrap();
+    assert!(covered, "the selected fill ends before the row's controls");
+}

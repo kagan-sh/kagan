@@ -28,9 +28,7 @@ mod log;
 use log::log_row;
 
 pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> Group {
-    let statuses = PluginHost::try_global(cx)
-        .map(|host| host.read(cx).status())
-        .unwrap_or_default();
+    let statuses = PluginHost::try_global(cx).map_or_default(|host| host.read(cx).status());
     let installing =
         PluginHost::try_global(cx).is_some_and(|host| host.read(cx).installing().is_some());
     let stoppable = PluginHost::try_global(cx).is_some_and(|host| host.read(cx).stoppable());
@@ -135,15 +133,13 @@ fn updates_row(kagan: &Kagan) -> Row {
     )
     .into_any_element();
     let found = kagan.plugins.updates.as_ref();
-    let behind: Vec<&str> = found
-        .map(|found| {
-            found
-                .plugins
-                .iter()
-                .map(|plugin| plugin.name.as_str())
-                .collect()
-        })
-        .unwrap_or_default();
+    let behind: Vec<&str> = found.map_or_default(|found| {
+        found
+            .plugins
+            .iter()
+            .map(|plugin| plugin.name.as_str())
+            .collect()
+    });
     if let Some(note) = &kagan.plugins.note {
         return row("plugin-updates", "Plugin updates", note, check);
     }

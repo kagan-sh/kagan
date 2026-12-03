@@ -122,10 +122,7 @@ fn text_rows(host: &PluginHost) -> Vec<(PluginId, String, FieldKind, String)> {
                         id.clone(),
                         key,
                         FieldKind::Number,
-                        value
-                            .as_number()
-                            .map(ToString::to_string)
-                            .unwrap_or_default(),
+                        value.as_number().map_or_default(ToString::to_string),
                     )),
                     _ => None,
                 })
@@ -245,8 +242,7 @@ fn plugin_row(
         .drafts
         .fault
         .get(&scope)
-        .map(|fault| fault.message.clone())
-        .unwrap_or_default();
+        .map_or_default(|fault| fault.message.clone());
     let (title, note, control) = match setting {
         Setting::Boolean { title, .. } => {
             let on = value.as_bool().unwrap_or(false);

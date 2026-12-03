@@ -371,6 +371,32 @@ async fn send_refuses_empty_and_oversized_text(cx: &mut TestAppContext) {
     assert!(over.to_string().contains("1 MiB"), "{over}");
 }
 
+#[gpui_kit::test]
+async fn a_terminal_thread_holds_no_waiting_messages(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (id, _reap) = started(&fixture, program(), cx).await;
+    for refused in [
+        Op::Thread(ThreadOp::Queue { id: id.clone() }),
+        Op::Thread(ThreadOp::Unqueue {
+            id: id.clone(),
+            message: 1,
+        }),
+        Op::Thread(ThreadOp::EditQueued {
+            id: id.clone(),
+            message: 1,
+            text: "x".into(),
+        }),
+        Op::Thread(ThreadOp::Steer {
+            id: id.clone(),
+            text: Some("x".into()),
+            message: None,
+        }),
+    ] {
+        let error = op(refused, cx).await.unwrap_err();
+        assert!(error.to_string().contains("not a chat"), "{error}");
+    }
+}
+
 #[cfg(unix)]
 #[gpui_kit::test]
 async fn send_submits_a_line_and_records_the_user_message(cx: &mut TestAppContext) {

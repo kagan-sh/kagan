@@ -1,7 +1,7 @@
 #!/bin/sh
 # Opens the Browser, loads a local page, drives it, and closes the tab.
-# Linux with no display re-execs under Xvfb. The page color is checked from a
-# window capture on Windows, and on macOS when the system allows a capture.
+# Linux with no display re-execs under Xvfb. Every platform must capture the
+# window: the page's color is read from the capture while the tab is open.
 set -eu
 
 cd "$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
@@ -16,14 +16,8 @@ Linux)
     export LIBGL_ALWAYS_SOFTWARE WEBKIT_DISABLE_COMPOSITING_MODE
     exec xvfb-run -a -s "-screen 0 1280x800x24" sh "$0" "$@"
   fi
-  pixels=skip
   ;;
-Darwin)
-  pixels=optional
-  ;;
-MINGW* | MSYS* | CYGWIN*)
-  pixels=required
-  ;;
+Darwin | MINGW* | MSYS* | CYGWIN*) ;;
 *)
   echo "browser: skipped on $os"
   exit 0
@@ -60,17 +54,22 @@ py=$(command -v python3 || command -v python || true)
 tmp=$(mktemp -d)
 page=$tmp/page
 mkdir -p "$page" "$tmp/proj"
-cat >"$page/index.html" <<'EOF'
+token=$("$py" -c 'import secrets; print(secrets.token_hex(6))')
+cat >"$page/index.html" <<EOF
 <!doctype html>
-<title>kagan-browser-page</title>
+<title>not-loaded</title>
 <style>
   html, body { margin: 0; background: #ff0080; }
 </style>
-<p id="out">kagan browser page</p>
+<p id="out">not loaded</p>
 <label>Name <input id="name"></label>
 <button type="button" id="go">Mark</button>
 <input type="file" aria-label="Upload">
 <script>
+var token = "$token";
+document.title = "kagan-browser-page-" + token;
+document.getElementById("out").textContent = "kagan browser page " + token;
+fetch("/token", { method: "POST", body: token });
 document.getElementById("go").addEventListener("click", function () {
   alert("stay");
   var name = document.getElementById("name").value;
@@ -78,8 +77,34 @@ document.getElementById("go").addEventListener("click", function () {
 });
 </script>
 EOF
+cat >"$tmp/serve.py" <<'PY'
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+page = open(sys.argv[1], "rb").read()
+kept = sys.argv[2]
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(page)))
+        self.end_headers()
+        self.wfile.write(page)
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        with open(kept, "a", encoding="utf-8") as out:
+            out.write(body.decode("utf-8", "replace") + "\n")
+        self.send_response(204)
+        self.end_headers()
+
+
+HTTPServer(("127.0.0.1", int(sys.argv[3])), Handler).serve_forever()
+PY
 port=$("$py" -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
-"$py" -m http.server --bind 127.0.0.1 "$port" --directory "$page" >"$tmp/http.log" 2>&1 &
+"$py" "$tmp/serve.py" "$page/index.html" "$tmp/tokens" "$port" >"$tmp/http.log" 2>&1 &
 http=$!
 
 # Windows names the pipe from the data directory. A unix path in KG_SOCKET is not a pipe name.
@@ -95,7 +120,7 @@ export KG_DATA_DIR KG_NO_START
 log=$tmp/app.log
 snapshot=$tmp/snapshot.json
 app=
-saw_paint=0
+color=ff0080
 
 alive() {
   if ps -p "$app" -o stat= >/dev/null 2>&1; then
@@ -133,35 +158,38 @@ fail() {
   exit 1
 }
 
+# `kg ui screenshot` has no Linux window capture, so an Xvfb run reads the
+# virtual display instead. Both capture outside the person's screen.
+shoot() {
+  if [ "$os" = Linux ]; then
+    command -v import >/dev/null || fail "ImageMagick is needed to capture the display"
+    import -window root "$1" 2>"$tmp/capture.err"
+  else
+    "$binary" ui screenshot "$1" --json >"$tmp/capture.json" 2>"$tmp/capture.err"
+  fi
+}
+
 paint() {
   goal=$1
   i=0
-  misses=0
+  captured=0
   count=0
   while :; do
     alive || fail "the app exited during the capture"
-    if "$binary" ui screenshot "$tmp/page.png" --json >"$tmp/capture.json" 2>"$tmp/capture.err"; then
-      count=$("$py" scripts/browser-pixels.py "$tmp/page.png") || fail "could not read the capture"
+    if shoot "$tmp/page.png"; then
+      count=$("$py" scripts/browser-pixels.py "$tmp/page.png" "$color") ||
+        fail "could not read the capture"
+      captured=1
       if [ "$goal" = present ] && [ "$count" -ge 200 ]; then
-        saw_paint=1
         return 0
       fi
       if [ "$goal" = gone ] && [ "$count" -le 40 ]; then
         return 0
       fi
-    else
-      misses=$((misses + 1))
-      if [ "$pixels" = optional ] && [ "$saw_paint" -eq 0 ] && [ "$misses" -ge 8 ]; then
-        echo "browser: capture unavailable; the page color was not checked" >&2
-        cat "$tmp/capture.err" >&2 || true
-        pixels=skip
-        return 0
-      fi
     fi
     if [ "$i" -ge 15 ]; then
-      if [ "$misses" -gt 0 ] && [ "$count" -eq 0 ]; then
+      [ "$captured" -eq 1 ] ||
         fail "could not capture the window: $(cat "$tmp/capture.err" 2>/dev/null || true)"
-      fi
       if [ "$goal" = present ]; then
         fail "the page did not paint ($count pixels of its color)"
       fi
@@ -304,19 +332,31 @@ if ! KG_THREAD_ID=$thread "$binary" --json browser open "http://127.0.0.1:${port
   echo "browser: $(cat "$tmp/driven.err")" >&2
   fail "kg browser open failed"
 fi
-if ! grep -Fq 'kagan-browser-page' "$tmp/driven.json"; then
-  fail "kg browser open did not report the page title"
+if ! grep -Fq "kagan-browser-page-$token" "$tmp/driven.json"; then
+  fail "kg browser open did not report the title the page's script set"
 fi
 
 i=0
 while :; do
+  if [ -f "$tmp/tokens" ] && grep -Fxq "$token" "$tmp/tokens"; then
+    break
+  fi
+  alive || fail "the app exited before the page posted its token"
+  [ "$i" -lt 20 ] || fail "the page never posted its token back"
+  i=$((i + 1))
+  sleep 1
+done
+
+i=0
+while :; do
   if KG_THREAD_ID=$thread "$binary" --json browser snapshot >"$tmp/snap.json" 2>/dev/null &&
-    grep -Fq '"name":"Mark"' "$tmp/snap.json" &&
-    grep -Fq '"name":"Upload"' "$tmp/snap.json"; then
+    grep -Fq "\"name\":\"Mark\"" "$tmp/snap.json" &&
+    grep -Fq "\"name\":\"Upload\"" "$tmp/snap.json" &&
+    grep -Fq "kagan browser page $token" "$tmp/snap.json"; then
     break
   fi
   alive || fail "the app exited while reading the page"
-  [ "$i" -lt 20 ] || fail "the page snapshot never listed Mark and Upload"
+  [ "$i" -lt 20 ] || fail "the page snapshot never showed Mark, Upload and the page's own text"
   i=$((i + 1))
   sleep 1
 done
@@ -363,9 +403,7 @@ while :; do
   sleep 1
 done
 
-if [ "$pixels" != skip ]; then
-  paint present
-fi
+paint present
 
 # A host that does not exist never commits, so the page has no URL. Reading it
 # used to panic while drawing the address and abort the app.
@@ -377,6 +415,11 @@ fi
 alive || fail "a missing website crashed kagan"
 "$binary" ui snapshot --json >"$snapshot" || fail "the window did not answer after a missing website"
 grep -Fq 'right-tab-browser' "$snapshot" || fail "a missing website closed the Browser"
+
+# The tab closes on the pink page, so the capture after it cannot pass on an older frame.
+KG_THREAD_ID=$thread "$binary" browser goto "http://127.0.0.1:${port}/" >/dev/null ||
+  fail "could not return to the local page"
+paint present
 
 "$binary" ui click right-tab-close-browser >/dev/null || fail "could not close the Browser"
 alive || fail "the app exited when the Browser closed"
@@ -397,9 +440,7 @@ if KG_THREAD_ID=$thread "$binary" browser snapshot >"$tmp/closed.json" 2>"$tmp/c
   fail "the page still answered after the tab closed"
 fi
 
-if [ "$saw_paint" -eq 1 ]; then
-  paint gone
-fi
+paint gone
 
 alive || fail "the app exited after the Browser closed"
 echo "browser: ok"

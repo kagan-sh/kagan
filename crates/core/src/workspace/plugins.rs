@@ -65,8 +65,7 @@ fn copy_kept_paths(approved: &mut Value, existing: &Value) {
     let folder_keys: Vec<String> = approved
         .get("folders")
         .and_then(Value::as_object)
-        .map(|folders| folders.keys().cloned().collect())
-        .unwrap_or_default();
+        .map_or_default(|folders| folders.keys().cloned().collect());
     let existing_paths = existing
         .get("paths")
         .and_then(Value::as_object)

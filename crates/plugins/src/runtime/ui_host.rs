@@ -127,8 +127,7 @@ impl HostUi {
             .windows
             .get(&id)
             .filter(|current| current.thread_id == thread)
-            .map(|current| current.props.clone())
-            .unwrap_or_default();
+            .map_or_default(|current| current.props.clone());
         if let Some(thread) = thread.as_ref() {
             for plugin in follows {
                 let value = props
