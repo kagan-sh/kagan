@@ -75,6 +75,11 @@ pub enum EventKind {
         #[serde(default)]
         options: Vec<ThreadOption>,
     },
+    /// The slash commands the agent advertised, whole; a later event replaces it.
+    Commands {
+        #[serde(default)]
+        commands: Vec<ThreadCommand>,
+    },
     /// One tool call; later events with the same `id` update it. Each event carries only what the
     /// agent said this time, so a reader folds the events for one id into one row.
     Tool(ToolCall),
@@ -258,6 +263,7 @@ impl EventKind {
             Self::Plan { .. } => "plan",
             Self::Usage { .. } => "usage",
             Self::Options { .. } => "options",
+            Self::Commands { .. } => "commands",
             Self::Tool { .. } => "tool",
             Self::ToolStarted { .. } => "tool.started",
             Self::ToolEnded { .. } => "tool.ended",
@@ -520,6 +526,17 @@ pub struct ThreadOptionValue {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+}
+
+/// One slash command an agent advertises for a session: the name typed after `/`, the agent's
+/// description of it, and the hint it shows for the input the command takes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadCommand {
+    pub name: String,
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
 }
 
 /// The category, and the option id, ACP gives a session's modes.

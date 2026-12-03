@@ -252,6 +252,7 @@ fn thread_serialized(op: &ThreadOp) -> bool {
         | ThreadOp::Metadata { .. }
         | ThreadOp::Events { .. }
         | ThreadOp::Tools { .. }
+        | ThreadOp::Files { .. }
         | ThreadOp::CallTool { .. }
         | ThreadOp::Interactions { .. }
         | ThreadOp::WaitEvent { .. }

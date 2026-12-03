@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
-    CancelNotification, InitializeRequest, LoadSessionRequest, McpServer, NewSessionRequest,
-    RequestPermissionRequest, SessionNotification,
+    CancelNotification, ContentBlock, InitializeRequest, LoadSessionRequest, McpServer,
+    NewSessionRequest, RequestPermissionRequest, ResourceLink, SessionNotification, TextContent,
 };
 use agent_client_protocol::v1::{ActiveSession, SessionMessage, SessionSetup};
 use agent_client_protocol::{Agent, Channel, Client, Dispatch};
@@ -65,6 +65,8 @@ pub(super) enum AcpEvent {
     },
     /// Every mode and option the agent offers, whole.
     Options(Vec<ThreadOption>),
+    /// Every slash command the agent advertises, whole.
+    Commands(Vec<kg_domain::ThreadCommand>),
     Notice {
         severity: NoticeSeverity,
         text: String,
@@ -97,9 +99,15 @@ pub(super) enum AcpEvent {
 
 #[derive(Debug)]
 pub(super) enum AcpCommand {
-    Prompt(String),
+    Prompt {
+        text: String,
+        mentions: Vec<super::mention::Mention>,
+    },
     Cancel,
-    SetOption { option: String, value: String },
+    SetOption {
+        option: String,
+        value: String,
+    },
 }
 
 #[derive(Debug)]
@@ -415,7 +423,9 @@ async fn serve(
                 .await;
             }
             Step::Answer(answer) => asking.answered(answer),
-            Step::Command(AcpCommand::Prompt(text)) => session.send_prompt(text)?,
+            Step::Command(AcpCommand::Prompt { text, mentions }) => {
+                session.send_prompt_blocks(blocks(text, mentions))?;
+            }
             Step::Command(AcpCommand::Cancel) => {
                 session.connection().send_notification_to(
                     Agent,
@@ -439,6 +449,18 @@ enum Step {
     Command(AcpCommand),
     Answer(Result<String, async_channel::RecvError>),
     Closed,
+}
+
+/// The prompt as the agent receives it: the person's words, then one resource link per file they
+/// named, in the order the words name them.
+fn blocks(text: String, mentions: Vec<super::mention::Mention>) -> Vec<ContentBlock> {
+    let mut blocks = vec![ContentBlock::Text(TextContent::new(text))];
+    blocks.extend(mentions.into_iter().map(|mention| {
+        ContentBlock::ResourceLink(
+            ResourceLink::new(mention.name, mention.uri).title(mention.title),
+        )
+    }));
+    blocks
 }
 
 async fn heard(
@@ -521,6 +543,9 @@ async fn answer(
                     if options.changed(&update) {
                         send(events, AcpEvent::Options(options.list.clone())).await;
                     }
+                }
+                Some(map::Update::Commands(commands)) => {
+                    send(events, AcpEvent::Commands(commands)).await;
                 }
                 None => {
                     let name = map::name(&notification.update);

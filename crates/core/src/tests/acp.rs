@@ -332,6 +332,77 @@ async fn acp_send_reaches_the_agent_like_input(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn the_agents_commands_arrive_whole(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_commands"], &[]);
+    std::fs::write(agent.path("modes"), "commands").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    let kinds = wait_for(
+        &id,
+        |kinds| {
+            kinds.iter().any(
+                |kind| matches!(kind, EventKind::Commands { commands } if !commands.is_empty()),
+            )
+        },
+        cx,
+    )
+    .await;
+    let Some(EventKind::Commands { commands }) = kinds
+        .iter()
+        .find(|kind| matches!(kind, EventKind::Commands { .. }))
+    else {
+        panic!("the commands event: {kinds:?}");
+    };
+    assert_eq!(
+        commands,
+        &vec![ThreadCommand {
+            name: "compact".into(),
+            description: "Summarise the conversation".into(),
+            hint: Some("What should it keep?".into()),
+        }]
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_mention_reaches_the_agent_as_a_resource_link(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let notes = fixture.dir.path().join("notes.md");
+    std::fs::write(&notes, "the plan").unwrap();
+    let agent = Agent::new(&["ses_links"], &[turn(&["ok"], "end_turn")]);
+    std::fs::write(agent.path("modes"), "record_prompt").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "summarise @notes.md", cx).await;
+    let kinds = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+
+    let prompt = read_json(&agent.path("prompt.json"), cx);
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    assert_eq!(blocks[0]["type"], "text");
+    assert_eq!(blocks[0]["text"], "summarise @notes.md");
+    assert_eq!(blocks[1]["type"], "resource_link", "{blocks:?}");
+    assert_eq!(blocks[1]["name"], "notes.md");
+    assert_eq!(blocks[1]["title"], "notes.md");
+    let uri = url::Url::parse(blocks[1]["uri"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        uri.to_file_path().unwrap(),
+        dunce::canonicalize(&notes).unwrap()
+    );
+
+    assert!(
+        kinds.iter().any(|kind| matches!(
+            kind,
+            EventKind::Message { role: Role::User, attachments, .. }
+                if attachments.iter().any(|file| matches!(
+                    file,
+                    Attachment::File { name, .. } if name == "notes.md"
+                ))
+        )),
+        "the transcript's user message names the file: {kinds:?}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
 async fn acp_cancel_ends_the_turn_and_keeps_the_agent(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_beta"], &[holding(), turn(&["again"], "end_turn")]);
@@ -2702,14 +2773,11 @@ fn fake_agent() {
                 }
             }
             "session/prompt" => {
-                let after = prompted(
-                    &dir,
-                    &mut out,
-                    &mut lines,
-                    &modes,
-                    &session,
-                    &id,
-                    &turns.next().unwrap_or_else(|| turn(&[], "end_turn")),
+                if mode("record_prompt") {
+                    let _ = std::fs::write(dir.join("prompt.json"), &line);
+                }
+                let after = answer_prompt(
+                    &dir, &mut out, &mut lines, &modes, &session, &id, &mut turns,
                 );
                 if let Some(held) = after.hold {
                     open = Some(held);
@@ -2776,6 +2844,27 @@ fn turn_chunks(out: &mut std::io::Stdout, session: &str, record: &Value, modes: 
 struct After {
     hold: Option<(Value, Value)>,
     quit: bool,
+}
+
+// One prompt: the agent records what kagan sent, then answers with its next scripted turn.
+fn answer_prompt(
+    dir: &Path,
+    out: &mut std::io::Stdout,
+    lines: &mut impl Iterator<Item = String>,
+    modes: &str,
+    session: &str,
+    id: &Value,
+    turns: &mut impl Iterator<Item = Value>,
+) -> After {
+    prompted(
+        dir,
+        out,
+        lines,
+        modes,
+        session,
+        id,
+        &turns.next().unwrap_or_else(|| turn(&[], "end_turn")),
+    )
 }
 
 fn prompted(
@@ -2937,6 +3026,22 @@ fn new_session(dir: &Path, out: &mut std::io::Stdout, id: &Value, modes: &str) -
     }
     let session = take_session(dir);
     write(out, &reply(id, &answered(dir, "new", &session)));
+    if modes.lines().any(|line| line == "commands") {
+        write(
+            out,
+            &notice(
+                &session,
+                &json!({
+                    "sessionUpdate": "available_commands_update",
+                    "availableCommands": [{
+                        "name": "compact",
+                        "description": "Summarise the conversation",
+                        "input": {"hint": "What should it keep?"},
+                    }],
+                }),
+            ),
+        );
+    }
     Some(session)
 }
 

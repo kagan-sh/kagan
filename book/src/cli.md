@@ -389,6 +389,7 @@ Commands:
   ask           Raise a question for the person. The answer arrives as `answered`
   start-again   Run a stopped or recovered thread's program again, in its folder. Opening kagan does this for a thread that was still running
   tools         Agent tools offered to the thread, with plugin instructions
+  files         The thread folder's files, as paths relative to it: what git tracks, and what it does not ignore
   call-tool     Call an agent tool as the thread
   interactions  Pending interactions waiting for an answer
   search        Threads whose title or kept terminal lines hold the text, ignoring case. Hidden threads are left out
@@ -1270,6 +1271,22 @@ Options:
 Agent tools offered to the thread, with plugin instructions
 
 Usage: kg thread tools <ID>
+
+Arguments:
+  <ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg thread files`
+
+```text
+The thread folder's files, as paths relative to it: what git tracks, and what it does not ignore
+
+Usage: kg thread files <ID>
 
 Arguments:
   <ID>
