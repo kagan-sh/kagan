@@ -22,7 +22,7 @@ use kg_domain::{ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment};
 use super::ChatView;
 use super::composer::Shown;
 use crate::kagan::controls::control;
-use crate::theme::{TypeScale as _, space};
+use crate::theme::{SpaceStep, TypeScale as _, control_height, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -135,7 +135,10 @@ pub(super) fn row(view: &mut ChatView, cx: &mut Context<ChatView>) -> Option<Any
         .ui_container()
         .w_full()
         .flex_wrap()
-        .gap_2();
+        .gap_2()
+        // The cards keep a gap from the bar under them, so the bar's own focus paint never
+        // touches a card and the box keeps one spacing step between its parts.
+        .pb(px(space(SpaceStep::Sm, cx)));
     for (index, staged) in view.attachments.iter().enumerate() {
         list = list.child(staged_card(staged, Some(index), cx));
     }
@@ -149,7 +152,16 @@ fn staged_card(staged: &Staged, remove: Option<usize>, cx: &mut Context<ChatView
     );
     let name = staged.name();
     let size = kg_core::human_size(staged.size);
-    let mut card = card_body(staged, &name, &size, ElementId::Name(id.into()), None, cx);
+    let facts = Facts::label(name.clone(), format!("{name}, {size}"));
+    let mut card = card_body(
+        staged,
+        &name,
+        &size,
+        ElementId::Name(id.into()),
+        None,
+        facts,
+        cx,
+    );
     if let Some(index) = remove {
         card = card.child(
             div()
@@ -187,20 +199,34 @@ fn preview_file(path: String, window: &mut Window, cx: &mut App) {
     });
 }
 
+// The slot an image or a video fills, scaled by the density the same way a row beside it is.
+fn tile_height(cx: &App) -> f32 {
+    row_height(cx) * 2.
+}
+
+fn tile_width(cx: &App) -> f32 {
+    tile_height(cx) + space(SpaceStep::Lg, cx)
+}
+
+fn file_height(cx: &App) -> f32 {
+    control_height(cx) + space(SpaceStep::Lg, cx)
+}
+
 fn card_body(
     staged: &Staged,
     name: &str,
     size: &str,
     id: ElementId,
     open: Option<String>,
+    facts: Facts,
     cx: &App,
 ) -> crate::ui_registry::Observed<gpui_kit::Stateful<gpui_kit::Div>> {
     if let Some(image) = &staged.image {
         return div()
             .id(id)
             .relative()
-            .w(px(72.))
-            .h(px(56.))
+            .w(px(tile_width(cx)))
+            .h(px(tile_height(cx)))
             .rounded(cx.theme().radius)
             .overflow_hidden()
             .border_1()
@@ -213,26 +239,66 @@ fn card_body(
                 let tip = format!("{name} · {size}");
                 move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
             })
-            .ui_observe_as(Facts::label(name.to_owned(), format!("{name}, {size}")))
+            .ui_observe_as(facts)
             .child(
                 img(ImageSource::Image(image.clone()))
                     .size_full()
                     .object_fit(gpui_kit::ObjectFit::Cover),
             );
     }
-    let icon = if staged.video() {
-        IconName::FilePlay
-    } else {
-        IconName::File
-    };
+    // Kagan has no video decoder, so a video gets the tile place with a play mark and its name,
+    // rather than a frame it cannot draw.
+    if staged.video() {
+        return div()
+            .id(id)
+            .relative()
+            .w(px(tile_width(cx)))
+            .h(px(tile_height(cx)))
+            .rounded(cx.theme().radius)
+            .overflow_hidden()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().secondary)
+            .when_some(open, |card, path| {
+                card.cursor_pointer()
+                    .on_click(move |_, window, cx| preview_file(path.clone(), window, cx))
+            })
+            .tooltip({
+                let tip = format!("{name} · {size}");
+                move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+            })
+            .ui_observe_as(facts)
+            .child(
+                v_flex().size_full().items_center().justify_center().child(
+                    Icon::new(IconName::Play)
+                        .small()
+                        .text_color(cx.theme().muted_foreground),
+                ),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
+                    .w_full()
+                    .px_1()
+                    .bg(cx.theme().background)
+                    .type_caption(cx)
+                    .text_color(cx.theme().muted_foreground)
+                    .text_ellipsis()
+                    .child(name.to_owned()),
+            );
+    }
     h_flex()
         .id(id)
         .relative()
-        .h(px(40.))
+        .h(px(file_height(cx)))
         .min_w(px(120.))
         .max_w(px(220.))
         .gap_2()
         .px_2()
+        // The x is drawn over the card's corner; this keeps the name out from under it.
+        .pr(px(control_height(cx) + space(SpaceStep::Xs, cx)))
         .items_center()
         .rounded(cx.theme().radius)
         .border_1()
@@ -246,14 +312,15 @@ fn card_body(
             let tip = format!("{name} · {size}");
             move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
         })
-        .ui_observe_as(Facts::label(name.to_owned(), format!("{name}, {size}")))
+        .ui_observe_as(facts)
         .child(
-            Icon::new(icon)
+            Icon::new(IconName::File)
                 .small()
                 .text_color(cx.theme().muted_foreground),
         )
         .child(
             v_flex()
+                .flex_1()
                 .min_w_0()
                 .child(
                     div()
@@ -271,18 +338,29 @@ fn card_body(
         )
 }
 
-// The cards on a sent message, in the transcript. Each opens in the preview panel.
+// The cards on a sent message, in the transcript. Each opens in the preview panel, and its index
+// keeps two files of one name apart, for the person reading them aloud and for `kg ui`.
 pub(super) fn sent(attachments: &[Staged], cx: &mut App) -> Option<AnyElement> {
     if attachments.is_empty() {
         return None;
     }
+    let total = attachments.len();
     let mut list = h_flex().flex_wrap().gap_2();
-    for staged in attachments {
+    for (index, staged) in attachments.iter().enumerate() {
         let name = staged.name();
         let size = kg_core::human_size(staged.size);
         let path = staged.path().map(str::to_owned);
-        let id = ElementId::Name(format!("chat-message-attachment-{name}").into());
-        let card = card_body(staged, &name, &size, id, path, cx);
+        let id = ElementId::Name(format!("chat-message-attachment-{index}-{name}").into());
+        let spoken = if total > 1 {
+            format!("{name}, {size}, {} of {total}", index + 1)
+        } else {
+            format!("{name}, {size}")
+        };
+        let facts = Facts {
+            hint: path.as_ref().map(|_| "Opens in Preview".into()),
+            ..Facts::button(spoken)
+        };
+        let card = card_body(staged, &name, &size, id, path, facts, cx);
         list = list.child(card);
     }
     Some(list.into_any_element())
@@ -352,6 +430,10 @@ impl ChatView {
             ImageFormat::Jpeg => "jpg",
             ImageFormat::Gif => "gif",
             ImageFormat::Webp => "webp",
+            ImageFormat::Bmp => "bmp",
+            ImageFormat::Svg => "svg",
+            ImageFormat::Tiff => "tiff",
+            ImageFormat::Ico => "ico",
             _ => "png",
         };
         let mime = mime_of(image.format);
@@ -433,8 +515,11 @@ impl ChatView {
 }
 
 fn stage(path: &Path) -> Result<Staged, String> {
+    // The box reads this file now and the prompt reads it later from another folder, so the path
+    // an attachment carries is absolute from the start.
+    let path = std::path::absolute(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let metadata =
-        std::fs::metadata(path).map_err(|error| format!("{}: {error}", path.display()))?;
+        std::fs::metadata(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     if !metadata.is_file() {
         return Err(format!("{} is not a file.", path.display()));
     }
@@ -451,8 +536,8 @@ fn stage(path: &Path) -> Result<Staged, String> {
         ));
     }
     let bytes =
-        std::fs::read(path).map_err(|error| format!("{name} could not be read: {error}"))?;
-    let attachment = match image_kind(path) {
+        std::fs::read(&path).map_err(|error| format!("{name} could not be read: {error}"))?;
+    let attachment = match image_kind(&path) {
         Some(format) => Attachment::Image {
             name,
             mime_type: mime_of(format).into(),
@@ -462,7 +547,7 @@ fn stage(path: &Path) -> Result<Staged, String> {
         None => Attachment::File {
             name,
             uri: path.display().to_string(),
-            mime_type: Some(mime_of_path(path).into()),
+            mime_type: Some(mime_of_path(&path).into()),
             size: metadata.len(),
         },
     };
@@ -547,4 +632,28 @@ fn extension(path: &Path) -> String {
         .and_then(std::ffi::OsStr::to_str)
         .unwrap_or_default()
         .to_ascii_lowercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The box reads a file where the app runs and the prompt reads it from the thread's folder,
+    // so the path an attachment carries must be absolute or the two reads name different files.
+    #[test]
+    fn a_relative_path_is_staged_as_the_file_the_box_read() {
+        let cwd = std::env::current_dir().unwrap();
+        let folder = tempfile::Builder::new()
+            .prefix("attach-stage-")
+            .tempdir_in(&cwd)
+            .unwrap();
+        let file = folder.path().join("relcheck.txt");
+        std::fs::write(&file, "worktree\n").unwrap();
+        let relative = file.strip_prefix(&cwd).unwrap();
+        let staged = stage(relative).unwrap();
+        let Attachment::File { uri, .. } = staged.attachment else {
+            panic!("a text file is a file attachment");
+        };
+        assert_eq!(Path::new(&uri), std::path::absolute(&file).unwrap());
+    }
 }

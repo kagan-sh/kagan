@@ -4190,9 +4190,9 @@ fn a_sent_message_draws_its_image_and_file(cx: &mut TestAppContext) {
         }],
     );
     wait_until(cx, |cx| {
-        shows(cx, window, "chat-message-attachment-shot.png")
+        shows(cx, window, "chat-message-attachment-0-shot.png")
     });
-    assert!(shows(cx, window, "chat-message-attachment-notes.md"));
+    assert!(shows(cx, window, "chat-message-attachment-1-notes.md"));
 }
 
 #[gpui_kit::test]
@@ -4216,9 +4216,149 @@ fn clicking_a_sent_file_opens_it_in_the_preview(cx: &mut TestAppContext) {
     );
     reveal(cx, window, &id);
     wait_until(cx, |cx| {
-        shows(cx, window, "chat-message-attachment-notes.md")
+        shows(cx, window, "chat-message-attachment-0-notes.md")
     });
-    click(cx, window, "chat-message-attachment-notes.md");
+    assert_eq!(
+        hint_of(cx, window, "chat-message-attachment-0-notes.md").as_deref(),
+        Some("Opens in Preview"),
+        "a card that opens on click says so"
+    );
+    click(cx, window, "chat-message-attachment-0-notes.md");
     wait_until(cx, |cx| shows(cx, window, "right-tab-preview"));
     wait_until(cx, |cx| shows(cx, window, "preview-markdown-rows"));
+}
+
+#[gpui_kit::test]
+fn two_attachments_of_one_name_are_two_cards(cx: &mut TestAppContext) {
+    let one = Attachment::File {
+        name: "same.txt".into(),
+        uri: "/tmp/one/same.txt".into(),
+        mime_type: Some("text/plain".into()),
+        size: 4,
+    };
+    let two = Attachment::File {
+        name: "same.txt".into(),
+        uri: "/tmp/two/same.txt".into(),
+        mime_type: Some("text/plain".into()),
+        size: 4,
+    };
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![EventKind::Message {
+            role: Role::User,
+            text: "two files with the same name".into(),
+            message_id: None,
+            attachments: vec![one, two],
+        }],
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-message-attachment-0-same.txt")
+            && shows(cx, window, "chat-message-attachment-1-same.txt")
+    });
+    assert_eq!(
+        label(cx, window, "chat-message-attachment-0-same.txt"),
+        "same.txt, 4 B, 1 of 2"
+    );
+    assert_eq!(
+        label(cx, window, "chat-message-attachment-1-same.txt"),
+        "same.txt, 4 B, 2 of 2"
+    );
+}
+
+#[gpui_kit::test]
+fn a_file_paste_attaches_it(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("pasted.txt");
+    std::fs::write(&file, "copied\n").unwrap();
+    let item = ClipboardItem {
+        entries: vec![gpui_kit::ClipboardEntry::ExternalPaths(ExternalPaths(
+            vec![file].into(),
+        ))],
+    };
+    cx.update(|cx| cx.write_to_clipboard(item));
+    click(cx, window, "chat-prompt");
+    press_key(cx, window, "secondary-v");
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    assert_eq!(
+        value_of(cx, window, "chat-attach-item-0").as_deref(),
+        Some("pasted.txt, 7 B")
+    );
+}
+
+#[gpui_kit::test]
+fn the_eleventh_file_is_refused_by_count(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let files: Vec<_> = (0..11)
+        .map(|index| {
+            let path = data.path().join(format!("{index}.txt"));
+            std::fs::write(&path, "x\n").unwrap();
+            path
+        })
+        .collect();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(files.clone()));
+    cx.run_until_parked();
+    let notice = value_of(cx, window, "chat-notice").unwrap_or_default();
+    assert!(notice.contains("up to 10 files"), "{notice}");
+    assert!(shows(cx, window, "chat-attach-item-9"));
+    assert!(!shows(cx, window, "chat-attach-item-10"));
+}
+
+#[gpui_kit::test]
+fn the_attachment_row_keeps_a_gap_above_the_bar(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("note.txt");
+    std::fs::write(&file, "hello\n").unwrap();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    let card = bounds_of(cx, window, "chat-attach-item-0");
+    let bar = bounds_of(cx, window, "chat-attach");
+    let gap = bar.origin.y.as_f32() - (card.origin.y + card.size.height).as_f32();
+    assert!(
+        gap >= 7.5,
+        "the cards keep one 8-point step above the bar, got {gap}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_video_gets_the_tile_place_with_a_play_mark(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("clip.mp4");
+    std::fs::write(&file, b"fake video").unwrap();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    assert!(
+        height_of(cx, window, "chat-attach-item-0") > 40.,
+        "a video fills the thumbnail tile, not the short file card"
+    );
+}
+
+#[gpui_kit::test]
+fn attaching_from_a_window_without_a_chat_is_refused(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("note.txt");
+    std::fs::write(&file, "hello\n").unwrap();
+    cx.update(crate::about::show);
+    let about = cx
+        .update(|cx| crate::kagan::kagan_windows(cx))
+        .into_iter()
+        .find(|handle| *handle != window)
+        .expect("the About window is open");
+    let refused = cx
+        .update_window(about, |_, window, cx| {
+            crate::kagan::chat::attach_file(file, window, cx)
+        })
+        .unwrap();
+    assert!(
+        matches!(refused, Err(kg_domain::OpError::NotFound(_))),
+        "a window with no chat refuses the attach: {refused:?}"
+    );
+    assert!(!shows(cx, window, "chat-attach-item-0"));
 }
