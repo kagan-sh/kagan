@@ -21,7 +21,7 @@ if heads[:2] != sections[:2]:
 elif order != sorted(set(order)):
     errors.append("headings are out of order; the order is What, Why, How, Notes, Test plan")
 
-closes = [i for i, line in enumerate(lines) if re.match(r"Closes\s+#\d+", line, re.I)]
+closes = [i for i, line in enumerate(lines) if re.match(r"Closes\s+(?:[\w.-]+/[\w.-]+)?#\d+", line, re.I)]
 if closes and closes[0] != 0:
     errors.append("the Closes line must be the first line of the body")
 

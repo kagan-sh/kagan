@@ -99,7 +99,7 @@ END {
 }
 ' "$budget"
 
-dead=$(grep -rnE --include='*.rs' --exclude-dir=target '#!?\[(allow|expect)\(([^)]*[^A-Za-z_])?dead_code' crates || true)
+dead=$(git grep -nE '#!?\[(cfg_attr\(.*, *)?(allow|expect)\(([^)]*[^A-Za-z_])?dead_code' -- 'crates/*.rs' || true)
 if [ -n "$dead" ]; then
   printf '%s\n' "$dead" | sed 's/^/size-budget: dead_code allow or expect; delete the dead item instead: /' >> "$fails"
 fi

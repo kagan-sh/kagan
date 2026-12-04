@@ -5,7 +5,7 @@
 set -eu
 
 case ${TITLE:-} in
-  feat* | fix*) ;;
+  feat:* | feat\(* | feat!* | fix:* | fix\(* | fix!*) ;;
   *) exit 0 ;;
 esac
 

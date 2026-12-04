@@ -45,4 +45,6 @@ jobs:
           TITLE: ${{ github.event.pull_request.title }}
           BODY: ${{ github.event.pull_request.body }}
           BASE_REF: ${{ github.base_ref }}
-        run: git diff --name-only "origin/${BASE_REF}...HEAD" | sh scripts/behaviour-check.sh
+        run: |
+          set -o pipefail
+          git diff --name-only --diff-filter=d "origin/${BASE_REF}...HEAD" | sh scripts/behaviour-check.sh
