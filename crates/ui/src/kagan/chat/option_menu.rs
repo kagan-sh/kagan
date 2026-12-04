@@ -21,7 +21,9 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 const WIDTH: f32 = 320.;
-const HEIGHT: f32 = 360.;
+pub(super) const HEIGHT: f32 = 360.;
+// The list's cap: the card's, less the field with its gap and the inset at each end.
+const LIST: f32 = HEIGHT - 96.;
 const ROW: f32 = 32.;
 
 // A value matches on its name or on the agent's description of it.
@@ -102,12 +104,14 @@ pub(super) fn card(
         .map(|(index, value)| row(menu, value, index, weak, cx))
         .collect();
     // The list takes whatever the card has left after the field and the count line, so a query
-    // can never push the last row past the card's floor.
+    // can never push the last row past the card's floor; its own cap gives it a definite height,
+    // which the wheel and a scroll to a row both need.
     let list = v_flex()
         .id("chat-option-list")
         .track_scroll(&menu.scroll)
         .overflow_y_scrollbar()
         .flex_1()
+        .max_h(px(LIST))
         .min_h_0()
         .children(rows);
     let count = query.then(|| {
@@ -150,16 +154,28 @@ pub(super) fn card(
     let mut children = vec![input.into_any_element()];
     children.extend(count);
     children.push(list.into_any_element());
-    overlay("chat-option-overlay", cx, children)
+    overlay("chat-option-overlay", Width::Popover, cx, children)
+}
+
+/// The width the frame takes: the chip's own column, or the whole width of the box it sits in.
+pub(super) enum Width {
+    Popover,
+    Full,
 }
 
 /// The frame every searchable list in the chat wears: one width, one height ceiling, the theme's
 /// border and fill, and one horizontal inset so the rows and the count line share an edge.
-pub(super) fn overlay(id: &'static str, cx: &App, children: Vec<AnyElement>) -> AnyElement {
+pub(super) fn overlay(
+    id: &'static str,
+    width: Width,
+    cx: &App,
+    children: Vec<AnyElement>,
+) -> AnyElement {
     v_flex()
         .id(id)
         .ui_container()
-        .w(px(WIDTH))
+        .when(matches!(width, Width::Full), |frame| frame.w_full())
+        .when(matches!(width, Width::Popover), |frame| frame.w(px(WIDTH)))
         .max_h(px(HEIGHT))
         .rounded(px(crate::theme::radius_lg(cx)))
         .border_1()

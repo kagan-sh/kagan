@@ -317,6 +317,22 @@ pub enum Attachment {
         #[serde(default, skip_serializing_if = "Option::is_none", alias = "mime_type")]
         mime_type: Option<String>,
     },
+    /// A folder, thread or project a prompt names, as the agent receives it: `name` is what a
+    /// person reads and `uri` is the address that reached the agent.
+    Mention {
+        of: MentionOf,
+        name: String,
+        uri: String,
+    },
+}
+
+/// What a [`Attachment::Mention`] names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MentionOf {
+    Folder,
+    Thread,
+    Project,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

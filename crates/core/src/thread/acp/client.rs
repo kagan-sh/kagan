@@ -457,7 +457,9 @@ fn blocks(text: String, mentions: Vec<super::mention::Mention>) -> Vec<ContentBl
     let mut blocks = vec![ContentBlock::Text(TextContent::new(text))];
     blocks.extend(mentions.into_iter().map(|mention| {
         ContentBlock::ResourceLink(
-            ResourceLink::new(mention.name, mention.uri).title(mention.title),
+            ResourceLink::new(mention.name, mention.uri)
+                .title(mention.title)
+                .description(mention.description),
         )
     }));
     blocks

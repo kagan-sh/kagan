@@ -1,5 +1,6 @@
 //! The rows that are words alone: a person's or agent's message, and a notice.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::text::TextView;
@@ -10,7 +11,7 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
     relative,
 };
-use kg_domain::{Attachment, Role, Timestamp};
+use kg_domain::{Attachment, MentionOf, Role, Timestamp};
 
 use super::work;
 use crate::kagan::controls::control;
@@ -89,15 +90,23 @@ pub(super) fn message_view(
         .into_any_element()
 }
 
-// The files a message carries, each a chip with its folder-relative path: the person can see what
-// went with the words without opening the agent's view of them.
+// The files and things a message carries, each a chip with its own name and mark: the person can
+// see what went with the words without opening the agent's view of them.
 fn file_chips(id: u64, attachments: &[Attachment], cx: &App) -> Option<AnyElement> {
     let files: Vec<AnyElement> = attachments
         .iter()
         .enumerate()
         .filter_map(|(index, attachment)| match attachment {
             Attachment::File { name, .. } => {
-                Some(chip(format!("chat-file-{id}-{index}"), name, cx).into_any_element())
+                Some(chip(index, id, name, "File", IconName::FileText, cx))
+            }
+            Attachment::Mention { of, name, .. } => {
+                let (kind, icon) = match of {
+                    MentionOf::Folder => ("Folder", IconName::Folder),
+                    MentionOf::Thread => ("Thread", IconName::MessagesSquare),
+                    MentionOf::Project => ("Project", IconName::Boxes),
+                };
+                Some(chip(index, id, name, kind, icon, cx))
             }
             Attachment::Image { .. } => None,
         })
@@ -112,12 +121,12 @@ fn file_chips(id: u64, attachments: &[Attachment], cx: &App) -> Option<AnyElemen
     })
 }
 
-fn chip(id: String, name: &str, cx: &App) -> AnyElement {
+fn chip(index: usize, id: u64, name: &str, kind: &str, icon: IconName, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let tip = name.to_owned();
-    let label = format!("File {name}");
+    let label = format!("{kind} {name}");
     div()
-        .id(ElementId::Name(id.into()))
+        .id(ElementId::Name(format!("chat-file-{id}-{index}").into()))
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .ui_observe_as(Facts::label(label, name.to_owned()))
         .flex()
@@ -129,11 +138,7 @@ fn chip(id: String, name: &str, cx: &App) -> AnyElement {
         .h(px(crate::theme::control_height(cx)))
         .rounded(px(crate::theme::radius_xs(cx)))
         .bg(cx.theme().background)
-        .child(
-            Icon::new(gpui_kit::assets::IconName::FileText)
-                .xsmall()
-                .text_color(muted),
-        )
+        .child(Icon::new(icon).xsmall().text_color(muted))
         .child(
             div()
                 .min_w_0()

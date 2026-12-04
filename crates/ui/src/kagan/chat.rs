@@ -68,9 +68,8 @@ pub(crate) struct ChatView {
     picker: Option<picker::Picker>,
     // The token a list was closed with, until the person types something else.
     dismissed: Option<String>,
-    // The folder's files, read once per chat; None until a file list asks for them.
-    files: Option<Vec<String>>,
-    files_task: Option<gpui_kit::Task<()>>,
+    // The folder's files, read once per chat.
+    files: picker::Files,
     // The command a picked draft leads with, and the hint it asked for.
     command_hint: Option<(String, String)>,
     // The waiting message being rewritten, when one is.
@@ -203,8 +202,7 @@ impl ChatView {
             option_menu: None,
             picker: None,
             dismissed: None,
-            files: None,
-            files_task: None,
+            files: picker::Files::Idle,
             command_hint: None,
             editing: None,
             working: false,

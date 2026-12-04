@@ -1,28 +1,36 @@
-//! The prompt's two lists: `/` over the commands the agent advertised, and `@` over the thread
-//! folder's files. Each is the token the person is typing, filtered as they type, and picking one
-//! replaces that token with the command or the path. The keyboard stays in the box.
+//! The prompt's two lists: `/` over the commands the agent advertised, and `@` over the things a
+//! prompt can name — this project's threads, the projects, the folder's folders and its files.
+//! Each list is the token the person is typing, filtered as they type; picking one replaces that
+//! whole token, and the keyboard stays in the box.
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::v_flex;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
-    Role, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
-    Window, div, px,
-};
+use std::collections::BTreeSet;
+use std::ops::Range;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::{App, Context, Focusable as _, ScrollStrategy, UniformListScrollHandle, Window};
 
 use super::ChatView;
 use super::draft;
-use super::option_menu;
 use crate::kagan::search::Search;
-use crate::theme::{SpaceStep, TypeScale as _, space};
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
 
-const ROW: f32 = 32.;
-const COMMAND: &str = "No command matches.";
-const FILE: &str = "No file matches.";
+mod rows;
+pub(super) use rows::card;
+
+/// The folder's files, read once per chat.
+pub(super) enum Files {
+    Idle,
+    Loading { _task: gpui_kit::Task<()> },
+    Loaded(Vec<String>),
+}
+
+impl Files {
+    fn list(&self) -> &[String] {
+        match self {
+            Self::Loaded(files) => files,
+            _ => &[],
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Trigger {
@@ -39,19 +47,54 @@ impl Trigger {
         }
     }
 
-    fn prefix(self) -> &'static str {
+    // The line a list with nothing in it draws: only a file list can be unread.
+    fn nothing(self, files: &Files) -> &'static str {
+        match (self, files) {
+            (Self::Command, _) => "This agent offers no commands.",
+            (Self::File, Files::Idle | Files::Loading { .. }) => "Reading files…",
+            (Self::File, Files::Loaded(_)) => "No files git lists here.",
+        }
+    }
+}
+
+/// What a row names, which gives its group, mark and element id.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    Command,
+    Thread,
+    Project,
+    Folder,
+    File,
+}
+
+impl Kind {
+    fn group(self) -> &'static str {
         match self {
-            Self::Command => "command",
-            Self::File => "file",
+            Self::Command => "Commands",
+            Self::Thread => "Threads",
+            Self::Project => "Projects",
+            Self::Folder => "Folders",
+            Self::File => "Files",
         }
     }
 
-    // The line a list with nothing in it draws: only a file list can be unread.
-    fn nothing(self, files: Option<&[String]>) -> &'static str {
-        match (self, files) {
-            (Self::Command, _) => "This agent offers no commands.",
-            (Self::File, None) => "Reading files…",
-            (Self::File, Some(_)) => "No files here.",
+    fn icon(self) -> IconName {
+        match self {
+            Self::Command => IconName::Command,
+            Self::Thread => IconName::MessagesSquare,
+            Self::Project => IconName::Boxes,
+            Self::Folder => IconName::Folder,
+            Self::File => IconName::FileText,
+        }
+    }
+
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Command => "command",
+            Self::Thread => "thread",
+            Self::Project => "project",
+            Self::Folder => "folder",
+            Self::File => "file",
         }
     }
 }
@@ -59,45 +102,44 @@ impl Trigger {
 #[derive(Clone)]
 pub(super) struct Choice {
     kind: Kind,
-    /// The row's own name, the command or the path, so the id is stable across filters.
+    /// The row's own name or id, so the element id stays the same across filters.
     key: String,
     label: String,
+    /// The agent's description, or the project a thread or project row belongs to.
     detail: Option<String>,
-    /// What replaces the token: the command or the path, then a space.
+    /// The small word at the row's right end, such as `child thread`.
+    badge: Option<&'static str>,
+    /// What replaces the token.
     insert: String,
     /// The agent's hint for the input a command takes.
     hint: Option<String>,
 }
 
 #[derive(Clone, Copy)]
-enum Kind {
-    Command,
-    File,
+pub(super) enum Line {
+    Header(&'static str),
+    Row(usize),
 }
 
 pub(super) struct Picker {
     pub(super) trigger: Trigger,
-    /// The token's range in the draft: from its trigger to the caret.
-    pub(super) start: usize,
-    pub(super) end: usize,
     pub(super) search: Search<Choice>,
-    pub(super) scroll: ScrollHandle,
-    empty: &'static str,
+    pub(super) lines: Vec<Line>,
+    pub(super) scroll: UniformListScrollHandle,
+    pub(super) empty: &'static str,
 }
 
 fn keeps(choice: &Choice, needle: &str) -> bool {
     if needle.is_empty() {
         return true;
     }
+    let detail = choice
+        .detail
+        .as_deref()
+        .is_some_and(|detail| detail.to_lowercase().contains(needle));
     match choice.kind {
-        Kind::Command => {
-            fuzzy(&choice.label.to_lowercase(), needle)
-                || choice
-                    .detail
-                    .as_deref()
-                    .is_some_and(|detail| detail.to_lowercase().contains(needle))
-        }
-        Kind::File => choice.label.to_lowercase().contains(needle),
+        Kind::Command => fuzzy(&choice.key.to_lowercase(), needle) || detail,
+        _ => choice.label.to_lowercase().contains(needle) || detail,
     }
 }
 
@@ -107,18 +149,67 @@ fn fuzzy(name: &str, needle: &str) -> bool {
     needle.chars().all(|want| letters.any(|have| have == want))
 }
 
-/// The token the caret ends, when it starts with `/` or `@` at a word boundary.
-pub(super) fn token(text: &str, caret: usize) -> Option<(Trigger, usize, &str)> {
+/// The token the caret is in, when it starts with `/` or `@` at a word boundary: its trigger, its
+/// whole range, and the query between the trigger and the caret.
+pub(super) fn token(text: &str, caret: usize) -> Option<(Trigger, Range<usize>, &str)> {
     let caret = caret.min(text.len());
-    let before = &text[..caret];
-    let start = before
+    let start = text[..caret]
         .char_indices()
         .rev()
         .find(|(_, ch)| ch.is_whitespace())
         .map_or(0, |(index, ch)| index + ch.len_utf8());
-    let token = &text[start..caret];
-    let trigger = Trigger::of(token.chars().next()?)?;
-    Some((trigger, start, &token[1..]))
+    let trigger = Trigger::of(text[start..].chars().next()?)?;
+    let end = text[start..]
+        .char_indices()
+        .find(|(_, ch)| ch.is_whitespace())
+        .map_or(text.len(), |(index, _)| start + index);
+    Some((trigger, start..end, &text[start + 1..caret]))
+}
+
+impl Picker {
+    fn new(trigger: Trigger, choices: Vec<Choice>, query: &str, empty: &'static str) -> Self {
+        let mut search = Search::default();
+        search.set_all(choices, keeps);
+        search.search(query, keeps);
+        let mut picker = Self {
+            trigger,
+            search,
+            lines: Vec::new(),
+            scroll: UniformListScrollHandle::default(),
+            empty,
+        };
+        picker.relist();
+        picker
+    }
+
+    // The rows the query leaves, with a header wherever the group changes, so the one list draws
+    // the groups in order and a group with no match keeps no header.
+    fn relist(&mut self) {
+        self.lines.clear();
+        let mut group = None;
+        for (index, choice) in self.search.matches.iter().enumerate() {
+            if group != Some(choice.kind.group()) {
+                group = Some(choice.kind.group());
+                self.lines.push(Line::Header(choice.kind.group()));
+            }
+            self.lines.push(Line::Row(index));
+        }
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+    }
+
+    fn query(&mut self, query: &str) {
+        if query != self.search.query {
+            self.search.search(query, keeps);
+            self.relist();
+        }
+    }
+
+    fn line_of_cursor(&self) -> usize {
+        self.lines
+            .iter()
+            .position(|line| matches!(line, Line::Row(index) if *index == self.search.cursor))
+            .unwrap_or(0)
+    }
 }
 
 impl ChatView {
@@ -129,23 +220,19 @@ impl ChatView {
             let prompt = self.prompt.read(cx);
             (prompt.value().to_string(), prompt.cursor())
         };
-        let Some((trigger, start, query)) = token(&text, caret) else {
+        let Some((trigger, range, query)) = token(&text, caret) else {
             self.picker = None;
             self.dismissed = None;
             return;
         };
-        if self.dismissed.as_deref() == Some(&text[start..caret]) {
+        if self.dismissed.as_deref() == Some(&text[range]) {
             self.picker = None;
             return;
         }
         self.dismissed = None;
         match self.picker.as_mut() {
-            Some(picker) if picker.trigger == trigger => {
-                picker.start = start;
-                picker.end = caret;
-                picker.search.search(query, keeps);
-            }
-            _ => self.open_picker(trigger, start, caret, query, cx),
+            Some(picker) if picker.trigger == trigger => picker.query(query),
+            _ => self.open_picker(trigger, query, cx),
         }
     }
 
@@ -157,31 +244,14 @@ impl ChatView {
         (leads.is_empty() || leads.starts_with(char::is_whitespace)).then_some(hint)
     }
 
-    pub(super) fn open_picker(
-        &mut self,
-        trigger: Trigger,
-        start: usize,
-        end: usize,
-        query: &str,
-        cx: &mut Context<Self>,
-    ) {
+    fn open_picker(&mut self, trigger: Trigger, query: &str, cx: &mut Context<Self>) {
         let choices = match trigger {
             Trigger::Command => self.command_choices(),
-            Trigger::File => self.file_choices(),
+            Trigger::File => self.mention_choices(cx),
         };
-        let empty = trigger.nothing(self.files.as_deref());
-        let mut picker = Picker {
-            trigger,
-            start,
-            end,
-            search: Search::default(),
-            scroll: ScrollHandle::new(),
-            empty,
-        };
-        picker.search.set_all(choices, keeps);
-        picker.search.search(query, keeps);
-        self.picker = Some(picker);
-        if trigger == Trigger::File && self.files.is_none() {
+        let empty = trigger.nothing(&self.files);
+        self.picker = Some(Picker::new(trigger, choices, query, empty));
+        if trigger == Trigger::File && matches!(self.files, Files::Idle) {
             self.load_files(cx);
         }
         cx.notify();
@@ -195,85 +265,158 @@ impl ChatView {
                 kind: Kind::Command,
                 key: command.name.clone(),
                 label: format!("/{}", command.name),
-                detail: Some(command.description.clone()),
-                insert: format!("/{} ", command.name),
+                detail: (!command.description.is_empty()).then(|| command.description.clone()),
+                badge: None,
+                insert: format!("/{}", command.name),
                 hint: command.hint.clone(),
             })
             .collect()
     }
 
-    fn file_choices(&self) -> Vec<Choice> {
-        self.files
-            .as_deref()
-            .into_iter()
-            .flatten()
-            .map(|path| Choice {
+    // The things `@` offers, in the order the list groups them: this project's threads with the
+    // child threads first, every project, the folders the files sit in, then the files.
+    fn mention_choices(&self, cx: &App) -> Vec<Choice> {
+        let workspace = kg_core::Workspace::global(cx);
+        let workspace = workspace.read(cx);
+        let sidebar = workspace.sidebar(cx);
+        let project_id = workspace
+            .thread(&self.thread)
+            .map(|thread| thread.read(cx).record().project_id.clone());
+        let mut choices = Vec::new();
+        let mut threads: Vec<&kg_domain::Thread> = sidebar
+            .threads
+            .iter()
+            .filter(|thread| {
+                Some(&thread.project_id) == project_id.as_ref() && thread.id != self.thread
+            })
+            .collect();
+        threads.sort_by_key(|thread| thread.parent_thread_id.is_none());
+        for thread in threads {
+            let project = sidebar
+                .projects
+                .iter()
+                .find(|project| project.id == thread.project_id)
+                .map(|project| project.name.clone());
+            choices.push(Choice {
+                kind: Kind::Thread,
+                key: thread.id.0.clone(),
+                label: thread.title.clone(),
+                detail: project,
+                badge: thread.parent_thread_id.is_some().then_some("child thread"),
+                insert: format!("@thread:{}", thread.id.0),
+                hint: None,
+            });
+        }
+        for project in &sidebar.projects {
+            choices.push(Choice {
+                kind: Kind::Project,
+                key: project.id.0.clone(),
+                label: project.name.clone(),
+                detail: (!project.path.as_os_str().is_empty())
+                    .then(|| project.path.display().to_string()),
+                badge: None,
+                insert: format!("@project:{}", project.id.0),
+                hint: None,
+            });
+        }
+        let files = self.files.list();
+        let mut folders = BTreeSet::new();
+        for path in files {
+            let mut rest = path.as_str();
+            while let Some((folder, _)) = rest.rsplit_once('/') {
+                folders.insert(format!("{folder}/"));
+                rest = folder;
+            }
+        }
+        for folder in folders {
+            choices.push(Choice {
+                kind: Kind::Folder,
+                key: folder.clone(),
+                label: folder.clone(),
+                detail: None,
+                badge: None,
+                insert: mention(&folder),
+                hint: None,
+            });
+        }
+        for path in files {
+            choices.push(Choice {
                 kind: Kind::File,
                 key: path.clone(),
-                label: mention(path),
+                label: path.clone(),
                 detail: None,
-                insert: format!("{} ", mention(path)),
+                badge: None,
+                insert: mention(path),
                 hint: None,
-            })
-            .collect()
+            });
+        }
+        choices
     }
 
     // The folder's files arrive on the background executor; a list already open over them takes
     // them, and keeps the query it was given.
     fn load_files(&mut self, cx: &mut Context<Self>) {
-        if self.files_task.is_some() {
+        if !matches!(self.files, Files::Idle) {
             return;
         }
         let op = kg_domain::Op::Thread(kg_domain::ThreadOp::Files {
             id: self.thread.clone(),
         });
         let read = kg_core::Workspace::dispatch(op, cx);
-        self.files_task = Some(cx.spawn(async move |this, cx| {
-            let files: Vec<String> = match read.await {
-                Ok(kg_domain::OpResult::Files(files)) => files
-                    .into_iter()
-                    .map(|path| path.to_string_lossy().into_owned())
-                    .collect(),
-                _ => Vec::new(),
-            };
-            _ = this.update(cx, |this, cx| {
-                this.files_task = None;
-                this.files = Some(files);
-                let choices = this.file_choices();
-                if let Some(picker) = this
-                    .picker
-                    .as_mut()
-                    .filter(|picker| picker.trigger == Trigger::File)
-                {
-                    picker.empty = Trigger::File.nothing(this.files.as_deref());
-                    picker.search.set_all(choices, keeps);
-                }
-                cx.notify();
-            });
-        }));
+        self.files = Files::Loading {
+            _task: cx.spawn(async move |this, cx| {
+                let files: Vec<String> = match read.await {
+                    Ok(kg_domain::OpResult::Files(files)) => files
+                        .into_iter()
+                        .map(|path| path.to_string_lossy().into_owned())
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                _ = this.update(cx, |this, cx| {
+                    this.files = Files::Loaded(files);
+                    let choices = this.mention_choices(cx);
+                    let empty = Trigger::File.nothing(&this.files);
+                    if let Some(picker) = this
+                        .picker
+                        .as_mut()
+                        .filter(|picker| picker.trigger == Trigger::File)
+                    {
+                        picker.empty = empty;
+                        picker.search.set_all(choices, keeps);
+                        picker.relist();
+                    }
+                    cx.notify();
+                });
+            }),
+        };
     }
 
     pub(super) fn close_picker(&mut self, cx: &mut Context<Self>) {
-        let Some(picker) = self.picker.take() else {
+        if self.picker.take().is_none() {
             return;
-        };
+        }
         let text = self.prompt.read(cx).value().to_string();
-        if let Some(dismissed) = text.get(picker.start..picker.end) {
+        let caret = self.prompt.read(cx).cursor();
+        if let Some((_, range, _)) = token(&text, caret) {
             // Escape keeps the list closed until the token changes.
-            self.dismissed = Some(dismissed.to_owned());
+            self.dismissed = Some(text[range].to_owned());
         }
         cx.notify();
     }
 
     // One key from the box while a list is open: it moves, picks, or closes, and never reaches the
-    // text area or the window's own Escape.
+    // text area or the window's own Escape. A key the list cannot use goes on to the box.
     pub(super) fn picker_key(
         &mut self,
         keystroke: &gpui_kit::Keystroke,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.picker.is_none() || !self.prompt.read(cx).focus_handle(cx).is_focused(window) {
+        let open = self
+            .picker
+            .as_ref()
+            .is_some_and(|_| self.prompt.read(cx).focus_handle(cx).is_focused(window));
+        if !open {
             return false;
         }
         match keystroke.key.as_str() {
@@ -281,11 +424,24 @@ impl ChatView {
                 let step = if keystroke.key == "up" { -1 } else { 1 };
                 if let Some(picker) = self.picker.as_mut() {
                     picker.search.move_by(step);
-                    picker.scroll.scroll_to_item(picker.search.cursor);
+                    picker
+                        .scroll
+                        .scroll_to_item(picker.line_of_cursor(), ScrollStrategy::Nearest);
                 }
                 cx.notify();
             }
-            "enter" | "tab" => self.pick_picker(window, cx),
+            "enter" | "tab" => {
+                if self
+                    .picker
+                    .as_ref()
+                    .is_some_and(|picker| picker.search.selected().is_none())
+                {
+                    // Nothing to pick: Enter belongs to the box, which sends the words.
+                    self.close_picker(cx);
+                    return false;
+                }
+                self.pick_picker(window, cx);
+            }
             "escape" => self.close_picker(cx),
             _ => return false,
         }
@@ -311,25 +467,48 @@ impl ChatView {
     }
 
     fn insert_choice(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(picker) = self.picker.take() else {
+        self.picker = None;
+        let text = self.prompt.read(cx).value().to_string();
+        let caret = self.prompt.read(cx).cursor();
+        // The token is read again here, so a pick after the caret moved replaces the whole word it
+        // sits in and leaves no tail behind.
+        let Some((_, range, _)) = token(&text, caret) else {
             return;
         };
-        let text = self.prompt.read(cx).value().to_string();
-        let start = picker.start.min(text.len());
-        let end = picker.end.clamp(start, text.len());
-        let mut next = String::with_capacity(text.len() + choice.insert.len());
-        next.push_str(&text[..start]);
+        let space = !text[range.end..]
+            .chars()
+            .next()
+            .is_some_and(char::is_whitespace);
+        let mut next = String::with_capacity(text.len() + choice.insert.len() + 1);
+        next.push_str(&text[..range.start]);
         next.push_str(&choice.insert);
-        next.push_str(&text[end..]);
-        let caret = start + choice.insert.len();
+        if space {
+            next.push(' ');
+        }
+        next.push_str(&text[range.end..]);
+        let caret = range.start + choice.insert.len() + usize::from(space);
         self.prompt.update(cx, |prompt, cx| {
             prompt.set_value(next.clone(), window, cx);
             prompt.set_selected_range(caret..caret, cx);
         });
+        // The click that picked may have taken the keyboard; the box takes it back.
+        window.focus(&self.prompt.read(cx).focus_handle(cx), cx);
         draft::keep(&self.thread, next, cx);
         self.command_hint = choice.hint.map(|hint| (choice.key, hint));
         self.dismissed = None;
         cx.notify();
+    }
+
+    // The one row a list draws at `index`, and whether it is the pick.
+    pub(super) fn picker_line(&self, index: usize) -> Option<(Line, Option<Choice>, bool)> {
+        let picker = self.picker.as_ref()?;
+        match *picker.lines.get(index)? {
+            Line::Header(group) => Some((Line::Header(group), None, false)),
+            Line::Row(row) => {
+                let choice = picker.search.matches.get(row)?.clone();
+                Some((Line::Row(row), Some(choice), picker.search.cursor == row))
+            }
+        }
     }
 }
 
@@ -340,120 +519,4 @@ fn mention(path: &str) -> String {
     } else {
         format!("@{path}")
     }
-}
-
-pub(super) fn card(
-    view: &ChatView,
-    weak: &WeakEntity<ChatView>,
-    cx: &mut Context<ChatView>,
-) -> Option<AnyElement> {
-    let picker = view.picker.as_ref()?;
-    let rows: Vec<AnyElement> = picker
-        .search
-        .matches
-        .iter()
-        .enumerate()
-        .map(|(index, choice)| row(picker, choice, index, weak, cx))
-        .collect();
-    let query = !picker.search.query.is_empty();
-    let count = query.then(|| {
-        option_menu::count(
-            "chat-picker-count",
-            picker.search.matches.len(),
-            picker.search.all.len(),
-            cx,
-        )
-    });
-    let body = if rows.is_empty() {
-        let note = if picker.search.all.is_empty() {
-            picker.empty
-        } else {
-            match picker.trigger {
-                Trigger::Command => COMMAND,
-                Trigger::File => FILE,
-            }
-        };
-        div()
-            .id("chat-picker-empty")
-            .ui_observe_as(Facts::label(note.to_owned(), note.to_owned()))
-            .py_2()
-            .px_2()
-            .type_small(cx)
-            .text_color(cx.theme().muted_foreground)
-            .child(note)
-            .into_any_element()
-    } else {
-        v_flex()
-            .id("chat-picker-list")
-            .track_scroll(&picker.scroll)
-            .overflow_y_scrollbar()
-            .flex_1()
-            .min_h_0()
-            .children(rows)
-            .into_any_element()
-    };
-    let mut children = Vec::new();
-    if let Some(count) = count {
-        children.push(count);
-    }
-    children.push(body);
-    Some(option_menu::overlay("chat-picker-overlay", cx, children))
-}
-
-fn row(
-    picker: &Picker,
-    choice: &Choice,
-    index: usize,
-    weak: &WeakEntity<ChatView>,
-    cx: &mut Context<ChatView>,
-) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
-    let selected = picker.search.cursor == index;
-    let label = SharedString::from(choice.label.clone());
-    let clicked = weak.clone();
-    div()
-        .id(gpui_kit::ElementId::Name(
-            format!("chat-{}-row-{}", picker.trigger.prefix(), choice.key).into(),
-        ))
-        .min_h(px(ROW))
-        .py(px(space(SpaceStep::Xs, cx)))
-        .w_full()
-        .px_2()
-        .flex()
-        .items_center()
-        .gap_2()
-        .when(selected, |row| row.bg(cx.theme().list_hover))
-        .on_click(move |_, window, cx| {
-            _ = clicked.update(cx, |this, cx| this.pick_index(index, window, cx));
-        })
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .child(label.clone()),
-                )
-                .children(choice.detail.clone().map(|detail| {
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .type_caption(cx)
-                        .text_color(muted)
-                        .child(detail)
-                })),
-        )
-        .ui_observe_as(Facts {
-            role: Role::MenuItem,
-            selected: Some(selected),
-            ..Facts::button(label)
-        })
-        .into_any_element()
 }

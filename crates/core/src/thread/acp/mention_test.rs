@@ -1,6 +1,4 @@
-use std::path::Path;
-
-use super::{Mention, find};
+use super::{Target, find};
 
 fn folder() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -12,51 +10,87 @@ fn folder() -> tempfile::TempDir {
     dir
 }
 
-fn titled(mentions: &[Mention]) -> Vec<&str> {
-    mentions
+fn named(found: &[Target]) -> Vec<String> {
+    found
         .iter()
-        .map(|mention| mention.title.as_str())
+        .map(|found| match found {
+            Target::File(path) => format!("file:{path}"),
+            Target::Folder(path) => format!("folder:{path}"),
+            Target::Thread(id) => format!("thread:{id}"),
+            Target::Project(id) => format!("project:{id}"),
+        })
         .collect()
 }
 
 #[test]
-fn a_named_file_becomes_a_link_to_it() {
+fn a_named_file_is_a_file() {
     let dir = folder();
-    let mentions = find(dir.path(), "read @src/main.rs and say what it does");
-    assert_eq!(titled(&mentions), ["src/main.rs"]);
-    let mention = &mentions[0];
-    assert_eq!(mention.name, "main.rs");
-    let uri = url::Url::parse(&mention.uri).unwrap();
-    assert_eq!(uri.scheme(), "file");
-    assert_eq!(uri.to_file_path().unwrap(), dir.path().join("src/main.rs"));
+    assert_eq!(
+        named(&find(dir.path(), "read @src/main.rs and say what it does")),
+        ["file:src/main.rs"]
+    );
+}
+
+#[test]
+fn a_named_folder_is_a_folder() {
+    let dir = folder();
+    assert_eq!(
+        named(&find(dir.path(), "look in @docs/ first")),
+        ["folder:docs/"]
+    );
 }
 
 #[test]
 fn a_quoted_path_may_hold_spaces() {
     let dir = folder();
-    let mentions = find(dir.path(), "summarise @\"docs/release notes.md\" please");
-    assert_eq!(titled(&mentions), ["docs/release notes.md"]);
+    assert_eq!(
+        named(&find(
+            dir.path(),
+            "summarise @\"docs/release notes.md\" please"
+        )),
+        ["file:docs/release notes.md"]
+    );
 }
 
 #[test]
-fn a_word_that_names_no_file_stays_words() {
+fn a_thread_and_a_project_are_named_by_id() {
+    let dir = folder();
+    assert_eq!(
+        named(&find(
+            dir.path(),
+            "@thread:thr_abc ask @project:prj_1 what changed"
+        )),
+        ["thread:thr_abc", "project:prj_1"]
+    );
+    assert!(find(dir.path(), "@thread:../bad").is_empty());
+}
+
+#[test]
+fn a_sentence_may_end_a_mention_with_punctuation() {
+    let dir = folder();
+    assert_eq!(
+        named(&find(dir.path(), "see @notes.md, then @thread:thr_a.")),
+        ["file:notes.md", "thread:thr_a"]
+    );
+}
+
+#[test]
+fn a_word_that_names_nothing_stays_words() {
     let dir = folder();
     assert!(find(dir.path(), "mail me at a@example.com").is_empty());
     assert!(find(dir.path(), "@missing.rs is not there").is_empty());
     assert!(find(dir.path(), "@../outside.rs").is_empty());
-    assert!(find(dir.path(), "@src is a folder").is_empty());
+    assert!(find(dir.path(), "@@src").is_empty());
 }
 
 #[test]
-fn a_file_named_twice_is_one_link() {
+fn a_thing_named_twice_is_one_mention() {
     let dir = folder();
-    let mentions = find(dir.path(), "@notes.md then @notes.md");
-    assert_eq!(titled(&mentions), ["notes.md"]);
-}
-
-#[test]
-fn an_at_inside_a_word_is_not_a_mention() {
-    let dir = folder();
-    let folder = Path::new(dir.path());
-    assert!(find(folder, "user@notes.md").is_empty());
+    assert_eq!(
+        named(&find(
+            dir.path(),
+            "@notes.md then @notes.md and @thread:thr_a, @thread:thr_a"
+        )),
+        ["file:notes.md", "thread:thr_a"]
+    );
 }

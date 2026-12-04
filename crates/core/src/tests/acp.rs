@@ -403,6 +403,88 @@ async fn a_mention_reaches_the_agent_as_a_resource_link(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+async fn a_thread_a_project_and_a_folder_reach_the_agent_where_it_can_open_them(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    std::fs::create_dir(fixture.dir.path().join("src")).unwrap();
+    std::fs::write(fixture.dir.path().join("src/main.rs"), "").unwrap();
+    let agent = Agent::new(&["ses_kinds"], &[turn(&["ok"], "end_turn")]);
+    std::fs::write(agent.path("modes"), "record_prompt").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(
+        &id,
+        &format!("read @thread:{id}, @project:project and @src/"),
+        cx,
+    )
+    .await;
+    let kinds = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+
+    let prompt = read_json(&agent.path("prompt.json"), cx);
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    assert_eq!(blocks[1]["type"], "resource_link", "{blocks:?}");
+    assert_eq!(blocks[1]["uri"], format!("kg://thread/{id}"));
+    assert!(
+        blocks[1]["description"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("kg thread events {id}")),
+        "the agent is told how to read it: {}",
+        blocks[1]["description"]
+    );
+    assert_eq!(blocks[2]["uri"], "kg://project/project");
+    assert!(
+        blocks[2]["description"]
+            .as_str()
+            .unwrap()
+            .contains("kg project get project")
+    );
+    assert_eq!(blocks[3]["type"], "resource_link");
+    assert_eq!(blocks[3]["name"], "src");
+    assert_eq!(blocks[3]["title"], "src/");
+    let folder = url::Url::parse(blocks[3]["uri"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        folder.to_file_path().unwrap(),
+        dunce::canonicalize(fixture.dir.path().join("src")).unwrap()
+    );
+
+    let attachments: Vec<kg_domain::Attachment> = kinds
+        .iter()
+        .find_map(|kind| match kind {
+            EventKind::Message {
+                role: Role::User,
+                attachments,
+                ..
+            } => Some(attachments.clone()),
+            _ => None,
+        })
+        .expect("the user message");
+    assert!(
+        matches!(
+            &attachments[0],
+            Attachment::Mention {
+                of: kg_domain::MentionOf::Thread,
+                ..
+            }
+        ) && matches!(
+            &attachments[1],
+            Attachment::Mention {
+                of: kg_domain::MentionOf::Project,
+                ..
+            }
+        ) && matches!(
+            &attachments[2],
+            Attachment::Mention {
+                of: kg_domain::MentionOf::Folder,
+                ..
+            }
+        ),
+        "{attachments:?}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
 async fn acp_cancel_ends_the_turn_and_keeps_the_agent(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_beta"], &[holding(), turn(&["again"], "end_turn")]);

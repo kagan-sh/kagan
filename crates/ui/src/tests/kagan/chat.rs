@@ -4090,10 +4090,24 @@ fn a_slash_lists_the_agents_commands_and_enter_picks_one(cx: &mut TestAppContext
         },
     );
     wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    assert!(
+        shows(cx, window, "chat-picker-group-commands"),
+        "the rows sit under their group's name"
+    );
+    assert_eq!(
+        bounds_of(cx, window, "chat-picker-overlay").size.width,
+        bounds_of(cx, window, "chat-box").size.width,
+        "the card is as wide as the box it opens over"
+    );
     assert!(shows(cx, window, "chat-command-row-review"));
     assert!(
         label(cx, window, "chat-command-row-compact").contains("compact"),
         "the row is the command's name, so a reader hears it"
+    );
+    assert_eq!(
+        label(cx, window, "chat-command-hint-compact"),
+        "What should it keep?",
+        "the agent's hint for the command sits at the row's right end"
     );
 
     ui(
@@ -4131,6 +4145,151 @@ fn a_slash_lists_the_agents_commands_and_enter_picks_one(cx: &mut TestAppContext
     assert!(shows(cx, window, "chat-command-hint"));
 }
 
+// A list longer than the card scrolls, so the pick never leaves the card it was chosen in.
+#[gpui_kit::test]
+fn the_pick_scrolls_into_the_card_when_the_list_is_long(cx: &mut TestAppContext) {
+    let many = EventKind::Commands {
+        commands: (1..=20)
+            .map(|index| ThreadCommand {
+                name: format!("c{index:02}"),
+                description: format!("Command {index}"),
+                hint: None,
+            })
+            .collect(),
+    };
+    let (_kagan, window, _data) = show_running_chat(cx, vec![many]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-c01"));
+    assert!(
+        !shows(cx, window, "chat-command-row-c14"),
+        "the fourteenth row starts below the card"
+    );
+    for _ in 0..13 {
+        ui(
+            cx,
+            UiOp::Key {
+                keystroke: "down".into(),
+                window: 0,
+            },
+        );
+    }
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-c14"));
+    let row = bounds_of(cx, window, "chat-command-row-c14");
+    let card = bounds_of(cx, window, "chat-picker-overlay");
+    assert!(
+        row.origin.y >= card.origin.y
+            && row.origin.y + row.size.height <= card.origin.y + card.size.height,
+        "the pick sits inside the card: row {row:?} off card {card:?}"
+    );
+}
+
+// A pick after the caret moved replaces the whole token, not only the part before the caret.
+#[gpui_kit::test]
+fn a_pick_replaces_the_whole_token_after_the_caret_moved(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/com".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "left".into(),
+            window: 0,
+        },
+    );
+    ui(
+        cx,
+        UiOp::Type {
+            text: "p".into(),
+            window: 0,
+        },
+    );
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("/compact "),
+        "the pick takes the tail after the caret with it"
+    );
+}
+
+// A click picks, and the box keeps the keyboard, so the next key is typed.
+#[gpui_kit::test]
+fn a_click_pick_keeps_the_keyboard_in_the_box(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-review"));
+    ui(
+        cx,
+        UiOp::Click {
+            element_id: "chat-command-row-review".into(),
+            within: None,
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "now".into(),
+            window: 0,
+        },
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("/review now"),
+        "the click left the keyboard in the box"
+    );
+}
+
+// With nothing to pick, Enter is the box's: the list closes and the words are sent.
+#[gpui_kit::test]
+fn enter_goes_to_the_box_when_no_row_matches(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/zzz".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-picker-empty"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
+}
+
 #[gpui_kit::test]
 fn escape_closes_the_command_list_and_keeps_the_draft(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
@@ -4162,6 +4321,9 @@ fn an_at_lists_the_folders_files_without_the_ignored_one(cx: &mut TestAppContext
     git(&worktree, &["init", "--quiet"]);
     std::fs::write(worktree.join(".gitignore"), "secret.txt\n").unwrap();
     std::fs::write(worktree.join("src.rs"), "fn main() {}\n").unwrap();
+    std::fs::create_dir_all(worktree.join("docs")).unwrap();
+    std::fs::write(worktree.join("docs/guide.md"), "").unwrap();
+    std::fs::write(worktree.join("docs/release notes.md"), "").unwrap();
     git(&worktree, &["add", "."]);
     git(&worktree, &["commit", "--quiet", "-m", "first"]);
     std::fs::write(worktree.join("new.rs"), "").unwrap();
@@ -4185,7 +4347,7 @@ fn an_at_lists_the_folders_files_without_the_ignored_one(cx: &mut TestAppContext
             window: 0,
         },
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-file-row-src.rs"));
+    wait_until(cx, |cx| shows(cx, window, "chat-file-row-new.rs"));
     assert!(
         shows(cx, window, "chat-file-row-new.rs"),
         "an untracked file git does not ignore is offered"
@@ -4193,6 +4355,10 @@ fn an_at_lists_the_folders_files_without_the_ignored_one(cx: &mut TestAppContext
     assert!(
         !shows(cx, window, "chat-file-row-secret.txt"),
         "an ignored file is not"
+    );
+    assert!(
+        shows(cx, window, "chat-folder-row-docs/"),
+        "the folder a file sits in is offered before the files"
     );
 
     ui(
@@ -4215,6 +4381,28 @@ fn an_at_lists_the_folders_files_without_the_ignored_one(cx: &mut TestAppContext
         Some("@src.rs ")
     );
 
+    // A folder is a mention too, and the folder comes before the files it holds.
+    ui(
+        cx,
+        UiOp::Type {
+            text: "@docs".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-folder-row-docs/"));
+    assert!(shows(cx, window, "chat-file-row-docs/guide.md"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("@src.rs @docs/ ")
+    );
+
     // The pointer picks a file too, and the draft keeps both tokens.
     ui(
         cx,
@@ -4234,7 +4422,86 @@ fn an_at_lists_the_folders_files_without_the_ignored_one(cx: &mut TestAppContext
     );
     assert_eq!(
         value_of(cx, window, "chat-prompt").as_deref(),
-        Some("@src.rs @new.rs ")
+        Some("@src.rs @docs/ @new.rs ")
+    );
+
+    // A path with a space reads bare in the list, and only the token it inserts is quoted.
+    ui(
+        cx,
+        UiOp::Type {
+            text: "@release".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-file-row-docs/release notes.md")
+    });
+    assert_eq!(
+        label(cx, window, "chat-file-row-docs/release notes.md"),
+        "docs/release notes.md"
+    );
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("@src.rs @docs/ @new.rs @\"docs/release notes.md\" ")
+    );
+}
+
+// `@` names the project's threads and the projects before the folder's files, and a thread is
+// named by the id the agent reads it with.
+#[gpui_kit::test]
+fn an_at_lists_the_threads_and_the_projects_before_the_files(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let parent = seed_thread(data.path(), Vec::new());
+    seed_child(
+        data.path(),
+        &parent,
+        "thr_child",
+        "Fix the picker",
+        ThreadStatus::Idle,
+    );
+    kg_store::Store::open(data.path().join("kagan.sqlite3"))
+        .unwrap()
+        .set_thread_status(&parent, ThreadStatus::Active, Timestamp(2))
+        .unwrap();
+    reveal(cx, window, &parent);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "@".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-row-thr_child"));
+    assert!(shows(cx, window, "chat-picker-group-threads"));
+    assert!(shows(cx, window, "chat-picker-group-projects"));
+    assert_eq!(
+        label(cx, window, "chat-thread-row-thr_child"),
+        "Fix the picker"
+    );
+    assert_eq!(
+        label(cx, window, "chat-thread-badge-thr_child"),
+        "child thread"
+    );
+    assert!(shows(cx, window, "chat-project-row-prj_kagan"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("@thread:thr_child "),
+        "the child thread is the first pick, and its id is what the agent reads"
     );
 }
 
@@ -4244,15 +4511,27 @@ fn a_sent_files_mention_reads_as_a_chip_in_the_transcript(cx: &mut TestAppContex
         cx,
         vec![EventKind::Message {
             role: Role::User,
-            text: "summarise @notes.md".into(),
+            text: "summarise @notes.md and @thread:thr_child".into(),
             message_id: None,
-            attachments: vec![kg_domain::Attachment::File {
-                name: "notes.md".into(),
-                uri: "file:///worktree/notes.md".into(),
-                mime_type: None,
-            }],
+            attachments: vec![
+                kg_domain::Attachment::File {
+                    name: "notes.md".into(),
+                    uri: "file:///worktree/notes.md".into(),
+                    mime_type: None,
+                },
+                kg_domain::Attachment::Mention {
+                    of: kg_domain::MentionOf::Thread,
+                    name: "Fix the picker".into(),
+                    uri: "kg://thread/thr_child".into(),
+                },
+            ],
         }],
     );
     wait_until(cx, |cx| shows(cx, window, "chat-file-1-0"));
     assert_eq!(label(cx, window, "chat-file-1-0"), "File notes.md");
+    assert_eq!(
+        label(cx, window, "chat-file-1-1"),
+        "Thread Fix the picker",
+        "a thread the prompt names reads as its own kind of chip"
+    );
 }

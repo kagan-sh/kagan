@@ -22,8 +22,8 @@ pub use diff::{
     DiffNote, DiffSide, DiffStatus, GitDetails, ThreadDetails, format_notes,
 };
 pub use event::{
-    Attachment, Event, EventKind, MODE_CATEGORY, ModeRisk, NoticeSeverity, PlanEntry, PlanStatus,
-    Role, ThreadCommand, ThreadOption, ThreadOptionValue, ToolCall, ToolDiff, ToolKind,
+    Attachment, Event, EventKind, MODE_CATEGORY, MentionOf, ModeRisk, NoticeSeverity, PlanEntry,
+    PlanStatus, Role, ThreadCommand, ThreadOption, ThreadOptionValue, ToolCall, ToolDiff, ToolKind,
     ToolLocation, ToolOutcome, ToolStatus, TurnOutcome, WorkKind,
 };
 pub use id::{
