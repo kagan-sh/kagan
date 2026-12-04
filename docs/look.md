@@ -45,7 +45,7 @@ A theme's `look` values are the Default density. The Density preference (`compac
 | `failed` | `#a62f3c` | `#ec959c` | failed |
 | `added` | `#3c6a2c` | `#a8c98e` | optional. Without it, `working` |
 | `working` | `#285f73` | `#8fc7d6` | busy. A theme file requires it |
-| `selection` | `#d8dee7` | `#2f3440` | optional. Selected text. Without it, `raised` |
+| `selection` | `#9a4116` | `#f0905f` | optional. Selected text. Without it, `accent` |
 | `input` | `#d3d9e2` | `#353b48` | optional. Field and input borders. Without it, `line` |
 
 The terminal has its own set, in an optional `terminal` object on each mode. It holds `bg`, `fg`, `cursor`, and the 16 ANSI colors by name: `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, and the same eight as `bright…`. The terminal box is painted with `bg`, and the cursor with `cursor`. Ember Fjord gives the same set in both modes, and the table below shows its values.

@@ -113,8 +113,41 @@ fn a_default_look_projects_the_numbers_the_window_had_before() {
     assert_eq!(config.mono_font_size, Some(12.));
     assert_eq!(config.radius, Some(8));
     assert_eq!(config.radius_lg, Some(12));
-    assert_eq!(config.colors.selection.as_deref(), Some("#d8dee7"));
+    assert_eq!(config.colors.selection.as_deref(), Some("#9a4116"));
     assert_eq!(config.colors.input.as_deref(), Some("#d3d9e2"));
+}
+
+// The kit paints a selection at 30% alpha. A selection that matches the fill under it is not a
+// highlight: the draft's selection used to draw in `raised` over the box's own `raised`.
+#[test]
+fn a_selection_differs_from_the_fills_it_is_drawn_on() {
+    fn rgb(hex: &str) -> [f32; 3] {
+        let value = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap();
+        [
+            ((value >> 16) & 0xff) as f32,
+            ((value >> 8) & 0xff) as f32,
+            (value & 0xff) as f32,
+        ]
+    }
+    fn wash(selection: &str, under: &str) -> f32 {
+        let (selection, under) = (rgb(selection), rgb(under));
+        (0..3)
+            .map(|channel| (selection[channel] - under[channel]).abs() * 0.3)
+            .sum()
+    }
+
+    let file = fjord();
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        let colors = config(&file, mode, &Families::default()).colors;
+        let selection = colors.selection.as_deref().unwrap();
+        for fill in [colors.secondary.as_deref(), colors.background.as_deref()] {
+            let fill = fill.unwrap();
+            assert!(
+                wash(selection, fill) >= 24.,
+                "{mode:?}: {selection} over {fill} changes too little"
+            );
+        }
+    }
 }
 
 #[test]

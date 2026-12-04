@@ -688,9 +688,9 @@ fn a_look_field_this_version_does_not_know_is_refused() {
 }
 
 #[test]
-fn selection_and_input_default_to_the_raised_and_line_colors() {
+fn selection_defaults_to_the_accent_and_input_to_the_line_color() {
     let file = crate::ThemeFile::parse(theme_file("").as_bytes()).unwrap();
-    assert_eq!(file.light.selection(), file.light.raised);
+    assert_eq!(file.light.selection(), file.light.accent);
     assert_eq!(file.light.input(), file.light.line);
     assert_eq!(file.light.selection, None);
     assert_eq!(file.light.input, None);
