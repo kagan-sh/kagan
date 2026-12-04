@@ -382,6 +382,15 @@ fn turns(count: usize) -> Vec<EventKind> {
         .collect()
 }
 
+// A row's share of the list, measured the way the strip measures a mark.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "the track holds far fewer rows than f32 counts exactly"
+)]
+fn share_of(index: usize, count: usize) -> f32 {
+    index as f32 / count as f32
+}
+
 // Turns whose answers differ in height, so a row's share of the list and its share of the content
 // are far apart: the strip's estimate is the honest one for a mark, not the thumb's extent.
 fn uneven_turns(count: usize) -> Vec<EventKind> {
@@ -1689,7 +1698,7 @@ fn the_accent_marks_the_group_holding_the_turn_in_view(cx: &mut TestAppContext) 
     });
     let track = bounds_of(cx, window, "chat-ticks");
     // Where the top row's share of the list is, in the track's own points.
-    let want = track.origin.y.as_f32() + track.size.height.as_f32() * top as f32 / count as f32;
+    let want = track.origin.y.as_f32() + track.size.height.as_f32() * share_of(top, count);
     let mut marks: Vec<(u64, f32, Option<bool>)> = Vec::new();
     for turn in 0..150_u64 {
         let tick = 2 * turn + 1;
