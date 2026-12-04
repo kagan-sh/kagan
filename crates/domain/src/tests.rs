@@ -1423,6 +1423,31 @@ fn an_attachment_at_the_cap_rides_and_one_past_it_is_refused() {
 }
 
 #[test]
+fn a_message_takes_ten_files_and_refuses_an_eleventh() {
+    let id = ThreadId("thread".into());
+    let files = |count: usize| {
+        crate::check(&Op::Thread(ThreadOp::Input {
+            id: id.clone(),
+            terminal: None,
+            text: "look".into(),
+            attachments: (0..count)
+                .map(|index| Attachment::File {
+                    name: format!("{index}.txt"),
+                    uri: format!("/tmp/{index}.txt"),
+                    mime_type: Some("text/plain".into()),
+                    size: 1,
+                })
+                .collect(),
+        }))
+    };
+    assert_eq!(files(crate::ATTACHMENT_LIMIT), Ok(()));
+    assert!(
+        files(crate::ATTACHMENT_LIMIT + 1).is_err_and(|error| error.contains("at most 10 files")),
+        "the eleventh file is refused"
+    );
+}
+
+#[test]
 fn a_steer_names_its_text_or_a_waiting_message_and_nothing_else() {
     let id = ThreadId("thread".into());
     let steer = |text: Option<String>, message: Option<u64>| {
@@ -1442,6 +1467,21 @@ fn a_steer_names_its_text_or_a_waiting_message_and_nothing_else() {
     assert_eq!(
         steer(None, None),
         Err("pass the text or a --message to steer".into())
+    );
+    let with_files = crate::check(&Op::Thread(ThreadOp::Steer {
+        id: id.clone(),
+        text: None,
+        message: Some(3),
+        attachments: vec![Attachment::File {
+            name: "note.txt".into(),
+            uri: "/tmp/note.txt".into(),
+            mime_type: Some("text/plain".into()),
+            size: 6,
+        }],
+    }));
+    assert!(
+        with_files.is_err_and(|error| error.contains("files ride new text")),
+        "files with a waiting message are refused rather than dropped"
     );
     assert_eq!(
         steer(Some("  ".into()), None),

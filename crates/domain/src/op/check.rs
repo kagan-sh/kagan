@@ -197,6 +197,14 @@ fn queue(op: &ThreadOp) -> Result<(), String> {
             message: None,
             ..
         } => Err("pass the text or a --message to steer".into()),
+        ThreadOp::Steer {
+            text: None,
+            message: Some(_),
+            attachments,
+            ..
+        } if !attachments.is_empty() => {
+            Err("files ride new text, not a waiting message, which keeps its own".into())
+        }
         ThreadOp::EditQueued { text, .. } if text.len() > TEXT_MAX => Err(over_cap()),
         _ => Ok(()),
     }
