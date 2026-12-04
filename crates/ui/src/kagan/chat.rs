@@ -115,10 +115,11 @@ impl ChatView {
         }
         let prompt_watch = cx.subscribe_in(&prompt, window, |this, _, event, window, cx| {
             // The box goes with this view when the center shows another thread, so every change
-            // is kept with its thread.
+            // is kept with its thread. A keystroke touches the text alone: the files already kept
+            // for that thread stay where they are, so typing never copies their bytes.
             if matches!(event, InputEvent::Change) {
                 let text = this.prompt.read(cx).value().to_string();
-                draft::keep(&this.thread, text, this.attachments(), cx);
+                draft::text(&this.thread, text, cx);
             }
             match event {
                 InputEvent::PressEnter {
@@ -485,12 +486,22 @@ impl Kagan {
     }
 }
 
-// The UI driver's attach step: the same path a drop takes, on the chat that is on screen. It runs
-// inside the window's own update, so it reads the front entity rather than reopening the window.
-pub(crate) fn attach_file(path: std::path::PathBuf, window: &mut Window, cx: &mut App) {
-    let Some((_, kagan)) = crate::kagan::window::front(cx) else {
-        return;
+// The UI driver's attach step: the same path a drop takes, on the chat in the window the driver
+// named. It runs inside that window's own update, so it reads the window rather than reopening
+// one, and a window that is not kagan's own (About) has no chat to attach to.
+pub(crate) fn attach_file(
+    path: std::path::PathBuf,
+    window: &mut Window,
+    cx: &mut App,
+) -> Result<(), kg_domain::OpError> {
+    let Some((handle, kagan)) = crate::kagan::window::front(cx) else {
+        return Err(kg_domain::OpError::NotFound("no window has a chat".into()));
     };
+    if handle != window.window_handle() {
+        return Err(kg_domain::OpError::NotFound(
+            "this window has no chat".into(),
+        ));
+    }
     kagan.update(cx, |kagan, cx| {
         if let Some(chat) = kagan.shown_chat() {
             chat.update(cx, |chat, cx| {
@@ -498,6 +509,7 @@ pub(crate) fn attach_file(path: std::path::PathBuf, window: &mut Window, cx: &mu
             });
         }
     });
+    Ok(())
 }
 
 impl Focusable for ChatView {

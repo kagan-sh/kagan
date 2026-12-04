@@ -36,3 +36,25 @@ pub(super) fn keep(thread: &ThreadId, text: String, attachments: Vec<Attachment>
         drafts.0.insert(thread.clone(), draft);
     }
 }
+
+// Typing changes only the words: the files kept with them are left in place rather than cloned
+// on every keystroke, which would copy as much as 80 MiB of payload per letter.
+pub(super) fn text(thread: &ThreadId, text: String, cx: &mut App) {
+    let drafts = cx.default_global::<Drafts>();
+    let Some(draft) = drafts.0.get_mut(thread) else {
+        if !text.is_empty() {
+            drafts.0.insert(
+                thread.clone(),
+                Draft {
+                    text,
+                    attachments: Vec::new(),
+                },
+            );
+        }
+        return;
+    };
+    draft.text = text;
+    if draft.empty() {
+        drafts.0.remove(thread);
+    }
+}

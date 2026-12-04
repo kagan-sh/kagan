@@ -282,7 +282,7 @@ fn run_op(op: UiOp, window: &mut gpui_kit::Window, cx: &mut App) -> Result<OpRes
             Ok(OpResult::Done)
         }
         UiOp::Attach { path, .. } => {
-            crate::kagan::chat::attach_file(path, window, cx);
+            crate::kagan::chat::attach_file(path, window, cx)?;
             flush(window, cx);
             Ok(OpResult::Done)
         }
