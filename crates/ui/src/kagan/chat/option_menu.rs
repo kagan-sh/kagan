@@ -7,6 +7,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -44,7 +45,7 @@ fn keeps(value: &ThreadOptionValue, needle: &str) -> bool {
 
 // The composer's column, in window coordinates. The card follows the column rather than the chip,
 // so a narrow pane never puts the card over the sidebar beside it: the width is the column's, and
-// the popover is clamped to it.
+// the popover is clamped to it. It is read once, when the popover opens.
 fn place(window: &Window) -> (f32, Bounds<Pixels>) {
     // The window's own frame is in screen coordinates, while element bounds are in the window's,
     // so the slab spans the viewport from its own origin.
@@ -69,6 +70,9 @@ pub(super) struct Menu {
     scroll: ScrollHandle,
     // The height the list opened with, so a query never moves the field above it.
     list_h: Pixels,
+    // The column's width and the slab the card is clamped to, read once at open.
+    width: f32,
+    boundary: Bounds<Pixels>,
     _watch: Subscription,
 }
 
@@ -94,7 +98,9 @@ impl Menu {
                         menu.list_h = menu.scroll.bounds().size.height;
                     }
                     menu.search.search(&query, keeps);
-                    // A filter puts the cursor on the first match, which may be above the view.
+                    // A filter puts the cursor on the first match, and the match is the top row of
+                    // a list the filter just rebuilt, so no row past it is named here: an index
+                    // read against the old rows would scroll to the wrong one.
                     menu.scroll.scroll_to_item(menu.search.cursor);
                     cx.notify();
                 }
@@ -110,12 +116,15 @@ impl Menu {
                 .position(|value| value.value == model.value)
                 .unwrap_or(0);
         }
+        let (width, boundary) = place(window);
         Self {
             model,
             search,
             input,
             scroll: ScrollHandle::new(),
             list_h: px(0.),
+            width,
+            boundary,
             _watch: watch,
         }
     }
@@ -124,9 +133,17 @@ impl Menu {
         self.input.update(cx, |input, cx| input.focus(window, cx));
     }
 
+    // Scroll to the row the cursor is on, and one row further, so the bottom edge fades the row
+    // after it and never the row the keyboard just landed on.
+    fn reveal(&self) {
+        let after = self.search.cursor + 1;
+        self.scroll
+            .scroll_to_item(after.min(self.search.matches.len().saturating_sub(1)));
+    }
+
     fn move_to(&mut self, step: isize, cx: &mut Context<ChatView>) {
         self.search.move_by(step);
-        self.scroll.scroll_to_item(self.search.cursor);
+        self.reveal();
         cx.notify();
     }
 
@@ -210,7 +227,7 @@ fn chip_label(
 // opens every group the agent offers, so the bar is one control rather than one per group.
 pub(super) fn model_chip(
     rest: &[&ThreadOption],
-    open: bool,
+    menu: Option<&Menu>,
     window: &Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
@@ -242,14 +259,11 @@ pub(super) fn model_chip(
     let opened = weak.clone();
     let content = weak.clone();
     let escape = weak.clone();
-    let (width, boundary) = if open {
-        place(window)
-    } else {
-        (
-            WIDTH,
-            Bounds::new(point(px(0.), px(0.)), window.viewport_size()),
-        )
-    };
+    // The open menu read the column once; a closed chip has no card to place.
+    let boundary = menu.map_or_else(
+        || Bounds::new(point(px(0.), px(0.)), window.viewport_size()),
+        |menu| menu.boundary,
+    );
     div()
         .id("chat-model-chip")
         .ui_observe_as(Facts {
@@ -269,7 +283,7 @@ pub(super) fn model_chip(
                 .anchor(Anchor::BottomLeft)
                 .boundary(boundary)
                 .appearance(false)
-                .open(open)
+                .open(menu.is_some())
                 .on_open_change(move |open, window, cx| {
                     _ = opened.update(cx, |this, cx| {
                         if *open {
@@ -283,9 +297,9 @@ pub(super) fn model_chip(
                 .content(move |_, _, cx| {
                     content
                         .update(cx, |this, cx| {
-                            this.option_menu.as_ref().map(|menu| {
-                                card(menu, &this.transcript.options, width, &content, cx)
-                            })
+                            this.option_menu
+                                .as_ref()
+                                .map(|menu| card(menu, &this.transcript.options, &content, cx))
                         })
                         .ok()
                         .flatten()
@@ -403,7 +417,6 @@ fn section(
 pub(super) fn card(
     menu: &Menu,
     options: &[ThreadOption],
-    width: f32,
     weak: &WeakEntity<ChatView>,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
@@ -434,7 +447,7 @@ pub(super) fn card(
     v_flex()
         .id("chat-option-overlay")
         .ui_container()
-        .w(px(width))
+        .w(px(menu.width))
         .max_h(px(CARD_MAX))
         .overflow_hidden()
         .rounded(px(crate::theme::radius_lg(cx)))
@@ -606,6 +619,13 @@ fn row(
     let check = format!("{id}-check");
     let mark = format!("{id}-risk");
     let observed = value.name.clone();
+    // The name and the description are cut to the row's width, so the whole of both rides in the
+    // row's tooltip and hint; the accessible name stays the value's own.
+    let tip = value.description.as_ref().map_or_else(
+        || observed.clone(),
+        |description| format!("{observed}. {description}"),
+    );
+    let hint = SharedString::from(tip.clone());
     let picked = weak.clone();
     let option = model.id.clone();
     let picked_value = value.value.clone();
@@ -622,6 +642,7 @@ fn row(
         .items_center()
         .gap_2()
         .when(selected, |row| row.bg(cx.theme().list_hover))
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .on_click(move |_, window, cx| {
             _ = picked.update(cx, |this, cx| {
                 this.pick_option(&option, &picked_value, window, cx);
@@ -650,6 +671,7 @@ fn row(
         .ui_observe_as(Facts {
             role: gpui_kit::Role::MenuItem,
             selected: Some(chosen),
+            hint: Some(hint),
             ..Facts::button(observed)
         });
     row.into_any_element()
@@ -659,7 +681,7 @@ impl ChatView {
     pub(super) fn open_option_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let menu = Menu::new(&self.transcript.options, window, cx);
         if menu.model.is_some() {
-            menu.scroll.scroll_to_item(menu.search.cursor);
+            menu.reveal();
             menu.focus(window, cx);
         }
         self.option_menu = Some(menu);

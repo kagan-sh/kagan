@@ -3026,6 +3026,109 @@ fn the_mode_keeps_its_width_when_the_column_is_narrow(cx: &mut TestAppContext) {
     assert!(narrow > 80., "and it is the mode's own width: {narrow}");
 }
 
+// ACP puts no length on a mode's name, so a mode the agent words as a sentence must not take the
+// bar: it truncates at its own ceiling and the chip and Send keep their room.
+#[gpui_kit::test]
+fn a_long_mode_truncates_and_leaves_the_chip_and_send_in_the_bar(cx: &mut TestAppContext) {
+    let long_mode = "Manual mode that always asks before every action and command";
+    let long_model = "Opus 5.5 with 1M context and extended thinking at maximum depth";
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![offers(vec![
+            mode("default", &[("default", long_mode), ("plan", "Plan")]),
+            model(long_model, &[(long_model, long_model)]),
+        ])],
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-mode") && shows(cx, window, "chat-model-chip")
+    });
+    for (width, height) in [(1120., 720.), (528., 720.)] {
+        cx.simulate_window_resize(
+            window,
+            gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)),
+        );
+        cx.run_until_parked();
+        let mode = span(cx, window, "chat-option-mode")
+            .expect("the mode chip")
+            .1;
+        let send = bounds_of(cx, window, "chat-send");
+        let box_ = bounds_of(cx, window, "chat-box");
+        let chip = span(cx, window, "chat-model-chip")
+            .expect("the model chip")
+            .1;
+        assert!(
+            mode <= 221.,
+            "the mode truncates at its ceiling in a {width} window: {mode}"
+        );
+        assert!(
+            send.right() <= box_.right() + gpui_kit::px(1.),
+            "Send stays inside the box in a {width} window: {send:?} in {box_:?}"
+        );
+        assert!(chip > 0., "the chip keeps its room in a {width} window");
+    }
+    assert_eq!(
+        label(cx, window, "chat-option-mode"),
+        format!("Mode: {long_mode}"),
+        "the truncation keeps the whole word in the control's name"
+    );
+}
+
+// The list comes to rest a row past the row it lands on, so the row the person opens it on is
+// whole above the fade rather than dimmed under it.
+#[gpui_kit::test]
+fn the_row_the_list_opens_on_is_never_the_one_the_fade_dims(cx: &mut TestAppContext) {
+    let models: Vec<(String, String, String)> = (0..40)
+        .map(|index| {
+            (
+                format!("m{index}"),
+                format!("Model {index}"),
+                format!("Description number {index}"),
+            )
+        })
+        .collect();
+    let offered: Vec<(&str, &str, &str)> = models
+        .iter()
+        .map(|(value, name, description)| (value.as_str(), name.as_str(), description.as_str()))
+        .collect();
+    let (_kagan, window, _data) = show_running_chat(cx, vec![described_model("m20", &offered)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-m20"));
+    wait_until(cx, |cx| shows(cx, window, "chat-option-fade"));
+    let list = bounds_of(cx, window, "chat-option-list");
+    let row = bounds_of(cx, window, "chat-option-row-model-m20");
+    let fade = bounds_of(cx, window, "chat-option-fade");
+    assert!(
+        row.top() >= list.top() && row.bottom() <= fade.top(),
+        "the row the list opens on is whole above the fade: {row:?}, fade {fade:?} in {list:?}"
+    );
+}
+
+// A row cuts its name and its description to the width the card gives it, so the whole of both is
+// the row's hint and its tooltip.
+#[gpui_kit::test]
+fn a_cut_model_row_keeps_its_whole_name_and_description_in_its_hint(cx: &mut TestAppContext) {
+    let name = "Opus 5.5 with 1M context and extended thinking at maximum depth";
+    let description = "The same model, with the whole repository and a longer think";
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![described_model("long", &[("long", name, description)])],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-long"));
+    assert_eq!(
+        hint_of(cx, window, "chat-option-row-model-long").as_deref(),
+        Some(format!("{name}. {description}").as_str()),
+        "the cut row carries the whole name and its description"
+    );
+    assert_eq!(
+        label(cx, window, "chat-option-row-model-long"),
+        name,
+        "and its own name stays the value's, not the description's"
+    );
+}
+
 // The field is the thing the person is typing in, so nothing above or below it may change height
 // under their eyes.
 #[gpui_kit::test]

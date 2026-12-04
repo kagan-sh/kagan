@@ -27,6 +27,10 @@ pub(super) const EFFORT: &str = "thought_level";
 const OFF_WORDS: [&str; 3] = ["off", "false", "disabled"];
 const ON_WORDS: [&str; 3] = ["on", "true", "enabled"];
 
+// The mode keeps its word beside a long model, but a word wider than half the bar truncates: a
+// mode takes no ceiling from its text, so without this it pushes the chip and Send out.
+const MODE_MAX: f32 = 220.;
+
 // The bar holds the mode and then one model chip. The mode is a control of its own, so a mode
 // that lets the agent act without asking stays visible in the bar instead of hiding under a chip.
 pub(super) fn controls(
@@ -57,7 +61,7 @@ pub(super) fn controls(
     if !rest.is_empty() {
         controls.push(super::option_menu::model_chip(
             &rest,
-            view.option_menu.is_some(),
+            view.option_menu.as_ref(),
             window,
             cx,
         ));
@@ -121,6 +125,7 @@ fn value_chip(
         // The mode is the one choice that must stay visible, so it keeps its width and the model
         // chip beside it gives way instead.
         .flex_shrink(0.)
+        .max_w(px(MODE_MAX))
         .accessibility_label(label.clone())
         .tooltip(tooltip)
         .dropdown_caret(true)
@@ -159,6 +164,7 @@ fn value_chip(
     )
     .min_w_0()
     .flex_shrink(0.)
+    .max_w(px(MODE_MAX))
     .into_any_element()
 }
 
@@ -282,6 +288,7 @@ fn switch_chip(
         .small()
         .min_w_0()
         .flex_shrink(0.)
+        .max_w(px(MODE_MAX))
         .accessibility_label(label.clone())
         .tooltip(tooltip)
         .toggled(live)
@@ -327,6 +334,7 @@ fn switch_chip(
     )
     .min_w_0()
     .flex_shrink(0.)
+    .max_w(px(MODE_MAX))
     .into_any_element()
 }
 
