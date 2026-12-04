@@ -105,7 +105,7 @@ fn a_default_look_keeps_the_numbers_the_page_had_before() {
         "--text-mono:12px",
         "--row:28px",
         "--control:24px",
-        "--selection:#dddddd",
+        "--selection:#aa0000",
         "--input:#cccccc",
     ] {
         assert!(css.contains(want), "{want} missing from {css}");

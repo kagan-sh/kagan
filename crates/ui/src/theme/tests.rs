@@ -122,12 +122,9 @@ fn a_default_look_projects_the_numbers_the_window_had_before() {
 #[test]
 fn a_selection_differs_from_the_fills_it_is_drawn_on() {
     fn rgb(hex: &str) -> [f32; 3] {
-        let value = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap();
-        [
-            ((value >> 16) & 0xff) as f32,
-            ((value >> 8) & 0xff) as f32,
-            (value & 0xff) as f32,
-        ]
+        let hex = hex.trim_start_matches('#');
+        let byte = |at: usize| f32::from(u8::from_str_radix(&hex[at..at + 2], 16).unwrap());
+        [byte(0), byte(2), byte(4)]
     }
     fn wash(selection: &str, under: &str) -> f32 {
         let (selection, under) = (rgb(selection), rgb(under));
@@ -140,11 +137,11 @@ fn a_selection_differs_from_the_fills_it_is_drawn_on() {
     for mode in [ThemeMode::Light, ThemeMode::Dark] {
         let colors = config(&file, mode, &Families::default()).colors;
         let selection = colors.selection.as_deref().unwrap();
-        for fill in [colors.secondary.as_deref(), colors.background.as_deref()] {
-            let fill = fill.unwrap();
+        for beneath in [colors.secondary.as_deref(), colors.background.as_deref()] {
+            let beneath = beneath.unwrap();
             assert!(
-                wash(selection, fill) >= 24.,
-                "{mode:?}: {selection} over {fill} changes too little"
+                wash(selection, beneath) >= 24.,
+                "{mode:?}: {selection} over {beneath} changes too little"
             );
         }
     }
