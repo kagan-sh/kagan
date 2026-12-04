@@ -35,6 +35,23 @@ const ROW: f32 = 32.;
 const GUTTER: f32 = 16.;
 const SEARCH: &str = "Search models";
 
+// The two directions the model list moves, so the row a step reveals is the row past it in the
+// direction the list left.
+#[derive(Clone, Copy)]
+pub(super) enum Step {
+    Up,
+    Down,
+}
+
+impl Step {
+    fn delta(self) -> isize {
+        match self {
+            Self::Up => -1,
+            Self::Down => 1,
+        }
+    }
+}
+
 fn keeps(value: &ThreadOptionValue, needle: &str) -> bool {
     value.name.to_lowercase().contains(needle)
         || value
@@ -44,21 +61,19 @@ fn keeps(value: &ThreadOptionValue, needle: &str) -> bool {
 }
 
 // The composer's column, in window coordinates. The card follows the column rather than the chip,
-// so a narrow pane never puts the card over the sidebar beside it: the width is the column's, and
-// the popover is clamped to it. It is read once, when the popover opens.
-fn place(window: &Window) -> (f32, Bounds<Pixels>) {
+// so a narrow pane never puts the card over the sidebar beside it: the card is the column's width
+// and the popover is clamped to it. Both are read every frame the popover is open, because the
+// column changes when the right sidebar opens.
+fn place(window: &Window) -> Bounds<Pixels> {
     // The window's own frame is in screen coordinates, while element bounds are in the window's,
     // so the slab spans the viewport from its own origin.
     let whole = Bounds::new(point(px(0.), px(0.)), window.viewport_size());
     let Some(column) = crate::ui_registry::bounds(window, "chat-column") else {
-        return (WIDTH, whole);
+        return whole;
     };
-    (
-        f32::from(column.size.width).min(WIDTH),
-        Bounds::new(
-            point(column.origin.x, whole.origin.y),
-            size(column.size.width, whole.size.height),
-        ),
+    Bounds::new(
+        point(column.origin.x, whole.origin.y),
+        size(column.size.width, whole.size.height),
     )
 }
 
@@ -70,9 +85,6 @@ pub(super) struct Menu {
     scroll: ScrollHandle,
     // The height the list opened with, so a query never moves the field above it.
     list_h: Pixels,
-    // The column's width and the slab the card is clamped to, read once at open.
-    width: f32,
-    boundary: Bounds<Pixels>,
     _watch: Subscription,
 }
 
@@ -116,15 +128,12 @@ impl Menu {
                 .position(|value| value.value == model.value)
                 .unwrap_or(0);
         }
-        let (width, boundary) = place(window);
         Self {
             model,
             search,
             input,
             scroll: ScrollHandle::new(),
             list_h: px(0.),
-            width,
-            boundary,
             _watch: watch,
         }
     }
@@ -133,17 +142,21 @@ impl Menu {
         self.input.update(cx, |input, cx| input.focus(window, cx));
     }
 
-    // Scroll to the row the cursor is on, and one row further, so the bottom edge fades the row
-    // after it and never the row the keyboard just landed on.
-    fn reveal(&self) {
-        let after = self.search.cursor + 1;
+    // Scroll so the row the cursor landed on is whole, with the edge past it faded: a down step
+    // rests one row after the cursor, an up step one row before it. Scrolling to the row the step
+    // left would put the cursor itself under the edge the direction cuts.
+    fn reveal(&self, step: Step) {
+        let target = match step {
+            Step::Down => self.search.cursor + 1,
+            Step::Up => self.search.cursor.saturating_sub(1),
+        };
         self.scroll
-            .scroll_to_item(after.min(self.search.matches.len().saturating_sub(1)));
+            .scroll_to_item(target.min(self.search.matches.len().saturating_sub(1)));
     }
 
-    fn move_to(&mut self, step: isize, cx: &mut Context<ChatView>) {
-        self.search.move_by(step);
-        self.reveal();
+    fn move_to(&mut self, step: Step, cx: &mut Context<ChatView>) {
+        self.search.move_by(step.delta());
+        self.reveal(step);
         cx.notify();
     }
 
@@ -259,11 +272,13 @@ pub(super) fn model_chip(
     let opened = weak.clone();
     let content = weak.clone();
     let escape = weak.clone();
-    // The open menu read the column once; a closed chip has no card to place.
-    let boundary = menu.map_or_else(
-        || Bounds::new(point(px(0.), px(0.)), window.viewport_size()),
-        |menu| menu.boundary,
-    );
+    // The card is placed against the composer's column, which the right sidebar can narrow while
+    // the card is open, so it is read every frame the chip is open; a closed chip has no card.
+    let boundary = if menu.is_some() {
+        place(window)
+    } else {
+        Bounds::new(point(px(0.), px(0.)), window.viewport_size())
+    };
     div()
         .id("chat-model-chip")
         .ui_observe_as(Facts {
@@ -294,12 +309,12 @@ pub(super) fn model_chip(
                     });
                 })
                 .trigger(button)
-                .content(move |_, _, cx| {
+                .content(move |_, window, cx| {
                     content
                         .update(cx, |this, cx| {
-                            this.option_menu
-                                .as_ref()
-                                .map(|menu| card(menu, &this.transcript.options, &content, cx))
+                            this.option_menu.as_ref().map(|menu| {
+                                card(menu, &this.transcript.options, &content, window, cx)
+                            })
                         })
                         .ok()
                         .flatten()
@@ -418,6 +433,7 @@ pub(super) fn card(
     menu: &Menu,
     options: &[ThreadOption],
     weak: &WeakEntity<ChatView>,
+    window: &Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     // The card is the observed element, so its id is what `kg ui` finds; the body inside it is
@@ -444,10 +460,11 @@ pub(super) fn card(
             None => card.child(section(option, weak, cx)),
         };
     }
+    let column = place(window);
     v_flex()
         .id("chat-option-overlay")
         .ui_container()
-        .w(px(menu.width))
+        .w(px(f32::from(column.size.width).min(WIDTH)))
         .max_h(px(CARD_MAX))
         .overflow_hidden()
         .rounded(px(crate::theme::radius_lg(cx)))
@@ -594,8 +611,8 @@ fn search(menu: &Menu, weak: &WeakEntity<ChatView>, cx: &Context<ChatView>) -> A
             }
             cx.stop_propagation();
             _ = keys.update(cx, |this, cx| match key {
-                "up" => this.option_menu_step(-1, cx),
-                "down" => this.option_menu_step(1, cx),
+                "up" => this.option_menu_step(Step::Up, cx),
+                "down" => this.option_menu_step(Step::Down, cx),
                 "enter" => this.option_menu_pick(window, cx),
                 _ => this.close_option_menu(window, cx),
             });
@@ -642,6 +659,7 @@ fn row(
         .items_center()
         .gap_2()
         .when(selected, |row| row.bg(cx.theme().list_hover))
+        .hover(|row| row.bg(cx.theme().list_hover))
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .on_click(move |_, window, cx| {
             _ = picked.update(cx, |this, cx| {
@@ -681,7 +699,9 @@ impl ChatView {
     pub(super) fn open_option_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let menu = Menu::new(&self.transcript.options, window, cx);
         if menu.model.is_some() {
-            menu.reveal();
+            // The list opens on the value in force, so it comes to rest one row past it, as a
+            // down step does.
+            menu.reveal(Step::Down);
             menu.focus(window, cx);
         }
         self.option_menu = Some(menu);
@@ -694,7 +714,7 @@ impl ChatView {
         cx.notify();
     }
 
-    pub(super) fn option_menu_step(&mut self, step: isize, cx: &mut Context<Self>) {
+    pub(super) fn option_menu_step(&mut self, step: Step, cx: &mut Context<Self>) {
         if let Some(menu) = self.option_menu.as_mut() {
             menu.move_to(step, cx);
         }

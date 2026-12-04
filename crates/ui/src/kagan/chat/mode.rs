@@ -27,8 +27,9 @@ pub(super) const EFFORT: &str = "thought_level";
 const OFF_WORDS: [&str; 3] = ["off", "false", "disabled"];
 const ON_WORDS: [&str; 3] = ["on", "true", "enabled"];
 
-// The mode keeps its word beside a long model, but a word wider than half the bar truncates: a
-// mode takes no ceiling from its text, so without this it pushes the chip and Send out.
+// The mode keeps its word beside a long model, but a word past this ceiling truncates: a mode
+// takes no ceiling from its text, so without this it pushes the chip and Send out. 220 leaves the
+// chip and the 24-point Send their room in the narrowest bar the composer draws.
 const MODE_MAX: f32 = 220.;
 
 // The bar holds the mode and then one model chip. The mode is a control of its own, so a mode

@@ -1,7 +1,9 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::Undo;
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext};
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, ElementId, Entity, Focusable as _, TestAppContext,
+};
 use kg_domain::{
     Event, EventKind, InteractionOption, Link, OptionRole, PendingInteraction,
     PendingInteractionId, Role, Thread, ThreadId, ThreadOption, ThreadOptionValue, ThreadStatus,
@@ -9,9 +11,9 @@ use kg_domain::{
 };
 
 use super::{
-    bounds_of, click, click_through_driver, disabled, focused_of, hint_of, label, open, pending,
-    press_key, row_top, run_shell, selected_of, set_preference, shown, shows, shows_within,
-    thread_record, value_of, wait_until,
+    bounds_of, chord, click, click_through_driver, disabled, focused_of, hint_of, label, open,
+    pending, press_key, row_top, run_shell, selected_of, set_preference, shown, shows,
+    shows_within, thread_record, value_of, wait_until,
 };
 use crate::tests::sidebar::layout::span;
 
@@ -2969,17 +2971,20 @@ fn a_filter_keeps_the_row_it_moves_the_cursor_to_on_screen(cx: &mut TestAppConte
 }
 
 // The card belongs to the composer's column, not to the chip the person clicked, so a narrow pane
-// with the sidebar open never puts the card over the sidebar.
+// with the sidebar open never puts the card over the sidebar. The sidebar can open while the card
+// is already up, and then the card has to follow the column it narrowed.
 #[gpui_kit::test]
 fn the_popover_stays_inside_the_composer_column(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(
         cx,
         vec![described_model("default", &SEARCHABLE_MODELS[..4])],
     );
+    set_preference(cx, "main.right-sidebar", serde_json::json!(false));
+    wait_until(cx, |cx| !shows(cx, window, "right-tab-bar"));
     wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
     cx.simulate_window_resize(
         window,
-        gpui_kit::size(gpui_kit::px(528.), gpui_kit::px(720.)),
+        gpui_kit::size(gpui_kit::px(1120.), gpui_kit::px(720.)),
     );
     cx.run_until_parked();
     click(cx, window, "chat-model-chip");
@@ -2991,6 +2996,16 @@ fn the_popover_stays_inside_the_composer_column(cx: &mut TestAppContext) {
             && overlay.right() <= column.right() + gpui_kit::px(1.),
         "the card stays in the column: {overlay:?} in {column:?}"
     );
+    // The right sidebar opens under the open card and takes a share of the column with it.
+    let wide = column.size.width;
+    cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
+    wait_until(cx, |cx| {
+        let column = bounds_of(cx, window, "chat-column");
+        let overlay = bounds_of(cx, window, "chat-option-overlay");
+        column.size.width < wide
+            && overlay.left() >= column.left() - gpui_kit::px(1.)
+            && overlay.right() <= column.right() + gpui_kit::px(1.)
+    });
 }
 
 // The mode is the one choice that must stay readable, so a long model in a narrow bar cuts the
@@ -3071,6 +3086,45 @@ fn a_long_mode_truncates_and_leaves_the_chip_and_send_in_the_bar(cx: &mut TestAp
         format!("Mode: {long_mode}"),
         "the truncation keeps the whole word in the control's name"
     );
+}
+
+// An Up press scrolls the other way, so the row it lands on is whole under the top edge and Enter
+// takes that row: scrolling to the row the step left put the cursor above the list.
+#[gpui_kit::test]
+fn the_up_keys_keep_the_row_they_move_to_on_screen(cx: &mut TestAppContext) {
+    let models: Vec<(String, String, String)> = (0..40)
+        .map(|index| {
+            (
+                format!("m{index}"),
+                format!("Model {index}"),
+                format!("Description number {index}"),
+            )
+        })
+        .collect();
+    let offered: Vec<(&str, &str, &str)> = models
+        .iter()
+        .map(|(value, name, description)| (value.as_str(), name.as_str(), description.as_str()))
+        .collect();
+    let (_kagan, window, _data) = show_running_chat(cx, vec![described_model("m20", &offered)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-m20"));
+    for _ in 0..6 {
+        cx.simulate_keystrokes(window, "up");
+        cx.run_until_parked();
+    }
+    wait_until(cx, |cx| {
+        let list = bounds_of(cx, window, "chat-option-list");
+        let fade = bounds_of(cx, window, "chat-option-fade-top");
+        let row = bounds_of(cx, window, "chat-option-row-model-m14");
+        row.top() >= fade.bottom() && row.bottom() <= list.bottom() + gpui_kit::px(1.)
+    });
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice")
+            .is_some_and(|text| text.contains("Could not change Model to Model 14"))
+    });
 }
 
 // The list comes to rest a row past the row it lands on, so the row the person opens it on is
@@ -3224,7 +3278,7 @@ fn a_thread_with_no_model_names_its_first_group_and_tabs_to_a_pill(cx: &mut Test
 // A permission takes the box's place, so the popover the chip opened goes with it.
 #[gpui_kit::test]
 fn a_permission_takes_an_open_popover_with_the_box(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
+    let (kagan, window, data) = open(cx);
     let id = seed_running_thread(
         data.path(),
         vec![offers(vec![model(
@@ -3253,6 +3307,24 @@ fn a_permission_takes_an_open_popover_with_the_box(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         shows(cx, window, "chat-approval-ask_model") && !shows(cx, window, "chat-option-overlay")
     });
+    // The card takes the box's place, so the box's own element is not drawn; the keyboard has to
+    // be back on the draft, not on the field the popover dropped.
+    let draft = cx.update(|cx| {
+        kagan
+            .read(cx)
+            .chat_view()
+            .expect("a chat")
+            .read(cx)
+            .focus_handle(cx)
+    });
+    let focused = cx
+        .update_window(window, |_, window, cx| window.focused(cx))
+        .expect("a window");
+    assert_eq!(
+        focused,
+        Some(draft),
+        "the card takes the popover's place, and the draft takes its keyboard"
+    );
     // Answered elsewhere, the card goes; the popover it took must not come back with the chip.
     let store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
     store
@@ -3263,6 +3335,11 @@ fn a_permission_takes_an_open_popover_with_the_box(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         shows(cx, window, "chat-model-chip") && !shows(cx, window, "chat-option-overlay")
     });
+    assert_eq!(
+        focused_of(cx, window, "chat-prompt"),
+        Some(true),
+        "the box returns with the draft and its keyboard"
+    );
 }
 
 #[gpui_kit::test]

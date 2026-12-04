@@ -180,10 +180,27 @@ pub(crate) fn find(window: &Window, id: &ElementId) -> Option<ElementSnapshot> {
 }
 
 /// The bounds the last frame gave the one element named `name`, when exactly one has that name.
+/// It reads only that entry, so a view can ask every frame.
 pub(crate) fn bounds(window: &Window, name: &str) -> Option<Bounds<Pixels>> {
-    match locate(window, &ElementId::Name(name.into()), None) {
-        Located::One(element) => Some(element.bounds),
-        Located::Missing | Located::Ambiguous(_) => None,
+    let id = ElementId::Name(name.into());
+    let found: Vec<Bounds<Pixels>> = REGISTRY.with(|registry| {
+        registry
+            .borrow()
+            .get(&window_key(window))
+            .map_or_default(|entries| {
+                entries
+                    .values()
+                    .filter_map(Weak::upgrade)
+                    .filter_map(|entry| {
+                        let facts = entry.facts.borrow();
+                        (facts.path.last() == Some(&id)).then_some(facts.bounds)
+                    })
+                    .collect()
+            })
+    });
+    match found.as_slice() {
+        [only] => Some(*only),
+        _ => None,
     }
 }
 

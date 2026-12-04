@@ -157,8 +157,11 @@ pub(super) fn composer(
     let queued = super::queue::rows(view, cx);
     let asked = view.asked(cx);
     // The popover belongs to the chip it covers; when the box or the chip goes, it goes with them.
+    // The menu owned the keyboard, so the draft takes it back after this frame, as Esc does.
     if (asked.is_some() || !shown.chip()) && view.option_menu.is_some() {
         view.option_menu = None;
+        let focus = view.prompt.read(cx).focus_handle(cx);
+        window.defer(cx, move |window, cx| window.focus(&focus, cx));
     }
     let place = match asked {
         Some((asked, total)) => {
