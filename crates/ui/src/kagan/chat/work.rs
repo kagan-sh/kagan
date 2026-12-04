@@ -344,10 +344,11 @@ pub(super) fn turn_row(
     } = turn;
     // The group works only while its thread can still answer: a turn whose thread stopped before
     // its own end event, because kagan quit, is over and reads `stopped`. A group the turn's
-    // message rows follow is still its turn's, so the thread's own state says which of the two.
-    let running = weak.read_with(cx, ChatView::running).unwrap_or(false);
+    // message rows follow is still its turn's, so the thread's own state settles it.
+    let running = matches!(state, GroupState::Open)
+        && weak.read_with(cx, ChatView::running).unwrap_or_default();
     let state = match state {
-        GroupState::Open if !frame.live && !running => GroupState::Ended(TurnOutcome::Interrupted),
+        GroupState::Open if !running => GroupState::Ended(TurnOutcome::Interrupted),
         state => *state,
     };
     let live = state == GroupState::Open;

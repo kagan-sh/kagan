@@ -13,14 +13,14 @@ target 35000
 # Cost: the compact ThreadStatus adds 24 product lines on top of main (84175, after #154), in crates/ui/src/components: the shared method helpers and the compact call. The ceiling is set to the branch count, and decision 276 records it.
 # Cost: product Rust went from main's 84147 to 91967 (+7820). Decision 279 records it.
 # Cost: product Rust went from main's 92019 to 92570 (+551): the new-thread form's one column and control height, the chat's transcript rail and rhythm, its one-line box, the block indicator, one chip per option group and the searchable overlay. Decision 289 records it, and decision 290 records the chat polish's share.
-ceiling 95871
-# Cost: product Rust went from main's 95768 to 95871 (+103): a chunk joins the row its own message id opened, found through a small map of the live turn's ids, so one message or one thought stays whole when an agent's streams interleave; a step after a message rejoins the turn's one group. Decision 302 records it.
+ceiling 95878
+# Cost: product Rust went from main's 95768 to 95878 (+110): a chunk joins the row its own message id opened, found through a small map of the live turn's ids, so one message or one thought stays whole when an agent's streams interleave; a step after a message rejoins the turn's one group; and, in the fix round, a thought chunk that names no message joins the step in hand and a message ends its run wherever the group's own row sits. Decision 302 records it.
 # Cost: product Rust went from main's 92019 to 92570 (+551), of which the chat polish is the one-rail body wrapper and the row rhythm, the box's one-line start and six-line clamp, the block indicator, the chips per group and the searchable overlay. Decision 290 records it.
 allow_expect 9
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 642
 crates/ui/src/kagan/chat.rs 670
-crates/ui/src/kagan/chat/part.rs 791
+crates/ui/src/kagan/chat/part.rs 797
 # Cost: product Rust went from main's 92570 to 93081 (+511): the full-QA round's 18 screen fixes and the plugin log's own module. Decision 291 records it.
 # Cost: product Rust went from main's 92570 to 93151 (+581): review round 1's tab release word, the review's sized focus area with its scrolling cursor, the shared mono column model and Preview's per-line fade. Decision 291 records it.
 # Cost: the chat refine pass went from the merged 95619 to 95679 (+60): a tool row keeps the output line count and the diff body it used to read whole on every frame, from one diff pass. Decision 302 records it.

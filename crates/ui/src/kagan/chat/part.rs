@@ -295,17 +295,16 @@ impl Transcript {
     }
 
     // A message or a notice ends the run of work before it, so the group it follows stops saying
-    // `Working`; the turn itself goes on. A message that starts right after the work finds the
-    // group as the last row, without reading the transcript.
+    // `Working`; the turn itself goes on. The group is found by its id, because a message the turn
+    // sent earlier can sit after it, and the run it ends is still this turn's.
     fn close_run(&mut self, at: Timestamp) {
-        let Some(group) = self.live_group() else {
+        let Some((_, turn)) = self.group_mut() else {
             return;
         };
-        let RowKind::Turn(turn) = &mut Rc::make_mut(&mut self.rows[group]).kind else {
-            return;
-        };
-        turn.state = GroupState::RunEnded;
-        turn.to = at;
+        if turn.state == GroupState::Open {
+            turn.state = GroupState::RunEnded;
+            turn.to = at;
+        }
     }
 
     // The turn's last group takes how the turn ended. A run a message ended keeps the message's
@@ -340,13 +339,6 @@ impl Transcript {
             RowKind::Turn(turn) => Some((top, turn)),
             _ => None,
         }
-    }
-
-    // The row the open turn's newest work joins: the last row, while it is that turn's open group.
-    fn live_group(&self) -> Option<usize> {
-        let last = self.rows.len().checked_sub(1)?;
-        matches!(&self.rows[last].kind, RowKind::Turn(turn) if turn.state == GroupState::Open)
-            .then_some(last)
     }
 
     fn find_tool(&self, id: &str) -> Option<(usize, Option<usize>)> {
@@ -392,6 +384,11 @@ impl Transcript {
         // A thought is one of the turn's steps, so it joins the turn's group: a stream of chunks
         // of one message stays one step, and a new message is a new step.
         if thought && self.started.is_some() {
+            if message_id.is_none()
+                && let Some(top) = self.join_step(text, event.at)
+            {
+                return Fold::Dirty(top);
+            }
             let row = Rc::new(Row {
                 id: event.seq,
                 kind: RowKind::Thought(Box::new(ThoughtRow {
@@ -402,18 +399,7 @@ impl Transcript {
                 })),
             });
             let (top, member) = self.group_step(row, event.at);
-            if self.started.is_some()
-                && let Some(message_id) = message_id
-            {
-                self.streams.insert(
-                    message_id,
-                    Stream {
-                        top,
-                        member: Some(member),
-                        id: event.seq,
-                    },
-                );
-            }
+            self.open_stream(message_id, top, Some(member), event.seq);
             return Fold::Dirty(top);
         }
         let last = self.rows.len().checked_sub(1);
@@ -472,19 +458,39 @@ impl Transcript {
             id: event.seq,
             kind,
         });
+        self.open_stream(message_id, top, None, event.seq);
+        Fold::Dirty(top)
+    }
+
+    // A thought chunk that names no message joins the step in hand, as one with an id joins the
+    // row its id opened: one stream of thought chunks stays one step.
+    fn join_step(&mut self, text: &str, at: Timestamp) -> Option<usize> {
+        let (top, turn) = self.group_mut()?;
+        let RowKind::Thought(seen) = &mut Rc::make_mut(turn.members.last_mut()?).kind else {
+            return None;
+        };
+        if seen.message_id.is_some() {
+            return None;
+        }
+        seen.text.push_str(text);
+        seen.to = at;
+        turn.to = at;
+        Some(top)
+    }
+
+    // Remembers the row a stream of the live turn writes, so its next chunk joins it by id.
+    fn open_stream(
+        &mut self,
+        message_id: Option<String>,
+        top: usize,
+        member: Option<usize>,
+        id: u64,
+    ) {
         if self.started.is_some()
             && let Some(message_id) = message_id
         {
-            self.streams.insert(
-                message_id,
-                Stream {
-                    top,
-                    member: None,
-                    id: event.seq,
-                },
-            );
+            self.streams.insert(message_id, Stream { top, member, id });
         }
-        Fold::Dirty(top)
     }
 
     // The row a stream writes, by the id it opened. A fold joins the steps above it, so the row can

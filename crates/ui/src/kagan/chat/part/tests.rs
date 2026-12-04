@@ -1035,6 +1035,72 @@ fn said(seq: u64, role: Role, text: &str) -> Event {
     )
 }
 
+fn thought(seq: u64, text: &str) -> Event {
+    event(
+        seq,
+        EventKind::Thought {
+            text: text.into(),
+            message_id: None,
+        },
+    )
+}
+
+fn said_as(seq: u64, id: &str, text: &str) -> Event {
+    event(
+        seq,
+        EventKind::Message {
+            role: Role::Agent,
+            text: text.into(),
+            message_id: Some(id.into()),
+            attachments: Vec::new(),
+        },
+    )
+}
+
+#[test]
+fn a_thought_without_an_id_joins_the_step_in_hand() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&thought(2, " one"));
+    transcript.absorb(&thought(3, " two"));
+    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
+        panic!("the turn's group");
+    };
+    assert_eq!(turn.members.len(), 1, "a stream of chunks stays one step");
+    let RowKind::Thought(thought) = &turn.members[0].kind else {
+        panic!("the thought");
+    };
+    assert_eq!(
+        thought.text, " one two",
+        "the chunk joined the step in hand"
+    );
+    assert_eq!(thought.to, Timestamp(3000));
+}
+
+#[test]
+fn a_message_ends_the_run_before_it_while_its_group_sits_above_another() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
+    transcript.absorb(&said_as(3, "msg_a", "one moment"));
+    transcript.absorb(&tool(4, ToolKind::Execute, ToolStatus::Completed));
+    transcript.absorb(&said_as(5, "msg_b", "and another"));
+    assert_eq!(transcript.rows.len(), 3, "group, and two messages");
+    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
+        panic!("the turn's group");
+    };
+    assert_eq!(
+        turn.state,
+        GroupState::RunEnded,
+        "a message ends the run of work it follows, wherever the group sits"
+    );
+    assert_eq!(
+        turn.to,
+        Timestamp(5000),
+        "the run ends where the second message starts"
+    );
+}
+
 #[test]
 fn a_finished_turn_folds_before_its_answer() {
     let mut transcript = Transcript::default();

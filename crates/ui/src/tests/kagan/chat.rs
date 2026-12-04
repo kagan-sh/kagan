@@ -3587,10 +3587,6 @@ fn a_group_a_mid_turn_message_closed_does_not_read_stopped(cx: &mut TestAppConte
         !shows(cx, window, "chat-turn-4"),
         "the message never splits the turn's group"
     );
-    assert!(
-        !shows(cx, window, "chat-turn-4"),
-        "the message never splits the turn's group"
-    );
 }
 
 #[gpui_kit::test]
