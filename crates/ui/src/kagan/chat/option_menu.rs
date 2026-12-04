@@ -29,6 +29,12 @@ const WIDTH: f32 = 480.;
 const LIST_MAX: f32 = 240.;
 const CARD_MAX: f32 = 560.;
 pub(super) const ROW: f32 = 32.;
+// Whole rows that fit the list's cap: a longer list keeps that height through a query, and its cut
+// row fades, so the field above it never moves while the person types.
+const FITS: usize = 7;
+// The scroll bar is an overlay on the list's right edge, so its right inset keeps a row's check
+// clear of the bar.
+const GUTTER: f32 = 16.;
 const SEARCH: &str = "Search models";
 
 fn keeps(value: &ThreadOptionValue, needle: &str) -> bool {
@@ -72,6 +78,12 @@ impl Menu {
         let mut search = Search::default();
         if let Some(model) = &model {
             search.set_all(model.values.clone(), keeps);
+            // Open on the value in force, so the check the chip names is the row the cursor is on.
+            search.cursor = model
+                .values
+                .iter()
+                .position(|value| value.value == model.value)
+                .unwrap_or(0);
         }
         Self {
             model,
@@ -98,8 +110,7 @@ impl Menu {
 }
 
 // The words the chip says and the values behind them: the model, and the effort after it.
-struct Headline<'a> {
-    primary: &'a ThreadOption,
+struct Headline {
     value: ThreadOptionValue,
     effort: Option<ThreadOptionValue>,
     name: String,
@@ -107,12 +118,7 @@ struct Headline<'a> {
     tip: String,
 }
 
-fn headline<'a>(rest: &'a [&'a ThreadOption]) -> Headline<'a> {
-    let primary = rest
-        .iter()
-        .copied()
-        .find(|option| option.id == mode::MODEL)
-        .unwrap_or(rest[0]);
+fn headline(primary: &ThreadOption, rest: &[&ThreadOption]) -> Headline {
     let value = mode::current(primary);
     let mut name = format!("{}: {}", primary.name, value.name);
     let mut shown = value.name.clone();
@@ -130,7 +136,6 @@ fn headline<'a>(rest: &'a [&'a ThreadOption]) -> Headline<'a> {
         });
     tip = format!("{tip}. Opens every option the agent offers.");
     Headline {
-        primary,
         value,
         effort,
         name,
@@ -146,14 +151,21 @@ pub(super) fn model_chip(
     open: bool,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
+    let Some(primary) = rest
+        .iter()
+        .copied()
+        .find(|option| option.id == mode::MODEL)
+        .or_else(|| rest.first().copied())
+    else {
+        return div().into_any_element();
+    };
     let Headline {
-        primary,
         value,
         effort,
         name,
         shown,
         tip,
-    } = headline(rest);
+    } = headline(primary, rest);
     let muted = cx.theme().muted_foreground;
     let button = Button::new("chat-model-chip-button")
         .small()
@@ -180,6 +192,9 @@ pub(super) fn model_chip(
                 .children(effort.map(|picked| {
                     div()
                         .min_w_0()
+                        // The model's name is the part that gives way; the effort keeps its word,
+                        // so a narrow bar never leaves a lone `M…` behind the name.
+                        .flex_shrink_0()
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
@@ -239,13 +254,11 @@ pub(super) fn model_chip(
 // and the switch at the row's right. A click sends the other value through `ThreadOp::Option`.
 fn toggle_row(
     option: &ThreadOption,
+    ends: &mode::Ends<'_>,
     weak: &WeakEntity<ChatView>,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let value = mode::current(option);
-    let Some(ends) = mode::switch(option) else {
-        return div().into_any_element();
-    };
     let live = value.value == ends.on.value;
     let target = if live { ends.off } else { ends.on };
     let (target_value, option_id) = (target.value.clone(), option.id.clone());
@@ -336,8 +349,6 @@ fn section(
         }));
     v_flex()
         .id(id)
-        .border_t_1()
-        .border_color(cx.theme().border)
         .pb_1()
         .child(title)
         .child(pills)
@@ -359,54 +370,18 @@ pub(super) fn card(
         .px(px(space(SpaceStep::Sm, cx)))
         .pb(px(space(SpaceStep::Sm, cx)));
     if let Some(model) = &menu.model {
-        let query = !menu.search.query.trim().is_empty();
-        let rows: Vec<AnyElement> = menu
-            .search
-            .matches
-            .iter()
-            .enumerate()
-            .map(|(index, value)| row(menu, model, value, index, weak, cx))
-            .collect();
-        let count = query.then(|| {
-            div()
-                .id("chat-option-count")
-                .ui_observe_as(Facts::label(
-                    "Matches",
-                    format!("{} of {}", menu.search.matches.len(), menu.search.all.len()),
-                ))
-                .px_2()
-                .pb_1()
-                .type_caption(cx)
-                .text_color(cx.theme().muted_foreground)
-                .child(format!(
-                    "{} of {}",
-                    menu.search.matches.len(),
-                    menu.search.all.len()
-                ))
-                .into_any_element()
-        });
         card = card
             .child(search(menu, weak, cx))
-            .children(count)
+            .child(count(menu, cx))
             .child(title(model.name.clone(), "chat-model-title", cx))
-            // The list takes the height cap and scrolls inside it, so a model at the end of a
-            // long list is one arrow key away.
-            .child(
-                v_flex()
-                    .id("chat-option-list")
-                    .track_scroll(&menu.scroll)
-                    .overflow_y_scrollbar()
-                    .max_h(px(LIST_MAX))
-                    .children(rows),
-            );
+            .child(model_list(menu, model, weak, cx));
     }
     for option in options.iter().filter(|option| {
         !option.is_mode() && option.id != mode::MODEL && option.current().is_some()
     }) {
-        card = if mode::switch(option).is_some() {
-            card.child(toggle_row(option, weak, cx))
-        } else {
-            card.child(section(option, weak, cx))
+        card = match mode::switch(option) {
+            Some(ends) => card.child(toggle_row(option, &ends, weak, cx)),
+            None => card.child(section(option, weak, cx)),
         };
     }
     v_flex()
@@ -424,9 +399,91 @@ pub(super) fn card(
         .into_any_element()
 }
 
+// The model rows inside the height cap, with the count above them always drawn so the card's height
+// never changes under the field, and a fade over the row the cap cuts.
+fn model_list(
+    menu: &Menu,
+    model: &ThreadOption,
+    weak: &WeakEntity<ChatView>,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
+    let long = menu.search.all.len() > FITS;
+    let rows: Vec<AnyElement> = if menu.search.matches.is_empty() {
+        vec![no_match(cx)]
+    } else {
+        menu.search
+            .matches
+            .iter()
+            .enumerate()
+            .map(|(index, value)| row(menu, model, value, index, weak, cx))
+            .collect()
+    };
+    div()
+        .relative()
+        .child(
+            v_flex()
+                .id("chat-option-list")
+                .track_scroll(&menu.scroll)
+                .overflow_y_scroll()
+                .max_h(px(LIST_MAX))
+                .when(long, |list| list.min_h(px(LIST_MAX)))
+                .pr(px(GUTTER))
+                .children(rows)
+                .vertical_scrollbar(&menu.scroll)
+                .ui_container(),
+        )
+        .when(long, |list| list.child(fade(cx)))
+        .into_any_element()
+}
+
+fn count(menu: &Menu, cx: &App) -> AnyElement {
+    let text = format!("{} of {}", menu.search.matches.len(), menu.search.all.len());
+    div()
+        .id("chat-option-count")
+        .ui_observe_as(Facts::label("Matches", text.clone()))
+        .px_2()
+        .pb_1()
+        .type_caption(cx)
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
+        .into_any_element()
+}
+
+fn no_match(cx: &App) -> AnyElement {
+    let text = "No models match.".to_owned();
+    div()
+        .id("chat-option-empty")
+        .ui_observe_as(Facts::label(text.clone(), text.clone()))
+        .px_2()
+        .py(px(space(SpaceStep::Xs, cx)))
+        .type_caption(cx)
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
+        .into_any_element()
+}
+
+// The rows pass under the cap's edge, so a cut row fades instead of ending as a complete line.
+fn fade(cx: &App) -> AnyElement {
+    let bg = cx.theme().popover;
+    div()
+        .id("chat-option-fade")
+        .ui_container()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .h(px(space(SpaceStep::Lg, cx)))
+        .bg(gpui_kit::linear_gradient(
+            180.,
+            gpui_kit::linear_color_stop(bg.opacity(0.), 0.),
+            gpui_kit::linear_color_stop(bg, 1.),
+        ))
+        .into_any_element()
+}
+
 // A group's name over its control, in caption type. A section reads as one part of the popover
 // without a chip of its own.
-pub(super) fn title(text: String, id: &str, cx: &App) -> AnyElement {
+fn title(text: String, id: &str, cx: &App) -> AnyElement {
     div()
         .id(id.to_owned())
         .px_2()
@@ -495,6 +552,9 @@ fn row(
     let row = div()
         .id(SharedString::from(id))
         .min_h(px(ROW))
+        // The list scrolls, so a row keeps its own height and its text: a shrinking row is a cut
+        // name.
+        .flex_shrink_0()
         .py(px(space(SpaceStep::Xs, cx)))
         .w_full()
         .px_2()
@@ -539,6 +599,7 @@ impl ChatView {
     pub(super) fn open_option_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let menu = Menu::new(&self.transcript.options, window, cx);
         if menu.model.is_some() {
+            menu.scroll.scroll_to_item(menu.search.cursor);
             menu.focus(window, cx);
         }
         self.option_menu = Some(menu);

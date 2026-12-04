@@ -116,8 +116,9 @@ fn value_chip(
     let mut button = Button::new(SharedString::from(button_id))
         .small()
         .min_w_0()
-        // A long value gives way to its own ellipsis instead of pushing Send out of the bar.
-        .flex_shrink(1.)
+        // The mode is the one choice that must stay visible, so it keeps its width and the model
+        // chip beside it gives way instead.
+        .flex_shrink(0.)
         .accessibility_label(label.clone())
         .tooltip(tooltip)
         .dropdown_caret(true)
@@ -155,7 +156,7 @@ fn value_chip(
         }),
     )
     .min_w_0()
-    .flex_shrink(1.)
+    .flex_shrink(0.)
     .into_any_element()
 }
 
@@ -278,7 +279,7 @@ fn switch_chip(
     let toggle = Button::new(ElementId::Name(format!("{id}-button").into()))
         .small()
         .min_w_0()
-        .flex_shrink(1.)
+        .flex_shrink(0.)
         .accessibility_label(label.clone())
         .tooltip(tooltip)
         .toggled(live)
@@ -323,7 +324,7 @@ fn switch_chip(
         toggle,
     )
     .min_w_0()
-    .flex_shrink(1.)
+    .flex_shrink(0.)
     .into_any_element()
 }
 
