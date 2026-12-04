@@ -2,6 +2,8 @@
 
 If AGENTS.local.md exists, read it too: a maintainer's local rules.
 
+When sources disagree, the code and its tests win, then this file, then `docs/`. Read a crate's own `AGENTS.md` before you change it; it adds to these rules.
+
 ## Build and test
 
 - Rust 1.100.1 is pinned in `rust-toolchain.toml`. macOS links with `ld64.lld`, so run `brew install lld` first; Linux and Windows prerequisites are in `book/src/start.md`.
@@ -9,6 +11,45 @@ If AGENTS.local.md exists, read it too: a maintainer's local rules.
 - Before a pull request, run: `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo t --workspace --locked`.
 - `too_many_lines` (over 100 lines, `clippy.toml`) fails CI: split the function. An `#[allow]` or `#[expect]` needs a `reason` and counts against `allow_expect` in the size budget.
 - jscpd (copy detection) runs in CI, not in the hooks: `npx --yes jscpd@5.4.0 --config .config/jscpd.json`.
+
+## Windows
+
+- `cfg(windows)` code builds only in the `windows-clippy` and `windows-build` CI jobs; a clean macOS run proves nothing about it.
+- `#[cfg(...)]` covers the one item below it. When you delete a gated line, check what the gate now covers: a leftover gate on a `use` fails only on Windows.
+- A test that starts a shell is `#[cfg(unix)]`; keep the rest of its logic in an ungated test.
+- A Windows-only failure has a cause. Find it; do not change behaviour to make the test pass.
+
+## Laconic
+
+- Write the smallest code that does the ticket: no speculative options, no trait with one implementor, no wrapper that only forwards.
+- Before you write a helper, a check, or a start path, search for the one that exists and call it.
+- Delete what you replace: no shims, no dead code. `scripts/size-budget.sh` fails a `dead_code` allow.
+- No comments except where the code would surprise a reader. No doc comments on private items.
+- Names come from `docs/CONTEXT.md`, one word per concept; `scripts/glossary-check.sh` fails a banned synonym.
+- Before adding to the host or UI core, ask: does kagan itself act on it, can only the host see it, can a plugin not do it correctly? Three noes mean it belongs in a plugin.
+
+## Idiomatic Rust
+
+- Errors: `Result` and `?`; `thiserror` in library crates. `scripts/crate-boundaries.sh` keeps `anyhow` in `kg`, and clippy denies `unwrap`/`expect` outside tests.
+- States are enums, matched exhaustively. Parse at the boundary, pass typed values inside.
+- Borrow before you clone; iterators before index loops; `impl Trait` in argument position for single-use generics.
+- Visibility is the smallest that compiles; the `unreachable_pub` lint flags the rest.
+
+## Fixes and tests
+
+- A fix names its cause. If you cannot reproduce a bug, say so and change no code for it.
+- A `fix:` commit carries a regression test that fails on the code before the fix: undo the fix by hand, see it fail, restore.
+- A test must be able to fail when its behaviour breaks; `scripts/mutants-diff.sh` shows the ones that cannot.
+- A test reads a `KG_*` or `KAGAN_*` variable only when it sets it itself; `scripts/test-env-check.sh` fails a direct read.
+- A test matches an error by its typed kind, never by another crate's message text.
+
+## Docs, decisions and the size budget
+
+- A `feat` or `fix` that changes kg-core or kg-domain code says the new behaviour in `docs/behaviour.md`; `scripts/behaviour-check.sh` fails it otherwise, unless the body says `Behaviour: unchanged, <why>`. Other PR types are review.
+
+- A non-obvious design choice gets an entry in `docs/decisions.md` that says why; `scripts/decisions-check.sh` checks the numbers, the references and "Superseded by N".
+- When `main` moves, your entry's number can belong to another entry and the check still passes: renumber your entries and every reference after each merge.
+- `scripts/size-budget.sh` enforces the line ceilings in `.config/size-budget.txt`. A PR over the ceiling raises it to its count and adds `Cost: product Rust went from main's N to M (+K).` to its decision; a PR under it leaves the file alone.
 
 ## Attribution
 
@@ -21,7 +62,7 @@ A fresh clone turns it on with `git config core.hooksPath .githooks`.
 ## Pull requests
 
 - The body follows `.github/PULL_REQUEST_TEMPLATE.md`. A `Closes #n` line, if there is one, comes first. Never add, rename or reorder a heading. Check: `scripts/pr-body-check.sh`, run by `pr-title.yml`.
-- The body reads in under a minute: about 6 sentences and 900 characters across every section. `What` says what is different for the person, `Why` says the problem, `How` says a decision the diff cannot explain, `Notes` says what was left alone, `Test plan` lists checks a reviewer can repeat.
+- The body reads in under a minute: about 6 sentences, 900 characters as the target and 1200 as the limit the check enforces. `What` says what is different for the person, `Why` says the problem, `How` says a decision the diff cannot explain, `Notes` says what was left alone, `Test plan` lists checks a reviewer can repeat.
 - The title is a Conventional Commit under 70 characters, because the squash commit takes it. Check: `pr-title.yml`. Open the PR as a draft; the person marks it ready.
 - Write the body as its author: first person or plain declarative, what changed and why. Never describe the person, the brief, an agent or a session.
 - The `Attribution` rules hold for the body too.
