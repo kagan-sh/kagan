@@ -872,6 +872,26 @@ async fn acp_an_agent_that_ends_badly_keeps_its_words_and_takes_no_prompt(cx: &m
     );
 }
 
+// An agent that ends cleanly while cutting the pipe kagan writes to still ended cleanly: the
+// lines it printed for itself as it went are not the agent's failure.
+#[gpui_kit::test]
+async fn acp_an_exit_that_closes_the_pipe_is_still_a_clean_exit(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_shut"],
+        &[json!({
+            "chunks": ["bye"],
+            "stopReason": "end_turn",
+            "shut_in": true,
+            "quit": true,
+        })],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "go", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+}
+
 #[gpui_kit::test]
 async fn acp_an_answer_that_ends_with_the_agent_is_kept(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
@@ -2856,11 +2876,32 @@ fn prompted(
         let stop = record["stopReason"].as_str().unwrap_or("end_turn");
         write(out, &reply(id, &json!({ "stopReason": stop })));
     }
+    if record["shut_in"].as_bool() == Some(true) {
+        close_stdin_then_print(out);
+    }
     After {
         hold: hold.then(|| (id.clone(), record.clone())),
         quit: record["quit"].as_bool() == Some(true) || ends(record),
     }
 }
+
+// Closes the read end kagan writes to, then prints two lines of its own. Kagan cannot answer
+// either one: the agent's stdin is gone.
+#[cfg(unix)]
+fn close_stdin_then_print(out: &mut std::io::Stdout) {
+    use std::os::fd::FromRawFd as _;
+    // SAFETY: fd 0 belongs to this process and nothing else here holds it.
+    drop(unsafe { std::fs::File::from_raw_fd(0) });
+    let _ = writeln!(out, "noise one");
+    let _ = out.flush();
+    // Long enough for kagan's write of its answer to fail and the connection to wind down.
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let _ = writeln!(out, "noise two");
+    let _ = out.flush();
+}
+
+#[cfg(not(unix))]
+fn close_stdin_then_print(_out: &mut std::io::Stdout) {}
 
 fn capabilities(dir: &Path, modes: &str) -> Value {
     std::fs::read_to_string(dir.join("initialize.json"))
