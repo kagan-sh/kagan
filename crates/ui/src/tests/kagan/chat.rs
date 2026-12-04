@@ -4620,6 +4620,45 @@ fn a_chip_menu_closes_the_list_it_opens_over(cx: &mut TestAppContext) {
     );
 }
 
+// The searchable overlay is a panel too: a list open over the box goes with it.
+#[gpui_kit::test]
+fn a_searchable_option_overlay_closes_the_list_it_opens_over(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![
+            commands(),
+            mode(
+                "default",
+                &[
+                    ("default", "Manual"),
+                    ("plan", "Plan"),
+                    ("review", "Review"),
+                    ("edit", "Edit"),
+                    ("auto", "Auto"),
+                    ("ask", "Ask"),
+                    ("debug", "Debug"),
+                    ("custom", "Custom"),
+                ],
+            ),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    click(cx, window, "chat-option-mode");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
+    assert!(
+        !shows(cx, window, "chat-picker-overlay"),
+        "the overlay is the one panel open"
+    );
+}
+
 // The permission card is the one thing to do, so a list open over the box goes with it.
 #[gpui_kit::test]
 fn a_question_card_closes_the_list_it_takes_the_place_of(cx: &mut TestAppContext) {

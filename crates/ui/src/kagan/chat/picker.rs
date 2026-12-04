@@ -549,3 +549,7 @@ fn mention(path: &str) -> String {
         format!("@{path}")
     }
 }
+
+#[cfg(test)]
+#[path = "picker_test.rs"]
+mod tests;

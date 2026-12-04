@@ -1,6 +1,7 @@
 //! The card one list draws: its count, its group headers and its rows.
 
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -16,10 +17,15 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 const ROW: f32 = 32.;
-// The list's cap: the frame's, less the count line and the inset at each end.
-const LIST: f32 = option_menu::HEIGHT - 40.;
+// The rows the card shows before it scrolls.
+const ROWS: u8 = 10;
+// The list's cap: the rows it shows, which is the frame's less the count line and the inset at
+// each end.
+const LIST: f32 = ROW * ROWS as f32;
 // The lines a capped list holds, for the count line's "shown".
-const SHOWN: usize = 10;
+const SHOWN: usize = ROWS as usize;
+// The card's own frame leaves exactly this much for its rows.
+const _: () = assert!(LIST == option_menu::HEIGHT - 40.);
 // The agent's hint gives way before the command's name: it is cut at this width.
 const HINT: f32 = 160.;
 const NO_COMMAND: &str = "No command matches.";
@@ -165,6 +171,11 @@ fn row(
 ) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let label = SharedString::from(choice.label.clone());
+    let mut tip = choice.label.clone();
+    for part in [&choice.detail, &choice.hint].into_iter().flatten() {
+        tip.push_str(" · ");
+        tip.push_str(part);
+    }
     let clicked = weak.clone();
     let observed = choice.label.clone();
     let name = choice.label.clone();
@@ -172,6 +183,7 @@ fn row(
         .id(gpui_kit::ElementId::Name(
             format!("chat-{}-row-{}", choice.kind.prefix(), choice.key).into(),
         ))
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .h(px(ROW))
         .w_full()
         .overflow_hidden()
@@ -215,7 +227,7 @@ fn row(
         .children(
             choice
                 .badge
-                .map(|text| kind_badge(choice.kind, &choice.key, text, cx)),
+                .map(|text| kind_badge(choice.kind, &choice.key, text, selected, cx)),
         )
         .children(choice.hint.clone().map(|hint| {
             div()
@@ -240,7 +252,7 @@ fn row(
         .into_any_element()
 }
 
-fn kind_badge(kind: Kind, key: &str, text: &'static str, cx: &App) -> AnyElement {
+fn kind_badge(kind: Kind, key: &str, text: &'static str, selected: bool, cx: &App) -> AnyElement {
     h_flex()
         .id(gpui_kit::ElementId::Name(
             format!("chat-{}-badge-{key}", kind.prefix()).into(),
@@ -251,7 +263,13 @@ fn kind_badge(kind: Kind, key: &str, text: &'static str, cx: &App) -> AnyElement
         .h(px(control_height(cx)))
         .px_2()
         .rounded(px(crate::theme::radius_xs(cx)))
-        .bg(cx.theme().secondary)
+        // The picked row is filled with the badge's own token, so the badge takes the window's
+        // fill there to keep its pill.
+        .bg(if selected {
+            cx.theme().background
+        } else {
+            cx.theme().secondary
+        })
         .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .child(text)

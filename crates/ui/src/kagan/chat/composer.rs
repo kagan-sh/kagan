@@ -232,8 +232,10 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
         .bg(cx.theme().secondary)
         .child(area(view, !shown.turn.running(), hint, cx))
         .children(command_hint.map(|line| {
+            let tip = line.clone();
             div()
                 .id("chat-command-hint")
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .px_2()
                 .py_1()
                 .w_full()
