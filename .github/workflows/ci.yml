@@ -364,19 +364,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The target directory and the crate cache sit on ReFS, where a debug build's
-      # many small files move faster. The mount is the workspace's own `target`, so
-      # every test job extracts the archive to the path this build compiled in.
-      - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
-        with:
-          drive-size: 20GB
-          mount-path: target
-          env-mapping: |
-            CARGO_HOME,{{ DEV_DRIVE }}/.cargo
-      # rust-cache scans these paths before Cargo creates them and fails with ENOENT,
-      # which left every Windows run with no restore and no save.
-      - name: Create the Dev Drive target
-        run: mkdir -p "$DEV_DRIVE" "$CARGO_HOME"
       - run: rustup toolchain install --profile minimal
       - name: dlltool
         # getrandom's build fails with "dlltool.exe: program not found" when MinGW is missing.
@@ -386,6 +373,8 @@ jobs:
           bin=/c/ProgramData/mingw64/mingw64/bin
           [ -x "$bin/dlltool.exe" ] || { echo "dlltool.exe not found in $bin" >&2; exit 1; }
           cygpath -w "$bin" >> "$GITHUB_PATH"
+      # The target stays on the runner's own disk. On the Dev Drive, rust-cache
+      # archived the mount's reparse point (780 KB) and restored nothing.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: windows
