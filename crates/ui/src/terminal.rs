@@ -238,6 +238,7 @@ impl TerminalView {
                 id: self.thread.clone(),
                 text,
                 terminal: self.terminal,
+                attachments: Vec::new(),
             },
             cx,
         )

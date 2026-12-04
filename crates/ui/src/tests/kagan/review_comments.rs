@@ -371,6 +371,7 @@ fn a_review_the_program_cannot_take_keeps_its_notes(cx: &mut TestAppContext) {
         id: thread.clone(),
         text: line("exit"),
         terminal: None,
+        attachments: Vec::new(),
     };
     let exited = cx.update(|cx| Workspace::dispatch(Op::Thread(exit), cx));
     cx.foreground_executor().block_test(exited).unwrap();

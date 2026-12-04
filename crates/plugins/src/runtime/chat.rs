@@ -218,6 +218,7 @@ fn send(
         id,
         terminal: None,
         text,
+        attachments: Vec::new(),
     }))
 }
 

@@ -1,13 +1,14 @@
 use std::{collections::BTreeMap, rc::Rc, time::Duration};
 
 use kg_domain::{
-    Event, EventKind, PendingInteractionId, PlanEntry, Role, ThreadOption, Timestamp, ToolCall,
-    ToolKind, ToolStatus, TurnOutcome, WorkKind,
+    Attachment, Event, EventKind, PendingInteractionId, PlanEntry, Role, ThreadOption, Timestamp,
+    ToolCall, ToolKind, ToolStatus, TurnOutcome, WorkKind,
 };
 
 mod diff;
 mod ticks;
 
+use super::attach::Staged;
 use super::kind;
 use diff::DiffBody;
 pub(in crate::kagan::chat) use ticks::Tick;
@@ -43,6 +44,7 @@ pub(super) enum RowKind {
         role: Role,
         text: String,
         message_id: Option<String>,
+        attachments: Vec<Staged>,
         at: Timestamp,
     },
     Thought(Box<ThoughtRow>),
@@ -186,14 +188,14 @@ impl Transcript {
                 role,
                 text,
                 message_id,
-                ..
+                attachments,
             } => {
                 // A message's group never says `Working` after the answer, so the message ends it.
                 self.close_run(event.at);
-                self.chunk(*role, text, message_id.clone(), event, false)
+                self.chunk(*role, text, message_id.clone(), attachments, event, false)
             }
             EventKind::Thought { text, message_id } => {
-                self.chunk(Role::Agent, text, message_id.clone(), event, true)
+                self.chunk(Role::Agent, text, message_id.clone(), &[], event, true)
             }
             EventKind::Tool(call) => {
                 let delta = ToolRow::new(call.clone(), event.at);
@@ -364,9 +366,11 @@ impl Transcript {
         role: Role,
         text: &str,
         message_id: Option<String>,
+        attachments: &[Attachment],
         event: &Event,
         thought: bool,
     ) -> Fold {
+        let staged: Vec<Staged> = attachments.iter().cloned().map(Staged::new).collect();
         // A thought is one of the turn's steps, so it joins the live group: a stream of chunks
         // of one message stays one step, and a new message is a new step.
         if thought && self.started.is_some() {
@@ -417,7 +421,16 @@ impl Transcript {
             };
             if merges {
                 match &mut row.kind {
-                    RowKind::Message { text: joined, .. } => joined.push_str(text),
+                    RowKind::Message {
+                        text: joined,
+                        attachments: kept,
+                        ..
+                    } => {
+                        joined.push_str(text);
+                        if !staged.is_empty() {
+                            kept.clone_from(&staged);
+                        }
+                    }
                     RowKind::Thought(seen) => {
                         seen.text.push_str(text);
                         seen.to = event.at;
@@ -439,6 +452,7 @@ impl Transcript {
                 role,
                 text: text.to_owned(),
                 message_id,
+                attachments: staged,
                 at: event.at,
             }
         };

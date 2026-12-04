@@ -4,6 +4,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, ClipboardItem, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     Styled as _, div, px, relative,
@@ -20,6 +21,7 @@ pub(super) fn message_view(
     id: u64,
     role: Role,
     text: &str,
+    attachments: &[super::attach::Staged],
     at: Timestamp,
     who: &str,
     cx: &mut App,
@@ -28,14 +30,16 @@ pub(super) fn message_view(
     let element = work::named("message", id);
     let label = who.to_owned();
     let copy = text.to_owned();
-    let wording = div()
-        .type_body(cx)
-        .line_height(relative(1.5))
-        .text_color(cx.theme().foreground)
-        .child(TextView::markdown(
-            SharedString::from(format!("chat-message-md-{id}")),
-            text.to_owned(),
-        ));
+    let wording = (!text.trim().is_empty()).then(|| {
+        div()
+            .type_body(cx)
+            .line_height(relative(1.5))
+            .text_color(cx.theme().foreground)
+            .child(TextView::markdown(
+                SharedString::from(format!("chat-message-md-{id}")),
+                text.to_owned(),
+            ))
+    });
     let hover = h_flex()
         .gap_2()
         .items_center()
@@ -67,10 +71,18 @@ pub(super) fn message_view(
                 .rounded(px(crate::theme::radius_lg(cx)))
                 .px_3()
                 .py_2()
-                .child(wording),
+                .child(
+                    v_flex()
+                        .gap_2()
+                        .items_end()
+                        .children(super::attach::sent(attachments, cx))
+                        .when_some(wording, gpui_kit::ParentElement::child),
+                ),
         )
     } else {
-        v_flex().gap_1().child(wording)
+        v_flex()
+            .gap_1()
+            .when_some(wording, gpui_kit::ParentElement::child)
     }
     .child(hover);
     div()

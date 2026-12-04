@@ -87,6 +87,7 @@ async fn a_stopped_thread_refuses_input_on_every_platform(cx: &mut TestAppContex
             id: id.clone(),
             text: "x".into(),
             terminal: None,
+            attachments: Vec::new(),
         }),
         cx,
     )
@@ -126,6 +127,7 @@ async fn a_stopped_thread_keeps_its_screen_and_takes_no_input(cx: &mut TestAppCo
             id: id.clone(),
             text: "x".into(),
             terminal: None,
+            attachments: Vec::new(),
         }),
         cx,
     )
@@ -390,6 +392,7 @@ async fn a_terminal_thread_holds_no_waiting_messages(cx: &mut TestAppContext) {
             id: id.clone(),
             text: Some("x".into()),
             message: None,
+            attachments: Vec::new(),
         }),
     ] {
         let error = op(refused, cx).await.unwrap_err();
@@ -727,6 +730,7 @@ async fn input_to_an_ended_program_is_refused(cx: &mut TestAppContext) {
             id: started.id.clone(),
             text: "x".into(),
             terminal: None,
+            attachments: Vec::new(),
         }),
         cx,
     )
@@ -752,6 +756,7 @@ async fn input_past_the_queue_budget_is_refused_as_full(cx: &mut TestAppContext)
                 id: started.id.clone(),
                 text: text.clone(),
                 terminal: None,
+                attachments: Vec::new(),
             }),
             cx,
         )
@@ -763,6 +768,7 @@ async fn input_past_the_queue_budget_is_refused_as_full(cx: &mut TestAppContext)
             id: started.id.clone(),
             text: "x".into(),
             terminal: None,
+            attachments: Vec::new(),
         }),
         cx,
     )
@@ -786,6 +792,7 @@ async fn input_over_the_text_cap_is_invalid_even_to_an_idle_program(cx: &mut Tes
             id: started.id,
             text: "a".repeat(5 << 20),
             terminal: None,
+            attachments: Vec::new(),
         }),
         cx,
     )

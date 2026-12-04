@@ -1175,6 +1175,7 @@ fn threads_output_reads_scrollback_plain_text(cx: &mut TestAppContext) {
             id: started.id.clone(),
             text: typed,
             terminal: None,
+            attachments: Vec::new(),
         }),
     )
     .unwrap();

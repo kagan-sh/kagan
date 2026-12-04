@@ -357,7 +357,7 @@ Commands:
   run           Start a thread that runs a program in its folder
   stop          Stop the program
   cancel        Cancel the agent's reply; an ACP thread's agent keeps running
-  input         Type into the program's terminal
+  input         Type into the program's terminal, or send a prompt to a chat's agent
   resize        Resize the program's terminal
   screen        The program's screen as ANSI escape sequences; use `--scrollback` for plain text
   scroll        Scroll the program's view back into its history, or forward with a negative count
@@ -530,7 +530,7 @@ Options:
 ## `kg thread input`
 
 ```text
-Type into the program's terminal
+Type into the program's terminal, or send a prompt to a chat's agent
 
 Usage: kg thread input [OPTIONS] <ID> <TEXT>
 
@@ -3474,6 +3474,7 @@ Commands:
   click       Click the center of an element. `--within` picks the one inside that element, when several match
   type        Send text to the focused control
   key         Send a keystroke such as escape or cmd-,
+  attach      Attach a file to the shown chat's prompt, as a drop would
   scroll      Scroll an element by dy pixels: a negative dy scrolls down, a positive dy scrolls up
   drag        Press an element, drag it onto another, and release. `--at` picks the target's top quarter, middle or bottom quarter. `--hold` keeps the button down: finish with `kg ui drop`, or cancel with `kg ui key escape`
   drop        Release a drag that `kg ui drag --hold` left held, where the pointer is
@@ -3554,6 +3555,25 @@ Usage: kg ui key [OPTIONS] <KEYSTROKE>
 Arguments:
   <KEYSTROKE>
           
+
+Options:
+      --window <WINDOW>
+          [default: 0]
+
+  -h, --help
+          Print help
+```
+
+## `kg ui attach`
+
+```text
+Attach a file to the shown chat's prompt, as a drop would
+
+Usage: kg ui attach [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>
+          The file to attach
 
 Options:
       --window <WINDOW>

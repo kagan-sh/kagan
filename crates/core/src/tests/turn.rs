@@ -847,6 +847,7 @@ async fn a_quiet_agent_that_only_repaints_the_same_screen_ends_its_turn(cx: &mut
             id: id.clone(),
             text: "hi\r".into(),
             terminal: None,
+            attachments: Vec::new(),
         }),
         cx,
     )
@@ -878,6 +879,7 @@ async fn a_quiet_agent_turn_ends_after_its_output_stops(cx: &mut TestAppContext)
             id: id.clone(),
             text: "hi\r".into(),
             terminal: None,
+            attachments: Vec::new(),
         }),
         cx,
     )
@@ -905,6 +907,7 @@ async fn a_shell_that_takes_a_line_opens_no_turn(cx: &mut TestAppContext) {
             id: id.clone(),
             text: "hi\r".into(),
             terminal: None,
+            attachments: Vec::new(),
         }),
         cx,
     )

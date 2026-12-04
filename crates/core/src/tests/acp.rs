@@ -272,6 +272,7 @@ async fn acp_input_streams_messages_and_ends_the_turn(cx: &mut TestAppContext) {
         Op::Thread(ThreadOp::Input {
             id: id.clone(),
             terminal: None,
+            attachments: Vec::new(),
             text: "hi".into(),
         }),
         cx,
@@ -422,6 +423,7 @@ async fn acp_input_while_a_turn_is_open_waits_for_the_turn(cx: &mut TestAppConte
         Op::Thread(ThreadOp::Input {
             id: id.clone(),
             terminal: None,
+            attachments: Vec::new(),
             text: "two".into(),
         }),
         cx,
@@ -812,6 +814,7 @@ async fn acp_agent_that_quits_is_gone_and_a_prompt_is_refused(cx: &mut TestAppCo
         Op::Thread(ThreadOp::Input {
             id: id.clone(),
             terminal: None,
+            attachments: Vec::new(),
             text: "again".into(),
         }),
         cx,
@@ -1709,6 +1712,7 @@ async fn acp_a_prompt_that_cannot_be_sent_writes_nothing(cx: &mut TestAppContext
         Op::Thread(ThreadOp::Input {
             id: id.clone(),
             terminal: None,
+            attachments: Vec::new(),
             text: "hi".into(),
         }),
         cx,
@@ -2162,6 +2166,7 @@ async fn send(id: &ThreadId, text: &str, cx: &mut TestAppContext) {
         Op::Thread(ThreadOp::Input {
             id: id.clone(),
             terminal: None,
+            attachments: Vec::new(),
             text: text.into(),
         }),
         cx,
@@ -2313,6 +2318,7 @@ async fn steer_cancels_the_reply_and_sends_the_steered_text_next(cx: &mut TestAp
             id: id.clone(),
             text: Some("now".into()),
             message: None,
+            attachments: Vec::new(),
         }),
         cx,
     )
@@ -2349,6 +2355,7 @@ async fn steering_a_waiting_message_sends_it_before_the_ones_already_waiting(
             id: id.clone(),
             text: None,
             message: Some(newest),
+            attachments: Vec::new(),
         }),
         cx,
     )
@@ -2582,6 +2589,7 @@ async fn steering_a_waiting_message_with_no_turn_changes_nothing_when_it_is_refu
             id: id.clone(),
             text: None,
             message: Some(row),
+            attachments: Vec::new(),
         }),
         cx,
     )
@@ -2637,6 +2645,99 @@ fn sleep_child(dir: &Path) {
     std::fs::write(dir.join("sleep.pid"), child.id().to_string()).unwrap();
     // The agent's own process tree ends the child; the test never waits for it.
     std::mem::forget(child);
+}
+
+#[gpui_kit::test]
+async fn acp_prompt_carries_an_image_and_a_text_file(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_files"], &[turn(&["got it"], "end_turn")]);
+    std::fs::write(
+        agent.path("initialize.json"),
+        json!({
+            "promptCapabilities": {"image": true, "embeddedContext": true}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    let note = agent.path("note.txt");
+    std::fs::write(&note, "hello\n").unwrap();
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    let attachments = vec![
+        Attachment::Image {
+            name: "shot.png".into(),
+            mime_type: "image/png".into(),
+            data: png.into(),
+            uri: None,
+        },
+        Attachment::File {
+            name: "note.txt".into(),
+            uri: note.display().to_string(),
+            mime_type: Some("text/plain".into()),
+            size: 6,
+        },
+    ];
+    op(
+        Op::Thread(ThreadOp::Input {
+            id: id.clone(),
+            terminal: None,
+            text: "look".into(),
+            attachments,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    _ = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let prompt = read_json(&agent.path("prompt"), cx);
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    assert_eq!(blocks[0]["type"], "text");
+    assert_eq!(blocks[0]["text"], "look");
+    assert_eq!(blocks[1]["type"], "image");
+    assert_eq!(blocks[1]["mimeType"], "image/png");
+    assert_eq!(blocks[1]["data"], png);
+    assert!(blocks[1]["uri"].as_str().unwrap().starts_with("file://"));
+    assert_eq!(blocks[2]["type"], "resource");
+    assert_eq!(blocks[2]["resource"]["text"], "hello\n");
+    let kinds = kinds_of(&id, cx).await;
+    assert!(
+        kinds.iter().any(|kind| matches!(
+            kind,
+            EventKind::Message {
+                role: Role::User,
+                attachments,
+                ..
+            } if attachments.len() == 2
+        )),
+        "the transcript keeps the files: {kinds:?}"
+    );
+}
+
+#[gpui_kit::test]
+async fn acp_prompt_refuses_an_image_the_agent_cannot_take(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_no_image"], &[]);
+    let id = started(&fixture, &agent, cx).await;
+    let sent = op(
+        Op::Thread(ThreadOp::Input {
+            id,
+            terminal: None,
+            text: "look".into(),
+            attachments: vec![Attachment::Image {
+                name: "shot.png".into(),
+                mime_type: "image/png".into(),
+                data: "AA==".into(),
+                uri: None,
+            }],
+        }),
+        cx,
+    )
+    .await;
+    let Err(OpError::Invalid(message)) = sent else {
+        panic!("the image is refused: {sent:?}");
+    };
+    assert!(message.contains("cannot take images"), "{message}");
+    assert!(!agent.path("prompt").exists(), "nothing reached the agent");
 }
 
 #[test]
@@ -2702,6 +2803,7 @@ fn fake_agent() {
                 }
             }
             "session/prompt" => {
+                let _ = std::fs::write(dir.join("prompt"), &line);
                 let after = prompted(
                     &dir,
                     &mut out,

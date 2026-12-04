@@ -54,7 +54,13 @@ pub(super) fn row_element(
         indent,
     };
     match &row.kind {
-        RowKind::Message { role, text, at, .. } => {
+        RowKind::Message {
+            role,
+            text,
+            attachments,
+            at,
+            ..
+        } => {
             let who = weak
                 .read_with(cx, ChatView::who)
                 .unwrap_or_else(|_| "Agent".into());
@@ -62,6 +68,7 @@ pub(super) fn row_element(
                 row.id,
                 *role,
                 text,
+                attachments,
                 *at,
                 if *role == Role::User { "You" } else { &who },
                 cx,

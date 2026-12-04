@@ -225,6 +225,7 @@ async fn typed(id: &ThreadId, text: &str, cx: &mut TestAppContext) {
             id: id.clone(),
             text: text.into(),
             terminal: None,
+            attachments: Vec::new(),
         }),
         cx,
     )

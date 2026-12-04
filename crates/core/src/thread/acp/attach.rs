@@ -1,0 +1,167 @@
+//! The content blocks one prompt sends, and the copies the transcript keeps behind it.
+
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use agent_client_protocol::v1::schema::{
+    ContentBlock, EmbeddedResource, EmbeddedResourceResource, ImageContent, ResourceLink,
+    TextContent, TextResourceContents,
+};
+use base64::Engine as _;
+use kg_domain::{ATTACHMENT_MAX_BYTES, Attachment, ThreadId};
+
+use super::client::FileSupport;
+
+pub(super) struct Prepared {
+    pub(super) blocks: Vec<ContentBlock>,
+    pub(super) stored: Vec<Attachment>,
+}
+
+// A file the agent cannot take is refused before anything is written, so the person keeps their
+// draft and no copy is orphaned.
+pub(super) fn check(attachments: &[Attachment], support: FileSupport) -> Result<(), String> {
+    if support.images {
+        return Ok(());
+    }
+    match attachments
+        .iter()
+        .find(|file| matches!(file, Attachment::Image { .. }))
+    {
+        Some(Attachment::Image { name, .. }) => Err(format!(
+            "this agent cannot take images, so {name} was not sent; remove it, or use an agent that can"
+        )),
+        _ => Ok(()),
+    }
+}
+
+pub(super) fn prepare(
+    thread: &ThreadId,
+    text: String,
+    attachments: Vec<Attachment>,
+    support: FileSupport,
+    folder: &Path,
+    data_dir: &Path,
+) -> Result<Prepared, String> {
+    let mut blocks = Vec::with_capacity(attachments.len() + 1);
+    if !text.is_empty() {
+        blocks.push(ContentBlock::Text(TextContent::new(text)));
+    }
+    let mut stored = Vec::with_capacity(attachments.len());
+    let folder_dir = data_dir.join("attachments").join(&thread.0);
+    let at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis());
+    for (index, attachment) in attachments.into_iter().enumerate() {
+        let (name, bytes) = match &attachment {
+            Attachment::Image {
+                name,
+                mime_type,
+                data,
+                ..
+            } => {
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(data)
+                    .map_err(|_| format!("{name} is not valid image data"))?;
+                let copy = copy(&folder_dir, at, index, name, &bytes)?;
+                blocks.push(ContentBlock::Image(
+                    ImageContent::new(
+                        base64::engine::general_purpose::STANDARD.encode(&bytes),
+                        mime_type.clone(),
+                    )
+                    .uri(file_uri(&copy)),
+                ));
+                stored.push(Attachment::Image {
+                    name: name.clone(),
+                    mime_type: mime_type.clone(),
+                    data: data.clone(),
+                    uri: Some(copy.display().to_string()),
+                });
+                continue;
+            }
+            Attachment::File { name, uri, .. } => {
+                let source = resolve(uri, folder);
+                let bytes = std::fs::read(&source)
+                    .map_err(|error| format!("{name} could not be read: {error}"))?;
+                if bytes.len() as u64 > ATTACHMENT_MAX_BYTES {
+                    return Err(format!(
+                        "{name} is over the {} MiB limit for one file",
+                        ATTACHMENT_MAX_BYTES >> 20
+                    ));
+                }
+                (name.clone(), bytes)
+            }
+        };
+        let mime = mime_of(&attachment);
+        let copy = copy(&folder_dir, at, index, &name, &bytes)?;
+        let uri = file_uri(&copy);
+        let block = if let Some(text) = text_of(&bytes).filter(|_| support.embedded) {
+            ContentBlock::Resource(EmbeddedResource::new(
+                EmbeddedResourceResource::TextResourceContents(
+                    TextResourceContents::new(text, uri).mime_type(mime.clone()),
+                ),
+            ))
+        } else {
+            let mut link = ResourceLink::new(name.clone(), uri);
+            link.mime_type.clone_from(&mime);
+            link.size = Some(i64::try_from(bytes.len()).unwrap_or(i64::MAX));
+            ContentBlock::ResourceLink(link)
+        };
+        blocks.push(block);
+        stored.push(Attachment::File {
+            name,
+            uri: copy.display().to_string(),
+            mime_type: mime,
+            size: bytes.len() as u64,
+        });
+    }
+    Ok(Prepared { blocks, stored })
+}
+
+fn resolve(uri: &str, folder: &Path) -> PathBuf {
+    let path = Path::new(uri);
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        folder.join(path)
+    }
+}
+
+fn copy(dir: &Path, at: u128, index: usize, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|error| format!("the attachment folder: {error}"))?;
+    let name = Path::new(name)
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or("file");
+    let path = dir.join(format!("{at}-{index}-{name}"));
+    std::fs::write(&path, bytes).map_err(|error| format!("{name} could not be kept: {error}"))?;
+    Ok(path)
+}
+
+fn text_of(bytes: &[u8]) -> Option<&str> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let clean = text
+        .chars()
+        .all(|ch| !ch.is_control() || matches!(ch, '\n' | '\r' | '\t'));
+    clean.then_some(text)
+}
+
+fn mime_of(attachment: &Attachment) -> Option<String> {
+    match attachment {
+        Attachment::Image { mime_type, .. } => Some(mime_type.clone()),
+        Attachment::File { mime_type, .. } => mime_type.clone(),
+    }
+}
+
+fn file_uri(path: &Path) -> String {
+    use std::fmt::Write as _;
+
+    let mut uri = String::from("file://");
+    for byte in path.to_string_lossy().bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/') {
+            uri.push(byte.into());
+        } else {
+            let _ = write!(uri, "%{byte:02X}");
+        }
+    }
+    uri
+}

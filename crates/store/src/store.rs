@@ -240,6 +240,9 @@ CREATE TABLE queued_messages (
 ) WITHOUT ROWID;
 ",
     ),
+    Migration::Sql(
+        "ALTER TABLE queued_messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]';",
+    ),
 ];
 
 pub struct Store {

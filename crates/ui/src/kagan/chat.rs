@@ -15,11 +15,12 @@ use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{Event, Op, ThreadId, ThreadOp, program_label};
 
 use crate::kagan::attention;
-use crate::kagan::{CancelTurn, Kagan};
+use crate::kagan::{CancelTurn, Kagan, Shown, screen};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 mod above;
+mod attach;
 mod body;
 mod card;
 mod composer;
@@ -59,6 +60,8 @@ pub(crate) struct ChatView {
     loaded: bool,
     pending: Vec<Event>,
     prompt: gpui_kit::Entity<TextareaState>,
+    // The files the next send carries, in the order the box draws them.
+    attachments: Vec<attach::Staged>,
     scroller: gpui_kit::Entity<MessageScrollerState>,
     more: BTreeSet<u64>,
     // The long option group whose searchable overlay is open.
@@ -94,10 +97,19 @@ impl ChatView {
         let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 6));
         // Back in this thread, the box holds the draft waiting for it, with the caret after it.
         // A box built for a thread starts with an empty history, so the restore is not an edit.
-        if let Some(draft) = draft::of(&thread, cx) {
-            let end = draft.len();
+        let draft = draft::of(&thread, cx);
+        let attachments = draft.as_ref().map_or_else(Vec::new, |draft| {
+            draft
+                .attachments
+                .iter()
+                .cloned()
+                .map(attach::Staged::new)
+                .collect()
+        });
+        if let Some(draft) = draft {
+            let end = draft.text.len();
             prompt.update(cx, |prompt, cx| {
-                prompt.set_value(draft, window, cx);
+                prompt.set_value(draft.text, window, cx);
                 prompt.set_selected_range(end..end, cx);
             });
         }
@@ -106,7 +118,7 @@ impl ChatView {
             // is kept with its thread.
             if matches!(event, InputEvent::Change) {
                 let text = this.prompt.read(cx).value().to_string();
-                draft::keep(&this.thread, text, cx);
+                draft::keep(&this.thread, text, this.attachments(), cx);
             }
             match event {
                 InputEvent::PressEnter {
@@ -162,6 +174,7 @@ impl ChatView {
             loaded: false,
             pending: Vec::new(),
             prompt,
+            attachments,
             scroller,
             more: BTreeSet::new(),
             option_menu: None,
@@ -360,8 +373,9 @@ impl ChatView {
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.prompt.read(cx).value().trim().to_owned();
-        if text.is_empty() {
-            self.notice = Some("Type a prompt.".into());
+        let attachments = self.attachments();
+        if text.is_empty() && attachments.is_empty() {
+            self.notice = Some("Type a prompt or add a file.".into());
             cx.notify();
             return;
         }
@@ -369,13 +383,15 @@ impl ChatView {
             id: self.thread.clone(),
             terminal: None,
             text,
+            attachments,
         });
         self.run(op, window, cx, |this, result, window, cx| match result {
             Ok(_) => {
                 this.notice = None;
                 this.prompt
                     .update(cx, |prompt, cx| prompt.set_value("", window, cx));
-                draft::keep(&this.thread, String::new(), cx);
+                this.clear_attachments(cx);
+                draft::keep(&this.thread, String::new(), Vec::new(), cx);
             }
             Err(error) => this.notice = Some(format!("{error}").into()),
         });
@@ -457,6 +473,31 @@ impl ChatView {
                 |thread| program_label(&thread.read(cx).record().provider).into(),
             )
     }
+}
+
+impl Kagan {
+    // The chat on screen, for the UI driver's attach step; a terminal thread has none.
+    pub(crate) fn shown_chat(&self) -> Option<gpui_kit::Entity<ChatView>> {
+        match self.screen.current() {
+            screen::Center::Work(Shown::Chat(view)) => Some(view.clone()),
+            _ => None,
+        }
+    }
+}
+
+// The UI driver's attach step: the same path a drop takes, on the chat that is on screen. It runs
+// inside the window's own update, so it reads the front entity rather than reopening the window.
+pub(crate) fn attach_file(path: std::path::PathBuf, window: &mut Window, cx: &mut App) {
+    let Some((_, kagan)) = crate::kagan::window::front(cx) else {
+        return;
+    };
+    kagan.update(cx, |kagan, cx| {
+        if let Some(chat) = kagan.shown_chat() {
+            chat.update(cx, |chat, cx| {
+                chat.attach_paths(vec![path], window, cx);
+            });
+        }
+    });
 }
 
 impl Focusable for ChatView {

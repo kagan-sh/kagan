@@ -12,6 +12,7 @@ pub(crate) fn connect(cx: &mut Context<Workspace>) -> Acp {
     Acp {
         commands,
         raised: Vec::new(),
+        files: super::client::FileSupport::default(),
         _connection: connection,
     }
 }

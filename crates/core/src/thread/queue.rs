@@ -57,7 +57,12 @@ impl Queue {
         self.rows.push(row);
     }
 
-    fn hold(&mut self, text: String, at: At) -> Option<u64> {
+    fn hold(
+        &mut self,
+        text: String,
+        attachments: Vec<kg_domain::Attachment>,
+        at: At,
+    ) -> Option<u64> {
         if self.rows.len() >= LIMIT {
             return None;
         }
@@ -65,6 +70,7 @@ impl Queue {
         let row = QueuedMessage {
             id: self.next,
             text,
+            attachments,
         };
         match at {
             At::End => self.rows.push(row),
@@ -138,9 +144,10 @@ pub(crate) async fn send(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     text: String,
+    attachments: Vec<kg_domain::Attachment>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let number = hold(this, id, text, At::End, cx)?;
+    let number = hold(this, id, text, attachments, At::End, cx)?;
     save(this, id, cx).await?;
     changed(this, id, cx)?;
     Ok(OpResult::Text(format!(
@@ -168,6 +175,20 @@ pub(crate) async fn edit(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     chat(this, id, cx)?;
+    let holds_files = this
+        .update(cx, |workspace, _| {
+            workspace
+                .queued(id)
+                .iter()
+                .find(|row| row.id == message)
+                .is_some_and(|row| !row.attachments.is_empty())
+        })
+        .map_err(closed)?;
+    if text.trim().is_empty() && !holds_files {
+        return Err(OpError::Invalid(
+            "a queued message needs text or a file".into(),
+        ));
+    }
     let set = this
         .update(cx, |workspace, _| {
             workspace
@@ -213,6 +234,7 @@ pub(crate) async fn steer(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     text: Option<String>,
+    attachments: Vec<kg_domain::Attachment>,
     message: Option<u64>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
@@ -221,7 +243,7 @@ pub(crate) async fn steer(
     if !open && !draining(this, id, cx) {
         // No reply to cancel, so this is an ordinary send.
         return match (text, message) {
-            (Some(text), _) => acp::prompt(this, id, &text, cx).await,
+            (Some(text), _) => acp::prompt(this, id, &text, attachments, cx).await,
             (None, Some(message)) => {
                 let (at, row) = take_for_send(this, id, message, cx)?;
                 send_row(this, id, at, row, cx).await
@@ -230,7 +252,7 @@ pub(crate) async fn steer(
         };
     }
     match (text, message) {
-        (Some(text), _) => _ = hold(this, id, text, At::Front, cx)?,
+        (Some(text), _) => _ = hold(this, id, text, attachments, At::Front, cx)?,
         (None, Some(message)) => promote(this, id, message, cx)?,
         (None, None) => return Err(nothing_to_steer()),
     }
@@ -300,7 +322,7 @@ async fn send_row(
     crate::workspace::hold(this, crate::workspace::Hold::Queue, cx).await;
     // Nothing may queue behind a row that is about to open the turn itself.
     release(this, id, cx);
-    match acp::prompt(this, id, &row.text, cx).await {
+    match acp::prompt(this, id, &row.text, row.attachments.clone(), cx).await {
         Ok(result) => Ok(result),
         Err(error) => {
             restore(this, id, at, row, cx);
@@ -347,14 +369,17 @@ fn hold(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     text: String,
+    attachments: Vec<kg_domain::Attachment>,
     at: At,
     cx: &mut AsyncApp,
 ) -> Result<u64> {
-    if text.trim().is_empty() {
-        return Err(OpError::Invalid("a queued message needs text".into()));
+    if text.trim().is_empty() && attachments.is_empty() {
+        return Err(OpError::Invalid(
+            "a queued message needs text or a file".into(),
+        ));
     }
     this.update(cx, |workspace, _| {
-        workspace.run_mut(id).queue.hold(text, at)
+        workspace.run_mut(id).queue.hold(text, attachments, at)
     })
     .map_err(closed)?
     .ok_or_else(full)
@@ -482,8 +507,8 @@ mod tests {
     #[test]
     fn a_drain_with_a_row_out_takes_nothing_else() {
         let mut queue = Queue::default();
-        queue.hold("one".into(), At::End).unwrap();
-        queue.hold("two".into(), At::End).unwrap();
+        queue.hold("one".into(), Vec::new(), At::End).unwrap();
+        queue.hold("two".into(), Vec::new(), At::End).unwrap();
         let Next::Row(first) = queue.take_front() else {
             panic!("the front row goes")
         };

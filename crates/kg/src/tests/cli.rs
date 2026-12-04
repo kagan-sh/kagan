@@ -80,6 +80,7 @@ fn cli_thread_terminal_parses_its_verbs() {
             id,
             text: "ls".into(),
             terminal: Some(2),
+            attachments: Vec::new(),
         })
     );
 }
@@ -544,6 +545,7 @@ fn cli_talks_to_a_threads_terminal() {
             id: id.clone(),
             text: "ls\r".into(),
             terminal: None,
+            attachments: Vec::new(),
         })
     );
     assert_eq!(

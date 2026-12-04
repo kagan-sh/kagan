@@ -157,6 +157,7 @@ fn a_page_keeps_the_running_terminal_and_a_thread_switch_leaves_it(cx: &mut Test
             id: first.clone(),
             text: "printf SURFACEMARK\\n".into(),
             terminal: None,
+            attachments: Vec::new(),
         }),
     )
     .unwrap();
@@ -171,6 +172,7 @@ fn a_page_keeps_the_running_terminal_and_a_thread_switch_leaves_it(cx: &mut Test
             id: first.clone(),
             text: "printf PAGEUP\\n".into(),
             terminal: None,
+            attachments: Vec::new(),
         }),
     )
     .unwrap();
