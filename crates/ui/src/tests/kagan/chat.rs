@@ -4097,6 +4097,47 @@ fn the_plus_menu_attaches_a_file_and_the_x_removes_it(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !shows(cx, window, "chat-attach-item-0"));
 }
 
+// A wrapped card row makes the box tall; the menu still opens on its own button, right above it,
+// rather than at the top of the composer.
+#[gpui_kit::test]
+fn the_plus_menu_opens_on_its_button_with_a_wrapped_row(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let files: Vec<_> = (1..=5)
+        .map(|n| {
+            let file = data.path().join(format!("{n}.txt"));
+            std::fs::write(&file, "one\n").unwrap();
+            file
+        })
+        .collect();
+    for (index, file) in files.into_iter().enumerate() {
+        click(cx, window, "chat-attach");
+        click(cx, window, "chat-attach-files");
+        cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+        cx.run_until_parked();
+        wait_until(cx, |cx| {
+            shows(cx, window, &format!("chat-attach-item-{index}"))
+        });
+    }
+    let row = bounds_of(cx, window, "chat-attachments");
+    assert!(
+        row.size.height > row.size.width / 10.,
+        "the cards wrap: {row:?}"
+    );
+    click(cx, window, "chat-attach");
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-files"));
+    let item = bounds_of(cx, window, "chat-attach-files");
+    let plus = bounds_of(cx, window, "chat-attach");
+    assert!(
+        item.origin.x >= plus.origin.x,
+        "the menu starts at the button's own edge: {item:?} against {plus:?}"
+    );
+    let gap = plus.origin.y - item.bottom();
+    assert!(
+        (0.0..=60.0).contains(&gap.as_f32()),
+        "the menu sits on its button, not at the box's top: {gap:?}"
+    );
+}
+
 #[gpui_kit::test]
 fn pasting_an_image_attaches_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(cx, Vec::new());
