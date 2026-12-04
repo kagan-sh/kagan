@@ -48,8 +48,6 @@ pub(in crate::kagan) struct Page {
     new: Option<New>,
     // Typing in the new-skill box clears the error from the last Create.
     new_watch: Option<Subscription>,
-    // A Create is on its way; a second submit while it runs would make the file twice.
-    creating: bool,
     confirming: bool,
     list_task: Option<Task<()>>,
     detail_task: Option<Task<()>>,
@@ -124,7 +122,6 @@ impl Page {
             editor: None,
             new: None,
             new_watch: None,
-            creating: false,
             confirming: false,
             list_task: None,
             detail_task: None,
@@ -167,8 +164,6 @@ impl Page {
     }
 
     fn open(&mut self, name: String, cx: &mut Context<Self>) {
-        // Opening a row replaces the detail task, so a Create still running is dropped with it.
-        self.creating = false;
         let shown = Workspace::dispatch(
             Op::Skill(SkillOp::Show {
                 name,

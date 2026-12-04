@@ -85,7 +85,12 @@ impl Page {
     }
 
     pub(super) fn create(&mut self, cx: &mut Context<Self>) {
-        if self.creating {
+        // A detail task still running is a Create on its way; a second submit would write twice.
+        if self
+            .detail_task
+            .as_ref()
+            .is_some_and(|task| !task.is_ready())
+        {
             return;
         }
         let Some(New::Blank(input)) = self.new.clone() else {
@@ -101,11 +106,9 @@ impl Page {
             }),
             cx,
         );
-        self.creating = true;
         self.detail_task = Some(cx.spawn(async move |this, cx| {
             let result = made.await;
             _ = this.update(cx, |page, cx| {
-                page.creating = false;
                 match result {
                     Ok(_) => {
                         page.new = None;
