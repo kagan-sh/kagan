@@ -67,6 +67,9 @@ pub(crate) struct ChatView {
     working: bool,
     // The width the transcript's rows had at the last paint, which a row cuts its title to.
     row_width: Option<f32>,
+    // The composer's column width at the last paint, so a card open over a column that moved asks
+    // for the frame that redraws it at the new width.
+    column: Option<f32>,
     notice: Option<SharedString>,
     sending: Option<gpui_kit::Task<()>>,
     cards: above::Cards,
@@ -167,6 +170,7 @@ impl ChatView {
             editing: None,
             working: false,
             row_width: None,
+            column: None,
             notice: None,
             sending: None,
             cards: above::Cards::default(),

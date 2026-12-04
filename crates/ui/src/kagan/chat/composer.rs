@@ -6,9 +6,9 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable as _, Icon, Placement, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, Context, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, px,
+    AnyElement, App, Bounds, Context, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, PendingInteraction, ThreadOp, ThreadStatus};
@@ -170,10 +170,26 @@ pub(super) fn composer(
         }
         None => boxed(view, &shown, &hint, window, cx),
     };
+    // The card reads the column's width at paint, so one opened before the column moved shows that
+    // width: a move asks for the frame that redraws it.
+    let measured = cx.weak_entity();
     v_flex()
         .flex_none()
         .px_4()
         .pb_4()
+        .on_children_prepainted(move |bounds: Vec<Bounds<Pixels>>, _, cx| {
+            let width = bounds.first().map(|column| column.size.width.as_f32());
+            _ = measured.update(cx, |this, cx| {
+                if this.column == width {
+                    return;
+                }
+                this.column = width;
+                if this.option_menu.is_some() {
+                    let view = cx.entity_id();
+                    cx.defer(move |cx| cx.notify(view));
+                }
+            });
+        })
         .child(
             v_flex()
                 .id("chat-column")
