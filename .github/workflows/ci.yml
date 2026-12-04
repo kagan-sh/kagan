@@ -540,6 +540,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: write
+      pull-requests: read
     steps:
       - name: Delete superseded caches
         env:
@@ -552,6 +553,20 @@ jobs:
             --jq '[.[] | select(.key | startswith("v0-rust-"))] | group_by(.key | sub("-[^-]+$"; "")) | .[] | sort_by(.createdAt) | reverse | .[1:][] | .id' \
             | while read -r id; do
               gh cache delete "$id"
+            done
+      - name: Delete a closed pull request's caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          # A Linux job's package cache is keyed by an md5 and saved on the pull request's merge
+          # ref, so the step above never sees it and closing the pull request leaves it behind.
+          gh cache list --limit 100 --json id,ref \
+            --jq '.[] | select(.ref | startswith("refs/pull/")) | "\(.id) \(.ref | split("/")[2])"' \
+            | while read -r id number; do
+              state=$(gh pr view "$number" --json state --jq .state 2>/dev/null || echo CLOSED)
+              if [ "$state" != OPEN ]; then gh cache delete "$id" || true; fi
             done
 
   mutants-base:
