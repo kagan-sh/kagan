@@ -240,14 +240,6 @@ fn ended(kinds: &[EventKind], outcome: TurnOutcome) -> bool {
         .any(|kind| matches!(kind, EventKind::TurnEnded { outcome: got, .. } if *got == outcome))
 }
 
-// An agent that ends settles the thread on one of two events: Idle after a clean exit, and
-// Failed when the process ended another way (`exit_end`). Both mean the agent is gone.
-fn settled(kinds: &[EventKind]) -> bool {
-    kinds
-        .iter()
-        .any(|kind| matches!(kind, EventKind::Idle | EventKind::Failed { .. }))
-}
-
 fn failed(kinds: &[EventKind]) -> Option<String> {
     kinds.iter().find_map(|kind| match kind {
         EventKind::Failed { error } => error.clone(),
@@ -814,7 +806,51 @@ async fn acp_agent_that_quits_is_gone_and_a_prompt_is_refused(cx: &mut TestAppCo
     let id = started(&fixture, &agent, cx).await;
     send(&id, "go", cx).await;
     wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
-    wait_for(&id, settled, cx).await;
+    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    let before = kinds_of(&id, cx).await.len();
+    let refused = op(
+        Op::Thread(ThreadOp::Input {
+            id: id.clone(),
+            terminal: None,
+            text: "again".into(),
+        }),
+        cx,
+    )
+    .await;
+    assert!(
+        matches!(refused, Err(OpError::Invalid(ref message)) if message.contains("start the thread again")),
+        "{refused:?}"
+    );
+    assert_eq!(
+        kinds_of(&id, cx).await.len(),
+        before,
+        "a refused prompt writes nothing"
+    );
+}
+
+// The other way an agent goes: it says its last word and its process ends with a code. `exit_end`
+// settles that thread on Error and a Failed event, which is how the person learns it was not a
+// clean goodbye.
+#[gpui_kit::test]
+async fn acp_an_agent_that_ends_badly_keeps_its_words_and_takes_no_prompt(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_bad_end"],
+        &[json!({ "chunks": ["the last word"], "stopReason": "end_turn", "exit": 3 })],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "go", cx).await;
+    let kinds = wait_for(&id, |kinds| failed(kinds).is_some(), cx).await;
+    assert_eq!(
+        agent_said(&kinds),
+        "the last word",
+        "the agent's last frames are read before it ends: {kinds:?}"
+    );
+    assert!(
+        failed(&kinds).is_some_and(|error| error.contains("code 3")),
+        "the person is told how it ended: {kinds:?}"
+    );
+    wait_for_status(&id, ThreadStatus::Error, cx).await;
     let before = kinds_of(&id, cx).await.len();
     let refused = op(
         Op::Thread(ThreadOp::Input {
@@ -855,7 +891,7 @@ async fn acp_an_answer_that_ends_with_the_agent_is_kept(cx: &mut TestAppContext)
         "the last word",
         "the agent's last frames are read before its output ends: {kinds:?}"
     );
-    wait_for(&id, settled, cx).await;
+    wait_for_status(&id, ThreadStatus::Idle, cx).await;
 }
 
 #[gpui_kit::test]
