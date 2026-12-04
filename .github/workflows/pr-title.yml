@@ -31,6 +31,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event.pull_request.user.login != 'dependabot[bot]'
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Follow the PR template
         # Dependabot writes its own body, so the template check skips it.
@@ -38,3 +39,10 @@ jobs:
         env:
           BODY: ${{ github.event.pull_request.body }}
         run: printf '%s' "$BODY" | sh scripts/pr-body-check.sh
+      - name: Say a behaviour change in docs/behaviour.md
+        if: github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          BASE_REF: ${{ github.base_ref }}
+        run: git diff --name-only "origin/${BASE_REF}...HEAD" | sh scripts/behaviour-check.sh
