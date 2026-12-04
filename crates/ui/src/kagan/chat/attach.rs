@@ -212,6 +212,8 @@ fn file_height(cx: &App) -> f32 {
     control_height(cx) + space(SpaceStep::Lg, cx)
 }
 
+type Card = crate::ui_registry::Observed<gpui_kit::Stateful<gpui_kit::Div>>;
+
 fn card_body(
     staged: &Staged,
     name: &str,
@@ -220,75 +222,109 @@ fn card_body(
     open: Option<String>,
     facts: Facts,
     cx: &App,
-) -> crate::ui_registry::Observed<gpui_kit::Stateful<gpui_kit::Div>> {
+) -> Card {
     if let Some(image) = &staged.image {
-        return div()
-            .id(id)
-            .relative()
-            .w(px(tile_width(cx)))
-            .h(px(tile_height(cx)))
-            .rounded(cx.theme().radius)
-            .overflow_hidden()
-            .border_1()
-            .border_color(cx.theme().border)
-            .when_some(open, |card, path| {
-                card.cursor_pointer()
-                    .on_click(move |_, window, cx| preview_file(path.clone(), window, cx))
-            })
-            .tooltip({
-                let tip = format!("{name} · {size}");
-                move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
-            })
-            .ui_observe_as(facts)
-            .child(
-                img(ImageSource::Image(image.clone()))
-                    .size_full()
-                    .object_fit(gpui_kit::ObjectFit::Cover),
-            );
+        return image_card(image, name, size, id, open, facts, cx);
     }
-    // Kagan has no video decoder, so a video gets the tile place with a play mark and its name,
-    // rather than a frame it cannot draw.
     if staged.video() {
-        return div()
-            .id(id)
-            .relative()
-            .w(px(tile_width(cx)))
-            .h(px(tile_height(cx)))
-            .rounded(cx.theme().radius)
-            .overflow_hidden()
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().secondary)
-            .when_some(open, |card, path| {
-                card.cursor_pointer()
-                    .on_click(move |_, window, cx| preview_file(path.clone(), window, cx))
-            })
-            .tooltip({
-                let tip = format!("{name} · {size}");
-                move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
-            })
-            .ui_observe_as(facts)
-            .child(
-                v_flex().size_full().items_center().justify_center().child(
-                    Icon::new(IconName::Play)
-                        .small()
-                        .text_color(cx.theme().muted_foreground),
-                ),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .bottom_0()
-                    .left_0()
-                    .w_full()
-                    .px_1()
-                    .bg(cx.theme().background)
-                    .type_caption(cx)
-                    .text_color(cx.theme().muted_foreground)
-                    .text_ellipsis()
-                    .child(name.to_owned()),
-            );
+        return video_card(name, size, id, open, facts, cx);
     }
+    file_card(name, size, id, open, facts, cx)
+}
+
+fn image_card(
+    image: &Arc<Image>,
+    name: &str,
+    size: &str,
+    id: ElementId,
+    open: Option<String>,
+    facts: Facts,
+    cx: &App,
+) -> Card {
+    div()
+        .id(id)
+        .relative()
+        .w(px(tile_width(cx)))
+        .h(px(tile_height(cx)))
+        .rounded(cx.theme().radius)
+        .overflow_hidden()
+        .border_1()
+        .border_color(cx.theme().border)
+        .when_some(open, |card, path| {
+            card.cursor_pointer()
+                .on_click(move |_, window, cx| preview_file(path.clone(), window, cx))
+        })
+        .tooltip({
+            let tip = format!("{name} · {size}");
+            move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+        })
+        .ui_observe_as(facts)
+        .child(
+            img(ImageSource::Image(image.clone()))
+                .size_full()
+                .object_fit(gpui_kit::ObjectFit::Cover),
+        )
+}
+
+// Kagan has no video decoder, so a video gets the tile place with a play mark and its name,
+// rather than a frame it cannot draw.
+fn video_card(
+    name: &str,
+    size: &str,
+    id: ElementId,
+    open: Option<String>,
+    facts: Facts,
+    cx: &App,
+) -> Card {
+    div()
+        .id(id)
+        .relative()
+        .w(px(tile_width(cx)))
+        .h(px(tile_height(cx)))
+        .rounded(cx.theme().radius)
+        .overflow_hidden()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().secondary)
+        .when_some(open, |card, path| {
+            card.cursor_pointer()
+                .on_click(move |_, window, cx| preview_file(path.clone(), window, cx))
+        })
+        .tooltip({
+            let tip = format!("{name} · {size}");
+            move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+        })
+        .ui_observe_as(facts)
+        .child(
+            v_flex().size_full().items_center().justify_center().child(
+                Icon::new(IconName::Play)
+                    .small()
+                    .text_color(cx.theme().muted_foreground),
+            ),
+        )
+        .child(
+            div()
+                .absolute()
+                .bottom_0()
+                .left_0()
+                .w_full()
+                .px_1()
+                .bg(cx.theme().background)
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .text_ellipsis()
+                .child(name.to_owned()),
+        )
+}
+
+fn file_card(
+    name: &str,
+    size: &str,
+    id: ElementId,
+    open: Option<String>,
+    facts: Facts,
+    cx: &App,
+) -> Card {
     h_flex()
         .id(id)
         .relative()
