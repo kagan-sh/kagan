@@ -86,6 +86,7 @@ use gpui_kit::{
     AnyWindowHandle, App, ElementId, Entity, FocusHandle, SharedString, Subscription, Task, Window,
     actions,
 };
+
 use kg_domain::{PendingInteractionId, ProjectId, Thread, ThreadId};
 
 pub(crate) const TITLE: &str = "Kagan";

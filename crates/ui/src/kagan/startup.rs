@@ -109,9 +109,34 @@ impl Kagan {
     pub(super) fn show_newest(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let newest = self.listed(cx).next().map(|thread| thread.id.clone());
         match newest {
-            Some(newest) => self.select(newest, window, cx),
-            None => window.focus(&self.focus, cx),
+            Some(newest) => {
+                self.select(newest, window, cx);
+                // The keyboard starts on the row, a named control, not in a program: a reader has
+                // an anchor, and a stray keystroke cannot reach a shell. Enter opens the thread.
+                if self.asks.popup.is_none() {
+                    let kagan = cx.entity();
+                    window.defer(cx, move |window, cx| {
+                        kagan.update(cx, |this, cx| this.focus_shown_row(window, cx));
+                    });
+                }
+            }
+            None => self.focus_the_list(window, cx),
         }
+    }
+
+    // The shown thread's row when the sidebar has one, else the chosen or first row, else the list.
+    pub(super) fn focus_shown_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.sidebar_target(cx) {
+            Some(id) => self
+                .sidebar
+                .update(cx, |sidebar, cx| sidebar.reveal_row(&id, window, cx)),
+            None => self.focus_the_list(window, cx),
+        }
+    }
+
+    fn focus_the_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = self.sidebar.read(cx).focus().clone();
+        window.focus(&focus, cx);
     }
 
     pub(super) fn left_side(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {

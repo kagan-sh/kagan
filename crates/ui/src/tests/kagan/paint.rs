@@ -141,6 +141,26 @@ pub(in crate::tests) fn focused_of(
     .unwrap()
 }
 
+/// The id `kg ui` reports as focused, when any element reports it.
+pub(in crate::tests) fn focused_name(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+) -> Option<String> {
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::snapshots(window)
+            .into_iter()
+            .find(|element| element.focused == Some(true))
+            .and_then(|element| {
+                element.path.last().and_then(|id| match id {
+                    ElementId::Name(name) => Some(name.to_string()),
+                    ElementId::Integer(number) => Some(number.to_string()),
+                    _ => None,
+                })
+            })
+    })
+    .unwrap()
+}
+
 /// The role `kg ui` reports for an element, if it has one.
 pub(in crate::tests) fn role_of(
     cx: &mut TestAppContext,
