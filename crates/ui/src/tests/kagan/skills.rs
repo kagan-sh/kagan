@@ -3,10 +3,12 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
     chord, click, focused_of, grid_text, label, open, scroll_form_to_end, selected_of, shell,
-    shows, thread_record, wait_for_screen, wait_until,
+    shows, wait_for_screen, wait_until,
 };
 use kg_domain::{Op, SkillOp};
 
+#[cfg(unix)]
+use crate::tests::kagan::thread_record;
 #[cfg(unix)]
 use crate::tests::plugin::plugin_agent;
 use crate::tests::plugin::run;
