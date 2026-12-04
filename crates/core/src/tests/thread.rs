@@ -473,6 +473,9 @@ async fn deleting_a_thread_waits_for_a_person(cx: &mut TestAppContext) {
     .unwrap() else {
         panic!()
     };
+    let copies = fixture.dir.path().join("attachments").join(&victim.id.0);
+    std::fs::create_dir_all(&copies).unwrap();
+    std::fs::write(copies.join("one.png"), b"x").unwrap();
     let deleting = cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Delete {
@@ -540,6 +543,10 @@ async fn deleting_a_thread_waits_for_a_person(cx: &mut TestAppContext) {
         op(Op::Thread(ThreadOp::Get { id: victim.id }), cx)
             .await
             .is_err()
+    );
+    assert!(
+        !copies.exists(),
+        "a deleted thread's attachment copies go with it"
     );
 }
 
