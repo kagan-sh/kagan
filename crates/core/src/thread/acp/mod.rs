@@ -591,10 +591,10 @@ fn described(
 
 fn file(folder: &std::path::Path, path: &str, is_folder: bool) -> Option<mention::Mention> {
     let full = folder.join(path);
-    let name = full
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.to_owned());
+    let name = full.file_name().map_or_else(
+        || path.to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    );
     let title = if is_folder {
         format!("{}/", path.trim_end_matches('/'))
     } else {

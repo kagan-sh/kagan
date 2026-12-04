@@ -71,7 +71,10 @@ pub(crate) fn card(
         .flex_none()
         // The rows have one height, so the list's own height is known: they stack to their count,
         // capped at the card's, and the part past the cap scrolls.
-        .h(px((picker.lines.len() as f32 * ROW).min(LIST)))
+        .h(px((f32::from(
+            u16::try_from(picker.lines.len()).unwrap_or(u16::MAX),
+        ) * ROW)
+            .min(LIST)))
         .track_scroll(&picker.scroll)
         .into_any_element()
     };

@@ -312,8 +312,7 @@ impl ChatView {
                 kind: Kind::Project,
                 key: project.id.0.clone(),
                 label: project.name.clone(),
-                detail: (!project.path.as_os_str().is_empty())
-                    .then(|| project.path.display().to_string()),
+                detail: None,
                 badge: None,
                 insert: format!("@project:{}", project.id.0),
                 hint: None,

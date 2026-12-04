@@ -157,6 +157,7 @@ pub(super) fn card(
 }
 
 /// The width the frame takes: the chip's own column, or the whole width of the box it sits in.
+#[derive(Clone, Copy)]
 pub(super) enum Width {
     Popover,
     Full,
@@ -170,11 +171,13 @@ pub(super) fn overlay(
     cx: &App,
     children: Vec<AnyElement>,
 ) -> AnyElement {
-    v_flex()
+    let frame = match width {
+        Width::Full => v_flex().w_full(),
+        Width::Popover => v_flex().w(px(WIDTH)),
+    };
+    frame
         .id(id)
         .ui_container()
-        .when(matches!(width, Width::Full), |frame| frame.w_full())
-        .when(matches!(width, Width::Popover), |frame| frame.w(px(WIDTH)))
         .max_h(px(HEIGHT))
         .rounded(px(crate::theme::radius_lg(cx)))
         .border_1()

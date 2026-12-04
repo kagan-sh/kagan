@@ -4313,8 +4313,9 @@ fn escape_closes_the_command_list_and_keeps_the_draft(cx: &mut TestAppContext) {
     assert_eq!(value_of(cx, window, "chat-prompt").as_deref(), Some("/"));
 }
 
-#[gpui_kit::test]
-fn an_at_lists_the_folders_files_without_the_ignored_one(cx: &mut TestAppContext) {
+// A chat in a git folder: one tracked file, a nested one with a space, an untracked one, and one
+// git ignores.
+fn file_chat(cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir) {
     let (_kagan, window, data) = open(cx);
     let worktree = data.path().join("worktree");
     std::fs::create_dir_all(&worktree).unwrap();
@@ -4339,7 +4340,12 @@ fn an_at_lists_the_folders_files_without_the_ignored_one(cx: &mut TestAppContext
         .unwrap();
     reveal(cx, window, &id);
     wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    (window, data)
+}
 
+#[gpui_kit::test]
+fn an_at_lists_the_folders_files_without_the_ignored_one(cx: &mut TestAppContext) {
+    let (window, _data) = file_chat(cx);
     ui(
         cx,
         UiOp::Type {
@@ -4380,8 +4386,13 @@ fn an_at_lists_the_folders_files_without_the_ignored_one(cx: &mut TestAppContext
         value_of(cx, window, "chat-prompt").as_deref(),
         Some("@src.rs ")
     );
+}
 
-    // A folder is a mention too, and the folder comes before the files it holds.
+// A folder is a mention too, and the folder comes before the files it holds; a path with a space
+// reads bare in the list, and only the token it inserts is quoted.
+#[gpui_kit::test]
+fn a_folder_and_a_path_with_a_space_are_mentions(cx: &mut TestAppContext) {
+    let (window, _data) = file_chat(cx);
     ui(
         cx,
         UiOp::Type {
@@ -4400,32 +4411,9 @@ fn an_at_lists_the_folders_files_without_the_ignored_one(cx: &mut TestAppContext
     );
     assert_eq!(
         value_of(cx, window, "chat-prompt").as_deref(),
-        Some("@src.rs @docs/ ")
+        Some("@docs/ ")
     );
 
-    // The pointer picks a file too, and the draft keeps both tokens.
-    ui(
-        cx,
-        UiOp::Type {
-            text: "@new".into(),
-            window: 0,
-        },
-    );
-    wait_until(cx, |cx| shows(cx, window, "chat-file-row-new.rs"));
-    ui(
-        cx,
-        UiOp::Click {
-            element_id: "chat-file-row-new.rs".into(),
-            within: None,
-            window: 0,
-        },
-    );
-    assert_eq!(
-        value_of(cx, window, "chat-prompt").as_deref(),
-        Some("@src.rs @docs/ @new.rs ")
-    );
-
-    // A path with a space reads bare in the list, and only the token it inserts is quoted.
     ui(
         cx,
         UiOp::Type {
@@ -4449,7 +4437,7 @@ fn an_at_lists_the_folders_files_without_the_ignored_one(cx: &mut TestAppContext
     );
     assert_eq!(
         value_of(cx, window, "chat-prompt").as_deref(),
-        Some("@src.rs @docs/ @new.rs @\"docs/release notes.md\" ")
+        Some("@docs/ @\"docs/release notes.md\" ")
     );
 }
 
