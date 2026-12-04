@@ -424,6 +424,7 @@ fn escape_in_a_skill_detail_closes_it_after_the_new_skill_box_was_open(cx: &mut 
     cx.simulate_keystrokes(window, "escape");
     wait_until(cx, |cx| !shows(cx, window, "skills-back"));
     assert!(shows(cx, window, "skills-ask"));
+    assert_eq!(focused_of(cx, window, "skills-ask"), Some(true));
 }
 
 #[gpui_kit::test]

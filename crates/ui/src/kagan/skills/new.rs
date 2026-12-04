@@ -41,7 +41,7 @@ impl Page {
     }
 
     // The box on screen takes the keyboard, keeping what was typed when the row stays open.
-    fn focus_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(new) = self.new.as_ref() {
             let input = match new {
                 New::Ask(input) | New::Blank(input) => input.clone(),
@@ -85,7 +85,7 @@ impl Page {
     }
 
     pub(super) fn create(&mut self, cx: &mut Context<Self>) {
-        // A detail task still running is a Create on its way; a second submit would write twice.
+        // A detail task still running may be a Create on its way; a second submit would write twice.
         if self
             .detail_task
             .as_ref()

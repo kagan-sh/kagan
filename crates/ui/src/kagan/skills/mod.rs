@@ -198,18 +198,22 @@ impl Page {
         });
     }
 
-    fn back(&mut self, cx: &mut Context<Self>) {
-        self.refocus = true;
+    fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Escape closes the top one: a detail the person opened over the box.
-        if self.selected.is_none() && self.new.take().is_some() {
+        if self.selected.is_some() {
+            self.selected = None;
+            self.editor = None;
+            self.confirming = false;
             self.notice = None;
-            cx.notify();
-            return;
+            // The box stays, so the keyboard goes back into it rather than the page.
+            if self.new.is_some() {
+                self.focus_new(window, cx);
+                return;
+            }
+        } else if self.new.take().is_some() {
+            self.notice = None;
         }
-        self.selected = None;
-        self.editor = None;
-        self.confirming = false;
-        self.notice = None;
+        self.refocus = true;
         cx.notify();
     }
 
@@ -423,7 +427,7 @@ impl Render for Page {
             .track_focus(&self.focus)
             .size_full()
             .min_h_0()
-            .on_action(cx.listener(|this, _: &Back, _, cx| this.back(cx)))
+            .on_action(cx.listener(|this, _: &Back, window, cx| this.back(window, cx)))
             .child(content)
     }
 }
