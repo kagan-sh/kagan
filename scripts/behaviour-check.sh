@@ -6,7 +6,10 @@ set -eu
 
 case ${TITLE:-} in
   feat:* | feat\(* | feat!* | fix:* | fix\(* | fix!*) ;;
-  *) exit 0 ;;
+  *)
+    cat > /dev/null
+    exit 0
+    ;;
 esac
 
 code=0
