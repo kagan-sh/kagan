@@ -53,7 +53,7 @@ The GPUI Kit coding and design skills are in the `skills/` folder of [gpui-kit](
 
 ## Idiomatic Rust
 
-- Errors: `Result` and `?`; `thiserror` in library crates, `anyhow` only in the `kg` binary. Check: `scripts/crate-boundaries.sh` for `anyhow`. No `unwrap`/`expect` outside tests unless the invariant is stated in the message.
+- Errors: `Result` and `?`; `thiserror` in library crates, `anyhow` only in the `kg` binary. Check: `scripts/crate-boundaries.sh` for `anyhow`. No `unwrap`/`expect` outside tests: clippy denies both.
 - States are enums, matched exhaustively. Parse at the boundary, pass typed values inside.
 - Borrow before you clone; iterators before index loops; `impl Trait` in argument position for single-use generics.
 - Visibility is the smallest that compiles: `pub(crate)` by default. The workspace lint `unreachable_pub` (in the root `Cargo.toml`) warns on a `pub` item no other crate can reach.
