@@ -220,7 +220,7 @@ impl ChatView {
         )
     }
 
-    // How often the tick column's labels have been built, for the test that a frame reads them.
+    // How often the strip's labels have been built, for the test that a frame reads them.
     #[cfg(test)]
     pub(crate) fn tick_builds(&self) -> usize {
         self.transcript.tick_builds

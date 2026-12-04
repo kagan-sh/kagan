@@ -18,12 +18,12 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 // The kit's track is 16 points at the panel's edge and its thumb keeps the 4..12 nearest the edge,
-// 8 wide under the pointer, so the marks take the 4 points toward the words: a mark is never under
-// the thumb, and every press that lands on the thumb still reaches the kit and drags it.
+// 8 wide under the pointer, so a mark is a 4-point dash toward the words: nothing paints over the
+// thumb. Its band is the strip's 12 points, short of the panel's resize handle, so the person aims
+// at the strip; while the kit's bar is up it owns a press on its track (a drag on the thumb, a page
+// elsewhere), so the band's press is the strip's own once the bar has gone.
 const TRACK: f32 = 16.;
-const LANE: f32 = 4.;
-// The pointer lane that reveals the marks: the track short of the panel's resize handle.
-const HOVER: f32 = 12.;
+const BAND: f32 = 12.;
 const MARK: f32 = 4.;
 const IDLE: f32 = 2.;
 const ACTIVE: f32 = 5.;
@@ -109,7 +109,6 @@ pub(super) fn strip(
             .bottom_0()
             .right_0()
             .w(px(TRACK))
-            .on_hover(|_, _, _| {})
             .overflow_hidden()
             .children(bands)
             .child(hover(weak))
@@ -117,7 +116,7 @@ pub(super) fn strip(
     )
 }
 
-// Hover over the track is read from the pointer, not from a hit box: a hit box over the thumb
+// Hover over the strip is read from the pointer, not from a hit box: a hit box over the thumb
 // would take the drag the kit still owns.
 fn hover(weak: &WeakEntity<ChatView>) -> AnyElement {
     let pointer = weak.clone();
@@ -142,7 +141,7 @@ fn hover(weak: &WeakEntity<ChatView>) -> AnyElement {
     .top_0()
     .bottom_0()
     .left_0()
-    .w(px(HOVER))
+    .w(px(BAND))
     .into_any_element()
 }
 
@@ -187,8 +186,9 @@ fn share(index: usize, count: usize) -> f32 {
     index as f32 / count as f32
 }
 
-// One mark, keyed by the message's own event so a folded turn never renames it. Its hit box is the
-// lane's width by `GAP`, and a press outside it goes to the bar, which drags the thumb or pages.
+// One mark, keyed by the message's own event so a folded turn never renames it. Its band is the
+// strip's width by `GAP`, so a press on it takes its message; a press the kit's bar claims first
+// drags the thumb or pages instead.
 fn element(
     plot: &Plot<'_>,
     on: bool,
@@ -213,10 +213,11 @@ fn element(
         .id(ElementId::Name(
             format!("chat-tick-band-{}", plot.first.key).into(),
         ))
+        .ui_container()
         .absolute()
         .top(px(plot.top))
         .left_0()
-        .w(px(LANE))
+        .w(px(BAND))
         .h(px(GAP))
         .flex()
         .cursor_pointer()

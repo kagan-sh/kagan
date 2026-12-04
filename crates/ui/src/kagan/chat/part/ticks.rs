@@ -8,8 +8,8 @@ use super::{Row, RowKind};
 // The words a tick's label carries, so one tick never holds a paragraph.
 const WORDS: usize = 8;
 
-// A message the person sent, as the tick column draws it. It is keyed by the row's event seq,
-// because a finished turn folds work rows and moves later indices.
+// A message the person sent, as the strip draws it. It is keyed by the row's event seq, because a
+// finished turn folds work rows and moves later indices.
 #[derive(Clone, Debug)]
 pub(in crate::kagan::chat) struct Tick {
     pub(in crate::kagan::chat) index: usize,
