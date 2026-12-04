@@ -22,7 +22,6 @@ use crate::ui_registry::Facts;
 
 const STEER: &str = "Steer now: cancel the reply and send this next";
 
-// The queue for the thread on screen, in the order the messages will go.
 pub(super) fn rows(view: &mut ChatView, cx: &mut Context<ChatView>) -> Option<AnyElement> {
     let held: Vec<QueuedMessage> = Workspace::global(cx).read(cx).queued(&view.thread).to_vec();
     // An archived thread takes no send, so a row over its box would offer nothing that works.

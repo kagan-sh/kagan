@@ -136,7 +136,6 @@ pub(super) fn theme_actions() -> impl IntoElement {
         ))
 }
 
-/// One theme card's entry and state: its file, whether it is in use, and its keyboard focus.
 #[derive(Clone, Copy)]
 pub(super) struct Card<'a> {
     pub(super) entry: &'a CatalogEntry,

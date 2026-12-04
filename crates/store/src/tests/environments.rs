@@ -87,7 +87,6 @@ fn removal_pending_covers_a_destroyed_personal_folder_and_nothing_else() {
             .unwrap()
     );
 
-    // A live folder, a destroyed worktree and a destroyed folder elsewhere do not block.
     store
         .put_environment(&personal("env_2", "/code/kagan/personal/live"))
         .unwrap();

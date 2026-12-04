@@ -18,7 +18,6 @@ use crate::ui_registry::Facts;
 use kg_domain::{BranchList, ProjectKind};
 use std::path::{Path, PathBuf};
 
-// The home folder reads as `~`, the way a person says it. Other folders keep their full path.
 pub(super) fn shown_path(path: &Path) -> String {
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))

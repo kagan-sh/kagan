@@ -236,7 +236,6 @@ fn list(host: &Entity<PluginHost>, cx: &mut AsyncApp) -> OpResult {
     OpResult::PluginPreviews(host.read_with(cx, |host, _| host.previews.infos()))
 }
 
-// Whether a preview's app or its watch has exited.
 fn exited(running: &mut Running) -> bool {
     running.app_exited() || running.watch_exited()
 }

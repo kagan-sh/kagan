@@ -495,7 +495,6 @@ fn install_waiting_row(stoppable: bool) -> Row {
     )
 }
 
-// What an update-all run did, in words the person can act on.
 pub(in crate::kagan) fn update_outcome(
     updated: &[PluginId],
     failed: &[String],

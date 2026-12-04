@@ -4,7 +4,6 @@
 
 use gpui_kit::{App, Global, Window, WindowOptions};
 
-/// How kagan's windows are presented.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Presentation {
     /// A window the person sees. Showing it brings the app forward.

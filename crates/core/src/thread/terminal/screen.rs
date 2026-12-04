@@ -41,7 +41,6 @@ pub(super) async fn persist(
                 });
             }
             Ok(false) => {
-                // A closed workspace has nothing to mark.
                 let _ = this.update(cx, |workspace, _| mark_saved(workspace, &id, seq));
             }
             Err(error) => eprintln!("kg: could not keep the screen: {error}"),

@@ -25,7 +25,6 @@ use crate::ui_registry::Facts;
 
 // The form is one centred column this wide, however wide the center is.
 pub(in crate::kagan) const COLUMN_WIDTH: f32 = 760.;
-// The key that starts the thread sits this far from Start's label.
 const KEY_GAP: f32 = 6.;
 // The fields' width inside the centred form column, as the program grid needs it.
 pub(in crate::kagan) fn form_width(centre: f32, cx: &App) -> f32 {
@@ -344,7 +343,6 @@ impl Kagan {
     }
 }
 
-// The fixed bar under the fields: a top line, the setup reason at the left, and the two actions.
 fn footer(
     reason: Option<&'static str>,
     cancel: AnyElement,

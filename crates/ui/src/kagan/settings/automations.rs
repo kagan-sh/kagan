@@ -195,7 +195,6 @@ fn when(automation: &Automation) -> String {
     }
 }
 
-// What the row says the automation sends and to which program, before the person opens it.
 fn detail(automation: &Automation) -> String {
     let text = automation
         .body

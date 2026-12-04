@@ -97,7 +97,6 @@ pub(crate) fn is_chord(action: &dyn Action) -> bool {
     SHORTCUTS.iter().any(|shortcut| shortcut.action == name)
 }
 
-// The review's gutter keys: a line cursor, a range, and a comment there, all without a pointer.
 fn comment_bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("up", super::review::PrevLine, Some(NAV_CONTEXT)),

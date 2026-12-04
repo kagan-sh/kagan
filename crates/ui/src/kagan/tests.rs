@@ -28,7 +28,6 @@ impl Kagan {
             .collect()
     }
 
-    /// The chat on screen, for a test that types into its box or reads its draft.
     pub(crate) fn chat_view(&self) -> Option<Entity<super::chat::ChatView>> {
         match self.screen.current() {
             super::screen::Center::Work(super::Shown::Chat(view)) => Some(view.clone()),
@@ -44,7 +43,6 @@ impl Kagan {
         self.layout.left_open
     }
 
-    /// The text a plugin's text setting shows on its page, for the tests.
     pub(crate) fn settings_text(cx: &App, plugin: &kg_domain::PluginId, key: &str) -> String {
         settings::text_for_test(plugin, key, cx)
     }
@@ -53,7 +51,6 @@ impl Kagan {
         self.slots.settings_views.contains_key(id)
     }
 
-    /// The load generation a mounted settings view was made from, for the tests.
     pub(crate) fn settings_view_generation(&self, id: &kg_domain::PluginId) -> Option<u64> {
         self.slots
             .settings_views
@@ -65,7 +62,6 @@ impl Kagan {
         self.prefs.read(cx).agent_integration
     }
 
-    /// The width of the right panel as the group holds it now.
     pub(crate) fn right_width_now(&self, cx: &App) -> f32 {
         self.columns
             .read(cx)
@@ -146,12 +142,10 @@ impl Kagan {
         self.browser.leave_thread(window, cx);
     }
 
-    /// The thread driving the browser, if any.
     pub(crate) fn browser_driver_for_test(&self) -> Option<kg_domain::ThreadId> {
         self.browser.owner().cloned()
     }
 
-    /// How many links went to the Browser tab so far.
     pub(crate) fn browser_tab_opens_for_test() -> usize {
         super::browser::TAB_OPENS.load(std::sync::atomic::Ordering::SeqCst)
     }

@@ -34,7 +34,7 @@ impl Options {
         }
     }
 
-    // Whether the snapshot changed; only a change is written again.
+    // True when this option's value changed, so the snapshot is written again.
     fn chosen(&mut self, id: &str, value: &str) -> bool {
         let Some(option) = self.list.iter_mut().find(|option| option.id == id) else {
             return false;
