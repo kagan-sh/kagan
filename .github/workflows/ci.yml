@@ -379,8 +379,7 @@ jobs:
         with:
           shared-key: windows
           cache-all-crates: true
-          # TEMP: measure a Windows save and restore on this branch.
-          save-if: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - id: nextest
         run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
