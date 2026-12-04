@@ -4409,6 +4409,10 @@ fn a_videos_play_mark_sits_at_the_tile_centre_clear_of_its_remove_control(cx: &m
                     <= tile.origin.y + tile.size.height + gpui_kit::px(0.5),
             "{density}: the name strip lies inside the tile"
         );
+        assert!(
+            play.origin.y + play.size.height <= name.origin.y + gpui_kit::px(0.5),
+            "{density}: the mark keeps clear of the name and size"
+        );
     };
     check(cx, "default");
     cx.update(|cx| {

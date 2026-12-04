@@ -15,7 +15,7 @@ use gpui_kit::{
     Anchor, AnyElement, App, AppContext as _, ClipboardEntry, Context, ElementId, ExternalPaths,
     Image, ImageFormat, ImageSource, InteractiveElement as _, IntoElement, ParentElement as _,
     PathPromptOptions, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, img, px,
+    StyledImage as _, Window, div, img, px, relative,
 };
 use kg_domain::{ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment};
 
@@ -231,13 +231,13 @@ fn card_body(
     facts: Facts,
     cx: &App,
 ) -> Card {
+    let size = kg_core::human_size(staged.size);
     if let Some(image) = &staged.image {
         return image_card(image, id, tip, open, facts, cx);
     }
     if staged.video() {
-        return video_card(name, id, tip, open, facts, cx);
+        return video_card(name, &size, id, tip, open, facts, cx);
     }
-    let size = kg_core::human_size(staged.size);
     file_card(name, &size, id, tip, open, facts, cx)
 }
 
@@ -272,10 +272,11 @@ fn image_card(
         )
 }
 
-// Kagan has no video decoder, so a video gets the tile place with a play mark and its name,
-// rather than a frame it cannot draw.
+// Kagan has no video decoder, so a video gets the tile place with a play mark and its name and
+// size, rather than a frame it cannot draw.
 fn video_card(
     name: &str,
+    size: &str,
     id: &str,
     tip: &str,
     open: Option<String>,
@@ -300,32 +301,50 @@ fn video_card(
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .ui_observe_as(facts)
         .child(
-            // The mark sits at the tile's centre; the remove control takes its own corner.
-            v_flex().size_full().items_center().justify_center().child(
-                div()
-                    .id(ElementId::Name(format!("{id}-play").into()))
-                    .ui_container()
-                    .child(
-                        Icon::new(IconName::Play)
-                            .small()
-                            .text_color(cx.theme().muted_foreground),
-                    ),
-            ),
-        )
-        .child(
-            div()
-                .id(ElementId::Name(format!("{id}-name").into()))
-                .ui_container()
-                .absolute()
-                .bottom_0()
-                .left_0()
-                .w_full()
-                .px_1()
-                .bg(cx.theme().background)
-                .type_caption(cx)
-                .text_color(cx.theme().muted_foreground)
-                .text_ellipsis()
-                .child(name.to_owned()),
+            v_flex()
+                .size_full()
+                .child(
+                    // The mark sits at the centre of what the caption leaves; the remove control
+                    // takes its own corner.
+                    v_flex()
+                        .flex_1()
+                        .min_h_0()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .id(ElementId::Name(format!("{id}-play").into()))
+                                .ui_container()
+                                .child(
+                                    Icon::new(IconName::Play)
+                                        .small()
+                                        .text_color(cx.theme().muted_foreground),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .id(ElementId::Name(format!("{id}-name").into()))
+                        .ui_container()
+                        .w_full()
+                        .px_1()
+                        .bg(cx.theme().background)
+                        .line_height(relative(1.2))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .type_caption(cx)
+                                .text_color(cx.theme().foreground)
+                                .text_ellipsis()
+                                .child(name.to_owned()),
+                        )
+                        .child(
+                            div()
+                                .type_caption(cx)
+                                .text_color(cx.theme().muted_foreground)
+                                .child(size.to_owned()),
+                        ),
+                ),
         )
 }
 
