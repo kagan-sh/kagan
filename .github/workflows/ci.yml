@@ -196,7 +196,7 @@ jobs:
       # jobs have neither of; here the build has already fetched both.
       - name: The dependency-tree test
         run: >-
-          cargo nextest run -p kg --locked --profile ci
+          cargo nextest run --workspace --all-targets --locked --profile ci
           -E 'test(release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui)'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -334,7 +334,7 @@ jobs:
       # jobs have neither of; here the build has already fetched both.
       - name: The dependency-tree test
         run: >-
-          cargo nextest run -p kg --locked --profile ci
+          cargo nextest run --workspace --all-targets --locked --profile ci
           -E 'test(release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui)'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -403,6 +403,10 @@ jobs:
           mount-path: target
           env-mapping: |
             CARGO_HOME,{{ DEV_DRIVE }}/.cargo
+      # rust-cache scans these paths before Cargo creates them and fails with ENOENT,
+      # which left every Windows run with no restore and no save.
+      - name: Create the Dev Drive target
+        run: mkdir -p "$DEV_DRIVE" "$CARGO_HOME"
       - run: rustup toolchain install --profile minimal
       - name: dlltool
         # getrandom's build fails with "dlltool.exe: program not found" when MinGW is missing.
@@ -428,7 +432,7 @@ jobs:
       # jobs have neither of; here the build has already fetched both.
       - name: The dependency-tree test
         run: >-
-          cargo nextest run -p kg --locked --profile ci
+          cargo nextest run --workspace --all-targets --locked --profile ci
           -E 'test(release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui)'
       - name: Window procedure
         run: |
