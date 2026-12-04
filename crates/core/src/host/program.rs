@@ -266,7 +266,6 @@ impl Workspace {
         home_set(variable)
     }
 
-    /// `home_set`, else `folder` under the user's home.
     pub(crate) fn home(&self, variable: &'static str, folder: &str) -> Option<PathBuf> {
         self.home_set(variable)
             .or_else(|| user_home().map(|home| home.join(folder)))

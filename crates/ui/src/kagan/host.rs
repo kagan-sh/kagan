@@ -93,7 +93,7 @@ impl Kagan {
                 text,
                 reply,
             } => {
-                let _ = reply.try_send(self.chat_draft(thread, text.as_deref(), window, cx)); // A caller that gave up reads no reply.
+                let _ = reply.try_send(self.chat_draft(thread, text.as_deref(), window, cx));
             }
             HostUiEvent::OpenPanel {
                 plugin,
@@ -113,17 +113,17 @@ impl Kagan {
                 );
                 match step {
                     Ok(SurfaceCommit::Ready(_)) => {
-                        let _ = reply.try_send(Ok(())); // A caller that gave up reads no reply.
+                        let _ = reply.try_send(Ok(()));
                     }
                     Ok(SurfaceCommit::Paint) => {
                         let kagan = cx.entity();
                         surface::schedule_settle(kagan, window, cx, move |settled| {
                             let _ = reply
-                                .try_send(settled.map(|_| ()).map_err(|error| error.to_string())); // A caller that gave up reads no reply.
+                                .try_send(settled.map(|_| ()).map_err(|error| error.to_string()));
                         });
                     }
                     Err(error) => {
-                        let _ = reply.try_send(Err(error.to_string())); // A caller that gave up reads no reply.
+                        let _ = reply.try_send(Err(error.to_string()));
                     }
                 }
             }
@@ -145,7 +145,7 @@ impl Kagan {
                     },
                     cx,
                 );
-                let _ = reply.try_send(Ok(())); // A caller that gave up reads no reply.
+                let _ = reply.try_send(Ok(()));
             }
             HostUiEvent::Comment {
                 plugin,
@@ -154,7 +154,7 @@ impl Kagan {
             } => {
                 let window = window.window_handle().window_id();
                 if let Some(saved) = self.plugin_comment(plugin, comment, window, cx) {
-                    let _ = reply.try_send(saved); // A caller that gave up reads no reply.
+                    let _ = reply.try_send(saved);
                 }
             }
             HostUiEvent::PostPage {
@@ -163,7 +163,7 @@ impl Kagan {
                 message,
                 reply,
             } => {
-                let _ = reply.try_send(web_panel::deliver(plugin, panel, message, cx)); // A caller that gave up reads no reply.
+                let _ = reply.try_send(web_panel::deliver(plugin, panel, message, cx));
             }
         }
     }

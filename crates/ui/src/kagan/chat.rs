@@ -72,7 +72,6 @@ pub(crate) struct ChatView {
     files: picker::Files,
     // The command a picked draft leads with, and the hint it asked for.
     command_hint: Option<(String, String)>,
-    // The waiting message being rewritten, when one is.
     editing: Option<Editing>,
     working: bool,
     // The width the transcript's rows had at the last paint, which a row cuts its title to.
@@ -370,8 +369,6 @@ impl ChatView {
         cx.notify();
     }
 
-    // The ops the box sends share one shape: guard, dispatch, then clear the guard, say what
-    // happened, and redraw once.
     fn run(
         &mut self,
         op: Op,

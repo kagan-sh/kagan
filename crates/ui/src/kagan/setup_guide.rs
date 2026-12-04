@@ -20,7 +20,6 @@ use crate::ui_registry::Facts;
 const STEPS: usize = 4;
 const INSTALL_HINT: &str = "https://github.com/kagan-sh/kagan/blob/main/book/src/start.md";
 
-// The guide shows only once the saved choice has loaded, and only when the choice is to show it.
 pub(super) fn guide_visible(loaded: bool, pref: Option<bool>) -> bool {
     loaded && pref == Some(true)
 }
@@ -81,7 +80,6 @@ impl Kagan {
         self.scan_agents(cx);
     }
 
-    // Hides the guide once every step is done. Runs on each change that can finish a step.
     pub(super) fn reconcile_setup_guide(&mut self, cx: &mut Context<Self>) {
         let (loaded, pref) = {
             let prefs = self.prefs.read(cx);

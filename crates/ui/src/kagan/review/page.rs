@@ -508,7 +508,6 @@ impl Kagan {
     }
 }
 
-// The line a row draws: a removal on the old side, anything else on the new one.
 fn line_key(line: &kg_domain::DiffLine) -> Option<(kg_domain::DiffSide, u32)> {
     match line.kind {
         DiffLineKind::Remove => line.old.map(|number| (kg_domain::DiffSide::Old, number)),
@@ -518,7 +517,6 @@ fn line_key(line: &kg_domain::DiffLine) -> Option<(kg_domain::DiffSide, u32)> {
     }
 }
 
-// Every line the keyboard can stand on, in the order the rows draw them.
 pub(super) fn line_keys(rows: &[ReviewRow]) -> Vec<(kg_domain::DiffSide, u32)> {
     rows.iter()
         .filter_map(|row| match row {
@@ -528,7 +526,6 @@ pub(super) fn line_keys(rows: &[ReviewRow]) -> Vec<(kg_domain::DiffSide, u32)> {
         .collect()
 }
 
-// The row a line's key draws, for scrolling the cursor into view.
 pub(super) fn line_row(rows: &[ReviewRow], key: (kg_domain::DiffSide, u32)) -> Option<usize> {
     rows.iter()
         .position(|row| matches!(row, ReviewRow::Line { line, .. } if line_key(line) == Some(key)))

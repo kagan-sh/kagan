@@ -98,7 +98,6 @@ fn render(
         out.push_str("none\n");
     }
     for thread in &facts.threads {
-        // Writing to a String cannot fail.
         let _ = std::fmt::Write::write_fmt(
             &mut out,
             format_args!(
@@ -130,7 +129,6 @@ fn render(
             None => "program".to_string(),
             Some(number) => format!("terminal {number}"),
         };
-        // Writing to a String cannot fail.
         let _ = std::fmt::Write::write_fmt(
             &mut out,
             format_args!("{thread} {which} containment={containment}\n"),
@@ -143,7 +141,6 @@ fn render(
     for plugin in &facts.plugins {
         let kind = source_kind(&plugin.source);
         let version = commit_version(plugin.commit.as_deref());
-        // Writing to a String cannot fail.
         let _ = std::fmt::Write::write_fmt(
             &mut out,
             format_args!(

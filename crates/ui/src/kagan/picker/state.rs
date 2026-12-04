@@ -153,8 +153,6 @@ impl Picker {
         cx.notify();
     }
 
-    // A card's click: the card is selected and the grid takes the focus. The custom card opens
-    // its fields, and a program card starts.
     pub(super) fn pick(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.grid.clone(), cx);
         self.cards.search.cursor = index;
@@ -167,8 +165,6 @@ impl Picker {
         cx.notify();
     }
 
-    // Moves the selection across the agent cards. Up and Down pass the number of cards in a row;
-    // a move past either end stops at the first or last card.
     pub(super) fn move_by(&mut self, step: isize, cx: &mut Context<Self>) {
         let last = self
             .cards

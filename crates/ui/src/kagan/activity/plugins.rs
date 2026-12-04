@@ -98,7 +98,6 @@ pub(super) fn plugin_item(item: StatusItem, focus: Option<&FocusHandle>, cx: &Ap
     control(ElementId::Name(id.into()), facts, button).into_any_element()
 }
 
-// The title the plugin gave the command, so the button can say what a click runs.
 fn command_title(plugin: &PluginId, command: &str, cx: &App) -> String {
     PluginHost::try_global(cx)
         .and_then(|host| {

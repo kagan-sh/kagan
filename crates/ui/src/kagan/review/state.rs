@@ -92,7 +92,6 @@ impl Kagan {
         self.go_to_change(at, cx);
     }
 
-    // Up and Down stand on a line; Shift with them opens a range; C asks for a comment there.
     pub(in crate::kagan) fn move_comment_cursor(
         &mut self,
         forward: bool,

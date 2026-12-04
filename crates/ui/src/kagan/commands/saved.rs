@@ -153,7 +153,6 @@ impl Kagan {
         self.open_draft(Some(prompt), window, cx);
     }
 
-    // The same form for a new prompt and for an edit, which starts with the prompt's text.
     fn open_draft(
         &mut self,
         prompt: Option<SavedPrompt>,

@@ -412,7 +412,6 @@ impl ThemeState {
         self.paint(cx);
     }
 
-    // Puts the saved theme back on screen.
     pub(crate) fn end_preview(&mut self, cx: &mut Context<Self>) {
         if self.preview.take().is_some() {
             self.paint(cx);

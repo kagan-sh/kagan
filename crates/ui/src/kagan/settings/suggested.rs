@@ -41,7 +41,6 @@ pub(super) enum Install {
     Needs(String),
 }
 
-// A plugin needs a newer kagan than this build when the build is below its minimum.
 pub(super) fn install_state(minimum: &str, running: &str) -> Install {
     match kg_plugins::kagan_at_least(minimum, running) {
         Some(true) => Install::Ready,

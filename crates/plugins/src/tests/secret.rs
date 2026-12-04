@@ -81,8 +81,8 @@ fn set(cx: &mut TestAppContext, value: Value) -> Result<OpResult, OpError> {
     run(cx, config(set, None))
 }
 
-/// What the plugin read, as its tool reply shows it, and the text it reversed: a reply holds
-/// `[secret]` where the text was, so only the reversed copy proves the plugin had it.
+// What the plugin read, as its tool reply shows it, and the text it reversed: a reply holds
+// `[secret]` where the text was, so only the reversed copy proves the plugin had it.
 fn plugin_reads(cx: &mut TestAppContext) -> (Value, Option<String>) {
     let Ok(OpResult::ToolReply { text, .. }) = call(cx, "probe", json!({})) else {
         panic!("tool reply")
@@ -442,7 +442,7 @@ fn a_toast_holding_a_secret_shows_it_hidden(cx: &mut TestAppContext) {
     assert_eq!(toasts.try_recv().unwrap(), "Linear failed: [secret]");
 }
 
-/// A keychain kagan cannot reach in this run, as on Linux with no D-Bus answering.
+// A keychain kagan cannot reach in this run, as on Linux with no D-Bus answering.
 struct Unreachable;
 
 impl keyring_core::api::CredentialStoreApi for Unreachable {

@@ -27,9 +27,7 @@ use crate::ui_registry::Facts;
 
 // A card is this tall: the mark on the left, the name and its caption.
 const CARD_HEIGHT: f32 = 56.;
-// The focus ring is this thick, hugging the card's accent edge.
 const RING: f32 = 2.;
-// The grid shows this many rows of cards, then scrolls: three rows hold nine cards.
 const VISIBLE_ROWS: usize = 3;
 #[derive(IntoElement)]
 struct ProgramCard {
@@ -104,7 +102,6 @@ impl RenderOnce for ProgramCard {
         };
         let key = program_key(&self.program);
         let label = self.program.label.clone();
-        // One caption under the name: an agent's version, or a program's command.
         let caption = match self.program.source {
             ProgramSource::Known => Some((format!("program-version-{key}"), version)),
             ProgramSource::Shell | ProgramSource::Saved => Some((
@@ -251,7 +248,6 @@ fn programs_failed(message: &str, muted: Hsla, cx: &App) -> AnyElement {
 }
 
 impl Picker {
-    // The Program label row: the name, the count, and Custom command at its right.
     fn label_row(&self, custom: bool, muted: Hsla, cx: &App) -> AnyElement {
         let matches = self.cards.search.matches.len();
         let count = count_text(

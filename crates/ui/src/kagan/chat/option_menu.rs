@@ -26,7 +26,6 @@ pub(super) const HEIGHT: f32 = 360.;
 const LIST: f32 = HEIGHT - 96.;
 const ROW: f32 = 32.;
 
-// A value matches on its name or on the agent's description of it.
 fn keeps(value: &ThreadOptionValue, needle: &str) -> bool {
     value.name.to_lowercase().contains(needle)
         || value

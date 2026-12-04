@@ -316,7 +316,7 @@ fn rows(screen: &Screen) -> Vec<String> {
         .collect()
 }
 
-/// A 4-row screen after `lines` lines, `line 1` first.
+// A 4-row screen after `lines` lines, `line 1` first.
 fn printed(lines: usize) -> Screen {
     let mut screen = Screen::new(12, 4);
     for n in 1..=lines {

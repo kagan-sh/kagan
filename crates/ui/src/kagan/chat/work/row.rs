@@ -171,7 +171,6 @@ fn text_width(
         .as_f32()
 }
 
-// What a row's body is doing: nothing to show, folded away, or open.
 #[derive(Clone, Copy)]
 pub(super) enum Fold {
     None,

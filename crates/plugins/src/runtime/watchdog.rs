@@ -44,7 +44,6 @@ impl Watchdog {
 
 #[derive(Clone)]
 pub struct PluginStatus {
-    /// This plugin's id.
     pub id: kg_domain::PluginId,
     /// The name its manifest gives it.
     pub name: String,

@@ -64,7 +64,6 @@ pub(super) struct Shown {
 }
 
 impl Shown {
-    // The chip belongs to a running agent in a thread that still takes changes.
     pub(super) fn chip(&self) -> bool {
         self.turn.running() && !self.archived
     }
@@ -504,8 +503,6 @@ impl ChatView {
         })?;
         Some((name.clone().into(), Some(name.into())))
     }
-
-    // The branch a worktree thread writes on; a personal thread has no branch to name.
 }
 
 pub(super) fn empty_text(view: &ChatView, cx: &App) -> String {

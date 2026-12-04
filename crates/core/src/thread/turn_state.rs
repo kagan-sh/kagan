@@ -53,11 +53,9 @@ pub(crate) enum Change {
 pub(crate) struct TurnState {
     open: bool,
     source: Source,
-    /// The window title showed a spinner during this turn.
     spinner_seen: bool,
     /// When the window title went plain during this turn.
     plain_since: Option<Instant>,
-    /// The last output in this turn.
     output_at: Option<Instant>,
     /// A submitted line that no output has answered yet.
     submitted_at: Option<Instant>,
