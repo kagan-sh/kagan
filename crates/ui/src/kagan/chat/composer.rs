@@ -6,9 +6,9 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable as _, Icon, Placement, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, Context, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, px,
+    AnyElement, App, ClipboardItem, Context, Focusable as _, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, PendingInteraction, ThreadOp, ThreadStatus};
@@ -18,6 +18,7 @@ use super::card;
 use super::embed;
 use crate::kagan::SaveDiagnostics;
 use crate::kagan::controls::{control, dispatch, menu_item};
+use crate::kagan::toast::Toast;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -25,6 +26,30 @@ use crate::ui_registry::Facts;
 pub(super) const COLUMN: f32 = 760.;
 
 impl ChatView {
+    // Copy on select, as the terminal does: a release with words selected in the box copies them,
+    // while the switch says so, and one calm word says it happened.
+    fn copy_selection(&mut self, cx: &mut Context<Self>) {
+        let text = self.prompt.read(cx).selected_value().to_string();
+        if text.is_empty() {
+            return;
+        }
+        let setting =
+            crate::kagan::layout::read::<bool>(kg_domain::prefs::TERMINAL_COPY_ON_SELECT, cx);
+        let kagan = self.kagan.clone();
+        cx.spawn(async move |_, cx| {
+            if !setting.await.ok().flatten().unwrap_or(true) {
+                return;
+            }
+            cx.update(|cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                _ = kagan.update(cx, |kagan, cx| {
+                    kagan.show_toast(Toast::said("Copied".to_owned()), cx);
+                });
+            });
+        })
+        .detach();
+    }
+
     // One of the agent's modes or options, from the chip's menu. A refusal stays with the box.
     pub(super) fn choose(&mut self, option: String, value: String, cx: &mut Context<Self>) {
         let name = self
@@ -220,6 +245,10 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
         .border_color(border)
         .rounded(cx.theme().radius)
         .bg(cx.theme().secondary)
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| this.copy_selection(cx)),
+        )
         .child(area(view, !shown.turn.running(), hint, cx))
         .children(stopped.map(|line| {
             div()

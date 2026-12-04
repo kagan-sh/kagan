@@ -199,7 +199,7 @@ pub(super) fn copy_on_select_row(on: bool) -> Row {
     row(
         "copy-on-select",
         "Copy on select",
-        "Selecting terminal text copies it.",
+        "Selecting text copies it, in a terminal and in a chat.",
         switch("copy-on-select", "Copy on select", on, |on, _, cx| {
             set_flag(kg_domain::prefs::TERMINAL_COPY_ON_SELECT, on, cx);
         }),

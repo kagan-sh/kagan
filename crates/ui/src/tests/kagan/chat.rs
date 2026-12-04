@@ -1,7 +1,9 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::Undo;
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext};
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, ElementId, Entity, Modifiers, TestAppContext, point, px,
+};
 use kg_domain::{
     Event, EventKind, InteractionOption, Link, OptionRole, PendingInteraction,
     PendingInteractionId, Role, Thread, ThreadId, ThreadOption, ThreadOptionValue, ThreadStatus,
@@ -9,9 +11,9 @@ use kg_domain::{
 };
 
 use super::{
-    bounds_of, click, disabled, focused_of, hint_of, label, open, pending, press_key, row_top,
-    run_shell, selected_of, set_preference, shown, shows, shows_within, thread_record, value_of,
-    wait_until,
+    bounds_of, click, disabled, drag_to, focused_of, hint_of, label, open, pending, press,
+    press_key, release, row_top, run_shell, selected_of, set_preference, shown, shows,
+    shows_within, thread_record, value_of, wait_until,
 };
 use crate::tests::sidebar::layout::span;
 
@@ -1213,6 +1215,98 @@ fn a_draft_waits_for_its_thread_across_a_switch(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-prompt").as_deref() == Some("keep me!")
     });
+}
+
+// The draft's own words, selected by a drag and let go: the clipboard takes them and one calm
+// word says so, while the switch stays on.
+#[gpui_kit::test]
+fn releasing_a_drag_over_the_draft_copies_it_and_says_so(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "copy me");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me")
+    });
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    drag_over_draft(cx, window);
+
+    wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
+    assert!(shows(cx, window, "toast"));
+    assert_eq!(
+        value_of(cx, window, "toast-message").as_deref(),
+        Some("Copied")
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("copy me"),
+        "the draft survived the release"
+    );
+}
+
+#[gpui_kit::test]
+fn the_copy_on_select_switch_off_leaves_the_clipboard_alone(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "copy me");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me")
+    });
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    set_preference(
+        cx,
+        kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
+        serde_json::json!(false),
+    );
+    drag_over_draft(cx, window);
+    cx.run_until_parked();
+    assert_eq!(
+        clipboard(cx).as_deref(),
+        Some("before"),
+        "the switch is off"
+    );
+    assert!(!shows(cx, window, "toast"), "nothing was copied to say");
+
+    // The same drag copies once the switch is back on, so the gate, not the drag, kept it quiet.
+    set_preference(
+        cx,
+        kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
+        serde_json::json!(true),
+    );
+    drag_over_draft(cx, window);
+    wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
+}
+
+fn drag_over_draft(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    let bounds = bounds_of(cx, window, "chat-prompt");
+    let y = bounds.origin.y + px(8.);
+    press(
+        cx,
+        window,
+        point(bounds.origin.x + px(2.), y),
+        1,
+        Modifiers::default(),
+    );
+    drag_to(cx, window, point(bounds.right() - px(2.), y));
+    release(
+        cx,
+        window,
+        point(bounds.right() - px(2.), y),
+        1,
+        Modifiers::default(),
+    );
+}
+
+fn clipboard(cx: &mut TestAppContext) -> Option<String> {
+    cx.update(|cx| cx.read_from_clipboard())
+        .and_then(|item| item.text())
 }
 
 #[gpui_kit::test]
