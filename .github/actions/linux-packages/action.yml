@@ -24,9 +24,16 @@ runs:
         version: ${{ steps.image.outputs.version }}
     - name: Compile the settings schemas
       shell: bash
-      # A restore extracts files, so dpkg never runs the glib trigger that compiles these, and
-      # WebKit's network process aborts on the missing proxy schema.
+      # A restore extracts files, so dpkg never runs the glib triggers that compile these caches,
+      # and WebKit's network process aborts on the missing proxy schema.
       run: sudo glib-compile-schemas /usr/share/glib-2.0/schemas
+    - name: Rebuild the GIO module cache
+      shell: bash
+      # The same gap: without this the restored TLS and proxy modules are on disk but unknown to GIO.
+      run: |
+        for dir in /usr/lib/*/gio/modules; do
+          if [ -d "$dir" ]; then sudo gio-querymodules "$dir"; fi
+        done
     - name: Link mold
       shell: bash
       # gcc resolves -fuse-ld=mold to ld.mold. Some packages ship only mold.
