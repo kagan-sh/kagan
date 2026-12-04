@@ -157,31 +157,38 @@ fn staged_card(staged: &Staged, remove: Option<usize>, cx: &mut Context<ChatView
         staged,
         &name,
         &size,
-        ElementId::Name(id.into()),
+        &id,
+        &format!("{name} · {size}"),
         None,
         facts,
         cx,
     );
     if let Some(index) = remove {
+        let remove_id = format!("chat-attach-remove-{index}");
+        let glyph = Button::new(ElementId::Name(format!("{remove_id}-button").into()))
+            .ghost()
+            .icon(IconName::X)
+            .accessibility_label(format!("Remove {name}"))
+            .tooltip(format!("Remove {name}"))
+            .on_click(cx.listener(move |this, _, _, cx| this.remove_attachment(index, cx)));
+        // A video's play mark sits at the tile's centre, so its remove control is the small chip in
+        // the very corner; the other cards keep the standard one.
+        let (mark, corner) = if staged.video() {
+            (glyph.xsmall(), 0.)
+        } else {
+            (glyph.small(), 4.)
+        };
         card = card.child(
             div()
                 .absolute()
-                .top_1()
-                .right_1()
+                .top(px(corner))
+                .right(px(corner))
                 .rounded(px(999.))
                 .bg(cx.theme().background)
                 .child(control(
-                    format!("chat-attach-remove-{index}"),
+                    remove_id,
                     Facts::button(format!("Remove {name}")),
-                    Button::new(ElementId::Name(
-                        format!("chat-attach-remove-{index}-button").into(),
-                    ))
-                    .small()
-                    .ghost()
-                    .icon(IconName::X)
-                    .accessibility_label(format!("Remove {name}"))
-                    .tooltip(format!("Remove {name}"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.remove_attachment(index, cx))),
+                    mark,
                 )),
         );
     }
@@ -218,31 +225,32 @@ fn card_body(
     staged: &Staged,
     name: &str,
     size: &str,
-    id: ElementId,
+    id: &str,
+    tip: &str,
     open: Option<String>,
     facts: Facts,
     cx: &App,
 ) -> Card {
     if let Some(image) = &staged.image {
-        return image_card(image, name, size, id, open, facts, cx);
+        return image_card(image, id, tip, open, facts, cx);
     }
     if staged.video() {
-        return video_card(name, size, id, open, facts, cx);
+        return video_card(name, id, tip, open, facts, cx);
     }
-    file_card(name, size, id, open, facts, cx)
+    file_card(name, size, id, tip, open, facts, cx)
 }
 
 fn image_card(
     image: &Arc<Image>,
-    name: &str,
-    size: &str,
-    id: ElementId,
+    id: &str,
+    tip: &str,
     open: Option<String>,
     facts: Facts,
     cx: &App,
 ) -> Card {
+    let tip = tip.to_owned();
     div()
-        .id(id)
+        .id(ElementId::Name(id.into()))
         .relative()
         .w(px(tile_width(cx)))
         .h(px(tile_height(cx)))
@@ -254,10 +262,7 @@ fn image_card(
             card.cursor_pointer()
                 .on_click(move |_, window, cx| preview_file(path.clone(), window, cx))
         })
-        .tooltip({
-            let tip = format!("{name} · {size}");
-            move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
-        })
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .ui_observe_as(facts)
         .child(
             img(ImageSource::Image(image.clone()))
@@ -270,14 +275,15 @@ fn image_card(
 // rather than a frame it cannot draw.
 fn video_card(
     name: &str,
-    size: &str,
-    id: ElementId,
+    id: &str,
+    tip: &str,
     open: Option<String>,
     facts: Facts,
     cx: &App,
 ) -> Card {
+    let tip = tip.to_owned();
     div()
-        .id(id)
+        .id(ElementId::Name(id.into()))
         .relative()
         .w(px(tile_width(cx)))
         .h(px(tile_height(cx)))
@@ -290,26 +296,25 @@ fn video_card(
             card.cursor_pointer()
                 .on_click(move |_, window, cx| preview_file(path.clone(), window, cx))
         })
-        .tooltip({
-            let tip = format!("{name} · {size}");
-            move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
-        })
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .ui_observe_as(facts)
         .child(
-            // The x sits on the tile's top-right corner; the mark keeps clear of it.
-            v_flex()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .pr(px(control_height(cx)))
-                .child(
-                    Icon::new(IconName::Play)
-                        .small()
-                        .text_color(cx.theme().muted_foreground),
-                ),
+            // The mark sits at the tile's centre; the remove control takes its own corner.
+            v_flex().size_full().items_center().justify_center().child(
+                div()
+                    .id(ElementId::Name(format!("{id}-play").into()))
+                    .ui_container()
+                    .child(
+                        Icon::new(IconName::Play)
+                            .small()
+                            .text_color(cx.theme().muted_foreground),
+                    ),
+            ),
         )
         .child(
             div()
+                .id(ElementId::Name(format!("{id}-name").into()))
+                .ui_container()
                 .absolute()
                 .bottom_0()
                 .left_0()
@@ -326,13 +331,15 @@ fn video_card(
 fn file_card(
     name: &str,
     size: &str,
-    id: ElementId,
+    id: &str,
+    tip: &str,
     open: Option<String>,
     facts: Facts,
     cx: &App,
 ) -> Card {
+    let tip = tip.to_owned();
     h_flex()
-        .id(id)
+        .id(ElementId::Name(id.into()))
         .relative()
         .h(px(file_height(cx)))
         .min_w(px(120.))
@@ -350,10 +357,7 @@ fn file_card(
             card.cursor_pointer()
                 .on_click(move |_, window, cx| preview_file(path.clone(), window, cx))
         })
-        .tooltip({
-            let tip = format!("{name} · {size}");
-            move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
-        })
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .ui_observe_as(facts)
         .child(
             Icon::new(IconName::File)
@@ -362,6 +366,8 @@ fn file_card(
         )
         .child(
             v_flex()
+                .id(ElementId::Name(format!("{id}-name").into()))
+                .ui_container()
                 .flex_1()
                 .min_w_0()
                 .child(
@@ -392,17 +398,22 @@ pub(super) fn sent(attachments: &[Staged], cx: &mut App) -> Option<AnyElement> {
         let name = staged.name();
         let size = kg_core::human_size(staged.size);
         let path = staged.path().map(str::to_owned);
-        let id = ElementId::Name(format!("chat-message-attachment-{index}-{name}").into());
+        let id = format!("chat-message-attachment-{index}-{name}");
         let spoken = if total > 1 {
             format!("{name}, {size}, {} of {total}", index + 1)
         } else {
             format!("{name}, {size}")
         };
+        let tip = if total > 1 {
+            format!("{name} · {size} · {} of {total}", index + 1)
+        } else {
+            format!("{name} · {size}")
+        };
         let facts = Facts {
             hint: path.as_ref().map(|_| "Opens in Preview".into()),
             ..Facts::button(spoken)
         };
-        let card = card_body(staged, &name, &size, id, path, facts, cx);
+        let card = card_body(staged, &name, &size, &id, &tip, path, facts, cx);
         list = list.child(card);
     }
     Some(list.into_any_element())
@@ -468,6 +479,19 @@ impl ChatView {
             cx.notify();
             return;
         }
+        let size = image.bytes.len() as u64;
+        if size > ATTACHMENT_MAX_BYTES {
+            self.notice = Some(
+                format!(
+                    "Pasted image is {}; the limit is {} MB per file.",
+                    kg_core::human_size(size),
+                    ATTACHMENT_MAX_BYTES >> 20
+                )
+                .into(),
+            );
+            cx.notify();
+            return;
+        }
         let extension = match image.format {
             ImageFormat::Jpeg => "jpg",
             ImageFormat::Gif => "gif",
@@ -476,7 +500,8 @@ impl ChatView {
             ImageFormat::Svg => "svg",
             ImageFormat::Tiff => "tiff",
             ImageFormat::Ico => "ico",
-            _ => "png",
+            ImageFormat::Pnm => "pnm",
+            ImageFormat::Png => "png",
         };
         let mime = mime_of(image.format);
         let attachment = Attachment::Image {
@@ -606,6 +631,7 @@ fn image_kind(path: &Path) -> Option<ImageFormat> {
         "svg" => ImageFormat::Svg,
         "tif" | "tiff" => ImageFormat::Tiff,
         "ico" => ImageFormat::Ico,
+        "pnm" => ImageFormat::Pnm,
         _ => return None,
     })
 }
@@ -629,6 +655,7 @@ fn format_of_mime(mime: &str) -> Option<ImageFormat> {
         "image/svg+xml" => ImageFormat::Svg,
         "image/tiff" => ImageFormat::Tiff,
         "image/x-icon" | "image/vnd.microsoft.icon" => ImageFormat::Ico,
+        "image/x-portable-anymap" => ImageFormat::Pnm,
         _ => return None,
     })
 }
@@ -643,7 +670,7 @@ fn mime_of(format: ImageFormat) -> &'static str {
         ImageFormat::Svg => "image/svg+xml",
         ImageFormat::Tiff => "image/tiff",
         ImageFormat::Ico => "image/x-icon",
-        ImageFormat::Pnm => "application/octet-stream",
+        ImageFormat::Pnm => "image/x-portable-anymap",
     }
 }
 

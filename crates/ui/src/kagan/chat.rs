@@ -499,12 +499,11 @@ pub(crate) fn attach_file(
             "this window has no chat".into(),
         ));
     }
-    kagan.update(cx, |kagan, cx| {
-        if let Some(chat) = kagan.shown_chat() {
-            chat.update(cx, |chat, cx| {
-                chat.attach_paths(vec![path], window, cx);
-            });
-        }
+    let chat = kagan
+        .update(cx, |kagan, _| kagan.shown_chat())
+        .ok_or_else(|| kg_domain::OpError::NotFound("this screen has no chat".into()))?;
+    chat.update(cx, |chat, cx| {
+        chat.attach_paths(vec![path], window, cx);
     });
     Ok(())
 }

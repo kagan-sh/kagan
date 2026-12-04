@@ -32,6 +32,8 @@ pub(super) fn message_view(
     let copy = text.to_owned();
     let wording = (!text.trim().is_empty()).then(|| {
         div()
+            .id(work::named("message-words", id))
+            .ui_container()
             .type_body(cx)
             .line_height(relative(1.5))
             .text_color(cx.theme().foreground)
@@ -74,7 +76,7 @@ pub(super) fn message_view(
                 .child(
                     v_flex()
                         .gap_2()
-                        .items_end()
+                        .items_start()
                         .children(super::attach::sent(attachments, cx))
                         .when_some(wording, gpui_kit::ParentElement::child),
                 ),
