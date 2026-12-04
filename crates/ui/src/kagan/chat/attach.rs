@@ -296,11 +296,17 @@ fn video_card(
         })
         .ui_observe_as(facts)
         .child(
-            v_flex().size_full().items_center().justify_center().child(
-                Icon::new(IconName::Play)
-                    .small()
-                    .text_color(cx.theme().muted_foreground),
-            ),
+            // The x sits on the tile's top-right corner; the mark keeps clear of it.
+            v_flex()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .pr(px(control_height(cx)))
+                .child(
+                    Icon::new(IconName::Play)
+                        .small()
+                        .text_color(cx.theme().muted_foreground),
+                ),
         )
         .child(
             div()
