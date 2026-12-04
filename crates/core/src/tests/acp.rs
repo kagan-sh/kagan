@@ -860,6 +860,7 @@ async fn acp_an_agent_that_ends_badly_keeps_its_words_and_takes_no_prompt(cx: &m
             id: id.clone(),
             terminal: None,
             text: "again".into(),
+            attachments: Vec::new(),
         }),
         cx,
     )
