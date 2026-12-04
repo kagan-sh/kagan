@@ -628,7 +628,8 @@ async fn wait_for_status(id: &ThreadId, status: ThreadStatus, cx: &mut TestAppCo
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    panic!("the thread never became {status:?}");
+    let got = thread(id, cx).await.status;
+    panic!("the thread never became {status:?} (it is {got:?})");
 }
 
 #[cfg(unix)]
