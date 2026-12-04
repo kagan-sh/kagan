@@ -48,7 +48,7 @@ The app needs WebKitGTK 4.1 and `libxkbcommon-x11.so.0` (`libwebkit2gtk-4.1-0` a
 
 1. Install Rust from [rustup.rs](https://rustup.rs). `rust-toolchain.toml` sets the version.
 2. Install the build tools:
-   - macOS: `brew install lld`
+   - macOS: the Xcode command line tools, which rustup already needs
    - Debian or Ubuntu:
 
      ```bash
