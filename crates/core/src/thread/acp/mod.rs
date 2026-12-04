@@ -510,7 +510,11 @@ pub(super) async fn prompt(
         // One prompt runs at a time: a message sent while it does waits its turn (decision 300).
         return super::queue::send(this, id, text.to_owned(), attachments, cx).await;
     }
-    let prepared = prepare(this, id, text, attachments, support, cx).await?;
+    let prepared = if attachments.is_empty() {
+        attach::text_only(text.to_owned())
+    } else {
+        prepare(this, id, text, attachments, support, cx).await?
+    };
     // A turn that opened while the files were read takes this one as a waiting message too.
     if thread.read_with(cx, |thread, _| thread.turn.open()) || super::queue::draining(this, id, cx)
     {

@@ -34,6 +34,19 @@ pub(super) fn check(attachments: &[Attachment], support: FileSupport) -> Result<
     }
 }
 
+// A prompt with no files needs no folder and no copy, so it never waits on the environment.
+pub(super) fn text_only(text: String) -> Prepared {
+    let blocks = if text.is_empty() {
+        Vec::new()
+    } else {
+        vec![ContentBlock::Text(TextContent::new(text))]
+    };
+    Prepared {
+        blocks,
+        stored: Vec::new(),
+    }
+}
+
 pub(super) fn prepare(
     thread: &ThreadId,
     text: String,
@@ -42,11 +55,12 @@ pub(super) fn prepare(
     folder: &Path,
     data_dir: &Path,
 ) -> Result<Prepared, String> {
-    let mut blocks = Vec::with_capacity(attachments.len() + 1);
-    if !text.is_empty() {
-        blocks.push(ContentBlock::Text(TextContent::new(text)));
-    }
-    let mut stored = Vec::with_capacity(attachments.len());
+    let Prepared {
+        mut blocks,
+        mut stored,
+    } = text_only(text);
+    blocks.reserve(attachments.len());
+    stored.reserve(attachments.len());
     let folder_dir = data_dir.join("attachments").join(&thread.0);
     let at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -166,9 +180,12 @@ fn file_uri(path: &Path) -> String {
     use std::fmt::Write as _;
 
     // A file URI names the path from its root with `/`, so a Windows separator and drive colon
-    // are rewritten rather than encoded into a URI an agent cannot open.
+    // are rewritten rather than encoded into a URI an agent cannot open. A path that starts with
+    // two slashes names a share, which goes in the URI's authority with one slash.
     let path = path.to_string_lossy().replace('\\', "/");
-    let path = if path.starts_with('/') {
+    let path = if let Some(share) = path.strip_prefix("//") {
+        share.to_owned()
+    } else if path.starts_with('/') {
         path
     } else {
         format!("/{path}")
@@ -202,6 +219,14 @@ mod tests {
         assert_eq!(
             file_uri(Path::new("/Users/me/a b.png")),
             "file:///Users/me/a%20b.png"
+        );
+    }
+
+    #[test]
+    fn a_share_path_keeps_two_slashes_after_the_scheme() {
+        assert_eq!(
+            file_uri(Path::new(r"\\server\share\a b.png")),
+            "file://server/share/a%20b.png"
         );
     }
 }
