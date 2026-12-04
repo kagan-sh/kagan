@@ -152,6 +152,16 @@ pub(super) enum Fold {
     Dirty(usize),
 }
 
+// The row one stream of the live turn writes: a message or a thought, by the agent's message id.
+#[derive(Clone, Copy)]
+struct Stream {
+    top: usize,
+    // The member index, when the stream writes a step inside the turn's group.
+    member: Option<usize>,
+    // The row's own id: a fold joins the steps above it, so its place can move; the id cannot.
+    id: u64,
+}
+
 #[derive(Default)]
 pub(super) struct Transcript {
     // Rows are shared with the renderer, so a frame never copies a body's output or a diff.
@@ -164,9 +174,15 @@ pub(super) struct Transcript {
     pub(super) last_outcome: Option<TurnOutcome>,
     open: BTreeMap<RowKey, bool>,
     last_seq: Option<u64>,
+    // The rows the live turn's streams are still writing, by their message id: several streams of
+    // one turn arrive interleaved, so a chunk joins its own row wherever the others put theirs.
+    streams: BTreeMap<String, Stream>,
     // The open turn's start, so its first group spans the turn, and the id of the group it last
     // opened, which the turn's end settles. A turn that never wrote its end leaves both set.
     started: Option<Timestamp>,
+    // The newest turn's start, as its seq: a chunk that names no message joins only a row this
+    // turn wrote, never one the turn before left last.
+    turn_seq: Option<u64>,
     group: Option<u64>,
     // The plan card over the box reads the turn's latest plan; the transcript draws no row for it.
     plan: Option<(u64, Vec<PlanEntry>)>,
@@ -186,11 +202,7 @@ impl Transcript {
                 text,
                 message_id,
                 ..
-            } => {
-                // A message's group never says `Working` after the answer, so the message ends it.
-                self.close_run(event.at);
-                self.chunk(*role, text, message_id.clone(), event, false)
-            }
+            } => self.chunk(*role, text, message_id.clone(), event, false),
             EventKind::Thought { text, message_id } => {
                 self.chunk(Role::Agent, text, message_id.clone(), event, true)
             }
@@ -214,12 +226,15 @@ impl Transcript {
             EventKind::TurnStarted => {
                 // The group of a turn that stopped without its own end, because kagan quit, is over.
                 let settled = self.finish(GroupState::Ended(TurnOutcome::Interrupted), None);
+                self.streams.clear();
+                self.turn_seq = Some(event.seq);
                 self.started = Some(event.at);
                 self.plan = None;
                 self.last_outcome = None;
                 settled
             }
             EventKind::TurnEnded { outcome, .. } => {
+                self.streams.clear();
                 self.last_outcome = Some(*outcome);
                 self.plan = None;
                 if self.started.take().is_none() {
@@ -229,10 +244,10 @@ impl Transcript {
             }
             EventKind::Notice { text, .. } => {
                 self.close_run(event.at);
-                self.push(Row {
+                Fold::Dirty(self.push(Row {
                     id: event.seq,
                     kind: RowKind::Notice(text.clone()),
-                })
+                }))
             }
             _ => Fold::Ignored,
         };
@@ -253,9 +268,9 @@ impl Transcript {
         self.ticks.extend(ticks::after(&self.rows, from));
     }
 
-    fn push(&mut self, row: Row) -> Fold {
+    fn push(&mut self, row: Row) -> usize {
         self.rows.push(Rc::new(row));
-        Fold::Dirty(self.rows.len() - 1)
+        self.rows.len() - 1
     }
 
     pub(super) fn plan(&self) -> Option<(u64, &[PlanEntry])> {
@@ -280,8 +295,8 @@ impl Transcript {
     }
 
     // A message or a notice ends the run of work before it, so the group it follows stops saying
-    // `Working`; the turn itself goes on, and the work after it starts the next group. Only the
-    // last row can be an open group, so a message finds it without reading the transcript.
+    // `Working`; the turn itself goes on. A message that starts right after the work finds the
+    // group as the last row, without reading the transcript.
     fn close_run(&mut self, at: Timestamp) {
         let Some(group) = self.live_group() else {
             return;
@@ -366,40 +381,47 @@ impl Transcript {
         event: &Event,
         thought: bool,
     ) -> Fold {
-        // A thought is one of the turn's steps, so it joins the live group: a stream of chunks
+        // A turn can run several streams at once, so their chunks arrive interleaved: a chunk joins
+        // the row its own message id opened, wherever the other streams have put theirs.
+        if let Some(stream) = message_id
+            .as_deref()
+            .and_then(|message_id| self.stream_row(message_id))
+        {
+            return Fold::Dirty(self.append(stream, text, event.at));
+        }
+        // A thought is one of the turn's steps, so it joins the turn's group: a stream of chunks
         // of one message stays one step, and a new message is a new step.
         if thought && self.started.is_some() {
-            if let Some(group) = self.live_group() {
-                let row = Rc::make_mut(&mut self.rows[group]);
-                let RowKind::Turn(turn) = &mut row.kind else {
-                    return Fold::Ignored;
-                };
-                if let Some(tail) = turn.members.last_mut()
-                    && let RowKind::Thought(seen) = &mut Rc::make_mut(tail).kind
-                    && seen.message_id == message_id
-                {
-                    seen.text.push_str(text);
-                    seen.to = event.at;
-                    turn.to = event.at;
-                    return Fold::Dirty(group);
-                }
+            let row = Rc::new(Row {
+                id: event.seq,
+                kind: RowKind::Thought(Box::new(ThoughtRow {
+                    text: text.to_owned(),
+                    message_id: message_id.clone(),
+                    from: event.at,
+                    to: event.at,
+                })),
+            });
+            let (top, member) = self.group_step(row, event.at);
+            if self.started.is_some()
+                && let Some(message_id) = message_id
+            {
+                self.streams.insert(
+                    message_id,
+                    Stream {
+                        top,
+                        member: Some(member),
+                        id: event.seq,
+                    },
+                );
             }
-            let group = self.group_step(
-                Rc::new(Row {
-                    id: event.seq,
-                    kind: RowKind::Thought(Box::new(ThoughtRow {
-                        text: text.to_owned(),
-                        message_id,
-                        from: event.at,
-                        to: event.at,
-                    })),
-                }),
-                event.at,
-            );
-            return Fold::Dirty(group);
+            return Fold::Dirty(top);
         }
         let last = self.rows.len().checked_sub(1);
-        if let Some(index) = last {
+        // A chunk that names no message joins the last row of its kind, but never one the turn
+        // before wrote: that is another message, not more of this one.
+        if let Some(index) = last
+            && self.turn_seq.is_none_or(|from| self.rows[index].id > from)
+        {
             let row = Rc::make_mut(&mut self.rows[index]);
             let merges = match (&mut row.kind, thought) {
                 (
@@ -426,10 +448,15 @@ impl Transcript {
                 return Fold::Dirty(index);
             }
         }
+        // A message that starts ends the run of work before it, so the group it follows stops
+        // saying `Working`; one that goes on is the stream that already began.
+        if !thought {
+            self.close_run(event.at);
+        }
         let kind = if thought {
             RowKind::Thought(Box::new(ThoughtRow {
                 text: text.to_owned(),
-                message_id,
+                message_id: message_id.clone(),
                 from: event.at,
                 to: event.at,
             }))
@@ -437,14 +464,86 @@ impl Transcript {
             RowKind::Message {
                 role,
                 text: text.to_owned(),
-                message_id,
+                message_id: message_id.clone(),
                 at: event.at,
             }
         };
-        self.push(Row {
+        let top = self.push(Row {
             id: event.seq,
             kind,
-        })
+        });
+        if self.started.is_some()
+            && let Some(message_id) = message_id
+        {
+            self.streams.insert(
+                message_id,
+                Stream {
+                    top,
+                    member: None,
+                    id: event.seq,
+                },
+            );
+        }
+        Fold::Dirty(top)
+    }
+
+    // The row a stream writes, by the id it opened. A fold joins the steps above it, so the row can
+    // have moved down its group's list since it was found: its own id says where it is now.
+    fn stream_row(&mut self, message_id: &str) -> Option<Stream> {
+        let stream = *self.streams.get(message_id)?;
+        if self.row_id(stream) == Some(stream.id) {
+            return Some(stream);
+        }
+        let (top, member) = self.placed(stream.id)?;
+        let moved = Stream {
+            top,
+            member,
+            ..stream
+        };
+        self.streams.insert(message_id.to_owned(), moved);
+        Some(moved)
+    }
+
+    fn row_id(&self, stream: Stream) -> Option<u64> {
+        let row = self.rows.get(stream.top)?;
+        match (stream.member, &row.kind) {
+            (Some(member), RowKind::Turn(turn)) => turn.members.get(member).map(|step| step.id),
+            (None, _) => Some(row.id),
+            _ => None,
+        }
+    }
+
+    // Where the row with this id is now: its own row, or the member of the group that holds it.
+    fn placed(&self, id: u64) -> Option<(usize, Option<usize>)> {
+        let top = self.place(RowKey::Row(id))?;
+        match &self.rows[top].kind {
+            RowKind::Turn(turn) => Some((
+                top,
+                Some(turn.members.iter().position(|step| step.id == id)?),
+            )),
+            _ => (self.rows[top].id == id).then_some((top, None)),
+        }
+    }
+
+    // Adds a chunk to the row its stream opened, and names the top row that changed.
+    fn append(&mut self, stream: Stream, text: &str, at: Timestamp) -> usize {
+        match (
+            &mut Rc::make_mut(&mut self.rows[stream.top]).kind,
+            stream.member,
+        ) {
+            (RowKind::Message { text: joined, .. }, None) => joined.push_str(text),
+            (RowKind::Turn(turn), Some(member)) => {
+                if let Some(step) = turn.members.get_mut(member)
+                    && let RowKind::Thought(seen) = &mut Rc::make_mut(step).kind
+                {
+                    seen.text.push_str(text);
+                    seen.to = at;
+                }
+                turn.to = at;
+            }
+            _ => {}
+        }
+        stream.top
     }
 
     fn tool(&mut self, seq: u64, delta: ToolRow) -> Fold {
@@ -485,25 +584,27 @@ impl Transcript {
         });
         // The open turn's work joins its group, so a turn of calls and thoughts reads as one row.
         if self.started.is_some() {
-            return Fold::Dirty(self.group_step(row, at));
+            let (top, _) = self.group_step(row, at);
+            return Fold::Dirty(top);
         }
         self.rows.push(row);
         let index = self.rows.len() - 1;
         Fold::Dirty(bundle(&mut self.rows, index))
     }
 
-    // Puts one step into the open turn's group, starting the group when the run of work starts.
-    fn group_step(&mut self, row: Rc<Row>, at: Timestamp) -> usize {
-        if let Some(group) = self.live_group() {
-            let group_row = Rc::make_mut(&mut self.rows[group]);
-            let RowKind::Turn(turn) = &mut group_row.kind else {
-                return group;
-            };
+    // Puts one step into the turn's group, starting the group when the run of work starts and
+    // taking back a run a message ended: the turn's work stays one group, so a turn that sends a
+    // message while it works still reads as one fold.
+    fn group_step(&mut self, row: Rc<Row>, at: Timestamp) -> (usize, usize) {
+        if let Some((top, turn)) = self.group_mut()
+            && !matches!(turn.state, GroupState::Ended(_))
+        {
+            turn.state = GroupState::Open;
             turn.members.push(row);
             turn.to = at;
             let last = turn.members.len() - 1;
-            bundle(&mut turn.members, last);
-            return group;
+            let member = bundle(&mut turn.members, last);
+            return (top, member);
         }
         let id = row.id;
         // A turn's first group starts when the turn did, so its span covers the thinking before its
@@ -522,7 +623,7 @@ impl Transcript {
             })),
         }));
         self.group = Some(id);
-        self.rows.len() - 1
+        (self.rows.len() - 1, 0)
     }
 
     pub(super) fn live_last(&self) -> bool {

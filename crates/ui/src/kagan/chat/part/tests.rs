@@ -577,38 +577,34 @@ fn a_turn_that_ends_is_the_same_group_and_keeps_the_persons_choice() {
 }
 
 #[test]
-fn a_message_stays_outside_the_group_and_the_work_after_it_starts_another() {
+fn a_message_stays_outside_the_group_and_the_work_after_it_joins_it_again() {
     let mut transcript = Transcript::default();
     transcript.absorb(&event(1, EventKind::TurnStarted));
     transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
     transcript.absorb(&said(3, Role::Agent, "one moment"));
     transcript.absorb(&tool(4, ToolKind::Execute, ToolStatus::Completed));
-    assert_eq!(transcript.rows.len(), 3, "group, message, group");
+    assert_eq!(transcript.rows.len(), 2, "group, message");
     assert!(
         matches!(transcript.rows[1].kind, RowKind::Message { .. }),
         "the agent's message stays in view"
     );
-    let RowKind::Turn(second) = &transcript.rows[2].kind else {
-        panic!("the work after the message");
-    };
-    assert_eq!(second.state, GroupState::Open);
-    assert_eq!(
-        second.members.len(),
-        1,
-        "the message ends the run of work before it"
-    );
-    let RowKind::Turn(first) = &transcript.rows[0].kind else {
-        panic!("the first group");
+    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
+        panic!("the turn's group");
     };
     assert_eq!(
-        first.state,
-        GroupState::RunEnded,
-        "the message ends the run of work before it, so the group stops saying `Working`"
+        turn.members.len(),
+        2,
+        "the work after the message is a step of the same group"
     );
     assert_eq!(
-        first.to,
-        Timestamp(3000),
-        "the run ended at the message that ended it"
+        turn.state,
+        GroupState::Open,
+        "the group works again after the message"
+    );
+    assert_eq!(
+        turn.to,
+        Timestamp(4000),
+        "the group spans the work after the message"
     );
     transcript.absorb(&event(
         5,
@@ -617,14 +613,204 @@ fn a_message_stays_outside_the_group_and_the_work_after_it_starts_another() {
             error: None,
         },
     ));
-    let RowKind::Turn(second) = &transcript.rows[2].kind else {
+    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
         panic!("the second group");
     };
     assert_eq!(
-        second.state,
+        turn.state,
         GroupState::Ended(TurnOutcome::Completed),
-        "the turn's last group closes with it"
+        "the turn's group closes with it"
     );
+}
+
+#[test]
+fn a_message_without_an_id_joins_the_last_row_and_never_another_turn() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&said(2, Role::Agent, "first"));
+    transcript.absorb(&event(
+        3,
+        EventKind::TurnEnded {
+            outcome: TurnOutcome::Completed,
+            error: None,
+        },
+    ));
+    transcript.absorb(&event(4, EventKind::TurnStarted));
+    transcript.absorb(&said(5, Role::Agent, "second"));
+    assert_eq!(transcript.rows.len(), 2, "one row a turn");
+    let texts: Vec<&str> = transcript
+        .rows
+        .iter()
+        .filter_map(|row| match &row.kind {
+            RowKind::Message { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, ["first", "second"], "no chunk joins across turns");
+}
+
+// One agent answered while two of its own sub-agents thought, so all three streams arrived in the
+// one session, interleaved (a thread's log, seq 3255 to 3271; the ids and the text shortened).
+const INTERLEAVED: [(bool, &str, &str); 17] = [
+    (false, "msg_a", "Wrote the file (161"),
+    (true, "msg_b:reasoning:0", " the palette opens with"),
+    (true, "msg_c:reasoning:0", " next tab, close"),
+    (
+        false,
+        "msg_a",
+        " lines, one file).\n\nUnverified: the legacy",
+    ),
+    (true, "msg_b:reasoning:0", " a chord, and the"),
+    (true, "msg_c:reasoning:0", " pane by direction,"),
+    (false, "msg_a", " command ids,"),
+    (true, "msg_b:reasoning:0", " default binding on"),
+    (true, "msg_c:reasoning:0", " find next, and"),
+    (false, "msg_a", " and its docs redirect."),
+    (true, "msg_b:reasoning:0", " Linux differs."),
+    (true, "msg_c:reasoning:0", " open quickly,"),
+    (false, "msg_a", " Diff next and previous"),
+    (true, "msg_b:reasoning:0", " Nothing else"),
+    (true, "msg_c:reasoning:0", " font zoom."),
+    (false, "msg_a", " also take several chords."),
+    (true, "msg_b:reasoning:0", " to check."),
+];
+
+fn interleaved(seqs: impl Iterator<Item = u64>) -> Vec<Event> {
+    INTERLEAVED
+        .iter()
+        .zip(seqs)
+        .map(|((thought, id, text), seq)| {
+            let kind = if *thought {
+                EventKind::Thought {
+                    text: (*text).into(),
+                    message_id: Some((*id).into()),
+                }
+            } else {
+                EventKind::Message {
+                    role: Role::Agent,
+                    text: (*text).into(),
+                    message_id: Some((*id).into()),
+                    attachments: Vec::new(),
+                }
+            };
+            event(seq, kind)
+        })
+        .collect()
+}
+
+fn interleaved_turn() -> Transcript {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(3254, EventKind::TurnStarted));
+    for chunk in interleaved(3255..) {
+        transcript.absorb(&chunk);
+    }
+    transcript.absorb(&event(
+        3272,
+        EventKind::TurnEnded {
+            outcome: TurnOutcome::Completed,
+            error: None,
+        },
+    ));
+    transcript
+}
+
+#[test]
+fn interleaved_streams_draw_one_whole_message_and_one_group() {
+    let transcript = interleaved_turn();
+    assert_eq!(transcript.rows.len(), 2, "one message and one group");
+    let RowKind::Message { text, .. } = &transcript.rows[0].kind else {
+        panic!("the whole message");
+    };
+    assert_eq!(
+        text,
+        "Wrote the file (161 lines, one file).\n\nUnverified: the legacy command ids, and its docs \
+         redirect. Diff next and previous also take several chords.",
+        "the message is its chunks in the order they arrived"
+    );
+    let RowKind::Turn(turn) = &transcript.rows[1].kind else {
+        panic!("the turn's one group");
+    };
+    assert_eq!(
+        turn.state,
+        GroupState::Ended(TurnOutcome::Completed),
+        "the message never splits the turn's group"
+    );
+    let thoughts: Vec<&str> = turn
+        .members
+        .iter()
+        .filter_map(|member| match &member.kind {
+            RowKind::Thought(thought) => Some(thought.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        thoughts,
+        [
+            " the palette opens with a chord, and the default binding on Linux differs. Nothing \
+             else to check.",
+            " next tab, close pane by direction, find next, and open quickly, font zoom.",
+        ],
+        "one thought of each id, its chunks in the order they arrived"
+    );
+}
+
+#[test]
+fn a_reload_of_the_stored_events_draws_the_same_rows() {
+    // The chat rebuilds its transcript from the log, so every stored event comes back one at a
+    // time: each chunk keeps the message id of its own stream, and the rows must come out the same.
+    let live = interleaved_turn();
+    let mut reloaded = Transcript::default();
+    let mut stored = vec![event(3254, EventKind::TurnStarted)];
+    stored.extend(interleaved(3255..));
+    stored.push(event(
+        3272,
+        EventKind::TurnEnded {
+            outcome: TurnOutcome::Completed,
+            error: None,
+        },
+    ));
+    for event in &stored {
+        reloaded.absorb(event);
+    }
+    assert_eq!(
+        format!("{:?}", reloaded.rows),
+        format!("{:?}", live.rows),
+        "a reload draws the rows the live turn drew"
+    );
+    assert_eq!(reloaded.rows.len(), 2);
+}
+
+#[test]
+fn a_thought_joins_its_own_step_after_a_fold_moves_it() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&call(2, "t1", ToolKind::Read, ToolStatus::InProgress, None));
+    transcript.absorb(&call(3, "t2", ToolKind::Read, ToolStatus::InProgress, None));
+    transcript.absorb(&event(
+        4,
+        EventKind::Thought {
+            text: "one".into(),
+            message_id: Some("msg_a".into()),
+        },
+    ));
+    // The two reads folding into one bundle moves the thought down its group's list.
+    transcript.absorb(&call(5, "t1", ToolKind::Read, ToolStatus::Completed, None));
+    transcript.absorb(&call(6, "t2", ToolKind::Read, ToolStatus::Completed, None));
+    transcript.absorb(&event(
+        7,
+        EventKind::Thought {
+            text: " two".into(),
+            message_id: Some("msg_a".into()),
+        },
+    ));
+    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
+        panic!("one group");
+    };
+    assert_eq!(turn.members.len(), 2, "the bundle and the one thought");
+    let RowKind::Thought(thought) = &turn.members[1].kind else {
+        panic!("the thought stays its own step");
+    };
+    assert_eq!(thought.text, "one two", "the chunk found the moved step");
 }
 
 #[test]
