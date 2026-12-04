@@ -4415,6 +4415,14 @@ fn a_videos_play_mark_sits_at_the_tile_centre_clear_of_its_remove_control(cx: &m
             kg_domain::Look {
                 row: 21,
                 control: 18,
+                space: kg_domain::Space {
+                    xs: 3,
+                    sm: 6,
+                    md: 9,
+                    lg: 12,
+                    xl: 18,
+                    xxl: 24,
+                },
                 ..Default::default()
             },
             cx,

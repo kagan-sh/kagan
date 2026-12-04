@@ -153,7 +153,7 @@ fn staged_card(staged: &Staged, remove: Option<usize>, cx: &mut Context<ChatView
     let name = staged.name();
     let size = kg_core::human_size(staged.size);
     let facts = Facts::label(name.clone(), format!("{name}, {size}"));
-    let mut card = card_body(
+    let card = card_body(
         staged,
         &name,
         &size,
@@ -163,36 +163,38 @@ fn staged_card(staged: &Staged, remove: Option<usize>, cx: &mut Context<ChatView
         facts,
         cx,
     );
-    if let Some(index) = remove {
-        let remove_id = format!("chat-attach-remove-{index}");
-        let glyph = Button::new(ElementId::Name(format!("{remove_id}-button").into()))
-            .ghost()
-            .icon(IconName::X)
-            .accessibility_label(format!("Remove {name}"))
-            .tooltip(format!("Remove {name}"))
-            .on_click(cx.listener(move |this, _, _, cx| this.remove_attachment(index, cx)));
-        // A video's play mark sits at the tile's centre, so its remove control is the small chip in
-        // the very corner; the other cards keep the standard one.
-        let (mark, corner) = if staged.video() {
-            (glyph.xsmall(), 0.)
-        } else {
-            (glyph.small(), 4.)
-        };
-        card = card.child(
-            div()
-                .absolute()
-                .top(px(corner))
-                .right(px(corner))
-                .rounded(px(999.))
-                .bg(cx.theme().background)
-                .child(control(
-                    remove_id,
-                    Facts::button(format!("Remove {name}")),
-                    mark,
-                )),
-        );
+    let Some(index) = remove else {
+        return card.into_any_element();
+    };
+    let remove_id = format!("chat-attach-remove-{index}");
+    let glyph = Button::new(ElementId::Name(format!("{remove_id}-button").into()))
+        .ghost()
+        .icon(IconName::X)
+        .accessibility_label(format!("Remove {name}"))
+        .tooltip(format!("Remove {name}"))
+        .on_click(cx.listener(move |this, _, _, cx| this.remove_attachment(index, cx)));
+    // A video's play mark sits at the tile's centre, so its remove control hangs over the tile's
+    // corner, clear of the mark; the other cards keep theirs inside their corner.
+    let (mark, inset) = if staged.video() {
+        (glyph.xsmall(), -space(SpaceStep::Xs, cx))
+    } else {
+        (glyph.small(), space(SpaceStep::Xs, cx))
+    };
+    let chip = div()
+        .absolute()
+        .top(px(inset))
+        .right(px(inset))
+        .rounded(px(999.))
+        .bg(cx.theme().background)
+        .child(control(
+            remove_id,
+            Facts::button(format!("Remove {name}")),
+            mark,
+        ));
+    if staged.video() {
+        return div().relative().child(card).child(chip).into_any_element();
     }
-    card.into_any_element()
+    card.child(chip).into_any_element()
 }
 
 // A click fires inside the window's own update, so it reads the front entity rather than
