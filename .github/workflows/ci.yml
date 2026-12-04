@@ -136,7 +136,7 @@ jobs:
         run: sh scripts/crate-boundaries.sh
 
   linux-clippy:
-    needs: [scope, checks]
+    needs: scope
     if: needs.scope.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -158,7 +158,7 @@ jobs:
       - run: cargo clippy --workspace --locked -- -D warnings
 
   linux-build:
-    needs: [scope, checks]
+    needs: scope
     if: needs.scope.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -206,7 +206,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -230,7 +230,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: >-
           cargo-nextest nextest run --archive-file nextest-archive.tar.zst --extract-to . --extract-overwrite
-          --workspace-remap . --partition "hash:$SHARD/2" --profile ci
+          --workspace-remap . --partition "hash:$SHARD/4" --profile ci
           --failure-output=immediate --status-level=all
           -E 'not test(release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui)'
       - name: Browser page
@@ -240,7 +240,7 @@ jobs:
           sh scripts/browser.sh
 
   linux-arm:
-    needs: [scope, checks]
+    needs: scope
     if: needs.scope.outputs.skip != 'true'
     runs-on: ubuntu-22.04-arm
     timeout-minutes: 45
@@ -269,13 +269,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install lld
-        # The macOS build script links the app binary with ld64.lld. brew exits 1 when llvm's post-install fails, though lld is installed.
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_ANALYTICS: "1"
-          HOMEBREW_NO_ENV_HINTS: "1"
-        run: brew install lld || command -v ld64.lld
       - run: rustup toolchain install --profile minimal
       - run: rustup target add x86_64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -286,7 +279,7 @@ jobs:
         run: cargo check -p kg --target x86_64-apple-darwin --locked
 
   macos-build:
-    needs: [scope, checks]
+    needs: scope
     if: needs.scope.outputs.skip != 'true'
     runs-on: macos-latest
     timeout-minutes: 45
@@ -294,13 +287,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install lld
-        # The macOS build script links the app binary with ld64.lld. brew exits 1 when llvm's post-install fails, though lld is installed.
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_ANALYTICS: "1"
-          HOMEBREW_NO_ENV_HINTS: "1"
-        run: brew install lld || command -v ld64.lld
       - run: rustup toolchain install --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -336,7 +322,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -356,7 +342,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: >-
           cargo-nextest nextest run --archive-file nextest-archive.tar.zst --extract-to . --extract-overwrite
-          --workspace-remap . --partition "hash:$SHARD/2" --profile ci
+          --workspace-remap . --partition "hash:$SHARD/4" --profile ci
           --failure-output=immediate --status-level=all
           -E 'not test(release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui)'
       - name: Browser page
@@ -364,7 +350,7 @@ jobs:
         run: sh scripts/browser.sh
 
   windows-build:
-    needs: [scope, checks]
+    needs: scope
     if: needs.scope.outputs.skip != 'true'
     runs-on: windows-latest
     timeout-minutes: 60
@@ -447,7 +433,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     defaults:
       run:
         shell: bash
@@ -470,7 +456,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: >-
           cargo-nextest nextest run --archive-file nextest-archive.tar.zst --extract-to . --extract-overwrite
-          --workspace-remap . --partition "hash:$SHARD/2" --profile ci
+          --workspace-remap . --partition "hash:$SHARD/4" --profile ci
           --failure-output=immediate --status-level=all
           -E 'not test(release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui)'
 
