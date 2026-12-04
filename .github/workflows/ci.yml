@@ -148,11 +148,7 @@ jobs:
           persist-credentials: false
       - name: Linux build packages
         timeout-minutes: 10
-        run: |
-          sh scripts/apt-update.sh
-          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libvulkan1 libasound2-dev libwebkit2gtk-4.1-dev libgtk-3-dev mold
-          # gcc resolves -fuse-ld=mold to ld.mold. Some packages ship only mold.
-          command -v ld.mold >/dev/null || sudo ln -sf "$(command -v mold)" /usr/local/bin/ld.mold
+        uses: ./.github/actions/linux-packages
       - run: rustup toolchain install --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -174,11 +170,7 @@ jobs:
           persist-credentials: false
       - name: Linux build packages
         timeout-minutes: 10
-        run: |
-          sh scripts/apt-update.sh
-          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libvulkan1 libasound2-dev libwebkit2gtk-4.1-dev libgtk-3-dev mold
-          # gcc resolves -fuse-ld=mold to ld.mold. Some packages ship only mold.
-          command -v ld.mold >/dev/null || sudo ln -sf "$(command -v mold)" /usr/local/bin/ld.mold
+        uses: ./.github/actions/linux-packages
       - run: rustup toolchain install --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -221,11 +213,7 @@ jobs:
           persist-credentials: false
       - name: Linux build packages
         timeout-minutes: 10
-        run: |
-          sh scripts/apt-update.sh
-          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libvulkan1 libasound2-dev libwebkit2gtk-4.1-dev libgtk-3-dev mold
-          # gcc resolves -fuse-ld=mold to ld.mold. Some packages ship only mold.
-          command -v ld.mold >/dev/null || sudo ln -sf "$(command -v mold)" /usr/local/bin/ld.mold
+        uses: ./.github/actions/linux-packages
       # A test runs `cargo tree`; nothing else here compiles.
       - id: nextest
         run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
@@ -264,11 +252,7 @@ jobs:
           persist-credentials: false
       - name: Linux build packages
         timeout-minutes: 10
-        run: |
-          sh scripts/apt-update.sh
-          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libvulkan1 libasound2-dev libwebkit2gtk-4.1-dev libgtk-3-dev mold
-          # gcc resolves -fuse-ld=mold to ld.mold. Some packages ship only mold.
-          command -v ld.mold >/dev/null || sudo ln -sf "$(command -v mold)" /usr/local/bin/ld.mold
+        uses: ./.github/actions/linux-packages
       - run: rustup toolchain install --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -561,6 +545,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: write
+      pull-requests: read
     steps:
       - name: Delete superseded caches
         env:
@@ -573,6 +558,20 @@ jobs:
             --jq '[.[] | select(.key | startswith("v0-rust-"))] | group_by(.key | sub("-[^-]+$"; "")) | .[] | sort_by(.createdAt) | reverse | .[1:][] | .id' \
             | while read -r id; do
               gh cache delete "$id"
+            done
+      - name: Delete a closed pull request's caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          # A Linux job's package cache is keyed by an md5 and saved on the pull request's merge
+          # ref, so the step above never sees it and closing the pull request leaves it behind.
+          gh cache list --limit 100 --json id,ref \
+            --jq '.[] | select(.ref | startswith("refs/pull/")) | "\(.id) \(.ref | split("/")[2])"' \
+            | while read -r id number; do
+              state=$(gh pr view "$number" --json state --jq .state 2>/dev/null || echo CLOSED)
+              if [ "$state" != OPEN ]; then gh cache delete "$id" || true; fi
             done
 
   mutants-base:
@@ -619,11 +618,7 @@ jobs:
           persist-credentials: false
       - name: Linux build packages
         timeout-minutes: 10
-        run: |
-          sh scripts/apt-update.sh
-          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libvulkan1 libasound2-dev libwebkit2gtk-4.1-dev libgtk-3-dev mold
-          # gcc resolves -fuse-ld=mold to ld.mold. Some packages ship only mold.
-          command -v ld.mold >/dev/null || sudo ln -sf "$(command -v mold)" /usr/local/bin/ld.mold
+        uses: ./.github/actions/linux-packages
       - run: rustup toolchain install --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
