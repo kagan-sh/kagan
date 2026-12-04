@@ -413,6 +413,68 @@ fn escape_from_the_new_skill_box_keeps_the_page_on_the_keyboard(cx: &mut TestApp
     assert!(focused, "Escape left the page without the keyboard");
 }
 
+#[gpui_kit::test]
+fn escape_in_a_skill_detail_closes_it_after_the_new_skill_box_was_open(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skills-new");
+    wait_until(cx, |cx| shows(cx, window, "skills-ask"));
+    click(cx, window, "skill-row-kg-cli");
+    wait_until(cx, |cx| shows(cx, window, "skills-back"));
+    cx.simulate_keystrokes(window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "skills-back"));
+    assert!(shows(cx, window, "skills-ask"));
+}
+
+#[gpui_kit::test]
+fn enter_in_the_blank_row_creates_the_skill(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skills-new");
+    cx.run_until_parked();
+    click(cx, window, "skills-blank");
+    cx.run_until_parked();
+    cx.simulate_input(window, "enter-made");
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "skills-back"));
+    assert!(data.path().join("skills/enter-made/SKILL.md").exists());
+}
+
+#[gpui_kit::test]
+fn a_second_create_submit_while_the_first_is_in_flight_is_ignored(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skills-new");
+    cx.run_until_parked();
+    click(cx, window, "skills-blank");
+    cx.run_until_parked();
+    cx.simulate_input(window, "fresh-one");
+    cx.dispatch_keystroke(window, kg_core::parse_key("enter").unwrap());
+    cx.dispatch_keystroke(window, kg_core::parse_key("x").unwrap());
+    cx.dispatch_keystroke(window, kg_core::parse_key("enter").unwrap());
+    wait_until(cx, |cx| shows(cx, window, "skills-back"));
+    assert!(data.path().join("skills/fresh-one/SKILL.md").exists());
+    assert!(!data.path().join("skills/fresh-onex").exists());
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn enter_in_the_ask_row_builds_the_skill(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    plugin_agent(
+        cx,
+        data.path(),
+        "printf 'Ready> '\nread line\nprintf 'SUBMITTED:%s' \"$line\"\nsleep 30",
+    );
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skills-new");
+    wait_until(cx, |cx| shows(cx, window, "skills-ask"));
+    cx.simulate_input(window, "review pull requests");
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| grid_text(cx, &kagan).contains("kg-skill-creator"));
+    assert!(!grid_text(cx, &kagan).contains("SUBMITTED:"));
+}
+
 #[cfg(unix)]
 #[gpui_kit::test]
 fn build_skill_starts_a_personal_thread_with_the_creator_skill(cx: &mut TestAppContext) {

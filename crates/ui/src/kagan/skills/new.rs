@@ -85,6 +85,9 @@ impl Page {
     }
 
     pub(super) fn create(&mut self, cx: &mut Context<Self>) {
+        if self.creating {
+            return;
+        }
         let Some(New::Blank(input)) = self.new.clone() else {
             return;
         };
@@ -98,9 +101,11 @@ impl Page {
             }),
             cx,
         );
+        self.creating = true;
         self.detail_task = Some(cx.spawn(async move |this, cx| {
             let result = made.await;
             _ = this.update(cx, |page, cx| {
+                page.creating = false;
                 match result {
                     Ok(_) => {
                         page.new = None;
