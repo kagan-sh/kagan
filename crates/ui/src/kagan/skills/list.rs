@@ -131,6 +131,16 @@ const TEMPLATES: [SkillTemplate; 4] = [
 ];
 
 fn toolbar(page: &Page, cx: &mut Context<Page>) -> impl IntoElement {
+    // While a row is open, its own action is the filled one; this button only reopens it.
+    let new = Button::new("skills-new-button")
+        .small()
+        .label("New skill")
+        .on_click(cx.listener(|this, _, window, cx| this.start_ask(window, cx)));
+    let new = if page.new.is_some() {
+        new.ghost()
+    } else {
+        new.primary()
+    };
     h_flex()
         .gap(gpui_kit::px(space(SpaceStep::Sm, cx)))
         .child(
@@ -141,15 +151,7 @@ fn toolbar(page: &Page, cx: &mut Context<Page>) -> impl IntoElement {
         )
         .child(filter_menu(page, cx))
         .child(sort_menu(page, cx))
-        .child(control(
-            "skills-new",
-            Facts::button("New skill"),
-            Button::new("skills-new-button")
-                .small()
-                .primary()
-                .label("New skill")
-                .on_click(cx.listener(|this, _, window, cx| this.start_ask(window, cx))),
-        ))
+        .child(control("skills-new", Facts::button("New skill"), new))
 }
 
 // The main path: one question, then a Personal thread whose agent writes and checks the skill.
