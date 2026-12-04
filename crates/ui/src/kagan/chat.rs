@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::time::Instant;
 
 use crate::theme::TypeScale as _;
 use gpui_kit::component::ActiveTheme as _;
@@ -51,6 +52,16 @@ pub(super) struct Editing {
     pub(super) _watch: Subscription,
 }
 
+// The tick strip's state: the pointer is on the track, the scroll top it last saw, when the marks
+// come down again after a scroll, and the task that takes them down.
+#[derive(Default)]
+struct Ticks {
+    hovered: bool,
+    at: Option<(usize, f32)>,
+    until: Option<Instant>,
+    clear: Option<gpui_kit::Task<()>>,
+}
+
 pub(crate) struct ChatView {
     thread: ThreadId,
     kagan: gpui_kit::WeakEntity<Kagan>,
@@ -69,8 +80,7 @@ pub(crate) struct ChatView {
     // the height of the scroll track, which a tick's place in the transcript is mapped onto.
     row_width: Option<f32>,
     track_height: Option<f32>,
-    // The width the tick strip takes while the pointer is on it; None while it keeps the lane.
-    tick_lane: Option<f32>,
+    ticks: Ticks,
     notice: Option<SharedString>,
     sending: Option<gpui_kit::Task<()>>,
     cards: above::Cards,
@@ -172,7 +182,7 @@ impl ChatView {
             working: false,
             row_width: None,
             track_height: None,
-            tick_lane: None,
+            ticks: Ticks::default(),
             notice: None,
             sending: None,
             cards: above::Cards::default(),
@@ -485,7 +495,7 @@ impl ChatView {
         let running = self.running(cx);
         let body = match transcript {
             Some(transcript) => transcript,
-            None => self.transcript(cx).into_any_element(),
+            None => self.transcript(window, cx).into_any_element(),
         };
         let below = composer::bottom(self, answering, running, window, cx);
         // An embed names its thread: two panels can show the same agent's two transcripts.
@@ -523,13 +533,13 @@ impl ChatView {
 }
 
 impl ChatView {
-    fn transcript(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn transcript(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let weak = cx.weak_entity();
         let scroller = self.scroller.clone();
         let muted = cx.theme().muted_foreground;
         let empty = self.transcript.rows.is_empty();
         let empty_text = composer::empty_text(self, cx);
-        let tick_column = ticks::column(self, &weak, cx);
+        let tick_strip = ticks::strip(self, &weak, window, cx);
         // One rhythm for the whole transcript: 8 px at its ends, then 8 px under every top-level
         // row, so a turn, its answer and the next turn read as three blocks. The scroller fills the
         // panel and every row carries the 16 px inset, so the bar sits at the panel's edge and the
@@ -604,7 +614,7 @@ impl ChatView {
                         )
                     }),
             )
-            .children(tick_column)
+            .children(tick_strip)
     }
 
     fn compact(tokens: u64) -> String {

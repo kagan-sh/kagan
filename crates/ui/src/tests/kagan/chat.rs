@@ -9,9 +9,9 @@ use kg_domain::{
 };
 
 use super::{
-    bounds_of, click, disabled, focused_of, hint_of, hover_to, label, open, pending, press_key,
-    row_top, run_shell, selected_of, set_preference, shown, shows, shows_within, thread_record,
-    value_of, wait_until,
+    bounds_of, click, disabled, drag_to, focused_of, hint_of, hover_to, label, open, pending,
+    press, press_key, release, row_top, run_shell, selected_of, set_preference, shown, shows,
+    shows_within, thread_record, value_of, wait_until,
 };
 use crate::tests::sidebar::layout::span;
 
@@ -1476,8 +1476,10 @@ fn a_frame_maps_the_cached_ticks_without_rebuilding_them(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
-fn a_long_transcript_draws_a_tick_for_each_message_sent(cx: &mut TestAppContext) {
+fn a_long_transcript_marks_each_message_sent(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-49"));
+    hover_track(cx, window);
     wait_until(cx, |cx| shows(cx, window, "chat-tick-1"));
     for seq in [1_u64, 3, 27, 49] {
         assert!(shows(cx, window, &format!("chat-tick-{seq}")), "turn {seq}");
@@ -1487,17 +1489,43 @@ fn a_long_transcript_draws_a_tick_for_each_message_sent(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+fn at_rest_only_the_turn_in_view_is_marked(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-49"));
+    let drawn: Vec<u64> = (0..25_u64)
+        .map(|turn| 2 * turn + 1)
+        .filter(|seq| mark_rendered(cx, window, &format!("chat-tick-{seq}")))
+        .collect();
+    assert_eq!(
+        drawn,
+        [49],
+        "the turn in view alone, not a column of dashes"
+    );
+    assert_eq!(selected_of(cx, window, "chat-tick-49"), Some(true));
+}
+
+#[gpui_kit::test]
+fn hovering_the_track_reveals_every_turn(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-49"));
+    assert!(!shows(cx, window, "chat-tick-1"), "the marks are down");
+    hover_track(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-1"));
+}
+
+#[gpui_kit::test]
 fn a_tick_sits_at_its_message_share_of_the_track(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(92));
-    wait_until(cx, |cx| shows(cx, window, "chat-tick-183"));
+    let (_kagan, window, _data) = show_chat_with(cx, turns(30));
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-59"));
+    hover_track(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-1"));
     let track = bounds_of(cx, window, "chat-ticks");
     let track_top = track.origin.y.as_f32();
     let track_height = track.size.height.as_f32();
-    // 92 turns make 184 rows, and the person's message of turn k is row 2k.
-    for turn in [0_usize, 1, 45, 91] {
+    // 30 turns make 60 rows, and the person's message of turn k is row 2k.
+    for turn in [0_u16, 1, 15, 29] {
         let name = format!("chat-tick-{}", 2 * turn + 1);
-        let row = f32::from(u16::try_from(2 * turn).unwrap());
-        let want = track_top + track_height * row / 184.;
+        let want = track_top + track_height * f32::from(2 * turn) / 60.;
         let got = row_top(cx, window, &name);
         assert!(
             (got - want).abs() < 0.6,
@@ -1513,6 +1541,9 @@ fn a_tick_sits_at_its_message_share_of_the_track(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn crowded_ticks_merge_and_name_the_first_and_the_count(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(cx, turns(1000));
+    // The tail's mark stands for the turns merged into it, so it carries an earlier one's name.
+    wait_until(cx, |cx| shows(cx, window, "chat-ticks"));
+    hover_track(cx, window);
     wait_until(cx, |cx| shows(cx, window, "chat-tick-1"));
     let drawn: Vec<String> = (0..1000_u64)
         .map(|turn| format!("chat-tick-{}", 2 * turn + 1))
@@ -1523,13 +1554,13 @@ fn crowded_ticks_merge_and_name_the_first_and_the_count(cx: &mut TestAppContext)
         "{} marks for 1000 messages",
         drawn.len()
     );
-    // Merged marks sit at least the 6 px minimum apart, which is what caps the strip's count.
+    // Merged marks sit at least the 8 px minimum apart, which is what caps the strip's count.
     let mut last: Option<f32> = None;
     for name in &drawn {
         let top = row_top(cx, window, name);
         if let Some(last) = last {
             assert!(
-                top - last >= 5.9,
+                top - last >= 7.9,
                 "{name} sits {:.2} px after the mark before it",
                 top - last
             );
@@ -1565,7 +1596,7 @@ fn the_tick_in_view_follows_the_scroll(cx: &mut TestAppContext) {
     })
     .unwrap();
     wait_until(cx, |cx| {
-        shows(cx, window, "chat-tick-49") && selected_of(cx, window, "chat-tick-49") == Some(false)
+        selected_of(cx, window, "chat-tick-49") != Some(true)
     });
     let active: Vec<u64> = (0..25_u64)
         .map(|turn| 2 * turn + 1)
@@ -1588,24 +1619,26 @@ fn a_tick_brings_its_message_into_view_and_is_the_turn_in_view(cx: &mut TestAppC
         !shows(cx, window, "chat-message-1"),
         "the first message is far above the tail"
     );
+    hover_track(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-1"));
     click(cx, window, "chat-tick-1");
     wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
     assert_eq!(selected_of(cx, window, "chat-tick-1"), Some(true));
-    assert_eq!(selected_of(cx, window, "chat-tick-49"), Some(false));
+    assert_ne!(selected_of(cx, window, "chat-tick-49"), Some(true));
 }
 
 #[gpui_kit::test]
-fn a_click_anywhere_on_the_strip_takes_its_nearest_message(cx: &mut TestAppContext) {
+fn a_click_below_the_dash_still_takes_its_message(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-tick-49"));
+    hover_track(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-1"));
+    let mark = bounds_of(cx, window, "chat-tick-1");
     cx.update_window(window, |_, window, cx| {
-        let track = crate::ui_registry::find(window, &ElementId::Name("chat-ticks".into()))
-            .expect("the tick strip")
-            .bounds;
-        // 6 px below the track's top is inside the first tick's band, not on its 2 px mark.
+        // 6 px below the 2 px dash is still inside its band.
         crate::ui_dispatch::click_at(
             window,
-            gpui_kit::point(track.center().x, track.origin.y + gpui_kit::px(6.)),
+            gpui_kit::point(mark.center().x, mark.origin.y + gpui_kit::px(6.)),
             cx,
         );
     })
@@ -1615,20 +1648,80 @@ fn a_click_anywhere_on_the_strip_takes_its_nearest_message(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
-fn the_strip_widens_under_the_pointer(cx: &mut TestAppContext) {
+fn a_mark_and_its_target_leave_the_thumb_alone(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-tick-49"));
-    let strip = bounds_of(cx, window, "chat-ticks");
-    let narrow = strip.size.width.as_f32();
+    hover_track(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-1"));
+    let track = bounds_of(cx, window, "chat-ticks");
+    let mark = bounds_of(cx, window, "chat-tick-1");
+    // The kit's thumb keeps the 4 px nearest the panel edge and 8 while the pointer is on it, so
+    // a mark and its hit box must stay in the 4 px toward the words.
+    assert!(
+        mark.right() <= track.right() - gpui_kit::px(8.),
+        "the mark runs into the thumb's lane: {mark:?}"
+    );
+    assert!(mark.left() >= track.left(), "the mark stays on the track");
+}
+
+#[gpui_kit::test]
+fn a_press_on_the_thumb_still_drags_it(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-49"));
+    let track = bounds_of(cx, window, "chat-ticks");
+    // At the tail the thumb's bottom sits on the track's bottom. Press 12 px in from the panel
+    // edge, inside the lane the kit's thumb keeps, and drag it up.
+    let from = gpui_kit::point(
+        track.right() - gpui_kit::px(12.),
+        track.bottom() - gpui_kit::px(10.),
+    );
+    let to = gpui_kit::point(from.x, from.y - gpui_kit::px(200.));
+    hover_to(cx, window, from);
+    press(cx, window, from, 1, gpui_kit::Modifiers::default());
+    drag_to(
+        cx,
+        window,
+        gpui_kit::point(from.x, from.y - gpui_kit::px(8.)),
+    );
+    drag_to(cx, window, to);
+    release(cx, window, to, 1, gpui_kit::Modifiers::default());
+    let (_, top, _) = cx.update(|cx| {
+        kagan
+            .read(cx)
+            .chat_view()
+            .expect("chat")
+            .read(cx)
+            .scroller_state(cx)
+    });
+    // A drag moves the transcript partway; a mark's click would take its row to the top, and a
+    // stray track click would leave the tail where it was.
+    assert!(
+        (20..41).contains(&top),
+        "the thumb's drag left row {top} at the top, not the tail or a mark's row"
+    );
+}
+
+// Whether the mark is in the frame at all, painted or not: a mark left in at rest would still
+// take a press and show a tooltip.
+fn mark_rendered(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> bool {
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into())).is_some()
+    })
+    .unwrap()
+}
+
+// The marks come up while the pointer is on the track, so hover it in the lane the kit's thumb
+// keeps: the marks' own lane starts 4 px further in.
+fn hover_track(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    let track = bounds_of(cx, window, "chat-ticks");
     hover_to(
         cx,
         window,
-        gpui_kit::point(strip.center().x, strip.origin.y + gpui_kit::px(8.)),
+        gpui_kit::point(
+            track.left() + gpui_kit::px(4.5),
+            track.origin.y + gpui_kit::px(8.),
+        ),
     );
-    wait_until(cx, |cx| {
-        bounds_of(cx, window, "chat-ticks").size.width.as_f32() > narrow
-    });
-    assert_eq!(narrow, 6., "the strip leaves the thumb's 6 px lane");
 }
 
 #[gpui_kit::test]
