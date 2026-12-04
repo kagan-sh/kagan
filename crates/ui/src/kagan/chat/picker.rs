@@ -47,12 +47,15 @@ impl Trigger {
         }
     }
 
-    // The line a list with nothing in it draws: only a file list can be unread.
-    fn nothing(self, files: &Files) -> &'static str {
+    // What a file list says about the folder it reads, under the groups: the folder may still be
+    // read, or git may list nothing in it, and either way the person is told which.
+    fn note(self, files: &Files) -> Option<&'static str> {
         match (self, files) {
-            (Self::Command, _) => "This agent offers no commands.",
-            (Self::File, Files::Idle | Files::Loading { .. }) => "Reading files…",
-            (Self::File, Files::Loaded(_)) => "No files git lists here.",
+            (Self::Command, _) => None,
+            (Self::File, Files::Idle | Files::Loading { .. }) => Some("Reading files…"),
+            (Self::File, Files::Loaded(files)) => {
+                files.is_empty().then_some("No files git lists here.")
+            }
         }
     }
 }
@@ -119,6 +122,7 @@ pub(super) struct Choice {
 pub(super) enum Line {
     Header(&'static str),
     Row(usize),
+    Note(&'static str),
 }
 
 pub(super) struct Picker {
@@ -126,7 +130,8 @@ pub(super) struct Picker {
     pub(super) search: Search<Choice>,
     pub(super) lines: Vec<Line>,
     pub(super) scroll: UniformListScrollHandle,
-    pub(super) empty: &'static str,
+    /// What a file list says about its folder, under the groups.
+    pub(super) note: Option<&'static str>,
 }
 
 fn keeps(choice: &Choice, needle: &str) -> bool {
@@ -163,11 +168,17 @@ pub(super) fn token(text: &str, caret: usize) -> Option<(Trigger, Range<usize>, 
         .char_indices()
         .find(|(_, ch)| ch.is_whitespace())
         .map_or(text.len(), |(index, _)| start + index);
-    Some((trigger, start..end, &text[start + 1..caret]))
+    // A caret at the trigger itself is not inside the token, so there is no query to read.
+    Some((trigger, start..end, text.get(start + 1..caret)?))
 }
 
 impl Picker {
-    fn new(trigger: Trigger, choices: Vec<Choice>, query: &str, empty: &'static str) -> Self {
+    fn new(
+        trigger: Trigger,
+        choices: Vec<Choice>,
+        query: &str,
+        note: Option<&'static str>,
+    ) -> Self {
         let mut search = Search::default();
         search.set_all(choices, keeps);
         search.search(query, keeps);
@@ -176,7 +187,7 @@ impl Picker {
             search,
             lines: Vec::new(),
             scroll: UniformListScrollHandle::default(),
-            empty,
+            note,
         };
         picker.relist();
         picker
@@ -194,6 +205,7 @@ impl Picker {
             }
             self.lines.push(Line::Row(index));
         }
+        self.lines.extend(self.note.map(Line::Note));
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
     }
 
@@ -236,6 +248,23 @@ impl ChatView {
         }
     }
 
+    // A later command list replaces the rows of a list already open, so `/` never shows a stale
+    // snapshot the agent has moved past.
+    pub(super) fn refresh_commands(&mut self) {
+        if self
+            .picker
+            .as_ref()
+            .is_none_or(|picker| picker.trigger != Trigger::Command)
+        {
+            return;
+        }
+        let choices = self.command_choices();
+        if let Some(picker) = self.picker.as_mut() {
+            picker.search.set_all(choices, keeps);
+            picker.relist();
+        }
+    }
+
     // The hint a picked command asks for, while the draft still leads with that command.
     pub(super) fn command_hint(&self, prompt: &str) -> Option<&str> {
         let (name, hint) = self.command_hint.as_ref()?;
@@ -249,8 +278,8 @@ impl ChatView {
             Trigger::Command => self.command_choices(),
             Trigger::File => self.mention_choices(cx),
         };
-        let empty = trigger.nothing(&self.files);
-        self.picker = Some(Picker::new(trigger, choices, query, empty));
+        let note = trigger.note(&self.files);
+        self.picker = Some(Picker::new(trigger, choices, query, note));
         if trigger == Trigger::File && matches!(self.files, Files::Idle) {
             self.load_files(cx);
         }
@@ -374,13 +403,13 @@ impl ChatView {
                 _ = this.update(cx, |this, cx| {
                     this.files = Files::Loaded(files);
                     let choices = this.mention_choices(cx);
-                    let empty = Trigger::File.nothing(&this.files);
+                    let note = Trigger::File.note(&this.files);
                     if let Some(picker) = this
                         .picker
                         .as_mut()
                         .filter(|picker| picker.trigger == Trigger::File)
                     {
-                        picker.empty = empty;
+                        picker.note = note;
                         picker.search.set_all(choices, keeps);
                         picker.relist();
                     }
@@ -503,6 +532,7 @@ impl ChatView {
         let picker = self.picker.as_ref()?;
         match *picker.lines.get(index)? {
             Line::Header(group) => Some((Line::Header(group), None, false)),
+            Line::Note(text) => Some((Line::Note(text), None, false)),
             Line::Row(row) => {
                 let choice = picker.search.matches.get(row)?.clone();
                 Some((Line::Row(row), Some(choice), picker.search.cursor == row))

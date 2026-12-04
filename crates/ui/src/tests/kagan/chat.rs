@@ -4493,6 +4493,305 @@ fn an_at_lists_the_threads_and_the_projects_before_the_files(cx: &mut TestAppCon
     );
 }
 
+// The caret at the trigger itself is not in the token: Enter keeps the draft and closes the list
+// rather than reading a query from before the trigger.
+#[gpui_kit::test]
+fn enter_at_the_trigger_keeps_the_draft_and_closes_the_list(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "home".into(),
+            window: 0,
+        },
+    );
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
+    assert_eq!(value_of(cx, window, "chat-prompt").as_deref(), Some("/"));
+}
+
+#[gpui_kit::test]
+fn escape_at_the_trigger_keeps_the_draft_and_the_app(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "home".into(),
+            window: 0,
+        },
+    );
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "escape".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
+    assert_eq!(value_of(cx, window, "chat-prompt").as_deref(), Some("/"));
+}
+
+// An agent's hint can be longer than the row: it is cut, and the command's name keeps its room.
+#[gpui_kit::test]
+fn a_long_agent_hint_keeps_the_name_in_its_row(cx: &mut TestAppContext) {
+    let hint = "a very long hint that should not push the name out of the row or paint outside it, and it keeps going for a while yet";
+    let long = EventKind::Commands {
+        commands: vec![ThreadCommand {
+            name: "hint-heavy".into(),
+            description: "A command with a long hint".into(),
+            hint: Some(hint.into()),
+        }],
+    };
+    let (_kagan, window, _data) = show_running_chat(cx, vec![long]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-hint-heavy"));
+    let row = bounds_of(cx, window, "chat-command-row-hint-heavy");
+    let hint = bounds_of(cx, window, "chat-command-hint-hint-heavy");
+    assert!(
+        hint.size.width.as_f32() <= row.size.width.as_f32(),
+        "the hint is no wider than its row: {hint:?} in {row:?}"
+    );
+    assert!(
+        (hint.right() - row.right()).as_f32() <= 0.5,
+        "the hint stays inside the card's edge: {hint:?} in {row:?}"
+    );
+    let name = bounds_of(cx, window, "chat-command-name-hint-heavy");
+    assert!(
+        name.size.width.as_f32() > 0.,
+        "the command's name keeps its width: {name:?}"
+    );
+}
+
+// One panel at a time: a chip's menu takes the place of the list open over the box.
+#[gpui_kit::test]
+fn a_chip_menu_closes_the_list_it_opens_over(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![
+            commands(),
+            mode("default", &[("default", "Ask"), ("plan", "Plan")]),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    click(cx, window, "chat-option-mode");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
+    assert!(
+        !shows(cx, window, "chat-picker-overlay"),
+        "the menu is the one panel open"
+    );
+}
+
+// The permission card is the one thing to do, so a list open over the box goes with it.
+#[gpui_kit::test]
+fn a_question_card_closes_the_list_it_takes_the_place_of(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_running_chat(cx, vec![commands()]);
+    let id = ThreadId("thr_chat".into());
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    let asked = PendingInteraction {
+        id: PendingInteractionId("pn_2".into()),
+        thread_id: id.clone(),
+        title: "opencode wants to run a command".into(),
+        options: permission_options(),
+        fields: None,
+        created_at: Timestamp(2),
+    };
+    kg_store::Store::open(data.path().join("kagan.sqlite3"))
+        .unwrap()
+        .put_pending_interaction(&asked)
+        .unwrap();
+    // An event for the thread is what makes the attention list read it, as a live permission is.
+    emit(
+        cx,
+        Event {
+            thread_id: id,
+            seq: 9,
+            at: Timestamp(2),
+            kind: commands(),
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-approval-pn_2"));
+    assert!(
+        !shows(cx, window, "chat-picker-overlay"),
+        "the card is the one panel open"
+    );
+}
+
+// A list cut at the card's cap says how many rows it holds, so a short view never reads as all.
+#[gpui_kit::test]
+fn the_count_line_says_how_many_of_a_long_list_show(cx: &mut TestAppContext) {
+    let many = EventKind::Commands {
+        commands: (1..=20)
+            .map(|index| ThreadCommand {
+                name: format!("c{index:02}"),
+                description: format!("Command {index}"),
+                hint: None,
+            })
+            .collect(),
+    };
+    let (_kagan, window, _data) = show_running_chat(cx, vec![many]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-c01"));
+    assert_eq!(
+        value_of(cx, window, "chat-picker-count").as_deref(),
+        Some("20 commands, 9 shown"),
+        "the card shows nine of the twenty rows, and says so"
+    );
+}
+
+// Tab picks the highlighted command, as Enter does.
+#[gpui_kit::test]
+fn tab_picks_the_command_too(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "tab".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("/compact ")
+    );
+}
+
+// A later command list from the agent refreshes a list already open.
+#[gpui_kit::test]
+fn a_later_command_list_refreshes_the_open_one(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    let id = ThreadId("thr_chat".into());
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    emit(
+        cx,
+        Event {
+            thread_id: id,
+            seq: 9,
+            at: Timestamp(2),
+            kind: EventKind::Commands {
+                commands: vec![ThreadCommand {
+                    name: "new-one".into(),
+                    description: "Arrived while the list was open".into(),
+                    hint: None,
+                }],
+            },
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-new-one"));
+    assert!(
+        !shows(cx, window, "chat-command-row-compact"),
+        "the open list is the newest command list, not the one it opened with"
+    );
+}
+
+// A folder git lists nothing in explains its missing Files group instead of leaving it out.
+fn plain_folder_chat(cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir) {
+    let (_kagan, window, data) = open(cx);
+    std::fs::create_dir_all(data.path().join("worktree")).unwrap();
+    let id = seed_thread_in(
+        data.path(),
+        Some(kg_domain::EnvironmentId("env_chat".into())),
+        Vec::new(),
+    );
+    kg_store::Store::open(data.path().join("kagan.sqlite3"))
+        .unwrap()
+        .set_thread_status(&id, ThreadStatus::Active, Timestamp(2))
+        .unwrap();
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    (window, data)
+}
+
+#[gpui_kit::test]
+fn an_at_in_a_folder_git_lists_nothing_says_so(cx: &mut TestAppContext) {
+    let (window, _data) = plain_folder_chat(cx);
+    ui(
+        cx,
+        UiOp::Type {
+            text: "@".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| {
+        label(cx, window, "chat-picker-empty") == "No files git lists here."
+    });
+    assert!(
+        shows(cx, window, "chat-picker-group-projects"),
+        "the groups a list still offers stay above the note"
+    );
+}
+
 #[gpui_kit::test]
 fn a_sent_files_mention_reads_as_a_chip_in_the_transcript(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(

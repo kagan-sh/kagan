@@ -403,6 +403,40 @@ async fn a_mention_reaches_the_agent_as_a_resource_link(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+async fn a_thread_or_project_kagan_has_no_record_of_stays_words(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_unknown"], &[turn(&["ok"], "end_turn")]);
+    std::fs::write(agent.path("modes"), "record_prompt").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "read @thread:thr_missing and @project:prj_missing", cx).await;
+    let kinds = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+
+    let prompt = read_json(&agent.path("prompt.json"), cx);
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    assert_eq!(
+        blocks.len(),
+        1,
+        "an id kagan has no thread or project for is not a link: {blocks:?}"
+    );
+    let attachments: Vec<kg_domain::Attachment> = kinds
+        .iter()
+        .find_map(|kind| match kind {
+            EventKind::Message {
+                role: Role::User,
+                attachments,
+                ..
+            } => Some(attachments.clone()),
+            _ => None,
+        })
+        .expect("the user message");
+    assert!(
+        attachments.is_empty(),
+        "the message carries no attachment: {attachments:?}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
 async fn a_thread_a_project_and_a_folder_reach_the_agent_where_it_can_open_them(
     cx: &mut TestAppContext,
 ) {

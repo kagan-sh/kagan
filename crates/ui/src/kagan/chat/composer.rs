@@ -148,6 +148,8 @@ pub(super) fn composer(
     let place = match view.asked(cx) {
         Some((asked, total)) => {
             view.asking = true;
+            // The card is the one thing to do, so a list left open over the box goes with it.
+            view.picker = None;
             asked_card(view, asked, total, window, cx)
         }
         None => boxed(view, &shown, &hint, cx),

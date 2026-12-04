@@ -296,7 +296,7 @@ pub enum Role {
     Agent,
 }
 
-/// A file or image sent with a user message.
+/// A file, image or named thing sent with a user message.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",

@@ -554,8 +554,7 @@ fn described(
                         .map(|thread| thread.read(cx).record().title.clone())
                 })
                 .ok()
-                .flatten()
-                .unwrap_or_else(|| id.clone());
+                .flatten()?;
             Some(mention::Mention {
                 name: title,
                 title: format!("thread {id}"),
@@ -574,8 +573,7 @@ fn described(
                         .map(|project| project.read(cx).record().name.clone())
                 })
                 .ok()
-                .flatten()
-                .unwrap_or_else(|| id.clone());
+                .flatten()?;
             Some(mention::Mention {
                 name: title,
                 title: format!("project {id}"),

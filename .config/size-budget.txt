@@ -13,7 +13,7 @@ target 35000
 # Cost: the compact ThreadStatus adds 24 product lines on top of main (84175, after #154), in crates/ui/src/components: the shared method helpers and the compact call. The ceiling is set to the branch count, and decision 276 records it.
 # Cost: product Rust went from main's 84147 to 91967 (+7820). Decision 279 records it.
 # Cost: product Rust went from main's 92019 to 92570 (+551): the new-thread form's one column and control height, the chat's transcript rail and rhythm, its one-line box, the block indicator, one chip per option group and the searchable overlay. Decision 289 records it, and decision 290 records the chat polish's share.
-ceiling 97084
+ceiling 97189
 # Cost: product Rust went from main's 92019 to 92570 (+551), of which the chat polish is the one-rail body wrapper and the row rhythm, the box's one-line start and six-line clamp, the block indicator, the chips per group and the searchable overlay. Decision 290 records it.
 allow_expect 9
 crates/plugins/src/runtime/ui_host.rs 630
@@ -29,3 +29,4 @@ crates/core/src/thread/acp/client.rs 623
 crates/core/src/thread/acp/mod.rs 681
 # Cost: product Rust went from main's 95857 to 96736 (+879): the commands event and its mapper, the thread file list and its git read, the two prompt lists and their keys, the mention reader in the ACP client, the message's file chip, and the tests that hold them. Decision 306 records it.
 # Cost: the pickers' fix round went from main's 95768 to 97084 (+1316): the rows' groups and marks, the scroll, the whole-token pick and the focus it gives back, the thread, project and folder targets of a mention, and the tests that hold them. Decision 306 records it.
+# Cost: the pickers' review round 3 went from main's 95768 to 97189 (+1421): the trigger-caret fix, the bounded hint, one panel at a time, the pick's own fill, the count and folder notes, the open list's refresh, and the tests that hold them. Decision 306 records it.

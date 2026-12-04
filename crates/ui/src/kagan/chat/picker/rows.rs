@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 
 use super::super::{ChatView, option_menu};
-use super::{Choice, Kind, Line, Trigger};
+use super::{Choice, Kind, Line, Picker, Trigger};
 use crate::theme::{TypeScale as _, control_height};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -18,6 +18,10 @@ use crate::ui_registry::Facts;
 const ROW: f32 = 32.;
 // The list's cap: the frame's, less the count line and the inset at each end.
 const LIST: f32 = option_menu::HEIGHT - 40.;
+// The lines a capped list holds, for the count line's "shown".
+const SHOWN: usize = 10;
+// The agent's hint gives way before the command's name: it is cut at this width.
+const HINT: f32 = 160.;
 const NO_COMMAND: &str = "No command matches.";
 const NO_FILE: &str = "No file matches.";
 
@@ -27,23 +31,13 @@ pub(crate) fn card(
     cx: &mut Context<ChatView>,
 ) -> Option<AnyElement> {
     let picker = view.picker.as_ref()?;
-    let query = !picker.search.query.is_empty();
-    let count = query.then(|| {
-        option_menu::count(
-            "chat-picker-count",
-            picker.search.matches.len(),
-            picker.search.all.len(),
-            cx,
-        )
-    });
+    let count =
+        (!picker.search.query.is_empty() || picker.lines.len() > SHOWN).then(|| count(picker, cx));
     let body = if picker.lines.is_empty() {
-        let text = if picker.search.all.is_empty() {
-            picker.empty
-        } else {
-            match picker.trigger {
-                Trigger::Command => NO_COMMAND,
-                Trigger::File => NO_FILE,
-            }
+        let text = match picker.trigger {
+            Trigger::Command if picker.search.all.is_empty() => "This agent offers no commands.",
+            Trigger::Command => NO_COMMAND,
+            Trigger::File => NO_FILE,
         };
         nothing(text, cx)
     } else {
@@ -59,6 +53,7 @@ pub(crate) fn card(
                             .ok()??;
                         Some(match (line, choice) {
                             (Line::Header(group), _) => header(group, cx),
+                            (Line::Note(text), _) => note(text, cx),
                             (Line::Row(index), Some(choice)) => {
                                 row(&choice, selected, index, &rows, cx)
                             }
@@ -89,6 +84,31 @@ pub(crate) fn card(
     ))
 }
 
+// The line over the rows: how many the query leaves, or, with no query, the whole count and how
+// many of it the card is showing, so a list cut at the cap never looks complete.
+fn count(picker: &Picker, cx: &App) -> AnyElement {
+    let text = if picker.search.query.is_empty() {
+        let shown = picker
+            .lines
+            .iter()
+            .take(SHOWN)
+            .filter(|line| matches!(line, Line::Row(_)))
+            .count();
+        let noun = match picker.trigger {
+            Trigger::Command => "commands",
+            Trigger::File => "mentions",
+        };
+        format!("{} {noun}, {shown} shown", picker.search.all.len())
+    } else {
+        format!(
+            "{} of {}",
+            picker.search.matches.len(),
+            picker.search.all.len()
+        )
+    };
+    option_menu::count_line("chat-picker-count", "Count", text, cx)
+}
+
 fn nothing(text: &'static str, cx: &App) -> AnyElement {
     div()
         .id("chat-picker-empty")
@@ -96,6 +116,23 @@ fn nothing(text: &'static str, cx: &App) -> AnyElement {
         .py_2()
         .px_2()
         .type_small(cx)
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
+        .into_any_element()
+}
+
+// A file list's own line about its folder, under the groups: it keeps the row height the list
+// assumes of every line.
+fn note(text: &'static str, cx: &App) -> AnyElement {
+    div()
+        .id("chat-picker-empty")
+        .ui_observe_as(Facts::label(text.to_owned(), text.to_owned()))
+        .h(px(ROW))
+        .w_full()
+        .px_2()
+        .flex()
+        .items_center()
+        .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()
@@ -130,24 +167,32 @@ fn row(
     let label = SharedString::from(choice.label.clone());
     let clicked = weak.clone();
     let observed = choice.label.clone();
+    let name = choice.label.clone();
     div()
         .id(gpui_kit::ElementId::Name(
             format!("chat-{}-row-{}", choice.kind.prefix(), choice.key).into(),
         ))
         .h(px(ROW))
         .w_full()
+        .overflow_hidden()
         .px_2()
         .flex()
         .items_center()
         .gap_2()
-        .when(selected, |row| row.bg(cx.theme().list_hover))
-        .hover(|row| row.bg(cx.theme().list_hover))
+        .when(selected, |row| row.bg(cx.theme().sidebar_accent))
+        .when(!selected, |row| {
+            row.hover(|row| row.bg(cx.theme().list_hover))
+        })
         .on_click(move |_, window, cx| {
             _ = clicked.update(cx, |this, cx| this.pick_index(index, window, cx));
         })
         .child(Icon::new(choice.kind.icon()).xsmall().text_color(muted))
         .child(
             div()
+                .id(gpui_kit::ElementId::Name(
+                    format!("chat-{}-name-{}", choice.kind.prefix(), choice.key).into(),
+                ))
+                .ui_observe_as(Facts::label(name.clone(), name))
                 .min_w_0()
                 .overflow_hidden()
                 .text_ellipsis()
@@ -178,7 +223,11 @@ fn row(
                     format!("chat-{}-hint-{}", choice.kind.prefix(), choice.key).into(),
                 ))
                 .ui_observe_as(Facts::label(hint.clone(), hint.clone()))
-                .flex_none()
+                .max_w(px(HINT))
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
                 .type_caption(cx)
                 .text_color(muted)
                 .child(hint)

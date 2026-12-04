@@ -193,14 +193,24 @@ pub(super) fn overlay(
 
 /// How many rows a query leaves, out of all of them.
 pub(super) fn count(id: &'static str, shown: usize, total: usize, cx: &App) -> AnyElement {
+    count_line(id, "Matches", format!("{shown} of {total}"), cx)
+}
+
+/// A count line over a list: one muted caption on the rows' own left edge.
+pub(super) fn count_line(
+    id: &'static str,
+    name: &'static str,
+    text: String,
+    cx: &App,
+) -> AnyElement {
     div()
         .id(id)
-        .ui_observe_as(Facts::label("Matches", format!("{shown} of {total}")))
+        .ui_observe_as(Facts::label(name, text.clone()))
         .px_2()
         .pb_1()
         .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
-        .child(format!("{shown} of {total}"))
+        .child(text)
         .into_any_element()
 }
 
@@ -274,6 +284,8 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // One panel at a time: the chip's menu takes the place of any list left open over the box.
+        self.picker = None;
         let menu = Menu::new(option, window, cx);
         menu.focus(window, cx);
         self.option_menu = Some(menu);

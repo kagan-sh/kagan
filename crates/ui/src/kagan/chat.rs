@@ -12,7 +12,7 @@ use gpui_kit::{
     StyleRefinement, Styled as _, Subscription, Window, div, px,
 };
 use kg_core::{Workspace, WorkspaceEvent};
-use kg_domain::{Event, Op, ThreadId, ThreadOp, program_label};
+use kg_domain::{Event, EventKind, Op, ThreadId, ThreadOp, program_label};
 
 use crate::kagan::attention;
 use crate::kagan::{CancelTurn, Kagan};
@@ -302,6 +302,9 @@ impl ChatView {
             let _ = self.scroller.update(cx, |state, cx| {
                 state.remeasure_items(from.min(count)..count, cx)
             });
+        }
+        if matches!(&event.kind, EventKind::Commands { .. }) {
+            self.refresh_commands();
         }
         cx.notify();
     }
