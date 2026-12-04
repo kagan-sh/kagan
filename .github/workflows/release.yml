@@ -235,12 +235,6 @@ jobs:
         with:
           ref: ${{ needs.tag.outputs.sha }}
           persist-credentials: false
-      - name: macOS linker
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_ANALYTICS: "1"
-          HOMEBREW_NO_ENV_HINTS: "1"
-        run: brew install lld
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
           cache: false

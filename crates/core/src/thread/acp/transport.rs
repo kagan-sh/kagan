@@ -312,9 +312,14 @@ pub(super) async fn pump(
             match lines.try_recv() {
                 Ok(line) => {
                     heard = Instant::now();
-                    if frames
-                        .unbounded_send(TransportFrame::parse_json(&line))
-                        .is_err()
+                    // A line that is not a message is the agent printing for itself, such as a
+                    // test harness's summary as it ends. It is not asking anything, so there is
+                    // nothing to answer, and an answer would be a write to a pipe the ending
+                    // agent may have closed: that failed write is then reported as its failure.
+                    if let TransportFrame::Single(message) = TransportFrame::parse_json(&line)
+                        && frames
+                            .unbounded_send(TransportFrame::Single(message))
+                            .is_err()
                     {
                         return Ok(());
                     }

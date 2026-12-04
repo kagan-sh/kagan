@@ -6,7 +6,7 @@ When sources disagree, the code and its tests win, then this file, then `docs/`.
 
 ## Build and test
 
-- Rust 1.100.1 is pinned in `rust-toolchain.toml`. macOS links with `ld64.lld`, so run `brew install lld` first; Linux and Windows prerequisites are in `book/src/start.md`.
+- Rust 1.100.1 is pinned in `rust-toolchain.toml`. macOS links with Apple's `ld` from the Xcode command line tools (Xcode 15 or later); Linux and Windows prerequisites are in `book/src/start.md`.
 - `cargo t` is the alias for the pinned nextest (`cargo bin cargo-nextest run`; install `cargo-run-bin` once). Run `cargo t --workspace --locked`; one crate or test with `cargo t -p kg-core <filter>`. Plain `cargo test` is not the gate: it runs a crate's tests in one process, so a `static` set by one test leaks into the next (the `CONFIRMED` flag in `crates/ui/src/kagan/quit.rs`). A test that only fails under `cargo test` is not a bug to fix.
 - Before a pull request, run: `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo t --workspace --locked`.
 - `too_many_lines` (over 100 lines, `clippy.toml`) fails CI: split the function. An `#[allow]` or `#[expect]` needs a `reason` and counts against `allow_expect` in the size budget.
