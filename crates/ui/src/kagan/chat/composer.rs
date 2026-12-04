@@ -27,12 +27,24 @@ pub(super) const COLUMN: f32 = 760.;
 impl ChatView {
     // One of the agent's modes or options, from the chip's menu. A refusal stays with the box.
     pub(super) fn choose(&mut self, option: String, value: String, cx: &mut Context<Self>) {
-        let name = self
+        // The refusal names the group and the value the person chose, so it says what did not
+        // change rather than only which group did.
+        let (name, picked) = self
             .transcript
             .options
             .iter()
             .find(|known| known.id == option)
-            .map_or_else(|| option.clone(), |known| known.name.clone());
+            .map_or_else(
+                || (option.clone(), value.clone()),
+                |known| {
+                    let picked = known
+                        .values
+                        .iter()
+                        .find(|offered| offered.value == value)
+                        .map_or_else(|| value.clone(), |offered| offered.name.clone());
+                    (known.name.clone(), picked)
+                },
+            );
         let choose = Workspace::dispatch(
             Op::Thread(ThreadOp::Option {
                 id: self.thread.clone(),
@@ -46,7 +58,7 @@ impl ChatView {
                 return;
             };
             _ = this.update(cx, |this, cx| {
-                this.notice = Some(format!("Could not change {name}: {error}").into());
+                this.notice = Some(format!("Could not change {name} to {picked}: {error}").into());
                 cx.notify();
             });
         })
@@ -153,7 +165,7 @@ pub(super) fn composer(
             view.asking = true;
             asked_card(view, asked, total, window, cx)
         }
-        None => boxed(view, &shown, &hint, cx),
+        None => boxed(view, &shown, &hint, window, cx),
     };
     v_flex()
         .flex_none()
@@ -197,7 +209,13 @@ fn asked_card(
     )
 }
 
-fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatView>) -> AnyElement {
+fn boxed(
+    view: &mut ChatView,
+    shown: &Shown,
+    hint: &str,
+    window: &Window,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
     let border = if shown.focused {
         cx.theme().accent
     } else {
@@ -252,7 +270,7 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
                 .text_color(cx.theme().danger)
                 .child(notice)
         }))
-        .child(toolbar(view, shown, cx))
+        .child(toolbar(view, shown, window, cx))
         .into_any_element()
 }
 
@@ -281,7 +299,12 @@ fn area(view: &ChatView, stopped: bool, hint: &str, cx: &App) -> impl IntoElemen
     )
 }
 
-fn toolbar(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> AnyElement {
+fn toolbar(
+    view: &mut ChatView,
+    shown: &Shown,
+    window: &Window,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
     let menu = if shown.turn.running() || shown.archived {
         None
     } else {
@@ -292,7 +315,7 @@ fn toolbar(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> An
         .items_center()
         .gap_2()
         .min_w_0()
-        .children(super::mode::controls(view, shown, cx))
+        .children(super::mode::controls(view, shown, window, cx))
         .children(crate::kagan::header::prompt(cx))
         .children(menu)
         .child(div().flex_1())

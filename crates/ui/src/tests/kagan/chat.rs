@@ -2456,8 +2456,8 @@ fn choosing_a_model_names_it_in_the_refusal(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "chat-notice"));
     assert!(
         value_of(cx, window, "chat-notice")
-            .is_some_and(|text| text.contains("Could not change Model")),
-        "the refusal names the option the person chose, not the mode"
+            .is_some_and(|text| text.contains("Could not change Model to Opus 5.5")),
+        "the refusal names the option and the value the person chose, not the mode"
     );
 }
 
@@ -2697,7 +2697,7 @@ fn picking_an_effort_sends_it_and_leaves_the_popover_open(cx: &mut TestAppContex
     click(cx, window, "chat-group-thought_level-low");
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-notice")
-            .is_some_and(|text| text.contains("Could not change Effort"))
+            .is_some_and(|text| text.contains("Could not change Effort to Low"))
     });
     assert!(
         shows(cx, window, "chat-option-overlay"),
@@ -2726,7 +2726,7 @@ fn kg_ui_opens_the_chip_and_picks_a_model(cx: &mut TestAppContext) {
     );
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-notice")
-            .is_some_and(|text| text.contains("Could not change Model"))
+            .is_some_and(|text| text.contains("Could not change Model to Sonnet 5.5"))
     });
 }
 
@@ -2862,6 +2862,170 @@ fn the_popover_opens_on_the_model_in_force(cx: &mut TestAppContext) {
     });
 }
 
+// A list of four models is the size claude and codex offer, so it gets the same still field as a
+// list of forty: the list keeps the height it opened with while a query narrows it.
+#[gpui_kit::test]
+fn a_short_model_list_keeps_its_height_while_the_person_types(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![described_model("default", &SEARCHABLE_MODELS[..4])],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
+    let before = bounds_of(cx, window, "chat-option-search").top();
+    let list_before = bounds_of(cx, window, "chat-option-list").size.height;
+    cx.simulate_input(window, "fable");
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-row-model-fable")
+            && !shows(cx, window, "chat-option-row-model-opus")
+    });
+    let after = bounds_of(cx, window, "chat-option-search").top();
+    assert!(
+        f32::from(before - after).abs() < 0.5,
+        "the field stays put over four models: {before} then {after}"
+    );
+    assert_eq!(
+        bounds_of(cx, window, "chat-option-list").size.height,
+        list_before,
+        "the list keeps the height it opened with"
+    );
+}
+
+// A row with a description is taller than a bare one, so a list of seven described models runs
+// past the cap even though seven bare rows fit: its cut row has to fade like a longer list's.
+#[gpui_kit::test]
+fn a_list_taller_than_its_cap_fades_the_row_it_cuts(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![described_model("default", &SEARCHABLE_MODELS[..7])],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
+    wait_until(cx, |cx| shows(cx, window, "chat-option-fade"));
+    let list = bounds_of(cx, window, "chat-option-list");
+    let fourth = bounds_of(cx, window, "chat-option-row-model-sonnet");
+    let fifth = bounds_of(cx, window, "chat-option-row-model-haiku");
+    assert!(
+        fourth.bottom() <= list.bottom() + gpui_kit::px(1.),
+        "the fourth row is whole inside the cap: {fourth:?} in {list:?}"
+    );
+    assert!(
+        fifth.bottom() > list.bottom(),
+        "the fifth row starts under the cap: {fifth:?} in {list:?}"
+    );
+}
+
+// At the end of the list nothing is cut below it, so only the top edge fades; a bottom fade there
+// would dim the very row the person picked.
+#[gpui_kit::test]
+fn only_the_edge_that_cuts_a_row_fades(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) =
+        show_running_chat(cx, vec![described_model("default", SEARCHABLE_MODELS)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-fade"));
+    for _ in 0..SEARCHABLE_MODELS.len() {
+        cx.simulate_keystrokes(window, "down");
+        cx.run_until_parked();
+    }
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-fade-top") && !shows(cx, window, "chat-option-fade")
+    });
+    let list = bounds_of(cx, window, "chat-option-list");
+    let row = bounds_of(cx, window, "chat-option-row-model-flint");
+    assert!(
+        row.top() >= list.top() && row.bottom() <= list.bottom(),
+        "the picked last row is whole: {row:?} in {list:?}"
+    );
+}
+
+// A filter puts the cursor on the first match, so the list has to come with it: an Enter that
+// picks a row the person cannot see is a wrong pick.
+#[gpui_kit::test]
+fn a_filter_keeps_the_row_it_moves_the_cursor_to_on_screen(cx: &mut TestAppContext) {
+    let models: Vec<(String, String)> = (0..40)
+        .map(|index| (format!("m{index}"), format!("Model {index}")))
+        .collect();
+    let offered: Vec<(&str, &str)> = models
+        .iter()
+        .map(|(value, name)| (value.as_str(), name.as_str()))
+        .collect();
+    let (_kagan, window, _data) = show_running_chat(cx, vec![model("m0", &offered)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
+    for _ in 0..39 {
+        cx.simulate_keystrokes(window, "down");
+        cx.run_until_parked();
+    }
+    cx.simulate_input(window, "Model 2");
+    wait_until(cx, |cx| {
+        let list = bounds_of(cx, window, "chat-option-list");
+        let row = bounds_of(cx, window, "chat-option-row-model-m2");
+        row.top() >= list.top() && row.bottom() <= list.bottom() + gpui_kit::px(1.)
+    });
+}
+
+// The card belongs to the composer's column, not to the chip the person clicked, so a narrow pane
+// with the sidebar open never puts the card over the sidebar.
+#[gpui_kit::test]
+fn the_popover_stays_inside_the_composer_column(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![described_model("default", &SEARCHABLE_MODELS[..4])],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(528.), gpui_kit::px(720.)),
+    );
+    cx.run_until_parked();
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
+    let column = bounds_of(cx, window, "chat-column");
+    let overlay = bounds_of(cx, window, "chat-option-overlay");
+    assert!(
+        overlay.left() >= column.left() - gpui_kit::px(1.)
+            && overlay.right() <= column.right() + gpui_kit::px(1.),
+        "the card stays in the column: {overlay:?} in {column:?}"
+    );
+}
+
+// The mode is the one choice that must stay readable, so a long model in a narrow bar cuts the
+// model's name, never the mode's word.
+#[gpui_kit::test]
+fn the_mode_keeps_its_width_when_the_column_is_narrow(cx: &mut TestAppContext) {
+    let long = "Opus 5.5 with 1M context and extended thinking at maximum depth";
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![offers(vec![
+            mode("default", &[("default", "Manual"), ("plan", "Plan")]),
+            model(long, &[(long, long)]),
+        ])],
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-mode") && shows(cx, window, "chat-model-chip")
+    });
+    let wide = span(cx, window, "chat-option-mode")
+        .expect("the mode chip")
+        .1;
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(528.), gpui_kit::px(720.)),
+    );
+    cx.run_until_parked();
+    let narrow = span(cx, window, "chat-option-mode")
+        .expect("the mode chip")
+        .1;
+    assert!(
+        (wide - narrow).abs() < 1.,
+        "the mode keeps its width: {wide} then {narrow}"
+    );
+    assert!(narrow > 80., "and it is the mode's own width: {narrow}");
+}
+
 // The field is the thing the person is typing in, so nothing above or below it may change height
 // under their eyes.
 #[gpui_kit::test]
@@ -2950,7 +3114,7 @@ fn a_thread_with_no_model_names_its_first_group_and_tabs_to_a_pill(cx: &mut Test
     press_key(cx, window, "enter");
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-notice")
-            .is_some_and(|text| text.contains("Could not change Effort"))
+            .is_some_and(|text| text.contains("Could not change Effort to Low"))
     });
 }
 
@@ -3127,7 +3291,7 @@ fn an_off_and_on_group_is_a_row_with_a_switch_in_the_popover(cx: &mut TestAppCon
     click(cx, window, "chat-toggle-fast_mode");
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-notice")
-            .is_some_and(|text| text.contains("Could not change Fast mode"))
+            .is_some_and(|text| text.contains("Could not change Fast mode to On"))
     });
 }
 

@@ -179,6 +179,14 @@ pub(crate) fn find(window: &Window, id: &ElementId) -> Option<ElementSnapshot> {
     }
 }
 
+/// The bounds the last frame gave the one element named `name`, when exactly one has that name.
+pub(crate) fn bounds(window: &Window, name: &str) -> Option<Bounds<Pixels>> {
+    match locate(window, &ElementId::Name(name.into()), None) {
+        Located::One(element) => Some(element.bounds),
+        Located::Missing | Located::Ambiguous(_) => None,
+    }
+}
+
 #[doc(hidden)]
 pub(crate) fn snapshots(window: &Window) -> Vec<ElementSnapshot> {
     let mut elements: Vec<ElementSnapshot> = REGISTRY.with(|registry| {

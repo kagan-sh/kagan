@@ -492,11 +492,18 @@ pub struct ThreadOption {
 }
 
 impl ThreadOption {
+    /// Whether this is the group ACP calls `category`, or the one whose id is that word. An agent
+    /// may keep a nonstandard id, so the category decides first.
+    #[must_use]
+    pub fn is(&self, category: &str) -> bool {
+        self.category.as_deref() == Some(category) || self.id == category
+    }
+
     /// Whether this is the mode the chip names: the option ACP calls a mode, or one kagan reads
     /// from the session answer's `modes`.
     #[must_use]
     pub fn is_mode(&self) -> bool {
-        self.category.as_deref() == Some(MODE_CATEGORY) || self.id == MODE_CATEGORY
+        self.is(MODE_CATEGORY)
     }
 
     /// The name of the value in force, as the agent wrote it.

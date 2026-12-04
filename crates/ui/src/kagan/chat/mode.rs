@@ -32,6 +32,7 @@ const ON_WORDS: [&str; 3] = ["on", "true", "enabled"];
 pub(super) fn controls(
     view: &ChatView,
     shown: &Shown,
+    window: &Window,
     cx: &mut Context<ChatView>,
 ) -> Vec<AnyElement> {
     if !shown.chip() {
@@ -57,6 +58,7 @@ pub(super) fn controls(
         controls.push(super::option_menu::model_chip(
             &rest,
             view.option_menu.is_some(),
+            window,
             cx,
         ));
     }
@@ -79,12 +81,12 @@ pub(super) fn current(option: &ThreadOption) -> ThreadOptionValue {
 pub(super) fn icon(option: &ThreadOption) -> IconName {
     if option.is_mode() {
         IconName::Bot
+    } else if option.is(MODEL) {
+        IconName::Cpu
+    } else if option.is(EFFORT) {
+        IconName::Gauge
     } else {
-        match option.id.as_str() {
-            MODEL => IconName::Cpu,
-            EFFORT => IconName::Gauge,
-            _ => IconName::SlidersHorizontal,
-        }
+        IconName::SlidersHorizontal
     }
 }
 

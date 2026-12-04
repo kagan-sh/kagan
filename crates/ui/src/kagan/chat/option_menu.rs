@@ -10,10 +10,10 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, AppContext as _, Context, ElementId, Entity, Focusable as _,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Role, ScrollHandle,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
-    div, px,
+    Anchor, AnyElement, App, AppContext as _, Bounds, Context, ElementId, Entity, Focusable as _,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Role,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    WeakEntity, Window, div, point, px, size,
 };
 use kg_domain::{ThreadOption, ThreadOptionValue};
 
@@ -28,10 +28,7 @@ use crate::ui_registry::Facts;
 const WIDTH: f32 = 480.;
 const LIST_MAX: f32 = 240.;
 const CARD_MAX: f32 = 560.;
-pub(super) const ROW: f32 = 32.;
-// Whole rows that fit the list's cap: a longer list keeps that height through a query, and its cut
-// row fades, so the field above it never moves while the person types.
-const FITS: usize = 7;
+const ROW: f32 = 32.;
 // The scroll bar is an overlay on the list's right edge, so its right inset keeps a row's check
 // clear of the bar.
 const GUTTER: f32 = 16.;
@@ -45,12 +42,33 @@ fn keeps(value: &ThreadOptionValue, needle: &str) -> bool {
             .is_some_and(|description| description.to_lowercase().contains(needle))
 }
 
+// The composer's column, in window coordinates. The card follows the column rather than the chip,
+// so a narrow pane never puts the card over the sidebar beside it: the width is the column's, and
+// the popover is clamped to it.
+fn place(window: &Window) -> (f32, Bounds<Pixels>) {
+    // The window's own frame is in screen coordinates, while element bounds are in the window's,
+    // so the slab spans the viewport from its own origin.
+    let whole = Bounds::new(point(px(0.), px(0.)), window.viewport_size());
+    let Some(column) = crate::ui_registry::bounds(window, "chat-column") else {
+        return (WIDTH, whole);
+    };
+    (
+        f32::from(column.size.width).min(WIDTH),
+        Bounds::new(
+            point(column.origin.x, whole.origin.y),
+            size(column.size.width, whole.size.height),
+        ),
+    )
+}
+
 pub(super) struct Menu {
     // The model group the field filters, when the agent offers one.
     model: Option<ThreadOption>,
     search: Search<ThreadOptionValue>,
     input: Entity<InputState>,
     scroll: ScrollHandle,
+    // The height the list opened with, so a query never moves the field above it.
+    list_h: Pixels,
     _watch: Subscription,
 }
 
@@ -63,14 +81,21 @@ impl Menu {
     ) -> Self {
         let model = options
             .iter()
-            .find(|option| option.id == mode::MODEL)
+            .find(|option| option.is(mode::MODEL))
             .cloned();
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(SEARCH));
         let watch = cx.subscribe(&input, |this, input, event, cx| {
             if matches!(event, InputEvent::Change) {
                 let query = input.read(cx).value().to_string();
                 if let Some(menu) = this.option_menu.as_mut() {
+                    // The list keeps the height it opened with, so the field above it stays put
+                    // while the matches change.
+                    if menu.list_h <= px(0.) {
+                        menu.list_h = menu.scroll.bounds().size.height;
+                    }
                     menu.search.search(&query, keeps);
+                    // A filter puts the cursor on the first match, which may be above the view.
+                    menu.scroll.scroll_to_item(menu.search.cursor);
                     cx.notify();
                 }
             }
@@ -90,6 +115,7 @@ impl Menu {
             search,
             input,
             scroll: ScrollHandle::new(),
+            list_h: px(0.),
             _watch: watch,
         }
     }
@@ -126,7 +152,7 @@ fn headline(primary: &ThreadOption, rest: &[&ThreadOption]) -> Headline {
     let effort = rest
         .iter()
         .copied()
-        .find(|option| option.id == mode::EFFORT && option.id != primary.id)
+        .find(|option| option.is(mode::EFFORT) && option.id != primary.id)
         .and_then(|option| {
             let picked = option.current()?.clone();
             name = format!("{name}, {}: {}", option.name, picked.name);
@@ -144,17 +170,54 @@ fn headline(primary: &ThreadOption, rest: &[&ThreadOption]) -> Headline {
     }
 }
 
+// The chip's own words: the group's icon, the model in the ink and the effort after it, muted.
+fn chip_label(
+    primary: &ThreadOption,
+    value: &ThreadOptionValue,
+    effort: Option<&ThreadOptionValue>,
+    cx: &App,
+) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    h_flex()
+        .min_w_0()
+        .items_center()
+        .gap_1()
+        .child(Icon::new(mode::icon(primary)).xsmall().text_color(muted))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(value.name.clone()),
+        )
+        .children(effort.map(|picked| {
+            div()
+                .min_w_0()
+                // The model's name is the part that gives way; the effort keeps its word, so a
+                // narrow bar never leaves a lone `M…` behind the name.
+                .flex_shrink_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .text_color(muted)
+                .child(picked.name.clone())
+        }))
+        .into_any_element()
+}
+
 // The model in normal ink and the effort after it, in muted ink, behind one caret. One click
 // opens every group the agent offers, so the bar is one control rather than one per group.
 pub(super) fn model_chip(
     rest: &[&ThreadOption],
     open: bool,
+    window: &Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let Some(primary) = rest
         .iter()
         .copied()
-        .find(|option| option.id == mode::MODEL)
+        .find(|option| option.is(mode::MODEL))
         .or_else(|| rest.first().copied())
     else {
         return div().into_any_element();
@@ -166,7 +229,6 @@ pub(super) fn model_chip(
         shown,
         tip,
     } = headline(primary, rest);
-    let muted = cx.theme().muted_foreground;
     let button = Button::new("chat-model-chip-button")
         .small()
         .min_w_0()
@@ -175,37 +237,19 @@ pub(super) fn model_chip(
         .accessibility_label(SharedString::from(name.clone()))
         .tooltip(tip)
         .dropdown_caret(true)
-        .child(
-            h_flex()
-                .min_w_0()
-                .items_center()
-                .gap_1()
-                .child(Icon::new(mode::icon(primary)).xsmall().text_color(muted))
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(value.name.clone()),
-                )
-                .children(effort.map(|picked| {
-                    div()
-                        .min_w_0()
-                        // The model's name is the part that gives way; the effort keeps its word,
-                        // so a narrow bar never leaves a lone `M…` behind the name.
-                        .flex_shrink_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .text_color(muted)
-                        .child(picked.name.clone())
-                })),
-        );
+        .child(chip_label(primary, &value, effort.as_ref(), cx));
     let weak = cx.weak_entity();
     let opened = weak.clone();
     let content = weak.clone();
     let escape = weak.clone();
+    let (width, boundary) = if open {
+        place(window)
+    } else {
+        (
+            WIDTH,
+            Bounds::new(point(px(0.), px(0.)), window.viewport_size()),
+        )
+    };
     div()
         .id("chat-model-chip")
         .ui_observe_as(Facts {
@@ -223,6 +267,7 @@ pub(super) fn model_chip(
         .child(
             Popover::new("chat-options-popover")
                 .anchor(Anchor::BottomLeft)
+                .boundary(boundary)
                 .appearance(false)
                 .open(open)
                 .on_open_change(move |open, window, cx| {
@@ -238,9 +283,9 @@ pub(super) fn model_chip(
                 .content(move |_, _, cx| {
                     content
                         .update(cx, |this, cx| {
-                            this.option_menu
-                                .as_ref()
-                                .map(|menu| card(menu, &this.transcript.options, &content, cx))
+                            this.option_menu.as_ref().map(|menu| {
+                                card(menu, &this.transcript.options, width, &content, cx)
+                            })
                         })
                         .ok()
                         .flatten()
@@ -358,6 +403,7 @@ fn section(
 pub(super) fn card(
     menu: &Menu,
     options: &[ThreadOption],
+    width: f32,
     weak: &WeakEntity<ChatView>,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
@@ -376,9 +422,10 @@ pub(super) fn card(
             .child(title(model.name.clone(), "chat-model-title", cx))
             .child(model_list(menu, model, weak, cx));
     }
-    for option in options.iter().filter(|option| {
-        !option.is_mode() && option.id != mode::MODEL && option.current().is_some()
-    }) {
+    for option in options
+        .iter()
+        .filter(|option| !option.is_mode() && !option.is(mode::MODEL) && option.current().is_some())
+    {
         card = match mode::switch(option) {
             Some(ends) => card.child(toggle_row(option, &ends, weak, cx)),
             None => card.child(section(option, weak, cx)),
@@ -387,7 +434,7 @@ pub(super) fn card(
     v_flex()
         .id("chat-option-overlay")
         .ui_container()
-        .w(px(WIDTH))
+        .w(px(width))
         .max_h(px(CARD_MAX))
         .overflow_hidden()
         .rounded(px(crate::theme::radius_lg(cx)))
@@ -400,14 +447,13 @@ pub(super) fn card(
 }
 
 // The model rows inside the height cap, with the count above them always drawn so the card's height
-// never changes under the field, and a fade over the row the cap cuts.
+// never changes under the field, and each edge that cuts a row faded.
 fn model_list(
     menu: &Menu,
     model: &ThreadOption,
     weak: &WeakEntity<ChatView>,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
-    let long = menu.search.all.len() > FITS;
     let rows: Vec<AnyElement> = if menu.search.matches.is_empty() {
         vec![no_match(cx)]
     } else {
@@ -418,6 +464,10 @@ fn model_list(
             .map(|(index, value)| row(menu, model, value, index, weak, cx))
             .collect()
     };
+    // An edge fades only while it cuts a row: nothing is cut above the list at its start, or
+    // below it at its end.
+    let above = menu.scroll.offset().y < px(0.);
+    let below = menu.scroll.offset().y > -menu.scroll.max_offset().y + px(1.);
     div()
         .relative()
         .child(
@@ -426,13 +476,16 @@ fn model_list(
                 .track_scroll(&menu.scroll)
                 .overflow_y_scroll()
                 .max_h(px(LIST_MAX))
-                .when(long, |list| list.min_h(px(LIST_MAX)))
+                .when(menu.list_h > px(0.), |list| list.min_h(menu.list_h))
                 .pr(px(GUTTER))
                 .children(rows)
                 .vertical_scrollbar(&menu.scroll)
                 .ui_container(),
         )
-        .when(long, |list| list.child(fade(cx)))
+        // Only the edge that cuts a row fades: above the list at its start nothing is cut, and at
+        // its end nothing is cut below.
+        .when(above, |list| list.child(fade(cx, true)))
+        .when(below, |list| list.child(fade(cx, false)))
         .into_any_element()
 }
 
@@ -462,21 +515,28 @@ fn no_match(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-// The rows pass under the cap's edge, so a cut row fades instead of ending as a complete line.
-fn fade(cx: &App) -> AnyElement {
+// The rows pass under the cap's edge, so a cut row fades into the card instead of ending as a
+// complete line. A top fade runs the other way, from the card into the rows.
+fn fade(cx: &App, top: bool) -> AnyElement {
     let bg = cx.theme().popover;
+    let (id, start, end) = if top {
+        ("chat-option-fade-top", bg, bg.opacity(0.))
+    } else {
+        ("chat-option-fade", bg.opacity(0.), bg)
+    };
     div()
-        .id("chat-option-fade")
+        .id(id)
         .ui_container()
         .absolute()
         .left_0()
         .right_0()
-        .bottom_0()
+        .when(top, gpui_kit::Styled::top_0)
+        .when(!top, gpui_kit::Styled::bottom_0)
         .h(px(space(SpaceStep::Lg, cx)))
         .bg(gpui_kit::linear_gradient(
             180.,
-            gpui_kit::linear_color_stop(bg.opacity(0.), 0.),
-            gpui_kit::linear_color_stop(bg, 1.),
+            gpui_kit::linear_color_stop(start, 0.),
+            gpui_kit::linear_color_stop(end, 1.),
         ))
         .into_any_element()
 }
