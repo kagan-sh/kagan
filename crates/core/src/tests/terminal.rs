@@ -741,6 +741,40 @@ async fn input_to_an_ended_program_is_refused(cx: &mut TestAppContext) {
 
 #[cfg(unix)]
 #[gpui_kit::test]
+async fn a_terminal_thread_refuses_files_instead_of_dropping_them(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"stty raw -echo; sleep 30\""), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("thread")
+    };
+    let error = op(
+        Op::Thread(ThreadOp::Input {
+            id: started.id.clone(),
+            text: "look".into(),
+            terminal: None,
+            attachments: vec![Attachment::File {
+                name: "note.txt".into(),
+                uri: "/tmp/note.txt".into(),
+                mime_type: Some("text/plain".into()),
+                size: 6,
+            }],
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("terminal thread takes text only"),
+        "{error}"
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
 async fn input_past_the_queue_budget_is_refused_as_full(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"stty raw -echo; sleep 30\""), cx)

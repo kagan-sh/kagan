@@ -80,13 +80,16 @@ pub(super) fn prepare(
             }
             Attachment::File { name, uri, .. } => {
                 let source = resolve(uri, folder);
+                let size = std::fs::metadata(&source)
+                    .map_err(|error| format!("{name} could not be read: {error}"))?
+                    .len();
+                if size > ATTACHMENT_MAX_BYTES {
+                    return Err(over_limit(name));
+                }
                 let bytes = std::fs::read(&source)
                     .map_err(|error| format!("{name} could not be read: {error}"))?;
                 if bytes.len() as u64 > ATTACHMENT_MAX_BYTES {
-                    return Err(format!(
-                        "{name} is over the {} MiB limit for one file",
-                        ATTACHMENT_MAX_BYTES >> 20
-                    ));
+                    return Err(over_limit(name));
                 }
                 (name.clone(), bytes)
             }
@@ -126,6 +129,13 @@ fn resolve(uri: &str, folder: &Path) -> PathBuf {
     }
 }
 
+fn over_limit(name: &str) -> String {
+    format!(
+        "{name} is over the {} MiB limit for one file",
+        ATTACHMENT_MAX_BYTES >> 20
+    )
+}
+
 fn copy(dir: &Path, at: u128, index: usize, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|error| format!("the attachment folder: {error}"))?;
     let name = Path::new(name)
@@ -155,13 +165,43 @@ fn mime_of(attachment: &Attachment) -> Option<String> {
 fn file_uri(path: &Path) -> String {
     use std::fmt::Write as _;
 
+    // A file URI names the path from its root with `/`, so a Windows separator and drive colon
+    // are rewritten rather than encoded into a URI an agent cannot open.
+    let path = path.to_string_lossy().replace('\\', "/");
+    let path = if path.starts_with('/') {
+        path
+    } else {
+        format!("/{path}")
+    };
     let mut uri = String::from("file://");
-    for byte in path.to_string_lossy().bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/') {
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/' | b':') {
             uri.push(byte.into());
         } else {
             let _ = write!(uri, "%{byte:02X}");
         }
     }
     uri
+}
+
+#[cfg(test)]
+mod tests {
+    use super::file_uri;
+    use std::path::Path;
+
+    #[test]
+    fn a_windows_path_becomes_a_file_uri_an_agent_can_open() {
+        assert_eq!(
+            file_uri(Path::new(r"C:\Users\A B\shot.png")),
+            "file:///C:/Users/A%20B/shot.png"
+        );
+    }
+
+    #[test]
+    fn a_unix_path_keeps_one_slash_after_the_scheme() {
+        assert_eq!(
+            file_uri(Path::new("/Users/me/a b.png")),
+            "file:///Users/me/a%20b.png"
+        );
+    }
 }

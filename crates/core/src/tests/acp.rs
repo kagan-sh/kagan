@@ -2714,6 +2714,83 @@ async fn acp_prompt_carries_an_image_and_a_text_file(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn acp_prompt_links_a_file_the_agent_takes_no_embedded_text_for(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_link"], &[turn(&["got it"], "end_turn")]);
+    std::fs::write(
+        agent.path("initialize.json"),
+        json!({ "promptCapabilities": { "image": true } }).to_string(),
+    )
+    .unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    let note = agent.path("note.txt");
+    std::fs::write(&note, "hello\n").unwrap();
+    op(
+        Op::Thread(ThreadOp::Input {
+            id: id.clone(),
+            terminal: None,
+            text: "look".into(),
+            attachments: vec![Attachment::File {
+                name: "note.txt".into(),
+                uri: note.display().to_string(),
+                mime_type: Some("text/plain".into()),
+                size: 6,
+            }],
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    _ = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let prompt = read_json(&agent.path("prompt"), cx);
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    assert_eq!(
+        blocks[1]["type"], "resource_link",
+        "an agent without embeddedContext gets a link, not text it did not ask for"
+    );
+    assert_eq!(blocks[1]["name"], "note.txt");
+    assert!(blocks[1]["uri"].as_str().unwrap().starts_with("file://"));
+}
+
+#[gpui_kit::test]
+async fn acp_prompt_links_a_file_that_is_not_text(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_bytes"], &[turn(&["got it"], "end_turn")]);
+    std::fs::write(
+        agent.path("initialize.json"),
+        json!({ "promptCapabilities": { "image": true, "embeddedContext": true } }).to_string(),
+    )
+    .unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    let blob = agent.path("blob.bin");
+    std::fs::write(&blob, [0xff_u8, 0xfe]).unwrap();
+    op(
+        Op::Thread(ThreadOp::Input {
+            id: id.clone(),
+            terminal: None,
+            text: "look".into(),
+            attachments: vec![Attachment::File {
+                name: "blob.bin".into(),
+                uri: blob.display().to_string(),
+                mime_type: Some("application/octet-stream".into()),
+                size: 2,
+            }],
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    _ = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let prompt = read_json(&agent.path("prompt"), cx);
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    assert_eq!(
+        blocks[1]["type"], "resource_link",
+        "bytes that are not text cannot be an embedded text resource"
+    );
+    assert_eq!(blocks[1]["size"], 2);
+}
+
+#[gpui_kit::test]
 async fn acp_prompt_refuses_an_image_the_agent_cannot_take(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_no_image"], &[]);
