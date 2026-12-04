@@ -156,7 +156,6 @@ fn staged_card(staged: &Staged, remove: Option<usize>, cx: &mut Context<ChatView
     let card = card_body(
         staged,
         &name,
-        &size,
         &id,
         &format!("{name} · {size}"),
         None,
@@ -226,7 +225,6 @@ type Card = crate::ui_registry::Observed<gpui_kit::Stateful<gpui_kit::Div>>;
 fn card_body(
     staged: &Staged,
     name: &str,
-    size: &str,
     id: &str,
     tip: &str,
     open: Option<String>,
@@ -239,7 +237,8 @@ fn card_body(
     if staged.video() {
         return video_card(name, id, tip, open, facts, cx);
     }
-    file_card(name, size, id, tip, open, facts, cx)
+    let size = kg_core::human_size(staged.size);
+    file_card(name, &size, id, tip, open, facts, cx)
 }
 
 fn image_card(
@@ -415,7 +414,7 @@ pub(super) fn sent(attachments: &[Staged], cx: &mut App) -> Option<AnyElement> {
             hint: path.as_ref().map(|_| "Opens in Preview".into()),
             ..Facts::button(spoken)
         };
-        let card = card_body(staged, &name, &size, &id, &tip, path, facts, cx);
+        let card = card_body(staged, &name, &id, &tip, path, facts, cx);
         list = list.child(card);
     }
     Some(list.into_any_element())

@@ -4100,7 +4100,8 @@ fn pasting_an_image_attaches_it(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_pasted_image_over_the_limit_is_refused_in_the_box(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(cx, Vec::new());
-    let bytes = vec![0_u8; (kg_domain::ATTACHMENT_MAX_BYTES + 1) as usize];
+    let over = usize::try_from(kg_domain::ATTACHMENT_MAX_BYTES + 1).expect("a size that fits");
+    let bytes = vec![0_u8; over];
     let image = Image::from_bytes(ImageFormat::Png, bytes);
     cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_image(&image)));
     click(cx, window, "chat-prompt");
