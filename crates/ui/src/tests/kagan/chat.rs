@@ -1171,7 +1171,14 @@ fn a_draft_waits_for_its_thread_across_a_switch(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let first = seed_running_thread(data.path(), Vec::new());
     let second = seed_sibling(data.path(), "thr_elsewhere");
+    let file = data.path().join("held.txt");
+    std::fs::write(&file, "held\n").unwrap();
     reveal(cx, window, &first);
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
     click(cx, window, "chat-prompt");
     cx.simulate_input(window, "keep me");
     wait_until(cx, |cx| {
@@ -1189,6 +1196,10 @@ fn a_draft_waits_for_its_thread_across_a_switch(cx: &mut TestAppContext) {
         Some(""),
         "another thread brings no draft with it"
     );
+    assert!(
+        !shows(cx, window, "chat-attach-item-0"),
+        "another thread brings none of the draft's files either"
+    );
 
     click(cx, window, &format!("thread-{}", first.0));
     wait_until(cx, |cx| {
@@ -1199,6 +1210,12 @@ fn a_draft_waits_for_its_thread_across_a_switch(cx: &mut TestAppContext) {
         value_of(cx, window, "chat-prompt").as_deref(),
         Some("keep me"),
         "the draft came back to its thread"
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    assert_eq!(
+        value_of(cx, window, "chat-attach-item-0"),
+        Some("held.txt, 5 B".to_owned()),
+        "the draft's file came back with its text"
     );
     assert_eq!(
         focused_of(cx, window, "chat-prompt"),
@@ -4210,6 +4227,51 @@ fn a_sent_cards_start_on_its_words_own_spine(cx: &mut TestAppContext) {
     assert_eq!(
         card, words,
         "a card starts on its message's own words, not at the bubble's other edge"
+    );
+}
+
+// A person's message is one event of its own: a turn that wrote no agent message between two
+// sends must not join them, or the second message shows the first message's words and its files.
+#[gpui_kit::test]
+fn two_sent_messages_stay_two_rows(cx: &mut TestAppContext) {
+    let notes = Attachment::File {
+        name: "notes.md".into(),
+        uri: "/tmp/notes.md".into(),
+        mime_type: Some("text/markdown".into()),
+        size: 6,
+    };
+    let second = Attachment::File {
+        name: "second.txt".into(),
+        uri: "/tmp/second.txt".into(),
+        mime_type: Some("text/plain".into()),
+        size: 2,
+    };
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            EventKind::Message {
+                role: Role::User,
+                text: "here are the two files".into(),
+                message_id: None,
+                attachments: vec![notes],
+            },
+            EventKind::Message {
+                role: Role::User,
+                text: String::new(),
+                message_id: None,
+                attachments: vec![second],
+            },
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    assert!(shows(cx, window, "chat-message-words-1"));
+    assert!(
+        shows(cx, window, "chat-message-attachment-0-notes.md"),
+        "the first message keeps its own card"
+    );
+    assert!(
+        shows(cx, window, "chat-message-attachment-0-second.txt"),
+        "the second message draws its own card in its own row"
     );
 }
 

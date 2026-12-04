@@ -43,7 +43,9 @@ const NOT_RESTORED: &str =
 pub(crate) struct Acp {
     commands: async_channel::Sender<AcpCommand>,
     pub(super) raised: Vec<Raised>,
-    files: FileSupport,
+    // The capabilities the agent advertised, once its session opened: before that nothing is
+    // known, and a prompt with files waits rather than claiming the agent cannot take them.
+    files: Option<FileSupport>,
     _connection: Task<()>,
 }
 
@@ -102,7 +104,7 @@ pub(super) async fn start(
         run.acp = Some(Acp {
             commands,
             raised: Vec::new(),
-            files: FileSupport::default(),
+            files: None,
             _connection: connection,
         });
         run.acp_task = Some(consumer);
@@ -287,7 +289,7 @@ async fn session_opened(
 ) -> Result<()> {
     let _ = this.update(cx, |workspace, _| {
         if let Some(acp) = workspace.run_mut(id).acp.as_mut() {
-            acp.files = files;
+            acp.files = Some(files);
         }
     });
     let opened = named(this, id, opened, again, at, cx).await;
@@ -503,17 +505,25 @@ pub(super) async fn prompt(
     if text.trim().is_empty() && attachments.is_empty() {
         return Err(OpError::Invalid("type a prompt".into()));
     }
-    let support = files(this, id, cx)?.ok_or_else(|| OpError::Invalid(NO_AGENT.into()))?;
-    attach::check(&attachments, support).map_err(OpError::Invalid)?;
+    // The session's open names what the agent takes. Before it, a prompt with files says so
+    // rather than claiming a capability the agent has not spoken about yet.
+    let support = files(this, id, cx)?;
+    if !attachments.is_empty() {
+        let support = support.ok_or_else(|| {
+            OpError::Invalid("the agent is still starting; try again in a moment".into())
+        })?;
+        attach::check(&attachments, support).map_err(OpError::Invalid)?;
+    }
     if thread.read_with(cx, |thread, _| thread.turn.open()) || super::queue::draining(this, id, cx)
     {
         // One prompt runs at a time: a message sent while it does waits its turn (decision 300).
         return super::queue::send(this, id, text.to_owned(), attachments, cx).await;
     }
-    let prepared = if attachments.is_empty() {
-        attach::text_only(text.to_owned())
-    } else {
-        prepare(this, id, text, attachments, support, cx).await?
+    let prepared = match support {
+        Some(support) if !attachments.is_empty() => {
+            prepare(this, id, text, attachments, support, cx).await?
+        }
+        _ => attach::text_only(text.to_owned()),
     };
     // A turn that opened while the files were read takes this one as a waiting message too.
     if thread.read_with(cx, |thread, _| thread.turn.open()) || super::queue::draining(this, id, cx)
@@ -575,7 +585,7 @@ fn files(
             .runs
             .get(id)
             .and_then(|run| run.acp.as_ref())
-            .map(|acp| acp.files)
+            .and_then(|acp| acp.files)
     })
     .map_err(closed)
 }

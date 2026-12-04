@@ -96,7 +96,7 @@ pub(super) enum AcpEvent {
     },
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct FileSupport {
     pub(super) images: bool,
     pub(super) embedded: bool,

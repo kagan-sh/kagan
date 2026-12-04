@@ -2711,6 +2711,27 @@ async fn acp_prompt_carries_an_image_and_a_text_file(cx: &mut TestAppContext) {
         )),
         "the transcript keeps the files: {kinds:?}"
     );
+    let copies = kinds
+        .iter()
+        .find_map(|kind| match kind {
+            EventKind::Message {
+                role: Role::User,
+                attachments,
+                ..
+            } if attachments.len() == 2 => Some(attachments),
+            _ => None,
+        })
+        .expect("the message's copies");
+    for copy in copies {
+        let uri = match copy {
+            Attachment::Image { uri: Some(uri), .. } | Attachment::File { uri, .. } => uri,
+            Attachment::Image { uri: None, .. } => panic!("a sent image keeps its copy"),
+        };
+        assert!(
+            Path::new(uri).ends_with(copy.name()),
+            "a copy keeps the name its card shows: {uri}"
+        );
+    }
 }
 
 #[gpui_kit::test]
@@ -2788,6 +2809,57 @@ async fn acp_prompt_links_a_file_that_is_not_text(cx: &mut TestAppContext) {
         "bytes that are not text cannot be an embedded text resource"
     );
     assert_eq!(blocks[1]["size"], 2);
+}
+
+#[gpui_kit::test]
+async fn acp_prompt_with_files_waits_for_a_session_that_is_still_starting(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_late"], &[]);
+    std::fs::write(agent.path("modes"), "hang_init\n").unwrap();
+    let OpResult::Thread(started) = op(fixture.run_acp(&agent.program()), cx).await.unwrap() else {
+        panic!("thread")
+    };
+    let id = started.id.clone();
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Starting);
+    // A text prompt needs no capability, so it goes while the agent has said nothing.
+    op(
+        Op::Thread(ThreadOp::Input {
+            id: id.clone(),
+            terminal: None,
+            text: "hello".into(),
+            attachments: Vec::new(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let sent = op(
+        Op::Thread(ThreadOp::Input {
+            id: id.clone(),
+            terminal: None,
+            text: "look".into(),
+            attachments: vec![Attachment::Image {
+                name: "shot.png".into(),
+                mime_type: "image/png".into(),
+                data: "AA==".into(),
+                uri: None,
+            }],
+        }),
+        cx,
+    )
+    .await;
+    let Err(OpError::Invalid(message)) = sent else {
+        panic!("the files wait for the session: {sent:?}");
+    };
+    assert!(
+        message.contains("still starting"),
+        "an unopened session is not a missing capability: {message}"
+    );
+    assert!(!agent.path("prompt").exists(), "nothing reached the agent");
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_status(&id, ThreadStatus::Idle, cx).await;
 }
 
 #[gpui_kit::test]

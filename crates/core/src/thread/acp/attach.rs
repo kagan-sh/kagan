@@ -151,12 +151,15 @@ fn over_limit(name: &str) -> String {
 }
 
 fn copy(dir: &Path, at: u128, index: usize, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    std::fs::create_dir_all(dir).map_err(|error| format!("the attachment folder: {error}"))?;
     let name = Path::new(name)
         .file_name()
         .and_then(std::ffi::OsStr::to_str)
         .unwrap_or("file");
-    let path = dir.join(format!("{at}-{index}-{name}"));
+    // Each copy keeps the name it came with, in a folder of its own, so Preview and the card
+    // name the file alike.
+    let folder = dir.join(format!("{at}-{index}"));
+    std::fs::create_dir_all(&folder).map_err(|error| format!("the attachment folder: {error}"))?;
+    let path = folder.join(name);
     std::fs::write(&path, bytes).map_err(|error| format!("{name} could not be kept: {error}"))?;
     Ok(path)
 }
