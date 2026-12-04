@@ -15,7 +15,9 @@ use kg_core::{Color, Workspace};
 use kg_domain::{Op, Thread, ThreadId, ThreadNotify, ThreadOp};
 use kg_plugins::RunCommand;
 
-use super::controls::{bound_keys, control, dispatch, menu_item, menu_popup, state_mark, tip};
+use super::controls::{
+    bound_keys, control, dispatch, menu_item, menu_popup, reported, state_mark, tip,
+};
 use super::{
     AddProject, Kagan, NewThread, RenameThread, SaveDiagnostics, StartAgain, StopThread,
     ThreadActions,
@@ -312,18 +314,23 @@ impl Kagan {
             .into_any_element()
     }
 
-    fn actions_trigger(&self, cx: &App) -> impl IntoElement {
+    fn actions_trigger(&self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focus = super::tab_stop(window, cx, "thread-actions-focus");
         div()
             .relative()
-            .child(control(
+            .child(reported(
                 "thread-actions-trigger",
-                Facts::button("Thread actions"),
+                Facts {
+                    focus: Some(focus.clone()),
+                    ..Facts::button("Thread actions")
+                },
                 Button::new("thread-actions-control")
                     .small()
                     .ghost()
                     .icon(gpui_kit::assets::IconName::Ellipsis)
                     .accessibility_label("Thread actions")
                     .tooltip(tip("Thread actions", &ThreadActions, cx))
+                    .track_focus(&focus)
                     .on_click(dispatch(ThreadActions)),
             ))
             .when_some(self.title.menu.as_ref(), |wrap, (menu, _)| {
@@ -390,7 +397,12 @@ impl Kagan {
             })
     }
 
-    pub(super) fn thread_controls(&self, thread: &Thread, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn thread_controls(
+        &self,
+        thread: &Thread,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let archived = thread.archived_at.is_some();
         let live = thread.status.running();
         let turn = Workspace::global(cx)
@@ -402,13 +414,15 @@ impl Kagan {
         let off = thread.link == kg_domain::Link::Acp && !turn;
         h_flex()
             .gap_2()
-            .children(super::header::buttons(cx))
+            .children(super::header::buttons(window, cx))
             .when(live, |header| {
                 let tip = super::controls::tip("Stop agent", &StopThread, cx);
-                header.child(control(
+                let focus = super::tab_stop(window, cx, "stop-focus");
+                header.child(reported(
                     "stop",
                     Facts {
                         disabled: off,
+                        focus: Some(focus.clone()),
                         ..Facts::button("Stop agent")
                     },
                     Button::new("stop-button")
@@ -417,20 +431,28 @@ impl Kagan {
                         .label("Stop agent")
                         .disabled(off)
                         .tooltip(tip)
+                        .track_focus(&focus)
                         .on_click(
                             cx.listener(|this, _, window, cx| this.stop(&StopThread, window, cx)),
                         ),
                 ))
             })
-            .when(!archived, |header| header.child(self.actions_trigger(cx)))
+            .when(!archived, |header| {
+                header.child(self.actions_trigger(window, cx))
+            })
             .when(archived, |header| {
-                header.child(control(
+                let focus = super::tab_stop(window, cx, "restore-focus");
+                header.child(reported(
                     "restore",
-                    Facts::button("Restore"),
+                    Facts {
+                        focus: Some(focus.clone()),
+                        ..Facts::button("Restore")
+                    },
                     Button::new("restore-button")
                         .small()
                         .ghost()
                         .label("Restore")
+                        .track_focus(&focus)
                         .on_click(cx.listener(|this, _, window, cx| this.restore(window, cx))),
                 ))
             })

@@ -205,10 +205,11 @@ impl Kagan {
             };
         let row = crate::kagan::controls::segments(cx)
             .id("run-as-segments")
-            .ui_container()
             .w_full()
             .h(px(CONTROL_HEIGHT))
-            .when_some(focus, |row, focus| row.track_focus(&focus).tab_stop(false))
+            .when_some(focus.clone(), |row, focus| {
+                row.track_focus(&focus).tab_stop(false)
+            })
             .when(focused, |row| row.border_color(cx.theme().ring))
             .child(toggle(
                 "run-as-terminal",
@@ -222,6 +223,17 @@ impl Kagan {
                 chat,
                 Box::new(UseChatLink),
             ));
+        // The two segments are the Tab stops; the row reports their focus as one named group.
+        let row = match focus {
+            Some(focus) => row
+                .ui_report_as(Facts {
+                    role: Role::RadioGroup,
+                    focus: Some(focus),
+                    ..Facts::button("Run as")
+                })
+                .into_any_element(),
+            None => row.into_any_element(),
+        };
         Some(
             v_flex()
                 .gap_2()

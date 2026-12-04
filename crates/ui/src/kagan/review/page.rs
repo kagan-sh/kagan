@@ -15,7 +15,7 @@ pub(super) const GUTTER: gpui_kit::Pixels = gpui_kit::px(60.);
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{DiffLineKind, DiffOp, DiffScope, Op, OpResult};
@@ -23,7 +23,7 @@ use kg_domain::{DiffLineKind, DiffOp, DiffScope, Op, OpResult};
 use super::rows::ReviewRow;
 
 impl Kagan {
-    pub(super) fn review_summary(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn review_summary(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(review) = self.screen.review() else {
             return div().into_any_element();
         };
@@ -45,6 +45,7 @@ impl Kagan {
             .iter()
             .filter(|file| self.is_viewed(&file.path, cx))
             .count();
+        let scope_focus = crate::kagan::focus_group(window, cx, "review-scope-focus");
         let mut scopes = super::super::controls::segments(cx);
         for (scope, label) in [
             (DiffScope::Uncommitted, "Uncommitted"),
@@ -74,6 +75,11 @@ impl Kagan {
                 })),
             ));
         }
+        let scopes = scopes.ui_report_as(Facts {
+            role: gpui_kit::Role::RadioGroup,
+            focus: Some(scope_focus),
+            ..Facts::button("Diff scope")
+        });
         v_flex()
             .flex_none()
             .px_3()

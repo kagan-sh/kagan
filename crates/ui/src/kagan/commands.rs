@@ -103,11 +103,15 @@ pub(super) fn open_saved_prompts(_: &OpenSavedPrompts, _: &mut Window, cx: &mut 
     super::window::dispatch(WindowOp::SavedPrompts, cx);
 }
 
-pub(super) fn rail_button(cx: &App) -> impl IntoElement {
+pub(super) fn rail_button(window: &mut Window, cx: &mut App) -> impl IntoElement {
     let tip = super::controls::tip("Command list", &OpenCommandList, cx);
-    super::controls::control(
+    let focus = super::tab_stop(window, cx, "command-list-open-focus");
+    super::controls::reported(
         "command-list-open",
-        Facts::button("Command list"),
+        Facts {
+            focus: Some(focus.clone()),
+            ..Facts::button("Command list")
+        },
         Button::new("command-list-open-button")
             .small()
             .rounded(px(crate::theme::radius_xs(cx)))
@@ -115,6 +119,7 @@ pub(super) fn rail_button(cx: &App) -> impl IntoElement {
             .icon(IconName::Search)
             .accessibility_label("Command list")
             .tooltip(tip)
+            .track_focus(&focus)
             .on_click(|_, _, cx| {
                 super::window::dispatch(WindowOp::CommandList, cx);
             }),
@@ -206,6 +211,7 @@ pub(super) fn layer(
                 div()
                     .id("command-list")
                     .ui_container()
+                    .key_context("CommandList")
                     .occlude()
                     .w(px(WIDTH))
                     .h_auto()

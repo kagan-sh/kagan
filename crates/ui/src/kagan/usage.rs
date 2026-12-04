@@ -10,7 +10,8 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     Anchor, AnyElement, App, Context, Div, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Task, div, px, relative, svg,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Task, Window, div, px,
+    relative, svg,
 };
 use kg_core::Workspace;
 use kg_domain::{
@@ -120,20 +121,24 @@ impl Usage {
     }
 }
 
-pub(super) fn control_for(usage: &Entity<Usage>, cx: &mut App) -> AnyElement {
+pub(super) fn control_for(usage: &Entity<Usage>, window: &mut Window, cx: &mut App) -> AnyElement {
     let open = usage.read(cx).open;
     let owner = usage.clone();
     let content = usage.clone();
+    let focus = crate::kagan::tab_stop(window, cx, "usage-focus");
     let trigger = Button::new("usage-control")
         .small()
         .ghost()
         .icon(IconName::ChartPie)
         .accessibility_label("Provider usage")
         .tooltip("Provider usage")
-        .tab_stop(false);
+        .track_focus(&focus);
     control(
         "usage",
-        Facts::button("Provider usage"),
+        Facts {
+            focus: Some(focus),
+            ..Facts::button("Provider usage")
+        },
         Popover::new("usage-popover")
             .anchor(Anchor::BottomLeft)
             .trigger(trigger)

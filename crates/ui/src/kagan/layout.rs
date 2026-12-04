@@ -5,16 +5,12 @@ use std::future::Future;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, IconName, Sizable as _};
-use gpui_kit::{
-    Action, App, ElementId, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    Role, SharedString, div, px,
-};
+use gpui_kit::{Action, App, ElementId, Hsla, IntoElement, Pixels, Role, SharedString, Window, px};
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, PreferenceOp};
 use serde::{Serialize, de::DeserializeOwned};
 
 use super::right;
-use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 const WINDOW: &str = "main";
@@ -117,10 +113,12 @@ fn toggle(
     disabled: bool,
     icons: (IconName, IconName),
     action: impl Action + Clone,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> impl IntoElement {
     let icon = if open { icons.0 } else { icons.1 };
-    let button = bar_button(id, name.into(), icon, disabled, action, cx);
+    let focus = super::tab_stop(window, cx, SharedString::from(format!("{id}-focus")));
+    let button = bar_button(id, name.into(), icon, disabled, action, cx).track_focus(&focus);
     let facts = Facts {
         role: Role::Button,
         name: name.into(),
@@ -128,9 +126,9 @@ fn toggle(
         disabled,
         selected: None,
         hint: None,
-        focus: None,
+        focus: Some(focus),
     };
-    div().id(id).occlude().ui_observe_as(facts).child(button)
+    super::controls::reported(id, facts, button)
 }
 
 pub(super) fn bar_button(

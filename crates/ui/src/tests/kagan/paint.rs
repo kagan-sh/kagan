@@ -161,6 +161,19 @@ pub(in crate::tests) fn focused_name(
     .unwrap()
 }
 
+/// Whether `kg ui` reports an element as visible.
+pub(in crate::tests) fn visible_of(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    name: &str,
+) -> Option<bool> {
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
+            .map(|element| element.visible)
+    })
+    .unwrap()
+}
+
 /// The role `kg ui` reports for an element, if it has one.
 pub(in crate::tests) fn role_of(
     cx: &mut TestAppContext,

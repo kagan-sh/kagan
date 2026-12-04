@@ -4,7 +4,9 @@ use gpui_kit::{Entity, Role, TestAppContext};
 use kg_domain::ThreadId;
 
 use crate::kagan::Kagan;
-use crate::tests::kagan::{focused_name, label, open, role_of, run_shell, setup};
+use crate::tests::kagan::{
+    focused_name, focused_of, label, open, role_of, run_shell, setup, visible_of,
+};
 
 fn open_with_a_thread(cx: &mut TestAppContext) -> (Entity<Kagan>, ThreadId) {
     setup(cx);
@@ -34,4 +36,34 @@ fn a_window_with_no_thread_starts_on_the_sidebar(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     let window = cx.update(|cx| cx.windows()[0]);
     assert_eq!(focused_name(cx, window).as_deref(), Some("sidebar-pane"));
+}
+
+#[gpui_kit::test]
+fn a_focused_row_shows_its_actions(cx: &mut TestAppContext) {
+    let (_kagan, id) = open_with_a_thread(cx);
+    let window = cx.update(|cx| cx.windows()[0]);
+    let row = format!("thread-{}", id.0);
+    assert_eq!(focused_of(cx, window, &row), Some(true));
+    assert_eq!(
+        visible_of(cx, window, &format!("thread-archive-{}", id.0)),
+        Some(true)
+    );
+    assert_eq!(
+        visible_of(cx, window, &format!("thread-actions-{}", id.0)),
+        Some(true)
+    );
+}
+
+#[gpui_kit::test]
+fn tab_never_leaves_nothing_focused(cx: &mut TestAppContext) {
+    let (_kagan, _id) = open_with_a_thread(cx);
+    let window = cx.update(|cx| cx.windows()[0]);
+    for press in 1..=40 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+        assert!(
+            focused_name(cx, window).is_some(),
+            "Tab press {press} left nothing focused"
+        );
+    }
 }

@@ -192,13 +192,20 @@ impl Kagan {
                                     .small(),
                             ),
                     )
-                    .child(
+                    .child({
+                        let mode_focus =
+                            crate::kagan::focus_group(window, cx, "review-tree-mode-focus");
                         div().flex_none().child(
                             crate::kagan::controls::segments(cx)
+                                .ui_report_as(Facts {
+                                    role: gpui_kit::Role::RadioGroup,
+                                    focus: Some(mode_focus),
+                                    ..Facts::button("File list")
+                                })
                                 .child(Self::review_tree_toggle(review.tree, true, cx))
                                 .child(Self::review_tree_toggle(review.tree, false, cx)),
-                        ),
-                    ),
+                        )
+                    }),
             )
             .child(Self::tree_list(rows, &order, &query, files.is_empty(), cx))
             .into_any_element()

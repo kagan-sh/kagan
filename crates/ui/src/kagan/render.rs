@@ -86,6 +86,11 @@ impl Render for Kagan {
         } else {
             self.columns(main, window, cx)
         };
+        // The sidebar lists its rows while building the columns, so the row's handle is there now.
+        if self.focus_row_on_paint {
+            self.focus_row_on_paint = false;
+            self.focus_shown_row(window, cx);
+        }
         v_flex()
             .id("kagan")
             .type_body(cx)

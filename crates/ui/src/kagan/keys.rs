@@ -193,6 +193,9 @@ pub(crate) fn install_keys(cx: &mut App) {
     cx.bind_keys(super::surface::bindings());
     cx.bind_keys([
         KeyBinding::new("cmd-+", Bigger, Some(CONTEXT)),
+        // The list keeps the keyboard until Escape: Tab must not walk out and leave it open.
+        KeyBinding::new("tab", NoAction, Some("CommandList")),
+        KeyBinding::new("shift-tab", NoAction, Some("CommandList")),
         KeyBinding::new(
             "escape",
             DismissRightOverlay,

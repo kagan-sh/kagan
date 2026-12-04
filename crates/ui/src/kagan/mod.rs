@@ -100,6 +100,18 @@ fn tab_stop(window: &mut Window, cx: &mut App, key: impl Into<ElementId>) -> Foc
         .clone()
 }
 
+// A named group that reports the focus of a control inside it without taking a Tab stop itself.
+pub(in crate::kagan) fn focus_group(
+    window: &mut Window,
+    cx: &mut App,
+    key: impl Into<ElementId>,
+) -> FocusHandle {
+    window
+        .use_keyed_state(key, cx, |_, cx| cx.focus_handle())
+        .read(cx)
+        .clone()
+}
+
 actions!(
     kagan,
     [
@@ -212,4 +224,6 @@ pub(crate) struct Kagan {
     _release: Subscription,
     _poll: Task<()>,
     commands: Option<commands::CommandList>,
+    // The first frame focuses the shown thread's row, once the sidebar has listed it.
+    focus_row_on_paint: bool,
 }

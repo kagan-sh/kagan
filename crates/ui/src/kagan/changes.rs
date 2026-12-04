@@ -281,7 +281,11 @@ impl Kagan {
         self.load_changes(cx);
     }
 
-    pub(super) fn render_changes(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_changes(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         if self.changes.thread.is_none() {
             return line(
                 "changes-none",
@@ -294,14 +298,22 @@ impl Kagan {
         v_flex()
             .gap_2()
             .when(self.changes.repository, |body| {
-                body.child(self.scope_row(cx))
+                body.child(self.scope_row(window, cx))
             })
             .child(self.changes_body(cx))
             .into_any_element()
     }
 
-    fn scope_row(&self, cx: &mut Context<Self>) -> AnyElement {
+    // The two segments are the Tab stops; the row reports the focus so the tree names the group.
+    fn scope_row(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let focus = super::focus_group(window, cx, "changes-scope-focus");
         super::controls::segments(cx)
+            .id("changes-scope")
+            .ui_observe_as(Facts {
+                role: Role::RadioGroup,
+                focus: Some(focus),
+                ..Facts::button("Diff scope")
+            })
             .child(self.scope_button(
                 DiffScope::Uncommitted,
                 "Uncommitted",

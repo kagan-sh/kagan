@@ -148,7 +148,7 @@ pub(super) fn composer(
             view.asking = true;
             asked_card(view, asked, total, window, cx)
         }
-        None => boxed(view, &shown, &hint, cx),
+        None => boxed(view, &shown, &hint, window, cx),
     };
     v_flex()
         .flex_none()
@@ -192,7 +192,13 @@ fn asked_card(
     )
 }
 
-fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatView>) -> AnyElement {
+fn boxed(
+    view: &mut ChatView,
+    shown: &Shown,
+    hint: &str,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
     let border = if shown.focused {
         cx.theme().accent
     } else {
@@ -247,7 +253,7 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
                 .text_color(cx.theme().danger)
                 .child(notice)
         }))
-        .child(toolbar(view, shown, cx))
+        .child(toolbar(view, shown, window, cx))
         .into_any_element()
 }
 
@@ -276,7 +282,12 @@ fn area(view: &ChatView, stopped: bool, hint: &str, cx: &App) -> impl IntoElemen
     )
 }
 
-fn toolbar(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> AnyElement {
+fn toolbar(
+    view: &mut ChatView,
+    shown: &Shown,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
     let menu = if shown.turn.running() || shown.archived {
         None
     } else {
@@ -288,7 +299,7 @@ fn toolbar(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> An
         .gap_2()
         .min_w_0()
         .children(super::mode::chips(view, shown, cx))
-        .children(crate::kagan::header::prompt(cx))
+        .children(crate::kagan::header::prompt(window, cx))
         .children(menu)
         .child(div().flex_1())
         .children(action)

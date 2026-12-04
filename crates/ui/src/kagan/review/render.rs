@@ -105,7 +105,7 @@ impl Kagan {
             .on_action(cx.listener(|this, _: &PrevMatch, _, cx| {
                 this.search_match(false, cx);
             }))
-            .child(self.review_summary(cx))
+            .child(self.review_summary(window, cx))
             .child(match replaced {
                 Some(body) => h_flex()
                     .flex_1()
