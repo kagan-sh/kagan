@@ -21,6 +21,10 @@ impl Kagan {
             // may still be loading, so the start then waits for the picker to have a program.
             Event::Start(id) => {
                 self.show_start(id.clone(), window, cx);
+                // The plugin ask only moves to the picked project; it never starts its thread on Enter.
+                if self.start.has_ask() {
+                    return;
+                }
                 if self.picker.read(cx).command(cx).is_ok() {
                     self.start(window, cx);
                 } else {

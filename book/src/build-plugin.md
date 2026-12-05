@@ -2,7 +2,7 @@
 
 A plugin is how you extend the IDE yourself. It is a folder of JavaScript. kagan runs the files as they are. There is no build step.
 
-**New plugin…** on the rail starts a Personal thread with your first installed agent. It pastes the start of a prompt, `Build a kagan plugin that`, and leaves it for you to finish. The agent can read the `kg-plugin-authoring` skill. You can also create the folder yourself.
+**New plugin…** on the rail opens the new-thread screen for the Personal project with one ask, **What should the plugin do?** Pick the agent, **Run as**, and the folder, or click another project in the sidebar and the ask follows it with your words kept. **Build plugin** starts a thread whose first message asks the agent to load the `kg-plugin-authoring` skill and follow it. You can also create the folder yourself.
 
 ## Make a starter plugin
 

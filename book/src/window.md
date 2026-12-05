@@ -36,7 +36,7 @@ kagan forgets a removed project and its threads. Your folder stays. You cannot r
 
 From top to bottom: the kagan mark (About kagan and Settings…), **Threads**, plugin tools, plugin pages, **Manage plugins**, **New plugin…**, the command list, and Settings.
 
-A plugin icon opens its tool below the threads, or its page in the center. Click the icon again, or **Close**, to return. **New plugin…** starts a Personal thread with your first installed agent and a prompt to make a plugin.
+A plugin icon opens its tool below the threads, or its page in the center. Click the icon again, or **Close**, to return. **New plugin…** opens the new-thread screen with an ask, **What should the plugin do?**, where you pick the agent, Terminal or Chat, and the project; **Build plugin** starts a thread whose first message asks the agent to load the `kg-plugin-authoring` skill.
 
 To take a plugin's icons off the rail, right-click one and choose **Hide from rail**, or press Shift+F10 (or the Menu key) on its focused icon, then Enter. The plugin keeps working, and its tool and pages still open from menus, `kg` and the command palette. **Settings → Installed** lists hidden icons with **Show** to bring them back. Threads, Skills, Settings and the other kagan icons stay on the rail.
 

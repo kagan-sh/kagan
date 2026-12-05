@@ -42,6 +42,12 @@ use message::{message_view, notice_view};
 pub(crate) use embed::{Place, boxed, shown_threads};
 pub(crate) use kind::{cut, step};
 
+// A thread that starts as a chat holds its first message in the box, where the model, effort and
+// mode chips are, instead of having it typed into a terminal.
+pub(crate) fn seed(thread: &ThreadId, text: String, cx: &mut App) {
+    draft::keep(thread, text, Vec::new(), cx);
+}
+
 pub(crate) const CONTEXT: &str = "Chat";
 
 // The inset each transcript row carries, so the kit's bar at the panel's edge never sits on a word.

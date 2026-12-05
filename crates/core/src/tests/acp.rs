@@ -2019,6 +2019,13 @@ fn conversation(fixture: &Fixture, id: &ThreadId) -> String {
     store.conversation(id).unwrap().unwrap().to_string()
 }
 
+fn value(kinds: &[EventKind], id: &str) -> Option<String> {
+    options_of(kinds)
+        .into_iter()
+        .find(|option| option.id == id)
+        .map(|option| option.value)
+}
+
 fn options_of(kinds: &[EventKind]) -> Vec<ThreadOption> {
     kinds
         .iter()
@@ -2528,6 +2535,109 @@ async fn start_again_asks_for_the_recorded_mode_again(cx: &mut TestAppContext) {
     )
     .await;
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_fresh_session_starts_on_the_model_and_effort_last_used_with_that_agent(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_first", "ses_second"], &[]);
+    agent.answering(
+        "new",
+        &json!({
+            "modes": {
+                "currentModeId": "default",
+                "availableModes": [
+                    {"id": "default", "name": "Manual"},
+                    {"id": "plan", "name": "Plan"},
+                ],
+            },
+            "configOptions": [
+                {
+                    "id": "model",
+                    "name": "Model",
+                    "category": "model",
+                    "type": "select",
+                    "currentValue": "sonnet",
+                    "options": [
+                        {"value": "sonnet", "name": "Sonnet 5.5"},
+                        {"value": "opus", "name": "Opus 5.5"},
+                    ],
+                },
+                {
+                    "id": "thought_level",
+                    "name": "Effort",
+                    "type": "select",
+                    "currentValue": "low",
+                    "options": [
+                        {"value": "low", "name": "Low"},
+                        {"value": "high", "name": "High"},
+                    ],
+                },
+            ],
+        }),
+    );
+    let first = started(&fixture, &agent, cx).await;
+    wait_for(
+        &first,
+        |kinds| value(kinds, "model").as_deref() == Some("sonnet"),
+        cx,
+    )
+    .await;
+    op(choice(&first, "model", "opus"), cx).await.unwrap();
+    op(choice(&first, "thought_level", "high"), cx)
+        .await
+        .unwrap();
+    op(choice(&first, "mode", "plan"), cx).await.unwrap();
+    wait_for(
+        &first,
+        |kinds| {
+            value(kinds, "model").as_deref() == Some("opus")
+                && value(kinds, "thought_level").as_deref() == Some("high")
+        },
+        cx,
+    )
+    .await;
+    op(Op::Thread(ThreadOp::Stop { id: first.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_status(&first, ThreadStatus::Idle, cx).await;
+    let path = agent.path("set-mode");
+    if path.exists() {
+        std::fs::remove_file(path).unwrap();
+    }
+
+    let OpResult::Thread(second) = op(fixture.run_acp(&agent.program()), cx).await.unwrap() else {
+        panic!("thread")
+    };
+    wait_for_status(&second.id, ThreadStatus::Active, cx).await;
+    let kinds = wait_for(
+        &second.id,
+        |kinds| {
+            value(kinds, "model").as_deref() == Some("opus")
+                && value(kinds, "thought_level").as_deref() == Some("high")
+        },
+        cx,
+    )
+    .await;
+    assert_eq!(
+        value(&kinds, "model").as_deref(),
+        Some("opus"),
+        "the session came back on Sonnet, and the person's last model is asked for: {kinds:?}"
+    );
+    assert_eq!(
+        value(&kinds, "thought_level").as_deref(),
+        Some("high"),
+        "{kinds:?}"
+    );
+    assert!(
+        !agent.path("set-mode").exists(),
+        "a mode is never carried to a fresh thread"
+    );
+    op(Op::Thread(ThreadOp::Stop { id: second.id }), cx)
+        .await
+        .unwrap();
 }
 
 #[cfg(unix)]

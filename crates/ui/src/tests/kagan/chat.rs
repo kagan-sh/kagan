@@ -110,6 +110,25 @@ fn reveal(cx: &mut TestAppContext, window: AnyWindowHandle, id: &ThreadId) {
     wait_until(cx, |cx| shows(cx, window, "chat-transcript"));
 }
 
+#[gpui_kit::test]
+fn a_plugin_first_message_waits_in_the_chat_box(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let id = seed_acp_thread(data.path());
+    cx.update(|cx| {
+        crate::kagan::chat::seed(
+            &id,
+            "Build a kagan plugin that does this: adds a hello button.".into(),
+            cx,
+        );
+    });
+    reveal(cx, window, &id);
+    assert_eq!(
+        crate::tests::kagan::value_of(cx, window, "chat-prompt"),
+        Some("Build a kagan plugin that does this: adds a hello button.".to_owned())
+    );
+    let _ = kagan;
+}
+
 // A thread written behind the window's back arrives with the next refresh, which marking it read
 // asks for.
 fn refresh(cx: &mut TestAppContext, id: &ThreadId) {

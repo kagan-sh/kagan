@@ -34,7 +34,7 @@ use attach::Prepared;
 use client::{AcpCommand, AcpEvent, FileSupport, Restored};
 use end::{turn_done, withdraw_questions};
 pub(crate) use option::last_options;
-use option::{kept, mode_name};
+use option::{agent_options, carried, kept, mode_name};
 
 const NO_AGENT: &str = "the agent is not running; start the thread again";
 const NOT_A_TERMINAL: &str =
@@ -429,10 +429,13 @@ async fn named(
     let thread = crate::thread::thread(this, id, cx)?;
     Workspace::events_at(this, id.clone(), at, vec![EventKind::Started], cx).await?;
     status(this, &thread, ThreadStatus::Active, cx).await?;
-    let remembered = if again {
-        last_options(this, id, cx).await?
+    // A fresh session starts on the model and the effort the person last used with this agent.
+    // Start again asks for what this thread recorded, which includes the mode.
+    let asked = if again {
+        kept(&last_options(this, id, cx).await?, &options)
     } else {
-        Vec::new()
+        let provider = thread.read_with(cx, |thread, _| thread.record().provider.clone());
+        carried(&agent_options(this, provider, cx).await?, &options)
     };
     if !options.is_empty() {
         let kinds = vec![EventKind::Options {
@@ -443,7 +446,7 @@ async fn named(
     // The log keeps the person's last choice; a fresh session comes back in the agent's own first
     // mode, so Start again asks for what the thread already recorded, and names the mode it brings
     // back.
-    for (option, value) in kept(&remembered, &options) {
+    for (option, value) in asked {
         let named = mode_name(&options, &option, &value);
         let _ = send(this, id, AcpCommand::SetOption { option, value }, cx);
         if let Some(name) = named {

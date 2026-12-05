@@ -1954,7 +1954,7 @@ Usage: kg plugin [OPTIONS] <COMMAND>
 
 Commands:
   cancel-install  Stop the plugin install that is running
-  start           Start a thread to build a plugin
+  start           Open the ask for a new plugin
   command         Run one of a plugin's declared commands
   new             Scaffold a plugin
   check           Check a plugin without running it
@@ -2001,7 +2001,7 @@ Options:
 ## `kg plugin start`
 
 ```text
-Start a thread to build a plugin
+Open the ask for a new plugin
 
 Usage: kg plugin start
 

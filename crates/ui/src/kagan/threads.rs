@@ -159,6 +159,25 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Picking a project while the plugin ask is open moves the ask there and keeps the words.
+        if self.start.has_ask() {
+            self.start.follow_project();
+            self.show_work(Shown::Start(project.clone()), window, cx);
+            self.sidebar
+                .update(cx, |sidebar, _| sidebar.choose(Some(project.clone())));
+            // The agents are the same everywhere; rereading keeps the project's own default
+            // program in step with the project the ask now shows.
+            self.picker.update(cx, |picker, cx| {
+                picker.reload(Some(project.clone()), window, cx);
+            });
+            self.load_branches(project, cx);
+            if let Some(focus) = self.start.ask_focus() {
+                window.focus(focus, cx);
+            }
+            self.tell_host(window, cx);
+            cx.notify();
+            return;
+        }
         self.open_start(&project, window, cx);
         self.load_branches(project, cx);
     }
