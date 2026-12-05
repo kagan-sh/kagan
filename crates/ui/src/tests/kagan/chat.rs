@@ -5812,6 +5812,32 @@ fn a_picked_mention_keeps_the_boxes_files(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_zero_byte_attachment_of_a_plain_path_is_a_card(cx: &mut TestAppContext) {
+    let empty = Attachment::File {
+        name: "empty.md".into(),
+        uri: "/tmp/empty.md".into(),
+        mime_type: None,
+        size: 0,
+    };
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![EventKind::Message {
+            role: Role::User,
+            text: "see the card".into(),
+            message_id: None,
+            attachments: vec![empty],
+        }],
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-message-attachment-0-empty.md")
+    });
+    assert!(
+        !shows(cx, window, "chat-file-1-0"),
+        "an attached file is a card, not a named-file chip, even at zero bytes"
+    );
+}
+
+#[gpui_kit::test]
 fn a_file_over_the_limit_is_refused_with_its_size(cx: &mut TestAppContext) {
     let (_kagan, window, data) = show_chat_with(cx, Vec::new());
     let file = data.path().join("huge.bin");
