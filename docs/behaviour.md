@@ -886,7 +886,7 @@ The macOS menu bar. These shortcuts are not keymap overrides. Quit asks when a p
 
 - **Allowed when**: a window is open.
 - **Changes**: moves the keyboard to the next or previous named section in the order sidebar, center, right panels. It never lands on a title-bar control, and when the right panel is hidden it opens it first. In Settings it moves to the section list, because Settings covers the window. F6 runs `FocusNextSection` and Shift+F6 runs `FocusPreviousSection`.
-- **Shows**: the shown thread's row in the sidebar, the center's own control (its terminal or chat prompt, the review's patch, or a page's Close), or the selected right tab's header. A section that has nothing to focus moves on to the next one.
+- **Shows**: the shown thread's row in the sidebar, the center's own control (its terminal or chat prompt, the review's patch, a page's Close, or the new-thread form's Title), or the selected right tab's header. The rail counts as the sidebar, so F6 leaves the Threads icon for the center rather than the list. A section that has nothing to focus moves on to the next one: the empty window's center has no control and its right panel is not opened when it would hold nothing, so the walk stays where it can land.
 
 ## Activity strip
 

@@ -49,7 +49,7 @@ Quit (Cmd+Q) and Close (Cmd+W) are only on macOS. On Linux and Windows, Ctrl+Shi
 
 In the saved prompts list, Cmd+D stars the selected row, Cmd+Alt+Backspace deletes it, Cmd+Alt+N starts a new one, and Cmd+Alt+S saves a draft. Escape drops a draft before it closes the list. Ctrl+Shift replaces Cmd off macOS.
 
-In the left sidebar, Up and Down move between rows. Enter or Space opens a thread. A new thread starts on its Title field, so Tab names it before choosing a program. In the terminal, Up and Down go to the program, and Tab belongs to it; F6 is the way out. In Settings, the section list takes the keyboard, Up and Down move in it, Enter opens a section, and Tab stays on the page. On the New thread screen, Escape returns to the thread that was on screen.
+In the left sidebar, Up and Down move between rows. Enter or Space opens a thread. A new thread starts on its Title field, so Tab names it before choosing a program. In the terminal, Up and Down go to the program, and Tab belongs to it; F6 is the way out. In Settings, the section list takes the keyboard, Up and Down move in it, Enter opens a section, and Tab stays on the page. On the New thread screen, Escape returns to the thread that was on screen. F6 never leaves nothing focused: it passes over a section with no control, and on the New thread screen the center it reaches is the Title field.
 
 [Review changes](review.md#review-keys) lists the review keys.
 
