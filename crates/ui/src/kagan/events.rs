@@ -124,11 +124,6 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        eprintln!(
-            "focus_sidebar panes.left={} target={:?}",
-            self.panes.left,
-            self.sidebar_target(cx)
-        );
         if self.slots.tool.is_some() || self.in_settings() {
             self.run_surface(SurfaceOp::Threads, window, cx);
             if self.slots.tool.is_some() {

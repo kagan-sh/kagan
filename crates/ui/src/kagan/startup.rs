@@ -131,11 +131,6 @@ impl Kagan {
 
     // The shown thread's row when the sidebar has one, else the chosen or first row, else the list.
     pub(super) fn focus_shown_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        eprintln!(
-            "focus_shown_row target={:?} shown={:?}",
-            self.sidebar_target(cx),
-            self.shown_thread(cx)
-        );
         match self.sidebar_target(cx) {
             Some(id) => self
                 .sidebar

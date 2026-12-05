@@ -105,7 +105,6 @@ pub(crate) fn is_chord(action: &dyn Action) -> bool {
 fn screen_bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("cmd-+", Bigger, Some(CONTEXT)),
-        KeyBinding::new("cmd-+", Bigger, Some(CONTEXT)),
         KeyBinding::new(
             "escape",
             DismissRightOverlay,

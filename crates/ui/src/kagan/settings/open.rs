@@ -1,5 +1,3 @@
-//! Opening, closing and walking Settings: the page's own keyboard behaviour.
-
 use gpui_kit::{Context, Window};
 
 use super::nav::Category;
