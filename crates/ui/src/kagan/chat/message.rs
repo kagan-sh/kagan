@@ -51,7 +51,8 @@ pub(super) fn message_view(
             .iter()
             .filter(|attachment| match attachment {
                 Attachment::Image { .. } => true,
-                Attachment::File { size, .. } => *size > 0,
+                // A file the person attached is a card; a file the prompt named is a chip.
+                Attachment::File { uri, .. } => !uri.starts_with("file://"),
                 Attachment::Mention { .. } => false,
             })
             .cloned()
@@ -125,7 +126,7 @@ fn file_chips(id: u64, attachments: &[Attachment], cx: &App) -> Option<AnyElemen
         .iter()
         .enumerate()
         .filter_map(|(index, attachment)| match attachment {
-            Attachment::File { name, size: 0, .. } => {
+            Attachment::File { name, uri, .. } if uri.starts_with("file://") => {
                 Some(chip(index, id, name, "File", IconName::FileText, cx))
             }
             Attachment::Mention { of, name, .. } => {
