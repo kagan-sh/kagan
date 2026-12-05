@@ -13,7 +13,7 @@ use kg_domain::{Role, Timestamp};
 
 use super::work;
 use crate::kagan::controls::control;
-use crate::theme::TypeScale as _;
+use crate::theme::{TypeScale as _, quiet_ink};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -38,7 +38,7 @@ pub(super) fn message_view(
                 SharedString::from(format!("chat-message-md-{id}")),
                 text.to_owned(),
             )
-            .selection_order(super::order(id, 0)),
+            .selection_order(super::order(id, 0, 0)),
         );
     let hover = h_flex()
         .gap_2()
@@ -93,13 +93,13 @@ pub(super) fn notice_view(id: u64, text: &str, cx: &mut App) -> gpui_kit::AnyEle
         .id(work::named("notice", id))
         .ui_observe_as(Facts::label(text.to_owned(), text.to_owned()))
         .type_small(cx)
-        .text_color(cx.theme().muted_foreground)
+        .text_color(quiet_ink(cx))
         .child(
             SelectableText::new(
                 gpui_kit::ElementId::Name(format!("chat-notice-text-{id}").into()),
                 text.to_owned(),
             )
-            .document_order(super::order(id, 0)),
+            .document_order(super::order(id, 0, 0)),
         )
         .into_any_element()
 }

@@ -132,7 +132,24 @@ fn a_selection_differs_from_the_fills_it_is_drawn_on() {
             .map(|channel| (selection[channel] - under[channel]).abs() * 0.3)
             .sum()
     }
-
+    fn over(selection: [f32; 3], under: [f32; 3], alpha: f32) -> [f32; 3] {
+        [0, 1, 2].map(|channel| selection[channel] * alpha + under[channel] * (1. - alpha))
+    }
+    fn luminance(color: [f32; 3]) -> f32 {
+        let linear = |value: f32| {
+            let value = value / 255.;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        linear(color[0]) * 0.2126 + linear(color[1]) * 0.7152 + linear(color[2]) * 0.0722
+    }
+    fn contrast(one: [f32; 3], other: [f32; 3]) -> f32 {
+        let (one, other) = (luminance(one), luminance(other));
+        (one.max(other) + 0.05) / (one.min(other) + 0.05)
+    }
     let file = fjord();
     for mode in [ThemeMode::Light, ThemeMode::Dark] {
         let colors = config(&file, mode, &Families::default()).colors;
@@ -144,7 +161,35 @@ fn a_selection_differs_from_the_fills_it_is_drawn_on() {
                 "{mode:?}: {selection} over {beneath} changes too little"
             );
         }
+        let background = rgb(colors.background.as_deref().unwrap());
+        let washed = over(rgb(selection), background, 0.3);
+        let [_, red, green, blue] = super::colors::quiet_ink_of(palette(&file, mode))
+            .rgb()
+            .to_be_bytes();
+        let quiet = [f32::from(red), f32::from(green), f32::from(blue)];
+        assert!(
+            contrast(quiet, washed) >= 4.5,
+            "{mode:?}: quiet ink on the selection reads too low"
+        );
     }
+}
+
+// A terminal block fills with the terminal's own dark color in both modes, so a selection there
+// wears the terminal's foreground rather than the accent, which turns brown and barely moves it.
+#[test]
+fn a_terminal_selection_changes_the_terminal_fill() {
+    let tone: gpui_kit::Rgba = super::colors::terminal_selection_of(&FJORD).into();
+    let [_, red, green, blue] = FJORD.bg.rgb().to_be_bytes();
+    let fill = [f32::from(red), f32::from(green), f32::from(blue)];
+    let wash: f32 = [tone.r, tone.g, tone.b]
+        .iter()
+        .zip(fill)
+        .map(|(channel, beneath)| (channel * 255. - beneath).abs() * tone.a)
+        .sum();
+    assert!(
+        wash >= 96.,
+        "the terminal's foreground changes its fill by {wash}"
+    );
 }
 
 #[test]

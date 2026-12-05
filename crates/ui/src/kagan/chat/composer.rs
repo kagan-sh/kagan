@@ -6,9 +6,9 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable as _, Icon, Placement, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Context, Focusable as _, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
+    AnyElement, App, Context, Focusable as _, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, PendingInteraction, ThreadOp, ThreadStatus};
@@ -18,7 +18,6 @@ use super::card;
 use super::embed;
 use crate::kagan::SaveDiagnostics;
 use crate::kagan::controls::{control, dispatch, menu_item};
-use crate::kagan::toast::Toast;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -26,34 +25,6 @@ use crate::ui_registry::Facts;
 pub(super) const COLUMN: f32 = 760.;
 
 impl ChatView {
-    // Copy on select, as the terminal does: a release with words selected in the box copies them.
-    fn copy_selection(&mut self, cx: &mut Context<Self>) {
-        self.copied(self.prompt.read(cx).selected_value().to_string(), cx);
-    }
-
-    // One habit for the box and the transcript: the words go to the clipboard, while the switch
-    // says so, and one calm word says it happened.
-    pub(super) fn copied(&mut self, text: String, cx: &mut Context<Self>) {
-        if text.trim().is_empty() {
-            return;
-        }
-        let setting =
-            crate::kagan::layout::read::<bool>(kg_domain::prefs::TERMINAL_COPY_ON_SELECT, cx);
-        let kagan = self.kagan.clone();
-        cx.spawn(async move |_, cx| {
-            if !setting.await.ok().flatten().unwrap_or(true) {
-                return;
-            }
-            cx.update(|cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                _ = kagan.update(cx, |kagan, cx| {
-                    kagan.show_toast(Toast::said("Copied".to_owned()), cx);
-                });
-            });
-        })
-        .detach();
-    }
-
     // One of the agent's modes or options, from the chip's menu. A refusal stays with the box.
     pub(super) fn choose(&mut self, option: String, value: String, cx: &mut Context<Self>) {
         let name = self
@@ -249,9 +220,28 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
         .border_color(border)
         .rounded(cx.theme().radius)
         .bg(cx.theme().secondary)
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, _| this.copying.pressed = true),
+        )
+        // The box's own release copies its selection; a drag that began in the transcript is
+        // the transcript's, and it ends its own selection from there.
         .on_mouse_up(
             MouseButton::Left,
-            cx.listener(|this, _, _, cx| this.copy_selection(cx)),
+            cx.listener(|this, _, window, cx| {
+                if this.copying.pressed {
+                    this.copied_release(window, cx);
+                }
+            }),
+        )
+        // A release past the box, over the activity strip, ends its selection in the capture phase.
+        .on_mouse_up_out(
+            MouseButton::Left,
+            cx.listener(|this, _, window, cx| {
+                if this.copying.pressed {
+                    this.copied_release(window, cx);
+                }
+            }),
         )
         .child(area(view, !shown.turn.running(), hint, cx))
         .children(stopped.map(|line| {
@@ -546,7 +536,8 @@ fn end_line(view: &ChatView, cx: &App) -> String {
 fn context_row(view: &ChatView, cx: &App) -> Option<AnyElement> {
     let branch = view.place(cx).and_then(|(_, branch)| branch);
     let usage = view.transcript.usage;
-    if branch.is_none() && usage.is_none() {
+    let copied = view.copying.said.is_some();
+    if branch.is_none() && usage.is_none() && !copied {
         return None;
     }
     Some(
@@ -569,6 +560,13 @@ fn context_row(view: &ChatView, cx: &App) -> Option<AnyElement> {
                     .into_any_element()
             }))
             .child(div().flex_1())
+            .children(copied.then(|| {
+                div()
+                    .id("chat-copied")
+                    .ui_observe_as(Facts::label("Copied", "Copied"))
+                    .child("Copied")
+                    .into_any_element()
+            }))
             .children(usage.map(|(used, size)| usage_gauge(used, size)))
             .into_any_element(),
     )

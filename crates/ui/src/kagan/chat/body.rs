@@ -12,7 +12,9 @@ use kg_domain::{PlanEntry, PlanStatus};
 use crate::kagan::chat::ChatView;
 use crate::kagan::chat::kind;
 use crate::kagan::chat::part::ToolRow;
-use crate::theme::{Tone, TypeScale as _, added, terminal_color, type_mono};
+use crate::theme::{
+    Tone, TypeScale as _, added, quiet_ink, terminal_color, terminal_selection, type_mono,
+};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use kg_domain::WorkKind;
@@ -182,13 +184,13 @@ pub(super) fn thought_body(row: u64, text: &str, cx: &mut App) -> impl IntoEleme
                 ))
                 .type_body(cx)
                 .line_height(gpui_kit::relative(1.5))
-                .text_color(cx.theme().muted_foreground)
+                .text_color(quiet_ink(cx))
                 .child(
                     gpui_kit::component::text::TextView::markdown(
                         SharedString::from(format!("chat-thought-md-{row}")),
                         text.to_owned(),
                     )
-                    .selection_order(super::order(row, 0)),
+                    .selection_order(super::order(row, 0, 0)),
                 ),
         )
 }
@@ -359,6 +361,8 @@ struct Block<'a> {
     name: &'a str,
     word: &'static str,
     row: u64,
+    // The block's own slot in the row, so a command's lines all come before its output's.
+    place: u32,
     // A body the row kept short, so its end says there was more.
     more: bool,
     // A command's output fills with the terminal's colours rather than the window's.
@@ -373,6 +377,7 @@ fn output_block(block: Block<'_>, lines: Vec<Line>, text: String, cx: &mut App) 
         name,
         word,
         row,
+        place,
         more,
         terminal,
     } = block;
@@ -401,8 +406,16 @@ fn output_block(block: Block<'_>, lines: Vec<Line>, text: String, cx: &mut App) 
     }
     .children(lines.into_iter().enumerate().map(|(index, (line, color))| {
         let id = gpui_kit::ElementId::Name(format!("{name}-line-{index}").into());
-        let run = SelectableText::new(id, line)
-            .document_order(super::order(row, u32::try_from(index).unwrap_or(u32::MAX)));
+        let run = SelectableText::new(id, line).document_order(super::order(
+            row,
+            place,
+            u32::try_from(index).unwrap_or(u32::MAX),
+        ));
+        let run = if terminal {
+            run.selection_color(terminal_selection(cx))
+        } else {
+            run
+        };
         match color {
             Some(color) => run
                 .text_style(gpui_kit::TextStyleRefinement {
@@ -472,6 +485,7 @@ fn command_out(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
             name: &format!("chat-command-{row}"),
             word: "Command",
             row,
+            place: 0,
             more: false,
             terminal: false,
         },
@@ -498,6 +512,7 @@ fn plain_out(row: u64, output: Option<&str>, cx: &mut App) -> Option<AnyElement>
             name: &format!("chat-output-{row}"),
             word: "Output",
             row,
+            place: 0,
             more: false,
             terminal: false,
         },
@@ -524,6 +539,7 @@ fn terminal_out(row: u64, output: Option<&str>, live: bool, cx: &mut App) -> Opt
             name: &format!("chat-terminal-{row}"),
             word: "Output",
             row,
+            place: 1,
             more: false,
             terminal: true,
         },
@@ -567,6 +583,7 @@ fn diff_out(row: u64, tool: &ToolRow, output: Option<&str>, cx: &mut App) -> Opt
             name: &format!("chat-diff-{row}"),
             word: "Diff",
             row,
+            place: 0,
             more: body.more,
             terminal: true,
         },
