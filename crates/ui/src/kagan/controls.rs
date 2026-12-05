@@ -99,13 +99,13 @@ pub(super) fn control(
 }
 
 // A named control whose button tracks its own focus handle, so the wrapper reports the focus
-// without adding a focusable node of its own.
+// without adding a focusable node of its own, and blocks the window's drag area behind it.
 pub(super) fn reported(
     id: impl Into<gpui_kit::ElementId>,
     facts: Facts,
     child: impl IntoElement,
 ) -> impl gpui_kit::Styled + IntoElement {
-    div().id(id).ui_report_as(facts).child(child)
+    div().id(id).occlude().ui_report_as(facts).child(child)
 }
 
 pub(super) fn segments(cx: &App) -> gpui_kit::Div {
