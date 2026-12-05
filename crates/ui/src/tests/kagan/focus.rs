@@ -5,8 +5,8 @@ use kg_domain::ThreadId;
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    chord, click, focused_name, focused_of, label, open, open_empty, role_of, run_shell, setup,
-    shows, visible_of, wait_for_mark, wait_until,
+    chord, click, focused_name, focused_of, label, open, open_empty, role_of, run_shell,
+    set_preference, setup, shows, visible_of, wait_for_mark, wait_until,
 };
 
 fn open_with_a_thread(cx: &mut TestAppContext) -> (Entity<Kagan>, ThreadId) {
@@ -25,6 +25,33 @@ fn the_window_opens_on_the_shown_thread_row(cx: &mut TestAppContext) {
         focused_of(cx, window, &format!("thread-{}", id.0)),
         Some(true)
     );
+}
+
+#[gpui_kit::test]
+fn a_hidden_sidebar_opens_on_the_threads_icon(cx: &mut TestAppContext) {
+    setup(cx);
+    run_shell(cx);
+    set_preference(cx, "main.left-sidebar", serde_json::json!(false));
+    let _kagan = cx.update(|cx| crate::kagan::open(cx).unwrap());
+    cx.run_until_parked();
+    let window = cx.update(|cx| cx.windows()[0]);
+    // The layout loads off the first frame, so paint the frame that shows where it put the keyboard.
+    cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx))
+        .unwrap();
+    assert_eq!(focused_name(cx, window).as_deref(), Some("threads-home"));
+}
+
+#[gpui_kit::test]
+fn hiding_the_sidebar_leaves_the_keyboard_on_the_threads_icon(cx: &mut TestAppContext) {
+    let (_kagan, id) = open_with_a_thread(cx);
+    let window = cx.update(|cx| cx.windows()[0]);
+    assert_eq!(
+        focused_of(cx, window, &format!("thread-{}", id.0)),
+        Some(true)
+    );
+    set_preference(cx, "main.left-sidebar", serde_json::json!(false));
+    cx.run_until_parked();
+    assert_eq!(focused_name(cx, window).as_deref(), Some("threads-home"));
 }
 
 #[gpui_kit::test]

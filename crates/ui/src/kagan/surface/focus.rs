@@ -49,7 +49,19 @@ impl Kagan {
         }
     }
 
-    fn focus_threads_icon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    // The rail's Threads icon is the one named control the left side always draws. Before its
+    // first paint the handle is unknown, so the frame places it.
+    pub(in crate::kagan) fn focus_threads_icon(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let known = self.sidebar.read(cx).row_focus("threads-home").is_some();
+        if !known {
+            self.focus_row_on_paint = Some("threads-home".into());
+            return;
+        }
+        self.focus_row_on_paint = None;
         self.sidebar.update(cx, |sidebar, cx| {
             sidebar.reveal_row("threads-home", window, cx);
         });

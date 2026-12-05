@@ -26,10 +26,17 @@ impl Kagan {
             return;
         };
         let focus = self.sidebar.read(cx).row_focus(row).cloned();
-        if let Some(focus) = focus {
-            self.focus_row_on_paint = None;
-            window.focus(&focus, cx);
-        }
+        let Some(focus) = focus else {
+            // A hidden sidebar never draws the row, so the keyboard falls back to the rail's
+            // Threads icon, the named control that is always drawn.
+            if self.panes.left || self.screen.drawn(screen::Side::Left) {
+                return;
+            }
+            self.focus_threads_icon(window, cx);
+            return;
+        };
+        self.focus_row_on_paint = None;
+        window.focus(&focus, cx);
     }
 
     fn sync_views(&mut self, cx: &mut Context<Self>) {
