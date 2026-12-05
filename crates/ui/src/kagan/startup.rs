@@ -115,7 +115,7 @@ impl Kagan {
         let newest = self.listed(cx).next().map(|thread| thread.id.clone());
         match newest {
             Some(newest) => {
-                let row = newest.clone();
+                let row = format!("{}{newest}", sidebar::THREAD_ROW);
                 self.select(newest, window, cx);
                 // The keyboard starts on the row, a named control, not in a program: a reader has
                 // an anchor, and a stray keystroke cannot reach a shell. Enter opens the thread.
@@ -124,7 +124,8 @@ impl Kagan {
                     self.focus_row_on_paint = Some(row);
                 }
             }
-            None => self.focus_the_list(window, cx),
+            // With no thread, the Threads icon is the named control that is always drawn.
+            None => self.focus_row_on_paint = Some("threads-home".into()),
         }
     }
 

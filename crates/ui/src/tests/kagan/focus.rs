@@ -35,10 +35,10 @@ fn the_terminal_names_itself(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_window_with_no_thread_starts_on_the_sidebar(cx: &mut TestAppContext) {
+fn a_window_with_no_thread_starts_on_the_threads_icon(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     let window = cx.update(|cx| cx.windows()[0]);
-    assert_eq!(focused_name(cx, window).as_deref(), Some("sidebar-pane"));
+    assert_eq!(focused_name(cx, window).as_deref(), Some("threads-home"));
 }
 
 #[gpui_kit::test]

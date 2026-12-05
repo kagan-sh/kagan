@@ -22,9 +22,13 @@ impl Kagan {
     // The sidebar lists its rows while building the columns, so the row's handle is there now.
     // A frame that runs before the sidebar has listed them leaves the work for the next one.
     fn focus_first_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.focus_row_on_paint.is_some() && self.sidebar_target(cx).is_some() {
+        let Some(row) = self.focus_row_on_paint.as_ref() else {
+            return;
+        };
+        let focus = self.sidebar.read(cx).row_focus(row).cloned();
+        if let Some(focus) = focus {
             self.focus_row_on_paint = None;
-            self.focus_shown_row(window, cx);
+            window.focus(&focus, cx);
         }
     }
 

@@ -227,6 +227,6 @@ pub(crate) struct Kagan {
     _release: Subscription,
     _poll: Task<()>,
     commands: Option<commands::CommandList>,
-    // The first frame focuses the shown thread's row, once the sidebar has listed it.
-    focus_row_on_paint: Option<ThreadId>,
+    // The first frame focuses this named row, once the sidebar or rail has drawn it.
+    focus_row_on_paint: Option<String>,
 }

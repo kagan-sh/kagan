@@ -82,7 +82,7 @@ pub(in crate::kagan) fn rail(
         .overflow_y_scroll()
         .items_center()
         .gap(px(6.))
-        .child(threads_home(shows, window, cx))
+        .child(threads_home(sidebar, shows, window, cx))
         .child(skills_row(shows.skills, &skills_focus, cx))
         .children(tools)
         .children(pages)
@@ -337,6 +337,7 @@ fn open_skills(cx: &mut gpui_kit::App) {
 }
 
 pub(super) fn threads_home(
+    sidebar: &mut Sidebar,
     shows: &Shows,
     window: &mut Window,
     cx: &mut Context<Sidebar>,
@@ -358,6 +359,7 @@ pub(super) fn threads_home(
     let current =
         shows.tool.is_none() && !shows.in_settings && !shows.skills && shows.page.is_none();
     let focus = crate::kagan::tab_stop(window, cx, "threads-home-focus");
+    sidebar.remember_row("threads-home", focus.clone());
     div()
         .relative()
         .flex_shrink_0()

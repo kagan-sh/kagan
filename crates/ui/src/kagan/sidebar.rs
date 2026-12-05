@@ -207,6 +207,10 @@ impl Sidebar {
         self.row_focus.get(id)
     }
 
+    pub(super) fn remember_row(&mut self, id: &str, focus: FocusHandle) {
+        self.row_focus.insert(id.to_owned(), focus);
+    }
+
     pub(super) fn set_return_tool(&mut self, row: Option<String>) {
         self.return_tool = row;
     }
