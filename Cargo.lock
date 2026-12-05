@@ -3566,7 +3566,7 @@ dependencies = [
 [[package]]
 name = "gpui-base"
 version = "0.12.0"
-source = "git+https://github.com/kagan-sh/gpui-kit?rev=de662472aecdf7bcd484be54122f453927cc2432#de662472aecdf7bcd484be54122f453927cc2432"
+source = "git+https://github.com/kagan-sh/gpui-kit?rev=c65b50dbfbd94d889dc02a68fc488a93533af8a6#c65b50dbfbd94d889dc02a68fc488a93533af8a6"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -3610,7 +3610,7 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "0.12.0"
-source = "git+https://github.com/kagan-sh/gpui-kit?rev=de662472aecdf7bcd484be54122f453927cc2432#de662472aecdf7bcd484be54122f453927cc2432"
+source = "git+https://github.com/kagan-sh/gpui-kit?rev=c65b50dbfbd94d889dc02a68fc488a93533af8a6#c65b50dbfbd94d889dc02a68fc488a93533af8a6"
 dependencies = [
  "anyhow",
  "core-text",
@@ -3693,7 +3693,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-macros"
 version = "0.12.0"
-source = "git+https://github.com/kagan-sh/gpui-kit?rev=de662472aecdf7bcd484be54122f453927cc2432#de662472aecdf7bcd484be54122f453927cc2432"
+source = "git+https://github.com/kagan-sh/gpui-kit?rev=c65b50dbfbd94d889dc02a68fc488a93533af8a6#c65b50dbfbd94d889dc02a68fc488a93533af8a6"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -4029,7 +4029,7 @@ dependencies = [
 [[package]]
 name = "gpui-fps"
 version = "0.12.0"
-source = "git+https://github.com/kagan-sh/gpui-kit?rev=de662472aecdf7bcd484be54122f453927cc2432#de662472aecdf7bcd484be54122f453927cc2432"
+source = "git+https://github.com/kagan-sh/gpui-kit?rev=c65b50dbfbd94d889dc02a68fc488a93533af8a6#c65b50dbfbd94d889dc02a68fc488a93533af8a6"
 dependencies = [
  "core-graphics 0.24.0",
  "gpui-fast",
@@ -4046,7 +4046,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit"
 version = "0.12.0"
-source = "git+https://github.com/kagan-sh/gpui-kit?rev=de662472aecdf7bcd484be54122f453927cc2432#de662472aecdf7bcd484be54122f453927cc2432"
+source = "git+https://github.com/kagan-sh/gpui-kit?rev=c65b50dbfbd94d889dc02a68fc488a93533af8a6#c65b50dbfbd94d889dc02a68fc488a93533af8a6"
 dependencies = [
  "gpui-base",
  "gpui-component",
@@ -4063,7 +4063,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit-assets"
 version = "0.12.0"
-source = "git+https://github.com/kagan-sh/gpui-kit?rev=de662472aecdf7bcd484be54122f453927cc2432#de662472aecdf7bcd484be54122f453927cc2432"
+source = "git+https://github.com/kagan-sh/gpui-kit?rev=c65b50dbfbd94d889dc02a68fc488a93533af8a6#c65b50dbfbd94d889dc02a68fc488a93533af8a6"
 dependencies = [
  "anyhow",
  "gpui-fast",
@@ -4597,7 +4597,7 @@ checksum = "59b763457f77f231e128f9cd5d29b34a41905f13b6ea8293e4763b479f5b156c"
 [[package]]
 name = "gpui-shell"
 version = "0.12.0"
-source = "git+https://github.com/kagan-sh/gpui-kit?rev=de662472aecdf7bcd484be54122f453927cc2432#de662472aecdf7bcd484be54122f453927cc2432"
+source = "git+https://github.com/kagan-sh/gpui-kit?rev=c65b50dbfbd94d889dc02a68fc488a93533af8a6#c65b50dbfbd94d889dc02a68fc488a93533af8a6"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -4637,7 +4637,7 @@ dependencies = [
 [[package]]
 name = "gpui-webview"
 version = "0.12.0"
-source = "git+https://github.com/kagan-sh/gpui-kit?rev=de662472aecdf7bcd484be54122f453927cc2432#de662472aecdf7bcd484be54122f453927cc2432"
+source = "git+https://github.com/kagan-sh/gpui-kit?rev=c65b50dbfbd94d889dc02a68fc488a93533af8a6#c65b50dbfbd94d889dc02a68fc488a93533af8a6"
 dependencies = [
  "anyhow",
  "gdkx11",
