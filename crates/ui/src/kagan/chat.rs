@@ -53,6 +53,9 @@ pub(crate) const CONTEXT: &str = "Chat";
 // The inset each transcript row carries, so the kit's bar at the panel's edge never sits on a word.
 const ROW_INSET: f32 = 16.;
 
+// The prompt box draws one line and grows to this many before it scrolls on its own.
+const BOX_ROWS: usize = 6;
+
 // The waiting message the person is rewriting, with its own box and the Enter that saves it.
 pub(super) struct Editing {
     pub(super) message: u64,
@@ -172,7 +175,7 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 6));
+        let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, BOX_ROWS));
         // Back in this thread, the box holds the draft waiting for it, with the caret after it.
         // A box built for a thread starts with an empty history, so the restore is not an edit.
         let draft = draft::of(&thread, cx);
@@ -189,6 +192,16 @@ impl ChatView {
             prompt.update(cx, |prompt, cx| {
                 prompt.set_value(draft.text, window, cx);
                 prompt.set_selected_range(end..end, cx);
+            });
+            // A restored draft is not an input event, so the box was laid out before it knew the
+            // column's width. Measure it once more after the first frame, as a keystroke would.
+            let chat = cx.weak_entity();
+            window.on_next_frame(move |_, cx| {
+                _ = chat.update(cx, |this, cx| {
+                    this.prompt
+                        .update(cx, |prompt, cx| prompt.set_auto_grow(1, BOX_ROWS, cx));
+                    cx.notify();
+                });
             });
         }
         let prompt_watch = cx.subscribe_in(&prompt, window, |this, _, event, window, cx| {

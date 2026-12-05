@@ -244,6 +244,14 @@ fn build_plugin_with_a_chat_agent_leaves_the_first_message_in_the_chats_box(
                 .to_owned()
         )
     );
+    // The restored line is measured for height as typed text is, so the person sees all of it
+    // rather than the last row of a one-row box.
+    cx.run_until_parked();
+    let restored = height_of(cx, window, "chat-box");
+    assert!(
+        restored > 96.,
+        "the seeded line takes more than one row: {restored}"
+    );
     click(cx, window, "sidebar-new-thread");
     wait_until(cx, |cx| shows(cx, window, "start-prompt"));
     assert!(!shows(cx, window, "plugin-ask"));
