@@ -485,6 +485,7 @@ fn cancel_leaves_the_screen_with_the_branch_menu_open(cx: &mut TestAppContext) {
     click(cx, window, &format!("project-new-{}", project.id.0));
     wait_until(cx, |cx| shows(cx, window, "folder-project"));
     click(cx, window, "folder-project");
+    scroll_form_to_end(cx, window);
     click(cx, window, "branch-from");
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "branch-checkout"));

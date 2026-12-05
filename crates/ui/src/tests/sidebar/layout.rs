@@ -703,13 +703,13 @@ fn the_drawn_panels_close_without_the_saved_sidebar_and_return_when_wide(cx: &mu
     press_key(cx, window, "escape");
     assert!(!shows(cx, window, "right-overlay-panel"));
     assert!(!shows(cx, window, "needs-you"));
-    assert_eq!(focused_of(cx, window, "right-sidebar-toggle"), Some(true));
+    assert_eq!(focused_of(cx, window, "threads-home"), Some(true));
     assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
 
     click(cx, window, "right-sidebar-toggle");
     click(cx, window, "right-overlay-scrim");
     assert!(!shows(cx, window, "right-overlay-panel"));
-    assert_eq!(focused_of(cx, window, "right-sidebar-toggle"), Some(true));
+    assert_eq!(focused_of(cx, window, "threads-home"), Some(true));
     assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
 
     cx.simulate_window_resize(window, size(px(1492.), px(720.)));

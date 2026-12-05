@@ -455,7 +455,6 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
     items.extend(plugin_view(kagan, &section));
     let page = v_flex()
         .id("settings-page")
-        .track_focus(&kagan.settings.page)
         .size_full()
         .items_center()
         .p(px(space(SpaceStep::Xl, cx)))
@@ -477,6 +476,7 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
         .vertical_scrollbar(&kagan.settings.scroll);
     v_flex()
         .size_full()
+        .track_focus(&kagan.settings.page)
         .child(
             div()
                 .px(px(space(SpaceStep::Xl, cx)))
