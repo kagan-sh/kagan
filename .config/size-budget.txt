@@ -18,7 +18,7 @@ ceiling 96037
 allow_expect 9
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 642
-crates/ui/src/kagan/chat.rs 734
+crates/ui/src/kagan/chat.rs 738
 crates/ui/src/kagan/chat/part.rs 691
 # Cost: product Rust went from main's 92570 to 93081 (+511): the full-QA round's 18 screen fixes and the plugin log's own module. Decision 291 records it.
 # Cost: product Rust went from main's 92570 to 93151 (+581): review round 1's tab release word, the review's sized focus area with its scrolling cursor, the shared mono column model and Preview's per-line fade. Decision 291 records it.
