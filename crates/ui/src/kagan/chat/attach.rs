@@ -85,6 +85,7 @@ pub(super) fn plus(
         return None;
     }
     let weak = cx.weak_entity();
+    let weak_menu = weak.clone();
     Some(
         control(
             "chat-attach",
@@ -106,6 +107,15 @@ pub(super) fn plus(
                         "Up to {ATTACHMENT_LIMIT} files, {} MB each",
                         ATTACHMENT_MAX_BYTES >> 20
                     )))
+                })
+                // One panel at a time: the menu takes the place of a list left open over the box.
+                .on_open_change(move |open, _, cx| {
+                    if *open {
+                        _ = weak_menu.update(cx, |this, cx| {
+                            this.picker = None;
+                            cx.notify();
+                        });
+                    }
                 }),
         )
         .into_any_element(),

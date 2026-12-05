@@ -5607,6 +5607,27 @@ fn a_question_card_closes_the_list_it_takes_the_place_of(cx: &mut TestAppContext
     );
 }
 
+// The `+` menu is a panel too: a list open over the box goes with it.
+#[gpui_kit::test]
+fn the_attach_menu_closes_the_list_it_opens_over(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    click(cx, window, "chat-attach");
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-files"));
+    assert!(
+        !shows(cx, window, "chat-picker-overlay"),
+        "the menu is the one panel open"
+    );
+}
+
 // A list cut at the card's cap says how many rows it holds, so a short view never reads as all.
 #[gpui_kit::test]
 fn the_count_line_says_how_many_of_a_long_list_show(cx: &mut TestAppContext) {
