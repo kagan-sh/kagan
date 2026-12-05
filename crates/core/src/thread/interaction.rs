@@ -46,6 +46,7 @@ pub(crate) async fn raise(
     let thread_id = interaction.thread_id.clone();
     let interaction_id = interaction.id.clone();
     let created_at = interaction.created_at;
+    let asked_title = interaction.title.clone();
     let raised = Raised {
         id: interaction_id.clone(),
         thread_id: thread_id.clone(),
@@ -53,7 +54,7 @@ pub(crate) async fn raise(
         attention_before,
     };
     this.update(cx, |workspace, cx| {
-        super::notify::asked(workspace, &thread_id, cx);
+        super::notify::asked(workspace, &thread_id, &asked_title, created_at, cx);
         if waiting.for_a_person {
             cx.emit(crate::WorkspaceEvent::Notice(
                 thread_id.clone(),

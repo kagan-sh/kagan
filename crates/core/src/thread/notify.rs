@@ -1,7 +1,10 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::Context;
-use kg_domain::{Event, EventKind, NotifyReason, OpResult, ThreadId, TurnOutcome, WaitOutcome};
+use kg_domain::{
+    ChildOutcome, ChildOutcomeKind, Event, EventKind, NotifyReason, OpResult, ThreadId,
+    TurnOutcome, WaitOutcome,
+};
 
 use super::terminal::Shown;
 use crate::{Workspace, WorkspaceEvent};
@@ -13,6 +16,7 @@ const DRAFT_HOLD: Duration = Duration::from_secs(30);
 
 enum Report {
     Finished,
+    Asked(String),
     Exited {
         code: Option<u32>,
         signal: Option<i32>,
@@ -31,13 +35,25 @@ pub(crate) fn after(
         if !matches!(report, Report::Finished) {
             cx.emit(WorkspaceEvent::Notice(id.clone(), NotifyReason::Failed));
         }
+        let at = events
+            .last()
+            .map_or(kg_domain::Timestamp(kg_domain::unix_now() * 1000), |e| e.at);
+        record(workspace, id, &report, at, cx);
         tell(workspace, id, &sentence(&report), cx);
     }
     schedule(workspace, id, cx);
 }
 
-pub(crate) fn asked(workspace: &mut Workspace, id: &ThreadId, cx: &mut Context<Workspace>) {
-    tell(workspace, id, "needs you", cx);
+pub(crate) fn asked(
+    workspace: &mut Workspace,
+    id: &ThreadId,
+    title: &str,
+    at: kg_domain::Timestamp,
+    cx: &mut Context<Workspace>,
+) {
+    let report = Report::Asked(title.to_owned());
+    record(workspace, id, &report, at, cx);
+    tell(workspace, id, &sentence(&report), cx);
 }
 
 pub(crate) fn typed(workspace: &mut Workspace, id: &ThreadId, text: &str, now: Instant) {
@@ -50,7 +66,11 @@ pub(crate) fn typed(workspace: &mut Workspace, id: &ThreadId, text: &str, now: I
 
 pub(crate) fn reports_end(result: &OpResult) -> bool {
     match result {
-        OpResult::Wait(outcome) => *outcome != WaitOutcome::Timeout,
+        // `not-busy` and `timeout` report no end, so the outcome the wait did not return stays.
+        OpResult::Wait(outcome) => matches!(
+            outcome,
+            WaitOutcome::Waiting | WaitOutcome::Exited | WaitOutcome::Failed
+        ),
         OpResult::Event(Some(event)) => report(&[&event.kind]).is_some(),
         _ => false,
     }
@@ -59,6 +79,9 @@ pub(crate) fn reports_end(result: &OpResult) -> bool {
 pub(crate) fn heard(workspace: &mut Workspace, parent: &ThreadId, child: &ThreadId) {
     if let Some(run) = workspace.runs.get_mut(parent) {
         run.notes.remove(child);
+    }
+    if let Some(inbox) = workspace.inboxes.get_mut(parent) {
+        inbox.retain(|outcome| &outcome.thread_id != child);
     }
 }
 
@@ -84,7 +107,11 @@ fn report(kinds: &[&EventKind]) -> Option<Report> {
                     signal: *signal,
                 });
             }
-            EventKind::Failed { error } => return Some(Report::Failed(error.clone())),
+            EventKind::Failed { error }
+            | EventKind::TurnEnded {
+                outcome: TurnOutcome::Failed,
+                error,
+            } => return Some(Report::Failed(error.clone())),
             _ => {}
         }
     }
@@ -105,6 +132,7 @@ fn report(kinds: &[&EventKind]) -> Option<Report> {
 fn sentence(report: &Report) -> String {
     match report {
         Report::Finished => "finished its turn".into(),
+        Report::Asked(_) => "needs you".into(),
         Report::Exited {
             code: Some(code), ..
         } => format!("exited with code {code}"),
@@ -139,25 +167,78 @@ fn named(child: &ThreadId, title: &str) -> String {
     }
 }
 
-fn tell(workspace: &mut Workspace, child: &ThreadId, what: &str, cx: &mut Context<Workspace>) {
-    let Some(record) = workspace
+// The parent a child reports to, unless the child was asked to stay quiet.
+fn parent_of(workspace: &Workspace, child: &ThreadId, cx: &Context<Workspace>) -> Option<ThreadId> {
+    let record = workspace.threads.get(child)?.read(cx).record.clone();
+    if record.quiet {
+        return None;
+    }
+    record.parent_thread_id
+}
+
+// Every child outcome lands in the parent's inbox, whatever the parent's link; a terminal parent
+// is also typed a line, because its program cannot read an inbox.
+fn record(
+    workspace: &mut Workspace,
+    child: &ThreadId,
+    report: &Report,
+    at: kg_domain::Timestamp,
+    cx: &mut Context<Workspace>,
+) {
+    let Some(parent) = parent_of(workspace, child, cx) else {
+        return;
+    };
+    let Some(title) = workspace
         .threads
         .get(child)
-        .map(|thread| thread.read(cx).record.clone())
+        .map(|thread| thread.read(cx).record.title.clone())
     else {
         return;
     };
-    let parent = if record.quiet {
-        None
-    } else {
-        record.parent_thread_id.clone()
+    let (outcome, detail) = match report {
+        Report::Finished => (ChildOutcomeKind::Done, None),
+        Report::Asked(title) => (ChildOutcomeKind::Asked, Some(title.clone())),
+        Report::Exited { code, signal } => {
+            // A program that died, or left with an error, is a failure to a parent; a clean exit is
+            // an end. The child's exit code is in the detail either way.
+            let crashed = signal.is_some() || (*code).is_some_and(|code| code != 0);
+            let outcome = if crashed {
+                ChildOutcomeKind::Failed
+            } else {
+                ChildOutcomeKind::Exited
+            };
+            (outcome, Some(sentence(report)))
+        }
+        Report::Failed(error) => (ChildOutcomeKind::Failed, error.clone()),
     };
-    let Some(parent) = parent else {
+    workspace
+        .inboxes
+        .entry(parent.clone())
+        .or_default()
+        .push(ChildOutcome {
+            thread_id: child.clone(),
+            title,
+            outcome,
+            detail,
+            at,
+        });
+    cx.emit(WorkspaceEvent::Inbox(parent));
+}
+
+fn tell(workspace: &mut Workspace, child: &ThreadId, what: &str, cx: &mut Context<Workspace>) {
+    let Some(parent) = parent_of(workspace, child, cx) else {
+        return;
+    };
+    let Some(title) = workspace
+        .threads
+        .get(child)
+        .map(|thread| thread.read(cx).record.title.clone())
+    else {
         return;
     };
     let line = format!(
         "[kagan] child {} {what}. Read it: kg thread screen {child}",
-        named(child, &record.title)
+        named(child, &title)
     );
     let Some(run) = workspace
         .runs

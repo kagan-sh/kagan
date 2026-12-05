@@ -150,8 +150,11 @@ pub(crate) async fn send(
     let number = hold(this, id, text, attachments, At::End, cx)?;
     save(this, id, cx).await?;
     changed(this, id, cx)?;
+    let waiting = this
+        .update(cx, |workspace, _| workspace.queued(id).len())
+        .map_err(closed)?;
     Ok(OpResult::Text(format!(
-        "Queued as {number}; it sends when the reply ends."
+        "Queued as {number}; {waiting} waiting. Send it now with `kg thread steer {id} --message {number}`."
     )))
 }
 

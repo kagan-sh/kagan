@@ -6,8 +6,9 @@ use kg_domain::*;
 use crate::Workspace;
 
 use super::{
-    Fixture, Reap, ask_options, begin_wait, busy_of, events, finish_wait, op, outcome, script,
-    sent_text, started, wait_for_status, wait_for_waiting, wait_until_busy, waiting_count,
+    Fixture, Reap, ask_options, begin_inbox, begin_wait, busy_of, events, finish_wait, inbox, op,
+    outcome, outcomes_of, script, sent_text, started, wait_for_status, wait_for_waiting,
+    wait_until_busy, waiting_count,
 };
 
 const SLEEP: &str = r#"/bin/sh -c "sleep 30""#;
@@ -48,6 +49,7 @@ async fn titled_child(
         parent_thread_id: Some(parent.clone()),
         quiet,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     }));
     let OpResult::Thread(started) = op(request, cx).await.unwrap() else {
@@ -206,6 +208,135 @@ async fn a_question_from_a_child_is_typed_as_needs_you(cx: &mut TestAppContext) 
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert!(sent[0].contains("needs you"), "{}", sent[0]);
     assert!(sent[0].contains(&child_id.to_string()), "{}", sent[0]);
+}
+
+#[gpui_kit::test]
+async fn a_terminal_child_finish_lands_in_the_parents_inbox(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;
+    let program = finishing(fixture.dir.path(), "finish");
+    let (child_id, _child_run) = child(&fixture, &program, &parent, false, cx).await;
+    wait_for_waiting(&child_id, 1, cx).await;
+    let outcomes = inbox(&parent, cx).await;
+    assert_eq!(outcomes.len(), 1, "{outcomes:?}");
+    assert_eq!(outcomes[0].thread_id, child_id);
+    assert_eq!(outcomes[0].outcome, ChildOutcomeKind::Done);
+    assert!(inbox(&parent, cx).await.is_empty(), "read once");
+}
+
+#[gpui_kit::test]
+async fn a_not_busy_wait_keeps_the_outcome_it_did_not_read(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;
+    let program = finishing(fixture.dir.path(), "finish");
+    let (child_id, _child_run) = child(&fixture, &program, &parent, false, cx).await;
+    wait_for_waiting(&child_id, 1, cx).await;
+    let waited = begin_wait(&child_id, 10_000, cx);
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    finish_wait(&waited, cx);
+    assert_eq!(outcome(&waited.await.unwrap()), WaitOutcome::NotBusy);
+    let outcomes = inbox(&parent, cx).await;
+    assert_eq!(
+        outcomes.len(),
+        1,
+        "a wait that did not return the end keeps the outcome: {outcomes:?}"
+    );
+    assert_eq!(outcomes[0].outcome, ChildOutcomeKind::Done);
+}
+
+#[gpui_kit::test]
+async fn a_question_is_an_asked_outcome_with_its_title(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;
+    let (child_id, _child_run) = child(&fixture, SLEEP, &parent, false, cx).await;
+    let _asking = cx.update(|cx| {
+        Workspace::ask_for_person(Some(&child_id), None, "Ship it?".into(), ask_options(), cx)
+    });
+    cx.run_until_parked();
+    let outcomes = inbox(&parent, cx).await;
+    assert_eq!(outcomes.len(), 1, "{outcomes:?}");
+    assert_eq!(outcomes[0].outcome, ChildOutcomeKind::Asked);
+    assert_eq!(outcomes[0].detail.as_deref(), Some("Ship it?"));
+}
+
+#[gpui_kit::test]
+async fn a_program_that_died_is_a_failure_and_a_clean_exit_is_an_exit(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;
+    let (crashed, _crashed_run) =
+        child(&fixture, r#"/bin/sh -c "exit 3""#, &parent, false, cx).await;
+    wait_for_status(&crashed, ThreadStatus::Error, cx).await;
+    let (exited, _exited_run) = child(&fixture, r#"/bin/sh -c "exit 0""#, &parent, false, cx).await;
+    wait_for_status(&exited, ThreadStatus::Idle, cx).await;
+    let outcomes = inbox(&parent, cx).await;
+    assert_eq!(outcomes.len(), 2, "{outcomes:?}");
+    assert_eq!(outcomes[0].thread_id, crashed);
+    assert_eq!(outcomes[0].outcome, ChildOutcomeKind::Failed);
+    assert_eq!(outcomes[0].detail.as_deref(), Some("exited with code 3"));
+    assert_eq!(outcomes[1].thread_id, exited);
+    assert_eq!(outcomes[1].outcome, ChildOutcomeKind::Exited);
+}
+
+#[gpui_kit::test]
+async fn the_inbox_wait_wakes_on_a_child_and_returns_it_once(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;
+    let waiting = begin_inbox(&parent, Some(20_000), cx);
+    let program = finishing(fixture.dir.path(), "finish");
+    let (child_id, _child_run) = child(&fixture, &program, &parent, false, cx).await;
+    wait_for_waiting(&child_id, 1, cx).await;
+    finish_wait(&waiting, cx);
+    let outcomes = outcomes_of(&waiting.await.unwrap());
+    assert_eq!(outcomes.len(), 1, "{outcomes:?}");
+    assert_eq!(outcomes[0].thread_id, child_id);
+    assert!(inbox(&parent, cx).await.is_empty(), "returned once");
+}
+
+#[gpui_kit::test]
+async fn the_inbox_wait_returns_children_that_land_together_in_order(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;
+    let waiting = begin_inbox(&parent, Some(20_000), cx);
+    let (asking, _asking_run) = child(&fixture, SLEEP, &parent, false, cx).await;
+    let _asking = cx.update(|cx| {
+        Workspace::ask_for_person(Some(&asking), None, "Ship it?".into(), ask_options(), cx)
+    });
+    let program = script(
+        fixture.dir.path(),
+        "quick",
+        "printf '\\033]0;\\342\\240\\213 working\\007'\nsleep 0.2\nprintf '\\033]0;ready\\007'\nsleep 30",
+    );
+    let (finishing_child, _finishing_run) = child(&fixture, &program, &parent, false, cx).await;
+    wait_for_waiting(&finishing_child, 1, cx).await;
+    finish_wait(&waiting, cx);
+    let outcomes = outcomes_of(&waiting.await.unwrap());
+    assert_eq!(outcomes.len(), 2, "{outcomes:?}");
+    assert_eq!(outcomes[0].thread_id, asking);
+    assert_eq!(outcomes[0].outcome, ChildOutcomeKind::Asked);
+    assert_eq!(outcomes[1].thread_id, finishing_child);
+    assert_eq!(outcomes[1].outcome, ChildOutcomeKind::Done);
+}
+
+#[gpui_kit::test]
+async fn the_inbox_wait_times_out_with_nothing(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;
+    let waiting = begin_inbox(&parent, Some(1_000), cx);
+    finish_wait(&waiting, cx);
+    let outcomes = outcomes_of(&waiting.await.unwrap());
+    assert!(outcomes.is_empty(), "{outcomes:?}");
+}
+
+#[gpui_kit::test]
+async fn a_quiet_child_end_stays_out_of_the_inbox(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;
+    let program = finishing(fixture.dir.path(), "finish");
+    let (child_id, _child_run) = child(&fixture, &program, &parent, true, cx).await;
+    wait_for_waiting(&child_id, 1, cx).await;
+    assert!(inbox(&parent, cx).await.is_empty());
 }
 
 fn parent_until(dir: &std::path::Path, flag: &std::path::Path) -> String {
@@ -440,6 +571,17 @@ fn an_exit_or_a_failure_is_a_report_to_the_parent() {
     })));
     assert!(reports_end(&event(EventKind::Failed {
         error: Some("boom".into()),
+    })));
+    assert!(
+        reports_end(&event(EventKind::TurnEnded {
+            outcome: TurnOutcome::Failed,
+            error: Some("usage limit reached".into()),
+        })),
+        "a chat agent's failed turn, a provider limit included, is a report"
+    );
+    assert!(!reports_end(&event(EventKind::TurnEnded {
+        outcome: TurnOutcome::Interrupted,
+        error: None,
     })));
     assert!(!reports_end(&event(EventKind::Idle)));
 }

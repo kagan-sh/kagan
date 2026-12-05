@@ -143,6 +143,8 @@ pub struct Workspace {
     pub(crate) threads: BTreeMap<ThreadId, Entity<Thread>>,
     pub(crate) tasks: BTreeMap<ThreadId, Task<()>>,
     pub(crate) runs: BTreeMap<ThreadId, crate::thread::Run>,
+    /// Child outcomes a parent thread has not read yet, oldest first.
+    pub(crate) inboxes: BTreeMap<ThreadId, Vec<kg_domain::ChildOutcome>>,
     /// Whether the task that watches `terminals` is running.
     pub(crate) watching: bool,
     /// Environments whose folder removal is running outside the operation loop.
@@ -193,6 +195,8 @@ pub enum WorkspaceEvent {
     Notice(ThreadId, kg_domain::NotifyReason),
     /// A thread's waiting messages changed: the window redraws the rows over its box
     Queue(ThreadId),
+    /// A child recorded an outcome for this parent's inbox
+    Inbox(ThreadId),
     /// `kg notify test`: post one test system notification
     NotifyTest,
     /// An automation paused itself: its name, and why
@@ -295,6 +299,7 @@ impl Workspace {
                         threads: BTreeMap::new(),
                         tasks: BTreeMap::new(),
                         runs: BTreeMap::new(),
+                        inboxes: BTreeMap::new(),
                         watching: false,
                         removing: BTreeSet::new(),
                         diffs: crate::diff::Cache::new(),
@@ -462,25 +467,18 @@ impl Workspace {
             Op::Preview(preview @ kg_domain::PreviewOp::Show { .. }) if requester.is_some() => {
                 shown_preview(&this, preview, requester, cx)
             }
-            Op::Thread(kg_domain::ThreadOp::WaitEvent {
-                id,
-                kind,
-                after_seq,
-                timeout_ms,
-            }) => crate::thread::wait_event(&workspace, id, &kind, after_seq, timeout_ms, cx),
-            Op::Thread(kg_domain::ThreadOp::Wait { id, timeout_ms }) => {
-                crate::thread::wait(&workspace, id, timeout_ms, cx)
-            }
+            Op::Thread(
+                op @ (kg_domain::ThreadOp::WaitEvent { .. }
+                | kg_domain::ThreadOp::Wait { .. }
+                | kg_domain::ThreadOp::Inbox { .. }),
+            ) => crate::thread::blocking(&workspace, op, cx),
             Op::Thread(kg_domain::ThreadOp::Search {
                 text,
                 limit,
                 archived,
             }) => crate::thread::search(&workspace, &text, limit, archived, cx),
             Op::Thread(kg_domain::ThreadOp::Run(run)) => {
-                match workspace.update(cx, |workspace, cx| workspace.start_run(run, cx)) {
-                    Ok(started) => cx.spawn(async move |_| started.await.1),
-                    Err(error) => Task::ready(Err(error)),
-                }
+                crate::thread::run_with_options(&workspace, run, cx)
             }
             op if crate::dispatch::serialized(&op) => {
                 let submitted = workspace.read(cx).submit(Request::Op(op));

@@ -399,6 +399,7 @@ Commands:
   events        A thread's events
   wait-event    Wait for an event
   wait          Wait until a reply ends, the program ends, or the time is up
+  inbox         What this thread's children recorded and this thread has not read yet, oldest first
   ask           Raise a question for the person. The answer arrives as `answered`
   start-again   Run a stopped or recovered thread's program again, in its folder. Opening kagan does this for a thread that was still running
   tools         Agent tools offered to the thread, with plugin instructions
@@ -494,10 +495,13 @@ Options:
           
 
       --quiet
-          With a parent, do not type a note into the parent's terminal when this thread's turn ends, asks the person, exits or fails
+          With a parent, record no outcome for it and type no note into its terminal when this thread's turn ends, asks the person, exits or fails
 
       --lifecycle-owner-thread-id <LIFECYCLE_OWNER_THREAD_ID>
           
+
+      --option <ID=VALUE>
+          One of the agent's own options to set before its first message, as id=value such as `model=...` or `effort=...`; repeat for each. A value the agent does not offer fails the run
 
       --plugin-id <PLUGIN_ID>
           The plugin whose metadata this is
@@ -1233,6 +1237,25 @@ Arguments:
 Options:
       --timeout-ms <TIMEOUT_MS>
           How long to wait, in milliseconds
+
+  -h, --help
+          Print help
+```
+
+## `kg thread inbox`
+
+```text
+What this thread's children recorded and this thread has not read yet, oldest first
+
+Usage: kg thread inbox [OPTIONS] <ID>
+
+Arguments:
+  <ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+      --wait-ms <WAIT_MS>
+          Block up to this many milliseconds for at least one outcome
 
   -h, --help
           Print help

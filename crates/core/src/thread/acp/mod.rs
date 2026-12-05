@@ -33,7 +33,8 @@ mod tests;
 use attach::Prepared;
 use client::{AcpCommand, AcpEvent, FileSupport, Restored};
 use end::{turn_done, withdraw_questions};
-use option::{kept, last_options, mode_name};
+pub(crate) use option::last_options;
+use option::{kept, mode_name};
 
 const NO_AGENT: &str = "the agent is not running; start the thread again";
 const NOT_A_TERMINAL: &str =

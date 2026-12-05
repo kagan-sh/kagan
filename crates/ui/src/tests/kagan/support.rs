@@ -169,6 +169,7 @@ pub(in crate::tests) fn run_program(cx: &mut TestAppContext, program: &str) -> T
         parent_thread_id: None,
         quiet: false,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     };
     let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
@@ -191,6 +192,7 @@ pub(in crate::tests) fn run_child(cx: &mut TestAppContext, parent: &ThreadId) ->
         parent_thread_id: Some(parent.clone()),
         quiet: false,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     };
     let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));

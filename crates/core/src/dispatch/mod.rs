@@ -257,6 +257,7 @@ fn thread_serialized(op: &ThreadOp) -> bool {
         | ThreadOp::Interactions { .. }
         | ThreadOp::WaitEvent { .. }
         | ThreadOp::Wait { .. }
+        | ThreadOp::Inbox { .. }
         | ThreadOp::Search { .. }
         | ThreadOp::Terminal(TerminalOp::List { .. })
         | ThreadOp::Details { .. }

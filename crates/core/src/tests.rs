@@ -146,6 +146,7 @@ impl Fixture {
             parent_thread_id: None,
             quiet: false,
             lifecycle_owner_thread_id: None,
+            options: Vec::new(),
             metadata: None,
         }))
     }
@@ -400,6 +401,7 @@ fn personal_run(fixture: &Fixture, title: &str, environment: EnvironmentSpec) ->
         parent_thread_id: None,
         quiet: false,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     }))
 }
@@ -749,6 +751,12 @@ fn begin_wait(
 
 #[cfg(unix)]
 fn finish_wait(task: &gpui_kit::Task<Result<OpResult>>, cx: &mut TestAppContext) {
+    drive(task, cx);
+    assert!(task.is_ready(), "the wait never settled");
+}
+
+// Polls the app until `task` settles, the way a test's own awaits drive it.
+fn drive(task: &gpui_kit::Task<Result<OpResult>>, cx: &mut TestAppContext) {
     for _ in 0..400 {
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(50));
@@ -758,7 +766,35 @@ fn finish_wait(task: &gpui_kit::Task<Result<OpResult>>, cx: &mut TestAppContext)
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    panic!("the wait never settled");
+}
+
+fn begin_inbox(
+    id: &ThreadId,
+    wait_ms: Option<u64>,
+    cx: &mut TestAppContext,
+) -> gpui_kit::Task<Result<OpResult>> {
+    let id = id.clone();
+    cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Inbox { id, wait_ms }), cx))
+}
+
+async fn inbox(id: &ThreadId, cx: &mut TestAppContext) -> Vec<kg_domain::ChildOutcome> {
+    let result = op(
+        Op::Thread(ThreadOp::Inbox {
+            id: id.clone(),
+            wait_ms: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    outcomes_of(&result)
+}
+
+fn outcomes_of(result: &OpResult) -> Vec<kg_domain::ChildOutcome> {
+    let OpResult::Outcomes(outcomes) = result else {
+        panic!("an inbox returned {result:?}");
+    };
+    outcomes.clone()
 }
 
 #[cfg(unix)]
@@ -1709,6 +1745,7 @@ fn worktree_run(fixture: &Fixture, title: Option<&str>, base: Option<&str>) -> O
         parent_thread_id: None,
         quiet: false,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     }))
 }

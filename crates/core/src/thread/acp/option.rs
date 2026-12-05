@@ -138,7 +138,7 @@ pub(super) fn mode_name(offered: &[ThreadOption], option: &str, value: &str) -> 
 }
 
 /// The last `options` event's list, which says what the agent offers and what the person chose.
-pub(super) async fn last_options(
+pub(crate) async fn last_options(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     cx: &mut AsyncApp,
