@@ -20,7 +20,10 @@ fn open_with_a_thread(cx: &mut TestAppContext) -> (Entity<Kagan>, ThreadId) {
 fn the_window_opens_on_the_shown_thread_row(cx: &mut TestAppContext) {
     let (_kagan, id) = open_with_a_thread(cx);
     let window = cx.update(|cx| cx.windows()[0]);
-    assert_eq!(focused_name(cx, window), Some(format!("thread-{}", id.0)));
+    assert_eq!(
+        focused_of(cx, window, &format!("thread-{}", id.0)),
+        Some(true)
+    );
 }
 
 #[gpui_kit::test]
@@ -66,4 +69,27 @@ fn tab_never_leaves_nothing_focused(cx: &mut TestAppContext) {
             "Tab press {press} left nothing focused"
         );
     }
+}
+
+#[gpui_kit::test]
+fn f6_walks_the_sections_and_shift_f6_walks_back(cx: &mut TestAppContext) {
+    let (_kagan, id) = open_with_a_thread(cx);
+    let window = cx.update(|cx| cx.windows()[0]);
+    let row = format!("thread-{}", id.0);
+
+    cx.simulate_keystrokes(window, "f6");
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "terminal"), Some(true));
+
+    cx.simulate_keystrokes(window, "f6");
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "changes-header"), Some(true));
+
+    cx.simulate_keystrokes(window, "f6");
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, &row), Some(true));
+
+    cx.simulate_keystrokes(window, "shift-f6");
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "changes-header"), Some(true));
 }

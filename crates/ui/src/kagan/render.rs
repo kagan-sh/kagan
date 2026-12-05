@@ -87,7 +87,8 @@ impl Render for Kagan {
             self.columns(main, window, cx)
         };
         // The sidebar lists its rows while building the columns, so the row's handle is there now.
-        if self.focus_row_on_paint {
+        // A frame that runs before the sidebar has listed them leaves the work for the next one.
+        if self.focus_row_on_paint && self.sidebar_target(cx).is_some() {
             self.focus_row_on_paint = false;
             self.focus_shown_row(window, cx);
         }
@@ -259,6 +260,7 @@ impl Kagan {
             .child(
                 v_flex()
                     .id("center")
+                    .track_focus(&self.center_focus)
                     .ui_container()
                     .relative()
                     .size_full()

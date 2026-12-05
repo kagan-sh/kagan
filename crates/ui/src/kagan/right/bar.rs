@@ -72,7 +72,7 @@ pub(super) fn tab_bar(
     let mut tabs: Vec<(Tab, AnyElement)> = Vec::new();
     for (tab, title) in BUILT_IN {
         if tab.available(kagan, cx) {
-            let drawn = built_in_tab(&tab, title, selected, window, cx);
+            let drawn = built_in_tab(kagan, &tab, title, selected, window, cx);
             tabs.push((tab, drawn));
         }
     }
@@ -146,6 +146,7 @@ fn full_button(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> i
 }
 
 fn built_in_tab(
+    kagan: &mut Kagan,
     tab: &Tab,
     title: &str,
     selected: Option<&Tab>,
@@ -154,6 +155,7 @@ fn built_in_tab(
 ) -> AnyElement {
     let id = tab.id().into_owned();
     let focus = tab_stop(window, cx, ElementId::Name(super::header_focus(&id).into()));
+    kagan.right.headers.insert(id.clone(), focus.clone());
     let active = selected == Some(tab);
     let header = format!("{id}-header");
     let take = focus.clone();

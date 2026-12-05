@@ -124,6 +124,8 @@ actions!(
         SaveDiagnostics,
         AddProject,
         FocusSidebar,
+        FocusNextSection,
+        FocusPreviousSection,
         RestoreThread,
         ToggleSidebar,
         ToggleRightSidebar,
@@ -179,6 +181,7 @@ pub(crate) struct Kagan {
     // A prompt the program did not take, with the thread it belongs to, for the person to copy.
     plugin_prompt: Option<(ThreadId, String)>,
     focus: FocusHandle,
+    center_focus: FocusHandle,
     surface_close_focus: FocusHandle,
     slots: surface::SlotState,
     typing: bool,

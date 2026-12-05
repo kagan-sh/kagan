@@ -1,7 +1,8 @@
 use gpui_kit::{App, Context, Window, actions};
 use kg_domain::WindowOp;
 
-use super::{Kagan, window};
+use super::screen::{Activation, Center, Side};
+use super::{Kagan, right, window};
 
 actions!(
     kagan,
@@ -40,7 +41,98 @@ pub(super) fn perform(op: WindowOp, cx: &mut App) {
     window::with_front(cx, |this, window, cx| this.navigate(op, window, cx));
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Section {
+    Left,
+    Center,
+    Right,
+}
+
 impl Kagan {
+    fn section(&self, window: &Window, cx: &App) -> Option<Section> {
+        if self.right.panel_focus.contains_focused(window, cx) {
+            Some(Section::Right)
+        } else if self.sidebar.read(cx).focus().contains_focused(window, cx) {
+            Some(Section::Left)
+        } else if self.center_focus.contains_focused(window, cx) {
+            Some(Section::Center)
+        } else {
+            None
+        }
+    }
+
+    // F6 and Shift+F6 walk the sidebar, the center and the right panels, and nothing else takes the
+    // keyboard on the way.
+    pub(super) fn focus_section(
+        &mut self,
+        next: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.in_settings() {
+            let focus = self.settings.list.clone();
+            window.focus(&focus, cx);
+            return;
+        }
+        let section = self.section(window, cx);
+        let target = match (next, section) {
+            (true, Some(Section::Center)) => Section::Right,
+            (true, Some(Section::Left)) => Section::Center,
+            (true, Some(Section::Right) | None) => Section::Left,
+            (false, Some(Section::Right)) => Section::Center,
+            (false, Some(Section::Center)) => Section::Left,
+            (false, Some(Section::Left) | None) => Section::Right,
+        };
+        match target {
+            Section::Left => self.focus_left(window, cx),
+            Section::Center => self.focus_center(window, cx),
+            Section::Right => self.focus_right(window, cx),
+        }
+    }
+
+    fn focus_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.panes.left && !self.screen.drawn(Side::Left) {
+            self.open_overlay(Side::Left, Activation::SidebarRow, window, cx);
+            return;
+        }
+        self.focus_shown_row(window, cx);
+    }
+
+    fn focus_center(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.screen.current() {
+            Center::Settings => {
+                let focus = self.settings.list.clone();
+                window.focus(&focus, cx);
+            }
+            Center::Review(_) => self.focus_review(window, cx),
+            Center::Page(_) => window.focus(&self.surface_close_focus, cx),
+            Center::Work(_) => self.focus_work(window, cx),
+            Center::Archived(_) | Center::Skills(_) | Center::Project(_) => {
+                self.focus_left(window, cx);
+            }
+        }
+    }
+
+    fn focus_right(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.right_drawn() {
+            self.show_right(window, cx);
+            let kagan = cx.entity();
+            window.defer(cx, move |window, cx| {
+                kagan.update(cx, |this, cx| this.focus_right_header(window, cx));
+            });
+            return;
+        }
+        self.focus_right_header(window, cx);
+    }
+
+    fn focus_right_header(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selected = right::selected_tab(self, cx).map(|tab| tab.id().into_owned());
+        let handle = selected
+            .and_then(|id| self.right.headers.get(&id).cloned())
+            .unwrap_or_else(|| self.right.add_focus.clone());
+        window.focus(&handle, cx);
+    }
+
     fn navigate(&mut self, op: WindowOp, window: &mut Window, cx: &mut Context<Self>) {
         let rows = self.sidebar.read(cx).thread_ids(&self.shows(cx), cx);
         let covered = self.screen.covered_thread(cx);
