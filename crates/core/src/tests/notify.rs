@@ -211,7 +211,7 @@ async fn a_question_from_a_child_is_typed_as_needs_you(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
-async fn a_terminal_childs_finish_lands_in_the_parents_inbox(cx: &mut TestAppContext) {
+async fn a_terminal_child_finish_lands_in_the_parents_inbox(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;
     let program = finishing(fixture.dir.path(), "finish");
@@ -308,7 +308,7 @@ async fn the_inbox_wait_times_out_with_nothing(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-async fn a_quiet_childs_end_stays_out_of_the_inbox(cx: &mut TestAppContext) {
+async fn a_quiet_child_end_stays_out_of_the_inbox(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;
     let program = finishing(fixture.dir.path(), "finish");

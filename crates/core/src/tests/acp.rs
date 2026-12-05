@@ -1995,7 +1995,7 @@ async fn an_agents_updates_write_a_new_options_event(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-async fn a_chat_childs_finished_turn_reaches_its_parents_inbox(cx: &mut TestAppContext) {
+async fn a_chat_child_finished_turn_reaches_its_parents_inbox(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let parent_agent = Agent::new(&["ses_inbox_parent"], &[]);
     let parent = started(&fixture, &parent_agent, cx).await;
@@ -2019,7 +2019,7 @@ async fn a_chat_childs_finished_turn_reaches_its_parents_inbox(cx: &mut TestAppC
 // The provider error an agent reports at the end of a turn, a usage limit included, is the one
 // the root thread waited almost eight hours to hear about.
 #[gpui_kit::test]
-async fn a_chat_childs_failed_turn_reaches_its_parents_inbox_with_its_error(
+async fn a_chat_child_failed_turn_reaches_its_parents_inbox_with_its_error(
     cx: &mut TestAppContext,
 ) {
     let fixture = Fixture::new(cx).await;
