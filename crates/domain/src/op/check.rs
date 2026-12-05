@@ -21,7 +21,8 @@ use crate::{ACP_COMMANDS, Link, acp_command, saved_name, split_program, unsafe_c
 /// is empty, longer than [`SEARCH_TEXT_MAX`], or names a limit outside [`SEARCH_LIMIT`], when a
 /// resize is outside [`TERMINAL_COLS`] and [`TERMINAL_ROWS`], when input or a report is longer
 /// than [`TEXT_MAX`], when a steer or an edit of a queued message holds no text or a text over
-/// [`TEXT_MAX`], or when a window index is outside 1 to 9.
+/// [`TEXT_MAX`], when a run names one of the agent's options twice, or when a window index is
+/// outside 1 to 9.
 pub fn check(op: &Op) -> Result<(), String> {
     match op {
         Op::Window(WindowOp::Thread { index }) if !(1..=9).contains(index) => {
@@ -34,6 +35,7 @@ pub fn check(op: &Op) -> Result<(), String> {
             .and_then(|()| terminal_size(op))
             .and_then(|()| search(op))
             .and_then(|()| queue(op))
+            .and_then(|()| run_options(op))
             .and_then(|()| match op {
                 ThreadOp::Run(run) if run.link == Link::Acp => acp_link(&run.program),
                 ThreadOp::Option { option, value, .. }
@@ -248,6 +250,28 @@ fn plain_opt(id: Option<&ThreadId>) -> Result<(), String> {
     id.map_or(Ok(()), plain)
 }
 
+fn run_options(op: &ThreadOp) -> Result<(), String> {
+    let ThreadOp::Run(run) = op else {
+        return Ok(());
+    };
+    if !run.options.is_empty() && run.link == Link::Terminal {
+        return Err(
+            "options belong to a chat agent; a terminal thread sets them in its program line"
+                .into(),
+        );
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for choice in &run.options {
+        if choice.id.trim().is_empty() || choice.value.trim().is_empty() {
+            return Err("an option needs a name and a value".into());
+        }
+        if !seen.insert(choice.id.trim()) {
+            return Err(format!("--option {} is set twice", choice.id.trim()));
+        }
+    }
+    Ok(())
+}
+
 fn thread_ids(op: &ThreadOp) -> Vec<&ThreadId> {
     match op {
         ThreadOp::List { .. } | ThreadOp::Search { .. } => Vec::new(),
@@ -298,6 +322,7 @@ fn thread_ids(op: &ThreadOp) -> Vec<&ThreadId> {
         | ThreadOp::Events { id, .. }
         | ThreadOp::WaitEvent { id, .. }
         | ThreadOp::Wait { id, .. }
+        | ThreadOp::Inbox { id, .. }
         | ThreadOp::Ask { id, .. }
         | ThreadOp::StartAgain { id, .. }
         | ThreadOp::Tools { id, .. }

@@ -212,6 +212,7 @@ async fn fire(
         parent_thread_id: None,
         quiet: false,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     };
     let outcome = match this

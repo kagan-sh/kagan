@@ -6,6 +6,7 @@ mod details;
 mod extra;
 pub(crate) mod finish;
 mod halt;
+mod inbox;
 mod interaction;
 pub(crate) mod notify;
 pub(crate) mod queue;
@@ -20,9 +21,11 @@ pub(crate) use agent::note_with;
 pub(crate) use extra::Extras;
 pub(crate) use finish::StopReason;
 pub(crate) use halt::{retire, stop};
+pub(crate) use inbox::read as inbox;
 pub(crate) use interaction::Raised;
 pub(crate) use interaction::{answer, clear_pending, raise, withdraw};
 pub(crate) use read::{wait, wait_event};
+pub(crate) use run::choose as choose_options;
 pub(crate) use run::resolve_acp;
 pub(crate) use run::resolve_program;
 pub(crate) use run::{PreparedRun, commit as commit_run, start_run};
@@ -35,14 +38,59 @@ pub(crate) use terminal::send;
 pub(crate) use terminal::start_again;
 pub(crate) use terminal::{Run, Shown};
 
-use gpui_kit::{AsyncApp, Entity, WeakEntity};
-use kg_domain::{OpError, OpResult, PluginId, ThreadId, ThreadOp};
+use gpui_kit::{App, AsyncApp, Entity, Task, WeakEntity};
+use kg_domain::{OpError, OpResult, PluginId, Run as RunOp, ThreadId, ThreadOp};
 
 use crate::host::database::{Database, Result};
 use crate::workspace::{closed, missing, time};
 use crate::{Requester, Thread, Workspace};
 
 use archive::{archive, delete, unarchive};
+
+/// The thread reads that wait for something to happen: an event, a turn's end, or the inbox.
+pub(crate) fn blocking(
+    workspace: &Entity<Workspace>,
+    op: ThreadOp,
+    cx: &mut App,
+) -> Task<Result<OpResult>> {
+    match op {
+        ThreadOp::WaitEvent {
+            id,
+            kind,
+            after_seq,
+            timeout_ms,
+        } => wait_event(workspace, id, &kind, after_seq, timeout_ms, cx),
+        ThreadOp::Wait { id, timeout_ms } => wait(workspace, id, timeout_ms, cx),
+        ThreadOp::Inbox { id, wait_ms } => inbox(workspace, id, wait_ms, cx),
+        _ => Task::ready(Err(OpError::Invalid("this operation does not wait".into()))),
+    }
+}
+
+/// Starts a run, and sets the agent options it names before returning, so the caller's first
+/// message cannot race them.
+pub(crate) fn run_with_options(
+    workspace: &Entity<Workspace>,
+    run: RunOp,
+    cx: &mut App,
+) -> Task<Result<OpResult>> {
+    let options = run.options.clone();
+    match workspace.update(cx, |workspace, cx| workspace.start_run(run, cx)) {
+        Ok(started) => {
+            let this = workspace.downgrade();
+            cx.spawn(async move |cx| {
+                let (thread, result) = started.await;
+                let result = result?;
+                if let Some(id) = thread
+                    && !options.is_empty()
+                {
+                    choose_options(&this, &id, &options, cx).await?;
+                }
+                Ok(result)
+            })
+        }
+        Err(error) => Task::ready(Err(error)),
+    }
+}
 
 async fn set_notify(
     this: &WeakEntity<Workspace>,
@@ -115,6 +163,7 @@ pub(crate) async fn dispatch_thread(
         ThreadOp::Run(_)
         | ThreadOp::Wait { .. }
         | ThreadOp::WaitEvent { .. }
+        | ThreadOp::Inbox { .. }
         | ThreadOp::Search { .. } => Err(OpError::Invalid(
             "this operation must use Workspace::dispatch".into(),
         )),

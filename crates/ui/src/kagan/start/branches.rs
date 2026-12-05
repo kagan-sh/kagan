@@ -357,6 +357,7 @@ impl Kagan {
             parent_thread_id: None,
             quiet: false,
             lifecycle_owner_thread_id: None,
+            options: Vec::new(),
             metadata: None,
         });
         self.start.setup_failure = None;

@@ -231,6 +231,7 @@ fn spawn_thread(args: &HostArguments, plugin: &PluginId) -> Result<Op, HostError
         parent_thread_id: spawn.parent_thread_id,
         quiet: spawn.quiet,
         lifecycle_owner_thread_id: spawn.lifecycle_owner_thread_id,
+        options: Vec::new(),
         metadata: spawn.metadata.map(|value| Metadata {
             plugin_id: plugin.clone(),
             value,

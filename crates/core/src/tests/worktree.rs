@@ -1115,6 +1115,7 @@ fn project_on(fixture: &Fixture, title: Option<&str>, branch: ProjectBranch) -> 
         parent_thread_id: None,
         quiet: false,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     }))
 }

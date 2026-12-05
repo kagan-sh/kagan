@@ -230,6 +230,7 @@ fn listen(
                 | WorkspaceEvent::Notice(..)
                 | WorkspaceEvent::NotifyTest
                 | WorkspaceEvent::Queue(..)
+                | WorkspaceEvent::Inbox(..)
                 | WorkspaceEvent::Screen(..) => {}
             },
         ),

@@ -9,8 +9,8 @@ use kg_domain::*;
 use serde_json::{Value, json};
 
 use super::{
-    Fixture, alive, assert_quit_leaves_the_turn, events, finish_quit, gone, kinds_of, op, thread,
-    wait_for_status,
+    Fixture, alive, assert_quit_leaves_the_turn, drive, events, finish_quit, gone, inbox, kinds_of,
+    op, thread, wait_for_status,
 };
 use crate::Workspace;
 use crate::workspace::recovery::resume_threads;
@@ -1995,6 +1995,178 @@ async fn an_agents_updates_write_a_new_options_event(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn a_chat_childs_finished_turn_reaches_its_parents_inbox(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let parent_agent = Agent::new(&["ses_inbox_parent"], &[]);
+    let parent = started(&fixture, &parent_agent, cx).await;
+    let agent = Agent::new(&["ses_inbox_done"], &[turn(&["hello"], "end_turn")]);
+    let child = under(&fixture, &agent, &parent, cx).await;
+    send(&child, "hi", cx).await;
+    wait_for(&child, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let outcomes = inbox(&parent, cx).await;
+    assert_eq!(outcomes.len(), 1, "{outcomes:?}");
+    assert_eq!(outcomes[0].thread_id, child);
+    assert_eq!(outcomes[0].outcome, ChildOutcomeKind::Done);
+    assert!(inbox(&parent, cx).await.is_empty(), "read once");
+    op(Op::Thread(ThreadOp::Stop { id: child }), cx)
+        .await
+        .unwrap();
+    op(Op::Thread(ThreadOp::Stop { id: parent }), cx)
+        .await
+        .unwrap();
+}
+
+// The provider error an agent reports at the end of a turn, a usage limit included, is the one
+// the root thread waited almost eight hours to hear about.
+#[gpui_kit::test]
+async fn a_chat_childs_failed_turn_reaches_its_parents_inbox_with_its_error(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let parent_agent = Agent::new(&["ses_inbox_parent_failed"], &[]);
+    let parent = started(&fixture, &parent_agent, cx).await;
+    let agent = Agent::new(&["ses_inbox_failed"], &[turn(&[], "refusal")]);
+    let child = under(&fixture, &agent, &parent, cx).await;
+    send(&child, "hi", cx).await;
+    wait_for(&child, |kinds| ended(kinds, TurnOutcome::Failed), cx).await;
+    let outcomes = inbox(&parent, cx).await;
+    assert_eq!(outcomes.len(), 1, "{outcomes:?}");
+    assert_eq!(outcomes[0].thread_id, child);
+    assert_eq!(outcomes[0].outcome, ChildOutcomeKind::Failed);
+    assert_eq!(
+        outcomes[0].detail.as_deref(),
+        Some("the agent refused to continue")
+    );
+    op(Op::Thread(ThreadOp::Stop { id: child }), cx)
+        .await
+        .unwrap();
+    op(Op::Thread(ThreadOp::Stop { id: parent }), cx)
+        .await
+        .unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_run_sets_the_agents_option_before_its_first_message(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_run_option"], &[]);
+    agent.answering("new", &model_choice("sonnet"));
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
+        panic!("a run")
+    };
+    run.options = vec![OptionChoice {
+        id: "model".into(),
+        value: "opus".into(),
+    }];
+    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    drive(&started, cx);
+    let OpResult::Thread(thread) = started.await.unwrap() else {
+        panic!("thread")
+    };
+    let sent = read_json(&agent.path("set-config-option"), cx);
+    assert_eq!(sent["params"]["configId"], "model", "{sent}");
+    assert_eq!(sent["params"]["value"], "opus", "{sent}");
+    let kinds = kinds_of(&thread.id, cx).await;
+    assert!(
+        options_of(&kinds)
+            .iter()
+            .any(|option| option.id == "model" && option.value == "opus"),
+        "{kinds:?}"
+    );
+    assert!(
+        !kinds.iter().any(|kind| matches!(
+            kind,
+            EventKind::Message {
+                role: Role::User,
+                ..
+            }
+        )),
+        "the option was set before any message: {kinds:?}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id: thread.id }), cx)
+        .await
+        .unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_run_with_a_value_the_agent_never_offered_fails_and_names_them(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_run_refused"], &[]);
+    agent.answering("new", &model_choice("sonnet"));
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
+        panic!("a run")
+    };
+    run.options = vec![OptionChoice {
+        id: "model".into(),
+        value: "gpt-never".into(),
+    }];
+    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    drive(&started, cx);
+    let refused = started.await;
+    assert!(
+        matches!(
+            refused,
+            Err(OpError::Invalid(ref message))
+                if message.contains("gpt-never") && message.contains("sonnet")
+        ),
+        "{refused:?}"
+    );
+    let threads = op(
+        Op::Thread(ThreadOp::List {
+            project_id: Some(fixture.project.clone()),
+            archived: None,
+            limit: None,
+            before: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let OpResult::Threads(threads) = threads else {
+        panic!("threads")
+    };
+    let thread = threads.first().expect("the run made a thread");
+    assert_eq!(thread.status, ThreadStatus::Error);
+    assert!(
+        failed(&kinds_of(&thread.id, cx).await).is_some_and(|error| error.contains("gpt-never")),
+        "the thread says why it failed"
+    );
+}
+
+// The options a run may set, for a fake agent: one model, two values.
+fn model_choice(current: &str) -> Value {
+    json!({
+        "configOptions": [{
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "type": "select",
+            "currentValue": current,
+            "options": [
+                {"value": "sonnet", "name": "Sonnet 5.5"},
+                {"value": "opus", "name": "Opus 5.5"},
+            ],
+        }],
+    })
+}
+
+async fn under(
+    fixture: &Fixture,
+    agent: &Agent,
+    parent: &ThreadId,
+    cx: &mut TestAppContext,
+) -> ThreadId {
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
+        panic!("a run")
+    };
+    run.parent_thread_id = Some(parent.clone());
+    let OpResult::Thread(started) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
+        panic!("thread")
+    };
+    wait_for_status(&started.id, ThreadStatus::Active, cx).await;
+    started.id
+}
+
+#[gpui_kit::test]
 async fn choosing_a_mode_sends_it_and_refuses_what_the_agent_never_offered(
     cx: &mut TestAppContext,
 ) {
@@ -2298,7 +2470,25 @@ async fn a_send_while_the_agent_answers_waits_and_the_turn_end_sends_it_once(
             panic!("{text} did not wait: the send went straight to the agent");
         };
         assert!(told.contains("Queued"), "{told}");
+        assert!(told.contains("kg thread steer"), "{told}");
     }
+    let told = match said(&id, "four", cx).await {
+        OpResult::Text(told) => told,
+        other => panic!("four did not wait: {other:?}"),
+    };
+    assert!(
+        told.starts_with("Queued as ") && told.contains("3 wait"),
+        "the caller is told how long the queue is: {told}"
+    );
+    op(
+        Op::Thread(ThreadOp::Unqueue {
+            id: id.clone(),
+            message: 3,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
     assert_eq!(waiting(&rows(&id, cx).await), ["two", "three"]);
     assert_eq!(
         users(&kinds_of(&id, cx).await),

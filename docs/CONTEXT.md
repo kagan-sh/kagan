@@ -83,6 +83,13 @@ A unit of agent output inside a turn, such as a message, a tool call or a delega
 **Parent thread**:
 The thread a thread is nested under in the sidebar. It changes nothing about lifetime.
 
+**Inbox**:
+The child outcomes a parent thread has not read yet. `kg thread inbox` reads and clears them, and `--wait-ms` blocks for the first one, so one call covers every child.
+
+**Child outcome**:
+One thing a child thread recorded for its parent: its turn ended (`done`), it asked the person (`asked`), it or its turn failed (`failed`, with the agent's error), or its program exited (`exited`). It is not a turn's `turn.ended`, which has no `asked`, and not a `notice`, which the agent writes for the person.
+_Avoid_: Report, signal, notification
+
 **Lifecycle owner**:
 A thread that another thread lives and dies with: archiving or deleting the owner does the same to its dependents. Set only at creation.
 _Avoid_: Parent (when lifetime is meant)

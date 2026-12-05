@@ -5,6 +5,7 @@ mod event;
 mod id;
 mod notify;
 mod op;
+mod outcome;
 pub mod prefs;
 mod preview;
 mod program;
@@ -39,9 +40,9 @@ pub use op::{
     BrowserView, CommandGroup, ConfigOp, DiagnosticsOp, DiffOp, DiffQuery, DiffScope, DropSide,
     EnvOp, EnvironmentOp, EnvironmentSpec, ExtraTerminal, FAILED_RUNS_LIMIT, FOLDER_IN_USE,
     GuideChapter, INSTRUCTIONS_MAX, IndexOp, InstructionsOp, KeyPlatform, Keymap, KeymapAction,
-    KeymapOp, Metadata, NotifyOp, Op, OpError, OpResult, Order, OutdatedPlugin, PinnedSetup,
-    PluginOp, PluginPreview, PluginPreviewOp, PreferenceOp, ProgramOp, ProjectBranch, ProjectOp,
-    ProjectSection, RailAction, Run, SCREEN_MAX_BYTES, SEARCH_DEFAULT, SEARCH_LIMIT,
+    KeymapOp, Metadata, NotifyOp, Op, OpError, OpResult, OptionChoice, Order, OutdatedPlugin,
+    PinnedSetup, PluginOp, PluginPreview, PluginPreviewOp, PreferenceOp, ProgramOp, ProjectBranch,
+    ProjectOp, ProjectSection, RailAction, Run, SCREEN_MAX_BYTES, SEARCH_DEFAULT, SEARCH_LIMIT,
     SEARCH_TEXT_MAX, SHORTCUTS, SavedPromptOp, SectionOp, SelectMode, SettingsOp, SetupFile,
     Shortcut, ShortcutGroup, ShortcutScope, ShortcutWhen, Skill, SkillOp, SkillSource,
     SkillTemplate, Slot, SlotChoice, SlotChoiceError, SurfaceItem, SurfaceOp, SurfacePlacement,
@@ -50,6 +51,7 @@ pub use op::{
     UiSnapshot, UpdateTarget, WaitOutcome, WindowOp, branch_slug, check, default_chord,
     expand_secondary, invalid_json, valid_branch, valid_theme_choice, valid_theme_id,
 };
+pub use outcome::{ChildOutcome, ChildOutcomeKind};
 pub use preview::{PreviewCut, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp};
 pub use program::{
     ACP_COMMANDS, AGENT_MARKS, KNOWN_PROGRAMS, LISTED_WHEN_MISSING, PROGRAM_INSTALL_FOLDERS,

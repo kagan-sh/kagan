@@ -25,6 +25,7 @@ mod surface;
 mod terminal;
 mod theme;
 mod thread;
+mod turn;
 mod ui;
 mod window;
 
@@ -77,9 +78,10 @@ pub use terminal::{
 };
 pub use theme::{Appearance, ThemeOp, ThemeSettings, valid_theme_choice, valid_theme_id};
 pub use thread::{
-    Metadata, Order, Run, SEARCH_DEFAULT, SEARCH_LIMIT, SEARCH_TEXT_MAX, TEXT_MAX, ThreadOp,
-    TurnOp, WaitOutcome, branch_slug, valid_branch,
+    Metadata, OptionChoice, Order, Run, SEARCH_DEFAULT, SEARCH_LIMIT, SEARCH_TEXT_MAX, TEXT_MAX,
+    ThreadOp, WaitOutcome, branch_slug, valid_branch,
 };
+pub use turn::TurnOp;
 pub use ui::{
     DropSide, UI_PERSON_ONLY, UI_SCREENSHOT_UNAVAILABLE, UI_UNAVAILABLE, UiBounds, UiElement, UiOp,
     UiSnapshot,
@@ -258,6 +260,8 @@ pub enum OpResult {
     Thread(Thread),
     Threads(Vec<Thread>),
     Queued(Vec<crate::QueuedMessage>),
+    /// Child outcomes a parent thread had not read yet, oldest first
+    Outcomes(Vec<crate::ChildOutcome>),
     Automation(Automation),
     Automations(Vec<Automation>),
     Found(Vec<crate::Found>),

@@ -64,6 +64,7 @@ fn run_op() {
         parent_thread_id: None,
         quiet: false,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     }));
     let wire = serde_json::to_value(&op).unwrap();
@@ -1260,9 +1261,65 @@ fn a_stop_rejects_a_thread_id_with_a_space_and_a_run_has_none() {
         parent_thread_id: None,
         quiet: false,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     }));
     assert_eq!(crate::check(&run), Ok(()));
+}
+
+#[test]
+fn a_run_names_each_of_its_own_options_once_and_only_on_a_chat_thread() {
+    let run = |link: crate::Link, options: Vec<crate::OptionChoice>| {
+        Op::Thread(ThreadOp::Run(crate::Run {
+            link,
+            project_id: crate::ProjectId("project".into()),
+            program: if link == crate::Link::Acp {
+                "opencode".into()
+            } else {
+                "sh".into()
+            },
+            title: None,
+            environment: EnvironmentSpec::Worktree {
+                base_branch: None,
+                branch: None,
+            },
+            visibility: None,
+            parent_thread_id: None,
+            quiet: false,
+            lifecycle_owner_thread_id: None,
+            options,
+            metadata: None,
+        }))
+    };
+    let choice = |id: &str, value: &str| crate::OptionChoice {
+        id: id.into(),
+        value: value.into(),
+    };
+    assert_eq!(
+        crate::check(&run(
+            crate::Link::Acp,
+            vec![choice("model", "opus"), choice("effort", "high")]
+        )),
+        Ok(())
+    );
+    assert_eq!(
+        crate::check(&run(crate::Link::Terminal, vec![choice("model", "opus")])),
+        Err(
+            "options belong to a chat agent; a terminal thread sets them in its program line"
+                .into()
+        )
+    );
+    assert_eq!(
+        crate::check(&run(
+            crate::Link::Acp,
+            vec![choice("model", "opus"), choice("model", "sonnet")]
+        )),
+        Err("--option model is set twice".into())
+    );
+    assert_eq!(
+        crate::check(&run(crate::Link::Acp, vec![choice("model", " ")])),
+        Err("an option needs a name and a value".into())
+    );
 }
 
 #[test]
@@ -1281,6 +1338,7 @@ fn an_acp_run_needs_an_agent_kagan_knows() {
             parent_thread_id: None,
             quiet: false,
             lifecycle_owner_thread_id: None,
+            options: Vec::new(),
             metadata: None,
         }))
     };
@@ -1348,6 +1406,7 @@ fn a_thread_and_a_run_carry_their_link_on_the_wire() {
         parent_thread_id: None,
         quiet: false,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     };
     round_trip(

@@ -120,6 +120,7 @@ pub(in crate::tests) fn run_owned(cx: &mut TestAppContext, owner: &ThreadId) -> 
         parent_thread_id: None,
         quiet: false,
         lifecycle_owner_thread_id: Some(owner.clone()),
+        options: Vec::new(),
         metadata: None,
     };
     let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
