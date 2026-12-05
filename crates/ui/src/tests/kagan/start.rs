@@ -106,6 +106,23 @@ fn new_thread_asks_for_a_program_and_starts_it(cx: &mut TestAppContext) {
     );
 }
 
+// Moved from the plugin prompt tests: Enter on a project still starts the picked program there.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn enter_on_a_project_starts_a_thread_there(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    fixture_programs(cx, data.path(), &["aider"]);
+    crate::tests::sidebar::layout::focus_row(cx, window, "project-prj_kagan");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        cx.update(|cx| Workspace::global(cx).read(cx).thread_records(cx))
+            .iter()
+            .any(|thread| thread.project_id.0 == "prj_kagan" && thread.provider == "aider")
+    });
+}
+
 #[gpui_kit::test]
 fn a_folder_that_is_not_git_starts_a_thread_in_itself(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
@@ -621,6 +638,19 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
             "{left} is {left_width} wide, under 96"
         );
     }
+    // The plugin ask is a field of the same form: the column's width, the one-row height.
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    let (ask_x, _, ask_width, ask_height) = bounds(cx, window, "plugin-ask").unwrap();
+    assert!((ask_x - column_x).abs() < 0.5, "the ask starts at {ask_x}");
+    assert!(
+        (ask_width - column_width).abs() < 0.5,
+        "the ask is {ask_width} wide, not {column_width}"
+    );
+    assert!(
+        (ask_height - 32.).abs() < 0.5,
+        "the ask is {ask_height} high, not 32"
+    );
 }
 
 // The default window is the screen the person opens: every section, including Run as and the

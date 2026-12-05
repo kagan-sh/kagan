@@ -133,17 +133,19 @@ impl Kagan {
             .child(self.picker.clone())
             .children(self.run_as(window, cx))
             .children(kind.map(|kind| self.render_folder(kind, window, cx)))
-            .children(self.start.prompt.is_some().then(|| {
-                div()
-                    .id("start-fork-note")
-                    .type_caption(cx)
-                    .text_color(cx.theme().muted_foreground)
-                    .ui_observe_as(Facts {
-                        role: Role::Status,
-                        ..Facts::button("Fork prompt")
-                    })
-                    .child("The skill's fork prompt is typed into the program after Start.")
-            }))
+            .children(
+                (self.start.prompt.is_some() && self.start.ask.is_none()).then(|| {
+                    div()
+                        .id("start-fork-note")
+                        .type_caption(cx)
+                        .text_color(cx.theme().muted_foreground)
+                        .ui_observe_as(Facts {
+                            role: Role::Status,
+                            ..Facts::button("Fork prompt")
+                        })
+                        .child("The skill's fork prompt is typed into the program after Start.")
+                }),
+            )
             .children(self.setup_block(cx))
             .into_any_element()
     }

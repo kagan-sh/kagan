@@ -7,7 +7,7 @@ use gpui_kit::{AppContext as _, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{Op, PluginOp};
 
-use super::{run, wide};
+use super::{height_of, narrow, run, wide, width_of};
 use crate::tests::kagan::{click, focused_of, label, open, press_key, set_program};
 #[cfg(unix)]
 use crate::tests::kagan::{grid_text, thread_record};
@@ -58,6 +58,13 @@ fn build_plugin_says_what_to_type_and_starts_nothing(cx: &mut TestAppContext) {
         Some("Say what the plugin should do first.".to_owned())
     );
     assert_eq!(thread_count(cx), 0);
+    // + again opens a fresh ask, so the note from the last Build is not on it.
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    assert!(!shows(cx, window, "plugin-ask-note"));
+    // Typing clears the note too.
+    click(cx, window, "start");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask-note"));
     cx.simulate_input(window, "a");
     wait_until(cx, |cx| !shows(cx, window, "plugin-ask-note"));
 }
@@ -91,6 +98,64 @@ fn the_ask_is_opened_for_the_personal_project(cx: &mut TestAppContext) {
     assert_eq!(label(cx, window, "start-prompt"), "New plugin in Personal");
 }
 
+#[gpui_kit::test]
+fn the_ask_follows_the_project_the_person_picks(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    wide(cx, window);
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    cx.simulate_input(window, "adds a hello button");
+    click(cx, window, "project-prj_kagan");
+    wait_until(cx, |cx| {
+        label(cx, window, "start-prompt") == "New plugin in Kagan project"
+    });
+    assert_eq!(
+        value_of(cx, window, "plugin-ask"),
+        Some("adds a hello button".to_owned())
+    );
+}
+
+// The fork note belongs to a skill's prompt; the plugin ask has its own hint, not that sentence.
+#[gpui_kit::test]
+fn the_plugin_ask_never_shows_the_skill_fork_note(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    cx.simulate_input(window, "adds a hello button");
+    // An empty custom program fails the start after Build has made the line, which is the
+    // moment a skill's fork note would be drawn over the ask.
+    cx.update_window(window, |_, window, cx| {
+        let picker = kagan.read(cx).picker_entity();
+        picker.update(cx, |picker, cx| picker.use_custom("", "", window, cx));
+    })
+    .unwrap();
+    click(cx, window, "plugin-ask");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        label(cx, window, "note").contains("Enter a program")
+    });
+    // The note sits at the end of the form, under the folder.
+    crate::tests::kagan::scroll_form_to_end(cx, window);
+    assert!(shows(cx, window, "plugin-ask"));
+    assert!(!shows(cx, window, "start-fork-note"));
+}
+
+#[gpui_kit::test]
+fn the_ask_holds_the_form_column_in_a_narrow_window(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| ready(cx, window));
+    narrow(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    assert!(
+        (width_of(cx, window, "plugin-ask") - width_of(cx, window, "program-search")).abs() < 0.5,
+        "the ask and the search share the form column"
+    );
+    assert!((height_of(cx, window, "plugin-ask") - 32.).abs() < 0.5);
+    assert!((height_of(cx, window, "start") - 32.).abs() < 0.5);
+    assert_eq!(focused_of(cx, window, "plugin-ask"), Some(true));
+}
+
 #[cfg(unix)]
 #[gpui_kit::test]
 fn build_plugin_starts_a_thread_with_the_words_and_the_authoring_skill(cx: &mut TestAppContext) {
@@ -121,6 +186,25 @@ fn build_plugin_starts_a_thread_with_the_words_and_the_authoring_skill(cx: &mut 
     );
     assert!(text.contains("kg skill show kg-plugin-authoring"), "{text}");
     assert!(!text.contains("SUBMITTED:"), "{text}");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_picked_project_is_where_the_plugin_thread_runs(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    plugin_agent(cx, data.path(), "printf 'Ready> '\nread line\nsleep 30");
+    wide(cx, window);
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| ready(cx, window));
+    cx.simulate_input(window, "adds a hello button");
+    click(cx, window, "project-prj_kagan");
+    wait_until(cx, |cx| {
+        label(cx, window, "start-prompt") == "New plugin in Kagan project" && ready(cx, window)
+    });
+    click(cx, window, "start");
+    wait_until(cx, |cx| thread_count(cx) == 1);
+    let id = cx.update(|cx| kagan.read(cx).shown_thread(cx)).unwrap();
+    assert_eq!(thread_record(cx, &id).project_id.0, "prj_kagan");
 }
 
 #[cfg(unix)]

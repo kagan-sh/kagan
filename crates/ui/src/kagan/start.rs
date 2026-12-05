@@ -200,6 +200,21 @@ impl StartState {
     pub(super) fn take_reuse_thread(&mut self) -> Option<ThreadId> {
         self.reuse.take().map(|reuse| reuse.thread)
     }
+
+    pub(super) fn ask_focus(&self) -> Option<&FocusHandle> {
+        self.ask.as_ref().map(build::Ask::focus)
+    }
+
+    // Another project for the plugin ask: its words and title stay, the project's own
+    // branches and setup are read again.
+    pub(super) fn follow_project(&mut self) {
+        self.pick = BranchPick::Current;
+        self.folder = None;
+        self.branches = Branches::Loading;
+        self.setup = None;
+        self.setup_epoch = self.setup_epoch.wrapping_add(1);
+        self.setup_failure = None;
+    }
 }
 
 fn base_of(branches: &BranchList) -> Option<String> {

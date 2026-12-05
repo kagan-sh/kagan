@@ -12,7 +12,7 @@ use super::{ConfigOp, IndexOp, Slot, SlotChoice};
 pub enum PluginOp {
     /// Stop the plugin install that is running
     CancelInstall,
-    /// Start a thread to build a plugin
+    /// Open the ask for a new plugin
     Start,
     /// Run a command a plugin declares under `cli`
     #[command(skip)]

@@ -11,6 +11,7 @@ use kg_domain::{EnvironmentSpec, Op, OpResult, ProgramOp, ProjectId, Run, Thread
 
 use super::{NO_AGENT, follow_prompt};
 use crate::kagan::Kagan;
+use crate::kagan::controls::CONTROL_HEIGHT;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -21,9 +22,15 @@ const EMPTY: &str = "Say what the plugin should do first.";
 
 // The words the person typed for a new plugin, in the field that holds them.
 pub(in crate::kagan) struct Ask {
-    pub(super) text: Entity<TextareaState>,
-    pub(super) focus: FocusHandle,
+    text: Entity<TextareaState>,
+    focus: FocusHandle,
     _watch: Subscription,
+}
+
+impl Ask {
+    pub(super) fn focus(&self) -> &FocusHandle {
+        &self.focus
+    }
 }
 
 impl Kagan {
@@ -55,6 +62,7 @@ impl Kagan {
             }
             InputEvent::PressEnter { .. } | InputEvent::Focus | InputEvent::Blur => {}
         });
+        self.start.ask_note = None;
         self.start.ask = Some(Ask {
             text,
             focus: focus.clone(),
@@ -104,7 +112,9 @@ impl Kagan {
                         ..Facts::button(ASK)
                     })
                     .w_full()
-                    .child(Textarea::new(&ask.text).small()),
+                    // The kit sizes a multi-line field to its rows and padding, so the form's
+                    // one-row height comes from its minimum.
+                    .child(Textarea::new(&ask.text).small().min_h(px(CONTROL_HEIGHT))),
             )
             .children(self.start.ask_note.map(|note| {
                 div()
