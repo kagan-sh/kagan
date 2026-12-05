@@ -1,11 +1,11 @@
 //! The focus model: where the keyboard starts, how it moves, and what it can reach.
 
-use gpui_kit::{Entity, Role, TestAppContext};
+use gpui_kit::{AppContext as _, Entity, Role, TestAppContext};
 use kg_domain::ThreadId;
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    focused_name, focused_of, label, open, role_of, run_shell, setup, visible_of,
+    chord, focused_name, focused_of, label, open, role_of, run_shell, setup, visible_of,
 };
 
 fn open_with_a_thread(cx: &mut TestAppContext) -> (Entity<Kagan>, ThreadId) {
@@ -92,4 +92,51 @@ fn f6_walks_the_sections_and_shift_f6_walks_back(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(window, "shift-f6");
     cx.run_until_parked();
     assert_eq!(focused_of(cx, window, "changes-header"), Some(true));
+}
+
+#[gpui_kit::test]
+fn settings_takes_the_keyboard_and_keeps_it(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    cx.simulate_keystrokes(window, &crate::tests::kagan::chord("OpenSettings"));
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "settings-sections"), Some(true));
+
+    for press in 1..=24 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+        assert!(
+            cx.update_window(window, |_, window, cx| {
+                crate::kagan::screen_read::settings_focused(kagan.read(cx), window, cx)
+            })
+            .unwrap(),
+            "Tab press {press} left Settings"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn the_keyboard_section_opens_with_the_arrows_and_enter(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    cx.simulate_keystrokes(window, &crate::tests::kagan::chord("OpenSettings"));
+    cx.run_until_parked();
+    for _ in 0..2 {
+        cx.simulate_keystrokes(window, "down");
+        cx.run_until_parked();
+    }
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|cx| crate::kagan::screen_read::settings_section(kagan.read(cx))),
+        "keyboard"
+    );
+}
+
+#[gpui_kit::test]
+fn the_new_thread_form_starts_on_the_title(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.simulate_keystrokes(window, &chord("NewThread"));
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "start-title"), Some(true));
+    assert_eq!(role_of(cx, window, "start-title"), Some(Role::TextInput));
+    assert_eq!(label(cx, window, "start-title"), "Thread title");
 }

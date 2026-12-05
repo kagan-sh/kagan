@@ -56,7 +56,9 @@ actions!(
         ActivateItem,
         NextItem,
         PreviousItem,
-        OpenSection
+        OpenSection,
+        NextControl,
+        PreviousControl
     ]
 );
 
@@ -77,6 +79,9 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("down", NextItem, Some(ITEM)),
         KeyBinding::new("up", PreviousItem, Some(ITEM)),
         KeyBinding::new("enter", OpenSection, Some(CONTEXT_SECTIONS)),
+        // Settings is a page: Tab walks it and never leaves it for the window's chrome.
+        KeyBinding::new("tab", NextControl, Some(CONTEXT)),
+        KeyBinding::new("shift-tab", PreviousControl, Some(CONTEXT)),
     ]
 }
 
@@ -111,6 +116,8 @@ pub(super) struct SettingsState {
     pub(super) query: Entity<InputState>,
     _query_watch: Subscription,
     pub(super) list: FocusHandle,
+    // The whole page: Tab keeps the keyboard inside it.
+    pub(super) page: FocusHandle,
     pub(super) branch_prefix: Entity<InputState>,
     _branch_watch: Subscription,
     pub(super) ui_font: Entity<FontSelect>,
@@ -189,6 +196,7 @@ impl SettingsState {
             query,
             _query_watch: watch,
             list: cx.focus_handle().tab_stop(true),
+            page: cx.focus_handle(),
             branch_prefix,
             _branch_watch: branch_watch,
             ui_font,
@@ -244,7 +252,8 @@ impl Kagan {
         }
         self.open_center(super::screen::Center::Settings, window, cx);
         self.dismiss_thread_menus(cx);
-        window.focus(&self.focus, cx);
+        // The section list takes the keyboard, so the Keyboard page is two keys away, not a pointer.
+        window.focus(&self.settings.list, cx);
         self.sync_panels_keeping_widths(window, cx);
         plugins::sync(&mut self.settings.drafts, window, cx);
         let rules = self.settings.rules.clone();
@@ -260,6 +269,27 @@ impl Kagan {
     pub(super) fn manage_plugins(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_settings(window, cx);
         self.select_section(Category::Installed, window, cx);
+    }
+
+    // Tab or Shift+Tab inside Settings wraps within the page instead of reaching the window behind it.
+    pub(super) fn step_settings(
+        &mut self,
+        next: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let page = self.settings.page.clone();
+        for _ in 0..64 {
+            if next {
+                window.focus_next(cx);
+            } else {
+                window.focus_prev(cx);
+            }
+            if page.contains_focused(window, cx) {
+                return;
+            }
+        }
+        window.focus(&self.settings.list, cx);
     }
 
     pub(super) fn close_settings(
@@ -504,6 +534,7 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
     items.extend(plugin_view(kagan, &section));
     let page = v_flex()
         .id("settings-page")
+        .track_focus(&kagan.settings.page)
         .size_full()
         .items_center()
         .p(px(space(SpaceStep::Xl, cx)))
@@ -591,6 +622,13 @@ fn settings_header(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
                 }),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+impl SettingsState {
+    pub(crate) fn section_key(&self) -> String {
+        self.section.key()
+    }
 }
 
 #[cfg(test)]

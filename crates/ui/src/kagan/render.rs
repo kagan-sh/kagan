@@ -161,6 +161,14 @@ impl Render for Kagan {
             .on_action(cx.listener(Self::open_thread_actions))
             .on_action(cx.listener(Self::begin_rename))
             .on_action(cx.listener(Self::close_settings))
+            .on_action(cx.listener(|this, _: &settings::NextControl, window, cx| {
+                this.step_settings(true, window, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &settings::PreviousControl, window, cx| {
+                    this.step_settings(false, window, cx);
+                }),
+            )
             .on_action(cx.listener(Self::close_page))
             .on_action(commands::open_list)
             .on_action(commands::search_threads)

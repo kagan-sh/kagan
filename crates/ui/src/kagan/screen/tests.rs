@@ -17,6 +17,14 @@ pub(crate) fn in_settings(kagan: &Kagan) -> bool {
     kagan.in_settings()
 }
 
+pub(crate) fn settings_focused(kagan: &Kagan, window: &Window, cx: &App) -> bool {
+    kagan.in_settings() && kagan.settings.page.contains_focused(window, cx)
+}
+
+pub(crate) fn settings_section(kagan: &Kagan) -> String {
+    kagan.settings.section_key()
+}
+
 pub(crate) fn terminal_focused(kagan: &Kagan, window: &Window, cx: &App) -> bool {
     match kagan.screen.shown() {
         Shown::Thread(view) => view.read(cx).focused(window),
