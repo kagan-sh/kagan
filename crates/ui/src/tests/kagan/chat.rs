@@ -5768,6 +5768,49 @@ fn a_sent_files_mention_reads_as_a_chip_in_the_transcript(cx: &mut TestAppContex
     );
 }
 
+// A picked row changes only the words: the box's files stay with the draft it keeps.
+#[gpui_kit::test]
+fn a_picked_mention_keeps_the_boxes_files(cx: &mut TestAppContext) {
+    let (window, data) = file_chat(cx);
+    let second = seed_sibling(data.path(), "thr_elsewhere");
+    refresh(cx, &second);
+    let file = data.path().join("worktree/notes.md");
+    std::fs::write(&file, "note\n").unwrap();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "@src".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-file-row-src.rs"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("@src.rs ")
+    });
+
+    wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", second.0)));
+    click(cx, window, &format!("thread-{}", second.0));
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    wait_until(cx, |cx| shows(cx, window, "thread-thr_chat"));
+    click(cx, window, "thread-thr_chat");
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    assert!(
+        shows(cx, window, "chat-attach-item-0"),
+        "the file came back with the draft the pick kept"
+    );
+}
+
 #[gpui_kit::test]
 fn a_file_over_the_limit_is_refused_with_its_size(cx: &mut TestAppContext) {
     let (_kagan, window, data) = show_chat_with(cx, Vec::new());

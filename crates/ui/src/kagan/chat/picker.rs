@@ -521,7 +521,7 @@ impl ChatView {
         });
         // The click that picked may have taken the keyboard; the box takes it back.
         window.focus(&self.prompt.read(cx).focus_handle(cx), cx);
-        draft::keep(&self.thread, next, Vec::new(), cx);
+        draft::text(&self.thread, next, cx);
         self.command_hint = choice.hint.map(|hint| (choice.key, hint));
         self.dismissed = None;
         cx.notify();
