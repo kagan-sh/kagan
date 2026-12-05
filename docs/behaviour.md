@@ -756,7 +756,7 @@ The app starts on `fjord`, in system mode, so it follows the operating system's 
 
 ## Keymap
 
-Built-in shortcut overrides, and the keys of plugin commands, named `<plugin-id>:<command>` [book:cli] [decision 102]. On macOS the shortcut key is Command. On Windows and Linux a `secondary` chord is Control and Shift together, so a bare Control chord stays with the program [book:window]. A window shortcut's first chord must use the platform key, Alt, Control and Shift, or an F key: a plain key or a bare Control key belongs to the program, and the command line refuses it as Settings does [decision 313]. A shortcut bound only inside a chat, such as Escape to cancel the agent's reply, may use a plain key because the terminal is not listening. A later chord of a key sequence may be a plain key, because the sequence is already pending. One data directory is one machine, so a saved chord is not stored per platform. `kg keymap set --platform` was removed as unused (decision 54).
+Built-in shortcut overrides, and the keys of plugin commands, named `<plugin-id>:<command>` [book:cli] [decision 102]. On macOS the shortcut key is Command. On Windows and Linux a `secondary` chord is Control and Shift together [book:window]. A window shortcut's first chord must use the platform key, Alt, Control and Shift, or an F key: a plain key or a bare Control key belongs to the program, and the command line refuses it as Settings does [decision 313]. Only the bare `ctrl-tab` and `` ctrl-` `` are taken, because a terminal reads neither. A shortcut bound only inside a chat, such as Escape to cancel the agent's reply, may use a plain key because the terminal is not listening. A later chord of a key sequence may be a plain key, because the sequence is already pending. One data directory is one machine, so a saved chord is not stored per platform. `kg keymap set --platform` was removed as unused (decision 54).
 
 ### `Get`
 
@@ -772,7 +772,7 @@ Built-in shortcut overrides, and the keys of plugin commands, named `<plugin-id>
 
 - **Allowed when**: the action is one of those defaults, or a command of an enabled plugin [op/] [book:cli] [decision 102].
 - **Changes**: records the chord for this machine [book:cli]. `--reset` drops the saved chord and uses the default key [book:cli]. A conflicting chord is not stored; the Op fails with `conflict` naming the other action [op/], so the window, the command line and MCP all see it [decision 267]. A plugin command's key is refused when it overlaps a window key or another plugin command's key [docs:plugin-api]. It is stored with that plugin and applies while the app is in front [decision 102].
-- **Refused when**: an unknown action, or a plugin that is not enabled or has no such command — `invalid` or `not-found` [op/]. An empty key, an unknown key name, or a window shortcut's first chord that is a plain key or bare Control key belonging to the program — `invalid` [op/] [decision 313]. The command line needs a KEY unless `--reset` is given; clap refuses the rest [book:cli] [decision 264].
+- **Refused when**: an unknown action, or a plugin that is not enabled or has no such command — `invalid` or `not-found` [op/]. An empty key, an unknown key name, or a window shortcut's first chord that is a plain key or a bare Control key the terminal program needs — `invalid` [op/] [decision 313]. The command line needs a KEY unless `--reset` is given; clap refuses the rest [book:cli] [decision 264].
 
 ### `Remove`
 

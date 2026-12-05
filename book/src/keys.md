@@ -125,6 +125,7 @@ keys on any machine.
 3. Press the new key.
 
 A window shortcut must use Cmd, Alt, Ctrl+Shift, or an F key. The terminal needs the plain keys.
+Only Ctrl+Tab and Ctrl+backtick are taken bare, because a terminal reads neither.
 kagan refuses a key that belongs to the program or to a different command.
 
 ```bash
