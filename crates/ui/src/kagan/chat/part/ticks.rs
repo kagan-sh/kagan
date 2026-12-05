@@ -8,11 +8,14 @@ use super::{Row, RowKind};
 // The words a tick's label carries, so one tick never holds a paragraph.
 const WORDS: usize = 8;
 
-// A message the person sent, as the tick column draws it. It is keyed by the row's event seq,
-// because a finished turn folds work rows and moves later indices.
+// A message the person sent, as the strip draws it. It is keyed by the row's event seq, because a
+// finished turn folds work rows and moves later indices.
 #[derive(Clone, Debug)]
 pub(in crate::kagan::chat) struct Tick {
     pub(in crate::kagan::chat) index: usize,
+    // The row's event seq: the tick and its hit band are both keyed by it, so a fold that moves
+    // later indices renames neither.
+    pub(in crate::kagan::chat) key: u64,
     pub(in crate::kagan::chat) element: ElementId,
     pub(in crate::kagan::chat) label: SharedString,
 }
@@ -29,6 +32,7 @@ pub(super) fn after(rows: &[Rc<Row>], from: usize) -> impl Iterator<Item = Tick>
                 ..
             } => Some(Tick {
                 index,
+                key: row.id,
                 element: ElementId::Name(format!("chat-tick-{}", row.id).into()),
                 label: first_words(text),
             }),
