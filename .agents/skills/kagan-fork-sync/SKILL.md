@@ -107,22 +107,26 @@ candidate for a pull request upstream, and every one upstream takes brings the s
 
 ## 6. Open the pull request
 
-Open it the way your setup requires (ask for sign-off before it goes out, if your setup has one). Title:
-`chore(deps): merge upstream into the forks (<date>)`. Body:
+Open it as a draft, the way your setup requires (ask for sign-off before it goes out, if your setup has one). Title:
+`chore(deps): merge upstream into the forks (<date>)`. The body follows
+`.github/PULL_REQUEST_TEMPLATE.md`, which `scripts/pr-body-check.sh` checks in CI (1200 characters at most):
 
 ```
-Upstream fixes for the forked dependencies.
+## What
 
-| Fork | Upstream | Commits merged | Our changes left | New pin |
-|---|---|---|---|---|
-| gpui-kit | longbridge/gpui-kit@main | 87 | 29 commits, 37 files | <sha> on kagan/upstream-sync-<date> |
+The forked dependencies take upstream's fixes: <one line per fork with new behaviour, or "no visible change">.
 
-Upstream now has: <our commits where upstream_has_it is true, or "none">
-Can switch to upstream: <forks with can_switch_to_upstream, or "none yet">
-Blocked: <forks left at their old pin, with the conflicted files, or "none">
-Conflicts resolved: <file: what we kept and why>
+## Why
 
-Checked: fmt, clippy, tests, size budget, notices.
+<what upstream fixed that kagan needs, or "keeps the forks close to upstream">.
+
+## Notes
+
+| Fork | Commits merged | Ours left | New pin |
+|---|---|---|---|
+| gpui-kit | 87 | 29 | <sha> |
+
+Can switch to upstream: <forks, or "none yet">. Blocked: <forks and conflicted files, or "none">.
 ```
 
 ## Running it on a schedule
