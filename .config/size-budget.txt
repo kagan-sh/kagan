@@ -13,19 +13,19 @@ target 35000
 # Cost: the compact ThreadStatus adds 24 product lines on top of main (84175, after #154), in crates/ui/src/components: the shared method helpers and the compact call. The ceiling is set to the branch count, and decision 276 records it.
 # Cost: product Rust went from main's 84147 to 91967 (+7820). Decision 279 records it.
 # Cost: product Rust went from main's 92019 to 92570 (+551): the new-thread form's one column and control height, the chat's transcript rail and rhythm, its one-line box, the block indicator, one chip per option group and the searchable overlay. Decision 289 records it, and decision 290 records the chat polish's share.
-ceiling 100561
+ceiling 100566
 # Cost: product Rust went from main's 92019 to 92570 (+551), of which the chat polish is the one-rail body wrapper and the row rhythm, the box's one-line start and six-line clamp, the block indicator, the chips per group and the searchable overlay. Decision 290 records it.
 allow_expect 10
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 642
-crates/ui/src/kagan/chat.rs 796
+crates/ui/src/kagan/chat.rs 799
 crates/domain/src/event.rs 624
 crates/domain/src/op/thread.rs 606
 crates/ui/src/kagan/chat/part.rs 837
 crates/ui/src/kagan/chat/attach.rs 761
 crates/ui/src/kagan/threads.rs 603
 crates/ui/src/kagan/chat/option_menu.rs 804
-crates/ui/src/kagan/chat/composer.rs 648
+crates/ui/src/kagan/chat/composer.rs 650
 # Cost: product Rust went from main's 92570 to 93081 (+511): the full-QA round's 18 screen fixes and the plugin log's own module. Decision 291 records it.
 # Cost: product Rust went from main's 92570 to 93151 (+581): review round 1's tab release word, the review's sized focus area with its scrolling cursor, the shared mono column model and Preview's per-line fade. Decision 291 records it.
 # Cost: the chat refine pass went from the merged 95619 to 95679 (+60): a tool row keeps the output line count and the diff body it used to read whole on every frame, from one diff pass. Decision 302 records it.
@@ -44,3 +44,4 @@ crates/core/src/thread/acp/mod.rs 766
 # Cost: the combine fix round's `+` menu closes a list left open over the box: 10 product lines on top of the merged 100253 (100263), one open-change handler and the sentence that says why. Decision 317 records it.
 # Cost: the plugin start lane adds 298 product lines on top of the merged 100263 (100561): the New plugin ask on the start screen and its one-line first message, the title, the Escape return, the empty-ask note, the project the ask follows, its one-row field height, the fork-note guard, the chat's seeded box, the carried model and effort with the store read that feeds it, the ask's return-to-screen and folder layout rounds, and the tests that hold them. Decision 319 records it.
 # Cost: the plugin ask's fix rounds are 81 of that 298 (96229 to 96310 on the lane): the project follow, the form's field height, the fork-note guard, the ask with its screen, the second `+`, the heading and footer layout, the picker reload, and the chat build test. Decision 320 records it.
+# Cost: the combine fix round adds 5 product lines on top of the merged 100561 (100566): the composer measures its rows at the column it paints and asks for the frame that draws them, and the plugin build test holds the seeded box's height. Decision 321 records it.
