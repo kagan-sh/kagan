@@ -18,7 +18,7 @@ use super::automations::List;
 use super::group_block;
 use super::row::{Group, Row, group, row};
 use crate::kagan::Kagan;
-use crate::kagan::controls::{choice_item, choice_trigger, program_key};
+use crate::kagan::controls::{choice_item, choice_trigger, program_key, reported};
 use crate::kagan::rules::RulesEditor;
 use crate::kagan::screen::{Center, FocusReturn};
 use crate::kagan::variables::Variables;
@@ -41,6 +41,7 @@ pub(in crate::kagan) struct Page {
     // The program list has come back, so an unknown stored program can be named as missing.
     programs_loaded: bool,
     focus: FocusHandle,
+    close_focus: FocusHandle,
     variables: Entity<Variables>,
     rules: Entity<RulesEditor>,
     automations: Entity<List>,
@@ -70,6 +71,7 @@ impl Page {
             programs: Vec::new(),
             programs_loaded: false,
             focus: cx.focus_handle(),
+            close_focus: cx.focus_handle().tab_stop(true),
             variables,
             rules,
             automations,
@@ -85,6 +87,10 @@ impl Page {
 
     pub(in crate::kagan) fn project(&self) -> &ProjectId {
         &self.project
+    }
+
+    pub(in crate::kagan) fn close_focus(&self) -> FocusHandle {
+        self.close_focus.clone()
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
@@ -327,17 +333,24 @@ impl Render for Page {
                                     .child(self.name.clone()),
                             ),
                     )
-                    .child(
+                    .child(reported(
+                        "project-settings-close",
+                        Facts {
+                            focus: Some(self.close_focus.clone()),
+                            ..Facts::button("Close")
+                        },
                         div()
-                            .id("project-settings-close")
+                            .id("project-settings-close-control")
+                            .tab_stop(true)
+                            .track_focus(&self.close_focus)
                             .px(px(space(SpaceStep::Sm, cx)))
                             .py(px(space(SpaceStep::Xs, cx)))
                             .rounded(radius)
                             .type_body(cx)
+                            .focus(|close| close.border_1().border_color(cx.theme().ring))
                             .on_click(cx.listener(|this, _, window, cx| this.done(window, cx)))
-                            .child("Close")
-                            .ui_observe_as(Facts::button("Close")),
-                    ),
+                            .child("Close"),
+                    )),
             )
             .children(self.note.clone().map(|note| {
                 div()

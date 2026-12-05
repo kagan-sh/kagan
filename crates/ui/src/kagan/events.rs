@@ -139,13 +139,7 @@ impl Kagan {
             self.open_overlay(Side::Left, Activation::SidebarRow, window, cx);
             return;
         }
-        let Some(id) = self.sidebar_target(cx) else {
-            let focus = self.sidebar.read(cx).focus().clone();
-            window.focus(&focus, cx);
-            return;
-        };
-        self.sidebar
-            .update(cx, |sidebar, cx| sidebar.reveal_row(&id, window, cx));
+        self.focus_shown_row(window, cx);
     }
 
     pub(super) fn sidebar_target(&self, cx: &App) -> Option<String> {

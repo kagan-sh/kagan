@@ -132,7 +132,14 @@ const TEMPLATES: [SkillTemplate; 4] = [
 fn toolbar(page: &Page, cx: &mut Context<Page>) -> impl IntoElement {
     h_flex()
         .gap(gpui_kit::px(space(SpaceStep::Sm, cx)))
-        .child(div().flex_1().min_w_0().child(Input::new(&page.query)))
+        .child(
+            div().flex_1().min_w_0().child(
+                div()
+                    .id("skills-search")
+                    .ui_observe_as(Facts::input("Search skills", &page.query, cx))
+                    .child(Input::new(&page.query)),
+            ),
+        )
         .child(filter_menu(page, cx))
         .child(sort_menu(page, cx))
         .child(control(

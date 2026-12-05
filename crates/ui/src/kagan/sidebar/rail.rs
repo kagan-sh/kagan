@@ -27,24 +27,6 @@ use crate::ui_registry::Facts;
 
 use super::{ArchivedFooter, Event, Shows, Sidebar};
 
-fn reported_control(
-    id: &'static str,
-    name: &'static str,
-    button: Button,
-    window: &mut Window,
-    cx: &mut Context<Sidebar>,
-) -> impl IntoElement {
-    let focus = crate::kagan::tab_stop(window, cx, SharedString::from(format!("{id}-focus")));
-    control(
-        id,
-        Facts {
-            focus: Some(focus.clone()),
-            ..Facts::button(name)
-        },
-        button.track_focus(&focus),
-    )
-}
-
 pub(in crate::kagan) fn rail(
     sidebar: &mut Sidebar,
     shows: &Shows,
@@ -443,6 +425,7 @@ pub(super) fn footer(
     cx: &mut Context<Sidebar>,
 ) -> impl IntoElement {
     let archived_focus = crate::kagan::tab_stop(window, cx, "archived-focus");
+    let add_focus = crate::kagan::tab_stop(window, cx, "add-project-focus");
     h_flex()
         .id("sidebar-add")
         .flex_shrink_0()
@@ -456,14 +439,18 @@ pub(super) fn footer(
             h_flex()
                 .gap(px(space(SpaceStep::Xs, cx)))
                 .items_center()
-                .child(reported_control(
+                .child(reported(
                     "add-project",
-                    "Add project",
+                    Facts {
+                        focus: Some(add_focus.clone()),
+                        ..Facts::button("Add project")
+                    },
                     Button::new("add-project-control")
                         .small()
                         .ghost()
                         .icon(gpui_kit::assets::IconName::FolderPlus)
                         .accessibility_label("Add project")
+                        .track_focus(&add_focus)
                         .tooltip(crate::kagan::controls::tip(
                             "Add project",
                             &crate::kagan::AddProject,
@@ -472,8 +459,6 @@ pub(super) fn footer(
                         .on_click(|_, window, cx| {
                             window.dispatch_action(Box::new(crate::kagan::AddProject), cx);
                         }),
-                    window,
-                    cx,
                 ))
                 .when(sidebar.usage.read(cx).enabled(), |row| {
                     row.child(crate::kagan::usage::control_for(&sidebar.usage, window, cx))

@@ -320,6 +320,16 @@ fn enter_on_the_form_itself_starts_one_thread(cx: &mut TestAppContext) {
     assert_eq!(thread_count(cx), 1);
 }
 
+#[cfg(unix)]
+#[gpui_kit::test]
+fn enter_in_the_title_starts_the_thread(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open_plain_form(cx);
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+    cx.run_until_parked();
+    assert_eq!(thread_count(cx), 1);
+}
+
 #[gpui_kit::test]
 fn enter_in_the_branch_search_picks_a_branch_and_starts_nothing(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_git_form(cx);

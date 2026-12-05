@@ -372,6 +372,10 @@ impl Page {
         self.query.read(cx).value().trim().is_empty()
     }
 
+    pub(in crate::kagan) fn search_focus(&self, cx: &gpui_kit::App) -> FocusHandle {
+        self.query.focus_handle(cx)
+    }
+
     fn yours_is_empty(&self) -> bool {
         self.filter == Some(SkillSource::User)
             && self

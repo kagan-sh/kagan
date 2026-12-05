@@ -5,7 +5,7 @@ use super::{
 };
 use std::collections::BTreeSet;
 
-use gpui_kit::component::input::InputState;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::resizable::{ResizablePanelEvent, ResizableState};
 use gpui_kit::{AnyElement, AppContext as _, Context, Entity, Subscription, Task, Window};
 use kg_core::{Updater, Workspace, WorkspaceEvent};
@@ -101,6 +101,16 @@ impl Kagan {
         self.start.title = Some(
             cx.new(|cx| InputState::new(window, cx).placeholder("Name this thread (optional)")),
         );
+        if let Some(title) = self.start.title.clone() {
+            self.start.title_watch =
+                Some(
+                    cx.subscribe_in(&title, window, |this, _, event: &InputEvent, window, cx| {
+                        if matches!(event, InputEvent::PressEnter { .. }) {
+                            this.start_thread(window, cx);
+                        }
+                    }),
+                );
+        }
         self.start.branch_focus = Some(cx.focus_handle().tab_stop(true));
         self.start.segments_focus = Some(cx.focus_handle().tab_stop(false));
         self.start.form_focus = Some(cx.focus_handle().tab_stop(false));

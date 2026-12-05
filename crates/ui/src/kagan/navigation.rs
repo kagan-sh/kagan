@@ -1,4 +1,4 @@
-use gpui_kit::{App, Context, Window, actions};
+use gpui_kit::{App, Context, Focusable as _, Window, actions};
 use kg_domain::WindowOp;
 
 use super::screen::{Activation, Center, Side};
@@ -135,8 +135,18 @@ impl Kagan {
                 self.focus_work(window, cx);
                 true
             }
-            Center::Archived(_) | Center::Skills(_) | Center::Project(_) => {
-                self.focus_left(window, cx);
+            Center::Archived(_) => {
+                window.focus(&self.archive_query.focus_handle(cx), cx);
+                true
+            }
+            Center::Skills(open) => {
+                let focus = open.page.read(cx).search_focus(cx);
+                window.focus(&focus, cx);
+                true
+            }
+            Center::Project(page) => {
+                let focus = page.read(cx).close_focus();
+                window.focus(&focus, cx);
                 true
             }
         }

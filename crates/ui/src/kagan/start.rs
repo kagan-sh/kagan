@@ -135,6 +135,7 @@ pub(super) struct StartState {
     panel: Panel,
     // The thread's own name, typed first. Empty keeps the program's name.
     pub(super) title: Option<Entity<InputState>>,
+    pub(super) title_watch: Option<Subscription>,
     pub(super) branch_focus: Option<FocusHandle>,
     pub(super) segments_focus: Option<FocusHandle>,
     pub(super) form_focus: Option<FocusHandle>,

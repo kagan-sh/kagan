@@ -18,7 +18,7 @@ use std::path::PathBuf;
 
 use super::{CONTROLS_CONTEXT, LeaveStart, START_CONTEXT, StartThread, project_kind};
 use crate::kagan::controls::{
-    CONTROL_HEIGHT, SEGMENT_WIDTH, Selected, bound_strokes, control, hint, keys_text,
+    CONTROL_HEIGHT, SEGMENT_WIDTH, Selected, bound_strokes, control, hint, keys_text, reported,
 };
 use crate::kagan::{Kagan, UseChatLink, UseTerminalLink};
 use crate::ui_observe::UiObserveExt as _;
@@ -36,7 +36,7 @@ impl Kagan {
     pub(in crate::kagan) fn render_start(
         &self,
         project: &ProjectId,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let name = self
@@ -140,7 +140,7 @@ impl Kagan {
                             ),
                     ),
             )
-            .child(self.start_actions(kind, ready, cx))
+            .child(self.start_actions(kind, ready, window, cx))
             .into_any_element()
     }
 
@@ -298,6 +298,7 @@ impl Kagan {
         &self,
         kind: Option<ProjectKind>,
         ready: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
@@ -312,8 +313,8 @@ impl Kagan {
         };
         footer(
             reason,
-            cancel_control(cx),
-            self.start_control(label, ready, cx),
+            cancel_control(window, cx),
+            self.start_control(label, ready, window, cx),
             muted,
             cx,
         )
@@ -323,14 +324,17 @@ impl Kagan {
         &self,
         label: &'static str,
         ready: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let keys = bound_strokes(&StartThread, cx);
         let key_label = keys_text(&keys);
         let enter = matches!(keys.as_slice(), [key] if key.key == "enter");
-        control(
+        let focus = crate::kagan::tab_stop(window, cx, "start-focus");
+        reported(
             "start",
             Facts {
+                focus: Some(focus.clone()),
                 disabled: !ready,
                 ..Facts::button(label)
             },
@@ -340,6 +344,7 @@ impl Kagan {
                 .px(px(space(SpaceStep::Lg, cx)))
                 .loading(self.start.starting)
                 .disabled(!ready)
+                .track_focus(&focus)
                 .child(
                     h_flex()
                         .gap(px(KEY_GAP))
@@ -451,15 +456,20 @@ fn footer(
         .into_any_element()
 }
 
-fn cancel_control(cx: &mut Context<Kagan>) -> AnyElement {
+fn cancel_control(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
     let cancel_key = bound_strokes(&LeaveStart, cx).into_iter().next();
-    control(
+    let focus = crate::kagan::tab_stop(window, cx, "start-cancel-focus");
+    reported(
         "start-cancel",
-        Facts::button("Cancel"),
+        Facts {
+            focus: Some(focus.clone()),
+            ..Facts::button("Cancel")
+        },
         Button::new("start-cancel-button")
             .ghost()
             .h(px(CONTROL_HEIGHT))
             .px(px(space(SpaceStep::Md, cx)))
+            .track_focus(&focus)
             .child(
                 h_flex()
                     .gap(px(KEY_GAP))

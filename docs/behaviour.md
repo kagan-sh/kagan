@@ -86,6 +86,7 @@ A thread is one program running in one environment, with a status (`pending`, `i
 ### New thread in the window
 
 - A `Run as` control sits under the `Program` choice when that line names an agent kagan can start over ACP (`claude`, `codex`, `gemini`, `kimi`, `opencode`): two segments, Terminal and Chat. Any other program has only a terminal, and the control is not drawn. The screen's default is Chat, and the choice is sent with `ThreadOp::Run` as `--link`; the screen forgets it the next time it opens. With Chat chosen the screen also says `This agent answers in the thread’s transcript. You type prompts here; there is no terminal.` A `claude` or `codex` chat starts its npm adapter, so it needs Node and its first start downloads the package; without Node the start is refused [decision 279].
+- The screen opens on `Title`, and Enter there starts the thread when Start is on, the same as Enter on the form or a card: the field is the form's first focus, so the key the footer advertises must work on it without a Tab [decision 314].
 
 ### Terminal in the window
 
@@ -886,7 +887,7 @@ The macOS menu bar. These shortcuts are not keymap overrides. Quit asks when a p
 
 - **Allowed when**: a window is open.
 - **Changes**: moves the keyboard to the next or previous named section in the order sidebar, center, right panels. It never lands on a title-bar control, and when the right panel is hidden it opens it first. In Settings it moves to the section list, because Settings covers the window. F6 runs `FocusNextSection` and Shift+F6 runs `FocusPreviousSection`.
-- **Shows**: the shown thread's row in the sidebar, the center's own control (its terminal or chat prompt, the review's patch, a page's Close, or the new-thread form's Title), or the selected right tab's header. The rail counts as the sidebar, so F6 leaves the Threads icon for the center rather than the list. A section that has nothing to focus moves on to the next one: the empty window's center has no control and its right panel is not opened when it would hold nothing, so the walk stays where it can land.
+- **Shows**: the shown thread's row in the sidebar, the center's own control (its terminal or chat prompt, the review's patch, a page's Close, the archived search, the skills search, a project page's Close, or the new-thread form's Title), or the selected right tab's header. The rail counts as the sidebar, so F6 leaves the Threads icon for the center rather than the list. A section that has nothing to focus moves on to the next one: the empty window's center has no control and its right panel is not opened when it would hold nothing, so the walk stays where it can land.
 
 ## Activity strip
 

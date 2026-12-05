@@ -6,7 +6,7 @@ use kg_domain::ThreadId;
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
     chord, click, focused_name, focused_of, label, open, open_empty, role_of, run_shell,
-    set_preference, setup, shows, visible_of, wait_for_mark, wait_until,
+    set_preference, setup, shows, thread_record, visible_of, wait_for_mark, wait_until,
 };
 
 fn open_with_a_thread(cx: &mut TestAppContext) -> (Entity<Kagan>, ThreadId) {
@@ -95,6 +95,81 @@ fn tab_never_leaves_nothing_focused(cx: &mut TestAppContext) {
         assert!(
             focused_name(cx, window).is_some(),
             "Tab press {press} left nothing focused"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn f6_reaches_the_archived_search_from_the_sidebar(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, crate::kagan::ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", id.0)));
+    assert_eq!(focused_of(cx, window, "archived-search"), Some(true));
+
+    cx.dispatch_action(window, crate::kagan::FocusSidebar);
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "archived-search"), Some(false));
+    cx.simulate_keystrokes(window, "f6");
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "archived-search"), Some(true));
+}
+
+#[gpui_kit::test]
+fn f6_reaches_the_skills_search_from_the_sidebar(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.show_skills(window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.dispatch_action(window, crate::kagan::FocusSidebar);
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes(window, "f6");
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "skills-search"), Some(true));
+}
+
+#[gpui_kit::test]
+fn f6_reaches_the_project_page_close_from_the_sidebar(cx: &mut TestAppContext) {
+    use kg_core::Workspace;
+    use kg_domain::{Op, SettingsOp};
+
+    let (_kagan, window, _data) = open(cx);
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Settings(SettingsOp::Project {
+                id: kg_domain::ProjectId("prj_kagan".into()),
+                section: None,
+            }),
+            cx,
+        )
+    })
+    .detach();
+    cx.run_until_parked();
+    cx.dispatch_action(window, crate::kagan::FocusSidebar);
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes(window, "f6");
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "project-settings-close"), Some(true));
+}
+
+#[gpui_kit::test]
+fn tab_on_the_new_thread_form_never_leaves_nothing_focused(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.simulate_keystrokes(window, &chord("NewThread"));
+    cx.run_until_parked();
+    for press in 1..=8 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+        assert!(
+            focused_name(cx, window).is_some(),
+            "Tab press {press} on the new-thread form left nothing focused"
         );
     }
 }
