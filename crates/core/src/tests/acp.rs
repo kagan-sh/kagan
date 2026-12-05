@@ -87,14 +87,18 @@ impl Agent {
         if let Some(error) = refuse {
             std::fs::write(dir.path().join("refuse"), error.to_string()).unwrap();
         }
-        // The fake agent is this test binary, copied under the agent's own name, so no shell is
-        // needed: the line that runs it carries the arguments that pick `fake_agent`.
+        // The fake agent is this test binary, linked under the agent's own name rather than
+        // copied: a copy is ~80 MB and a cold, loaded disk made several at once, which is what
+        // failed the parallel cold run. No shell is needed either, because the line that runs it
+        // carries the arguments that pick `fake_agent`.
         let program = dir.path().join(if cfg!(windows) {
             format!("{agent}.exe")
         } else {
             agent.to_owned()
         });
-        std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+        if std::fs::hard_link(std::env::current_exe().unwrap(), &program).is_err() {
+            std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+        }
         // The npm adapters run through `npx`, whose arguments are the launch command's.
         #[cfg(unix)]
         {
