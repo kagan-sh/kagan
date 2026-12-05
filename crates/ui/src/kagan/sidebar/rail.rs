@@ -90,6 +90,7 @@ pub(in crate::kagan) fn rail(
         .child(new_plugin_row(window, cx));
     v_flex()
         .id("sidebar-rail")
+        .track_focus(&sidebar.rail_focus)
         .ui_container()
         .w(px(crate::kagan::layout::RAIL_WIDTH))
         .h_full()

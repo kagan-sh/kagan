@@ -111,6 +111,7 @@ pub(super) struct Sidebar {
     closed: BTreeSet<ProjectId>,
     closed_threads: BTreeSet<ThreadId>,
     focus: FocusHandle,
+    rail_focus: FocusHandle,
     thread_scroll: ScrollHandle,
     scroll_thread: Option<String>,
     // The left tool row to focus after its body closes, when that row is still shown.
@@ -144,6 +145,7 @@ impl Sidebar {
             closed: BTreeSet::new(),
             closed_threads: BTreeSet::new(),
             focus: cx.focus_handle(),
+            rail_focus: cx.focus_handle(),
             thread_scroll: ScrollHandle::default(),
             scroll_thread: None,
             return_tool: None,
@@ -201,6 +203,11 @@ impl Sidebar {
 
     pub(super) fn focus(&self) -> &FocusHandle {
         &self.focus
+    }
+
+    // The rail is the left section too, so F6 leaves it for the center rather than the list.
+    pub(super) fn holds_focus(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx) || self.rail_focus.contains_focused(window, cx)
     }
 
     pub(super) fn row_focus(&self, id: &str) -> Option<&FocusHandle> {

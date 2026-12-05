@@ -5,7 +5,8 @@ use kg_domain::ThreadId;
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    chord, focused_name, focused_of, label, open, role_of, run_shell, setup, visible_of,
+    chord, click, focused_name, focused_of, label, open, open_empty, role_of, run_shell, setup,
+    shows, visible_of, wait_for_mark, wait_until,
 };
 
 fn open_with_a_thread(cx: &mut TestAppContext) -> (Entity<Kagan>, ThreadId) {
@@ -158,7 +159,7 @@ fn escape_leaves_the_new_thread_screen_on_the_thread_it_covered(cx: &mut TestApp
 
 #[gpui_kit::test]
 fn a_key_with_nothing_to_do_says_why(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = crate::tests::kagan::open_empty(cx);
+    let (_kagan, window, _data) = open_empty(cx);
 
     cx.simulate_keystrokes(window, &chord("NextThreadNeedingYou"));
     cx.run_until_parked();
@@ -173,5 +174,114 @@ fn a_key_with_nothing_to_do_says_why(cx: &mut TestAppContext) {
     assert_eq!(
         label(cx, window, "toast-message"),
         "There is no thread to open."
+    );
+}
+
+#[gpui_kit::test]
+fn the_attention_key_on_the_thread_that_needs_you_says_so(cx: &mut TestAppContext) {
+    use kg_core::Workspace;
+    use kg_domain::{InteractionOption, Op, ThreadOp};
+
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    let other = run_shell(cx);
+    let mark = format!("thread-mark-{}", id.0);
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("thread-{}", id.0))
+            && shows(cx, window, &format!("thread-{}", other.0))
+    });
+    let _asking = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: id.clone(),
+                title: "Keep going?".into(),
+                options: vec![
+                    InteractionOption {
+                        id: "yes".into(),
+                        label: "Yes".into(),
+                        role: None,
+                    },
+                    InteractionOption {
+                        id: "no".into(),
+                        label: "No".into(),
+                        role: None,
+                    },
+                ],
+                fields: None,
+            }),
+            cx,
+        )
+    });
+    wait_for_mark(cx, window, &mark, "needs you");
+    click(cx, window, &format!("thread-{}", id.0));
+    assert_eq!(label(cx, window, &mark), "needs you");
+
+    cx.simulate_keystrokes(window, &chord("NextThreadNeedingYou"));
+    cx.run_until_parked();
+    assert_eq!(
+        label(cx, window, "toast-message"),
+        "This thread is the one that needs you."
+    );
+}
+
+#[gpui_kit::test]
+fn f6_on_the_empty_window_never_leaves_nothing_focused(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_empty(cx);
+    for press in 1..=4 {
+        cx.simulate_keystrokes(window, "f6");
+        cx.run_until_parked();
+        assert!(
+            focused_name(cx, window).is_some(),
+            "F6 press {press} left nothing focused"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn f6_on_the_new_thread_screen_never_leaves_nothing_focused(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_empty(cx);
+    cx.simulate_keystrokes(window, &chord("NewThread"));
+    cx.run_until_parked();
+    for press in 1..=4 {
+        cx.simulate_keystrokes(window, "f6");
+        cx.run_until_parked();
+        assert!(
+            focused_name(cx, window).is_some(),
+            "F6 press {press} left nothing focused"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn f6_returns_to_the_new_thread_screen_on_its_title(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_empty(cx);
+    cx.simulate_keystrokes(window, &chord("NewThread"));
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes(window, "shift-f6");
+    cx.run_until_parked();
+    let left = focused_name(cx, window);
+    assert!(
+        left.is_some() && left.as_deref() != Some("start-title"),
+        "Shift+F6 left the form's Title: {left:?}"
+    );
+
+    cx.simulate_keystrokes(window, "f6");
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "start-title"), Some(true));
+}
+
+#[gpui_kit::test]
+fn escape_after_f6_on_the_empty_window_leaves_a_named_control(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_empty(cx);
+    cx.simulate_keystrokes(window, "f6");
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, &chord("NewThread"));
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    assert!(
+        focused_name(cx, window).is_some(),
+        "Escape returned the keyboard to no control"
     );
 }

@@ -2,7 +2,7 @@ use gpui_kit::{App, Context, Window, actions};
 use kg_domain::WindowOp;
 
 use super::screen::{Activation, Center, Side};
-use super::{Kagan, right, window};
+use super::{Kagan, Shown, right, window};
 
 actions!(
     kagan,
@@ -48,11 +48,21 @@ enum Section {
     Right,
 }
 
+impl Section {
+    fn step(self, next: bool) -> Self {
+        match (self, next) {
+            (Section::Left, true) | (Section::Right, false) => Section::Center,
+            (Section::Center, true) | (Section::Left, false) => Section::Right,
+            (Section::Right, true) | (Section::Center, false) => Section::Left,
+        }
+    }
+}
+
 impl Kagan {
     fn section(&self, window: &Window, cx: &App) -> Option<Section> {
         if self.right.panel_focus.contains_focused(window, cx) {
             Some(Section::Right)
-        } else if self.sidebar.read(cx).focus().contains_focused(window, cx) {
+        } else if self.sidebar.read(cx).holds_focus(window, cx) {
             Some(Section::Left)
         } else if self.center_focus.contains_focused(window, cx) {
             Some(Section::Center)
@@ -62,7 +72,8 @@ impl Kagan {
     }
 
     // F6 and Shift+F6 walk the sidebar, the center and the right panels, and nothing else takes the
-    // keyboard on the way.
+    // keyboard on the way. A section with no control to land on is passed over, so the walk never
+    // ends with nothing focused.
     pub(super) fn focus_section(
         &mut self,
         next: bool,
@@ -74,19 +85,24 @@ impl Kagan {
             window.focus(&focus, cx);
             return;
         }
-        let section = self.section(window, cx);
-        let target = match (next, section) {
-            (_, None) if next => Section::Left,
-            (_, None) | (true, Some(Section::Center)) | (false, Some(Section::Left)) => {
-                Section::Right
-            }
-            (true, Some(Section::Left)) | (false, Some(Section::Right)) => Section::Center,
-            (true, Some(Section::Right)) | (false, Some(Section::Center)) => Section::Left,
+        let mut section = match (next, self.section(window, cx)) {
+            (true, None) => Section::Left,
+            (false, None) => Section::Right,
+            (_, Some(section)) => section.step(next),
         };
-        match target {
-            Section::Left => self.focus_left(window, cx),
-            Section::Center => self.focus_center(window, cx),
-            Section::Right => self.focus_right(window, cx),
+        for _ in 0..3 {
+            let landed = match section {
+                Section::Left => {
+                    self.focus_left(window, cx);
+                    true
+                }
+                Section::Center => self.focus_center(window, cx),
+                Section::Right => self.focus_right(window, cx),
+            };
+            if landed {
+                return;
+            }
+            section = section.step(next);
         }
     }
 
@@ -98,31 +114,48 @@ impl Kagan {
         self.focus_shown_row(window, cx);
     }
 
-    fn focus_center(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn focus_center(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match self.screen.current() {
             Center::Settings => {
                 let focus = self.settings.list.clone();
                 window.focus(&focus, cx);
+                true
             }
-            Center::Review(_) => self.focus_review(window, cx),
-            Center::Page(_) => window.focus(&self.surface_close_focus, cx),
-            Center::Work(_) => self.focus_work(window, cx),
+            Center::Review(_) => {
+                self.focus_review(window, cx);
+                true
+            }
+            Center::Page(_) => {
+                window.focus(&self.surface_close_focus, cx);
+                true
+            }
+            // The empty window has no center control: its two buttons are not Tab stops.
+            Center::Work(Shown::Nothing) => false,
+            Center::Work(_) => {
+                self.focus_work(window, cx);
+                true
+            }
             Center::Archived(_) | Center::Skills(_) | Center::Project(_) => {
                 self.focus_left(window, cx);
+                true
             }
         }
     }
 
-    fn focus_right(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn focus_right(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.right_drawn() && !self.has_right_content(cx) {
+            return false;
+        }
         if !self.right_drawn() {
             self.show_right(window, cx);
             let kagan = cx.entity();
             window.defer(cx, move |window, cx| {
                 kagan.update(cx, |this, cx| this.focus_right_header(window, cx));
             });
-            return;
+            return true;
         }
         self.focus_right_header(window, cx);
+        true
     }
 
     fn focus_right_header(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -164,7 +197,14 @@ impl Kagan {
             self.select(id, window, cx);
             cx.notify();
         } else if op == WindowOp::NextThreadNeedingYou {
-            self.say("No thread needs you.", cx);
+            if self
+                .listed(cx)
+                .any(|thread| self.questions.read(cx).needs_you(thread))
+            {
+                self.say("This thread is the one that needs you.", cx);
+            } else {
+                self.say("No thread needs you.", cx);
+            }
         } else {
             self.say("There is no thread to open.", cx);
         }
