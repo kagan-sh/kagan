@@ -4,6 +4,8 @@ If AGENTS.local.md exists, read it too: a maintainer's local rules.
 
 When sources disagree, the code and its tests win, then this file, then `docs/`. Read a crate's own `AGENTS.md` before you change it; it adds to these rules.
 
+Make the choice that improves the experience of the person, a developer and an agent (UX, DX, AX) without degrading any; review judges it. The diagram in `docs/architecture.md` draws the `EXPECTED` table in `scripts/crate-boundaries.sh`: the script checks the graph, and review keeps the diagram in step.
+
 ## Build and test
 
 - Rust 1.100.1 is pinned in `rust-toolchain.toml`. macOS links with Apple's `ld` from the Xcode command line tools (Xcode 15 or later); Linux and Windows prerequisites are in `book/src/start.md`.
@@ -46,7 +48,6 @@ When sources disagree, the code and its tests win, then this file, then `docs/`.
 ## Docs, decisions and the size budget
 
 - A `feat` or `fix` that changes kg-core or kg-domain code says the new behaviour in `docs/behaviour.md`; `scripts/behaviour-check.sh` fails it otherwise, unless the body says `Behaviour: unchanged, <why>`. Other PR types are review.
-
 - A non-obvious design choice gets an entry in `docs/decisions.md` that says why; `scripts/decisions-check.sh` checks the numbers, the references and "Superseded by N".
 - When `main` moves, your entry's number can belong to another entry and the check still passes: renumber your entries and every reference after each merge.
 - `scripts/size-budget.sh` enforces the line ceilings in `.config/size-budget.txt`. A PR over the ceiling raises it to its count and adds `Cost: product Rust went from main's N to M (+K).` to its decision; a PR under it leaves the file alone.
