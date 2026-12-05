@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::path::Path;
 
 use kg_domain::{KeyPlatform, SHORTCUTS, Shortcut, ShortcutGroup, ShortcutScope, expand_secondary};
@@ -79,18 +80,24 @@ fn page() -> String {
         (ShortcutGroup::NewThread, "New thread keys"),
         (ShortcutGroup::Review, "Review keys"),
     ] {
-        out.push_str(&format!("\n## {title}\n\n| macOS | Windows and Linux | Action | Where |\n| --- | --- | --- | --- |\n"));
+        write!(
+            out,
+            "\n## {title}\n\n| macOS | Windows and Linux | Action | Where |\n| --- | --- | --- | --- |\n"
+        )
+        .expect("write keys.md");
         for shortcut in SHORTCUTS
             .iter()
             .filter(|shortcut| shortcut.settings_group == group)
         {
-            out.push_str(&format!(
-                "| {} | {} | {} | {} |\n",
+            writeln!(
+                out,
+                "| {} | {} | {} | {} |",
                 chord(shortcut, KeyPlatform::Mac),
                 chord(shortcut, KeyPlatform::Windows),
                 shortcut.label,
                 where_of(shortcut.scope),
-            ));
+            )
+            .expect("write keys.md");
         }
     }
     out.push('\n');
@@ -121,10 +128,9 @@ fn chord(shortcut: &Shortcut, platform: KeyPlatform) -> String {
 
 fn word_name(word: &str, platform: KeyPlatform) -> String {
     match word {
-        "secondary" => "Cmd".to_owned(),
         "cmd" if platform == KeyPlatform::Linux => "Super".to_owned(),
         "cmd" if platform == KeyPlatform::Windows => "Win".to_owned(),
-        "cmd" => "Cmd".to_owned(),
+        "secondary" | "cmd" => "Cmd".to_owned(),
         "ctrl" => "Ctrl".to_owned(),
         "shift" => "Shift".to_owned(),
         "alt" => "Alt".to_owned(),
