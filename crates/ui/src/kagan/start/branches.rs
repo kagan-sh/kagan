@@ -351,7 +351,11 @@ impl Kagan {
             link,
             project_id,
             program,
-            title: self.start.title_text(cx),
+            title: self
+                .start
+                .ask_title
+                .clone()
+                .or_else(|| self.start.title_text(cx)),
             environment,
             visibility: None,
             parent_thread_id: None,
