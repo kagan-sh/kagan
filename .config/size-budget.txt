@@ -19,6 +19,7 @@ target 35000
 # Cost: the attach review's fifth round adds 23 product lines on top of 97186 (97209): a copy claims its own folder, taking the next number when another prompt already has it, so two prompts in one millisecond do not overwrite one another; the test that holds it. The ceiling is set to the branch count.
 # Cost: the attach review's sixth round adds 1 product line on top of 97209 (97210; main is 95766): removing a file clears the refusal its files put in the box. The ceiling is set to the branch count.
 # Cost: product Rust went from main's 95766 to 95876 (+110): a chunk joins the row its own message id opened, found through a small map of the live turn's ids, so one message or one thought stays whole when an agent's streams interleave; a step after a message rejoins the turn's one group; and, in the fix round, a thought chunk that names no message joins the step in hand and a message ends its run wherever the group's own row sits. Decision 302 records it.
+# Cost: with the attach and interleaved-chunks lanes merged, the branch counts 97328 (main is 95766); the ceiling is set to that count.
 ceiling 97328
 # Cost: product Rust went from main's 92019 to 92570 (+551), of which the chat polish is the one-rail body wrapper and the row rhythm, the box's one-line start and six-line clamp, the block indicator, the chips per group and the searchable overlay. Decision 290 records it.
 allow_expect 9
