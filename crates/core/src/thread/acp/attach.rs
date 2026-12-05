@@ -156,9 +156,22 @@ fn copy(dir: &Path, at: u128, index: usize, name: &str, bytes: &[u8]) -> Result<
         .and_then(std::ffi::OsStr::to_str)
         .unwrap_or("file");
     // Each copy keeps the name it came with, in a folder of its own, so Preview and the card
-    // name the file alike.
-    let folder = dir.join(format!("{at}-{index}"));
-    std::fs::create_dir_all(&folder).map_err(|error| format!("the attachment folder: {error}"))?;
+    // name the file alike. Two prompts can start in the same millisecond, so the folder is
+    // claimed rather than reused: the loser takes the next number instead of writing over the
+    // first prompt's copy.
+    std::fs::create_dir_all(dir).map_err(|error| format!("the attachment folder: {error}"))?;
+    let mut folder = dir.join(format!("{at}-{index}"));
+    let mut nth = 0;
+    loop {
+        match std::fs::create_dir(&folder) {
+            Ok(()) => break,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                nth += 1;
+                folder = dir.join(format!("{at}-{index}-{nth}"));
+            }
+            Err(error) => return Err(format!("the attachment folder: {error}")),
+        }
+    }
     let path = folder.join(name);
     std::fs::write(&path, bytes).map_err(|error| format!("{name} could not be kept: {error}"))?;
     Ok(path)
@@ -206,8 +219,18 @@ fn file_uri(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::file_uri;
+    use super::{copy, file_uri};
     use std::path::Path;
+
+    #[test]
+    fn two_copies_from_one_millisecond_keep_their_own_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = copy(dir.path(), 7, 0, "note.txt", b"one").unwrap();
+        let second = copy(dir.path(), 7, 0, "note.txt", b"two").unwrap();
+        assert_ne!(first, second, "a second prompt takes its own folder");
+        assert_eq!(std::fs::read(&first).unwrap(), b"one");
+        assert_eq!(std::fs::read(&second).unwrap(), b"two");
+    }
 
     #[test]
     fn a_windows_path_becomes_a_file_uri_an_agent_can_open() {
