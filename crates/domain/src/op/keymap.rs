@@ -11,7 +11,8 @@ use super::OpError;
 mod shortcuts;
 
 pub use shortcuts::{
-    CommandGroup, SHORTCUTS, Shortcut, ShortcutGroup, ShortcutScope, ShortcutWhen,
+    CommandGroup, FIXED_KEYS, FixedKey, SHORTCUTS, Shortcut, ShortcutGroup, ShortcutScope,
+    ShortcutWhen,
 };
 
 /// A shortcut as `kg keymap` names it: a built-in by its name, or a plugin's command as
@@ -170,6 +171,21 @@ impl Keymap {
     pub fn reset(&mut self, action: &str) {
         self.shared.remove(action);
     }
+}
+
+/// The `kg keymap` half a plugin serves: its own commands' keys. `Check` reads the built-in table,
+/// so it never reaches a plugin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PluginKeymap {
+    Get,
+    Set {
+        action: String,
+        key: String,
+        reset: bool,
+    },
+    Remove {
+        action: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Subcommand)]

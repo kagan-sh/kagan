@@ -250,7 +250,7 @@ async fn a_plain_key_or_a_bare_ctrl_is_refused_by_the_command_line_too(cx: &mut 
         .await
         .unwrap_err();
         assert!(
-            matches!(error, OpError::Invalid(ref message) if message == crate::PROGRAM_KEY),
+            matches!(error, OpError::Invalid(ref message) if message == crate::settings::keys::PROGRAM_KEY),
             "{key} was not refused as a program key: {error}"
         );
     }
@@ -265,7 +265,7 @@ async fn a_plain_key_or_a_bare_ctrl_is_refused_by_the_command_line_too(cx: &mut 
 }
 
 #[test]
-fn every_default_shortcut_is_a_chord_the_window_can_bind() {
+fn every_default_shortcut_is_a_key_the_save_path_accepts() {
     for shortcut in SHORTCUTS {
         let Some(chord) = default_chord(shortcut.name, KeyPlatform::host()) else {
             continue;
@@ -273,12 +273,89 @@ fn every_default_shortcut_is_a_chord_the_window_can_bind() {
         if chord.is_empty() {
             continue;
         }
-        let key =
-            crate::parse_key(&chord).unwrap_or_else(|error| panic!("{}: {error}", shortcut.name));
-        if shortcut.scope == ShortcutScope::Window {
-            assert!(crate::for_window(&key), "{} is a plain key", shortcut.name);
+        // The chat row's Escape is the plain key a window row must not take.
+        crate::settings::chord(&chord, shortcut.scope)
+            .unwrap_or_else(|error| panic!("{}: {error}", shortcut.name));
+    }
+}
+
+#[test]
+fn every_fixed_window_key_is_refused_as_another_shortcut_s_key() {
+    for platform in [KeyPlatform::Mac, KeyPlatform::Windows, KeyPlatform::Linux] {
+        for key in FIXED_KEYS {
+            assert_eq!(
+                crate::settings::keymap_conflict(
+                    "NewThread",
+                    key.chord,
+                    &Keymap::default(),
+                    platform
+                ),
+                Some(key.name.to_owned()),
+                "{} is {key:?} on {platform:?}",
+                key.chord
+            );
         }
     }
+}
+
+#[test]
+fn an_unreadable_saved_chord_is_judged_as_its_default() {
+    let mut overrides = Keymap::default();
+    overrides.set("NewThread".into(), "new-thread".into());
+    overrides.set("ToggleSidebar".into(), "secondary-n".into());
+    assert_eq!(
+        crate::settings::collisions(&overrides, KeyPlatform::Mac),
+        ["cmd-n: NewThread and ToggleSidebar"]
+    );
+}
+
+#[gpui_kit::test]
+async fn keymap_check_finds_no_collision_in_the_shipped_table(cx: &mut TestAppContext) {
+    let _fixture = Fixture::new(cx).await;
+    let OpResult::Cli {
+        exit_code,
+        stdout,
+        stderr,
+    } = op(Op::Keymap(KeymapOp::Check { platform: None }), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("check")
+    };
+    assert_eq!(exit_code, 0);
+    assert_eq!(stdout, "No collisions.\n");
+    assert_eq!(stderr, "");
+}
+
+#[gpui_kit::test]
+async fn keymap_check_reports_a_stored_collision(cx: &mut TestAppContext) {
+    let _fixture = Fixture::seeded(cx, |store| {
+        store
+            .set_setting(
+                "keymap",
+                &json!({ "shared": { "NewThread": "secondary-b" } }),
+            )
+            .unwrap();
+    })
+    .await;
+    let OpResult::Cli {
+        exit_code,
+        stdout,
+        stderr,
+    } = op(
+        Op::Keymap(KeymapOp::Check {
+            platform: Some(KeyPlatform::Mac),
+        }),
+        cx,
+    )
+    .await
+    .unwrap()
+    else {
+        panic!("check")
+    };
+    assert_eq!(exit_code, 1);
+    assert_eq!(stdout, "cmd-b: NewThread and ToggleSidebar\n");
+    assert_eq!(stderr, "");
 }
 
 #[test]

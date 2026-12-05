@@ -2,8 +2,8 @@ pub(crate) mod keys;
 
 use gpui_kit::{AppContext as _, AsyncApp, WeakEntity};
 use kg_domain::{
-    KeyPlatform, KeymapAction, KeymapOp, OpError, OpResult, PreferenceOp, SHORTCUTS, Slot, ThemeOp,
-    ThemeSettings, prefs,
+    KeyPlatform, KeymapAction, KeymapOp, OpError, OpResult, PluginKeymap, PreferenceOp, SHORTCUTS,
+    Shortcut, ShortcutScope, Slot, ThemeOp, ThemeSettings, prefs,
 };
 
 use crate::host::database::{Database, Result};
@@ -270,7 +270,8 @@ pub(crate) async fn keymap(
         KeymapOp::Get => {
             let mut value = serde_json::to_value(load_keymap(&database).await?)?;
             let OpResult::Setting(plugins) =
-                crate::dispatch::forward(this, PluginRequest::Keymap(KeymapOp::Get), cx).await?
+                crate::dispatch::forward(this, PluginRequest::Keymap(PluginKeymap::Get), cx)
+                    .await?
             else {
                 return Err(OpError::Failed("plugin shortcuts could not be read".into()));
             };
@@ -294,18 +295,18 @@ pub(crate) async fn keymap(
         KeymapOp::Set { action, key, reset } => match KeymapAction::parse(&action)? {
             KeymapAction::Plugin { .. } => {
                 let key = if reset { key } else { sequence(&key)? };
-                let op = KeymapOp::Set { action, key, reset };
+                let op = PluginKeymap::Set { action, key, reset };
                 crate::dispatch::forward(this, PluginRequest::Keymap(op), cx).await
             }
             KeymapAction::BuiltIn(shortcut) => {
-                set_built_in(this, &database, shortcut.name, &key, reset, cx).await
+                set_built_in(this, &database, shortcut, &key, reset, cx).await
             }
         },
         KeymapOp::Remove { action } => match KeymapAction::parse(&action)? {
             KeymapAction::Plugin { .. } => {
                 crate::dispatch::forward(
                     this,
-                    PluginRequest::Keymap(KeymapOp::Remove { action }),
+                    PluginRequest::Keymap(PluginKeymap::Remove { action }),
                     cx,
                 )
                 .await
@@ -322,20 +323,22 @@ pub(crate) async fn keymap(
 async fn set_built_in(
     this: &WeakEntity<Workspace>,
     database: &Database,
-    action: &str,
+    shortcut: &Shortcut,
     key: &str,
     reset: bool,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let mut overrides = load_keymap(database).await?;
     if reset {
-        overrides.reset(action);
+        overrides.reset(shortcut.name);
     } else {
-        let key = chord(key)?;
-        if let Some(conflict) = keymap_conflict(action, &key, &overrides, KeyPlatform::host()) {
+        let key = chord(key, shortcut.scope)?;
+        if let Some(conflict) =
+            keymap_conflict(shortcut.name, &key, &overrides, KeyPlatform::host())
+        {
             return Err(OpError::Conflict(conflict));
         }
-        overrides.set(action.to_owned(), key);
+        overrides.set(shortcut.name.to_owned(), key);
     }
     store_keymap(this, database, &overrides, cx).await
 }
@@ -377,18 +380,19 @@ fn sequence(key: &str) -> Result<String> {
     }
     key.split_whitespace()
         .enumerate()
-        .map(|(at, key)| chord_at(key, at == 0))
+        .map(|(at, key)| chord_at(key, at == 0, ShortcutScope::Window))
         .collect::<Result<Vec<_>>>()
         .map(|keys| keys.join(" "))
 }
 
-fn chord(key: &str) -> Result<String> {
-    chord_at(key, true)
+pub(crate) fn chord(key: &str, scope: ShortcutScope) -> Result<String> {
+    chord_at(key, true, scope)
 }
 
-// Only a sequence's first key starts a window action; a later key is typed while its chord is
-// pending, so it may be a plain letter.
-fn chord_at(key: &str, first: bool) -> Result<String> {
+// Only a window shortcut's first key must stay clear of the program; a key scoped to a surface
+// where the terminal is not listening may be plain, and a later key of a sequence is typed while
+// its chord is pending.
+fn chord_at(key: &str, first: bool, scope: ShortcutScope) -> Result<String> {
     if key.trim().is_empty() {
         return Err(OpError::Invalid("key cannot be empty".into()));
     }
@@ -421,7 +425,7 @@ fn chord_at(key: &str, first: bool) -> Result<String> {
     if !valid || parsed.key_char.is_some() {
         return Err(OpError::Invalid(format!("unknown key {name}")));
     }
-    if !for_window(&parsed) && first {
+    if first && scope == ShortcutScope::Window && !for_window(&parsed) {
         return Err(OpError::Invalid(PROGRAM_KEY.into()));
     }
     Ok(parsed.unparse(crate::host_os()))
@@ -449,19 +453,23 @@ pub(crate) fn keymap_conflict(
     kg_domain::conflict(&taken, &entered)
 }
 
-/// Every built-in's effective keys: a saved override, or the default expanded for `platform`. An
-/// empty chord and one the machine cannot read are left out.
+/// Every key the window binds: each built-in's saved override or its default for `platform`, and
+/// the fixed keys. An empty chord is left out, and a saved chord the machine cannot read falls
+/// back to the default, as the window does.
 fn effective(overrides: &kg_domain::Keymap, platform: KeyPlatform) -> Vec<(Vec<String>, String)> {
-    SHORTCUTS
+    let table = SHORTCUTS.iter().filter_map(|shortcut| {
+        let default = kg_domain::default_chord(shortcut.name, platform).unwrap_or_default();
+        let chord = match overrides.binding(shortcut.name) {
+            Some("") => return None,
+            Some(saved) if keys_for(saved, platform).is_some() => saved,
+            _ => &default,
+        };
+        keys_for(chord, platform).map(|keys| (keys, shortcut.name.to_owned()))
+    });
+    let fixed = kg_domain::FIXED_KEYS
         .iter()
-        .filter_map(|shortcut| {
-            let chord = overrides.binding(shortcut.name).map_or_else(
-                || kg_domain::default_chord(shortcut.name, platform).unwrap_or_default(),
-                str::to_owned,
-            );
-            keys_for(&chord, platform).map(|keys| (keys, shortcut.name.to_owned()))
-        })
-        .collect()
+        .filter_map(|key| keys_for(key.chord, platform).map(|keys| (keys, key.name.to_owned())));
+    table.chain(fixed).collect()
 }
 
 fn keys_for(chord: &str, platform: KeyPlatform) -> Option<Vec<String>> {

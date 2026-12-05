@@ -6,17 +6,20 @@ use kg_domain::{KeyPlatform, SHORTCUTS, Shortcut, ShortcutGroup, ShortcutScope, 
 const INTRO: &str = "\
 # Keyboard shortcuts
 
-This page is generated from the shortcut table that Settings → Keyboard and the command list read,
-so the three cannot disagree. Change a key in Settings → Keyboard, or with `kg keymap set`.
+The tables here are generated from the shortcut table that Settings → Keyboard and the command list
+read, so the three cannot disagree; change a key in Settings → Keyboard, or with `kg keymap set`.
+The notes around the tables are written by hand.
 
 On Linux and Windows a Cmd chord in the macOS column is Ctrl+Shift: Cmd+N is Ctrl+Shift+N. Alt is the
 Option key on macOS. A row that says **Not set** has no default key: run it from the command list, or
 bind one in Settings → Keyboard.
 
 Quit (Cmd+Q), Close (Cmd+W), Hide (Cmd+H), Hide Others (Option+Cmd+H) and Minimize (Cmd+M) are the
-macOS menu keys. Off macOS the same five bindings use the platform key, Win on Windows and Super on
-Linux, which the system may take; the command list runs all five. On Linux and Windows, Ctrl+Shift+C
-copies terminal text and Ctrl+Shift+V pastes it, and Ctrl alone always goes to the terminal program.
+macOS menu keys; Zoom is a Window menu action with no chord. Off macOS the five chords use the
+platform key, Win on Windows and Super on Linux, which the system may take; the command list runs
+all six. Cmd+click (Ctrl+click on Linux and Windows) opens the link under the pointer. On Linux and
+Windows, Ctrl+Shift+C copies terminal text and Ctrl+Shift+V pastes it, and Ctrl alone always goes to
+the terminal program.
 ";
 
 const TAIL: &str = "\
@@ -41,8 +44,8 @@ machine.
 2. Click **Change** or **Bind**.
 3. Press the new key.
 
-A key must use Cmd, Alt, Ctrl+Shift, or an F key. The terminal needs the plain keys. kagan refuses a
-key that belongs to the program or to a different command.
+A window shortcut must use Cmd, Alt, Ctrl+Shift, or an F key. The terminal needs the plain keys.
+kagan refuses a key that belongs to the program or to a different command.
 
 ```bash
 kg keymap get

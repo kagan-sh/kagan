@@ -1121,7 +1121,7 @@ fn every_platform_keeps_the_same_effective_bindings() {
 
 #[test]
 fn no_two_default_shortcuts_share_a_key_on_any_platform() {
-    use crate::{KeyPlatform, SHORTCUTS, default_chord};
+    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
     fn keys(chord: &str) -> (Vec<&str>, &str) {
         let mut modifiers = Vec::new();
         let mut rest = chord;
@@ -1140,8 +1140,13 @@ fn no_two_default_shortcuts_share_a_key_on_any_platform() {
             .iter()
             .filter_map(|shortcut| {
                 let chord = default_chord(shortcut.name, platform)?;
-                (!chord.is_empty()).then(|| (shortcut.name, chord))
+                (!chord.is_empty()).then_some((shortcut.name, chord))
             })
+            .chain(
+                FIXED_KEYS
+                    .iter()
+                    .map(|key| (key.name, key.chord.to_owned())),
+            )
             .collect();
         let mut seen = std::collections::HashMap::new();
         let duplicate = chords

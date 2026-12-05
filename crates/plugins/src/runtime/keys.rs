@@ -1,5 +1,5 @@
-//! The keys a plugin may bind. A plugin save and `kg keymap check` share the overlap rule, so a
-//! plugin never saves a key the window refuses.
+//! The keys a plugin may bind. A plugin save uses the same overlap rule as a built-in save, so a
+//! plugin never saves a key the window refuses; `kg keymap check` reads the built-in table only.
 
 use std::rc::Rc;
 
@@ -27,8 +27,14 @@ pub fn window_keys(cx: &App) -> Vec<Taken> {
             let name = kg_domain::SHORTCUTS
                 .iter()
                 .find(|shortcut| shortcut.action == action)
-                .map_or(action, |shortcut| shortcut.name);
-            (sequence(binding), name.to_owned())
+                .map(|shortcut| shortcut.name)
+                .or_else(|| {
+                    kg_domain::FIXED_KEYS
+                        .iter()
+                        .find(|key| key.action == action)
+                        .map(|key| key.name)
+                });
+            (sequence(binding), name.unwrap_or(action).to_owned())
         })
         .collect()
 }

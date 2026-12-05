@@ -1,7 +1,7 @@
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use kg_domain::{KeymapOp, Op};
 
-use super::{aria_label, bound_keycap, run_op};
+use super::{aria_label, bound_keycap, run_op, try_op};
 use crate::tests::kagan::{chord, click, label, open, present, shows};
 use crate::tests::sidebar::layout::span;
 
@@ -104,6 +104,30 @@ fn keyboard_groups_shortcuts_by_where_they_apply(cx: &mut TestAppContext) {
             );
         })
         .unwrap();
+    }
+}
+
+// A key the window binds, in any context, is refused as another shortcut's override: the table
+// check and the menu bindings agree.
+#[gpui_kit::test]
+fn every_key_the_window_binds_is_refused_as_an_override(cx: &mut TestAppContext) {
+    let (_kagan, _window, _data) = open(cx);
+    let taken = cx.update(|cx| kg_plugins::keys::window_keys(cx));
+    for (keys, by) in taken {
+        // The inspector is a development binding, and NewThread owns the action under test.
+        if by == "NewThread" || by == "inspector::ToggleInspector" {
+            continue;
+        }
+        let key = keys.join(" ");
+        let refused = try_op(
+            cx,
+            Op::Keymap(KeymapOp::Set {
+                action: "NewThread".into(),
+                key: key.clone(),
+                reset: false,
+            }),
+        );
+        assert!(refused.is_err(), "{key} is bound by {by} and was accepted");
     }
 }
 

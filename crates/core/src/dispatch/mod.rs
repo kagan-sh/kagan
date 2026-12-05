@@ -6,8 +6,8 @@ pub(crate) mod ui;
 
 use gpui_kit::{AsyncApp, WeakEntity};
 use kg_domain::{
-    AutomationOp, EnvOp, EnvironmentOp, KeymapOp, NotifyOp, Op, OpError, OpResult, PreferenceOp,
-    ProgramOp, ProjectOp, SettingsOp, Sidebar, TerminalOp, ThemeOp, ThreadOp,
+    AutomationOp, EnvOp, EnvironmentOp, KeymapOp, NotifyOp, Op, OpError, OpResult, PluginKeymap,
+    PreferenceOp, ProgramOp, ProjectOp, SettingsOp, Sidebar, TerminalOp, ThemeOp, ThreadOp,
     order_sidebar_projects,
 };
 
@@ -361,7 +361,7 @@ pub(crate) async fn forward(
         ))),
         (None, PluginRequest::Instruct { .. }) => Ok(OpResult::Output(Some(String::new()))),
         (None, PluginRequest::Logs) => Ok(OpResult::PluginLogs(Vec::new())),
-        (None, PluginRequest::Keymap(KeymapOp::Get)) => {
+        (None, PluginRequest::Keymap(PluginKeymap::Get)) => {
             Ok(OpResult::Setting(serde_json::json!({})))
         }
         (None, PluginRequest::Plugin(..) | PluginRequest::Keymap(_)) => {

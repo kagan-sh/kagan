@@ -147,9 +147,28 @@ pub const SHORTCUTS: &[Shortcut] = &[
     bind("RenameThread", "kagan::RenameThread", "", "Rename thread…", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
     bind("SaveDiagnostics", "kagan::SaveDiagnostics", "", "Save diagnostics", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
     bind("About", "kagan::About", "", "About kagan", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
-    bind("Zoom", "kagan::Zoom", "", "Zoom", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind("ShowAll", "kagan::ShowAll", "", "Show all", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind("CheckForUpdates", "kagan::CheckForUpdates", "", "Check for updates", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
     bind("NewTheme", "kagan::NewTheme", "", "New theme…", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
     bind("OpenThemes", "kagan::OpenThemes", "", "Open themes folder", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
+];
+
+/// A key the window binds that is not a `SHORTCUTS` row: the OS menu's chords, Bigger's `cmd-+`
+/// alias, and the context-menu key the kit binds. Settings lists none of them.
+#[derive(Debug, PartialEq, Eq)]
+pub struct FixedKey {
+    pub action: &'static str,
+    pub name: &'static str,
+    pub chord: &'static str,
+}
+
+#[rustfmt::skip]
+pub const FIXED_KEYS: &[FixedKey] = &[
+    FixedKey { action: "kagan::Quit", name: "Quit kagan", chord: "cmd-q" },
+    FixedKey { action: "kagan::Hide", name: "Hide kagan", chord: "cmd-h" },
+    FixedKey { action: "kagan::HideOthers", name: "Hide others", chord: "cmd-alt-h" },
+    FixedKey { action: "kagan::Minimize", name: "Minimize", chord: "cmd-m" },
+    FixedKey { action: "kagan::Close", name: "Close window", chord: "cmd-w" },
+    FixedKey { action: "kagan::Bigger", name: "Bigger", chord: "cmd-+" },
+    FixedKey { action: "menu::ShowContextMenu", name: "Show context menu", chord: "shift-f10" },
 ];

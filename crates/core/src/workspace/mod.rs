@@ -9,7 +9,7 @@ use gpui_kit::{
     WeakEntity,
 };
 use kg_domain::{
-    EnvironmentId, Event, KeymapOp, Op, OpError, OpResult, PendingInteractionId, PluginOp,
+    EnvironmentId, Event, Op, OpError, OpResult, PendingInteractionId, PluginKeymap, PluginOp,
     ProjectId, Run, ThreadId,
 };
 use serde_json::Value;
@@ -121,7 +121,7 @@ pub enum PluginRequest {
     Logs,
     Plugin(PluginOp, Option<Requester>),
     /// A shortcut of a plugin's command, named `<plugin-id>:<command>`
-    Keymap(KeymapOp),
+    Keymap(PluginKeymap),
 }
 
 /// Lets the plugin host serve its operations without core depending on it.

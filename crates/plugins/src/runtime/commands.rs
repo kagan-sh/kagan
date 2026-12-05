@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use gpui_kit::{App, AsyncApp, Entity, Task};
 use kg_core::Workspace;
-use kg_domain::{KeymapAction, KeymapOp, OpResult, PluginId, ProjectId, ThreadId};
+use kg_domain::{KeymapAction, OpResult, PluginId, PluginKeymap, ProjectId, ThreadId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -200,16 +200,11 @@ pub(crate) fn checked_key(key: &str) -> Result<String> {
 /// The plugin half of `kg keymap`: a command is `<plugin-id>:<command>`. Core checked the key.
 pub(crate) async fn keymap(
     host: &Entity<PluginHost>,
-    op: KeymapOp,
+    op: PluginKeymap,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let (action, key) = match op {
-        KeymapOp::Check { .. } => {
-            return Err(kg_domain::OpError::Invalid(
-                "keymap check reads the built-in table only".into(),
-            ));
-        }
-        KeymapOp::Get => {
+        PluginKeymap::Get => {
             let keys: Map<String, Value> = host.read_with(cx, |host, _| {
                 host.commands()
                     .into_iter()
@@ -223,13 +218,13 @@ pub(crate) async fn keymap(
             });
             return Ok(OpResult::Setting(Value::Object(keys)));
         }
-        KeymapOp::Set {
+        PluginKeymap::Set {
             action,
             reset: true,
             ..
         } => (action, Saved::Default),
-        KeymapOp::Set { action, key, .. } => (action, Saved::Key(key)),
-        KeymapOp::Remove { action } => (action, Saved::None),
+        PluginKeymap::Set { action, key, .. } => (action, Saved::Key(key)),
+        PluginKeymap::Remove { action } => (action, Saved::None),
     };
     let KeymapAction::Plugin { plugin, command } = KeymapAction::parse(&action)? else {
         return Err(kg_domain::OpError::Invalid(format!(

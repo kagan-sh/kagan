@@ -436,9 +436,9 @@ type Keyless = (
     Rc<dyn Action>,
 );
 
-/// The macOS menu keys. They are fixed chords, so they have no row in `SHORTCUTS`, and the command
-/// list is where a person reaches them without one.
-fn menu_keys() -> [Keyless; 5] {
+/// The macOS menu actions. They have no row in `SHORTCUTS`, so the command list is where a person
+/// reaches them without one.
+fn menu_keys() -> [Keyless; 6] {
     [
         (
             "Window",
@@ -446,6 +446,13 @@ fn menu_keys() -> [Keyless; 5] {
             "Minimize",
             ShortcutWhen::Always,
             Rc::new(super::menus::Minimize),
+        ),
+        (
+            "Window",
+            "Zoom",
+            "Zoom",
+            ShortcutWhen::Always,
+            Rc::new(super::menus::Zoom),
         ),
         (
             "Window",
