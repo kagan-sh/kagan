@@ -156,6 +156,14 @@ while alive; do
 done
 app=
 
+py=$(command -v python3 || command -v python || true)
+if [ -z "$py" ]; then
+  echo "smoke: warning: python is not installed; the keyboard-only harness was not run" >&2
+elif ! "$py" scripts/keyboard.py --binary "$binary"; then
+  echo "smoke: the keyboard-only harness failed" >&2
+  exit 1
+fi
+
 echo "smoke: ok"
 echo "smoke: snapshot $snapshot"
 if [ -s "$shot" ]; then

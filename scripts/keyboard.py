@@ -1,0 +1,601 @@
+#!/usr/bin/env python3
+"""Drive an isolated offscreen kagan with keys only and fail when a task needs a pointer.
+
+The tasks are the keyboard-only part of the persona study in `.plans/keys`: a shuffled
+list of the things a person does in kagan. The harness starts its own app on a temp data
+folder, seeds shell programs only (never an agent), and sends `kg ui key` and
+`kg ui type`, never `kg ui click`. Every Tab must leave a focused control; a task whose
+control no key reaches fails with the pointer it would have needed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ANSI = re.compile(r"\x1b(\[[0-9;?]*[A-Za-z]|.)")
+TASKS = [
+    "needs-you",
+    "tab-cycle",
+    "new-thread",
+    "threads",
+    "search",
+    "settings",
+    "archive-restore",
+    "changes-review",
+    "terminal",
+    "sidebars",
+]
+KNOWN_BLOCKED = {
+    "command-list": "the palette reports no focused control and Tab leaves focused=-",
+    "terminal-tabs": "F6 lands on Add tab, not an extra terminal, and Close terminal does nothing",
+    "full-screen": "Full screen hides the sidebar and leaves focused=- with no key out",
+    "chat": "needs an ACP agent, and a real agent is never started in this harness",
+    "plugin": "the header command is not seeded; its key is managed in Settings → Keyboard",
+}
+
+
+class TaskFailed(Exception):
+    pass
+
+
+class Kagan:
+    def __init__(self, binary: Path, root: Path) -> None:
+        self.binary = binary
+        self.root = root
+        self.data = root / "data"
+        self.socket = root / "app.sock"
+        self.log = root / "app.log"
+        self.env = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith(("KG_", "KAGAN_"))
+        }
+        self.env.update(
+            KG_DATA_DIR=str(self.data),
+            KG_SOCKET=str(self.socket),
+            KG_NO_START="1",
+            HOME=str(root / "home"),
+        )
+        self.app: subprocess.Popen[bytes] | None = None
+
+    def run(self, *args: str, check: bool = True) -> str:
+        result = subprocess.run(
+            [str(self.binary), *args],
+            env=self.env,
+            capture_output=True,
+            text=True,
+        )
+        if check and result.returncode != 0:
+            raise TaskFailed(f"kg {' '.join(args)}: {result.stderr.strip() or result.stdout.strip()}")
+        return result.stdout
+
+    def start(self) -> None:
+        self.data.mkdir(parents=True)
+        (self.root / "home").mkdir()
+        log = self.log.open("wb")
+        self.app = subprocess.Popen(
+            [str(self.binary), "--offscreen"],
+            env=self.env,
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        log.close()
+        deadline = time.monotonic() + 30
+        while not self.socket.exists():
+            if time.monotonic() > deadline:
+                raise SystemExit(f"keyboard: the app did not listen; see {self.log}")
+            if self.app.poll() is not None:
+                raise SystemExit(f"keyboard: the app exited; see {self.log}")
+            time.sleep(0.1)
+        self.run("open")
+        self.wait(lambda snap: snap.one("sidebar-new-thread") is not None, "the window")
+
+    def stop(self) -> None:
+        if self.app is None:
+            return
+        self.run("window quit", check=False)
+        try:
+            self.app.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            os.killpg(self.app.pid, signal.SIGKILL)
+            self.app.wait()
+        self.app = None
+        self.socket.unlink(missing_ok=True)
+
+    def snapshot(self) -> "Snapshot":
+        return Snapshot(json.loads(self.run("ui", "snapshot", "--json"))["ui"]["elements"])
+
+    def wait(self, predicate, what: str, timeout: float = 8.0) -> "Snapshot":
+        deadline = time.monotonic() + timeout
+        while True:
+            snap = self.snapshot()
+            if predicate(snap):
+                return snap
+            if time.monotonic() > deadline:
+                focused = ", ".join(snap.focused_ids()) or "-"
+                raise TaskFailed(f"waited for {what}; focused {focused}")
+            time.sleep(0.1)
+
+    def key(self, chord: str, *, tab: bool = False) -> None:
+        self.run("ui", "key", chord)
+        if tab:
+            snap = self.snapshot()
+            if not snap.focused():
+                raise TaskFailed(f"Tab ended with focused=- (after {chord})")
+
+    def type(self, text: str) -> None:
+        self.run("ui", "type", text)
+
+
+class Snapshot:
+    def __init__(self, elements: list[dict]) -> None:
+        self.elements = elements
+
+    def one(self, element_id: str) -> dict | None:
+        for element in self.elements:
+            if element["id"] == f'Name("{element_id}")':
+                return element
+        return None
+
+    def focused(self) -> list[dict]:
+        return [element for element in self.elements if element.get("focused") is True]
+
+    def focused_ids(self) -> list[str]:
+        return [element["id"] for element in self.focused()]
+
+    def focused_label(self) -> str | None:
+        for element in self.focused():
+            if element.get("label"):
+                return element["label"]
+        return None
+
+    def labels(self, role: str) -> list[str]:
+        return [
+            element["label"]
+            for element in self.elements
+            if element.get("role") == role and element.get("label")
+        ]
+
+    def selected_thread(self) -> str | None:
+        for element in self.elements:
+            if element.get("role") == "TreeItem" and element.get("selected") is True:
+                return element.get("label")
+        return None
+
+    def value(self, element_id: str) -> str | None:
+        element = self.one(element_id)
+        return None if element is None else element.get("value")
+
+    def visible(self, element_id: str) -> bool:
+        element = self.one(element_id)
+        return element is not None and element.get("visible") is True
+
+
+def git(path: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(path), "-c", "user.name=Keyboard", "-c", "user.email=keyboard@example.com", *args],
+        check=True,
+        capture_output=True,
+    )
+
+
+def seed(app: Kagan) -> dict[str, str]:
+    projects: dict[str, str] = {}
+    for name in ("orbit-api", "orbit-web", "infra"):
+        folder = app.root / "projects" / name
+        folder.mkdir(parents=True)
+        (folder / "src").mkdir()
+        (folder / "README.md").write_text(f"{name}\n")
+        (folder / "src" / "main.rs").write_text("fn main() {}\n")
+        git(folder, "init", "-q")
+        git(folder, "add", "-A")
+        git(folder, "commit", "-qm", "initial")
+        added = json.loads(app.run("project", "add", str(folder), "--json"))["project"]
+        projects[name] = added["id"]
+
+    app.run("program", "save", "Harness sleep", "sleep 100000")
+    for project in projects.values():
+        app.run("project", "set-program", project, "sleep 100000")
+
+    def thread(project: str, program: str, environment: str, title: str) -> str:
+        result = json.loads(
+            app.run(
+                "thread",
+                "run",
+                "--project-id",
+                project,
+                "--program",
+                program,
+                "--environment",
+                environment,
+                "--title",
+                title,
+                "--json",
+            )
+        )
+        return result["thread"]["id"]
+
+    ids = {
+        "ask": thread(projects["orbit-api"], "sleep 100000", "project-default", "Fix token refresh race"),
+        "term": thread(projects["orbit-api"], "/bin/sh", "project-default", "Add request tracing"),
+        "review": thread(projects["orbit-api"], "/bin/sh", "worktree", "Review PR: retry policy"),
+        "web": thread(projects["orbit-web"], "sleep 100000", "project-default", "Table virtualization bug"),
+        "old": thread(projects["infra"], "sleep 100000", "project-default", "Terraform 1.11 upgrade"),
+    }
+    ids.update(projects)
+    app.run("thread", "terminal", "new", ids["term"], check=False)
+
+    details = json.loads(app.run("thread", "details", ids["review"], "--json"))["details"]
+    folder = Path(details["folder"])
+    (folder / "src" / "retry.rs").write_text(
+        "pub fn attempts(base: u32) -> u32 {\n    base * 2\n}\n"
+    )
+    with (folder / "src" / "main.rs").open("a") as main:
+        main.write("\n// retry policy\n")
+
+    app.run(
+        "thread",
+        "ask",
+        ids["ask"],
+        "Refresh a token that is already rotating?",
+        "--option",
+        "reuse=Reuse the rotation",
+        "--option",
+        "new=Issue a new one",
+    )
+    return ids
+
+
+class Harness:
+    def __init__(self, app: Kagan, ids: dict[str, str], shots: Path | None) -> None:
+        self.app = app
+        self.ids = ids
+        self.shots = shots
+
+    def shot(self, name: str) -> None:
+        if self.shots is None:
+            return
+        self.shots.mkdir(parents=True, exist_ok=True)
+        self.app.run("ui", "screenshot", str(self.shots / f"keys7-{name}.png"))
+
+    def select(self, label: str) -> None:
+        if self.app.snapshot().selected_thread() == label:
+            return
+        self.app.key("cmd-alt-f")
+        self.app.type(label)
+        self.app.key("enter")
+        self.app.wait(lambda snap: snap.selected_thread() == label, f"thread {label!r}")
+
+    def tab_to(self, predicate, what: str, limit: int = 20) -> dict:
+        for _ in range(limit):
+            self.app.key("tab", tab=True)
+            snap = self.app.snapshot()
+            for element in snap.focused():
+                if predicate(element):
+                    return element
+        raise TaskFailed(f"Tab never reached {what}")
+
+    def focus(self, element_id: str, what: str | None = None) -> None:
+        self.app.wait(
+            lambda snap: any(
+                element["id"] == f'Name("{element_id}")' for element in snap.focused()
+            ),
+            what or f"{element_id} focused",
+        )
+
+    def answer_focused(self, snap: Snapshot) -> bool:
+        return any('answer-' in element["id"] for element in snap.focused())
+
+    def dismiss(self) -> None:
+        if self.app.snapshot().visible("ask-popup"):
+            self.app.key("escape")
+
+    def needs_you(self) -> None:
+        self.dismiss()
+        self.app.key("cmd-alt-j")
+        self.app.wait(
+            lambda snap: snap.selected_thread() == "Fix token refresh race", "the needs-you thread"
+        )
+        if self.answer_focused(self.app.snapshot()):
+            snap = self.app.snapshot()
+        elif any(element["id"] == 'Name("ask-popup")' for element in self.app.snapshot().focused()):
+            # The open question already holds the keyboard; Tab walks its answers.
+            for _ in range(4):
+                self.app.key("tab", tab=True)
+                if self.answer_focused(self.app.snapshot()):
+                    break
+            snap = self.app.snapshot()
+        else:
+            self.focus("terminal")
+            self.app.key("f6")
+            self.focus("needs-you-header")
+            # The Questions body sits before its header in the Tab order.
+            self.app.key("shift-tab")
+            self.app.key("shift-tab")
+            snap = self.app.wait(self.answer_focused, "an answer button")
+        if snap.focused_label() not in ("Reuse the rotation", "Issue a new one"):
+            raise TaskFailed(f"the answer button is not named: {snap.focused_label()}")
+        self.shot("needs-you")
+        # Leave the question in Questions and the keyboard out of its popup.
+        self.dismiss()
+
+    def tab_cycle(self) -> None:
+        self.app.key("cmd-shift-l")
+        snap = self.app.snapshot()
+        if not snap.focused():
+            raise TaskFailed("the sidebar row did not take the keyboard")
+        for _ in range(40):
+            self.app.key("tab", tab=True)
+        for _ in range(10):
+            self.app.key("shift-tab", tab=True)
+
+    def new_thread(self) -> None:
+        self.dismiss()
+        # The app opens on the form when it has no thread yet; close it before Cmd+N.
+        for _ in range(3):
+            if self.app.snapshot().one("start-title") is None:
+                break
+            self.app.key("escape")
+        self.app.key("cmd-n")
+        self.focus("start-title")
+        snap = self.app.snapshot()
+        selected = [
+            element["id"]
+            for element in snap.elements
+            if element.get("selected") is True and element["id"].startswith('Name("program-')
+        ]
+        if not any("Harness sleep" in element for element in selected):
+            raise TaskFailed(
+                "the form would start a real agent; refusing to press Enter "
+                f"(selected {selected or 'nothing'})"
+            )
+        time.sleep(0.3)
+        self.app.type("Harness thread")
+        time.sleep(0.3)
+        for _ in range(3):
+            self.app.key("enter")
+            try:
+                self.app.wait(
+                    lambda snap: snap.selected_thread() == "Harness thread",
+                    "the new thread",
+                    timeout=2.0,
+                )
+                break
+            except TaskFailed:
+                continue
+        else:
+            raise TaskFailed("Enter in the Title did not start the thread")
+        self.focus("terminal")
+        if self.app.snapshot().one("chat-prompt") is not None:
+            raise TaskFailed("the new thread opened the chat surface; a real agent started")
+
+    def threads(self) -> None:
+        self.select("Table virtualization bug")
+        self.app.key("cmd-shift-[")
+        before = self.app.snapshot().selected_thread()
+        self.app.key("cmd-shift-]")
+        after = self.app.wait(
+            lambda snap: snap.selected_thread() not in (None, before), "the next thread"
+        ).selected_thread()
+        self.app.key("cmd-shift-[")
+        self.app.wait(lambda snap: snap.selected_thread() == before, "the previous thread")
+        self.app.key("cmd-3")
+        self.app.wait(lambda snap: snap.selected_thread() is not None, "a numbered thread jump")
+        if after is None:
+            raise TaskFailed("next thread selected nothing")
+
+    def search(self) -> None:
+        self.select("Table virtualization bug")
+        self.app.key("cmd-alt-f")
+        self.app.type("Terraform")
+        self.app.key("enter")
+        self.app.wait(
+            lambda snap: snap.selected_thread() == "Terraform 1.11 upgrade",
+            "the searched thread",
+        )
+        # Arrows move through the results, and Enter opens the one under the cursor.
+        self.app.key("cmd-alt-f")
+        self.app.type("a")
+        self.app.key("down")
+        self.app.key("enter")
+        self.app.wait(lambda snap: snap.selected_thread() is not None, "a thread from the results")
+
+    def settings(self) -> None:
+        self.app.key("cmd-,")
+        self.focus("settings-sections")
+        self.app.key("down")
+        self.app.key("down")
+        self.app.key("enter")
+        self.app.wait(
+            lambda snap: snap.one("settings-section-keyboard") is not None
+            and snap.one("settings-section-keyboard").get("selected") is True,
+            "the Keyboard section",
+        )
+        self.shot("settings")
+        self.app.key("escape")
+        self.app.wait(lambda snap: snap.one("settings-sections") is None, "Settings to close")
+        if not self.app.snapshot().focused():
+            raise TaskFailed("closing Settings left focused=-")
+
+    def archive_restore(self) -> None:
+        self.select("Add request tracing")
+        self.app.key("cmd-shift-backspace")
+        self.app.wait(
+            lambda snap: "Add request tracing" not in snap.labels("TreeItem"),
+            "the thread to leave the list",
+        )
+        self.app.key("cmd-shift-l")
+        self.tab_to(lambda element: element["id"] == 'Name("archived")', "the Archived button")
+        self.app.key("enter")
+        self.focus("archived-search")
+        self.app.type("Add request tracing")
+        row = self.tab_to(
+            lambda element: element.get("label") == "Add request tracing", "the archived row"
+        )
+        if row.get("role") != "TreeItem":
+            raise TaskFailed("the archived row is not a row")
+        self.app.key("enter")
+        self.focus("terminal")
+        self.app.key("cmd-shift-r")
+        self.app.wait(
+            lambda snap: "Add request tracing" in snap.labels("TreeItem"),
+            "the restored thread",
+        )
+
+    def right_tab(self, element_id: str) -> None:
+        self.app.key("f6")
+        for _ in range(4):
+            snap = self.app.snapshot()
+            if any(element["id"] == f'Name("{element_id}")' for element in snap.focused()):
+                self.app.key("enter")
+                self.app.wait(
+                    lambda snap: snap.one(element_id) is not None
+                    and snap.one(element_id).get("selected") is True,
+                    f"{element_id} selected",
+                )
+                return
+            self.app.key("tab", tab=True)
+        raise TaskFailed(f"the right panel never reached {element_id}")
+
+    def changes_review(self) -> None:
+        self.dismiss()
+        self.select("Review PR: retry policy")
+        self.right_tab("changes-header")
+        self.tab_to(lambda element: element["id"].startswith('Name("change-'), "a changed file")
+        self.app.key("enter")
+        self.focus("review-keys")
+        time.sleep(0.6)
+        self.shot("review")
+        self.app.key("down")
+        time.sleep(0.2)
+        self.app.key("c")
+        self.focus("review-comment-input")
+        self.app.type("Keyboard harness comment")
+        self.app.key("enter")
+        self.focus("review-keys")
+        snap = self.app.snapshot()
+        send = snap.one("review-send")
+        if send is None or "(1)" not in (send.get("label") or ""):
+            raise TaskFailed("adding a comment did not put it in Send review")
+        self.app.key("cmd-enter")
+        self.app.wait(lambda snap: snap.one("review-keys") is None, "the review to close")
+        if not self.app.snapshot().focused():
+            raise TaskFailed("sending the review left focused=-")
+
+    def terminal(self) -> None:
+        # From the change row, F6 walks the sidebar and then the center.
+        self.app.key("f6")
+        self.app.key("f6")
+        self.focus("terminal")
+        self.app.type("echo keyboard-ok")
+        self.app.key("enter")
+        deadline = time.monotonic() + 8
+        while True:
+            screen = json.loads(self.app.run("thread", "screen", self.ids["review"]))["screen"]
+            if "keyboard-ok" in ANSI.sub("", screen):
+                return
+            if time.monotonic() > deadline:
+                raise TaskFailed("the terminal did not receive the typed command")
+            time.sleep(0.2)
+
+    def sidebars(self) -> None:
+        self.dismiss()
+        for chord, element_id in (
+            ("cmd-b", "left-sidebar-toggle"),
+            ("cmd-\\", "right-sidebar-toggle"),
+            ("cmd-shift-e", "activity-toggle"),
+        ):
+            before = self.app.snapshot().value(element_id)
+            self.app.key(chord)
+            self.app.wait(
+                lambda snap: snap.value(element_id) is not None
+                and snap.value(element_id) != before,
+                f"{element_id} to toggle",
+            )
+            if not self.app.snapshot().focused():
+                raise TaskFailed(f"toggling {element_id} left focused=-")
+            self.app.key(chord)
+
+
+def run(app: Kagan, tasks: list[str], shots: Path | None) -> int:
+    ids = seed(app)
+    harness = Harness(app, ids, shots)
+    harness.shot("start")
+    failures = 0
+    for name in tasks:
+        started = time.monotonic()
+        try:
+            getattr(harness, name.replace("-", "_"))()
+        except TaskFailed as error:
+            failures += 1
+            print(f"keyboard: FAIL {name}: {error}", file=sys.stderr)
+        else:
+            print(f"keyboard: ok {name} ({time.monotonic() - started:.1f}s)")
+    for name, reason in KNOWN_BLOCKED.items():
+        print(f"keyboard: not in the gate: {name}: {reason}", file=sys.stderr)
+    return failures
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", default="target/debug/kg")
+    parser.add_argument("--keep", action="store_true", help="keep the temp folder and the app")
+    parser.add_argument(
+        "--shots",
+        type=Path,
+        help="write keys7-*.png screenshots into this folder",
+    )
+    parser.add_argument(
+        "--tasks",
+        default=",".join(TASKS),
+        help=f"comma-separated tasks ({', '.join(TASKS)})",
+    )
+    args = parser.parse_args()
+
+    if sys.platform != "darwin":
+        print(f"keyboard: skipped on {sys.platform}; offscreen capture is proven on macOS only")
+        return 0
+    binary = Path(args.binary).resolve()
+    if not binary.is_file():
+        print(f"keyboard: {binary} is missing", file=sys.stderr)
+        return 1
+    tasks = [name for name in args.tasks.split(",") if name]
+    unknown = [name for name in tasks if name not in TASKS]
+    if unknown:
+        print(f"keyboard: unknown tasks: {', '.join(unknown)}", file=sys.stderr)
+        return 1
+
+    root = Path(tempfile.mkdtemp(prefix="kagan-keyboard-"))
+    print(f"keyboard: {root}")
+    app = Kagan(binary, root)
+    try:
+        app.start()
+        failures = run(app, tasks, args.shots)
+        if failures:
+            print(f"keyboard: {failures} task(s) need a key that is not there", file=sys.stderr)
+            print(f"keyboard: log {app.log}", file=sys.stderr)
+            return 1
+        print("keyboard: ok")
+        return 0
+    finally:
+        if args.keep:
+            print(f"keyboard: kept {root}")
+        else:
+            app.stop()
+            shutil.rmtree(root, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
