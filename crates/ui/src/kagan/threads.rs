@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use crate::terminal::{TerminalView, Typed};
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::{App, AppContext as _, Context, PathPromptOptions, Window};
+use gpui_kit::{App, AppContext as _, Context, Focusable as _, PathPromptOptions, Window};
 use kg_core::Workspace;
 use kg_domain::{
     Op, OpError, OpResult, PreferenceOp, ProjectId, Thread, ThreadId, ThreadOp, ThreadStatus,
@@ -180,8 +180,13 @@ impl Kagan {
         self.picker.update(cx, |picker, cx| {
             picker.load(Some(project.clone()), window, cx);
         });
-        self.picker
-            .update(cx, |picker, cx| picker.focus(window, cx));
+        if let Some(title) = self.start.title.clone() {
+            title.update(cx, |title, cx| title.set_value("", window, cx));
+            window.focus(&title.read(cx).focus_handle(cx), cx);
+        } else {
+            self.picker
+                .update(cx, |picker, cx| picker.focus(window, cx));
+        }
         self.tell_host(window, cx);
         cx.notify();
     }

@@ -351,7 +351,7 @@ impl Kagan {
             link,
             project_id,
             program,
-            title: None,
+            title: self.start.title_text(cx),
             environment,
             visibility: None,
             parent_thread_id: None,

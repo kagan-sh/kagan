@@ -2,6 +2,7 @@ use crate::theme::{SpaceStep, TypeScale as _, space};
 use gpui_kit::Role;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::Input;
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, h_flex, v_flex};
@@ -96,6 +97,7 @@ impl Kagan {
                                                     .gap(px(section))
                                                     .pb(px(section))
                                                     .child(self.start_title(&name, &heading, cx))
+                                                    .child(self.title_field(cx))
                                                     .child(self.picker.clone())
                                                     .children(self.run_as(window, cx))
                                                     .children(
@@ -138,6 +140,38 @@ impl Kagan {
                     ),
             )
             .child(self.start_actions(kind, ready, cx))
+            .into_any_element()
+    }
+
+    // The thread's own name, first, so a keyboard user names the thread before choosing a program.
+    fn title_field(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(title) = self.start.title.as_ref() else {
+            return div().into_any_element();
+        };
+        let muted = cx.theme().muted_foreground;
+        v_flex()
+            .gap_2()
+            .child(
+                div()
+                    .id("title-caption")
+                    .ui_container()
+                    .type_small(cx)
+                    .text_color(muted)
+                    .aria_label("Title")
+                    .child("Title"),
+            )
+            .child(
+                control(
+                    "start-title",
+                    Facts::input("Thread title", title, cx),
+                    Input::new(title)
+                        .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+                        .min_h(px(CONTROL_HEIGHT))
+                        .small(),
+                )
+                .flex()
+                .h(px(CONTROL_HEIGHT)),
+            )
             .into_any_element()
     }
 

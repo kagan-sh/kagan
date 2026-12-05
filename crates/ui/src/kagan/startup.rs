@@ -98,6 +98,9 @@ impl Kagan {
     }
 
     fn started(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.start.title = Some(
+            cx.new(|cx| InputState::new(window, cx).placeholder("Name this thread (optional)")),
+        );
         self.start.branch_focus = Some(cx.focus_handle().tab_stop(true));
         self.start.segments_focus = Some(cx.focus_handle().tab_stop(false));
         self.start.form_focus = Some(cx.focus_handle().tab_stop(false));

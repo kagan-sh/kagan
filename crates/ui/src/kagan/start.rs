@@ -131,6 +131,8 @@ pub(super) struct StartState {
     pick: BranchPick,
     intent: ProjectIntent,
     panel: Panel,
+    // The thread's own name, typed first. Empty keeps the program's name.
+    pub(super) title: Option<Entity<InputState>>,
     pub(super) branch_focus: Option<FocusHandle>,
     pub(super) segments_focus: Option<FocusHandle>,
     pub(super) form_focus: Option<FocusHandle>,
@@ -162,6 +164,12 @@ impl StartState {
             return kg_domain::Link::Terminal;
         }
         self.link.unwrap_or(kg_domain::Link::Acp)
+    }
+
+    // The name the person typed, or none to keep the program's name.
+    pub(super) fn title_text(&self, cx: &App) -> Option<String> {
+        let text = self.title.as_ref()?.read(cx).value().trim().to_owned();
+        (!text.is_empty()).then_some(text)
     }
 
     pub(super) fn reset(&mut self) {
