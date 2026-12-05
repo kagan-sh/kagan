@@ -491,7 +491,7 @@ pub(crate) fn collisions(overrides: &kg_domain::Keymap, platform: KeyPlatform) -
     let mut found = Vec::new();
     for (at, (keys, name)) in bindings.iter().enumerate() {
         for (other_keys, other) in &bindings[at + 1..] {
-            if kg_domain::overlaps(keys, other_keys) {
+            if name != other && kg_domain::overlaps(keys, other_keys) {
                 let short = if other_keys.starts_with(keys) {
                     keys
                 } else {

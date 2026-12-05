@@ -398,6 +398,38 @@ fn a_saved_chord_that_takes_another_default_is_a_collision() {
 }
 
 #[test]
+fn a_shortcut_on_its_own_fixed_alias_is_not_a_collision() {
+    let mut overrides = Keymap::default();
+    overrides.set("Bigger".into(), "cmd-+".into());
+    assert!(crate::settings::collisions(&overrides, KeyPlatform::Mac).is_empty());
+}
+
+#[gpui_kit::test]
+async fn keymap_check_accepts_a_shortcut_on_its_own_fixed_alias(cx: &mut TestAppContext) {
+    let _fixture = Fixture::seeded(cx, |store| {
+        store
+            .set_setting("keymap", &json!({ "shared": { "Bigger": "cmd-+" } }))
+            .unwrap();
+    })
+    .await;
+    let OpResult::Cli {
+        exit_code, stdout, ..
+    } = op(
+        Op::Keymap(KeymapOp::Check {
+            platform: Some(KeyPlatform::Mac),
+        }),
+        cx,
+    )
+    .await
+    .unwrap()
+    else {
+        panic!("check")
+    };
+    assert_eq!(exit_code, 0);
+    assert_eq!(stdout, "No collisions.\n");
+}
+
+#[test]
 fn a_saved_sequence_that_starts_with_another_default_is_a_collision() {
     let mut overrides = Keymap::default();
     overrides.set("NewThread".into(), "secondary-shift-p secondary-x".into());
