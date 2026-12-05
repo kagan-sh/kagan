@@ -828,6 +828,70 @@ async fn acp_agent_that_quits_is_gone_and_a_prompt_is_refused(cx: &mut TestAppCo
     );
 }
 
+// The other way an agent goes: it says its last word and its process ends with a code. `exit_end`
+// settles that thread on Error and a Failed event, which is how the person learns it was not a
+// clean goodbye.
+#[gpui_kit::test]
+async fn acp_an_agent_that_ends_badly_keeps_its_words_and_takes_no_prompt(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_bad_end"],
+        &[json!({ "chunks": ["the last word"], "stopReason": "end_turn", "exit": 3 })],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "go", cx).await;
+    let kinds = wait_for(&id, |kinds| failed(kinds).is_some(), cx).await;
+    assert_eq!(
+        agent_said(&kinds),
+        "the last word",
+        "the agent's last frames are read before it ends: {kinds:?}"
+    );
+    assert!(
+        failed(&kinds).is_some_and(|error| error.contains("code 3")),
+        "the person is told how it ended: {kinds:?}"
+    );
+    wait_for_status(&id, ThreadStatus::Error, cx).await;
+    let before = kinds_of(&id, cx).await.len();
+    let refused = op(
+        Op::Thread(ThreadOp::Input {
+            id: id.clone(),
+            terminal: None,
+            text: "again".into(),
+        }),
+        cx,
+    )
+    .await;
+    assert!(
+        matches!(refused, Err(OpError::Invalid(ref message)) if message.contains("start the thread again")),
+        "{refused:?}"
+    );
+    assert_eq!(
+        kinds_of(&id, cx).await.len(),
+        before,
+        "a refused prompt writes nothing"
+    );
+}
+
+// An agent that ends cleanly while cutting the pipe kagan writes to still ended cleanly: the
+// lines it printed for itself as it went are not the agent's failure.
+#[gpui_kit::test]
+async fn acp_an_exit_that_closes_the_pipe_is_still_a_clean_exit(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_shut"],
+        &[json!({
+            "chunks": ["bye"],
+            "stopReason": "end_turn",
+            "shut_in": true,
+            "quit": true,
+        })],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "go", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+}
+
 #[gpui_kit::test]
 async fn acp_an_answer_that_ends_with_the_agent_is_kept(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
@@ -917,22 +981,27 @@ async fn acp_message_ids_are_kept_with_their_chunks(cx: &mut TestAppContext) {
     let id = started(&fixture, &agent, cx).await;
     send(&id, "one", cx).await;
     wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
-    let ids: Vec<_> = events(&id, cx)
-        .await
-        .into_iter()
-        .filter_map(|event| match event.kind {
-            EventKind::Message {
-                role: Role::Agent,
-                message_id,
-                ..
-            } => Some(message_id),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        ids,
-        vec![Some("msg_1".into())],
-        "the chunk's own id, joined once"
+    // Two chunks written a line at a time are one row when both have arrived before the log is
+    // read and two when they have not; `a_burst_of_one_message_becomes_one_write` pins which, and
+    // this test pins the id each row keeps.
+    let mut said = String::new();
+    let mut ids = Vec::new();
+    for event in events(&id, cx).await {
+        if let EventKind::Message {
+            role: Role::Agent,
+            text,
+            message_id,
+            ..
+        } = event.kind
+        {
+            said.push_str(&text);
+            ids.push(message_id);
+        }
+    }
+    assert_eq!(said, "ab", "every chunk is kept, in order");
+    assert!(
+        ids.iter().all(|id| id.as_deref() == Some("msg_1")),
+        "each chunk keeps the message id the agent gave it: {ids:?}"
     );
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
@@ -2917,11 +2986,32 @@ fn prompted(
         let stop = record["stopReason"].as_str().unwrap_or("end_turn");
         write(out, &reply(id, &json!({ "stopReason": stop })));
     }
+    if record["shut_in"].as_bool() == Some(true) {
+        close_stdin_then_print(out);
+    }
     After {
         hold: hold.then(|| (id.clone(), record.clone())),
         quit: record["quit"].as_bool() == Some(true) || ends(record),
     }
 }
+
+// Closes the read end kagan writes to, then prints two lines of its own. Kagan cannot answer
+// either one: the agent's stdin is gone.
+#[cfg(unix)]
+fn close_stdin_then_print(out: &mut std::io::Stdout) {
+    use std::os::fd::FromRawFd as _;
+    // SAFETY: fd 0 belongs to this process and nothing else here holds it.
+    drop(unsafe { std::fs::File::from_raw_fd(0) });
+    let _ = writeln!(out, "noise one");
+    let _ = out.flush();
+    // Long enough for kagan's write of its answer to fail and the connection to wind down.
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let _ = writeln!(out, "noise two");
+    let _ = out.flush();
+}
+
+#[cfg(not(unix))]
+fn close_stdin_then_print(_out: &mut std::io::Stdout) {}
 
 fn capabilities(dir: &Path, modes: &str) -> Value {
     std::fs::read_to_string(dir.join("initialize.json"))

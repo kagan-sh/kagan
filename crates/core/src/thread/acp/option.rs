@@ -152,7 +152,7 @@ pub(super) async fn last_options(
 }
 
 // What a fresh session takes from the agent's last one: the model and the effort. A mode is never
-// carried, because a mode lets an agent act without asking (decision 307).
+// carried, because a mode lets an agent act without asking (decision 314).
 const CARRIED: [&str; 2] = ["model", "thought_level"];
 
 // What a start asks for again: the recorded value of each option the agent still offers, when the
