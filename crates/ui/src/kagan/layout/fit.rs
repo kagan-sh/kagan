@@ -52,6 +52,10 @@ impl Kagan {
             }
         });
         self.sync_panels_keeping_widths(window, cx);
+        if held.left && !self.panes.left && self.sidebar.read(cx).holds_focus(window, cx) {
+            // The pane that held the keyboard is gone; the rail's Threads icon stays.
+            self.focus_threads_icon(window, cx);
+        }
         cx.notify();
     }
 

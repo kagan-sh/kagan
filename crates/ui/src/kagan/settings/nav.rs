@@ -31,7 +31,7 @@ pub(super) enum Category {
 }
 
 impl Category {
-    fn key(&self) -> String {
+    pub(super) fn key(&self) -> String {
         match self {
             Self::General => "general".into(),
             Self::Appearance => "appearance".into(),

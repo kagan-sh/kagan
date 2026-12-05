@@ -30,6 +30,7 @@ Quit (Cmd+Q) and Close (Cmd+W) are only on macOS. On Linux and Windows, Ctrl+Shi
 | Cmd+click (Ctrl+click on Linux and Windows) | Open the link under the pointer |
 | Cmd+Alt+J | Next thread that needs you |
 | Cmd+Shift+L | Move the keyboard focus to the left sidebar |
+| F6 and Shift+F6 | Move the keyboard focus to the next section, the previous section (sidebar, center, right panels) |
 | Cmd+B and Cmd+Backslash | Show or hide the left or right sidebar |
 | Cmd+Shift+E | Show or hide the activity log at the bottom of the window |
 | Cmd+Shift+A | Command list |
@@ -48,7 +49,7 @@ Quit (Cmd+Q) and Close (Cmd+W) are only on macOS. On Linux and Windows, Ctrl+Shi
 
 In the saved prompts list, Cmd+D stars the selected row, Cmd+Alt+Backspace deletes it, Cmd+Alt+N starts a new one, and Cmd+Alt+S saves a draft. Escape drops a draft before it closes the list. Ctrl+Shift replaces Cmd off macOS.
 
-In the left sidebar, Up and Down move between rows. Enter or Space opens a thread. In the terminal, Up and Down go to the program.
+In the left sidebar, Up and Down move between rows. Enter or Space opens a thread. A new thread starts on its Title field, so Tab names it before choosing a program. In the terminal, Up and Down go to the program, and Tab belongs to it; F6 is the way out. In Settings, the section list takes the keyboard, Up and Down move in it, Enter opens a section, and Tab stays on the page. On the New thread screen, Escape returns to the thread that was on screen. F6 never leaves nothing focused: it passes over a section with no control, and on the New thread screen the center it reaches is the Title field.
 
 [Review changes](review.md#review-keys) lists the review keys.
 

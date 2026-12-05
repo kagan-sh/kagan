@@ -47,4 +47,8 @@ pub enum WindowOp {
     PreviousTerminal,
     /// Open the newest local link the shown thread printed, such as `localhost:3000`, in the system browser
     OpenLocalLink,
+    /// Move the keyboard to the next section: the sidebar, the center, then the right panels
+    FocusNextSection,
+    /// Move the keyboard to the previous section
+    FocusPreviousSection,
 }

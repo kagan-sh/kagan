@@ -86,6 +86,7 @@ use gpui_kit::{
     AnyWindowHandle, App, ElementId, Entity, FocusHandle, SharedString, Subscription, Task, Window,
     actions,
 };
+
 use kg_domain::{PendingInteractionId, ProjectId, Thread, ThreadId};
 
 pub(crate) const TITLE: &str = "Kagan";
@@ -95,6 +96,18 @@ pub(crate) const CONTEXT: &str = kg_plugins::keys::WINDOW_CONTEXT;
 fn tab_stop(window: &mut Window, cx: &mut App, key: impl Into<ElementId>) -> FocusHandle {
     window
         .use_keyed_state(key, cx, |_, cx| cx.focus_handle().tab_stop(true))
+        .read(cx)
+        .clone()
+}
+
+// A named group that reports the focus of a control inside it without taking a Tab stop itself.
+pub(in crate::kagan) fn focus_group(
+    window: &mut Window,
+    cx: &mut App,
+    key: impl Into<ElementId>,
+) -> FocusHandle {
+    window
+        .use_keyed_state(key, cx, |_, cx| cx.focus_handle())
         .read(cx)
         .clone()
 }
@@ -111,6 +124,8 @@ actions!(
         SaveDiagnostics,
         AddProject,
         FocusSidebar,
+        FocusNextSection,
+        FocusPreviousSection,
         RestoreThread,
         ToggleSidebar,
         ToggleRightSidebar,
@@ -166,6 +181,7 @@ pub(crate) struct Kagan {
     // A prompt the program did not take, with the thread it belongs to, for the person to copy.
     prompt_notice: Option<(ThreadId, String)>,
     focus: FocusHandle,
+    center_focus: FocusHandle,
     surface_close_focus: FocusHandle,
     slots: surface::SlotState,
     typing: bool,
@@ -211,4 +227,6 @@ pub(crate) struct Kagan {
     _release: Subscription,
     _poll: Task<()>,
     commands: Option<commands::CommandList>,
+    // The first frame focuses this named row, once the sidebar or rail has drawn it.
+    focus_row_on_paint: Option<String>,
 }

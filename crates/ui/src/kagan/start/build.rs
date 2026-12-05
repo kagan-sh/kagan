@@ -45,7 +45,7 @@ impl Kagan {
         let back = self.shown_thread(cx).or_else(|| self.start.back.clone());
         self.show_start(ProjectId::personal(), window, cx);
         self.start.back = back;
-        self.start.title = Some(PLUGIN_TITLE.to_owned());
+        self.start.ask_title = Some(PLUGIN_TITLE.to_owned());
         let text = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(1, 4)

@@ -2,8 +2,9 @@ use crate::theme::{SpaceStep, TypeScale as _, space};
 use gpui_kit::Role;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::Input;
 use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::scroll::Scrollbar;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -17,7 +18,7 @@ use std::path::PathBuf;
 
 use super::{CONTROLS_CONTEXT, LeaveStart, START_CONTEXT, StartThread, project_kind};
 use crate::kagan::controls::{
-    CONTROL_HEIGHT, SEGMENT_WIDTH, Selected, bound_strokes, control, hint, keys_text,
+    CONTROL_HEIGHT, SEGMENT_WIDTH, Selected, bound_strokes, control, hint, keys_text, reported,
 };
 use crate::kagan::{Kagan, UseChatLink, UseTerminalLink};
 use crate::ui_observe::UiObserveExt as _;
@@ -35,7 +36,7 @@ impl Kagan {
     pub(in crate::kagan) fn render_start(
         &self,
         project: &ProjectId,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let name = self
@@ -112,13 +113,46 @@ impl Kagan {
                                         .child(
                                             Scrollbar::vertical(&self.start.scroll)
                                                 .id("start-fields-bar-scroll")
+                                                .mode(ScrollbarMode::Always)
                                                 .viewport_from_layout(),
                                         ),
                                 ),
                         ),
                 ),
             )
-            .child(self.start_actions(kind, ready, cx))
+            .child(self.start_actions(kind, ready, window, cx))
+            .into_any_element()
+    }
+
+    // The thread's own name, first, so a keyboard user names the thread before choosing a program.
+    fn title_field(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(title) = self.start.title.as_ref() else {
+            return div().into_any_element();
+        };
+        let muted = cx.theme().muted_foreground;
+        v_flex()
+            .gap_2()
+            .child(
+                div()
+                    .id("title-caption")
+                    .ui_container()
+                    .type_small(cx)
+                    .text_color(muted)
+                    .aria_label("Title")
+                    .child("Title"),
+            )
+            .child(
+                control(
+                    "start-title",
+                    Facts::input("Thread title", title, cx),
+                    Input::new(title)
+                        .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+                        .min_h(px(CONTROL_HEIGHT))
+                        .small(),
+                )
+                .flex()
+                .h(px(CONTROL_HEIGHT)),
+            )
             .into_any_element()
     }
 
@@ -145,6 +179,7 @@ impl Kagan {
                     .child(self.start_title(name, heading, cx))
                     .children(self.start.ask.as_ref().map(|ask| self.plugin_ask(ask, cx))),
             )
+            .children((!self.start.has_ask()).then(|| self.title_field(cx)))
             .child(self.picker.clone())
             .children(self.run_as(window, cx))
             .children(kind.map(|kind| self.render_folder(kind, window, cx)))
@@ -169,7 +204,7 @@ impl Kagan {
     fn start_title(&self, name: &str, heading: &str, cx: &App) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let heading: SharedString = heading.to_owned().into();
-        let title = self.start.title.as_deref().unwrap_or("New thread");
+        let title = self.start.ask_title.as_deref().unwrap_or("New thread");
         let project = self.start.reuse.is_none().then(|| format!("in {name}"));
         div()
             .id("start-prompt")
@@ -230,10 +265,11 @@ impl Kagan {
             };
         let row = crate::kagan::controls::segments(cx)
             .id("run-as-segments")
-            .ui_container()
             .w_full()
             .h(px(CONTROL_HEIGHT))
-            .when_some(focus, |row, focus| row.track_focus(&focus).tab_stop(false))
+            .when_some(focus.clone(), |row, focus| {
+                row.track_focus(&focus).tab_stop(false)
+            })
             .when(focused, |row| row.border_color(cx.theme().ring))
             .child(toggle(
                 "run-as-terminal",
@@ -247,6 +283,17 @@ impl Kagan {
                 chat,
                 Box::new(UseChatLink),
             ));
+        // The two segments are the Tab stops; the row reports their focus as one named group.
+        let row = match focus {
+            Some(focus) => row
+                .ui_report_as(Facts {
+                    role: Role::RadioGroup,
+                    focus: Some(focus),
+                    ..Facts::button("Run as")
+                })
+                .into_any_element(),
+            None => row.into_any_element(),
+        };
         Some(
             v_flex()
                 .gap_2()
@@ -278,6 +325,7 @@ impl Kagan {
         &self,
         kind: Option<ProjectKind>,
         ready: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
@@ -298,8 +346,8 @@ impl Kagan {
         };
         footer(
             reason,
-            cancel_control(cx),
-            self.start_control(label, ready, cx),
+            cancel_control(window, cx),
+            self.start_control(label, ready, window, cx),
             muted,
             cx,
         )
@@ -309,14 +357,17 @@ impl Kagan {
         &self,
         label: &'static str,
         ready: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let keys = bound_strokes(&StartThread, cx);
         let key_label = keys_text(&keys);
         let enter = matches!(keys.as_slice(), [key] if key.key == "enter");
-        control(
+        let focus = crate::kagan::tab_stop(window, cx, "start-focus");
+        reported(
             "start",
             Facts {
+                focus: Some(focus.clone()),
                 disabled: !ready,
                 ..Facts::button(label)
             },
@@ -326,6 +377,7 @@ impl Kagan {
                 .px(px(space(SpaceStep::Lg, cx)))
                 .loading(self.start.starting)
                 .disabled(!ready)
+                .track_focus(&focus)
                 .child(
                     h_flex()
                         .gap(px(KEY_GAP))
@@ -437,15 +489,20 @@ fn footer(
         .into_any_element()
 }
 
-fn cancel_control(cx: &mut Context<Kagan>) -> AnyElement {
+fn cancel_control(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
     let cancel_key = bound_strokes(&LeaveStart, cx).into_iter().next();
-    control(
+    let focus = crate::kagan::tab_stop(window, cx, "start-cancel-focus");
+    reported(
         "start-cancel",
-        Facts::button("Cancel"),
+        Facts {
+            focus: Some(focus.clone()),
+            ..Facts::button("Cancel")
+        },
         Button::new("start-cancel-button")
             .ghost()
             .h(px(CONTROL_HEIGHT))
             .px(px(space(SpaceStep::Md, cx)))
+            .track_focus(&focus)
             .child(
                 h_flex()
                     .gap(px(KEY_GAP))

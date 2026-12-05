@@ -125,7 +125,7 @@ impl Kagan {
         });
         let controls = thread
             .as_ref()
-            .map(|thread| self.thread_controls(thread, cx));
+            .map(|thread| self.thread_controls(thread, window, cx));
         // Controls occlude the drag area, or Windows takes a press on them as a caption drag.
         TitleBar::new().pl_0().child(
             h_flex()
@@ -143,10 +143,13 @@ impl Kagan {
                     } else {
                         "Show sidebar"
                     },
-                    left_shown,
-                    self.in_settings(),
-                    (IconName::PanelLeft, IconName::PanelLeftOpen),
+                    super::ToggleFace {
+                        open: left_shown,
+                        disabled: self.in_settings(),
+                        icons: (IconName::PanelLeft, IconName::PanelLeftOpen),
+                    },
                     ToggleSidebar,
+                    window,
                     cx,
                 ))
                 .child(h_flex().flex_1().min_w_0().children(label))

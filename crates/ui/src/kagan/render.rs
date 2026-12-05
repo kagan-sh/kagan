@@ -19,6 +19,31 @@ use gpui_kit::{
 use kg_domain::{Op, ThemeOp};
 
 impl Kagan {
+    // The sidebar lists its rows while building the columns, so the row's handle is there now.
+    // A frame that runs before the sidebar has listed them leaves the work for the next one.
+    fn focus_first_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.focus_row_on_paint.as_ref() else {
+            return;
+        };
+        let focus = self.sidebar.read(cx).row_focus(row).cloned();
+        let Some(focus) = focus else {
+            // A hidden sidebar never draws the row, so the keyboard falls back to the rail's
+            // Threads icon, the named control that is always drawn.
+            if self.panes.left || self.screen.drawn(screen::Side::Left) {
+                return;
+            }
+            self.focus_threads_icon(window, cx);
+            return;
+        };
+        self.focus_row_on_paint = None;
+        window.focus(&focus, cx);
+    }
+
+    fn sync_views(&mut self, cx: &mut Context<Self>) {
+        crate::components::sync_pages(&self.shown_plugin_views(cx), cx);
+        web_panel::sync(self, cx);
+    }
+
     pub(super) fn shown_plugin_views(&self, cx: &App) -> Vec<gpui_kit::EntityId> {
         let mut ids = Vec::new();
         let full = self.right.fill == right::Fill::Window && self.panes.right;
@@ -75,8 +100,7 @@ impl Render for Kagan {
         // The grid must know a resize before its cards lay out; the setter notifies only on a change.
         self.fit_picker_columns(cx);
         self.sync_browser(cx);
-        crate::components::sync_pages(&self.shown_plugin_views(cx), cx);
-        web_panel::sync(self, cx);
+        self.sync_views(cx);
         let columns = if self.right.fill == right::Fill::Window && self.panes.right {
             div()
                 .id("right-full-column")
@@ -155,6 +179,8 @@ impl Render for Kagan {
             .on_action(cx.listener(Self::open_thread_actions))
             .on_action(cx.listener(Self::begin_rename))
             .on_action(cx.listener(Self::close_settings))
+            .on_action(cx.listener(settings::next_control))
+            .on_action(cx.listener(settings::previous_control))
             .on_action(cx.listener(Self::close_page))
             .on_action(commands::open_list)
             .on_action(commands::search_threads)
@@ -254,6 +280,7 @@ impl Kagan {
             .child(
                 v_flex()
                     .id("center")
+                    .track_focus(&self.center_focus)
                     .ui_container()
                     .relative()
                     .size_full()
@@ -291,6 +318,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.focus_first_row(window, cx);
         match self.screen.current() {
             screen::Center::Settings => settings::main(self, window, cx).into_any_element(),
             screen::Center::Page(_) => surface::page(self, window, cx),

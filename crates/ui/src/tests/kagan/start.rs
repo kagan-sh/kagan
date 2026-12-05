@@ -301,6 +301,17 @@ fn enter_on_a_focused_cancel_leaves_and_starts_no_thread(cx: &mut TestAppContext
     assert_eq!(thread_count(cx), before);
 }
 
+#[gpui_kit::test]
+fn a_typed_title_names_the_thread(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open_git_form(cx);
+    click(cx, window, "start-title");
+    cx.simulate_input(window, "Retry policy");
+    click(cx, window, "start");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+    let started = cx.update(|cx| kagan.read(cx).shown_thread(cx)).unwrap();
+    assert_eq!(super::thread_record(cx, &started).title, "Retry policy");
+}
+
 #[cfg(unix)]
 #[gpui_kit::test]
 fn enter_in_the_program_search_starts_exactly_one_thread(cx: &mut TestAppContext) {
@@ -320,6 +331,16 @@ fn enter_on_the_form_itself_starts_one_thread(cx: &mut TestAppContext) {
         kagan.update(cx, |kagan, cx| kagan.focus_start_form(window, cx));
     })
     .unwrap();
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+    cx.run_until_parked();
+    assert_eq!(thread_count(cx), 1);
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn enter_in_the_title_starts_the_thread(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open_plain_form(cx);
     press_key(cx, window, "enter");
     wait_until(cx, |cx| shown(cx, &kagan).is_some());
     cx.run_until_parked();
@@ -491,6 +512,7 @@ fn cancel_leaves_the_screen_with_the_branch_menu_open(cx: &mut TestAppContext) {
     click(cx, window, &format!("project-new-{}", project.id.0));
     wait_until(cx, |cx| shows(cx, window, "folder-project"));
     click(cx, window, "folder-project");
+    scroll_form_to_end(cx, window);
     click(cx, window, "branch-from");
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "branch-checkout"));
@@ -680,6 +702,19 @@ fn the_default_window_shows_every_section_above_the_footer(cx: &mut TestAppConte
     click(cx, window, "program-codex");
     wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
     let (_, fields_y, _, fields_height) = bounds(cx, window, "start-fields").unwrap();
+    // The title and the program grid fit; the folder choice scrolls above the footer, and the
+    // fields' scrollbar says so while it does.
+    for id in ["start-title", "program-search", "program-codex"] {
+        let (_, y, _, height) = bounds(cx, window, id).unwrap();
+        assert!(
+            y >= fields_y && y + height <= fields_y + fields_height,
+            "{id} is cut by the footer: {y}..{} outside {fields_y}..{}",
+            y + height,
+            fields_y + fields_height
+        );
+    }
+    scroll_form_to_end(cx, window);
+    let (_, fields_y, _, fields_height) = bounds(cx, window, "start-fields").unwrap();
     for id in [
         "run-as-segments",
         "folder-segments",
@@ -689,7 +724,7 @@ fn the_default_window_shows_every_section_above_the_footer(cx: &mut TestAppConte
         let (_, y, _, height) = bounds(cx, window, id).unwrap();
         assert!(
             y >= fields_y && y + height <= fields_y + fields_height,
-            "{id} is cut by the footer: {y}..{} outside {fields_y}..{}",
+            "{id} is cut by the footer after scrolling: {y}..{} outside {fields_y}..{}",
             y + height,
             fields_y + fields_height
         );

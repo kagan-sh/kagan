@@ -131,6 +131,8 @@ pub const SHORTCUTS: &[Shortcut] = &[
     bind("PrevMatch", "review::PrevMatch", "secondary-alt-g", "Previous match", (ShortcutScope::Review, ShortcutWhen::Review, CommandGroup::Review, ShortcutGroup::Review)),
     bind("StartAgain", "kagan::StartAgain", "secondary-shift-s", "Start again", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
     bind("FocusSidebar", "kagan::FocusSidebar", "secondary-shift-l", "Focus sidebar", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
+    bind("FocusNextSection", "kagan::FocusNextSection", "f6", "Focus next section", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
+    bind("FocusPreviousSection", "kagan::FocusPreviousSection", "shift-f6", "Focus previous section", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind("RestoreThread", "kagan::RestoreThread", "secondary-shift-r", "Restore thread", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
     bind("UseBuiltInSidebar", "kagan::UseBuiltInSidebar", "secondary-alt-b", "Use built-in sidebar", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
     bind("UseBuiltInReview", "kagan::UseBuiltInReview", "secondary-alt-v", "Use built-in review", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),

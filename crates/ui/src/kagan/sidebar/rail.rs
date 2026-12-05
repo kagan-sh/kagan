@@ -20,7 +20,7 @@ use kg_domain::{PluginId, RailAction, Thread};
 
 use crate::kagan::surface::{self, OpenSurface};
 
-use crate::kagan::controls::{control, tip};
+use crate::kagan::controls::{control, reported, tip};
 use crate::theme::{SpaceStep, Tone, radius_xs, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -64,14 +64,15 @@ pub(in crate::kagan) fn rail(
         .overflow_y_scroll()
         .items_center()
         .gap(px(6.))
-        .child(threads_home(shows, cx))
+        .child(threads_home(sidebar, shows, window, cx))
         .child(skills_row(shows.skills, &skills_focus, cx))
         .children(tools)
         .children(pages)
         .child(manage_row(manage_focus, cx))
-        .child(new_plugin_row(cx));
+        .child(new_plugin_row(window, cx));
     v_flex()
         .id("sidebar-rail")
+        .track_focus(&sidebar.rail_focus)
         .ui_container()
         .w(px(crate::kagan::layout::RAIL_WIDTH))
         .h_full()
@@ -83,25 +84,32 @@ pub(in crate::kagan) fn rail(
         .bg(cx.theme().sidebar)
         .child(super::brand_menu::button(sidebar, cx))
         .child(top)
-        .child(crate::kagan::commands::rail_button(cx))
-        .child(gear(shows.in_settings, cx))
+        .child(crate::kagan::commands::rail_button(window, cx))
+        .child(gear(shows.in_settings, window, cx))
         .into_any_element()
 }
 
-pub(super) fn gear(active: bool, cx: &mut Context<Sidebar>) -> impl IntoElement {
+pub(super) fn gear(
+    active: bool,
+    window: &mut Window,
+    cx: &mut Context<Sidebar>,
+) -> impl IntoElement {
     let tip = crate::kagan::controls::tip("Settings", &crate::kagan::OpenSettings, cx);
+    let focus = crate::kagan::tab_stop(window, cx, "settings-gear-focus");
     let button = Button::new("settings-gear-button")
         .small()
         .rounded(px(radius_xs(cx)))
         .icon(IconName::Settings)
         .accessibility_label("Settings")
         .tooltip(tip)
+        .track_focus(&focus)
         .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::Settings)));
     let button = button.ghost().selected(active);
-    crate::kagan::controls::control(
+    crate::kagan::controls::reported(
         "settings-gear",
         Facts {
             selected: Some(active),
+            focus: Some(focus),
             ..Facts::button("Settings")
         },
         button,
@@ -311,7 +319,12 @@ fn open_skills(cx: &mut gpui_kit::App) {
     crate::kagan::dispatch::logged(kg_domain::Op::Skill(kg_domain::SkillOp::Open), cx);
 }
 
-pub(super) fn threads_home(shows: &Shows, cx: &mut Context<Sidebar>) -> impl IntoElement {
+pub(super) fn threads_home(
+    sidebar: &mut Sidebar,
+    shows: &Shows,
+    window: &mut Window,
+    cx: &mut Context<Sidebar>,
+) -> impl IntoElement {
     let waiting = shows.waiting.map(|count| {
         div()
             .id("rail-waiting")
@@ -328,13 +341,16 @@ pub(super) fn threads_home(shows: &Shows, cx: &mut Context<Sidebar>) -> impl Int
     });
     let current =
         shows.tool.is_none() && !shows.in_settings && !shows.skills && shows.page.is_none();
+    let focus = crate::kagan::tab_stop(window, cx, "threads-home-focus");
+    sidebar.remember_row("threads-home", focus.clone());
     div()
         .relative()
         .flex_shrink_0()
-        .child(control(
+        .child(reported(
             "threads-home",
             Facts {
                 selected: Some(current),
+                focus: Some(focus.clone()),
                 ..Facts::button("Threads")
             },
             Button::new("threads-home-button")
@@ -345,6 +361,7 @@ pub(super) fn threads_home(shows: &Shows, cx: &mut Context<Sidebar>) -> impl Int
                 .icon(gpui_kit::assets::IconName::House)
                 .accessibility_label("Threads")
                 .tooltip(tip("Threads", &Threads, cx))
+                .track_focus(&focus)
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::Threads))),
         ))
         .children(waiting)
@@ -382,10 +399,14 @@ pub(super) fn manage_row(manage_focus: FocusHandle, cx: &mut Context<Sidebar>) -
         )
 }
 
-pub(super) fn new_plugin_row(cx: &mut Context<Sidebar>) -> impl IntoElement {
-    div().flex_shrink_0().child(control(
+pub(super) fn new_plugin_row(window: &mut Window, cx: &mut Context<Sidebar>) -> impl IntoElement {
+    let focus = crate::kagan::tab_stop(window, cx, "plugins-add-focus");
+    div().flex_shrink_0().child(reported(
         "plugins-add",
-        Facts::button("New plugin…"),
+        Facts {
+            focus: Some(focus.clone()),
+            ..Facts::button("New plugin…")
+        },
         Button::new("plugins-add-button")
             .small()
             .rounded(px(radius_xs(cx)))
@@ -393,6 +414,7 @@ pub(super) fn new_plugin_row(cx: &mut Context<Sidebar>) -> impl IntoElement {
             .icon(IconName::Plus)
             .accessibility_label("New plugin…")
             .tooltip(tip("New plugin…", &NewPlugin, cx))
+            .track_focus(&focus)
             .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::NewPlugin))),
     ))
 }
@@ -403,6 +425,7 @@ pub(super) fn footer(
     cx: &mut Context<Sidebar>,
 ) -> impl IntoElement {
     let archived_focus = crate::kagan::tab_stop(window, cx, "archived-focus");
+    let add_focus = crate::kagan::tab_stop(window, cx, "add-project-focus");
     h_flex()
         .id("sidebar-add")
         .flex_shrink_0()
@@ -416,26 +439,29 @@ pub(super) fn footer(
             h_flex()
                 .gap(px(space(SpaceStep::Xs, cx)))
                 .items_center()
-                .child(control(
+                .child(reported(
                     "add-project",
-                    Facts::button("Add project"),
+                    Facts {
+                        focus: Some(add_focus.clone()),
+                        ..Facts::button("Add project")
+                    },
                     Button::new("add-project-control")
                         .small()
                         .ghost()
                         .icon(gpui_kit::assets::IconName::FolderPlus)
                         .accessibility_label("Add project")
+                        .track_focus(&add_focus)
                         .tooltip(crate::kagan::controls::tip(
                             "Add project",
                             &crate::kagan::AddProject,
                             cx,
                         ))
-                        .tab_stop(false)
                         .on_click(|_, window, cx| {
                             window.dispatch_action(Box::new(crate::kagan::AddProject), cx);
                         }),
                 ))
                 .when(sidebar.usage.read(cx).enabled(), |row| {
-                    row.child(crate::kagan::usage::control_for(&sidebar.usage, cx))
+                    row.child(crate::kagan::usage::control_for(&sidebar.usage, window, cx))
                 }),
         )
         .when(

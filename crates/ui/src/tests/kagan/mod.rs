@@ -13,6 +13,7 @@ mod browser_tab;
 mod chat;
 mod commands;
 mod ended;
+mod focus;
 mod keys;
 mod list_options;
 mod marks;
@@ -44,8 +45,9 @@ pub(in crate::tests) use marks::{install_navigator, plugin_log, wait_for_mark};
 #[cfg(unix)]
 pub(in crate::tests) use paint::host_dimensions;
 pub(in crate::tests) use paint::{
-    border_at_row, bounds_of, focused_of, highlighted_at, hint_of, label, painted, point_at,
-    present, quad_at_row, role_of, row_top, selected_of, shows, shows_within, value_of,
+    border_at_row, bounds_of, focused_name, focused_of, highlighted_at, hint_of, label, painted,
+    point_at, present, quad_at_row, role_of, row_top, selected_of, shows, shows_within, value_of,
+    visible_of,
 };
 #[cfg(unix)]
 pub(in crate::tests) use plugins::host;

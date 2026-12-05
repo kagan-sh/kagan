@@ -37,6 +37,8 @@ pub(crate) fn bind(cx: &mut App) {
     window::bind::<Zoom>(cx, WindowOp::Zoom);
     window::bind::<Close>(cx, WindowOp::Close);
     window::bind::<ToggleActivityLog>(cx, WindowOp::ToggleActivityLog);
+    window::bind::<super::FocusNextSection>(cx, WindowOp::FocusNextSection);
+    window::bind::<super::FocusPreviousSection>(cx, WindowOp::FocusPreviousSection);
     let workspace = Workspace::global(cx);
     cx.subscribe(&workspace, |_, event, cx| {
         if let WorkspaceEvent::Window(op) = event {
@@ -61,6 +63,11 @@ fn perform(op: WindowOp, cx: &mut App) {
         }
         WindowOp::NextTerminal | WindowOp::PreviousTerminal | WindowOp::OpenLocalLink => {
             super::tabs::perform(op, cx);
+        }
+        WindowOp::FocusNextSection | WindowOp::FocusPreviousSection => {
+            window::with_front(cx, |this, window, cx| {
+                this.focus_section(op == WindowOp::FocusNextSection, window, cx);
+            });
         }
         WindowOp::Quit => super::quit::finish(cx),
         WindowOp::Hide => cx.hide(),

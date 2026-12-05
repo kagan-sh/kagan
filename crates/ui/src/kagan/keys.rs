@@ -21,6 +21,11 @@ fn contextual_bindings() -> Vec<KeyBinding> {
         .into_iter()
         .chain(tree_bindings())
         .chain(super::commands::saved::bindings())
+        // The list keeps the keyboard until Escape: Tab must not walk out and leave it open.
+        .chain([
+            KeyBinding::new("tab", NoAction, Some("CommandList")),
+            KeyBinding::new("shift-tab", NoAction, Some("CommandList")),
+        ])
         .collect()
 }
 
@@ -95,6 +100,69 @@ fn chord_bindings(keymap: &Keymap, cx: &App) -> Vec<KeyBinding> {
 pub(crate) fn is_chord(action: &dyn Action) -> bool {
     let name = action.name();
     SHORTCUTS.iter().any(|shortcut| shortcut.action == name)
+}
+
+fn screen_bindings() -> Vec<KeyBinding> {
+    vec![
+        KeyBinding::new("cmd-+", Bigger, Some(CONTEXT)),
+        KeyBinding::new(
+            "escape",
+            DismissRightOverlay,
+            Some(super::layout::RIGHT_OVERLAY),
+        ),
+        KeyBinding::new(
+            "escape",
+            DismissLeftOverlay,
+            Some(super::layout::LEFT_OVERLAY),
+        ),
+        KeyBinding::new("escape", CloseCustomCommand, Some(super::picker::CONTEXT)),
+        KeyBinding::new(
+            "escape",
+            super::CloseActivityLog,
+            Some(super::activity::CONTEXT),
+        ),
+        KeyBinding::new(
+            "escape",
+            super::start::CloseBranchMenu,
+            Some(super::start::BRANCH_CONTEXT),
+        ),
+        KeyBinding::new(
+            "escape",
+            super::start::LeaveStart,
+            Some(super::start::START_CONTEXT),
+        ),
+        KeyBinding::new(
+            "enter",
+            super::start::StartThread,
+            Some(super::start::START_CONTEXT),
+        ),
+        KeyBinding::new("enter", NoAction, Some(super::start::CONTROLS_CONTEXT)),
+        KeyBinding::new(
+            "escape",
+            super::ask_form::DismissAskPopup,
+            Some(super::ask_form::CONTEXT),
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-a"
+            } else {
+                "ctrl-a"
+            },
+            gpui_kit::component::input::SelectAll,
+            Some(NAV_CONTEXT),
+        ),
+        KeyBinding::new(COPY, gpui_kit::component::input::Copy, Some(NAV_CONTEXT)),
+        KeyBinding::new("j", super::review::NextFile, Some(NAV_CONTEXT)),
+        KeyBinding::new("k", super::review::PrevFile, Some(NAV_CONTEXT)),
+        KeyBinding::new("n", super::review::NextChange, Some(NAV_CONTEXT)),
+        KeyBinding::new("p", super::review::PrevChange, Some(NAV_CONTEXT)),
+        KeyBinding::new("v", super::review::ToggleViewed, Some(NAV_CONTEXT)),
+        KeyBinding::new(
+            "escape",
+            super::review::CloseReview,
+            Some(super::review::CONTEXT),
+        ),
+    ]
 }
 
 fn comment_bindings() -> Vec<KeyBinding> {
@@ -191,66 +259,7 @@ pub(crate) fn install_keys(cx: &mut App) {
     cx.bind_keys(super::right::bindings());
     cx.bind_keys(super::picker::bindings());
     cx.bind_keys(super::surface::bindings());
-    cx.bind_keys([
-        KeyBinding::new("cmd-+", Bigger, Some(CONTEXT)),
-        KeyBinding::new(
-            "escape",
-            DismissRightOverlay,
-            Some(super::layout::RIGHT_OVERLAY),
-        ),
-        KeyBinding::new(
-            "escape",
-            DismissLeftOverlay,
-            Some(super::layout::LEFT_OVERLAY),
-        ),
-        KeyBinding::new("escape", CloseCustomCommand, Some(super::picker::CONTEXT)),
-        KeyBinding::new(
-            "escape",
-            super::CloseActivityLog,
-            Some(super::activity::CONTEXT),
-        ),
-        KeyBinding::new(
-            "escape",
-            super::start::CloseBranchMenu,
-            Some(super::start::BRANCH_CONTEXT),
-        ),
-        KeyBinding::new(
-            "escape",
-            super::start::LeaveStart,
-            Some(super::start::START_CONTEXT),
-        ),
-        KeyBinding::new(
-            "enter",
-            super::start::StartThread,
-            Some(super::start::START_CONTEXT),
-        ),
-        KeyBinding::new("enter", NoAction, Some(super::start::CONTROLS_CONTEXT)),
-        KeyBinding::new(
-            "escape",
-            super::ask_form::DismissAskPopup,
-            Some(super::ask_form::CONTEXT),
-        ),
-        KeyBinding::new(
-            if cfg!(target_os = "macos") {
-                "cmd-a"
-            } else {
-                "ctrl-a"
-            },
-            gpui_kit::component::input::SelectAll,
-            Some(NAV_CONTEXT),
-        ),
-        KeyBinding::new(COPY, gpui_kit::component::input::Copy, Some(NAV_CONTEXT)),
-        KeyBinding::new("j", super::review::NextFile, Some(NAV_CONTEXT)),
-        KeyBinding::new("k", super::review::PrevFile, Some(NAV_CONTEXT)),
-        KeyBinding::new("n", super::review::NextChange, Some(NAV_CONTEXT)),
-        KeyBinding::new("p", super::review::PrevChange, Some(NAV_CONTEXT)),
-        KeyBinding::new("v", super::review::ToggleViewed, Some(NAV_CONTEXT)),
-        KeyBinding::new(
-            "escape",
-            super::review::CloseReview,
-            Some(super::review::CONTEXT),
-        ),
-    ]);
+    cx.bind_keys(screen_bindings());
     cx.bind_keys(comment_bindings());
     cx.bind_keys(draft_bindings());
     let workspace = Workspace::global(cx);

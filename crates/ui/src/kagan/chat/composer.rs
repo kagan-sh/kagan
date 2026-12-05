@@ -240,7 +240,7 @@ fn boxed(
     view: &mut ChatView,
     shown: &Shown,
     hint: &str,
-    window: &Window,
+    window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let border = if shown.focused {
@@ -365,7 +365,7 @@ fn area(view: &ChatView, stopped: bool, hint: &str, cx: &App) -> impl IntoElemen
 fn toolbar(
     view: &mut ChatView,
     shown: &Shown,
-    window: &Window,
+    window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let menu = if shown.turn.running() || shown.archived {
@@ -380,7 +380,7 @@ fn toolbar(
         .min_w_0()
         .children(super::attach::plus(view, shown, cx))
         .children(super::mode::controls(view, shown, window, cx))
-        .children(crate::kagan::header::prompt(cx))
+        .children(crate::kagan::header::prompt(window, cx))
         .children(menu)
         .child(div().flex_1())
         .children(action)

@@ -15,7 +15,7 @@ pub(super) const GUTTER: gpui_kit::Pixels = gpui_kit::px(60.);
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{DiffLineKind, DiffOp, DiffScope, Op, OpResult};
@@ -23,28 +23,13 @@ use kg_domain::{DiffLineKind, DiffOp, DiffScope, Op, OpResult};
 use super::rows::ReviewRow;
 
 impl Kagan {
-    pub(super) fn review_summary(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(review) = self.screen.review() else {
-            return div().into_any_element();
-        };
-        let name = self
-            .shown_project(cx)
-            .and_then(|id| {
-                self.sidebar
-                    .read(cx)
-                    .project(&id)
-                    .map(|project| project.name.clone())
-            })
-            .unwrap_or_default();
-        let added: u32 = self.changes.files.iter().map(|file| file.added).sum();
-        let removed: u32 = self.changes.files.iter().map(|file| file.removed).sum();
-        let count = self.changes.files.len();
-        let viewed = self
-            .changes
-            .files
-            .iter()
-            .filter(|file| self.is_viewed(&file.path, cx))
-            .count();
+    // The three segments are the Tab stops; the row reports their focus as one named group.
+    fn review_scope_row(
+        window: &mut Window,
+        review: &super::Review,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let scope_focus = crate::kagan::focus_group(window, cx, "review-scope-focus");
         let mut scopes = super::super::controls::segments(cx);
         for (scope, label) in [
             (DiffScope::Uncommitted, "Uncommitted"),
@@ -74,6 +59,38 @@ impl Kagan {
                 })),
             ));
         }
+        scopes
+            .ui_report_as(Facts {
+                role: gpui_kit::Role::RadioGroup,
+                focus: Some(scope_focus),
+                ..Facts::button("Diff scope")
+            })
+            .into_any_element()
+    }
+
+    pub(super) fn review_summary(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(review) = self.screen.review() else {
+            return div().into_any_element();
+        };
+        let name = self
+            .shown_project(cx)
+            .and_then(|id| {
+                self.sidebar
+                    .read(cx)
+                    .project(&id)
+                    .map(|project| project.name.clone())
+            })
+            .unwrap_or_default();
+        let added: u32 = self.changes.files.iter().map(|file| file.added).sum();
+        let removed: u32 = self.changes.files.iter().map(|file| file.removed).sum();
+        let count = self.changes.files.len();
+        let viewed = self
+            .changes
+            .files
+            .iter()
+            .filter(|file| self.is_viewed(&file.path, cx))
+            .count();
+        let scopes = Self::review_scope_row(window, review, cx);
         v_flex()
             .flex_none()
             .px_3()

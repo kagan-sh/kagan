@@ -21,7 +21,7 @@ use super::saved;
 use super::{COLUMNS, CONTEXT, CUSTOM_CONTEXT, GRID_CONTEXT, Mode, Picker, Programs};
 use super::{CloseCustomCommand, RetryPrograms};
 use crate::kagan::controls::program_key;
-use crate::kagan::controls::{CONTROL_HEIGHT, control, dispatch, hint};
+use crate::kagan::controls::{CONTROL_HEIGHT, control, dispatch, hint, reported};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -191,23 +191,27 @@ impl RenderOnce for ProgramCard {
 
 // The Custom command button on the Program label row. It opens the program line fields below the
 // grid, and is small enough to read as that row's action rather than a field.
-fn custom_toggle(open: bool, cx: &App) -> AnyElement {
+fn custom_toggle(open: bool, window: &mut Window, cx: &mut Context<Picker>) -> AnyElement {
     let label = if open {
         "Hide custom command"
     } else {
         "Custom command"
     };
+    let focus = crate::kagan::tab_stop(window, cx, "custom-command-focus");
     h_flex()
         .flex_shrink_0()
         .key_context(CUSTOM_CONTEXT)
-        .child(control(
+        .child(reported(
             "custom-command-toggle",
-            Facts::button(label),
+            Facts {
+                focus: Some(focus.clone()),
+                ..Facts::button(label)
+            },
             Button::new("custom-command-toggle-button")
                 .ghost()
                 .h(px(24.))
                 .px(px(space(SpaceStep::Sm, cx)))
-                .tab_stop(true)
+                .track_focus(&focus)
                 .child(
                     h_flex()
                         .gap(px(6.))
@@ -250,7 +254,13 @@ fn programs_failed(message: &str, muted: Hsla, cx: &App) -> AnyElement {
 }
 
 impl Picker {
-    fn label_row(&self, custom: bool, muted: Hsla, cx: &App) -> AnyElement {
+    fn label_row(
+        &self,
+        custom: bool,
+        muted: Hsla,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let matches = self.cards.search.matches.len();
         let count = count_text(
             matches,
@@ -280,7 +290,7 @@ impl Picker {
                     .child(count),
             )
             .child(div().flex_1())
-            .child(custom_toggle(custom, cx))
+            .child(custom_toggle(custom, window, cx))
             .into_any_element()
     }
 
@@ -396,7 +406,7 @@ impl Render for Picker {
                 }
                 this.confirm(cx);
             }))
-            .child(self.label_row(custom, muted, cx))
+            .child(self.label_row(custom, muted, window, cx))
             .child(
                 control(
                     "program-search",

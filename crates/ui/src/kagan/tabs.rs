@@ -38,7 +38,9 @@ pub(super) fn bind(cx: &mut App) {
 pub(super) fn perform(op: WindowOp, cx: &mut App) {
     window::with_front(cx, |this, window, cx| match (op, this.tabs.local.clone()) {
         (WindowOp::OpenLocalLink, Some(link)) => cx.open_url(&link),
-        (WindowOp::OpenLocalLink, None) => window.play_system_bell(),
+        (WindowOp::OpenLocalLink, None) => {
+            this.say("This thread has not printed a local link.", cx);
+        }
         _ => this.step_tab(op == WindowOp::NextTerminal, window, cx),
     });
 }
@@ -145,8 +147,12 @@ impl Kagan {
         let order: Vec<Option<u32>> = std::iter::once(None)
             .chain(self.tabs.numbers().map(Some))
             .collect();
-        if order.len() < 2 || self.shown_thread(cx).is_none() {
-            window.play_system_bell();
+        if self.shown_thread(cx).is_none() {
+            self.say("Open a thread first.", cx);
+            return;
+        }
+        if order.len() < 2 {
+            self.say("This thread has no other terminal.", cx);
             return;
         }
         let shown = self.focused_terminal(window, cx);
@@ -164,6 +170,7 @@ impl Kagan {
 
     pub(super) fn new_terminal(&mut self, _: &NewTerminal, _: &mut Window, cx: &mut Context<Self>) {
         let Some(thread) = self.shown_open_thread(cx) else {
+            self.say("Open a thread first.", cx);
             return;
         };
         self.run_then(
@@ -192,8 +199,9 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(number) = self.focused_terminal(window, cx) {
-            self.close_right_terminal(number, window, cx);
+        match self.focused_terminal(window, cx) {
+            Some(number) => self.close_right_terminal(number, window, cx),
+            None => self.say("This thread has no terminal to close.", cx),
         }
     }
 

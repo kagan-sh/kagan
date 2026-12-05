@@ -36,8 +36,35 @@ impl Kagan {
         match self.screen.shown() {
             Shown::Thread(view) => window.focus(&view.focus_handle(cx), cx),
             Shown::Chat(view) => window.focus(&view.read(cx).focus_handle(cx), cx),
-            Shown::Nothing | Shown::Start(_) => window.focus(&self.focus, cx),
+            Shown::Start(_) => {
+                if let Some(title) = self.start.title.clone() {
+                    window.focus(&title.read(cx).focus_handle(cx), cx);
+                } else {
+                    self.focus_threads_icon(window, cx);
+                }
+            }
+            // With no thread and no form, the Threads icon is the named control that is always
+            // drawn, so the keyboard never lands on the unnamed window root.
+            Shown::Nothing => self.focus_threads_icon(window, cx),
         }
+    }
+
+    // The rail's Threads icon is the one named control the left side always draws. Before its
+    // first paint the handle is unknown, so the frame places it.
+    pub(in crate::kagan) fn focus_threads_icon(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let known = self.sidebar.read(cx).row_focus("threads-home").is_some();
+        if !known {
+            self.focus_row_on_paint = Some("threads-home".into());
+            return;
+        }
+        self.focus_row_on_paint = None;
+        self.sidebar.update(cx, |sidebar, cx| {
+            sidebar.reveal_row("threads-home", window, cx);
+        });
     }
 
     pub(super) fn restore_surface_focus(

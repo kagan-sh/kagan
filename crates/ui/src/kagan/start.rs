@@ -124,6 +124,8 @@ impl FolderUse {
 #[derive(Default)]
 pub(super) struct StartState {
     reuse: Option<Reuse>,
+    // The thread that was shown when the screen opened, so Escape returns to it.
+    pub(super) return_to: Option<ThreadId>,
     pub(super) link: Option<kg_domain::Link>,
     // The data folder's worktrees, as the line under "Runs in" shows it. Set once when the screen opens.
     pub(super) worktree_root: String,
@@ -131,6 +133,9 @@ pub(super) struct StartState {
     pick: BranchPick,
     intent: ProjectIntent,
     panel: Panel,
+    // The thread's own name, typed first. Empty keeps the program's name.
+    pub(super) title: Option<Entity<InputState>>,
+    pub(super) title_watch: Option<Subscription>,
     pub(super) branch_focus: Option<FocusHandle>,
     pub(super) segments_focus: Option<FocusHandle>,
     pub(super) form_focus: Option<FocusHandle>,
@@ -151,7 +156,7 @@ pub(super) struct StartState {
     ask: Option<build::Ask>,
     // Why Build plugin did nothing, said under the field until the person types again.
     pub(super) ask_note: Option<&'static str>,
-    title: Option<String>,
+    ask_title: Option<String>,
     // The thread the person was on, so Cancel returns to it.
     pub(super) back: Option<ThreadId>,
     pub(super) build_opening: bool,
@@ -171,8 +176,15 @@ impl StartState {
         self.link.unwrap_or(kg_domain::Link::Acp)
     }
 
+    // The name the person typed, or none to keep the program's name.
+    pub(super) fn title_text(&self, cx: &App) -> Option<String> {
+        let text = self.title.as_ref()?.read(cx).value().trim().to_owned();
+        (!text.is_empty()).then_some(text)
+    }
+
     pub(super) fn reset(&mut self) {
         self.reuse = None;
+        self.return_to = None;
         self.link = None;
         self.folder = None;
         self.pick = BranchPick::Current;
@@ -210,7 +222,7 @@ impl StartState {
     pub(super) fn clear_ask(&mut self) {
         self.ask = None;
         self.ask_note = None;
-        self.title = None;
+        self.ask_title = None;
         self.back = None;
     }
 
@@ -368,24 +380,28 @@ impl Kagan {
         self.leave_start(window, cx);
     }
 
-    // Cancel leaves the screen, and a branch menu open over it closes with it.
+    // Cancel leaves the screen, and a branch menu open over it closes with it. The thread that was
+    // shown when the screen opened comes back, with the control that opened it.
     pub(super) fn leave_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_branch_menu(window, cx);
-        if let Some(thread) = self.start.take_reuse_thread() {
-            self.select(thread, window, cx);
-            cx.notify();
-            return;
+        match self
+            .start
+            .take_reuse_thread()
+            .or_else(|| self.start.return_to.take())
+        {
+            Some(thread) => self.select(thread, window, cx),
+            None => self.show_work(Shown::Nothing, window, cx),
         }
         // `+` opens over the thread the person was on, so Cancel puts it back.
         if let Some(thread) = self.start.back.take()
             && self.record(&thread, cx).is_some()
         {
             self.select(thread, window, cx);
+            self.return_focus(super::screen::FocusReturn::Center, window, cx);
             cx.notify();
             return;
         }
-        self.show_work(Shown::Nothing, window, cx);
-        window.focus(&self.focus, cx);
+        self.return_focus(super::screen::FocusReturn::Center, window, cx);
         self.tell_host(window, cx);
         cx.notify();
     }
@@ -403,7 +419,7 @@ impl Kagan {
             Some(reuse) => format!("New thread beside “{}”", reuse.title),
             None => format!(
                 "{} in {project_name}",
-                self.start.title.as_deref().unwrap_or("New thread")
+                self.start.ask_title.as_deref().unwrap_or("New thread")
             ),
         }
     }
