@@ -376,12 +376,19 @@ fn sequence(key: &str) -> Result<String> {
         return Err(OpError::Invalid("key cannot be empty".into()));
     }
     key.split_whitespace()
-        .map(chord)
+        .enumerate()
+        .map(|(at, key)| chord_at(key, at == 0))
         .collect::<Result<Vec<_>>>()
         .map(|keys| keys.join(" "))
 }
 
 fn chord(key: &str) -> Result<String> {
+    chord_at(key, true)
+}
+
+// Only a sequence's first key starts a window action; a later key is typed while its chord is
+// pending, so it may be a plain letter.
+fn chord_at(key: &str, first: bool) -> Result<String> {
     if key.trim().is_empty() {
         return Err(OpError::Invalid("key cannot be empty".into()));
     }
@@ -414,7 +421,7 @@ fn chord(key: &str) -> Result<String> {
     if !valid || parsed.key_char.is_some() {
         return Err(OpError::Invalid(format!("unknown key {name}")));
     }
-    if !for_window(&parsed) {
+    if !for_window(&parsed) && first {
         return Err(OpError::Invalid(PROGRAM_KEY.into()));
     }
     Ok(parsed.unparse(crate::host_os()))
