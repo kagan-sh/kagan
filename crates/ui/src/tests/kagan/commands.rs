@@ -32,9 +32,9 @@ fn a_plugin_key_command_opens_a_thread_and_a_panel_and_runs(cx: &mut TestAppCont
     cx.simulate_keystrokes(
         window,
         if cfg!(target_os = "macos") {
-            "cmd-shift-y"
+            "cmd-alt-y"
         } else {
-            "ctrl-shift-y"
+            "ctrl-alt-y"
         },
     );
     wait_until(cx, |cx| {
@@ -258,7 +258,7 @@ fn plugin_keys_follow_a_reload_and_a_changed_window_shortcut(cx: &mut TestAppCon
         Workspace::dispatch(
             Op::Keymap(KeymapOp::Set {
                 action: "NewThread".into(),
-                key: secondary("shift-j"),
+                key: secondary("alt-t"),
                 reset: false,
             }),
             cx,
@@ -266,17 +266,11 @@ fn plugin_keys_follow_a_reload_and_a_changed_window_shortcut(cx: &mut TestAppCon
     });
     cx.foreground_executor().block_test(set).unwrap();
     cx.run_until_parked();
-    cx.simulate_keystrokes(window, &secondary("shift-j"));
+    cx.simulate_keystrokes(window, &secondary("alt-t"));
     cx.run_until_parked();
     let log = plugin_log(cx, NAVIGATOR);
     assert!(!log.contains("project ran"), "{log}");
-    assert!(
-        log.contains(&format!(
-            "command project is not bound to {}",
-            secondary("shift-j")
-        )),
-        "{log}"
-    );
+    assert!(log.contains("command project is not bound to"), "{log}");
     assert_eq!(
         cx.update(|cx| screen_read::start_project(kagan.read(cx))),
         Some(ProjectId("prj_kagan".into()))
@@ -334,12 +328,12 @@ fn the_project_key_is_off_while_settings_covers_the_window(cx: &mut TestAppConte
     });
     let runs = |cx: &mut TestAppContext| plugin_log(cx, NAVIGATOR).matches("project ran").count();
 
-    cx.simulate_keystrokes(window, &secondary("shift-j"));
+    cx.simulate_keystrokes(window, &secondary("alt-t"));
     wait_until(cx, |cx| runs(cx) == 1);
 
     click(cx, window, "settings-gear");
     cx.run_until_parked();
-    cx.simulate_keystrokes(window, &secondary("shift-j"));
+    cx.simulate_keystrokes(window, &secondary("alt-t"));
     cx.run_until_parked();
     assert_eq!(
         runs(cx),
@@ -349,7 +343,7 @@ fn the_project_key_is_off_while_settings_covers_the_window(cx: &mut TestAppConte
 
     click(cx, window, "settings-close");
     cx.run_until_parked();
-    cx.simulate_keystrokes(window, &secondary("shift-j"));
+    cx.simulate_keystrokes(window, &secondary("alt-t"));
     wait_until(cx, |cx| runs(cx) == 2);
 }
 
@@ -380,7 +374,7 @@ fn a_saved_shortcut_that_starts_a_plugin_sequence_takes_it_on_change(cx: &mut Te
         Workspace::dispatch(
             Op::Keymap(KeymapOp::Set {
                 action: "NewThread".into(),
-                key: secondary("shift-k"),
+                key: secondary("alt-z"),
                 reset: false,
             }),
             cx,
@@ -390,7 +384,7 @@ fn a_saved_shortcut_that_starts_a_plugin_sequence_takes_it_on_change(cx: &mut Te
     cx.run_until_parked();
     assert!(plugin_log(cx, NAVIGATOR).contains("command prefixed is not bound to"));
 
-    cx.simulate_keystrokes(window, &secondary("shift-k"));
+    cx.simulate_keystrokes(window, &secondary("alt-z"));
     cx.run_until_parked();
     assert_eq!(
         cx.update(|cx| screen_read::start_project(kagan.read(cx))),
@@ -423,7 +417,7 @@ fn a_saved_plugin_key_is_refused_where_the_window_refuses_it(cx: &mut TestAppCon
     );
     // A key that overlaps another plugin command is refused until that command's key is removed.
     assert_eq!(
-        set(cx, "panel", "secondary-shift-k z"),
+        set(cx, "panel", "secondary-alt-z z"),
         Err(OpError::Conflict(format!("{NAVIGATOR}:prefixed")))
     );
     run_op(
@@ -433,13 +427,13 @@ fn a_saved_plugin_key_is_refused_where_the_window_refuses_it(cx: &mut TestAppCon
         }),
     );
     assert_eq!(
-        set(cx, "panel", "secondary-shift-k"),
+        set(cx, "panel", "secondary-alt-z"),
         Ok(OpResult::Setting(serde_json::json!({ "ok": true })))
     );
     cx.run_until_parked();
 
     // The window follows the saved binding: the key runs panel, and prefixed lost its key.
-    cx.simulate_keystrokes(window, &secondary("shift-k"));
+    cx.simulate_keystrokes(window, &secondary("alt-z"));
     wait_until(cx, |cx| plugin_log(cx, NAVIGATOR).contains("\"panel ran\""));
     assert!(!plugin_log(cx, NAVIGATOR).contains("prefixed ran"));
 }

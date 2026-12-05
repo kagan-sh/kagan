@@ -8,7 +8,11 @@ fn every_shortcut_builds_an_action(cx: &mut TestAppContext) {
         // SendReview binds in the review's own context and in its input, so one more binding.
         let bound = SHORTCUTS
             .iter()
-            .filter(|shortcut| !shortcut.chord.is_empty())
+            .filter(|shortcut| {
+                !kg_domain::default_chord(shortcut.name, kg_domain::KeyPlatform::host())
+                    .unwrap_or_default()
+                    .is_empty()
+            })
             .count()
             + 1;
         assert_eq!(chord_bindings(&Keymap::default(), cx).len(), bound);

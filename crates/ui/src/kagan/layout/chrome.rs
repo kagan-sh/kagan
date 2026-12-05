@@ -8,6 +8,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled, Window, div, px,
 };
 
+use crate::kagan::needs::OverlayFocus;
 use crate::kagan::screen::{Activation, Side};
 use crate::kagan::{Kagan, ToggleSidebar, right};
 use crate::ui_observe::UiObserveExt as _;
@@ -58,8 +59,14 @@ impl Kagan {
             )
             .into_any_element();
         if matches!(self.screen.painted(Side::Right), Some(Activation::Focus)) {
-            let key = self.overlay_focus(cx);
-            let handle = crate::kagan::tab_stop(window, cx, ElementId::Name(key.into()));
+            let handle = match self.overlay_focus(cx) {
+                OverlayFocus::Answer(key) => {
+                    crate::kagan::tab_stop(window, cx, ElementId::Name(key.into()))
+                }
+                OverlayFocus::Panel => right::selected_tab(self, cx)
+                    .and_then(|tab| tab.header(self))
+                    .unwrap_or_else(|| self.focus.clone()),
+            };
             window.focus(&handle, cx);
         }
         Some(layer)

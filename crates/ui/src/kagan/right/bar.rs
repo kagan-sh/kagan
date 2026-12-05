@@ -14,9 +14,9 @@ use crate::theme::{SpaceStep, radius_md, space};
 
 use super::tabs::{self, CloseTab};
 use super::{ActivatePanelHeader, BUILT_IN, Fill, Tab, plugin_body};
+use crate::kagan::Kagan;
 use crate::kagan::controls::{control, menu_popup};
 use crate::kagan::surface::{Slot, body_id, fills};
-use crate::kagan::{Kagan, tab_stop};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 pub(super) fn tab_body(
@@ -72,7 +72,7 @@ pub(super) fn tab_bar(
     let mut tabs: Vec<(Tab, AnyElement)> = Vec::new();
     for (tab, title) in BUILT_IN {
         if tab.available(kagan, cx) {
-            let drawn = built_in_tab(&tab, title, selected, window, cx);
+            let drawn = built_in_tab(kagan, &tab, title, selected, window, cx);
             tabs.push((tab, drawn));
         }
     }
@@ -141,14 +141,19 @@ fn full_button(kagan: &Kagan, cx: &mut Context<Kagan>) -> impl IntoElement {
 }
 
 fn built_in_tab(
+    kagan: &mut Kagan,
     tab: &Tab,
     title: &str,
     selected: Option<&Tab>,
-    window: &mut Window,
+    _window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
     let id = tab.id().into_owned();
-    let focus = tab_stop(window, cx, ElementId::Name(super::header_focus(&id).into()));
+    let focus = kagan
+        .right
+        .tab_focus(tab)
+        .cloned()
+        .unwrap_or_else(|| kagan.right.add_focus.clone());
     let active = selected == Some(tab);
     let header = format!("{id}-header");
     let take = focus.clone();

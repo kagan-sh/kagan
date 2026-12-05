@@ -29,8 +29,12 @@ pub enum WindowOp {
         #[arg(value_parser = clap::value_parser!(u8).range(1..=9))]
         index: u8,
     },
-    /// Open the oldest unread thread or question and focus its terminal
+    /// Open the next thread needing you and focus its terminal
     NextThreadNeedingYou,
+    /// Open the previous thread needing you and focus its terminal
+    PreviousThreadNeedingYou,
+    /// Focus the shown thread's terminal
+    FocusTerminal,
     /// Toggle wrapping in the open diff review
     ToggleReviewWrap,
     /// Show or hide the activity log at the bottom of the window

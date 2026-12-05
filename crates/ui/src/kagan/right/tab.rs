@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use gpui_kit::{App, Context, Focusable as _, Window};
+use gpui_kit::{App, Context, FocusHandle, Focusable as _, Window};
 
 use super::selected_tab;
 use crate::kagan::Kagan;
@@ -66,6 +66,15 @@ impl Tab {
         };
         window.focus(&focus.unwrap_or_else(|| kagan.right.add_focus.clone()), cx);
     }
+
+    /// The tab's own header, which the section key and the panel overlay land on. A tab whose body
+    /// takes the keyboard has no header target.
+    pub(in crate::kagan) fn header(&self, kagan: &Kagan) -> Option<FocusHandle> {
+        match self {
+            Self::Questions | Self::Changes | Self::Details => kagan.right.tab_focus(self).cloned(),
+            _ => None,
+        }
+    }
 }
 
 impl Kagan {
@@ -78,6 +87,18 @@ impl Kagan {
             return window.focus(&self.right.add_focus, cx);
         };
         tab.focus(self, window, cx);
+    }
+
+    // The section key and the panel overlay land on the shown tab's own header.
+    pub(in crate::kagan) fn focus_right_panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let handle = selected_tab(self, cx)
+            .and_then(|tab| tab.header(self))
+            .unwrap_or_else(|| self.right.add_focus.clone());
+        window.focus(&handle, cx);
     }
 
     pub(in crate::kagan) fn default_right_tab(&self, cx: &App) -> Option<Tab> {

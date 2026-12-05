@@ -359,27 +359,33 @@ async fn keymap_check_reports_a_stored_collision(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn the_checker_finds_the_other_default_for_every_pair_on_every_platform() {
+fn the_checker_judges_a_shared_chord_by_the_context_it_binds_in() {
     for platform in [KeyPlatform::Mac, KeyPlatform::Windows, KeyPlatform::Linux] {
         for left in SHORTCUTS {
+            let Some(chord) = default_chord(left.name, platform) else {
+                continue;
+            };
+            if chord.is_empty() {
+                continue;
+            }
             for right in SHORTCUTS {
-                if left.name == right.name {
+                if right.name == left.name
+                    || default_chord(right.name, platform).as_deref() != Some(chord.as_str())
+                {
                     continue;
                 }
-                let Some(chord) = default_chord(right.name, platform) else {
-                    continue;
-                };
-                if chord.is_empty() {
-                    continue;
-                }
+                let expected = left
+                    .scope
+                    .can_overlap(right.scope)
+                    .then(|| left.name.to_owned());
                 assert_eq!(
                     crate::settings::keymap_conflict(
-                        left.name,
+                        right.name,
                         &chord,
                         &Keymap::default(),
                         platform
                     ),
-                    Some(right.name.to_owned()),
+                    expected,
                     "{} vs {} on {platform:?}",
                     left.name,
                     right.name
@@ -387,6 +393,24 @@ fn the_checker_finds_the_other_default_for_every_pair_on_every_platform() {
             }
         }
     }
+}
+
+#[test]
+fn a_chat_key_and_a_review_key_may_share_one_chord() {
+    let overrides = Keymap::default();
+    for action in ["SendChat", "SendReview"] {
+        assert_eq!(
+            crate::settings::keymap_conflict(
+                action,
+                "secondary-enter",
+                &overrides,
+                KeyPlatform::Mac
+            ),
+            None,
+            "{action}"
+        );
+    }
+    assert!(crate::settings::collisions(&overrides, KeyPlatform::Mac).is_empty());
 }
 
 #[test]
@@ -434,7 +458,7 @@ fn a_saved_sequence_that_starts_with_another_default_is_a_collision() {
     let mut overrides = Keymap::default();
     overrides.set("NewThread".into(), "secondary-shift-p secondary-x".into());
     let found = crate::settings::collisions(&overrides, KeyPlatform::Mac);
-    assert_eq!(found, ["cmd-shift-p: NewThread and TogglePinned"]);
+    assert_eq!(found, ["cmd-shift-p: NewThread and OpenCommandList"]);
 }
 
 #[test]

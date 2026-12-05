@@ -34,6 +34,8 @@ pub(super) struct Sidebar {
         gpui_kit::Subscription,
     )>,
     pub(super) overflow_focus: gpui_kit::FocusHandle,
+    /// Stable focus handles for Questions, Changes and Details, in `BUILT_IN` order.
+    built_in_focus: [gpui_kit::FocusHandle; 3],
 }
 
 impl Sidebar {
@@ -50,12 +52,16 @@ impl Sidebar {
             tab_shown: None,
             overflow_menu: None,
             overflow_focus: cx.focus_handle().tab_stop(true),
+            built_in_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
         }
     }
-}
 
-pub(super) fn header_focus(id: &str) -> String {
-    format!("{id}-header-focus")
+    pub(super) fn tab_focus(&self, tab: &Tab) -> Option<&gpui_kit::FocusHandle> {
+        BUILT_IN
+            .iter()
+            .position(|(built_in, _)| built_in == tab)
+            .and_then(|at| self.built_in_focus.get(at))
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Action)]

@@ -19,7 +19,7 @@ pub(in crate::tests) fn install_twin(data: &Path) {
     std::fs::create_dir_all(&root).unwrap();
     let manifest = json!({
         "id": TWIN, "name": "Twin", "version": "1.0.0", "kagan": ">=0.1.0", "entry": "main.js",
-        "commands": [{ "id": "echo", "title": "Echo", "key": "secondary-shift-y" }]
+        "commands": [{ "id": "echo", "title": "Echo", "key": "secondary-alt-y" }]
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
     std::fs::write(
@@ -52,13 +52,13 @@ fn two_plugins_that_want_one_key_both_say_so(cx: &mut TestAppContext) {
         aria_label(cx, window, &format!("setting-row-plugin-{TWIN}-echo-note")),
         Some(format!(
             "{} is already used by Show in Navigator.",
-            keycap("secondary-shift-y")
+            keycap("secondary-alt-y")
         ))
     );
     click(cx, window, &format!("setting-row-plugin-{NAVIGATOR}-show"));
     assert_eq!(
         aria_label(cx, window, &nav("show")),
-        Some(keycap("secondary-shift-y"))
+        Some(keycap("secondary-alt-y"))
     );
     assert_eq!(
         nav_note(cx, window, "show").as_deref(),
@@ -112,7 +112,7 @@ fn every_plugin_command_has_a_keyboard_row_and_a_clash_shows_on_both(cx: &mut Te
     click(cx, window, &format!("setting-row-plugin-{NAVIGATOR}-show"));
     assert_eq!(
         aria_label(cx, window, &nav("show")),
-        Some(keycap("secondary-shift-y"))
+        Some(keycap("secondary-alt-y"))
     );
     assert_eq!(
         aria_label(cx, window, &format!("{}-key", nav("show"))).as_deref(),
@@ -167,13 +167,13 @@ fn a_plugin_command_binds_in_settings_and_its_key_runs_it(cx: &mut TestAppContex
 
     // A key Show already has is not saved, and the row says who has it.
     click(cx, window, &format!("{}-key", nav("probe")));
-    cx.simulate_keystrokes(window, "secondary-shift-y");
+    cx.simulate_keystrokes(window, "secondary-alt-y");
     wait_until(cx, |cx| nav_note(cx, window, "probe").is_some());
     assert_eq!(
         nav_note(cx, window, "probe"),
         Some(format!(
             "{} is already used by Show in Navigator.",
-            keycap("secondary-shift-y")
+            keycap("secondary-alt-y")
         ))
     );
     assert_eq!(plugin_keys(cx)[format!("{NAVIGATOR}:probe")], Value::Null);

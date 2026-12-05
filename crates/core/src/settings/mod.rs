@@ -446,9 +446,14 @@ pub(crate) fn keymap_conflict(
     platform: KeyPlatform,
 ) -> Option<String> {
     let entered = keys_for(key, platform)?;
+    let scope = SHORTCUTS
+        .iter()
+        .find(|shortcut| shortcut.name == action)
+        .map_or(kg_domain::ShortcutScope::Window, |shortcut| shortcut.scope);
     let taken: Vec<_> = effective(overrides, platform)
         .into_iter()
-        .filter(|(_, name)| name != action)
+        .filter(|(_, name, other)| name != action && scope.can_overlap(*other))
+        .map(|(keys, name, _)| (keys, name))
         .collect();
     kg_domain::conflict(&taken, &entered)
 }
@@ -456,7 +461,10 @@ pub(crate) fn keymap_conflict(
 /// Every key the window binds: each built-in's saved override or its default for `platform`, and
 /// the fixed keys. An empty chord is left out, and a saved chord the machine cannot read falls
 /// back to the default, as the window does.
-fn effective(overrides: &kg_domain::Keymap, platform: KeyPlatform) -> Vec<(Vec<String>, String)> {
+fn effective(
+    overrides: &kg_domain::Keymap,
+    platform: KeyPlatform,
+) -> Vec<(Vec<String>, String, ShortcutScope)> {
     let table = SHORTCUTS.iter().filter_map(|shortcut| {
         let default = kg_domain::default_chord(shortcut.name, platform).unwrap_or_default();
         let chord = match overrides.binding(shortcut.name) {
@@ -464,11 +472,12 @@ fn effective(overrides: &kg_domain::Keymap, platform: KeyPlatform) -> Vec<(Vec<S
             Some(saved) if keys_for(saved, platform).is_some() => saved,
             _ => &default,
         };
-        keys_for(chord, platform).map(|keys| (keys, shortcut.name.to_owned()))
+        keys_for(chord, platform).map(|keys| (keys, shortcut.name.to_owned(), shortcut.scope))
     });
-    let fixed = kg_domain::FIXED_KEYS
-        .iter()
-        .filter_map(|key| keys_for(key.chord, platform).map(|keys| (keys, key.name.to_owned())));
+    let fixed = kg_domain::FIXED_KEYS.iter().filter_map(|key| {
+        keys_for(key.chord, platform)
+            .map(|keys| (keys, key.name.to_owned(), kg_domain::ShortcutScope::Window))
+    });
     table.chain(fixed).collect()
 }
 
@@ -489,9 +498,12 @@ fn keys_for(chord: &str, platform: KeyPlatform) -> Option<Vec<String>> {
 pub(crate) fn collisions(overrides: &kg_domain::Keymap, platform: KeyPlatform) -> Vec<String> {
     let bindings = effective(overrides, platform);
     let mut found = Vec::new();
-    for (at, (keys, name)) in bindings.iter().enumerate() {
-        for (other_keys, other) in &bindings[at + 1..] {
-            if name != other && kg_domain::overlaps(keys, other_keys) {
+    for (at, (keys, name, scope)) in bindings.iter().enumerate() {
+        for (other_keys, other, other_scope) in &bindings[at + 1..] {
+            if name != other
+                && scope.can_overlap(*other_scope)
+                && kg_domain::overlaps(keys, other_keys)
+            {
                 let short = if other_keys.starts_with(keys) {
                     keys
                 } else {

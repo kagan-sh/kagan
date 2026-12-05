@@ -203,6 +203,15 @@ impl Sidebar {
         &self.focus
     }
 
+    /// Whether the keyboard is anywhere in this list: its own focus or one of its rows.
+    pub(super) fn holds_focus(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx)
+            || self
+                .row_focus
+                .values()
+                .any(|focus| focus.contains_focused(window, cx))
+    }
+
     pub(super) fn row_focus(&self, id: &str) -> Option<&FocusHandle> {
         self.row_focus.get(id)
     }

@@ -90,6 +90,7 @@ impl Kagan {
             _release: cx.on_release(release_window),
             _poll: changes::poll_open_changes(cx),
             commands: None,
+            focus_walk: None,
         };
         this.started(window, cx);
         this

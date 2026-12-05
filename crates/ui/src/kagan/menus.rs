@@ -55,13 +55,15 @@ fn perform(op: WindowOp, cx: &mut App) {
         WindowOp::NextThread
         | WindowOp::PreviousThread
         | WindowOp::Thread { .. }
-        | WindowOp::NextThreadNeedingYou => super::navigation::perform(op, cx),
+        | WindowOp::NextThreadNeedingYou
+        | WindowOp::PreviousThreadNeedingYou => super::navigation::perform(op, cx),
         WindowOp::CommandList | WindowOp::SearchThreads | WindowOp::SavedPrompts => {
             super::commands::perform(op, cx);
         }
-        WindowOp::NextTerminal | WindowOp::PreviousTerminal | WindowOp::OpenLocalLink => {
-            super::tabs::perform(op, cx);
-        }
+        WindowOp::NextTerminal
+        | WindowOp::PreviousTerminal
+        | WindowOp::FocusTerminal
+        | WindowOp::OpenLocalLink => super::tabs::perform(op, cx),
         WindowOp::Quit => super::quit::finish(cx),
         WindowOp::Hide => cx.hide(),
         WindowOp::HideOthers => cx.hide_other_apps(),
@@ -144,6 +146,10 @@ fn menus() -> Vec<Menu> {
                 MenuItem::action(
                     "Next Thread Needing You",
                     super::navigation::NextThreadNeedingYou,
+                ),
+                MenuItem::action(
+                    "Previous Thread Needing You",
+                    super::navigation::PreviousThreadNeedingYou,
                 ),
                 MenuItem::action("Thread 1", super::navigation::Thread1),
                 MenuItem::action("Thread 2", super::navigation::Thread2),

@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use kg_domain::{KeyPlatform, SHORTCUTS, Shortcut, ShortcutGroup, ShortcutScope, expand_secondary};
+use kg_domain::{KeyPlatform, SHORTCUTS, Shortcut, ShortcutGroup, ShortcutScope, default_chord};
 
 const INTRO: &str = "\
 # Keyboard shortcuts
@@ -10,9 +10,9 @@ The tables here are generated from the shortcut table that Settings → Keyboard
 read, so the three cannot disagree; change a key in Settings → Keyboard, or with `kg keymap set`.
 The notes around the tables are written by hand.
 
-On Linux and Windows a Cmd chord in the macOS column is Ctrl+Shift: Cmd+N is Ctrl+Shift+N. Alt is the
-Option key on macOS. A row that says **Not set** has no default key: run it from the command list, or
-bind one in Settings → Keyboard.
+On Linux and Windows most Cmd chords become Ctrl+Shift, and a few rows differ: the table says the key
+each platform binds. Alt is the Option key on macOS. A row that says **Not set** has no default key:
+run it from the command list, or bind one in Settings → Keyboard.
 
 Quit (Cmd+Q), Close (Cmd+W), Hide (Cmd+H), Hide Others (Option+Cmd+H) and Minimize (Cmd+M) are the
 macOS menu keys; Zoom is a Window menu action with no chord. Off macOS the five chords use the
@@ -25,7 +25,7 @@ the terminal program.
 const TAIL: &str = "\
 In the saved prompts list, Cmd+D stars the selected row, Cmd+Alt+Backspace deletes it, Cmd+Alt+N
 starts a new one, and Cmd+Alt+S saves a draft. Escape drops a draft before it closes the list.
-Ctrl+Shift replaces Cmd off macOS.
+Ctrl+Shift replaces Cmd off macOS there.
 
 In the left sidebar, Up and Down move between rows. Enter or Space opens a thread. In the terminal,
 Up and Down go to the program.
@@ -109,10 +109,10 @@ fn page() -> String {
 }
 
 fn chord(shortcut: &Shortcut, platform: KeyPlatform) -> String {
-    if shortcut.chord.is_empty() {
+    let expanded = default_chord(shortcut.name, platform).unwrap_or_default();
+    if expanded.is_empty() {
         return "Not set".to_owned();
     }
-    let expanded = expand_secondary(shortcut.chord, platform);
     let (mut words, mut rest) = (Vec::new(), expanded.as_str());
     while let Some((head, tail)) = rest.split_once('-') {
         if !matches!(head, "secondary" | "cmd" | "ctrl" | "shift" | "alt") {

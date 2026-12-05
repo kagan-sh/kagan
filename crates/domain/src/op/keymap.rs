@@ -73,13 +73,21 @@ pub fn conflict(taken: &[(Vec<String>, String)], keys: &[String]) -> Option<Stri
 }
 
 /// The chord an action answers to when the person has not saved one. Off macOS, `secondary` is
-/// Ctrl+Shift, because a bare Ctrl chord belongs to the program.
+/// Ctrl+Shift, because a bare Ctrl chord belongs to the program. A row may name a macOS chord of
+/// its own, because the two platforms disagree on a few keys.
 #[must_use]
 pub fn default_chord(name: &str, platform: KeyPlatform) -> Option<String> {
     SHORTCUTS
         .iter()
         .find(|shortcut| shortcut.name == name)
-        .map(|shortcut| expand_secondary(shortcut.chord, platform))
+        .map(|shortcut| {
+            let chord = if platform == KeyPlatform::Mac && !shortcut.mac.is_empty() {
+                shortcut.mac
+            } else {
+                shortcut.chord
+            };
+            expand_secondary(chord, platform)
+        })
 }
 
 /// `secondary` is the platform key on macOS and Ctrl+Shift elsewhere. A following `shift-` is already in Ctrl+Shift.

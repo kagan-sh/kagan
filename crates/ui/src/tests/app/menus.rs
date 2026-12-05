@@ -48,6 +48,7 @@ fn the_menu_bar_lists_the_standard_commands(cx: &mut TestAppContext) {
             "Next Thread",
             "Previous Thread",
             "Next Thread Needing You",
+            "Previous Thread Needing You",
             "Thread 1",
             "Thread 2",
             "Thread 3",

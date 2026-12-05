@@ -1109,9 +1109,27 @@ fn every_platform_keeps_the_same_effective_bindings() {
         ),
         (
             "NextThreadNeedingYou",
-            "secondary-alt-j",
+            "secondary-shift-j",
             "ctrl-shift-alt-j",
         ),
+        (
+            "PreviousThreadNeedingYou",
+            "secondary-shift-k",
+            "ctrl-shift-k",
+        ),
+        ("NextThread", "ctrl-tab", "ctrl-shift-]"),
+        ("PreviousThread", "ctrl-shift-tab", "ctrl-shift-["),
+        ("NextTerminal", "secondary-shift-]", "ctrl-shift-alt-]"),
+        ("PreviousTerminal", "secondary-shift-[", "ctrl-shift-alt-["),
+        ("OpenCommandList", "secondary-shift-p", "ctrl-shift-a"),
+        ("TogglePinned", "secondary-shift-d", "ctrl-shift-p"),
+        ("SearchThreads", "secondary-shift-f", "ctrl-shift-alt-f"),
+        ("ToggleActivityLog", "secondary-shift-y", "ctrl-shift-e"),
+        ("AddProject", "secondary-shift-a", "ctrl-shift-o"),
+        ("PrevMatch", "secondary-shift-g", "ctrl-shift-alt-g"),
+        ("RenameThread", "f2", "f2"),
+        ("FocusTerminal", "ctrl-`", "ctrl-`"),
+        ("SendChat", "secondary-enter", "ctrl-enter"),
         ("NextHunk", "alt-]", "alt-]"),
     ] {
         assert_eq!(chord(name, KeyPlatform::Mac), mac, "{name}");
@@ -1140,18 +1158,27 @@ fn no_two_default_shortcuts_share_a_key_on_any_platform() {
             .iter()
             .filter_map(|shortcut| {
                 let chord = default_chord(shortcut.name, platform)?;
-                (!chord.is_empty()).then_some((shortcut.name, chord))
+                (!chord.is_empty()).then_some((shortcut.name, chord, shortcut.scope))
             })
             .chain(
                 FIXED_KEYS
                     .iter()
-                    .map(|key| (key.name, key.chord.to_owned())),
+                    .map(|key| (key.name, key.chord.to_owned(), crate::ShortcutScope::Window)),
             )
             .collect();
-        let mut seen = std::collections::HashMap::new();
         let duplicate = chords
             .iter()
-            .find_map(|(name, chord)| seen.insert(keys(chord), name).map(|other| (other, name)));
+            .enumerate()
+            .find_map(|(at, (name, chord, scope))| {
+                chords[at + 1..]
+                    .iter()
+                    .find_map(|(other, other_chord, other_scope)| {
+                        (name != other
+                            && scope.can_overlap(*other_scope)
+                            && keys(chord) == keys(other_chord))
+                        .then_some(((*name, *scope), (*other, *other_scope)))
+                    })
+            });
         assert!(
             duplicate.is_none(),
             "duplicate shortcut on {platform:?}: {duplicate:?}"

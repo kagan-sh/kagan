@@ -105,6 +105,7 @@ actions!(
         NewThread,
         StopThread,
         CancelTurn,
+        SendChat,
         ArchiveThread,
         TogglePinned,
         StartAgain,
@@ -211,4 +212,23 @@ pub(crate) struct Kagan {
     _release: Subscription,
     _poll: Task<()>,
     commands: Option<commands::CommandList>,
+    focus_walk: Option<FocusWalk>,
+}
+
+/// The three sections the section key walks, left to right.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FocusWalk {
+    Sidebar,
+    Terminal,
+    Panels,
+}
+
+impl FocusWalk {
+    fn next(self) -> Self {
+        match self {
+            Self::Sidebar => Self::Terminal,
+            Self::Terminal => Self::Panels,
+            Self::Panels => Self::Sidebar,
+        }
+    }
 }

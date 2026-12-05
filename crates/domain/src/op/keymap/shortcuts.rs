@@ -8,6 +8,20 @@ pub enum ShortcutScope {
     ReviewSend,
 }
 
+impl ShortcutScope {
+    /// Whether both scopes can hold the keyboard at once, so their keys can collide.
+    #[must_use]
+    pub fn can_overlap(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Window, _)
+            | (_, Self::Window)
+            | (Self::Review, Self::ReviewSend)
+            | (Self::ReviewSend, Self::Review) => true,
+            (left, right) => left == right,
+        }
+    }
+}
+
 /// What must be open to run a shortcut from the command list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShortcutWhen {
@@ -56,6 +70,8 @@ pub struct Shortcut {
     pub action: &'static str,
     /// The default chord, or empty when the action has no key until the person binds one.
     pub chord: &'static str,
+    /// The macOS default when it differs from `chord`, or empty when it does not.
+    pub mac: &'static str,
     pub label: &'static str,
     pub scope: ShortcutScope,
     pub when: ShortcutWhen,
@@ -71,11 +87,34 @@ const fn bind(
     label: &'static str,
     place: (ShortcutScope, ShortcutWhen, CommandGroup, ShortcutGroup),
 ) -> Shortcut {
+    with_mac(name, action, chord, "", label, place)
+}
+
+const fn bind_mac(
+    name: &'static str,
+    action: &'static str,
+    chord: &'static str,
+    mac: &'static str,
+    label: &'static str,
+    place: (ShortcutScope, ShortcutWhen, CommandGroup, ShortcutGroup),
+) -> Shortcut {
+    with_mac(name, action, chord, mac, label, place)
+}
+
+const fn with_mac(
+    name: &'static str,
+    action: &'static str,
+    chord: &'static str,
+    mac: &'static str,
+    label: &'static str,
+    place: (ShortcutScope, ShortcutWhen, CommandGroup, ShortcutGroup),
+) -> Shortcut {
     let (scope, when, command_group, settings_group) = place;
     Shortcut {
         name,
         action,
         chord,
+        mac,
         label,
         scope,
         when,
@@ -92,11 +131,13 @@ pub const SHORTCUTS: &[Shortcut] = &[
     bind("NewThread", "kagan::NewThread", "secondary-n", "New thread", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("StopThread", "kagan::StopThread", "secondary-.", "Stop thread", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
     bind("CancelTurn", "kagan::CancelTurn", "escape", "Cancel the agent's reply", (ShortcutScope::Chat, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
+    bind_mac("SendChat", "kagan::SendChat", "ctrl-enter", "secondary-enter", "Send chat", (ShortcutScope::Chat, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
     bind("ArchiveThread", "kagan::ArchiveThread", "secondary-shift-backspace", "Archive thread", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
-    bind("TogglePinned", "kagan::TogglePinned", "secondary-shift-p", "Pin or unpin thread", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
-    bind("NextThread", "kagan::NextThread", "secondary-shift-]", "Next thread", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
-    bind("PreviousThread", "kagan::PreviousThread", "secondary-shift-[", "Previous thread", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
-    bind("NextThreadNeedingYou", "kagan::NextThreadNeedingYou", "secondary-alt-j", "Next thread needing you", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
+    bind_mac("TogglePinned", "kagan::TogglePinned", "secondary-shift-p", "secondary-shift-d", "Pin or unpin thread", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
+    bind_mac("NextThread", "kagan::NextThread", "secondary-shift-]", "ctrl-tab", "Next thread", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
+    bind_mac("PreviousThread", "kagan::PreviousThread", "secondary-shift-[", "ctrl-shift-tab", "Previous thread", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
+    bind_mac("NextThreadNeedingYou", "kagan::NextThreadNeedingYou", "secondary-alt-j", "secondary-shift-j", "Next thread needing you", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
+    bind_mac("PreviousThreadNeedingYou", "kagan::PreviousThreadNeedingYou", "ctrl-shift-k", "secondary-shift-k", "Previous thread needing you", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("Thread1", "kagan::Thread1", "secondary-1", "Thread 1", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("Thread2", "kagan::Thread2", "secondary-2", "Thread 2", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("Thread3", "kagan::Thread3", "secondary-3", "Thread 3", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
@@ -121,30 +162,31 @@ pub const SHORTCUTS: &[Shortcut] = &[
     bind("ThreadActions", "kagan::ThreadActions", "secondary-shift-m", "Thread actions", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
     bind("ToggleSidebar", "kagan::ToggleSidebar", "secondary-b", "Show or hide left sidebar", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind("ToggleRightSidebar", "kagan::ToggleRightSidebar", "secondary-\\", "Show or hide right sidebar", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
-    bind("ToggleActivityLog", "kagan::ToggleActivityLog", "secondary-shift-e", "Show or hide activity log", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
-    bind("AddProject", "kagan::AddProject", "secondary-shift-o", "Add project", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
+    bind_mac("ToggleActivityLog", "kagan::ToggleActivityLog", "secondary-shift-e", "secondary-shift-y", "Show or hide activity log", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
+    bind_mac("AddProject", "kagan::AddProject", "secondary-shift-o", "secondary-shift-a", "Add project", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind("SendReview", "review::SendReview", "secondary-enter", "Send review", (ShortcutScope::ReviewSend, ShortcutWhen::Review, CommandGroup::Review, ShortcutGroup::Review)),
     bind("NextHunk", "review::NextChange", "alt-]", "Next change", (ShortcutScope::Review, ShortcutWhen::Review, CommandGroup::Review, ShortcutGroup::Review)),
     bind("PrevHunk", "review::PrevChange", "alt-[", "Previous change", (ShortcutScope::Review, ShortcutWhen::Review, CommandGroup::Review, ShortcutGroup::Review)),
     bind("FindInDiff", "review::FindInDiff", "secondary-f", "Find in diff", (ShortcutScope::Review, ShortcutWhen::Review, CommandGroup::Review, ShortcutGroup::Review)),
     bind("ToggleWrap", "review::ToggleWrap", "alt-z", "Wrap lines", (ShortcutScope::Review, ShortcutWhen::Review, CommandGroup::Review, ShortcutGroup::Review)),
     bind("NextMatch", "review::NextMatch", "secondary-g", "Next match", (ShortcutScope::Review, ShortcutWhen::Review, CommandGroup::Review, ShortcutGroup::Review)),
-    bind("PrevMatch", "review::PrevMatch", "secondary-alt-g", "Previous match", (ShortcutScope::Review, ShortcutWhen::Review, CommandGroup::Review, ShortcutGroup::Review)),
+    bind_mac("PrevMatch", "review::PrevMatch", "secondary-alt-g", "secondary-shift-g", "Previous match", (ShortcutScope::Review, ShortcutWhen::Review, CommandGroup::Review, ShortcutGroup::Review)),
     bind("StartAgain", "kagan::StartAgain", "secondary-shift-s", "Start again", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
-    bind("FocusSidebar", "kagan::FocusSidebar", "secondary-shift-l", "Focus sidebar", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
+    bind("FocusSidebar", "kagan::FocusSidebar", "secondary-shift-l", "Focus or cycle sections", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
+    bind("FocusTerminal", "kagan::FocusTerminal", "ctrl-`", "Focus terminal", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("RestoreThread", "kagan::RestoreThread", "secondary-shift-r", "Restore thread", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
     bind("UseBuiltInSidebar", "kagan::UseBuiltInSidebar", "secondary-alt-b", "Use built-in sidebar", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
     bind("UseBuiltInReview", "kagan::UseBuiltInReview", "secondary-alt-v", "Use built-in review", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
     bind("UseBuiltInChat", "kagan::UseBuiltInChat", "secondary-alt-n", "Use built-in chat", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
-    bind("OpenCommandList", "kagan::OpenCommandList", "secondary-shift-a", "Command list", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
-    bind("SearchThreads", "kagan::SearchThreads", "secondary-alt-f", "Search threads…", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
+    bind_mac("OpenCommandList", "kagan::OpenCommandList", "secondary-shift-a", "secondary-shift-p", "Command list", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
+    bind_mac("SearchThreads", "kagan::SearchThreads", "secondary-alt-f", "secondary-shift-f", "Search threads…", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("OpenSavedPrompts", "kagan::OpenSavedPrompts", "secondary-shift-i", "Saved prompts", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("NewTerminal", "kagan::NewTerminal", "secondary-t", "New terminal", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("CloseTerminal", "kagan::CloseTerminal", "secondary-shift-w", "Close terminal", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
-    bind("NextTerminal", "kagan::NextTerminal", "secondary-alt-]", "Next terminal", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
-    bind("PreviousTerminal", "kagan::PreviousTerminal", "secondary-alt-[", "Previous terminal", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
+    bind_mac("NextTerminal", "kagan::NextTerminal", "secondary-alt-]", "secondary-shift-]", "Next terminal", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
+    bind_mac("PreviousTerminal", "kagan::PreviousTerminal", "secondary-alt-[", "secondary-shift-[", "Previous terminal", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("OpenLocalLink", "kagan::OpenLocalLink", "secondary-alt-o", "Open local link", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
-    bind("RenameThread", "kagan::RenameThread", "", "Rename thread…", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
+    bind("RenameThread", "kagan::RenameThread", "f2", "Rename thread…", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
     bind("SaveDiagnostics", "kagan::SaveDiagnostics", "", "Save diagnostics", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
     bind("About", "kagan::About", "", "About kagan", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind("ShowAll", "kagan::ShowAll", "", "Show all", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),

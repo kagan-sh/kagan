@@ -15,7 +15,7 @@ use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{Event, Op, ThreadId, ThreadOp, program_label};
 
 use crate::kagan::attention;
-use crate::kagan::{CancelTurn, Kagan};
+use crate::kagan::{CancelTurn, Kagan, SendChat};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -107,17 +107,16 @@ impl ChatView {
                 let text = this.prompt.read(cx).value().to_string();
                 draft::keep(&this.thread, text, cx);
             }
-            match event {
+            // Enter sends; the secondary Enter is the Send chat key, which the key binding above
+            // runs once the box's own Enter handler passes it on.
+            if matches!(
+                event,
                 InputEvent::PressEnter {
                     shift: false,
                     secondary: false,
-                } => this.submit(window, cx),
-                // The secondary Enter sends now: it cancels the reply and holds this text first.
-                InputEvent::PressEnter {
-                    shift: false,
-                    secondary: true,
-                } => this.steer_draft(window, cx),
-                _ => {}
+                }
+            ) {
+                this.submit(window, cx);
             }
         });
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
@@ -497,6 +496,7 @@ impl ChatView {
             .min_h_0()
             .key_context(CONTEXT)
             .on_action(cx.listener(|this, _: &CancelTurn, window, cx| this.cancel_turn(window, cx)))
+            .on_action(cx.listener(|this, _: &SendChat, window, cx| this.steer_draft(window, cx)))
             .when_some(title, |root, title| {
                 root.child(
                     div()

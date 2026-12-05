@@ -9,7 +9,8 @@ use kg_domain::{InteractionOption, Op, OpResult, Plugin, PluginId, PluginOp, Thr
 #[cfg(unix)]
 use super::run_program;
 use super::{
-    click, click_within, label, open, pending, run_op, run_shell, shows, value_of, wait_until,
+    click, click_within, focused_of, label, open, pending, press_key, run_op, run_shell, shows,
+    value_of, wait_until,
 };
 
 #[cfg(unix)]
@@ -66,6 +67,49 @@ fn a_thread_marks_busy_then_done_then_idle_once_read(cx: &mut TestAppContext) {
     );
     cx.foreground_executor().block_test(asking).unwrap();
     wait_for_mark(cx, window, &mark, "idle");
+}
+
+#[gpui_kit::test]
+fn one_and_two_pick_an_answer_in_the_ask_popup(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let asking = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: id.clone(),
+                title: "Keep going?".into(),
+                options: vec![
+                    InteractionOption {
+                        id: "yes".into(),
+                        label: "Yes".into(),
+                        role: None,
+                    },
+                    InteractionOption {
+                        id: "no".into(),
+                        label: "No".into(),
+                        role: None,
+                    },
+                ],
+                fields: None,
+            }),
+            cx,
+        )
+    });
+    wait_until(cx, |cx| shows(cx, window, "ask-popup"));
+    wait_until(cx, |cx| focused_of(cx, window, "ask-popup") == Some(true));
+    let question = pending(cx, &id).into_iter().next().expect("question");
+    let yes = format!("answer-{}-yes", question.id.0);
+    let no = format!("answer-{}-no", question.id.0);
+    press_key(cx, window, "2");
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, &no), Some(true), "2 picks No");
+    press_key(cx, window, "1");
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, &yes), Some(true), "1 picks Yes");
+    press_key(cx, window, "enter");
+    cx.foreground_executor().block_test(asking).unwrap();
+    wait_until(cx, |cx| !shows(cx, window, "ask-popup"));
 }
 
 #[gpui_kit::test]
@@ -288,13 +332,13 @@ pub(in crate::tests) fn install_navigator(data: &Path) {
         "instructions": "Opens threads and panels.",
         "powers": { "areas": ["threads"] },
         "commands": [
-            { "id": "show", "title": "Show", "key": "secondary-shift-y", "when": "thread" },
+            { "id": "show", "title": "Show", "key": "secondary-alt-y", "when": "thread" },
             { "id": "probe", "title": "Probe", "when": "always" },
             { "id": "panel", "title": "Panel", "when": "always" },
-            { "id": "project", "title": "Project", "key": "secondary-shift-j", "when": "project" },
+            { "id": "project", "title": "Project", "key": "secondary-alt-t", "when": "project" },
             { "id": "clash", "title": "Clash", "key": chord("NewThread"), "when": "always" },
             { "id": "chord", "title": "Chord", "key": format!("{} x", chord("NewThread")), "when": "always" },
-            { "id": "prefixed", "title": "Prefixed", "key": "secondary-shift-k z", "when": "always" }
+            { "id": "prefixed", "title": "Prefixed", "key": "secondary-alt-z z", "when": "always" }
         ],
         "ui": { "panels": [
             { "id": "notes", "title": "Notes", "view": "NotesPanel", "placement": "left" }
