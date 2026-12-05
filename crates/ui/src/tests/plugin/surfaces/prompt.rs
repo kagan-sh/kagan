@@ -50,7 +50,7 @@ fn add_plugin_offers_copy_when_output_never_settles(cx: &mut TestAppContext) {
     );
     click(cx, window, "plugins-add");
     let deadline = Instant::now() + Duration::from_secs(20);
-    while !shows(cx, window, "plugin-prompt-notice") {
+    while !shows(cx, window, "prompt-notice") {
         cx.executor().advance_clock(Duration::from_millis(50));
         cx.run_until_parked();
         assert!(Instant::now() < deadline, "no copy notice");

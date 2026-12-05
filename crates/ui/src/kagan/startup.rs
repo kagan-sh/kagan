@@ -40,7 +40,7 @@ impl Kagan {
                 },
             ),
             note: None,
-            plugin_prompt: None,
+            prompt_notice: None,
             focus: cx.focus_handle(),
             surface_close_focus: cx.focus_handle().tab_stop(true),
             slots: surface::SlotState::default(),
@@ -160,7 +160,7 @@ impl Kagan {
             self.sidebar.update(cx, |sidebar, _| sidebar.choose(None));
         }
         if gone {
-            self.cancel_plugin_start();
+            self.cancel_build_start();
             self.show_work(Shown::Nothing, window, cx);
             self.dismiss_thread_menus(cx);
             window.focus(&self.focus, cx);
@@ -226,6 +226,7 @@ fn listen(
                 | WorkspaceEvent::Skills
                 | WorkspaceEvent::ProjectSettings(..)
                 | WorkspaceEvent::NewPlugin
+                | WorkspaceEvent::NewSkill
                 | WorkspaceEvent::Window(_)
                 | WorkspaceEvent::Notice(..)
                 | WorkspaceEvent::NotifyTest

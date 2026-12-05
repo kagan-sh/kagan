@@ -13,6 +13,8 @@ Read `kg guide skills` for the live contract.
 
 A higher source wins the same name. Two skills with the same name in one source are both dropped, and `kg skill list` reports it. Use `kg skill new <name>` or `kg skill new <name> --project` to scaffold a user or project skill. Only user and project skills can be removed.
 
+`--project` uses the project in `KG_PROJECT_ID`, and a Personal thread's id is `personal`, so in a thread that names another project pass `--project --project-id <id>`, and pass `--project-id <id>` to `list`, `show` and `files` too.
+
 ## Write the file
 
 `SKILL.md` needs YAML frontmatter:
@@ -52,6 +54,8 @@ Use a fresh thread for each test, so earlier context does not help the agent.
 1. Ask for a task in the words that should load the skill. Check that the agent calls `skill_load { "name": "<name>" }`. If it did not, fix the `description`. If it loaded the skill but did the task wrong, fix the steps.
 2. Ask a near miss: a request close to the skill's topic that should not load it. Check that the agent does not load it. If it did, narrow the `description`.
 3. Do the same task with the skill, then without it or with the old version. Keep the version that does better, and say why in one line.
+
+Finish when the checks pass: report the skill's name, its folder, and what each check said. Stop testing when a rerun would teach nothing new.
 
 A bundled, plugin, user, or project skill also reaches Claude, Cursor, Codex, Kimi, OpenCode, and Pi natively: Claude and Cursor as a plugin catalog, Codex from `.agents/skills`, OpenCode from `.opencode/skills`, and Kimi and Pi with a skills-dir or skill flag.
 

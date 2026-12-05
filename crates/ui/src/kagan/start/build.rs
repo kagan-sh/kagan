@@ -10,20 +10,34 @@ use kg_domain::{EnvironmentSpec, Op, OpResult, ProgramOp, ProjectId, Run, Thread
 use super::{BUILD_PLUGIN_PROMPT, NO_AGENT, follow_prompt};
 use crate::kagan::Kagan;
 use crate::ui_observe::UiObserveExt as _;
+
 impl Kagan {
-    pub(in crate::kagan) fn cancel_plugin_start(&mut self) {
-        self.start.plugin_start = None;
-        self.start.plugin_thread = None;
+    pub(in crate::kagan) fn cancel_build_start(&mut self) {
+        self.start.build_start = None;
+        self.start.build_thread = None;
     }
 
     pub(in crate::kagan) fn add_plugin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.start.plugin_opening || self.start.plugin_start.is_some() {
+        self.start_build("New plugin", BUILD_PLUGIN_PROMPT, window, cx);
+    }
+
+    // Starts a Personal thread with the first installed agent, then pastes the prompt into it.
+    pub(in crate::kagan) fn start_build(
+        &mut self,
+        title: &str,
+        prompt: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.start.build_opening || self.start.build_start.is_some() {
             return;
         }
-        self.start.plugin_opening = true;
+        self.start.build_opening = true;
         cx.notify();
         let list = Workspace::dispatch(Op::Program(ProgramOp::Discover { project_id: None }), cx);
         let window = window.window_handle();
+        let title = title.to_owned();
+        let prompt = prompt.to_owned();
         // Detached, so a thread switch cannot drop a start that is still creating its thread.
         cx.spawn(async move |this, cx| {
             let found = match list.await {
@@ -39,7 +53,7 @@ impl Kagan {
                         Ok(_) => NO_AGENT.to_owned(),
                     };
                     _ = this.update(cx, |this, cx| {
-                        this.start.plugin_opening = false;
+                        this.start.build_opening = false;
                         this.note = Some(message.into());
                         cx.notify();
                     });
@@ -52,7 +66,7 @@ impl Kagan {
                         link: kg_domain::Link::Terminal,
                         project_id: ProjectId::personal(),
                         program,
-                        title: Some("New plugin".into()),
+                        title: Some(title),
                         environment: EnvironmentSpec::Personal,
                         visibility: None,
                         parent_thread_id: None,
@@ -68,8 +82,8 @@ impl Kagan {
                 other => {
                     _ = cx.update_window(window, |_, window, cx| {
                         _ = this.update(cx, |this, cx| {
-                            this.start.plugin_opening = false;
-                            this.finish(other, "start the plugin thread", window, cx);
+                            this.start.build_opening = false;
+                            this.finish(other, "start the thread", window, cx);
                         });
                     });
                     return;
@@ -77,17 +91,17 @@ impl Kagan {
             };
             _ = cx.update_window(window, |_, window, cx| {
                 _ = this.update(cx, |this, cx| {
-                    this.start.plugin_opening = false;
-                    this.start.plugin_thread = Some(id.clone());
+                    this.start.build_opening = false;
+                    this.start.build_thread = Some(id.clone());
                     this.select(id.clone(), window, cx);
-                    this.start.plugin_start = Some(cx.spawn(async move |this, cx| {
-                        let pasted =
-                            follow_prompt(id.clone(), BUILD_PLUGIN_PROMPT.into(), cx).await;
+                    let prompt = prompt.clone();
+                    this.start.build_start = Some(cx.spawn(async move |this, cx| {
+                        let pasted = follow_prompt(id.clone(), prompt.clone(), cx).await;
                         _ = this.update(cx, |this, cx| {
                             if !pasted {
-                                this.plugin_prompt = Some((id, BUILD_PLUGIN_PROMPT.into()));
+                                this.prompt_notice = Some((id, prompt));
                             }
-                            this.cancel_plugin_start();
+                            this.cancel_build_start();
                             cx.notify();
                         });
                     }));
@@ -97,29 +111,29 @@ impl Kagan {
         .detach();
     }
 
-    pub(in crate::kagan) fn plugin_prompt_visible(&self, cx: &App) -> bool {
-        self.plugin_prompt
+    pub(in crate::kagan) fn shows_prompt_notice(&self, cx: &App) -> bool {
+        self.prompt_notice
             .as_ref()
             .is_some_and(|(id, _)| self.shown_thread(cx).as_ref() == Some(id))
     }
 
-    pub(in crate::kagan) fn plugin_prompt_notice(
+    pub(in crate::kagan) fn prompt_notice_element(
         text: &str,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let copied = text.to_owned();
         h_flex()
-            .id("plugin-prompt-notice")
+            .id("prompt-notice")
             .ui_container()
             .px_4()
             .py_2()
             .child(format!("Copy this prompt: {text}"))
             .child(
-                Button::new("copy-plugin-prompt")
+                Button::new("copy-prompt")
                     .label("Copy")
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copied.clone()));
-                        this.plugin_prompt = None;
+                        this.prompt_notice = None;
                         cx.notify();
                     })),
             )

@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 use super::{Kagan, Shown};
 
 pub(super) const BUILD_PLUGIN_PROMPT: &str = "Build a kagan plugin that ";
-const NO_AGENT: &str = "No agent is installed, so kagan cannot start a plugin thread. Install Claude Code or Codex, then try again.";
+const NO_AGENT: &str =
+    "No agent is installed, so kagan cannot start a thread. Install an agent, then try again.";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum StartFolder {
@@ -147,12 +148,12 @@ pub(super) struct StartState {
     starting: bool,
     load: Option<Task<()>>,
     run: Option<Task<()>>,
-    pub(super) plugin_opening: bool,
-    pub(super) plugin_start: Option<Task<()>>,
-    pub(super) plugin_thread: Option<kg_domain::ThreadId>,
+    pub(super) build_opening: bool,
+    pub(super) build_start: Option<Task<()>>,
+    pub(super) build_thread: Option<kg_domain::ThreadId>,
     // Text to type into the new thread's program after Start, such as a skill's fork prompt.
     pub(super) prompt: Option<String>,
-    // Types the fork prompt once its thread is up. Kept apart from plugin_start.
+    // Types the fork prompt once its thread is up. Kept apart from build_start.
     pub(super) fork_follow: Option<Task<()>>,
 }
 
@@ -276,9 +277,9 @@ async fn follow_prompt(id: ThreadId, text: String, cx: &mut AsyncApp) -> bool {
 }
 
 mod branches;
+mod build;
 mod folder;
 mod menu;
-mod plugin;
 mod render;
 mod setup;
 

@@ -511,6 +511,11 @@ A skill is a folder with a `SKILL.md`: a lowercase hyphenated `name` that matche
 - **Changes**: nothing on disk. It asks the window to show the Skills page (`kg skill open`). If no window is open, it opens one [decision 205].
 - **Refused when**: never.
 
+### `Start`
+
+- **Changes**: nothing on disk. It asks the window to show the Skills page with the New skill box open and focused, ready for what the skill should do (`kg skill start`) [decision 313]. Build skill then starts a Personal thread whose agent writes the skill and checks it. If no window is open, it opens one.
+- **Refused when**: never.
+
 ### `Update`
 
 - **Allowed when**: the skill is a user or project skill [decision 203].

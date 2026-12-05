@@ -133,6 +133,12 @@ pub(crate) fn start_plugin(cx: &mut App) -> gpui_kit::Result<()> {
     Ok(())
 }
 
+pub(crate) fn start_skill(cx: &mut App) -> gpui_kit::Result<()> {
+    show(cx)?;
+    with_front(cx, Kagan::ask_for_skill);
+    Ok(())
+}
+
 pub(crate) fn with_front(
     cx: &mut App,
     act: impl FnOnce(&mut Kagan, &mut Window, &mut Context<Kagan>),
@@ -156,7 +162,7 @@ pub(super) fn bind<A: Action>(cx: &mut App, op: WindowOp) {
 pub(super) fn release_window(this: &mut Kagan, cx: &mut App) {
     web_panel::clear(cx);
     let id = this.window.window_id();
-    this.cancel_plugin_start();
+    this.cancel_build_start();
     this.slots.surface_check = None;
     this.slots.surface_hold = false;
     if let Some(host) = HostUi::global(cx) {

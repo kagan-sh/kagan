@@ -112,8 +112,8 @@ impl Kagan {
             .update(cx, |sidebar, cx| sidebar.reveal_thread(&id, cx));
         super::notify::clear(&id, cx);
         self.start_on_load = None;
-        if self.start.plugin_thread.as_ref() != Some(&id) {
-            self.cancel_plugin_start();
+        if self.start.build_thread.as_ref() != Some(&id) {
+            self.cancel_build_start();
         }
         let chat = self
             .record(&id, cx)
@@ -170,7 +170,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.cancel_plugin_start();
+        self.cancel_build_start();
         self.start_on_load = None;
         self.show_work(Shown::Start(project.clone()), window, cx);
         self.sidebar
@@ -442,7 +442,7 @@ impl Kagan {
             if let Some(next) = next {
                 self.select(next, window, cx);
             } else {
-                self.cancel_plugin_start();
+                self.cancel_build_start();
                 self.show_work(Shown::Nothing, window, cx);
                 window.focus(&self.focus, cx);
             }

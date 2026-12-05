@@ -72,7 +72,7 @@ mod window;
 pub(crate) use window::shows;
 pub(crate) use window::{
     front, kagan_windows, show, show_plugin_settings, show_preview, show_project_settings,
-    show_settings, show_skills, start_plugin, watch_waiting, with_front,
+    show_settings, show_skills, start_plugin, start_skill, watch_waiting, with_front,
 };
 
 use std::collections::BTreeSet;
@@ -164,7 +164,7 @@ pub(crate) struct Kagan {
     _questions_watch: Subscription,
     note: Option<SharedString>,
     // A prompt the program did not take, with the thread it belongs to, for the person to copy.
-    plugin_prompt: Option<(ThreadId, String)>,
+    prompt_notice: Option<(ThreadId, String)>,
     focus: FocusHandle,
     surface_close_focus: FocusHandle,
     slots: surface::SlotState,

@@ -57,7 +57,7 @@ fn breadcrumb(name: &str, cx: &Context<Page>) -> impl IntoElement {
                 .id("skills-back")
                 .cursor_pointer()
                 .hover(|link| link.text_color(cx.theme().foreground))
-                .on_click(cx.listener(|this, _, _, cx| this.back(cx)))
+                .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
                 .ui_observe_as(Facts::button("Skills"))
                 .child("Skills"),
         )
