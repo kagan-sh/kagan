@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    AskField, InteractionOption, Link, PluginId, ProjectId, ThreadId, ThreadNotify, Timestamp,
-    Visibility,
+    AskField, Attachment, InteractionOption, Link, PluginId, ProjectId, ThreadId, ThreadNotify,
+    Timestamp, Visibility,
 };
 
 use super::EnvironmentSpec;
@@ -63,7 +63,7 @@ pub enum ThreadOp {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
     },
-    /// Type into the program's terminal
+    /// Type into the program's terminal, or send a prompt to a chat's agent
     Input {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
@@ -72,6 +72,10 @@ pub enum ThreadOp {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         terminal: Option<u32>,
         text: String,
+        /// Files to send with the prompt; a chat only
+        #[arg(skip)]
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<Attachment>,
     },
     /// Resize the program's terminal
     Resize {
@@ -208,6 +212,10 @@ pub enum ThreadOp {
         #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         message: Option<u64>,
+        /// Files to send with the text; a chat only
+        #[arg(skip)]
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<Attachment>,
     },
     /// Extra terminals: login shells in the thread's folder
     #[command(subcommand)]

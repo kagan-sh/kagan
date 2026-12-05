@@ -1375,6 +1375,7 @@ fn input_and_report_stop_at_the_text_cap() {
             id: id.clone(),
             text,
             terminal: None,
+            attachments: Vec::new(),
         }))
     };
     let report = |bytes: usize| {
@@ -1391,6 +1392,62 @@ fn input_and_report_stop_at_the_text_cap() {
 }
 
 #[test]
+fn an_attachment_at_the_cap_rides_and_one_past_it_is_refused() {
+    let id = ThreadId("thread".into());
+    let files = |attachment| {
+        crate::check(&Op::Thread(ThreadOp::Input {
+            id: id.clone(),
+            terminal: None,
+            text: "look".into(),
+            attachments: vec![attachment],
+        }))
+    };
+    let at_cap = Attachment::Image {
+        name: "big.png".into(),
+        mime_type: "image/png".into(),
+        // 8 MiB of bytes, padded once; the cap counts the bytes and not the base64 padding.
+        data: format!("{}=", "A".repeat(11_184_811)),
+        uri: None,
+    };
+    assert_eq!(files(at_cap), Ok(()));
+    let over = Attachment::File {
+        name: "big.bin".into(),
+        uri: "/tmp/big.bin".into(),
+        mime_type: Some("application/octet-stream".into()),
+        size: crate::ATTACHMENT_MAX_BYTES + 1,
+    };
+    assert!(
+        files(over).is_err_and(|error| error.contains("big.bin")),
+        "the over-cap file is named"
+    );
+}
+
+#[test]
+fn a_message_takes_ten_files_and_refuses_an_eleventh() {
+    let id = ThreadId("thread".into());
+    let files = |count: usize| {
+        crate::check(&Op::Thread(ThreadOp::Input {
+            id: id.clone(),
+            terminal: None,
+            text: "look".into(),
+            attachments: (0..count)
+                .map(|index| Attachment::File {
+                    name: format!("{index}.txt"),
+                    uri: format!("/tmp/{index}.txt"),
+                    mime_type: Some("text/plain".into()),
+                    size: 1,
+                })
+                .collect(),
+        }))
+    };
+    assert_eq!(files(crate::ATTACHMENT_LIMIT), Ok(()));
+    assert!(
+        files(crate::ATTACHMENT_LIMIT + 1).is_err_and(|error| error.contains("at most 10 files")),
+        "the eleventh file is refused"
+    );
+}
+
+#[test]
 fn a_steer_names_its_text_or_a_waiting_message_and_nothing_else() {
     let id = ThreadId("thread".into());
     let steer = |text: Option<String>, message: Option<u64>| {
@@ -1398,6 +1455,7 @@ fn a_steer_names_its_text_or_a_waiting_message_and_nothing_else() {
             id: id.clone(),
             text,
             message,
+            attachments: Vec::new(),
         }))
     };
     assert_eq!(steer(Some("now".into()), None), Ok(()));
@@ -1409,6 +1467,21 @@ fn a_steer_names_its_text_or_a_waiting_message_and_nothing_else() {
     assert_eq!(
         steer(None, None),
         Err("pass the text or a --message to steer".into())
+    );
+    let with_files = crate::check(&Op::Thread(ThreadOp::Steer {
+        id: id.clone(),
+        text: None,
+        message: Some(3),
+        attachments: vec![Attachment::File {
+            name: "note.txt".into(),
+            uri: "/tmp/note.txt".into(),
+            mime_type: Some("text/plain".into()),
+            size: 6,
+        }],
+    }));
+    assert!(
+        with_files.is_err_and(|error| error.contains("files ride new text")),
+        "files with a waiting message are refused rather than dropped"
     );
     assert_eq!(
         steer(Some("  ".into()), None),
@@ -1426,7 +1499,8 @@ fn a_steer_names_its_text_or_a_waiting_message_and_nothing_else() {
         }))
     };
     assert_eq!(edit("kept".into()), Ok(()));
-    assert_eq!(edit(" ".into()), Err("a queued message needs text".into()));
+    // An empty edit is allowed only when the row keeps a file; the queue enforces that, not check.
+    assert_eq!(edit(" ".into()), Ok(()));
     assert!(edit("x".repeat(crate::TEXT_MAX + 1)).is_err());
 }
 
@@ -1705,6 +1779,7 @@ fn attachment_fields_are_camel_case_on_the_wire() {
         name: "a.png".into(),
         mime_type: "image/png".into(),
         data: "AA==".into(),
+        uri: None,
     };
     let wire = serde_json::to_value(&image).unwrap();
     assert_eq!(wire["kind"], "image");
@@ -1722,6 +1797,7 @@ fn attachment_fields_are_camel_case_on_the_wire() {
             name: "a".into(),
             uri: "file:///a".into(),
             mime_type: Some("text/plain".into()),
+            size: 0,
         }
     );
 }

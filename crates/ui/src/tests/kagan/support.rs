@@ -206,6 +206,7 @@ pub(in crate::tests) fn input(id: &ThreadId, text: &str) -> Op {
         id: id.clone(),
         text: text.into(),
         terminal: None,
+        attachments: Vec::new(),
     })
 }
 

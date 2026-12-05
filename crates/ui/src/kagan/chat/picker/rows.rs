@@ -82,12 +82,7 @@ pub(crate) fn card(
     let mut children = Vec::new();
     children.extend(count);
     children.push(body);
-    Some(option_menu::overlay(
-        "chat-picker-overlay",
-        option_menu::Width::Full,
-        cx,
-        children,
-    ))
+    Some(option_menu::overlay("chat-picker-overlay", cx, children))
 }
 
 // The line over the rows: how many the query leaves, or, with no query, the whole count and how

@@ -15,6 +15,7 @@ gpui-shell = { workspace = true, features = ["gpui-fast"] }
 gpui-webview.workspace = true
 wry.workspace = true
 async-channel.workspace = true
+base64 = "=0.23.1"
 serde_json.workspace = true
 serde.workspace = true
 thiserror.workspace = true

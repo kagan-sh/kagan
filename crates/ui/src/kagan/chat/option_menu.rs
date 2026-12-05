@@ -750,26 +750,11 @@ impl ChatView {
     }
 }
 
-/// The width the frame takes: the chip's own column, or the whole width of the box it sits in.
-#[derive(Clone, Copy)]
-pub(super) enum Width {
-    Popover,
-    Full,
-}
-
-/// The frame every searchable list in the chat wears: one width, one height ceiling, the theme's
-/// border and fill, and one horizontal inset so the rows and the count line share an edge.
-pub(super) fn overlay(
-    id: &'static str,
-    width: Width,
-    cx: &App,
-    children: Vec<AnyElement>,
-) -> AnyElement {
-    let frame = match width {
-        Width::Full => v_flex().w_full(),
-        Width::Popover => v_flex().w(px(WIDTH)),
-    };
-    frame
+/// The frame every searchable list under the box wears: the box's width, one height ceiling, the
+/// theme's border and fill, and one horizontal inset so the rows and the count line share an edge.
+pub(super) fn overlay(id: &'static str, cx: &App, children: Vec<AnyElement>) -> AnyElement {
+    v_flex()
+        .w_full()
         .id(id)
         .ui_container()
         .max_h(px(HEIGHT))

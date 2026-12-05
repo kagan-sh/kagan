@@ -1,11 +1,13 @@
-use kg_domain::QueuedMessage;
+use kg_domain::{Attachment, Project, ProjectId, ProjectKind, QueuedMessage};
 
 use super::{id, store, thread};
+use crate::Store;
 
 fn row(id: u64, text: &str) -> QueuedMessage {
     QueuedMessage {
         id,
         text: text.into(),
+        attachments: Vec::new(),
     }
 }
 
@@ -54,6 +56,43 @@ fn threads_keep_their_own_rows_and_a_save_replaces_them() {
             (id("thr_two"), row(1, "other")),
         ]
     );
+}
+
+#[test]
+fn a_waiting_message_keeps_its_files_across_a_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kagan.db");
+    let file = Attachment::File {
+        name: "note.txt".into(),
+        uri: "/tmp/note.txt".into(),
+        mime_type: Some("text/plain".into()),
+        size: 6,
+    };
+    let row = QueuedMessage {
+        id: 4,
+        text: "look".into(),
+        attachments: vec![file.clone()],
+    };
+    {
+        let store = Store::open(&path).unwrap();
+        store
+            .put_project(&Project {
+                id: ProjectId("prj_1".into()),
+                kind: ProjectKind::Standard,
+                name: "kagan".into(),
+                path: "/code/kagan".into(),
+                git_remote_url: None,
+                sort: 0,
+                program: None,
+            })
+            .unwrap();
+        store.put_thread(&thread("thr_files", 1)).unwrap();
+        store
+            .save_queued(&id("thr_files"), std::slice::from_ref(&row))
+            .unwrap();
+    }
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.queued_messages().unwrap(), [(id("thr_files"), row)]);
 }
 
 #[test]

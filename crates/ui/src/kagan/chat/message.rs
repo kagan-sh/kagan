@@ -6,6 +6,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClipboardItem, ElementId, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
@@ -32,15 +33,32 @@ pub(super) fn message_view(
     let element = work::named("message", id);
     let label = who.to_owned();
     let copy = text.to_owned();
-    let wording = div()
-        .type_body(cx)
-        .line_height(relative(1.5))
-        .text_color(cx.theme().foreground)
-        .child(TextView::markdown(
-            SharedString::from(format!("chat-message-md-{id}")),
-            text.to_owned(),
-        ));
+    let wording = (!text.trim().is_empty()).then(|| {
+        div()
+            .id(work::named("message-words", id))
+            .ui_container()
+            .type_body(cx)
+            .line_height(relative(1.5))
+            .text_color(cx.theme().foreground)
+            .child(TextView::markdown(
+                SharedString::from(format!("chat-message-md-{id}")),
+                text.to_owned(),
+            ))
+    });
     let files = file_chips(id, attachments, cx);
+    let cards = super::attach::sent(
+        &attachments
+            .iter()
+            .filter(|attachment| match attachment {
+                Attachment::Image { .. } => true,
+                Attachment::File { size, .. } => *size > 0,
+                Attachment::Mention { .. } => false,
+            })
+            .cloned()
+            .map(super::attach::Staged::new)
+            .collect::<Vec<_>>(),
+        cx,
+    );
     let hover = h_flex()
         .gap_2()
         .items_center()
@@ -72,11 +90,21 @@ pub(super) fn message_view(
                 .rounded(px(crate::theme::radius_lg(cx)))
                 .px_3()
                 .py_2()
-                .child(wording)
-                .children(files),
+                .child(
+                    v_flex()
+                        .gap_2()
+                        .items_start()
+                        .children(cards)
+                        .when_some(wording, gpui_kit::ParentElement::child)
+                        .children(files),
+                ),
         )
     } else {
-        v_flex().gap_1().child(wording).children(files)
+        v_flex()
+            .gap_1()
+            .children(cards)
+            .when_some(wording, gpui_kit::ParentElement::child)
+            .children(files)
     }
     .child(hover);
     div()
@@ -97,7 +125,7 @@ fn file_chips(id: u64, attachments: &[Attachment], cx: &App) -> Option<AnyElemen
         .iter()
         .enumerate()
         .filter_map(|(index, attachment)| match attachment {
-            Attachment::File { name, .. } => {
+            Attachment::File { name, size: 0, .. } => {
                 Some(chip(index, id, name, "File", IconName::FileText, cx))
             }
             Attachment::Mention { of, name, .. } => {
@@ -108,7 +136,7 @@ fn file_chips(id: u64, attachments: &[Attachment], cx: &App) -> Option<AnyElemen
                 };
                 Some(chip(index, id, name, kind, icon, cx))
             }
-            Attachment::Image { .. } => None,
+            Attachment::Image { .. } | Attachment::File { .. } => None,
         })
         .collect();
     (!files.is_empty()).then(|| {

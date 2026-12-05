@@ -2,10 +2,11 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::Undo;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, ElementId, Entity, Focusable as _, TestAppContext,
+    AnyWindowHandle, AppContext as _, ClipboardItem, ElementId, Entity, ExternalPaths,
+    FileDropEvent, Focusable as _, Image, ImageFormat, InputEvent as _, TestAppContext,
 };
 use kg_domain::{
-    Event, EventKind, InteractionOption, Link, Op, OptionRole, PendingInteraction,
+    Attachment, Event, EventKind, InteractionOption, Link, Op, OptionRole, PendingInteraction,
     PendingInteractionId, Role, Thread, ThreadCommand, ThreadId, ThreadOption, ThreadOptionValue,
     ThreadStatus, Timestamp, ToolCall, ToolKind, ToolStatus, UiOp,
 };
@@ -4070,7 +4071,7 @@ fn a_long_chip_value_truncates_and_leaves_send_in_the_row(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn the_text_the_first_chip_and_send_share_one_inset(cx: &mut TestAppContext) {
+fn the_text_the_first_control_and_send_share_one_inset(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(
         cx,
         vec![offers(vec![
@@ -4102,7 +4103,8 @@ fn the_text_the_first_chip_and_send_share_one_inset(cx: &mut TestAppContext) {
     };
     let (box_x, box_y, box_w, box_h) = bounds(cx, "chat-box");
     let (prompt_x, prompt_y, _, prompt_h) = bounds(cx, "chat-prompt");
-    let (chip_x, chip_y, _, chip_h) = bounds(cx, "chat-option-mode");
+    let (_chip_x, chip_y, _, chip_h) = bounds(cx, "chat-option-mode");
+    let (control_x, _, _, _) = bounds(cx, "chat-attach");
     let (send_x, _, send_w, _) = bounds(cx, "chat-send");
     let inset = prompt_x - box_x;
     assert!(
@@ -4110,8 +4112,8 @@ fn the_text_the_first_chip_and_send_share_one_inset(cx: &mut TestAppContext) {
         "the box's 1 px border and 12 px padding put the text 13 px in: {inset}"
     );
     assert!(
-        (prompt_x - chip_x).abs() < 1.,
-        "the text and the first chip share a left edge: {prompt_x} against {chip_x}"
+        (prompt_x - control_x).abs() < 1.,
+        "the text and the bar's first control share a left edge: {prompt_x} against {control_x}"
     );
     assert!(
         (box_x + box_w - (send_x + send_w) - (inset + 8.)).abs() < 1.,
@@ -4456,53 +4458,6 @@ fn edit_rewrites_the_waiting_message_and_cancel_leaves_it(cx: &mut TestAppContex
     click(cx, window, "chat-queue-cancel");
     wait_until(cx, |cx| !shows(cx, window, "chat-queue-edit"));
     assert_eq!(waiting(&id, cx), ["twox"], "cancel keeps the text");
-}
-
-#[gpui_kit::test]
-fn saving_an_empty_waiting_message_says_it_needs_text(cx: &mut TestAppContext) {
-    let (kagan, window, _data, id) = answering_chat(cx);
-    let chat = cx
-        .update(|cx| kagan.read(cx).chat_view())
-        .expect("the chat on screen");
-    cx.update_window(window, |_, window, cx| {
-        chat.update(cx, |chat, cx| chat.set_draft("two".into(), window, cx));
-    })
-    .unwrap();
-    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
-    click(cx, window, "chat-send");
-    wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
-    click(cx, window, "chat-queue-edit-1");
-    wait_until(cx, |cx| shows(cx, window, "chat-queue-edit"));
-    for _ in 0..3 {
-        cx.simulate_keystrokes(window, "backspace");
-    }
-    click(cx, window, "chat-queue-save");
-    wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice").is_some_and(|text| text == "A message needs text.")
-    });
-    assert_eq!(
-        waiting(&id, cx),
-        ["two"],
-        "a save with no text keeps the message as it was"
-    );
-    cx.simulate_keystrokes(window, "fixed");
-    click(cx, window, "chat-queue-save");
-    wait_until(cx, |cx| waiting(&id, cx) == ["fixed"]);
-    wait_until(cx, |cx| value_of(cx, window, "chat-notice").is_none());
-    click(cx, window, "chat-queue-edit-1");
-    wait_until(cx, |cx| shows(cx, window, "chat-queue-edit"));
-    for _ in 0..5 {
-        cx.simulate_keystrokes(window, "backspace");
-    }
-    click(cx, window, "chat-queue-save");
-    wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice").is_some_and(|text| text == "A message needs text.")
-    });
-    click(cx, window, "chat-queue-cancel");
-    wait_until(cx, |cx| !shows(cx, window, "chat-queue-edit"));
-    click(cx, window, "chat-queue-delete-1");
-    wait_until(cx, |cx| waiting(&id, cx).is_empty());
-    wait_until(cx, |cx| value_of(cx, window, "chat-notice").is_none());
 }
 
 #[gpui_kit::test]
@@ -5794,6 +5749,7 @@ fn a_sent_files_mention_reads_as_a_chip_in_the_transcript(cx: &mut TestAppContex
                     name: "notes.md".into(),
                     uri: "file:///worktree/notes.md".into(),
                     mime_type: None,
+                    size: 0,
                 },
                 kg_domain::Attachment::Mention {
                     of: kg_domain::MentionOf::Thread,
@@ -5809,5 +5765,651 @@ fn a_sent_files_mention_reads_as_a_chip_in_the_transcript(cx: &mut TestAppContex
         label(cx, window, "chat-file-1-1"),
         "Thread Fix the picker",
         "a thread the prompt names reads as its own kind of chip"
+    );
+}
+
+#[gpui_kit::test]
+fn a_file_over_the_limit_is_refused_with_its_size(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("huge.bin");
+    std::fs::write(&file, vec![0_u8; 9 * 1024 * 1024]).unwrap();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.run_until_parked();
+    let notice = value_of(cx, window, "chat-notice").unwrap_or_default();
+    assert!(notice.contains("the limit is 8 MB"), "{notice}");
+    assert!(!shows(cx, window, "chat-attach-item-0"));
+}
+
+#[gpui_kit::test]
+fn a_file_paste_attaches_it(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("pasted.txt");
+    std::fs::write(&file, "copied\n").unwrap();
+    let item = ClipboardItem {
+        entries: vec![gpui_kit::ClipboardEntry::ExternalPaths(ExternalPaths(
+            vec![file].into(),
+        ))],
+    };
+    cx.update(|cx| cx.write_to_clipboard(item));
+    click(cx, window, "chat-prompt");
+    press_key(cx, window, "secondary-v");
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    assert_eq!(
+        value_of(cx, window, "chat-attach-item-0").as_deref(),
+        Some("pasted.txt, 7 B")
+    );
+}
+
+#[gpui_kit::test]
+fn a_long_name_ends_before_its_remove_control(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data
+        .path()
+        .join("this-is-a-very-long-file-name-that-keeps-going.txt");
+    std::fs::write(&file, "hello\n").unwrap();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    let name = bounds_of(cx, window, "chat-attach-item-0-name");
+    let remove = bounds_of(cx, window, "chat-attach-remove-0");
+    assert!(
+        name.origin.x + name.size.width <= remove.origin.x + gpui_kit::px(0.5),
+        "a long name is cut clear of the remove control"
+    );
+}
+
+#[gpui_kit::test]
+fn a_pasted_image_over_the_limit_is_refused_in_the_box(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, Vec::new());
+    let over = usize::try_from(kg_domain::ATTACHMENT_MAX_BYTES + 1).expect("a size that fits");
+    let bytes = vec![0_u8; over];
+    let image = Image::from_bytes(ImageFormat::Png, bytes);
+    cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_image(&image)));
+    click(cx, window, "chat-prompt");
+    press_key(cx, window, "secondary-v");
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
+    let notice = value_of(cx, window, "chat-notice").unwrap_or_default();
+    assert!(notice.contains("the limit is 8 MB"), "{notice}");
+    assert!(
+        !shows(cx, window, "chat-attach-item-0"),
+        "the box holds no copy of an image it refuses"
+    );
+}
+
+// An agent's reply may carry no `messageId`, and neither does a person's message: the next send
+// must still be its own row, with the files it carried, rather than joining the reply.
+#[gpui_kit::test]
+fn a_person_message_after_an_agent_reply_stays_its_own_row(cx: &mut TestAppContext) {
+    let notes = Attachment::File {
+        name: "notes.md".into(),
+        uri: "/tmp/notes.md".into(),
+        mime_type: Some("text/markdown".into()),
+        size: 6,
+    };
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            EventKind::Message {
+                role: Role::Agent,
+                text: "I can see the files.".into(),
+                message_id: None,
+                attachments: Vec::new(),
+            },
+            EventKind::Message {
+                role: Role::User,
+                text: "here is the note".into(),
+                message_id: None,
+                attachments: vec![notes],
+            },
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    assert!(shows(cx, window, "chat-message-words-1"), "the reply");
+    assert!(
+        shows(cx, window, "chat-message-words-2"),
+        "the person's message is its own row, not the reply's words"
+    );
+    assert!(
+        shows(cx, window, "chat-message-attachment-0-notes.md"),
+        "its file is drawn on its own row"
+    );
+}
+
+#[gpui_kit::test]
+fn a_sent_cards_start_on_its_words_own_spine(cx: &mut TestAppContext) {
+    let file = Attachment::File {
+        name: "notes.md".into(),
+        uri: "/tmp/notes.md".into(),
+        mime_type: Some("text/markdown".into()),
+        size: 6,
+    };
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![EventKind::Message {
+            role: Role::User,
+            text: "look at this".into(),
+            message_id: None,
+            attachments: vec![file],
+        }],
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-message-attachment-0-notes.md")
+            && shows(cx, window, "chat-message-words-1")
+    });
+    let card = bounds_of(cx, window, "chat-message-attachment-0-notes.md")
+        .origin
+        .x;
+    let words = bounds_of(cx, window, "chat-message-words-1").origin.x;
+    assert_eq!(
+        card, words,
+        "a card starts on its message's own words, not at the bubble's other edge"
+    );
+}
+
+#[gpui_kit::test]
+fn a_sent_message_draws_its_image_and_file(cx: &mut TestAppContext) {
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    let file = Attachment::File {
+        name: "notes.md".into(),
+        uri: "/tmp/notes.md".into(),
+        mime_type: Some("text/markdown".into()),
+        size: 6,
+    };
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![EventKind::Message {
+            role: Role::User,
+            text: "look".into(),
+            message_id: None,
+            attachments: vec![
+                Attachment::Image {
+                    name: "shot.png".into(),
+                    mime_type: "image/png".into(),
+                    data: png.into(),
+                    uri: Some("/tmp/shot.png".into()),
+                },
+                file,
+            ],
+        }],
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-message-attachment-0-shot.png")
+    });
+    assert!(shows(cx, window, "chat-message-attachment-1-notes.md"));
+}
+
+#[gpui_kit::test]
+fn a_videos_play_mark_sits_at_the_tile_centre_clear_of_its_remove_control(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("clip.mp4");
+    std::fs::write(&file, b"fake video").unwrap();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    let check = |cx: &mut TestAppContext, density: &str| {
+        let tile = bounds_of(cx, window, "chat-attach-item-0");
+        let play = bounds_of(cx, window, "chat-attach-item-0-play");
+        let remove = bounds_of(cx, window, "chat-attach-remove-0");
+        let name = bounds_of(cx, window, "chat-attach-item-0-name");
+        assert!(
+            tile.size.height.as_f32() > 40.,
+            "{density}: a video fills the thumbnail tile, not the short file card"
+        );
+        assert!(
+            (play.center().x - tile.center().x).as_f32().abs() < 1.5,
+            "{density}: the mark sits at the tile's centre"
+        );
+        assert!(
+            play.origin.x + play.size.width <= remove.origin.x + gpui_kit::px(0.5),
+            "{density}: the mark keeps clear of the remove control"
+        );
+        assert!(
+            name.origin.x >= tile.origin.x
+                && name.origin.x + name.size.width
+                    <= tile.origin.x + tile.size.width + gpui_kit::px(0.5)
+                && name.origin.y + name.size.height
+                    <= tile.origin.y + tile.size.height + gpui_kit::px(0.5),
+            "{density}: the name strip lies inside the tile"
+        );
+        assert!(
+            play.origin.y + play.size.height <= name.origin.y + gpui_kit::px(0.5),
+            "{density}: the mark keeps clear of the name and size"
+        );
+    };
+    check(cx, "default");
+    cx.update(|cx| {
+        crate::theme::set_look_for_test(
+            kg_domain::Look {
+                row: 21,
+                control: 18,
+                space: kg_domain::Space {
+                    xs: 3,
+                    sm: 6,
+                    md: 9,
+                    lg: 12,
+                    xl: 18,
+                    xxl: 24,
+                },
+                ..Default::default()
+            },
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    check(cx, "compact");
+}
+
+#[gpui_kit::test]
+fn a_waiting_message_keeps_its_files_and_an_edit_keeps_them(cx: &mut TestAppContext) {
+    let (_kagan, window, data, id) = answering_chat(cx);
+    let file = data.path().join("queued.txt");
+    std::fs::write(&file, "one\n").unwrap();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    click(cx, window, "chat-send");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
+    assert_eq!(
+        value_of(cx, window, "chat-queue-1").as_deref(),
+        Some("queued.txt")
+    );
+    click(cx, window, "chat-queue-edit-1");
+    click(cx, window, "chat-queue-save");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
+    let store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
+    let (_, row) = store
+        .queued_messages()
+        .unwrap()
+        .into_iter()
+        .find(|(thread, _)| *thread == id)
+        .expect("the waiting message");
+    assert_eq!(row.attachments.len(), 1);
+    assert_eq!(row.attachments[0].name(), "queued.txt");
+}
+
+#[gpui_kit::test]
+fn attaching_from_a_terminal_thread_is_refused(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("note.txt");
+    std::fs::write(&file, "hello\n").unwrap();
+    let shell = run_shell(cx);
+    click(cx, window, &format!("thread-{}", shell.0));
+    cx.run_until_parked();
+    let refused = cx
+        .update_window(window, |_, window, cx| {
+            crate::kagan::chat::attach_file(file, window, cx)
+        })
+        .unwrap();
+    assert!(
+        matches!(refused, Err(kg_domain::OpError::NotFound(_))),
+        "a terminal screen has no chat, so the attach is not-found: {refused:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn attaching_from_a_window_without_a_chat_is_refused(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("note.txt");
+    std::fs::write(&file, "hello\n").unwrap();
+    cx.update(crate::about::show);
+    let about = cx
+        .update(|cx| crate::kagan::kagan_windows(cx))
+        .into_iter()
+        .find(|handle| *handle != window)
+        .expect("the About window is open");
+    let refused = cx
+        .update_window(about, |_, window, cx| {
+            crate::kagan::chat::attach_file(file, window, cx)
+        })
+        .unwrap();
+    assert!(
+        matches!(refused, Err(kg_domain::OpError::NotFound(_))),
+        "a window with no chat refuses the attach: {refused:?}"
+    );
+    assert!(!shows(cx, window, "chat-attach-item-0"));
+}
+
+#[gpui_kit::test]
+fn attaching_from_the_main_window_adds_the_file(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("note.txt");
+    std::fs::write(&file, "hello\n").unwrap();
+    let attached = cx
+        .update_window(window, |_, window, cx| {
+            crate::kagan::chat::attach_file(file, window, cx)
+        })
+        .unwrap();
+    assert!(attached.is_ok(), "the main window attaches: {attached:?}");
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+}
+
+#[gpui_kit::test]
+fn clicking_a_sent_file_opens_it_in_the_preview(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let file = data.path().join("notes.md");
+    std::fs::write(&file, "# Notes\n").unwrap();
+    let id = seed_thread(
+        data.path(),
+        vec![EventKind::Message {
+            role: Role::User,
+            text: "read this".into(),
+            message_id: None,
+            attachments: vec![Attachment::File {
+                name: "notes.md".into(),
+                uri: file.display().to_string(),
+                mime_type: Some("text/markdown".into()),
+                size: 8,
+            }],
+        }],
+    );
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-message-attachment-0-notes.md")
+    });
+    assert_eq!(
+        hint_of(cx, window, "chat-message-attachment-0-notes.md").as_deref(),
+        Some("Opens in Preview"),
+        "a card that opens on click says so"
+    );
+    click(cx, window, "chat-message-attachment-0-notes.md");
+    wait_until(cx, |cx| shows(cx, window, "right-tab-preview"));
+    wait_until(cx, |cx| shows(cx, window, "preview-markdown-rows"));
+}
+
+#[gpui_kit::test]
+fn dropping_a_file_attaches_it(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("dropped.md");
+    std::fs::write(&file, "# notes\n").unwrap();
+    let position = bounds_of(cx, window, "chat-box").center();
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_event(
+            FileDropEvent::Entered {
+                position,
+                paths: ExternalPaths(vec![file.clone()].into()),
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(FileDropEvent::Submit { position }.to_platform_input(), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+}
+
+#[gpui_kit::test]
+fn pasting_an_image_attaches_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, Vec::new());
+    let png = [
+        0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, b'I', b'H', b'D',
+        b'R', 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+        0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, b'I', b'D', b'A', b'T', 0x78, 0x9c, 0x63, 0xfc,
+        0xcf, 0xc0, 0x50, 0x0f, 0x00, 0x04, 0x85, 0x01, 0x80, 0x84, 0xa9, 0x8c, 0x21, 0x00, 0x00,
+        0x00, 0x00, b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82,
+    ];
+    let image = Image::from_bytes(ImageFormat::Png, png.to_vec());
+    cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_image(&image)));
+    click(cx, window, "chat-prompt");
+    press_key(cx, window, "secondary-v");
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+}
+
+// A refusal belongs to the files that caused it, so taking one back out clears it.
+#[gpui_kit::test]
+fn removing_a_file_clears_the_refusal(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let files: Vec<_> = (0..11)
+        .map(|index| {
+            let path = data.path().join(format!("{index}.txt"));
+            std::fs::write(&path, "x\n").unwrap();
+            path
+        })
+        .collect();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(files.clone()));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
+    click(cx, window, "chat-attach-remove-0");
+    wait_until(cx, |cx| !shows(cx, window, "chat-notice"));
+}
+
+#[gpui_kit::test]
+fn saving_an_empty_waiting_message_says_it_needs_text_or_a_file(cx: &mut TestAppContext) {
+    let (kagan, window, _data, id) = answering_chat(cx);
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("the chat on screen");
+    cx.update_window(window, |_, window, cx| {
+        chat.update(cx, |chat, cx| chat.set_draft("two".into(), window, cx));
+    })
+    .unwrap();
+    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
+    click(cx, window, "chat-send");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
+    click(cx, window, "chat-queue-edit-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-edit"));
+    for _ in 0..3 {
+        cx.simulate_keystrokes(window, "backspace");
+    }
+    click(cx, window, "chat-queue-save");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice")
+            .is_some_and(|text| text == "A message needs text or a file.")
+    });
+    assert_eq!(
+        waiting(&id, cx),
+        ["two"],
+        "a save with no text keeps the message as it was"
+    );
+    cx.simulate_keystrokes(window, "fixed");
+    click(cx, window, "chat-queue-save");
+    wait_until(cx, |cx| waiting(&id, cx) == ["fixed"]);
+    wait_until(cx, |cx| value_of(cx, window, "chat-notice").is_none());
+    click(cx, window, "chat-queue-edit-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-edit"));
+    for _ in 0..5 {
+        cx.simulate_keystrokes(window, "backspace");
+    }
+    click(cx, window, "chat-queue-save");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice")
+            .is_some_and(|text| text == "A message needs text or a file.")
+    });
+    click(cx, window, "chat-queue-cancel");
+    wait_until(cx, |cx| !shows(cx, window, "chat-queue-edit"));
+    click(cx, window, "chat-queue-delete-1");
+    wait_until(cx, |cx| waiting(&id, cx).is_empty());
+    wait_until(cx, |cx| value_of(cx, window, "chat-notice").is_none());
+}
+
+#[gpui_kit::test]
+fn the_attachment_row_keeps_a_gap_above_the_bar(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("note.txt");
+    std::fs::write(&file, "hello\n").unwrap();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    let card = bounds_of(cx, window, "chat-attach-item-0");
+    let bar = bounds_of(cx, window, "chat-attach");
+    let gap = bar.origin.y.as_f32() - (card.origin.y + card.size.height).as_f32();
+    assert!(
+        gap >= 7.5,
+        "the cards keep one 8-point step above the bar, got {gap}"
+    );
+}
+
+#[gpui_kit::test]
+fn the_eleventh_file_is_refused_by_count(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let files: Vec<_> = (0..11)
+        .map(|index| {
+            let path = data.path().join(format!("{index}.txt"));
+            std::fs::write(&path, "x\n").unwrap();
+            path
+        })
+        .collect();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(files.clone()));
+    cx.run_until_parked();
+    let notice = value_of(cx, window, "chat-notice").unwrap_or_default();
+    assert!(notice.contains("up to 10 files"), "{notice}");
+    assert!(shows(cx, window, "chat-attach-item-9"));
+    assert!(!shows(cx, window, "chat-attach-item-10"));
+}
+
+#[gpui_kit::test]
+fn the_plus_menu_attaches_a_file_and_the_x_removes_it(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("note.txt");
+    std::fs::write(&file, "hello\n").unwrap();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    assert_eq!(
+        value_of(cx, window, "chat-attach-item-0"),
+        Some("note.txt, 6 B".to_owned())
+    );
+    click(cx, window, "chat-attach-remove-0");
+    wait_until(cx, |cx| !shows(cx, window, "chat-attach-item-0"));
+}
+
+// A wrapped card row makes the box tall; the menu still opens on its own button, right above it,
+// rather than at the top of the composer.
+#[gpui_kit::test]
+fn the_plus_menu_opens_on_its_button_with_a_wrapped_row(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let files: Vec<_> = (1..=5)
+        .map(|n| {
+            let file = data.path().join(format!("{n}.txt"));
+            std::fs::write(&file, "one\n").unwrap();
+            file
+        })
+        .collect();
+    for (index, file) in files.into_iter().enumerate() {
+        click(cx, window, "chat-attach");
+        click(cx, window, "chat-attach-files");
+        cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+        cx.run_until_parked();
+        wait_until(cx, |cx| {
+            shows(cx, window, &format!("chat-attach-item-{index}"))
+        });
+    }
+    let row = bounds_of(cx, window, "chat-attachments");
+    assert!(
+        row.size.height > row.size.width / 10.,
+        "the cards wrap: {row:?}"
+    );
+    click(cx, window, "chat-attach");
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-files"));
+    let item = bounds_of(cx, window, "chat-attach-files");
+    let plus = bounds_of(cx, window, "chat-attach");
+    assert!(
+        item.origin.x >= plus.origin.x,
+        "the menu starts at the button's own edge: {item:?} against {plus:?}"
+    );
+    let gap = plus.origin.y - item.bottom();
+    assert!(
+        (0.0..=60.0).contains(&gap.as_f32()),
+        "the menu sits on its button, not at the box's top: {gap:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn two_attachments_of_one_name_are_two_cards(cx: &mut TestAppContext) {
+    let one = Attachment::File {
+        name: "same.txt".into(),
+        uri: "/tmp/one/same.txt".into(),
+        mime_type: Some("text/plain".into()),
+        size: 4,
+    };
+    let two = Attachment::File {
+        name: "same.txt".into(),
+        uri: "/tmp/two/same.txt".into(),
+        mime_type: Some("text/plain".into()),
+        size: 4,
+    };
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![EventKind::Message {
+            role: Role::User,
+            text: "two files with the same name".into(),
+            message_id: None,
+            attachments: vec![one, two],
+        }],
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-message-attachment-0-same.txt")
+            && shows(cx, window, "chat-message-attachment-1-same.txt")
+    });
+    assert_eq!(
+        label(cx, window, "chat-message-attachment-0-same.txt"),
+        "same.txt, 4 B, 1 of 2"
+    );
+    assert_eq!(
+        label(cx, window, "chat-message-attachment-1-same.txt"),
+        "same.txt, 4 B, 2 of 2"
+    );
+}
+
+// A person's message is one event of its own: a turn that wrote no agent message between two
+// sends must not join them, or the second message shows the first message's words and its files.
+#[gpui_kit::test]
+fn two_sent_messages_stay_two_rows(cx: &mut TestAppContext) {
+    let notes = Attachment::File {
+        name: "notes.md".into(),
+        uri: "/tmp/notes.md".into(),
+        mime_type: Some("text/markdown".into()),
+        size: 6,
+    };
+    let second = Attachment::File {
+        name: "second.txt".into(),
+        uri: "/tmp/second.txt".into(),
+        mime_type: Some("text/plain".into()),
+        size: 2,
+    };
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            EventKind::Message {
+                role: Role::User,
+                text: "here are the two files".into(),
+                message_id: None,
+                attachments: vec![notes],
+            },
+            EventKind::Message {
+                role: Role::User,
+                text: String::new(),
+                message_id: None,
+                attachments: vec![second],
+            },
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    assert!(shows(cx, window, "chat-message-words-1"));
+    assert!(
+        shows(cx, window, "chat-message-attachment-0-notes.md"),
+        "the first message keeps its own card"
+    );
+    assert!(
+        shows(cx, window, "chat-message-attachment-0-second.txt"),
+        "the second message draws its own card in its own row"
     );
 }

@@ -133,7 +133,12 @@ pub(crate) async fn dispatch_thread(
         | ThreadOp::Paste { .. }
         | ThreadOp::Report { .. }) => terminal_op(this, op, cx).await,
         ThreadOp::Send { id, text } => type_text(this, &id, &text, cx).await,
-        ThreadOp::Steer { id, text, message } => queue::steer(this, &id, text, message, cx).await,
+        ThreadOp::Steer {
+            id,
+            text,
+            message,
+            attachments,
+        } => queue::steer(this, &id, text, attachments, message, cx).await,
         ThreadOp::Queue { id } => queue::list(this, &id, cx),
         ThreadOp::EditQueued { id, message, text } => {
             queue::edit(this, &id, message, text, cx).await
@@ -271,7 +276,7 @@ pub(crate) async fn type_text(
         )));
     }
     if link(this, id, cx)? == kg_domain::Link::Acp {
-        return acp::prompt(this, id, text, cx).await;
+        return acp::prompt(this, id, text, Vec::new(), cx).await;
     }
     terminal::send(this, id.clone(), text, cx).await
 }
@@ -294,9 +299,18 @@ async fn terminal_op(
     };
     if terminal.is_none() && link(this, &id, cx)? == kg_domain::Link::Acp {
         return match &op {
-            ThreadOp::Input { text, .. } => acp::prompt(this, &id, text, cx).await,
+            ThreadOp::Input {
+                text, attachments, ..
+            } => acp::prompt(this, &id, text, attachments.clone(), cx).await,
             _ => Err(acp::not_a_terminal()),
         };
+    }
+    if let ThreadOp::Input { attachments, .. } = &op
+        && !attachments.is_empty()
+    {
+        return Err(OpError::Invalid(
+            "files ride an agent prompt; a terminal thread takes text only".into(),
+        ));
     }
     terminal::run(this, &id, terminal, op, cx)
 }

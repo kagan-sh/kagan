@@ -3,6 +3,7 @@
 
 use std::path::{Component, Path};
 
+use agent_client_protocol::v1::schema::{ContentBlock, ResourceLink};
 use kg_domain::{MentionOf, ThreadId};
 
 /// What one `@` token named.
@@ -27,12 +28,21 @@ pub(super) struct Mention {
 }
 
 impl Mention {
+    pub(super) fn block(&self) -> ContentBlock {
+        ContentBlock::ResourceLink(
+            ResourceLink::new(self.name.clone(), self.uri.clone())
+                .title(self.title.clone())
+                .description(self.description.clone()),
+        )
+    }
+
     pub(super) fn attachment(&self) -> kg_domain::Attachment {
         match self.of {
             None => kg_domain::Attachment::File {
                 name: self.title.clone(),
                 uri: self.uri.clone(),
                 mime_type: None,
+                size: 0,
             },
             Some(of) => kg_domain::Attachment::Mention {
                 of,

@@ -72,7 +72,7 @@ pub(super) struct Shown {
     turn: Turn,
     ready: bool,
     focused: bool,
-    archived: bool,
+    pub(super) archived: bool,
 }
 
 impl Shown {
@@ -136,7 +136,7 @@ pub(super) fn composer(
     let empty = prompt.trim().is_empty();
     let shown = Shown {
         turn: Turn::of(answering, running),
-        ready: running && !empty && view.sending.is_none(),
+        ready: running && (!empty || !view.attachments.is_empty()) && view.sending.is_none(),
         focused: view.prompt.read(cx).focus_handle(cx).is_focused(window),
         archived: view.archived(cx),
     };
@@ -272,7 +272,22 @@ fn boxed(
         .border_color(border)
         .rounded(cx.theme().radius)
         .bg(cx.theme().secondary)
+        .capture_key_down(
+            cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
+                if event.keystroke.key.eq_ignore_ascii_case("v")
+                    && event.keystroke.modifiers.secondary(cx)
+                {
+                    this.paste_files(window, cx);
+                }
+            }),
+        )
+        .on_drop(
+            cx.listener(|this, paths: &gpui_kit::ExternalPaths, window, cx| {
+                this.take_drop(paths, window, cx);
+            }),
+        )
         .child(area(view, !shown.turn.running(), hint, cx))
+        .children(super::attach::row(view, cx))
         .children(command_hint.map(|line| {
             let tip = line.clone();
             div()
@@ -359,6 +374,7 @@ fn toolbar(
         .items_center()
         .gap_2()
         .min_w_0()
+        .children(super::attach::plus(view, shown, cx))
         .children(super::mode::controls(view, shown, window, cx))
         .children(crate::kagan::header::prompt(cx))
         .children(menu)

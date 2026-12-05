@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
     CancelNotification, ContentBlock, InitializeRequest, LoadSessionRequest, McpServer,
-    NewSessionRequest, RequestPermissionRequest, ResourceLink, SessionNotification, TextContent,
+    NewSessionRequest, RequestPermissionRequest, SessionNotification,
 };
 use agent_client_protocol::v1::{ActiveSession, SessionMessage, SessionSetup};
 use agent_client_protocol::{Agent, Channel, Client, Dispatch};
@@ -62,6 +62,7 @@ pub(super) enum AcpEvent {
         id: String,
         restored: Restored,
         options: Vec<ThreadOption>,
+        files: FileSupport,
     },
     /// Every mode and option the agent offers, whole.
     Options(Vec<ThreadOption>),
@@ -97,17 +98,17 @@ pub(super) enum AcpEvent {
     },
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) struct FileSupport {
+    pub(super) images: bool,
+    pub(super) embedded: bool,
+}
+
 #[derive(Debug)]
 pub(super) enum AcpCommand {
-    Prompt {
-        text: String,
-        mentions: Vec<super::mention::Mention>,
-    },
+    Prompt(Vec<ContentBlock>),
     Cancel,
-    SetOption {
-        option: String,
-        value: String,
-    },
+    SetOption { option: String, value: String },
 }
 
 #[derive(Debug)]
@@ -257,6 +258,11 @@ async fn talk(
             .session_capabilities
             .system_prompt
             .is_some();
+        let capabilities = initialized.agent_capabilities.prompt_capabilities;
+        let files = FileSupport {
+            images: capabilities.image,
+            embedded: capabilities.embedded_context,
+        };
         let prompt = guard::prompt(note.as_deref(), advertised);
         let meta = guard::meta(note.as_deref());
         let new = async {
@@ -306,7 +312,7 @@ async fn talk(
             let (session, options) = new.await?;
             (session, Restored::New, options)
         };
-        Ok::<_, AcpError>((session, restored, options))
+        Ok::<_, AcpError>((session, restored, options, files))
     };
     let setup =
         match futures::future::select(Box::pin(handshake), Box::pin(executor.timer(STARTUP))).await
@@ -314,13 +320,14 @@ async fn talk(
             futures::future::Either::Left((result, _)) => result?,
             futures::future::Either::Right(_) => return Err(AcpError::Handshake(STARTUP)),
         };
-    let (mut session, restored, options) = setup;
+    let (mut session, restored, options, files) = setup;
     let id = session.session_id().to_string();
     if events
         .send(AcpEvent::Session {
             id,
             restored,
             options: options.list.clone(),
+            files,
         })
         .await
         .is_err()
@@ -423,9 +430,7 @@ async fn serve(
                 .await;
             }
             Step::Answer(answer) => asking.answered(answer),
-            Step::Command(AcpCommand::Prompt { text, mentions }) => {
-                session.send_prompt_blocks(blocks(text, mentions))?;
-            }
+            Step::Command(AcpCommand::Prompt(prompt)) => session.send_prompt_blocks(prompt)?,
             Step::Command(AcpCommand::Cancel) => {
                 session.connection().send_notification_to(
                     Agent,
@@ -449,20 +454,6 @@ enum Step {
     Command(AcpCommand),
     Answer(Result<String, async_channel::RecvError>),
     Closed,
-}
-
-/// The prompt as the agent receives it: the person's words, then one resource link per file they
-/// named, in the order the words name them.
-fn blocks(text: String, mentions: Vec<super::mention::Mention>) -> Vec<ContentBlock> {
-    let mut blocks = vec![ContentBlock::Text(TextContent::new(text))];
-    blocks.extend(mentions.into_iter().map(|mention| {
-        ContentBlock::ResourceLink(
-            ResourceLink::new(mention.name, mention.uri)
-                .title(mention.title)
-                .description(mention.description),
-        )
-    }));
-    blocks
 }
 
 async fn heard(

@@ -70,6 +70,13 @@ pub enum UiOp {
         #[arg(long, default_value_t = 0)]
         window: u32,
     },
+    /// Attach a file to the shown chat's prompt, as a drop would
+    Attach {
+        /// The file to attach
+        path: PathBuf,
+        #[arg(long, default_value_t = 0)]
+        window: u32,
+    },
     /// Scroll an element by dy pixels: a negative dy scrolls down, a positive dy scrolls up
     Scroll {
         element_id: String,

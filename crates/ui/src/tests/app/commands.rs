@@ -257,6 +257,7 @@ fn type_line(cx: &mut TestAppContext, id: &ThreadId, text: &str) {
             id: id.clone(),
             text: format!("{text}\n"),
             terminal: None,
+            attachments: Vec::new(),
         }),
     );
 }

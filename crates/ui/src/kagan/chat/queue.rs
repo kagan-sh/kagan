@@ -50,8 +50,30 @@ pub(super) fn rows(view: &mut ChatView, cx: &mut Context<ChatView>) -> Option<An
 }
 
 fn line(row: &QueuedMessage, cx: &mut Context<ChatView>) -> AnyElement {
-    let text: SharedString = row.text.clone().into();
-    let full = text.clone();
+    let summary = if row.text.trim().is_empty() {
+        row.attachments
+            .iter()
+            .map(kg_domain::Attachment::name)
+            .collect::<Vec<_>>()
+            .join(", ")
+    } else {
+        row.text.clone()
+    };
+    let text: SharedString = summary.into();
+    let full: SharedString = if row.attachments.is_empty() {
+        text.clone()
+    } else {
+        format!(
+            "{text} · {} {}",
+            row.attachments.len(),
+            if row.attachments.len() == 1 {
+                "file"
+            } else {
+                "files"
+            }
+        )
+        .into()
+    };
     let message = row.id;
     h_flex()
         .id(named(&format!("chat-queue-{message}")))
@@ -180,8 +202,9 @@ impl ChatView {
     // this is what the agent gets next.
     pub(super) fn steer_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.prompt.read(cx).value().trim().to_owned();
-        if text.is_empty() {
-            self.notice = Some("Type a prompt.".into());
+        let attachments = self.attachments();
+        if text.is_empty() && attachments.is_empty() {
+            self.notice = Some("Type a prompt or add a file.".into());
             cx.notify();
             return;
         }
@@ -190,6 +213,7 @@ impl ChatView {
                 id: self.thread.clone(),
                 text: Some(text),
                 message: None,
+                attachments,
             }),
             window,
             cx,
@@ -198,6 +222,7 @@ impl ChatView {
                     this.notice = None;
                     this.prompt
                         .update(cx, |prompt, cx| prompt.set_value("", window, cx));
+                    this.clear_attachments(cx);
                 }
                 Err(error) => this.notice = Some(format!("{error}").into()),
             },
@@ -210,6 +235,7 @@ impl ChatView {
                 id: self.thread.clone(),
                 text: None,
                 message: Some(message),
+                attachments: Vec::new(),
             }),
             window,
             cx,
@@ -280,8 +306,14 @@ impl ChatView {
         };
         let message = editing.message;
         let text = editing.text.read(cx).value().trim().to_owned();
-        if text.is_empty() {
-            self.notice = Some("A message needs text.".into());
+        let holds_files = Workspace::global(cx)
+            .read(cx)
+            .queued(&self.thread)
+            .iter()
+            .find(|row| row.id == message)
+            .is_some_and(|row| !row.attachments.is_empty());
+        if text.is_empty() && !holds_files {
+            self.notice = Some("A message needs text or a file.".into());
             cx.notify();
             return;
         }

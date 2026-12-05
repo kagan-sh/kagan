@@ -87,6 +87,7 @@ async fn a_stopped_thread_refuses_input_on_every_platform(cx: &mut TestAppContex
             id: id.clone(),
             text: "x".into(),
             terminal: None,
+            attachments: Vec::new(),
         }),
         cx,
     )
@@ -126,6 +127,7 @@ async fn a_stopped_thread_keeps_its_screen_and_takes_no_input(cx: &mut TestAppCo
             id: id.clone(),
             text: "x".into(),
             terminal: None,
+            attachments: Vec::new(),
         }),
         cx,
     )
@@ -390,6 +392,7 @@ async fn a_terminal_thread_holds_no_waiting_messages(cx: &mut TestAppContext) {
             id: id.clone(),
             text: Some("x".into()),
             message: None,
+            attachments: Vec::new(),
         }),
     ] {
         let error = op(refused, cx).await.unwrap_err();
@@ -727,12 +730,47 @@ async fn input_to_an_ended_program_is_refused(cx: &mut TestAppContext) {
             id: started.id.clone(),
             text: "x".into(),
             terminal: None,
+            attachments: Vec::new(),
         }),
         cx,
     )
     .await
     .unwrap_err();
     assert!(error.to_string().contains("ended"), "{error}");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_terminal_thread_refuses_files_instead_of_dropping_them(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"stty raw -echo; sleep 30\""), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("thread")
+    };
+    let error = op(
+        Op::Thread(ThreadOp::Input {
+            id: started.id.clone(),
+            text: "look".into(),
+            terminal: None,
+            attachments: vec![Attachment::File {
+                name: "note.txt".into(),
+                uri: "/tmp/note.txt".into(),
+                mime_type: Some("text/plain".into()),
+                size: 6,
+            }],
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("terminal thread takes text only"),
+        "{error}"
+    );
 }
 
 #[cfg(unix)]
@@ -752,6 +790,7 @@ async fn input_past_the_queue_budget_is_refused_as_full(cx: &mut TestAppContext)
                 id: started.id.clone(),
                 text: text.clone(),
                 terminal: None,
+                attachments: Vec::new(),
             }),
             cx,
         )
@@ -763,6 +802,7 @@ async fn input_past_the_queue_budget_is_refused_as_full(cx: &mut TestAppContext)
             id: started.id.clone(),
             text: "x".into(),
             terminal: None,
+            attachments: Vec::new(),
         }),
         cx,
     )
@@ -786,6 +826,7 @@ async fn input_over_the_text_cap_is_invalid_even_to_an_idle_program(cx: &mut Tes
             id: started.id,
             text: "a".repeat(5 << 20),
             terminal: None,
+            attachments: Vec::new(),
         }),
         cx,
     )

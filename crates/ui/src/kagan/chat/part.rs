@@ -431,6 +431,8 @@ impl Transcript {
             && self.turn_seq.is_none_or(|from| self.rows[index].id > from)
         {
             let row = Rc::make_mut(&mut self.rows[index]);
+            // Only an agent streams one message in chunks; a person's message is one event, so
+            // two sends stay apart even when a turn wrote no agent message between.
             let merges = match (&mut row.kind, thought) {
                 (
                     RowKind::Message {
@@ -440,13 +442,22 @@ impl Transcript {
                         ..
                     },
                     false,
-                ) => *seen == role && *seen_id == message_id,
+                ) => role == Role::Agent && *seen == Role::Agent && *seen_id == message_id,
                 (RowKind::Thought(seen), true) => seen.message_id == message_id,
                 _ => false,
             };
             if merges {
                 match &mut row.kind {
-                    RowKind::Message { text: joined, .. } => joined.push_str(text),
+                    RowKind::Message {
+                        text: joined,
+                        attachments: kept,
+                        ..
+                    } => {
+                        joined.push_str(text);
+                        if !attachments.is_empty() {
+                            kept.clone_from(&attachments);
+                        }
+                    }
                     RowKind::Thought(seen) => {
                         seen.text.push_str(text);
                         seen.to = event.at;

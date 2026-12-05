@@ -22,9 +22,10 @@ pub use diff::{
     DiffNote, DiffSide, DiffStatus, GitDetails, ThreadDetails, format_notes,
 };
 pub use event::{
-    Attachment, Event, EventKind, MODE_CATEGORY, MentionOf, ModeRisk, NoticeSeverity, PlanEntry,
-    PlanStatus, Role, ThreadCommand, ThreadOption, ThreadOptionValue, ToolCall, ToolDiff, ToolKind,
-    ToolLocation, ToolOutcome, ToolStatus, TurnOutcome, WorkKind,
+    ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment, Event, EventKind, MODE_CATEGORY, MentionOf,
+    ModeRisk, NoticeSeverity, PlanEntry, PlanStatus, Role, ThreadCommand, ThreadOption,
+    ThreadOptionValue, ToolCall, ToolDiff, ToolKind, ToolLocation, ToolOutcome, ToolStatus,
+    TurnOutcome, WorkKind,
 };
 pub use id::{
     AutomationId, CONVERSATION_MAX, Conversation, ConversationError, EnvironmentId,

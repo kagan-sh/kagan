@@ -224,6 +224,7 @@ fn window_index(op: &UiOp) -> u32 {
         | UiOp::Click { window, .. }
         | UiOp::Type { window, .. }
         | UiOp::Key { window, .. }
+        | UiOp::Attach { window, .. }
         | UiOp::Scroll { window, .. }
         | UiOp::Drag { window, .. }
         | UiOp::Drop { window }
@@ -277,6 +278,11 @@ fn run_op(op: UiOp, window: &mut gpui_kit::Window, cx: &mut App) -> Result<OpRes
         }
         UiOp::Key { keystroke, .. } => {
             crate::ui_dispatch::press(window, &keystroke, cx)?;
+            flush(window, cx);
+            Ok(OpResult::Done)
+        }
+        UiOp::Attach { path, .. } => {
+            crate::kagan::chat::attach_file(path, window, cx)?;
             flush(window, cx);
             Ok(OpResult::Done)
         }
