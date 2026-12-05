@@ -11,6 +11,8 @@ mod render;
 pub(in crate::kagan) use installed::update_outcome;
 mod keyboard;
 mod nav;
+mod open;
+pub(in crate::kagan) use open::{next_control, previous_control};
 mod pages;
 mod plugins;
 pub(super) mod project;
@@ -35,11 +37,11 @@ use kg_core::{Approval, Workspace};
 use kg_domain::{NotifyLevel, PluginId};
 use kg_plugins::PluginHost;
 
+use super::Kagan;
 use super::question;
 use super::rules::RulesEditor;
 use super::surface::mount_error;
 use super::variables::Variables;
-use super::{Kagan, OpenSettings};
 use crate::theme::ThemeState;
 use crate::ui_observe::UiObserveExt as _;
 
@@ -233,87 +235,6 @@ pub(super) fn watch(prefs: &Entity<Prefs>, cx: &mut Context<Kagan>) -> [Subscrip
 }
 
 impl Kagan {
-    pub(super) fn toggle_settings(
-        &mut self,
-        _: &OpenSettings,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.in_settings() {
-            self.leave_settings(window, cx);
-        } else {
-            self.open_settings(window, cx);
-        }
-    }
-
-    pub(crate) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.in_settings() {
-            self.screen.remember_center(window, cx);
-        }
-        self.open_center(super::screen::Center::Settings, window, cx);
-        self.dismiss_thread_menus(cx);
-        // The section list takes the keyboard, so the Keyboard page is two keys away, not a pointer.
-        window.focus(&self.settings.list, cx);
-        self.sync_panels_keeping_widths(window, cx);
-        plugins::sync(&mut self.settings.drafts, window, cx);
-        let rules = self.settings.rules.clone();
-        rules.update(cx, |editor, cx| editor.refresh(window, cx));
-        // A hand edit of the variables file is only seen by a reload, so Settings reads it on open.
-        let variables = self.settings.variables.clone();
-        variables.update(cx, super::variables::Variables::reload);
-        for (id, _) in pages::plugin_entries(cx) {
-            self.mount_settings_view(&id, window, cx);
-        }
-    }
-
-    pub(super) fn manage_plugins(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_settings(window, cx);
-        self.select_section(Category::Installed, window, cx);
-    }
-
-    // Tab or Shift+Tab inside Settings wraps within the page instead of reaching the window behind it.
-    pub(super) fn step_settings(
-        &mut self,
-        next: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let page = self.settings.page.clone();
-        for _ in 0..64 {
-            if next {
-                window.focus_next(cx);
-            } else {
-                window.focus_prev(cx);
-            }
-            if page.contains_focused(window, cx) {
-                return;
-            }
-        }
-        window.focus(&self.settings.list, cx);
-    }
-
-    pub(super) fn close_settings(
-        &mut self,
-        _: &CloseSettings,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.leave_settings(window, cx);
-    }
-
-    pub(super) fn leave_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.in_settings() {
-            return;
-        }
-        ThemeState::global(cx).update(cx, ThemeState::end_preview);
-        self.stop_recording();
-        let work = self.screen.shown().clone();
-        self.open_center(super::screen::Center::Work(work), window, cx);
-        self.announce_questions(window, cx);
-        self.return_focus(super::screen::FocusReturn::Center, window, cx);
-        cx.notify();
-    }
-
     pub(super) fn reconcile_plugin_views(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         plugins::sync(&mut self.settings.drafts, window, cx);
         let entries = pages::plugin_entries(cx);

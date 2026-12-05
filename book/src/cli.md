@@ -2925,6 +2925,8 @@ Commands:
   next-terminal            Move the keyboard to the shown thread's next terminal
   previous-terminal        Move the keyboard to the shown thread's previous terminal
   open-local-link          Open the newest local link the shown thread printed, such as `localhost:3000`, in the system browser
+  focus-next-section       Move the keyboard to the next section: the sidebar, the center, then the right panels
+  focus-previous-section   Move the keyboard to the previous section
   help                     Print this message or the help of the given subcommand(s)
 
 Options:
@@ -3173,6 +3175,30 @@ Options:
 Open the newest local link the shown thread printed, such as `localhost:3000`, in the system browser
 
 Usage: kg window open-local-link
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg window focus-next-section`
+
+```text
+Move the keyboard to the next section: the sidebar, the center, then the right panels
+
+Usage: kg window focus-next-section
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg window focus-previous-section`
+
+```text
+Move the keyboard to the previous section
+
+Usage: kg window focus-previous-section
 
 Options:
   -h, --help

@@ -91,7 +91,7 @@ impl Kagan {
             _release: cx.on_release(release_window),
             _poll: changes::poll_open_changes(cx),
             commands: None,
-            focus_row_on_paint: false,
+            focus_row_on_paint: None,
         };
         this.started(window, cx);
         this
@@ -115,12 +115,13 @@ impl Kagan {
         let newest = self.listed(cx).next().map(|thread| thread.id.clone());
         match newest {
             Some(newest) => {
+                let row = newest.clone();
                 self.select(newest, window, cx);
                 // The keyboard starts on the row, a named control, not in a program: a reader has
                 // an anchor, and a stray keystroke cannot reach a shell. Enter opens the thread.
                 // The row exists only after the sidebar has drawn, so the frame places it.
                 if self.asks.popup.is_none() {
-                    self.focus_row_on_paint = true;
+                    self.focus_row_on_paint = Some(row);
                 }
             }
             None => self.focus_the_list(window, cx),

@@ -228,5 +228,5 @@ pub(crate) struct Kagan {
     _poll: Task<()>,
     commands: Option<commands::CommandList>,
     // The first frame focuses the shown thread's row, once the sidebar has listed it.
-    focus_row_on_paint: bool,
+    focus_row_on_paint: Option<ThreadId>,
 }

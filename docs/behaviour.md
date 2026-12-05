@@ -882,6 +882,12 @@ The macOS menu bar. These shortcuts are not keymap overrides. Quit asks when a p
 - **Changes**: opens the window when it is closed, and shows the command list, the list on thread search, or the list of saved prompts. When the list is open, each switches it to its own view [decision 107] [decision 234].
 - **Shows**: every window command and each enabled plugin's commands, grouped, with the key that runs it from where the keyboard was. A command that cannot run there is greyed with its reason. Enter runs it from there; Escape or a click outside closes the list and gives the keyboard back. Thread search shows the same rows as `kg thread search --archived`, under Threads and Archived; Enter opens the thread at the matched line [decision 107]. Saved prompts lists the same rows as `SavedPromptOp::Search`, starred first. The field searches title and body. Enter sends the selected body into the shown thread and closes the list, or stays open and shows the refusal. Star and Delete change that row. New saved prompt writes a title and a body in the same list [decision 231].
 
+### `FocusNextSection`, `FocusPreviousSection`
+
+- **Allowed when**: a window is open.
+- **Changes**: moves the keyboard to the next or previous named section in the order sidebar, center, right panels. It never lands on a title-bar control, and when the right panel is hidden it opens it first. In Settings it moves to the section list, because Settings covers the window. F6 runs `FocusNextSection` and Shift+F6 runs `FocusPreviousSection`.
+- **Shows**: the shown thread's row in the sidebar, the center's own control (its terminal or chat prompt, the review's patch, or a page's Close), or the selected right tab's header. A section that has nothing to focus moves on to the next one.
+
 ## Activity strip
 
 The strip is the host's. Its one `Op` is `WindowOp::ToggleActivityLog` [decision 196]; the rest the window reads from state it already has [decision 148]. A plugin adds one approved status item to it, which may be a button that runs one of its declared commands [decision 157] [decision 197].

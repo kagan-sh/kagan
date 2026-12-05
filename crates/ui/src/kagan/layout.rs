@@ -106,16 +106,25 @@ pub(super) fn save(key: &str, value: impl Serialize, cx: &mut App) {
     }
 }
 
-fn toggle(
-    id: &'static str,
-    name: &'static str,
+struct ToggleFace {
     open: bool,
     disabled: bool,
     icons: (IconName, IconName),
+}
+
+fn toggle(
+    id: &'static str,
+    name: &'static str,
+    face: ToggleFace,
     action: impl Action + Clone,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
+    let ToggleFace {
+        open,
+        disabled,
+        icons,
+    } = face;
     let icon = if open { icons.0 } else { icons.1 };
     let focus = super::tab_stop(window, cx, SharedString::from(format!("{id}-focus")));
     let button = bar_button(id, name.into(), icon, disabled, action, cx).track_focus(&focus);

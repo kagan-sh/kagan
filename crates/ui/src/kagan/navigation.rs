@@ -76,12 +76,12 @@ impl Kagan {
         }
         let section = self.section(window, cx);
         let target = match (next, section) {
-            (true, Some(Section::Center)) => Section::Right,
-            (true, Some(Section::Left)) => Section::Center,
-            (true, Some(Section::Right) | None) => Section::Left,
-            (false, Some(Section::Right)) => Section::Center,
-            (false, Some(Section::Center)) => Section::Left,
-            (false, Some(Section::Left) | None) => Section::Right,
+            (_, None) if next => Section::Left,
+            (_, None) | (true, Some(Section::Center)) | (false, Some(Section::Left)) => {
+                Section::Right
+            }
+            (true, Some(Section::Left)) | (false, Some(Section::Right)) => Section::Center,
+            (true, Some(Section::Right)) | (false, Some(Section::Center)) => Section::Left,
         };
         match target {
             Section::Left => self.focus_left(window, cx),

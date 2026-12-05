@@ -143,9 +143,11 @@ impl Kagan {
                     } else {
                         "Show sidebar"
                     },
-                    left_shown,
-                    self.in_settings(),
-                    (IconName::PanelLeft, IconName::PanelLeftOpen),
+                    super::ToggleFace {
+                        open: left_shown,
+                        disabled: self.in_settings(),
+                        icons: (IconName::PanelLeft, IconName::PanelLeftOpen),
+                    },
                     ToggleSidebar,
                     window,
                     cx,
