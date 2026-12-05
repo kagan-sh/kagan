@@ -4,9 +4,9 @@ The tables here are generated from the shortcut table that Settings → Keyboard
 read, so the three cannot disagree; change a key in Settings → Keyboard, or with `kg keymap set`.
 The notes around the tables are written by hand.
 
-On Linux and Windows a Cmd chord in the macOS column is Ctrl+Shift: Cmd+N is Ctrl+Shift+N. Alt is the
-Option key on macOS. A row that says **Not set** has no default key: run it from the command list, or
-bind one in Settings → Keyboard.
+On Linux and Windows most Cmd chords become Ctrl+Shift, and a few rows differ: the table says the key
+each platform binds. Alt is the Option key on macOS. A row that says **Not set** has no default key:
+run it from the command list, or bind one in Settings → Keyboard.
 
 Quit (Cmd+Q), Close (Cmd+W), Hide (Cmd+H), Hide Others (Option+Cmd+H) and Minimize (Cmd+M) are the
 macOS menu keys; Zoom is a Window menu action with no chord. Off macOS the five chords use the
@@ -23,9 +23,10 @@ the terminal program.
 | Cmd+- | Ctrl+Shift+- | Smaller terminal text | The window |
 | Cmd+0 | Ctrl+Shift+0 | Actual terminal text size | The window |
 | Cmd+N | Ctrl+Shift+N | New thread | The window |
-| Cmd+Shift+] | Ctrl+Shift+] | Next thread | The window |
-| Cmd+Shift+[ | Ctrl+Shift+[ | Previous thread | The window |
-| Cmd+Alt+J | Ctrl+Shift+Alt+J | Next thread needing you | The window |
+| Ctrl+Tab | Ctrl+Shift+] | Next thread | The window |
+| Ctrl+Shift+Tab | Ctrl+Shift+[ | Previous thread | The window |
+| Cmd+Shift+J | Ctrl+Shift+Alt+J | Next thread needing you | The window |
+| Cmd+Shift+K | Ctrl+Shift+K | Previous thread needing you | The window |
 | Cmd+1 | Ctrl+Shift+1 | Thread 1 | The window |
 | Cmd+2 | Ctrl+Shift+2 | Thread 2 | The window |
 | Cmd+3 | Ctrl+Shift+3 | Thread 3 | The window |
@@ -40,19 +41,20 @@ the terminal program.
 | Cmd+Alt+K | Ctrl+Shift+Alt+K | Skills | The window |
 | Cmd+B | Ctrl+Shift+B | Show or hide left sidebar | The window |
 | Cmd+\ | Ctrl+Shift+\ | Show or hide right sidebar | The window |
-| Cmd+Shift+E | Ctrl+Shift+E | Show or hide activity log | The window |
-| Cmd+Shift+O | Ctrl+Shift+O | Add project | The window |
-| Cmd+Shift+L | Ctrl+Shift+L | Focus sidebar | The window |
+| Cmd+Shift+Y | Ctrl+Shift+E | Show or hide activity log | The window |
+| Cmd+Shift+A | Ctrl+Shift+O | Add project | The window |
+| Cmd+Shift+L | Ctrl+Shift+L | Focus or cycle sections | The window |
+| Ctrl+` | Ctrl+` | Focus terminal | The window |
 | Cmd+Alt+B | Ctrl+Shift+Alt+B | Use built-in sidebar | The window |
 | Cmd+Alt+V | Ctrl+Shift+Alt+V | Use built-in review | The window |
 | Cmd+Alt+N | Ctrl+Shift+Alt+N | Use built-in chat | The window |
-| Cmd+Shift+A | Ctrl+Shift+A | Command list | The window |
-| Cmd+Alt+F | Ctrl+Shift+Alt+F | Search threads… | The window |
+| Cmd+Shift+P | Ctrl+Shift+A | Command list | The window |
+| Cmd+Shift+F | Ctrl+Shift+Alt+F | Search threads… | The window |
 | Cmd+Shift+I | Ctrl+Shift+I | Saved prompts | The window |
 | Cmd+T | Ctrl+Shift+T | New terminal | The window |
 | Cmd+Shift+W | Ctrl+Shift+W | Close terminal | The window |
-| Cmd+Alt+] | Ctrl+Shift+Alt+] | Next terminal | The window |
-| Cmd+Alt+[ | Ctrl+Shift+Alt+[ | Previous terminal | The window |
+| Cmd+Shift+] | Ctrl+Shift+Alt+] | Next terminal | The window |
+| Cmd+Shift+[ | Ctrl+Shift+Alt+[ | Previous terminal | The window |
 | Cmd+Alt+O | Ctrl+Shift+Alt+O | Open local link | The window |
 | Not set | Not set | About kagan | The window |
 | Not set | Not set | Show all | The window |
@@ -66,12 +68,13 @@ the terminal program.
 | --- | --- | --- | --- |
 | Cmd+. | Ctrl+Shift+. | Stop thread | The window |
 | Escape | Escape | Cancel the agent's reply | A chat |
+| Cmd+Enter | Ctrl+Enter | Send chat | A chat |
 | Cmd+Shift+Backspace | Ctrl+Shift+Backspace | Archive thread | The window |
-| Cmd+Shift+P | Ctrl+Shift+P | Pin or unpin thread | The window |
+| Cmd+Shift+D | Ctrl+Shift+P | Pin or unpin thread | The window |
 | Cmd+Shift+M | Ctrl+Shift+M | Thread actions | The window |
 | Cmd+Shift+S | Ctrl+Shift+S | Start again | The window |
 | Cmd+Shift+R | Ctrl+Shift+R | Restore thread | The window |
-| Not set | Not set | Rename thread… | The window |
+| F2 | F2 | Rename thread… | The window |
 | Not set | Not set | Save diagnostics | The window |
 
 ## New thread keys
@@ -98,11 +101,11 @@ the terminal program.
 | Cmd+F | Ctrl+Shift+F | Find in diff | A review |
 | Alt+Z | Alt+Z | Wrap lines | A review |
 | Cmd+G | Ctrl+Shift+G | Next match | A review |
-| Cmd+Alt+G | Ctrl+Shift+Alt+G | Previous match | A review |
+| Cmd+Shift+G | Ctrl+Shift+Alt+G | Previous match | A review |
 
 In the saved prompts list, Cmd+D stars the selected row, Cmd+Alt+Backspace deletes it, Cmd+Alt+N
 starts a new one, and Cmd+Alt+S saves a draft. Escape drops a draft before it closes the list.
-Ctrl+Shift replaces Cmd off macOS.
+Ctrl+Shift replaces Cmd off macOS there.
 
 In the left sidebar, Up and Down move between rows. Enter or Space opens a thread. In the terminal,
 Up and Down go to the program.

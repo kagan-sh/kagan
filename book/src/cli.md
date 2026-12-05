@@ -2905,27 +2905,29 @@ The application menu and the window
 Usage: kg window [OPTIONS] <COMMAND>
 
 Commands:
-  about                    Show the application name and version
-  hide                     Hide kagan
-  hide-others              Hide the other applications
-  show-all                 Show the applications hidden by Hide Others
-  quit                     Quit. Programs still running end
-  minimize                 Minimize the window
-  zoom                     Zoom the window
-  close                    Close the window. Programs keep running
-  next-thread              Open the next visible thread and focus its terminal
-  previous-thread          Open the previous visible thread and focus its terminal
-  thread                   Open the Nth visible thread and focus its terminal
-  next-thread-needing-you  Open the oldest unread thread or question and focus its terminal
-  toggle-review-wrap       Toggle wrapping in the open diff review
-  toggle-activity-log      Show or hide the activity log at the bottom of the window
-  command-list             Open the command list
-  search-threads           Open the command list on thread search
-  saved-prompts            Open the command list on saved prompts
-  next-terminal            Move the keyboard to the shown thread's next terminal
-  previous-terminal        Move the keyboard to the shown thread's previous terminal
-  open-local-link          Open the newest local link the shown thread printed, such as `localhost:3000`, in the system browser
-  help                     Print this message or the help of the given subcommand(s)
+  about                        Show the application name and version
+  hide                         Hide kagan
+  hide-others                  Hide the other applications
+  show-all                     Show the applications hidden by Hide Others
+  quit                         Quit. Programs still running end
+  minimize                     Minimize the window
+  zoom                         Zoom the window
+  close                        Close the window. Programs keep running
+  next-thread                  Open the next visible thread and focus its terminal
+  previous-thread              Open the previous visible thread and focus its terminal
+  thread                       Open the Nth visible thread and focus its terminal
+  next-thread-needing-you      Open the next thread needing you and focus its terminal
+  previous-thread-needing-you  Open the previous thread needing you and focus its terminal
+  focus-terminal               Focus the shown thread's terminal
+  toggle-review-wrap           Toggle wrapping in the open diff review
+  toggle-activity-log          Show or hide the activity log at the bottom of the window
+  command-list                 Open the command list
+  search-threads               Open the command list on thread search
+  saved-prompts                Open the command list on saved prompts
+  next-terminal                Move the keyboard to the shown thread's next terminal
+  previous-terminal            Move the keyboard to the shown thread's previous terminal
+  open-local-link              Open the newest local link the shown thread printed, such as `localhost:3000`, in the system browser
+  help                         Print this message or the help of the given subcommand(s)
 
 Options:
       --json
@@ -3074,9 +3076,33 @@ Options:
 ## `kg window next-thread-needing-you`
 
 ```text
-Open the oldest unread thread or question and focus its terminal
+Open the next thread needing you and focus its terminal
 
 Usage: kg window next-thread-needing-you
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg window previous-thread-needing-you`
+
+```text
+Open the previous thread needing you and focus its terminal
+
+Usage: kg window previous-thread-needing-you
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg window focus-terminal`
+
+```text
+Focus the shown thread's terminal
+
+Usage: kg window focus-terminal
 
 Options:
   -h, --help
