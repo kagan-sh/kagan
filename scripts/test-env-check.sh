@@ -20,6 +20,7 @@ REVIEWED = {
     "KAGAN_LOCALE_TEST": "a test starts itself again as a child with this set",
     "KG_SOCKET": "saved before a test sets it, then restored",
     "KG_UPDATE_CLI": "the developer's switch that rewrites book/src/cli.md",
+    "KG_UPDATE_KEYS": "the developer's switch that rewrites book/src/keys.md",
 }
 
 read = re.compile(r'var(?:_os)?\(\s*"((?:KG|KAGAN)_[A-Z0-9_]*)"')
