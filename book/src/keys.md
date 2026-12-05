@@ -112,17 +112,18 @@ it, and Ctrl alone goes to the terminal program except the few chords the window
 | Cmd+Alt+Backspace | Ctrl+Shift+K, Backspace | Delete saved prompt | The saved prompts list |
 | Cmd+Alt+S | Ctrl+Shift+K, S | Save saved prompt draft | The saved prompts list |
 
-Every saved key lives in `<dataDir>/keymap.json`, one map per context, so the window, a review, a
-chat, the new-thread form and the saved prompts list can each use the same key. kagan reads the file
-again when it changes, so an edit lands without a restart. The file starts at
-[`keymap.example.json`](keymap.example.json): copy it into your data folder as `keymap.json` to
-import it.
+Every saved built-in key lives in `<dataDir>/keymap.json`, one map per context, so the window, a
+review, a chat, the new-thread form and the saved prompts list can each use the same key. A plugin
+command's key is stored with its plugin instead. kagan reads the file again when it changes, so an
+edit lands without a restart. The file starts at [`keymap.example.json`](keymap.example.json): copy
+it into your data folder as `keymap.json` to import it.
 
 Settings → Keyboard groups a row by where it applies. A window key can fire while a panel is open; a
 panel key wins while that panel has the keyboard. A key another action already holds in the same
-context is refused, and **Replace** gives it to the action you just bound. Two actions in contexts
-that can be open at once may share a key; both rows say which surface wins. Escape cancels a chord
-you are recording.
+context is refused, and **Replace** gives it to the action you just bound. A fixed system key such as
+**Quit** or the context-menu key keeps its key in every context, so no row can take it, and a plugin
+command's key is reset on that command's own row. Two actions in contexts that can be open at once
+may share a key; both rows say which surface wins. Escape cancels a chord you are recording.
 
 A key is one chord or two, such as `secondary-k secondary-n`. The recorder waits one second for a
 second key. A window or new-thread shortcut must use Cmd, Alt, Ctrl+Shift, or an F key; a chat or
@@ -137,9 +138,10 @@ Up and Down go to the program.
 
 ## Check the keymap
 
-`kg keymap check` prints every pair of built-in and fixed shortcuts whose keys overlap in a context
-that can be active at once, with both names, and exits non-zero when it finds one.
-`kg keymap check --platform windows` checks the Windows keys on any machine.
+`kg keymap check` prints every pair of built-in shortcuts whose keys overlap in the same context, and
+every saved key a fixed system key owns, with both names, and exits non-zero when it finds one. It
+does not warn about keys in different contexts: Settings does, on both rows, for contexts that can
+be open at once. `kg keymap check --platform windows` checks the Windows keys on any machine.
 
 ## Change a key
 
@@ -162,6 +164,6 @@ To take the key off a built-in shortcut, remove it in Settings → Keyboard, or 
 `kg keymap remove <shortcut>`. `kg keymap set <shortcut> "" --reset` puts its default key back.
 `kg keymap reset` drops every saved key; `kg keymap reset <context>` drops one context's.
 `kg keymap import` prints what changes and refuses a key another shortcut holds, unless `--force`.
-Settings → Keyboard has **Export…**, **Import…** and **Reset all**.
+Settings → Keyboard has **Export…**, **Import…**, **Reset all** and **Reset this context**.
 
 Settings → Keyboard lists plugin commands under the plugin name.

@@ -208,10 +208,11 @@ fn a_plugin_command_binds_in_settings_and_its_key_runs_it(cx: &mut TestAppContex
     wait_until(cx, |cx| nav_note(cx, window, "probe").is_some());
     assert_eq!(
         nav_note(cx, window, "probe"),
-        Some(format!(
-            "{} is already used by Show in Navigator.",
-            keycap("secondary-alt-y")
-        ))
+        Some("Show in Navigator is a plugin command. Reset its key on its row first.".to_owned())
+    );
+    assert!(
+        !present(cx, window, &format!("{}-replace", nav("probe"))),
+        "a plugin command key offered Replace"
     );
     assert_eq!(plugin_keys(cx)[format!("{NAVIGATOR}:probe")], Value::Null);
 

@@ -33,6 +33,17 @@ pub(in crate::kagan) struct Recorder {
     replace: Option<(String, String)>,
 }
 
+impl Recorder {
+    /// The epoch only grows, so a timer left by an earlier recording cannot end a new one early.
+    fn anew(&self, recording: Option<(String, Subscription)>) -> Self {
+        Self {
+            recording,
+            epoch: self.epoch,
+            ..Self::default()
+        }
+    }
+}
+
 struct Shortcut {
     target: KeymapAction,
     id: String,
@@ -130,6 +141,9 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
             group(format!("shortcuts-plugin-{}", plugin.0), name, rows),
             false,
         ));
+    }
+    if let Some(notice) = super::keymap_file::notice(cx) {
+        out.insert(0, notice);
     }
     out.push(super::keymap_file::group(window, cx));
     out
@@ -414,10 +428,7 @@ impl Kagan {
                 cx.stop_propagation();
             }
         });
-        self.settings.keyboard = Recorder {
-            recording: Some((action, intercept)),
-            ..Recorder::default()
-        };
+        self.settings.keyboard = self.settings.keyboard.anew(Some((action, intercept)));
         cx.notify();
     }
 
@@ -524,18 +535,23 @@ impl Kagan {
             this.update(cx, |this, cx| {
                 let message = match result {
                     Err(OpError::Conflict(owner)) => {
-                        let fixed = FIXED_KEYS.iter().any(|key| key.name == owner);
-                        if !fixed {
-                            this.settings.keyboard.replace =
-                                key.clone().map(|key| (action.clone(), key));
-                        }
                         let chord = key.as_deref().unwrap_or_default();
-                        if fixed {
+                        if FIXED_KEYS.iter().any(|key| key.name == owner) {
                             format!(
                                 "{} belongs to {owner}, a fixed system key.",
                                 crate::kagan::controls::keys_text(&parse(chord))
                             )
+                        } else if matches!(
+                            KeymapAction::parse(&owner),
+                            Ok(KeymapAction::Plugin { .. })
+                        ) {
+                            format!(
+                                "{} is a plugin command. Reset its key on its row first.",
+                                label(&labels(cx), &owner)
+                            )
                         } else {
+                            this.settings.keyboard.replace =
+                                key.clone().map(|key| (action.clone(), key));
                             taken(chord, &label(&labels(cx), &owner))
                         }
                     }
@@ -554,6 +570,6 @@ impl Kagan {
     }
 
     pub(super) fn stop_recording(&mut self) {
-        self.settings.keyboard = Recorder::default();
+        self.settings.keyboard = self.settings.keyboard.anew(None);
     }
 }

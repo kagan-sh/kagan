@@ -185,6 +185,9 @@ async fn import(
     })?;
     validate(&imported)?;
     let platform = KeyPlatform::host();
+    if let Some(fixed) = fixed_collision(&imported, platform) {
+        return Err(OpError::Conflict(fixed));
+    }
     let found = collisions(&imported, platform);
     if !found.is_empty() && !force {
         return Err(OpError::Conflict(found[0].clone()));
@@ -461,7 +464,16 @@ pub(crate) fn keymap_conflict(
         .filter(|(_, name, other)| name != action && context == *other)
         .map(|(keys, name, _)| (keys, name))
         .collect();
-    kg_domain::conflict(&taken, &entered)
+    kg_domain::conflict(&taken, &entered).or_else(|| fixed_conflict(&entered, platform))
+}
+
+/// A fixed key belongs to the OS or the window in every context, so a deeper surface can never
+/// take it.
+fn fixed_conflict(entered: &[String], platform: KeyPlatform) -> Option<String> {
+    kg_domain::FIXED_KEYS.iter().find_map(|key| {
+        let fixed = keys_for(key.chord(platform), platform)?;
+        kg_domain::overlaps(&fixed, entered).then(|| key.name.to_owned())
+    })
 }
 
 fn context_for(action: &str, overrides: &kg_domain::Keymap) -> KeyContext {
@@ -473,28 +485,34 @@ fn context_for(action: &str, overrides: &kg_domain::Keymap) -> KeyContext {
     })
 }
 
-/// Every key the window binds: each built-in's saved override or its default for `platform`, and
-/// the fixed keys. An empty chord is left out, and a saved chord the machine cannot read falls
-/// back to the default, as the window does.
+/// Every built-in's saved override or its default for `platform`, in its own context. An empty
+/// chord is left out, and a saved chord the machine cannot read falls back to the default, as the
+/// window does. Fixed keys are separate: no context can take one.
 fn effective(
     overrides: &kg_domain::Keymap,
     platform: KeyPlatform,
 ) -> Vec<(Vec<String>, String, KeyContext)> {
-    let table = SHORTCUTS.iter().filter_map(|shortcut| {
-        let default = kg_domain::default_chord(shortcut.name, platform).unwrap_or_default();
-        let context = context_for(shortcut.name, overrides);
-        let chord = match overrides.binding(shortcut.name) {
-            Some("") => return None,
-            Some(saved) if keys_for(saved, platform).is_some() => saved,
-            _ => &default,
-        };
-        keys_for(chord, platform).map(|keys| (keys, shortcut.name.to_owned(), context))
-    });
-    let fixed = kg_domain::FIXED_KEYS.iter().filter_map(|key| {
-        keys_for(key.chord(platform), platform)
-            .map(|keys| (keys, key.name.to_owned(), kg_domain::KeyContext::Window))
-    });
-    table.chain(fixed).collect()
+    SHORTCUTS
+        .iter()
+        .filter_map(|shortcut| {
+            let default = kg_domain::default_chord(shortcut.name, platform).unwrap_or_default();
+            let context = context_for(shortcut.name, overrides);
+            let chord = match overrides.binding(shortcut.name) {
+                Some("") => return None,
+                Some(saved) if keys_for(saved, platform).is_some() => saved,
+                _ => &default,
+            };
+            keys_for(chord, platform).map(|keys| (keys, shortcut.name.to_owned(), context))
+        })
+        .collect()
+}
+
+/// The first saved key in `keymap` a fixed key owns, named by that fixed key.
+fn fixed_collision(keymap: &kg_domain::Keymap, platform: KeyPlatform) -> Option<String> {
+    keymap.bindings.values().flatten().find_map(|(_, key)| {
+        let entered = keys_for(key, platform)?;
+        fixed_conflict(&entered, platform)
+    })
 }
 
 fn keys_for(chord: &str, platform: KeyPlatform) -> Option<Vec<String>> {
@@ -525,6 +543,9 @@ pub(crate) fn collisions(overrides: &kg_domain::Keymap, platform: KeyPlatform) -
                 };
                 found.push(format!("{}: {name} and {other}", short.join(" ")));
             }
+        }
+        if let Some(fixed) = fixed_conflict(keys, platform) {
+            found.push(format!("{}: {name} and {fixed}", keys.join(" ")));
         }
     }
     found

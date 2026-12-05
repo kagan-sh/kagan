@@ -1,9 +1,13 @@
+use std::time::Duration;
+
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use kg_domain::{FIXED_KEYS, KeyPlatform, KeymapOp, Op};
 
-use super::{aria_label, bound_keycap, run_op, try_op};
-use crate::tests::kagan::{chord, click, label, open, present, press_key, shows, wait_until};
+use super::{aria_label, bound_keycap, keyboard_with_navigator, run_op, try_op};
+use crate::tests::kagan::{
+    chord, click, label, open, present, press_key, shows, shows_within, wait_until,
+};
 use crate::tests::sidebar::layout::span;
 
 #[gpui_kit::test]
@@ -334,6 +338,85 @@ fn a_fixed_system_key_is_refused_without_a_replace_button(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+fn a_saved_prompt_key_cannot_take_a_fixed_key(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-keyboard");
+    click(cx, window, "shortcut-NewSavedPrompt-key");
+    let quit = FIXED_KEYS
+        .iter()
+        .find(|key| key.name == "Quit kagan")
+        .expect("Quit is a fixed key");
+    cx.simulate_keystrokes(window, quit.chord(KeyPlatform::host()));
+    cx.executor().advance_clock(Duration::from_millis(1100));
+    cx.run_until_parked();
+    let note = label(cx, window, "setting-row-NewSavedPrompt-note");
+    assert!(note.contains("fixed system key"), "{note:?}");
+    assert!(
+        !present(cx, window, "shortcut-NewSavedPrompt-replace"),
+        "a fixed key offers Replace on a deeper surface"
+    );
+}
+
+#[gpui_kit::test]
+fn a_plugin_command_key_is_not_offered_as_replace(cx: &mut TestAppContext) {
+    let (window, _data) = keyboard_with_navigator(cx);
+    click(cx, window, "setting-row-NewThread");
+    click(cx, window, "shortcut-NewThread-key");
+    cx.simulate_keystrokes(window, "secondary-alt-y");
+    cx.executor().advance_clock(Duration::from_millis(1100));
+    cx.run_until_parked();
+    let note = label(cx, window, "setting-row-NewThread-note");
+    assert!(
+        note.contains("Show in Navigator is a plugin command"),
+        "{note:?}"
+    );
+    assert!(
+        !present(cx, window, "shortcut-NewThread-replace"),
+        "a plugin command key offered Replace"
+    );
+}
+
+#[gpui_kit::test]
+fn a_stale_recorder_timer_does_not_finish_a_new_recording_early(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-keyboard");
+    click(cx, window, "shortcut-NewThread-key");
+    cx.simulate_keystrokes(window, "cmd-k");
+    // The first recording's timer is still alive when the second recording begins.
+    cx.executor().advance_clock(Duration::from_millis(600));
+    cx.run_until_parked();
+    click(cx, window, "settings-section-general");
+    click(cx, window, "settings-section-keyboard");
+    click(cx, window, "shortcut-NewThread-key");
+    cx.simulate_keystrokes(window, "cmd-j");
+    cx.executor().advance_clock(Duration::from_millis(500));
+    cx.run_until_parked();
+    let binding = cx.update(|cx| {
+        kg_core::Workspace::global(cx)
+            .read(cx)
+            .keymap()
+            .binding("NewThread")
+            .map(str::to_owned)
+    });
+    assert_eq!(
+        binding, None,
+        "a stale timer saved the first key of the new chord"
+    );
+    cx.simulate_keystrokes(window, "cmd-n");
+    cx.run_until_parked();
+    let binding = cx.update(|cx| {
+        kg_core::Workspace::global(cx)
+            .read(cx)
+            .keymap()
+            .binding("NewThread")
+            .map(str::to_owned)
+    });
+    assert_eq!(binding.as_deref(), Some("cmd-j cmd-n"));
+}
+
+#[gpui_kit::test]
 fn reset_this_context_drops_only_that_context(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     for (action, key) in [("NewThread", "secondary-j"), ("NewSavedPrompt", "f9")] {
@@ -374,6 +457,42 @@ fn an_unreadable_keymap_file_is_reported_where_it_is_fixed(cx: &mut TestAppConte
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-keyboard");
     assert!(present(cx, window, "setting-row-keymap-unreadable"));
+    assert!(
+        shows_within(
+            cx,
+            window,
+            "setting-row-keymap-unreadable",
+            "settings-group-keymap-error"
+        ),
+        "the damaged file is not at the top of Keyboard"
+    );
+    assert!(
+        !shows_within(
+            cx,
+            window,
+            "setting-row-keymap-unreadable",
+            "settings-group-keymap-file"
+        ),
+        "the damaged file is still in the Keymap file group"
+    );
     let note = label(cx, window, "setting-row-keymap-unreadable-note");
     assert!(note.contains("not a keymap"), "{note:?}");
+    assert!(
+        note.contains("defaults or the last keys kagan read"),
+        "{note:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn the_context_picker_is_the_same_height_as_the_reset_button(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-keyboard");
+    let picker = height_of(cx, window, "keymap-reset-context-select");
+    let reset = height_of(cx, window, "shortcut-keymap-reset-context-reset");
+    assert!(
+        (picker - reset).abs() < 0.5,
+        "picker {picker} px, reset {reset} px"
+    );
+    assert!((picker - 24.).abs() < 0.5, "picker {picker} px");
 }

@@ -1,6 +1,6 @@
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::searchable_list::{SearchableListItem, SearchableVec};
 use gpui_kit::component::select::{Select, SelectState};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::{
     App, Context, ElementId, Entity, IntoElement, ParentElement as _, PathPromptOptions, Role,
     SharedString, Styled as _, Window, div, px,
@@ -22,7 +22,7 @@ pub(super) fn group(window: &mut Window, cx: &mut Context<Kagan>) -> Group {
         "Export…",
         window,
         cx,
-        move |_, window, cx| Kagan::export_keymap(window, cx),
+        move |_, _, cx| Kagan::export_keymap(cx),
     );
     let import = button(
         "keymap-import",
@@ -30,7 +30,7 @@ pub(super) fn group(window: &mut Window, cx: &mut Context<Kagan>) -> Group {
         "Import…",
         window,
         cx,
-        move |_, window, cx| Kagan::import_keymap(window, cx),
+        move |_, _, cx| Kagan::import_keymap(cx),
     );
     let reset = button(
         "keymap-reset",
@@ -43,7 +43,8 @@ pub(super) fn group(window: &mut Window, cx: &mut Context<Kagan>) -> Group {
     let contexts = context_state(window, cx);
     let chosen = contexts.clone();
     let picker = Select::new(&contexts)
-        .id("keymap-reset-context-select")
+        .id("keymap-reset-context-select-input")
+        .small()
         .menu_width(px(200.))
         .placeholder("Choose a context")
         .accessibility_label("Context to reset");
@@ -70,7 +71,7 @@ pub(super) fn group(window: &mut Window, cx: &mut Context<Kagan>) -> Group {
         .child(picker)
         .child(reset_context)
         .into_any_element();
-    let mut rows = vec![
+    let rows = vec![
         row(
             "keymap-export",
             "Export keymap…",
@@ -96,14 +97,23 @@ pub(super) fn group(window: &mut Window, cx: &mut Context<Kagan>) -> Group {
             control,
         ),
     ];
-    if let Some(error) = Workspace::global(cx).read(cx).keymap_error() {
-        rows.insert(0, unreadable(error, cx));
-    }
     row_group("keymap-file", "Keymap file", rows)
 }
 
+/// A damaged file is reported above the shortcuts it did not load, where the person looks first.
+pub(super) fn notice(cx: &App) -> Option<Group> {
+    let error = Workspace::global(cx).read(cx).keymap_error()?.to_owned();
+    Some(row_group(
+        "keymap-error",
+        "Keymap",
+        vec![unreadable(&error, cx)],
+    ))
+}
+
 fn unreadable(error: &str, cx: &App) -> Row {
-    let note = format!("{error} The defaults are in use. Fix or delete the file.");
+    let note = format!(
+        "{error} The defaults or the last keys kagan read are in use. Fix or delete the file."
+    );
     let mut row = row(
         "keymap-unreadable",
         "Keymap file could not be read",
@@ -160,8 +170,7 @@ fn context_state(window: &mut Window, cx: &mut Context<Kagan>) -> Entity<Context
 }
 
 impl Kagan {
-    fn export_keymap(window: &mut Window, cx: &mut Context<Kagan>) {
-        let _ = window;
+    fn export_keymap(cx: &mut Context<Kagan>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -201,8 +210,7 @@ impl Kagan {
         .detach();
     }
 
-    fn import_keymap(window: &mut Window, cx: &mut Context<Kagan>) {
-        let _ = window;
+    fn import_keymap(cx: &mut Context<Kagan>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
