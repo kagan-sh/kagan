@@ -25,4 +25,4 @@ crates/ui/src/kagan/chat/part.rs 691
 # Cost: the chat refine pass went from the merged 95619 to 95679 (+60): a tool row keeps the output line count and the diff body it used to read whole on every frame, from one diff pass. Decision 302 records it.
 # Cost: product Rust went from main's 95678 to 95754 (+76): the chat guard's note in a claude chat's session and the two tools it refuses, the option menu's one left edge and its row insets, and the tests that hold them. Decisions 303 and 304 record it.
 # Cost: product Rust went from main's 95754 to 95857 (+103): the Linux Browser asks a page for its address again while the view is idle, until the load commits or a newer address replaces it, and the page reports its requests, its commit and its navigations in flight. Decision 164 records it.
-# Cost: the signal lane went from main's 95766 to 96305 (+539): the child outcome type, the parent inbox and its read, the run options and the queued send's reply. Decision 312 records it.
+# Cost: the signal lane went from main's 95766 to 96305 (+539): the child outcome type, the parent inbox and its read, the run options and the queued send's reply. Decision 313 records it.

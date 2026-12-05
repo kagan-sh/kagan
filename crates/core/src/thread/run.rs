@@ -315,9 +315,9 @@ fn created_with(notices: Vec<String>) -> Vec<EventKind> {
 // answers is already failed by its own 30 s deadline; this is the backstop for everything after it.
 const OPTIONS_WAIT: Duration = Duration::from_secs(35);
 
-/// Sets the options a run asked for, once the agent has said which it offers, so the first prompt
-/// cannot race the choice. An option or value the agent does not offer ends the run here, with the
-/// agent's own list in the error.
+// Sets the options a run asked for, once the agent has said which it offers, so the first prompt
+// cannot race the choice. An option or value the agent does not offer ends the run here, with the
+// agent's own list in the error.
 pub(crate) async fn choose(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
@@ -398,7 +398,6 @@ async fn offered(
         .ok_or_else(|| OpError::Failed("the agent offered no options".into()))
 }
 
-/// The options the agent offers, now or in the next options event, or the reason it ended first.
 async fn wait_for(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
@@ -458,8 +457,8 @@ async fn wait_for(
     }
 }
 
-/// Ends a run whose options were refused, the way a start that fails ends: the agent is gone and
-/// the thread is `failed` with the reason.
+// Ends a run whose options were refused, the way a start that fails ends: the agent is gone and
+// the thread is `failed` with the reason.
 async fn failed(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Product Rust line ceilings. A count may grow up to its ceiling, never past it.
+# Product Rust line ceilings. A count may grow up to its ceiling, never past it. No dead_code allow or expect anywhere under crates.
 set -eu
 
 cd "$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
@@ -98,6 +98,11 @@ END {
   }
 }
 ' "$budget"
+
+dead=$(git grep -nE '#!?\[(cfg_attr\(.*, *)?(allow|expect)\(([^)]*[^A-Za-z_])?dead_code' -- 'crates/*.rs' || true)
+if [ -n "$dead" ]; then
+  printf '%s\n' "$dead" | sed 's/^/size-budget: dead_code allow or expect; delete the dead item instead: /' >> "$fails"
+fi
 
 if [ -s "$fails" ]; then
   sort "$fails" >&2

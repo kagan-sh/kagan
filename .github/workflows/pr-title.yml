@@ -24,3 +24,27 @@ jobs:
             echo "::error::The squash commit on main takes the PR title. Use 'type(scope)?: summary', for example 'fix: keep the sidebar width'. Got: $TITLE"
             exit 1
           fi
+          if [ "${#TITLE}" -ge 70 ]; then
+            echo "::error::The PR title is ${#TITLE} characters; keep it under 70. Got: $TITLE"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event.pull_request.user.login != 'dependabot[bot]'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Follow the PR template
+        # Dependabot writes its own body, so the template check skips it.
+        if: github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s' "$BODY" | sh scripts/pr-body-check.sh
+      - name: Say a behaviour change in docs/behaviour.md
+        if: github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -o pipefail
+          git diff --name-only --diff-filter=d "origin/${BASE_REF}...HEAD" | sh scripts/behaviour-check.sh

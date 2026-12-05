@@ -47,7 +47,7 @@ use crate::{Requester, Thread, Workspace};
 
 use archive::{archive, delete, unarchive};
 
-/// The thread reads that wait for something to happen: an event, a turn's end, or the inbox.
+// The thread reads that wait for something to happen: an event, a turn's end, or the inbox.
 pub(crate) fn blocking(
     workspace: &Entity<Workspace>,
     op: ThreadOp,
@@ -66,8 +66,8 @@ pub(crate) fn blocking(
     }
 }
 
-/// Starts a run, and sets the agent options it names before returning, so the caller's first
-/// message cannot race them.
+// Starts a run, and sets the agent options it names before returning, so the caller's first
+// message cannot race them.
 pub(crate) fn run_with_options(
     workspace: &Entity<Workspace>,
     run: RunOp,

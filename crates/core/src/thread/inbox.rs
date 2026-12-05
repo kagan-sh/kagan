@@ -9,12 +9,12 @@ use crate::host::database::Result;
 use crate::workspace::missing;
 use crate::{Workspace, WorkspaceEvent};
 
-/// How long a wait keeps collecting after one outcome lands, so children that finish together are
-/// read in one call.
+// How long a wait keeps collecting after one outcome lands, so children that finish together are
+// read in one call.
 const SETTLE: Duration = Duration::from_secs(2);
 
-/// Reads and clears the thread's outcomes, or with `wait_ms` blocks up to that long for the first
-/// one. One call covers every child, so a parent never polls.
+// Reads and clears the thread's outcomes, or with `wait_ms` blocks up to that long for the first
+// one. One call covers every child, so a parent never polls.
 pub(crate) fn read(
     workspace: &Entity<Workspace>,
     id: ThreadId,
@@ -56,7 +56,6 @@ pub(crate) fn read(
     })
 }
 
-/// Waits for a report, or for the end of the wait. False when the end came first.
 async fn woke(
     received: &async_channel::Receiver<()>,
     end: std::time::Instant,
@@ -67,7 +66,6 @@ async fn woke(
     woke_briefly(received, wait, cx).await
 }
 
-/// Waits for a report or for `wait`, whichever comes first.
 async fn woke_briefly(
     received: &async_channel::Receiver<()>,
     wait: Duration,
