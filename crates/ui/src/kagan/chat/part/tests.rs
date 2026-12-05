@@ -754,30 +754,150 @@ fn interleaved_streams_draw_one_whole_message_and_one_group() {
     );
 }
 
+// `claude`'s adapter gives one assistant message one id for its thought chunks and its text
+// chunks, so the two streams share an id: they must still be two rows.
+#[test]
+fn a_message_and_a_thought_never_join_under_one_id() {
+    for thought_first in [true, false] {
+        let mut transcript = Transcript::default();
+        transcript.absorb(&event(1, EventKind::TurnStarted));
+        let thought = EventKind::Thought {
+            text: " private".into(),
+            message_id: Some("msg_one".into()),
+        };
+        let message = EventKind::Message {
+            role: Role::Agent,
+            text: "the answer".into(),
+            message_id: Some("msg_one".into()),
+            attachments: Vec::new(),
+        };
+        let chunks = if thought_first {
+            [thought, message]
+        } else {
+            [message, thought]
+        };
+        for (index, kind) in chunks.into_iter().enumerate() {
+            transcript.absorb(&event(2 + index as u64, kind));
+        }
+        let said: Vec<&str> = transcript
+            .rows
+            .iter()
+            .filter_map(|row| match &row.kind {
+                RowKind::Message { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            said,
+            ["the answer"],
+            "the thought's id never makes its text a message (thought first: {thought_first})"
+        );
+        let turn = transcript
+            .rows
+            .iter()
+            .find_map(|row| match &row.kind {
+                RowKind::Turn(turn) => Some(turn.as_ref()),
+                _ => None,
+            })
+            .expect("the turn's group");
+        assert_eq!(
+            turn.members.len(),
+            1,
+            "one thought step (thought first: {thought_first})"
+        );
+        let RowKind::Thought(thought) = &turn.members[0].kind else {
+            panic!("the thought step");
+        };
+        assert_eq!(
+            thought.text, " private",
+            "the message's id never appends its text to the thought (thought first: {thought_first})"
+        );
+    }
+}
+
+// The log writes a run of one stream's chunks as one event, so a reload reads fewer, longer
+// chunks than the stream did: the rows must come out the same.
 #[test]
 fn a_reload_of_the_stored_events_draws_the_same_rows() {
-    // The chat rebuilds its transcript from the log, so every stored event comes back one at a
-    // time: each chunk keeps the message id of its own stream, and the rows must come out the same.
-    let live = interleaved_turn();
-    let mut reloaded = Transcript::default();
-    let mut stored = vec![event(3254, EventKind::TurnStarted)];
-    stored.extend(interleaved(3255..));
-    stored.push(event(
-        3272,
-        EventKind::TurnEnded {
-            outcome: TurnOutcome::Completed,
-            error: None,
-        },
-    ));
-    for event in &stored {
-        reloaded.absorb(event);
-    }
+    let live = vec![
+        event(1, EventKind::TurnStarted),
+        said_as(2, "msg_a", "Wrote "),
+        said_as(3, "msg_a", "the file."),
+        thought_as(4, "msg_b:reasoning:0", " private"),
+        said_as(5, "msg_a", " Done."),
+        thought_as(6, "msg_c:reasoning:0", " and more"),
+        event(
+            7,
+            EventKind::TurnEnded {
+                outcome: TurnOutcome::Completed,
+                error: None,
+            },
+        ),
+    ];
+    let stored = stored(&live);
     assert_eq!(
-        format!("{:?}", reloaded.rows),
-        format!("{:?}", live.rows),
-        "a reload draws the rows the live turn drew"
+        stored.len(),
+        6,
+        "the log wrote one stream's two chunks as one event"
     );
-    assert_eq!(reloaded.rows.len(), 2);
+    let mut transcript = Transcript::default();
+    for event in &stored {
+        transcript.absorb(event);
+    }
+    assert_eq!(transcript.rows.len(), 2, "one message and one group");
+    let RowKind::Message { text, .. } = &transcript.rows[0].kind else {
+        panic!("the whole message");
+    };
+    assert_eq!(text, "Wrote the file. Done.");
+    let RowKind::Turn(turn) = &transcript.rows[1].kind else {
+        panic!("the turn's one group");
+    };
+    assert_eq!(turn.members.len(), 2, "one thought step per id");
+}
+
+// The core's `joined` merges only a run of one stream's chunks, so this is what the log holds.
+fn stored(events: &[Event]) -> Vec<Event> {
+    let mut stored: Vec<Event> = Vec::new();
+    for event in events {
+        match (stored.last_mut(), &event.kind) {
+            (
+                Some(last),
+                EventKind::Message {
+                    role,
+                    text,
+                    message_id,
+                    ..
+                },
+            ) => {
+                if let EventKind::Message {
+                    role: seen,
+                    text: joined,
+                    message_id: seen_id,
+                    ..
+                } = &mut last.kind
+                    && seen == role
+                    && seen_id == message_id
+                {
+                    joined.push_str(text);
+                    continue;
+                }
+            }
+            (Some(last), EventKind::Thought { text, message_id }) => {
+                if let EventKind::Thought {
+                    text: joined,
+                    message_id: seen_id,
+                } = &mut last.kind
+                    && seen_id == message_id
+                {
+                    joined.push_str(text);
+                    continue;
+                }
+            }
+            _ => {}
+        }
+        stored.push(event.clone());
+    }
+    stored
 }
 
 #[test]
@@ -1055,6 +1175,60 @@ fn said_as(seq: u64, id: &str, text: &str) -> Event {
             attachments: Vec::new(),
         },
     )
+}
+
+fn thought_as(seq: u64, id: &str, text: &str) -> Event {
+    event(
+        seq,
+        EventKind::Thought {
+            text: text.into(),
+            message_id: Some(id.into()),
+        },
+    )
+}
+
+// A message ends the run of work before it, and more of a step already in the fold is that work
+// going on: the group says `Working` again rather than `Worked for` while its own step streams.
+#[test]
+fn work_in_an_ended_run_takes_the_group_back_to_working() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&thought_as(2, "msg_b", " first"));
+    transcript.absorb(&said_as(3, "msg_a", "one moment"));
+    let gone = |transcript: &Transcript| match &transcript.rows[0].kind {
+        RowKind::Turn(turn) => turn.state,
+        _ => panic!("the turn's group"),
+    };
+    assert_eq!(
+        gone(&transcript),
+        GroupState::RunEnded,
+        "the message ends it"
+    );
+    transcript.absorb(&thought_as(4, "msg_b", " second"));
+    assert_eq!(
+        gone(&transcript),
+        GroupState::Open,
+        "a chunk of a step already in the fold is work landing in it"
+    );
+    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
+        panic!("the turn's group");
+    };
+    assert_eq!(turn.to, Timestamp(4000), "the group's span moves with it");
+    let RowKind::Thought(step) = &turn.members[0].kind else {
+        panic!("the thought step");
+    };
+    assert_eq!(step.text, " first second");
+
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&thought(2, " first"));
+    transcript.absorb(&said_as(3, "msg_a", "one moment"));
+    transcript.absorb(&thought(4, " second"));
+    assert_eq!(
+        gone(&transcript),
+        GroupState::Open,
+        "a no-id thought joining the step in hand is that work too"
+    );
 }
 
 #[test]

@@ -174,9 +174,10 @@ pub(super) struct Transcript {
     pub(super) last_outcome: Option<TurnOutcome>,
     open: BTreeMap<RowKey, bool>,
     last_seq: Option<u64>,
-    // The rows the live turn's streams are still writing, by their message id: several streams of
-    // one turn arrive interleaved, so a chunk joins its own row wherever the others put theirs.
-    streams: BTreeMap<String, Stream>,
+    // The rows the live turn's streams are still writing, by their kind and message id: several
+    // streams of one turn arrive interleaved, so a chunk joins its own row wherever the others put
+    // theirs, and a message and a thought never share a row when an agent gives them one id.
+    streams: BTreeMap<(bool, String), Stream>,
     // The open turn's start, so its first group spans the turn, and the id of the group it last
     // opened, which the turn's end settles. A turn that never wrote its end leaves both set.
     started: Option<Timestamp>,
@@ -377,7 +378,7 @@ impl Transcript {
         // the row its own message id opened, wherever the other streams have put theirs.
         if let Some(stream) = message_id
             .as_deref()
-            .and_then(|message_id| self.stream_row(message_id))
+            .and_then(|message_id| self.stream_row(thought, message_id))
         {
             return Fold::Dirty(self.append(stream, text, event.at));
         }
@@ -399,7 +400,7 @@ impl Transcript {
                 })),
             });
             let (top, member) = self.group_step(row, event.at);
-            self.open_stream(message_id, top, Some(member), event.seq);
+            self.open_stream(true, message_id, top, Some(member), event.seq);
             return Fold::Dirty(top);
         }
         let last = self.rows.len().checked_sub(1);
@@ -458,7 +459,7 @@ impl Transcript {
             id: event.seq,
             kind,
         });
-        self.open_stream(message_id, top, None, event.seq);
+        self.open_stream(false, message_id, top, None, event.seq);
         Fold::Dirty(top)
     }
 
@@ -474,6 +475,7 @@ impl Transcript {
         }
         seen.text.push_str(text);
         seen.to = at;
+        turn.state = GroupState::Open;
         turn.to = at;
         Some(top)
     }
@@ -481,6 +483,7 @@ impl Transcript {
     // Remembers the row a stream of the live turn writes, so its next chunk joins it by id.
     fn open_stream(
         &mut self,
+        thought: bool,
         message_id: Option<String>,
         top: usize,
         member: Option<usize>,
@@ -489,14 +492,16 @@ impl Transcript {
         if self.started.is_some()
             && let Some(message_id) = message_id
         {
-            self.streams.insert(message_id, Stream { top, member, id });
+            self.streams
+                .insert((thought, message_id), Stream { top, member, id });
         }
     }
 
-    // The row a stream writes, by the id it opened. A fold joins the steps above it, so the row can
-    // have moved down its group's list since it was found: its own id says where it is now.
-    fn stream_row(&mut self, message_id: &str) -> Option<Stream> {
-        let stream = *self.streams.get(message_id)?;
+    // The row a stream writes, by the kind and id it opened. A fold joins the steps above it, so the
+    // row can have moved down its group's list since it was found: its own id says where it is now.
+    fn stream_row(&mut self, thought: bool, message_id: &str) -> Option<Stream> {
+        let key = (thought, message_id.to_owned());
+        let stream = *self.streams.get(&key)?;
         if self.row_id(stream) == Some(stream.id) {
             return Some(stream);
         }
@@ -506,7 +511,7 @@ impl Transcript {
             member,
             ..stream
         };
-        self.streams.insert(message_id.to_owned(), moved);
+        self.streams.insert(key, moved);
         Some(moved)
     }
 
@@ -545,9 +550,11 @@ impl Transcript {
                     seen.text.push_str(text);
                     seen.to = at;
                 }
+                turn.state = GroupState::Open;
                 turn.to = at;
             }
-            _ => {}
+            // The key names the kind the stream opened, so a stream can only find its own row.
+            _ => unreachable!("a stream joins only a row of its own kind"),
         }
         stream.top
     }
