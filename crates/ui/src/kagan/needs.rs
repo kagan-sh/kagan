@@ -1,11 +1,9 @@
 use crate::theme::TypeScale as _;
 use std::collections::BTreeSet;
 
-/// What takes the keyboard when the right panels open over the center.
+// What takes the keyboard when the right panels open over the center.
 pub(super) enum OverlayFocus {
-    /// A waiting question's first answer.
     Answer(String),
-    /// The shown panel's own selected tab.
     Panel,
 }
 

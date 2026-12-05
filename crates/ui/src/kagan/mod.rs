@@ -215,7 +215,7 @@ pub(crate) struct Kagan {
     focus_walk: Option<FocusWalk>,
 }
 
-/// The three sections the section key walks, left to right.
+// The three sections the section key walks, left to right.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FocusWalk {
     Sidebar,

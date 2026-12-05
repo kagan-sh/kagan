@@ -27,7 +27,6 @@ pub(super) struct Question {
     options: Vec<InteractionOption>,
     asked: Option<PendingInteraction>,
     region: &'static str,
-    /// The ask popup, where `1` and `2` pick the first two answers.
     numbered: bool,
 }
 
@@ -200,16 +199,13 @@ fn body(
 ) -> impl IntoElement + use<> {
     let failed = Rc::clone(failed);
     let options = ordered(&question.options, question.asks_permission());
-    let handles: Vec<FocusHandle> = number_focuses(
+    let handles = number_focuses(
         &format!("{}{}", question.region, question.id.0),
         &question.options,
         question.asks_permission(),
         window,
         cx,
-    )
-    .into_iter()
-    .map(|(_, focus)| focus)
-    .collect();
+    );
     let buttons = answer_buttons(&question, &options, &handles, kagan, &failed, window, cx);
     v_flex()
         .id(ElementId::Name(
@@ -247,6 +243,7 @@ fn answer_buttons(
     cx: &mut App,
 ) -> Vec<AnyElement> {
     let mut buttons = Vec::with_capacity(options.len());
+    let numbered = question.numbered;
     for (at, option) in options.iter().enumerate() {
         let focus = handles[at].clone();
         let numbers = handles.to_vec();
@@ -287,7 +284,7 @@ fn answer_buttons(
                 answer.border_1().border_color(cx.theme().ring)
             })
             .on_key_down(move |event, window, cx| {
-                if let Some(at) = number(&event.keystroke) {
+                if numbered && let Some(at) = number(&event.keystroke) {
                     if let Some(focus) = numbers.get(at) {
                         window.focus(focus, cx);
                         cx.stop_propagation();
@@ -341,28 +338,26 @@ pub(super) fn number(keystroke: &gpui_kit::Keystroke) -> Option<usize> {
     }
 }
 
-/// Each answer's focus handle in the order it is drawn, so a key can land on one.
+// Each answer's focus handle in the order it is drawn, so a key can land on one.
 pub(super) fn number_focuses(
     question: &str,
     options: &[InteractionOption],
     permission: bool,
     window: &mut Window,
     cx: &mut App,
-) -> Vec<(String, FocusHandle)> {
+) -> Vec<FocusHandle> {
     ordered(options, permission)
         .iter()
         .map(|option| {
-            let focus = super::tab_stop(
+            super::tab_stop(
                 window,
                 cx,
                 ElementId::Name(answer_focus(question, &option.id).into()),
-            );
-            (option.id.clone(), focus)
+            )
         })
         .collect()
 }
 
-/// The popup's answer handles, in order, for a number key pressed anywhere on its card.
 pub(super) fn number_handles(
     asked: &PendingInteraction,
     window: &mut Window,
@@ -375,9 +370,6 @@ pub(super) fn number_handles(
         window,
         cx,
     )
-    .into_iter()
-    .map(|(_, focus)| focus)
-    .collect()
 }
 
 pub(super) fn pick_number(
