@@ -1058,6 +1058,21 @@ fn setting_a_chord_needs_a_key_unless_reset() {
 }
 
 #[test]
+fn keymap_check_takes_a_machine() {
+    use kg_domain::{KeyPlatform, KeymapOp};
+    assert_eq!(
+        parse(&["keymap", "check"]),
+        Op::Keymap(KeymapOp::Check { platform: None })
+    );
+    assert_eq!(
+        parse(&["keymap", "check", "--platform", "windows"]),
+        Op::Keymap(KeymapOp::Check {
+            platform: Some(KeyPlatform::Windows),
+        })
+    );
+}
+
+#[test]
 fn an_unknown_word_says_it_is_not_a_command() {
     let Err(OpError::Invalid(text)) = crate::plugin_cli(vec!["nosuch".into()]) else {
         panic!("expected an invalid-command error");

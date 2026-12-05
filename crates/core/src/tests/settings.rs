@@ -236,20 +236,111 @@ async fn shortcut_keys_are_checked_before_they_are_saved(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
-async fn every_default_shortcut_passes_the_key_check(cx: &mut TestAppContext) {
+async fn a_plain_key_or_a_bare_ctrl_is_refused_by_the_command_line_too(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
-    for shortcut in kg_domain::SHORTCUTS {
-        let result = op(
-            Op::Keymap(kg_domain::KeymapOp::Set {
-                action: shortcut.name.into(),
-                key: shortcut.chord.into(),
+    for key in ["j", "ctrl-j", "a"] {
+        let error = op(
+            Op::Keymap(KeymapOp::Set {
+                action: "ToggleSidebar".into(),
+                key: key.into(),
                 reset: false,
             }),
             cx,
         )
-        .await;
-        assert!(result.is_ok(), "default {} is refused", shortcut.chord);
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(error, OpError::Invalid(ref message) if message == crate::PROGRAM_KEY),
+            "{key} was not refused as a program key: {error}"
+        );
     }
+    let saved = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .keymap()
+            .binding("ToggleSidebar")
+            .map(str::to_owned)
+    });
+    assert_eq!(saved, None, "a refused key was saved");
+}
+
+#[test]
+fn every_default_shortcut_is_a_chord_the_window_can_bind() {
+    for shortcut in SHORTCUTS {
+        let Some(chord) = default_chord(shortcut.name, KeyPlatform::host()) else {
+            continue;
+        };
+        if chord.is_empty() {
+            continue;
+        }
+        let key =
+            crate::parse_key(&chord).unwrap_or_else(|error| panic!("{}: {error}", shortcut.name));
+        if shortcut.scope == ShortcutScope::Window {
+            assert!(crate::for_window(&key), "{} is a plain key", shortcut.name);
+        }
+    }
+}
+
+#[test]
+fn the_checker_finds_the_other_default_for_every_pair_on_every_platform() {
+    for platform in [KeyPlatform::Mac, KeyPlatform::Windows, KeyPlatform::Linux] {
+        for left in SHORTCUTS {
+            for right in SHORTCUTS {
+                if left.name == right.name {
+                    continue;
+                }
+                let Some(chord) = default_chord(right.name, platform) else {
+                    continue;
+                };
+                if chord.is_empty() {
+                    continue;
+                }
+                assert_eq!(
+                    crate::settings::keymap_conflict(
+                        left.name,
+                        &chord,
+                        &Keymap::default(),
+                        platform
+                    ),
+                    Some(right.name.to_owned()),
+                    "{} vs {} on {platform:?}",
+                    left.name,
+                    right.name
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_saved_chord_that_takes_another_default_is_a_collision() {
+    let mut overrides = Keymap::default();
+    overrides.set("NewThread".into(), "secondary-b".into());
+    let found = crate::settings::collisions(&overrides, KeyPlatform::Mac);
+    assert_eq!(found, ["cmd-b: NewThread and ToggleSidebar"]);
+}
+
+#[test]
+fn a_saved_sequence_that_starts_with_another_default_is_a_collision() {
+    let mut overrides = Keymap::default();
+    overrides.set("NewThread".into(), "secondary-shift-p secondary-x".into());
+    let found = crate::settings::collisions(&overrides, KeyPlatform::Mac);
+    assert_eq!(found, ["cmd-shift-p: NewThread and TogglePinned"]);
+}
+
+#[test]
+fn a_collision_is_judged_on_the_machines_keys() {
+    let mut overrides = Keymap::default();
+    overrides.set("NewThread".into(), "ctrl-shift-=".into());
+    assert!(
+        crate::settings::collisions(&overrides, KeyPlatform::Mac).is_empty(),
+        "Ctrl+Shift+= is not Bigger on macOS"
+    );
+    assert_eq!(
+        crate::settings::collisions(&overrides, KeyPlatform::Windows),
+        ["ctrl-shift-=: Bigger and NewThread"],
+        "Ctrl+Shift+= is Bigger on Windows"
+    );
 }
 
 #[gpui_kit::test]

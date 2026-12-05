@@ -5,10 +5,13 @@ use kg_domain::{Keymap, SHORTCUTS};
 #[gpui_kit::test]
 fn every_shortcut_builds_an_action(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        assert_eq!(
-            chord_bindings(&Keymap::default(), cx).len(),
-            SHORTCUTS.len() + 1
-        );
+        // SendReview binds in the review's own context and in its input, so one more binding.
+        let bound = SHORTCUTS
+            .iter()
+            .filter(|shortcut| !shortcut.chord.is_empty())
+            .count()
+            + 1;
+        assert_eq!(chord_bindings(&Keymap::default(), cx).len(), bound);
         for shortcut in SHORTCUTS {
             assert!(
                 cx.build_action(shortcut.action, None).is_ok(),

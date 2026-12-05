@@ -1,5 +1,5 @@
-//! The keys a plugin may bind. The window's own keys and `kg keymap` share these checks, so a
-//! plugin never saves a key the window would refuse.
+//! The keys a plugin may bind. A plugin save and `kg keymap check` share the overlap rule, so a
+//! plugin never saves a key the window refuses.
 
 use std::rc::Rc;
 
@@ -31,22 +31,6 @@ pub fn window_keys(cx: &App) -> Vec<Taken> {
             (sequence(binding), name.to_owned())
         })
         .collect()
-}
-
-/// What the first taken sequence that `keys` overlaps is taken by, if any.
-#[must_use]
-pub fn conflict(taken: &[Taken], keys: &[String]) -> Option<String> {
-    taken
-        .iter()
-        .find(|(taken, _)| overlaps(taken, keys))
-        .map(|(_, by)| by.clone())
-}
-
-/// Whether two key sequences can both press: one starts with the other, so pressing the shorter one
-/// would take the first key of the longer one.
-#[must_use]
-pub fn overlaps(left: &[String], right: &[String]) -> bool {
-    left.starts_with(right) || right.starts_with(left)
 }
 
 /// The keys of a key text such as `secondary-n x`, one keystroke each, as text.

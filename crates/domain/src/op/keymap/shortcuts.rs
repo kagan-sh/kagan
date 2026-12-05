@@ -54,6 +54,7 @@ pub enum ShortcutGroup {
 pub struct Shortcut {
     pub name: &'static str,
     pub action: &'static str,
+    /// The default chord, or empty when the action has no key until the person binds one.
     pub chord: &'static str,
     pub label: &'static str,
     pub scope: ShortcutScope,
@@ -143,4 +144,12 @@ pub const SHORTCUTS: &[Shortcut] = &[
     bind("NextTerminal", "kagan::NextTerminal", "secondary-alt-]", "Next terminal", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("PreviousTerminal", "kagan::PreviousTerminal", "secondary-alt-[", "Previous terminal", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("OpenLocalLink", "kagan::OpenLocalLink", "secondary-alt-o", "Open local link", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
+    bind("RenameThread", "kagan::RenameThread", "", "Rename thread…", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
+    bind("SaveDiagnostics", "kagan::SaveDiagnostics", "", "Save diagnostics", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
+    bind("About", "kagan::About", "", "About kagan", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
+    bind("Zoom", "kagan::Zoom", "", "Zoom", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
+    bind("ShowAll", "kagan::ShowAll", "", "Show all", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
+    bind("CheckForUpdates", "kagan::CheckForUpdates", "", "Check for updates", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
+    bind("NewTheme", "kagan::NewTheme", "", "New theme…", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
+    bind("OpenThemes", "kagan::OpenThemes", "", "Open themes folder", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
 ];

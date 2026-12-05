@@ -204,6 +204,11 @@ pub(crate) async fn keymap(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let (action, key) = match op {
+        KeymapOp::Check { .. } => {
+            return Err(kg_domain::OpError::Invalid(
+                "keymap check reads the built-in table only".into(),
+            ));
+        }
         KeymapOp::Get => {
             let keys: Map<String, Value> = host.read_with(cx, |host, _| {
                 host.commands()
@@ -257,13 +262,13 @@ pub(crate) async fn keymap(
                 // The window refuses a key that overlaps one of its own, so a plugin key may not either.
                 let entered = crate::keys::text_sequence(&key);
                 let taken =
-                    crate::keys::conflict(&crate::keys::window_keys(cx), &entered).or_else(|| {
+                    kg_domain::conflict(&crate::keys::window_keys(cx), &entered).or_else(|| {
                         commands
                             .iter()
                             .filter(|item| item.plugin != plugin || item.id != command)
                             .find(|item| {
                                 item.key.as_deref().is_some_and(|other| {
-                                    crate::keys::overlaps(
+                                    kg_domain::overlaps(
                                         &entered,
                                         &crate::keys::text_sequence(other),
                                     )

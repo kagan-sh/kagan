@@ -294,7 +294,7 @@ pub(crate) fn serialized(op: &Op) -> bool {
             | EnvironmentOp::Setup { .. },
         )
         | Op::Theme(ThemeOp::Get | ThemeOp::New { .. } | ThemeOp::Folder)
-        | Op::Keymap(KeymapOp::Get)
+        | Op::Keymap(KeymapOp::Get | KeymapOp::Check { .. })
         | Op::Preference(PreferenceOp::Get { .. })
         | Op::Instructions(kg_domain::InstructionsOp::Get { .. })
         | Op::Plugin(_)

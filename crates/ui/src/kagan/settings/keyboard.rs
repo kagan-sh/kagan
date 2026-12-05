@@ -354,21 +354,6 @@ fn parse(key: &str) -> Vec<Keystroke> {
         .collect()
 }
 
-const PROGRAM_KEY: &str = if cfg!(target_os = "macos") {
-    "That key belongs to the program. Use ⌘, ⌥, ⌃⇧ or an F key."
-} else {
-    "That key belongs to the program. Use Ctrl+Shift, Alt or an F key."
-};
-
-// Plain keys and bare Ctrl keys reach the program in the terminal, so a shortcut never takes them.
-fn for_window(key: &Keystroke) -> bool {
-    let modifiers = &key.modifiers;
-    let function = key.key.strip_prefix('f').is_some_and(|number| {
-        !number.starts_with('0') && matches!(number.parse::<u8>(), Ok(1..=35))
-    });
-    function || modifiers.platform || modifiers.alt || (modifiers.control && modifiers.shift)
-}
-
 fn taken(key: &str, by: &str) -> String {
     format!(
         "{} is already used by {by}.",
@@ -417,11 +402,7 @@ impl Kagan {
         }
         let text = key.unparse(kg_core::host_os());
         if text != "escape" {
-            if for_window(key) {
-                self.save_shortcut(action, Some(text), cx);
-            } else {
-                self.settings.keyboard.fault = Some((action, PROGRAM_KEY.to_owned()));
-            }
+            self.save_shortcut(action, Some(text), cx);
         }
         true
     }

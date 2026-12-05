@@ -45,18 +45,16 @@ fn the_keyboard_page_shows_bound_keycaps_only(cx: &mut TestAppContext) {
         aria_label(cx, window, "shortcut-NewThread").as_deref(),
         Some(bound_keycap(cx, "NewThread").as_str())
     );
-    for absent in [
-        "OpenPalette",
-        "ShowHelp",
-        "NextFile",
-        "PrevFile",
-        "RenameThread",
-    ] {
+    for absent in ["OpenPalette", "ShowHelp", "NextFile", "PrevFile"] {
         assert!(
             !present(cx, window, &format!("setting-row-{absent}")),
             "{absent} is not bound"
         );
     }
+    assert!(
+        present(cx, window, "setting-row-RenameThread"),
+        "a shortcut with no key is listed"
+    );
     assert!(!present(cx, window, "settings-heading-shortcuts"));
 }
 

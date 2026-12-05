@@ -2,10 +2,12 @@ pub(crate) mod keys;
 
 use gpui_kit::{AppContext as _, AsyncApp, WeakEntity};
 use kg_domain::{
-    KeymapAction, KeymapOp, OpError, OpResult, PreferenceOp, Slot, ThemeOp, ThemeSettings, prefs,
+    KeyPlatform, KeymapAction, KeymapOp, OpError, OpResult, PreferenceOp, SHORTCUTS, Slot, ThemeOp,
+    ThemeSettings, prefs,
 };
 
 use crate::host::database::{Database, Result};
+use crate::settings::keys::{PROGRAM_KEY, for_window, os, parse_for};
 use crate::workspace::closed;
 use crate::{PluginRequest, Workspace};
 
@@ -275,6 +277,20 @@ pub(crate) async fn keymap(
             value["plugins"] = plugins;
             Ok(OpResult::Setting(value))
         }
+        KeymapOp::Check { platform } => {
+            let platform = platform.unwrap_or_else(KeyPlatform::host);
+            let collisions = collisions(&load_keymap(&database).await?, platform);
+            let stdout = if collisions.is_empty() {
+                "No collisions.\n".to_owned()
+            } else {
+                format!("{}\n", collisions.join("\n"))
+            };
+            Ok(OpResult::Cli {
+                exit_code: i32::from(!collisions.is_empty()),
+                stdout,
+                stderr: String::new(),
+            })
+        }
         KeymapOp::Set { action, key, reset } => match KeymapAction::parse(&action)? {
             KeymapAction::Plugin { .. } => {
                 let key = if reset { key } else { sequence(&key)? };
@@ -316,7 +332,7 @@ async fn set_built_in(
         overrides.reset(action);
     } else {
         let key = chord(key)?;
-        if let Some(conflict) = keymap_conflict(action, &key, &overrides) {
+        if let Some(conflict) = keymap_conflict(action, &key, &overrides, KeyPlatform::host()) {
             return Err(OpError::Conflict(conflict));
         }
         overrides.set(action.to_owned(), key);
@@ -398,6 +414,9 @@ fn chord(key: &str) -> Result<String> {
     if !valid || parsed.key_char.is_some() {
         return Err(OpError::Invalid(format!("unknown key {name}")));
     }
+    if !for_window(&parsed) {
+        return Err(OpError::Invalid(PROGRAM_KEY.into()));
+    }
     Ok(parsed.unparse(crate::host_os()))
 }
 
@@ -409,25 +428,65 @@ fn function_key(name: &str) -> bool {
     })
 }
 
-fn keymap_conflict(action: &str, key: &str, overrides: &kg_domain::Keymap) -> Option<String> {
-    let key = canonical(key)?;
-    let host = kg_domain::KeyPlatform::host();
-    kg_domain::SHORTCUTS.iter().find_map(|shortcut| {
-        if shortcut.name == action {
-            return None;
-        }
-        let effective = overrides.binding(shortcut.name).map_or_else(
-            || kg_domain::expand_secondary(shortcut.chord, host),
-            str::to_owned,
-        );
-        (canonical(&effective).as_deref() == Some(key.as_str())).then(|| shortcut.name.to_owned())
-    })
+pub(crate) fn keymap_conflict(
+    action: &str,
+    key: &str,
+    overrides: &kg_domain::Keymap,
+    platform: KeyPlatform,
+) -> Option<String> {
+    let entered = keys_for(key, platform)?;
+    let taken: Vec<_> = effective(overrides, platform)
+        .into_iter()
+        .filter(|(_, name)| name != action)
+        .collect();
+    kg_domain::conflict(&taken, &entered)
 }
 
-fn canonical(key: &str) -> Option<String> {
-    crate::parse_key(key)
-        .ok()
-        .map(|key| key.unparse(crate::host_os()))
+/// Every built-in's effective keys: a saved override, or the default expanded for `platform`. An
+/// empty chord and one the machine cannot read are left out.
+fn effective(overrides: &kg_domain::Keymap, platform: KeyPlatform) -> Vec<(Vec<String>, String)> {
+    SHORTCUTS
+        .iter()
+        .filter_map(|shortcut| {
+            let chord = overrides.binding(shortcut.name).map_or_else(
+                || kg_domain::default_chord(shortcut.name, platform).unwrap_or_default(),
+                str::to_owned,
+            );
+            keys_for(&chord, platform).map(|keys| (keys, shortcut.name.to_owned()))
+        })
+        .collect()
+}
+
+fn keys_for(chord: &str, platform: KeyPlatform) -> Option<Vec<String>> {
+    if chord.trim().is_empty() {
+        return None;
+    }
+    chord
+        .split_whitespace()
+        .map(|key| {
+            parse_for(key, platform)
+                .ok()
+                .map(|key| key.unparse(os(platform)))
+        })
+        .collect()
+}
+
+pub(crate) fn collisions(overrides: &kg_domain::Keymap, platform: KeyPlatform) -> Vec<String> {
+    let bindings = effective(overrides, platform);
+    let mut found = Vec::new();
+    for (at, (keys, name)) in bindings.iter().enumerate() {
+        for (other_keys, other) in &bindings[at + 1..] {
+            if kg_domain::overlaps(keys, other_keys) {
+                let short = if other_keys.starts_with(keys) {
+                    keys
+                } else {
+                    other_keys
+                };
+                found.push(format!("{}: {name} and {other}", short.join(" ")));
+            }
+        }
+    }
+    found
 }
 
 #[cfg(test)]

@@ -56,7 +56,7 @@ pub use index::IndexOp;
 pub use instructions::{INSTRUCTIONS_MAX, InstructionsOp};
 pub use keymap::{
     CommandGroup, KeyPlatform, Keymap, KeymapAction, KeymapOp, SHORTCUTS, Shortcut, ShortcutGroup,
-    ShortcutScope, ShortcutWhen, default_chord, expand_secondary,
+    ShortcutScope, ShortcutWhen, conflict, default_chord, expand_secondary, overlaps,
 };
 pub use notify::NotifyOp;
 #[cfg(unix)]

@@ -55,6 +55,22 @@ impl std::fmt::Display for KeymapAction {
     }
 }
 
+/// Whether two key sequences can both press: one starts with the other, so pressing the shorter one
+/// would take the first key of the longer one.
+#[must_use]
+pub fn overlaps(left: &[String], right: &[String]) -> bool {
+    left.starts_with(right) || right.starts_with(left)
+}
+
+/// What the first taken sequence that `keys` overlaps is taken by, if any.
+#[must_use]
+pub fn conflict(taken: &[(Vec<String>, String)], keys: &[String]) -> Option<String> {
+    taken
+        .iter()
+        .find(|(taken, _)| overlaps(taken, keys))
+        .map(|(_, by)| by.clone())
+}
+
 /// The chord an action answers to when the person has not saved one. Off macOS, `secondary` is
 /// Ctrl+Shift, because a bare Ctrl chord belongs to the program.
 #[must_use]
@@ -161,6 +177,13 @@ impl Keymap {
 pub enum KeymapOp {
     /// Saved shortcut overrides, and the key of each enabled plugin's commands
     Get,
+    /// Report every pair of shortcuts whose keys overlap, and exit non-zero when one does
+    Check {
+        /// Machine whose keys to check; defaults to this one
+        #[arg(long)]
+        #[serde(default)]
+        platform: Option<KeyPlatform>,
+    },
     /// Rebind a shortcut, or reset it
     Set {
         /// Action name, such as `ToggleSidebar`, or `<plugin-id>:<command>` for a plugin's command

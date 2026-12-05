@@ -4,7 +4,13 @@ use kg_domain::KeyPlatform;
 /// This host's input conventions, as GPUI names them.
 #[must_use]
 pub fn host_os() -> OperatingSystem {
-    match KeyPlatform::host() {
+    os(KeyPlatform::host())
+}
+
+/// A machine's input conventions, as GPUI names them.
+#[must_use]
+pub fn os(platform: KeyPlatform) -> OperatingSystem {
+    match platform {
         KeyPlatform::Mac => OperatingSystem::Mac,
         KeyPlatform::Windows => OperatingSystem::Windows,
         KeyPlatform::Linux => OperatingSystem::Linux,
@@ -16,7 +22,38 @@ pub fn host_os() -> OperatingSystem {
 /// # Errors
 /// When `key` is not a keystroke.
 pub fn parse_key(key: &str) -> Result<Keystroke, InvalidKeystrokeError> {
-    Keystroke::parse_with_os(key, host_os())
+    parse_for(key, KeyPlatform::host())
+}
+
+/// Parses one keystroke as `platform` spells it.
+///
+/// # Errors
+/// When `key` is not a keystroke.
+pub fn parse_for(key: &str, platform: KeyPlatform) -> Result<Keystroke, InvalidKeystrokeError> {
+    Keystroke::parse_with_os(key, os(platform))
+}
+
+/// The message a plain key or a bare Ctrl chord gets, which the terminal program needs instead.
+pub const PROGRAM_KEY: &str = if cfg!(target_os = "macos") {
+    "That key belongs to the program. Use ⌘, ⌥, ⌃⇧ or an F key."
+} else {
+    "That key belongs to the program. Use Ctrl+Shift, Alt or an F key."
+};
+
+/// Plain keys and bare Ctrl keys reach the program in the terminal, so a shortcut never takes them.
+#[must_use]
+pub fn for_window(key: &Keystroke) -> bool {
+    let modifiers = &key.modifiers;
+    function_key(&key.key)
+        || modifiers.platform
+        || modifiers.alt
+        || (modifiers.control && modifiers.shift)
+}
+
+fn function_key(key: &str) -> bool {
+    key.strip_prefix('f').is_some_and(|number| {
+        !number.starts_with('0') && matches!(number.parse::<u8>(), Ok(1..=35))
+    })
 }
 
 // The named keys GPUI spells, as `parse_key` reads them. A modifier typed alone is a key too

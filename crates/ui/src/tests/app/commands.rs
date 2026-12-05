@@ -343,6 +343,36 @@ fn a_command_shows_its_saved_key(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui_kit::test]
+fn a_command_with_no_default_key_is_listed_and_takes_one(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    query(cx, window, &kagan, "rename thread");
+    assert!(shows(cx, window, "command-RenameThread"));
+    assert_eq!(
+        value_of(cx, window, "command-RenameThread"),
+        Some(String::new()),
+        "a keyless command shows no key"
+    );
+    press_key(cx, window, "escape");
+    dispatch(
+        cx,
+        Op::Keymap(KeymapOp::Set {
+            action: "RenameThread".into(),
+            key: "f2".into(),
+            reset: false,
+        }),
+    );
+    let saved = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .keymap()
+            .binding("RenameThread")
+            .map(str::to_owned)
+    });
+    assert_eq!(saved.as_deref(), Some("f2"));
+}
+
 #[cfg(unix)]
 #[gpui_kit::test]
 fn a_plugin_command_shows_under_its_plugin_with_its_key(cx: &mut TestAppContext) {

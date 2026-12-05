@@ -381,7 +381,7 @@ fn entries(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<(String, Vec<Entry>)> 
             Run::Action(action.into()),
         );
     }
-    for (group, id, label, when, action) in keyless() {
+    for (group, id, label, when, action) in menu_keys() {
         add(group, id, label, when, Run::Action(action));
     }
     add(
@@ -436,42 +436,16 @@ type Keyless = (
     Rc<dyn Action>,
 );
 
-fn keyless() -> [Keyless; 13] {
+/// The macOS menu keys. They are fixed chords, so they have no row in `SHORTCUTS`, and the command
+/// list is where a person reaches them without one.
+fn menu_keys() -> [Keyless; 5] {
     [
-        (
-            "Threads",
-            "RenameThread",
-            "Rename thread…",
-            ShortcutWhen::Thread,
-            Rc::new(super::RenameThread),
-        ),
-        (
-            "Threads",
-            "SaveDiagnostics",
-            "Save diagnostics",
-            ShortcutWhen::Thread,
-            Rc::new(super::SaveDiagnostics),
-        ),
-        (
-            "Window",
-            "About",
-            "About kagan",
-            ShortcutWhen::Always,
-            Rc::new(super::menus::About),
-        ),
         (
             "Window",
             "Minimize",
             "Minimize",
             ShortcutWhen::Always,
             Rc::new(super::menus::Minimize),
-        ),
-        (
-            "Window",
-            "Zoom",
-            "Zoom",
-            ShortcutWhen::Always,
-            Rc::new(super::menus::Zoom),
         ),
         (
             "Window",
@@ -489,13 +463,6 @@ fn keyless() -> [Keyless; 13] {
         ),
         (
             "Window",
-            "ShowAll",
-            "Show all",
-            ShortcutWhen::Always,
-            Rc::new(super::menus::ShowAll),
-        ),
-        (
-            "Window",
             "Close",
             "Close window",
             ShortcutWhen::Always,
@@ -507,27 +474,6 @@ fn keyless() -> [Keyless; 13] {
             "Quit kagan",
             ShortcutWhen::Always,
             Rc::new(super::menus::Quit),
-        ),
-        (
-            "Settings",
-            "CheckForUpdates",
-            "Check for updates",
-            ShortcutWhen::Always,
-            Rc::new(super::update::CheckForUpdates),
-        ),
-        (
-            "Settings",
-            "NewTheme",
-            "New theme…",
-            ShortcutWhen::Always,
-            Rc::new(super::NewTheme),
-        ),
-        (
-            "Settings",
-            "OpenThemes",
-            "Open themes folder",
-            ShortcutWhen::Always,
-            Rc::new(super::OpenThemes),
         ),
     ]
 }
