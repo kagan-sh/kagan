@@ -273,9 +273,12 @@ fn every_default_shortcut_is_a_key_the_save_path_accepts() {
         if chord.is_empty() {
             continue;
         }
-        // The chat row's Escape is the plain key a window row must not take.
-        crate::settings::chord(&chord, shortcut.scope)
-            .unwrap_or_else(|error| panic!("{}: {error}", shortcut.name));
+        // The chat row's Escape is the plain key a window row must not take. A prefixed default
+        // is a sequence, so each key is judged in turn.
+        for (at, key) in chord.split_whitespace().enumerate() {
+            crate::settings::chord_at(key, at == 0, shortcut.scope)
+                .unwrap_or_else(|error| panic!("{}: {error}", shortcut.name));
+        }
     }
 }
 
@@ -283,16 +286,14 @@ fn every_default_shortcut_is_a_key_the_save_path_accepts() {
 fn every_fixed_window_key_is_refused_as_another_shortcut_s_key() {
     for platform in [KeyPlatform::Mac, KeyPlatform::Windows, KeyPlatform::Linux] {
         for key in FIXED_KEYS {
+            let chord = key.chord(platform);
+            if chord.is_empty() {
+                continue;
+            }
             assert_eq!(
-                crate::settings::keymap_conflict(
-                    "NewThread",
-                    key.chord,
-                    &Keymap::default(),
-                    platform
-                ),
+                crate::settings::keymap_conflict("NewThread", chord, &Keymap::default(), platform),
                 Some(key.name.to_owned()),
-                "{} is {key:?} on {platform:?}",
-                key.chord
+                "{chord} is {key:?} on {platform:?}"
             );
         }
     }
@@ -422,38 +423,6 @@ fn a_saved_chord_that_takes_another_default_is_a_collision() {
 }
 
 #[test]
-fn a_shortcut_on_its_own_fixed_alias_is_not_a_collision() {
-    let mut overrides = Keymap::default();
-    overrides.set("Bigger".into(), "cmd-+".into());
-    assert!(crate::settings::collisions(&overrides, KeyPlatform::Mac).is_empty());
-}
-
-#[gpui_kit::test]
-async fn keymap_check_accepts_a_shortcut_on_its_own_fixed_alias(cx: &mut TestAppContext) {
-    let _fixture = Fixture::seeded(cx, |store| {
-        store
-            .set_setting("keymap", &json!({ "shared": { "Bigger": "cmd-+" } }))
-            .unwrap();
-    })
-    .await;
-    let OpResult::Cli {
-        exit_code, stdout, ..
-    } = op(
-        Op::Keymap(KeymapOp::Check {
-            platform: Some(KeyPlatform::Mac),
-        }),
-        cx,
-    )
-    .await
-    .unwrap()
-    else {
-        panic!("check")
-    };
-    assert_eq!(exit_code, 0);
-    assert_eq!(stdout, "No collisions.\n");
-}
-
-#[test]
 fn a_saved_sequence_that_starts_with_another_default_is_a_collision() {
     let mut overrides = Keymap::default();
     overrides.set("NewThread".into(), "secondary-shift-p secondary-x".into());
@@ -464,15 +433,15 @@ fn a_saved_sequence_that_starts_with_another_default_is_a_collision() {
 #[test]
 fn a_collision_is_judged_on_the_machines_keys() {
     let mut overrides = Keymap::default();
-    overrides.set("NewThread".into(), "ctrl-shift-=".into());
+    overrides.set("NewThread".into(), "ctrl-shift-up".into());
     assert!(
         crate::settings::collisions(&overrides, KeyPlatform::Mac).is_empty(),
-        "Ctrl+Shift+= is not Bigger on macOS"
+        "Ctrl+Shift+Up is not Bigger on macOS"
     );
     assert_eq!(
         crate::settings::collisions(&overrides, KeyPlatform::Windows),
-        ["ctrl-shift-=: Bigger and NewThread"],
-        "Ctrl+Shift+= is Bigger on Windows"
+        ["ctrl-shift-up: Bigger and NewThread"],
+        "Ctrl+Shift+Up is Bigger on Windows"
     );
 }
 

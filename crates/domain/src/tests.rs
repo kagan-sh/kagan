@@ -1107,34 +1107,176 @@ fn every_platform_keeps_the_same_effective_bindings() {
             "secondary-shift-backspace",
             "ctrl-shift-backspace",
         ),
-        (
-            "NextThreadNeedingYou",
-            "secondary-shift-j",
-            "ctrl-shift-alt-j",
-        ),
+        ("NextThreadNeedingYou", "secondary-shift-j", "ctrl-shift-j"),
         (
             "PreviousThreadNeedingYou",
             "secondary-shift-k",
-            "ctrl-shift-k",
+            "ctrl-shift-h",
         ),
-        ("NextThread", "ctrl-tab", "ctrl-shift-]"),
-        ("PreviousThread", "ctrl-shift-tab", "ctrl-shift-["),
-        ("NextTerminal", "secondary-shift-]", "ctrl-shift-alt-]"),
-        ("PreviousTerminal", "secondary-shift-[", "ctrl-shift-alt-["),
-        ("OpenCommandList", "secondary-shift-p", "ctrl-shift-a"),
-        ("TogglePinned", "secondary-shift-d", "ctrl-shift-p"),
-        ("SearchThreads", "secondary-shift-f", "ctrl-shift-alt-f"),
-        ("ToggleActivityLog", "secondary-shift-y", "ctrl-shift-e"),
-        ("AddProject", "secondary-shift-a", "ctrl-shift-o"),
-        ("PrevMatch", "secondary-shift-g", "ctrl-shift-alt-g"),
+        ("NextThread", "ctrl-tab", "ctrl-tab"),
+        ("PreviousThread", "ctrl-shift-tab", "ctrl-shift-tab"),
+        ("NextTerminal", "secondary-shift-]", "ctrl-pagedown"),
+        ("PreviousTerminal", "secondary-shift-[", "ctrl-pageup"),
+        ("OpenCommandList", "secondary-shift-p", "ctrl-shift-p"),
+        ("TogglePinned", "secondary-shift-d", "ctrl-shift-d"),
+        ("SearchThreads", "secondary-shift-f", "ctrl-shift-f"),
+        ("ToggleActivityLog", "secondary-shift-y", "ctrl-shift-y"),
+        ("AddProject", "secondary-shift-a", "ctrl-shift-a"),
+        ("PrevMatch", "secondary-shift-g", "ctrl-shift-g"),
         ("RenameThread", "f2", "f2"),
         ("FocusTerminal", "ctrl-`", "ctrl-`"),
         ("SendChat", "secondary-enter", "ctrl-enter"),
-        ("NextHunk", "alt-]", "alt-]"),
+        ("SendReview", "secondary-enter", "ctrl-enter"),
+        ("NextHunk", "alt-]", "f8"),
+        ("PrevHunk", "alt-[", "shift-f8"),
+        ("OpenSkills", "secondary-alt-k", "ctrl-shift-k k"),
+        ("OpenSettings", "secondary-,", "ctrl-,"),
+        ("StopThread", "secondary-.", "ctrl-."),
+        ("Thread3", "secondary-3", "ctrl-3"),
+        ("Bigger", "secondary-=", "ctrl-shift-up"),
+        ("Smaller", "secondary--", "ctrl-shift-down"),
     ] {
         assert_eq!(chord(name, KeyPlatform::Mac), mac, "{name}");
         assert_eq!(chord(name, KeyPlatform::Windows), other, "{name}");
     }
+}
+
+// The modifier words a chord starts with, in order, so a test can judge one keystroke.
+fn modifiers_of(key: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut rest = key;
+    while let Some((head, tail)) = rest.split_once('-')
+        && matches!(
+            head,
+            "primary" | "secondary" | "ctrl" | "shift" | "alt" | "cmd"
+        )
+    {
+        found.push(head);
+        rest = tail;
+    }
+    found
+}
+
+fn key_of(chord: &str) -> &str {
+    let modifiers = modifiers_of(chord);
+    let mut rest = chord;
+    for _ in &modifiers {
+        rest = rest.split_once('-').map_or(rest, |(_, tail)| tail);
+    }
+    rest
+}
+
+#[test]
+fn no_default_off_macos_needs_three_modifiers() {
+    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
+    for platform in [KeyPlatform::Windows, KeyPlatform::Linux] {
+        let built_in = SHORTCUTS
+            .iter()
+            .filter_map(|shortcut| Some((shortcut.name, default_chord(shortcut.name, platform)?)));
+        let fixed = FIXED_KEYS
+            .iter()
+            .map(|key| (key.name, key.chord(platform).to_owned()));
+        for (name, chord) in built_in.chain(fixed) {
+            for key in chord.split_whitespace() {
+                let modifiers = modifiers_of(key);
+                assert!(
+                    !(modifiers.contains(&"ctrl")
+                        && modifiers.contains(&"shift")
+                        && modifiers.contains(&"alt")),
+                    "{name} needs three modifiers on {platform:?}: {chord}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn no_default_off_macos_is_a_windows_or_super_chord() {
+    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
+    for platform in [KeyPlatform::Windows, KeyPlatform::Linux] {
+        let built_in = SHORTCUTS
+            .iter()
+            .filter_map(|shortcut| Some((shortcut.name, default_chord(shortcut.name, platform)?)));
+        let fixed = FIXED_KEYS
+            .iter()
+            .map(|key| (key.name, key.chord(platform).to_owned()));
+        for (name, chord) in built_in.chain(fixed) {
+            for key in chord.split_whitespace() {
+                assert!(
+                    !modifiers_of(key).contains(&"cmd"),
+                    "{name} is a platform key on {platform:?}: {chord}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn no_default_off_macos_needs_layout_dependent_punctuation() {
+    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
+    for platform in [KeyPlatform::Windows, KeyPlatform::Linux] {
+        let built_in = SHORTCUTS
+            .iter()
+            .filter_map(|shortcut| Some((shortcut.name, default_chord(shortcut.name, platform)?)));
+        let fixed = FIXED_KEYS
+            .iter()
+            .map(|key| (key.name, key.chord(platform).to_owned()));
+        for (name, chord) in built_in.chain(fixed) {
+            for key in chord.split_whitespace() {
+                let key = key_of(key);
+                assert!(
+                    !matches!(key, "[" | "]" | "="),
+                    "{name} needs a layout key on {platform:?}: {chord}"
+                );
+                // The right sidebar keeps the backslash: it is macOS's own chord, and the F6 /
+                // section keys reach the panel where a layout needs AltGr to type it.
+                assert!(
+                    key != "\\" || name == "ToggleRightSidebar",
+                    "{name} takes the backslash on {platform:?}: {chord}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_bare_control_window_keys_are_the_ones_a_terminal_ignores() {
+    use crate::{KeyPlatform, SHORTCUTS, ShortcutScope, default_chord};
+    let mut bare: Vec<String> = SHORTCUTS
+        .iter()
+        .filter(|shortcut| shortcut.scope == ShortcutScope::Window)
+        .filter_map(|shortcut| default_chord(shortcut.name, KeyPlatform::Linux))
+        .filter_map(|chord| chord.split_whitespace().next().map(str::to_owned))
+        .filter(|key| {
+            let modifiers = modifiers_of(key);
+            modifiers.contains(&"ctrl")
+                && !modifiers.contains(&"shift")
+                && !modifiers.contains(&"alt")
+        })
+        .collect();
+    bare.sort_unstable();
+    bare.dedup();
+    assert_eq!(
+        bare,
+        [
+            "ctrl-,",
+            "ctrl-.",
+            "ctrl-1",
+            "ctrl-2",
+            "ctrl-3",
+            "ctrl-4",
+            "ctrl-5",
+            "ctrl-6",
+            "ctrl-7",
+            "ctrl-8",
+            "ctrl-9",
+            "ctrl-`",
+            "ctrl-pagedown",
+            "ctrl-pageup",
+            "ctrl-tab"
+        ],
+        "a window default takes a key the terminal program may read"
+    );
 }
 
 #[test]
@@ -1160,11 +1302,14 @@ fn no_two_default_shortcuts_share_a_key_on_any_platform() {
                 let chord = default_chord(shortcut.name, platform)?;
                 (!chord.is_empty()).then_some((shortcut.name, chord, shortcut.scope))
             })
-            .chain(
-                FIXED_KEYS
-                    .iter()
-                    .map(|key| (key.name, key.chord.to_owned(), crate::ShortcutScope::Window)),
-            )
+            .chain(FIXED_KEYS.iter().filter_map(|key| {
+                let chord = key.chord(platform);
+                (!chord.is_empty()).then_some((
+                    key.name,
+                    chord.to_owned(),
+                    crate::ShortcutScope::Window,
+                ))
+            }))
             .collect();
         let duplicate = chords
             .iter()

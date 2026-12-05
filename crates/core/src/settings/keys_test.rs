@@ -1,4 +1,4 @@
-use super::is_known_key;
+use super::{for_window, is_known_key, parse_key};
 
 #[test]
 fn a_key_is_one_character_or_a_named_key() {
@@ -7,6 +7,31 @@ fn a_key_is_one_character_or_a_named_key() {
     }
     for key in ["notakey", "", "f99", "escap", "ab"] {
         assert!(!is_known_key(key), "{key} should not be a key");
+    }
+}
+
+#[test]
+fn the_window_takes_only_the_bare_control_keys_a_terminal_ignores() {
+    for key in [
+        "ctrl-tab",
+        "ctrl-`",
+        "ctrl-1",
+        "ctrl-9",
+        "ctrl-,",
+        "ctrl-.",
+        "ctrl-pageup",
+        "ctrl-pagedown",
+    ] {
+        assert!(
+            for_window(&parse_key(key).expect(key)),
+            "{key} should be a window key"
+        );
+    }
+    for key in ["ctrl-j", "ctrl-c", "ctrl-l", "j", "ctrl-m", "ctrl-u"] {
+        assert!(
+            !for_window(&parse_key(key).expect(key)),
+            "{key} belongs to the program"
+        );
     }
 }
 

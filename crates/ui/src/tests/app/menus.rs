@@ -130,11 +130,19 @@ fn command_keys_reach_the_window_while_the_terminal_is_focused(cx: &mut TestAppC
     click(cx, window, &format!("thread-{}", id.0));
     assert!(terminal_focused(cx, window, &kagan));
 
-    assert!(platform_key(cx, window, &Hide, "h", false));
-    assert!(platform_key(cx, window, &HideOthers, "h", true));
-    assert!(platform_key(cx, window, &Minimize, "m", false));
-    assert!(platform_key(cx, window, &Quit, "q", false));
-    assert!(platform_key(cx, window, &Close, "w", false));
+    if cfg!(target_os = "macos") {
+        assert!(platform_key(cx, window, &Hide, "h", false));
+        assert!(platform_key(cx, window, &HideOthers, "h", true));
+        assert!(platform_key(cx, window, &Minimize, "m", false));
+        assert!(platform_key(cx, window, &Quit, "q", false));
+        assert!(platform_key(cx, window, &Close, "w", false));
+    } else {
+        // The OS owns the window keys here; only Quit keeps kagan's own chord.
+        assert!(unbound(cx, window, &Hide));
+        assert!(unbound(cx, window, &HideOthers));
+        assert!(unbound(cx, window, &Minimize));
+        assert!(unbound(cx, window, &Close));
+    }
     assert!(unbound(cx, window, &About));
     assert!(unbound(cx, window, &ShowAll));
     assert!(unbound(cx, window, &Zoom));
@@ -150,12 +158,13 @@ fn command_keys_reach_the_window_while_the_terminal_is_focused(cx: &mut TestAppC
     cx.run_until_parked();
     assert!(!shows(cx, window, "project-prj_kagan"));
 
-    cx.simulate_keystrokes(window, "cmd-q");
+    cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
     assert!(dialog(cx, window), "a running program did not ask");
     assert!(seen.borrow().is_empty());
 }
 
+#[cfg(target_os = "macos")]
 #[gpui_kit::test]
 fn command_w_closes_the_window_and_leaves_the_workspace(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
@@ -179,7 +188,7 @@ fn command_comma_and_quit_work_outside_the_terminal(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "settings-page"));
 
     let before = crate::kagan::quit::quit_requests();
-    cx.simulate_keystrokes(window, "cmd-q");
+    cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
     assert!(!dialog(cx, window), "nothing running still asked");
     assert_eq!(crate::kagan::quit::quit_requests(), before + 1);
@@ -190,7 +199,7 @@ fn command_comma_and_quit_work_outside_the_terminal(cx: &mut TestAppContext) {
 fn closing_the_last_window_quits_except_on_macos(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let before = crate::kagan::quit::quit_requests();
-    cx.simulate_keystrokes(window, "cmd-w");
+    cx.dispatch_action(window, Close);
     assert_last_close_quits(cx, before);
 }
 
@@ -244,7 +253,7 @@ fn closing_the_last_kagan_window_quits_with_a_plugin_window_open(cx: &mut TestAp
 fn quit_is_the_focused_default_of_the_question(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     run_shell(cx);
-    cx.simulate_keystrokes(window, "cmd-q");
+    cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
     assert!(dialog(cx, window));
     assert_eq!(focused_of(cx, window, "quit-confirm"), Some(true));
@@ -255,7 +264,7 @@ fn quit_is_the_focused_default_of_the_question(cx: &mut TestAppContext) {
 fn quit_asks_only_when_a_program_is_running(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let before = crate::kagan::quit::quit_requests();
-    cx.simulate_keystrokes(window, "cmd-q");
+    cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
     assert!(!dialog(cx, window));
     assert_eq!(crate::kagan::quit::quit_requests(), before + 1);
@@ -264,7 +273,7 @@ fn quit_asks_only_when_a_program_is_running(cx: &mut TestAppContext) {
     let id = run_shell(cx);
     let window = cx.update(|cx| *cx.windows().last().unwrap());
     let before = crate::kagan::quit::quit_requests();
-    cx.simulate_keystrokes(window, "cmd-q");
+    cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
     assert!(dialog(cx, window));
     assert_eq!(crate::kagan::quit::quit_requests(), before);
@@ -277,7 +286,7 @@ fn cancel_keeps_the_running_program(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     let before = crate::kagan::quit::quit_requests();
-    cx.simulate_keystrokes(window, "cmd-q");
+    cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
     cx.dispatch_action(window, gpui_kit::base::actions::Cancel);
     cx.run_until_parked();
@@ -295,10 +304,10 @@ fn confirming_quit_ends_the_program(cx: &mut TestAppContext) {
         panic!("the shell did not start");
     };
     let before = crate::kagan::quit::quit_requests();
-    cx.simulate_keystrokes(window, "cmd-q");
+    cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
     cx.simulate_keystrokes(window, "enter");
-    cx.simulate_keystrokes(window, "cmd-q");
+    cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
     assert!(!dialog(cx, window));
     wait_until(cx, |_| crate::kagan::quit::quit_requests() > before);
@@ -316,13 +325,13 @@ fn quit_finishes_when_the_screen_save_never_completes(cx: &mut TestAppContext) {
         Workspace::global(cx).update(cx, |workspace, _| workspace.hold_screen_save(hold));
     });
     let before = crate::kagan::quit::quit_requests();
-    cx.simulate_keystrokes(window, "cmd-q");
+    cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
     cx.dispatch_action(
         window,
         gpui_kit::base::actions::Confirm { secondary: false },
     );
-    cx.simulate_keystrokes(window, "cmd-q");
+    cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
     let started = std::time::Instant::now();
     while pid(cx, &id).is_some() {
@@ -357,7 +366,7 @@ fn quit_finishes_when_the_screen_save_never_completes(cx: &mut TestAppContext) {
 fn closing_the_window_during_the_question_asks_again(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
-    cx.simulate_keystrokes(window, "cmd-q");
+    cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
     assert!(dialog(cx, window));
 
@@ -370,7 +379,7 @@ fn closing_the_window_during_the_question_asks_again(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let window = cx.update(|cx| cx.windows()[0]);
     let before = crate::kagan::quit::quit_requests();
-    cx.simulate_keystrokes(window, "cmd-q");
+    cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
     assert!(dialog(cx, window));
     assert_eq!(crate::kagan::quit::quit_requests(), before);
@@ -382,11 +391,13 @@ fn closing_the_window_during_the_question_asks_again(cx: &mut TestAppContext) {
 fn closing_the_window_during_the_question_quits(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     run_shell(cx);
-    cx.simulate_keystrokes(window, "cmd-q");
+    cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
     assert!(dialog(cx, window));
     let before = crate::kagan::quit::quit_requests();
-    cx.simulate_keystrokes(window, "cmd-w");
+    // Off macOS the system closes the window, so there is no Close chord to press.
+    cx.update_window(window, |_, window, _| window.remove_window())
+        .expect("the window is open");
     wait_until(cx, |_| crate::kagan::quit::quit_requests() > before);
     assert_eq!(crate::kagan::quit::quit_requests(), before + 1);
 }
@@ -479,6 +490,14 @@ fn the_edit_menu_copy_and_paste_reach_the_terminal(cx: &mut TestAppContext) {
             .and_then(|item| item.text())
             .is_some_and(|text| text == "menu-copy")
     });
+}
+
+fn quit_chord() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "cmd-q"
+    } else {
+        "ctrl-shift-q"
+    }
 }
 
 fn record(cx: &mut TestAppContext) -> Rc<RefCell<Vec<WindowOp>>> {

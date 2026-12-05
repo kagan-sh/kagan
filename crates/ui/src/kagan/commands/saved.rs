@@ -37,10 +37,10 @@ pub(crate) fn chords() -> [&'static str; 4] {
         ["cmd-d", "cmd-alt-n", "cmd-alt-backspace", "cmd-alt-s"]
     } else {
         [
-            "ctrl-shift-d",
-            "ctrl-shift-alt-n",
-            "ctrl-shift-alt-backspace",
-            "ctrl-shift-alt-s",
+            "ctrl-shift-k d",
+            "ctrl-shift-k n",
+            "ctrl-shift-k backspace",
+            "ctrl-shift-k s",
         ]
     }
 }

@@ -428,10 +428,6 @@ fn terminal_text_size_keys_save_and_refit_the_program(cx: &mut TestAppContext) {
     );
     cx.simulate_keystrokes(window, &chord("Smaller"));
     wait_until(cx, |cx| host_dimensions(cx, &id) == before);
-    if cfg!(target_os = "macos") {
-        cx.simulate_keystrokes(window, "cmd-+");
-        wait_until(cx, |cx| host_dimensions(cx, &id) == larger);
-    }
     set_preference(cx, "terminal-font-size", serde_json::json!(20));
     wait_until(cx, |cx| host_dimensions(cx, &id).0 < larger.0);
     cx.simulate_keystrokes(window, &chord("ActualSize"));

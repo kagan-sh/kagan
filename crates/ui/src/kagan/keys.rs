@@ -5,7 +5,7 @@ use kg_core::Workspace;
 use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope};
 
 use super::{
-    Bigger, CONTEXT, CloseCustomCommand, DismissLeftOverlay, DismissRightOverlay, settings, sidebar,
+    CONTEXT, CloseCustomCommand, DismissLeftOverlay, DismissRightOverlay, settings, sidebar,
 };
 use crate::terminal;
 
@@ -192,7 +192,6 @@ pub(crate) fn install_keys(cx: &mut App) {
     cx.bind_keys(super::picker::bindings());
     cx.bind_keys(super::surface::bindings());
     cx.bind_keys([
-        KeyBinding::new("cmd-+", Bigger, Some(CONTEXT)),
         KeyBinding::new(
             "escape",
             DismissRightOverlay,

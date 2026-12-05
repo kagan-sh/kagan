@@ -76,7 +76,14 @@ fn an_overlay_covers_the_center_and_kagan_draws_over_it(cx: &mut TestAppContext)
         "the terminal is painted over the overlay"
     );
 
-    cx.simulate_keystrokes(window, "cmd-q");
+    cx.simulate_keystrokes(
+        window,
+        if cfg!(target_os = "macos") {
+            "cmd-q"
+        } else {
+            "ctrl-shift-q"
+        },
+    );
     cx.run_until_parked();
     assert!(dialog(cx, window));
     click(cx, window, "quit-cancel");
@@ -344,7 +351,14 @@ fn an_overlay_that_opens_a_popover_is_refused_and_dialogs_take_clicks(cx: &mut T
     click(cx, window, &format!("thread-{}", id.0));
     wait_until(cx, |cx| plugin_log(cx, plugin).contains("Popover"));
     assert!(!present(cx, window, &format!("plugin-overlay-{plugin}")));
-    cx.simulate_keystrokes(window, "cmd-q");
+    cx.simulate_keystrokes(
+        window,
+        if cfg!(target_os = "macos") {
+            "cmd-q"
+        } else {
+            "ctrl-shift-q"
+        },
+    );
     cx.run_until_parked();
     assert!(dialog(cx, window));
     click(cx, window, "quit-cancel");

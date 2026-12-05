@@ -73,8 +73,9 @@ pub fn conflict(taken: &[(Vec<String>, String)], keys: &[String]) -> Option<Stri
 }
 
 /// The chord an action answers to when the person has not saved one. Off macOS, `secondary` is
-/// Ctrl+Shift, because a bare Ctrl chord belongs to the program. A row may name a macOS chord of
-/// its own, because the two platforms disagree on a few keys.
+/// Ctrl+Shift, because a bare Ctrl chord belongs to the program, and `primary` is Ctrl, which is
+/// safe on the odd key a terminal reads as nothing. A row may name a macOS chord of its own,
+/// because the two platforms disagree on a few keys.
 #[must_use]
 pub fn default_chord(name: &str, platform: KeyPlatform) -> Option<String> {
     SHORTCUTS
@@ -90,9 +91,25 @@ pub fn default_chord(name: &str, platform: KeyPlatform) -> Option<String> {
         })
 }
 
-/// `secondary` is the platform key on macOS and Ctrl+Shift elsewhere. A following `shift-` is already in Ctrl+Shift.
+/// `primary(x)` is the platform key on macOS and Ctrl elsewhere; `secondary` is the platform key on
+/// macOS and Ctrl+Shift elsewhere, because a bare Ctrl chord belongs to the program. A following
+/// `shift-` is already in Ctrl+Shift.
 #[must_use]
 pub fn expand_secondary(chord: &str, platform: KeyPlatform) -> String {
+    chord
+        .split_whitespace()
+        .map(|key| expand_key(key, platform))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn expand_key(chord: &str, platform: KeyPlatform) -> String {
+    if let Some(rest) = chord.strip_prefix("primary-") {
+        return match platform {
+            KeyPlatform::Mac => format!("secondary-{rest}"),
+            KeyPlatform::Windows | KeyPlatform::Linux => format!("ctrl-{rest}"),
+        };
+    }
     if platform == KeyPlatform::Mac {
         return chord.to_owned();
     }
@@ -102,7 +119,8 @@ pub fn expand_secondary(chord: &str, platform: KeyPlatform) -> String {
     }
 }
 
-/// Which machine the window is on. `secondary` stays the command key on macOS and becomes Ctrl+Shift elsewhere.
+/// Which machine the window is on. `secondary` stays the command key on macOS and becomes Ctrl+Shift
+/// elsewhere; `primary` becomes Ctrl there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum KeyPlatform {

@@ -44,8 +44,8 @@ pub(crate) const PROGRAM_KEY: &str = if cfg!(target_os = "macos") {
 };
 
 /// Plain keys and bare Ctrl keys reach the program in the terminal, so a shortcut never takes them.
-/// Tab and the backtick are the two bare Control chords the window takes on purpose: a terminal
-/// reads neither, and every tabbed editor and terminal uses them.
+/// The window takes the bare Control keys a terminal reads as nothing and every tabbed editor or
+/// terminal uses: Tab, the backtick, the number row, the comma, the full stop and Page Up/Page Down.
 #[must_use]
 pub(crate) fn for_window(key: &Keystroke) -> bool {
     let modifiers = &key.modifiers;
@@ -56,7 +56,24 @@ pub(crate) fn for_window(key: &Keystroke) -> bool {
         || (modifiers.control
             && !modifiers.alt
             && !modifiers.platform
-            && matches!(key.key.as_str(), "tab" | "`"))
+            && matches!(
+                key.key.as_str(),
+                "tab"
+                    | "`"
+                    | "1"
+                    | "2"
+                    | "3"
+                    | "4"
+                    | "5"
+                    | "6"
+                    | "7"
+                    | "8"
+                    | "9"
+                    | ","
+                    | "."
+                    | "pageup"
+                    | "pagedown"
+            ))
 }
 
 // The named keys GPUI spells, as `parse_key` reads them. A modifier typed alone is a key too

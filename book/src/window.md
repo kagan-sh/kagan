@@ -67,7 +67,7 @@ A program can rename its thread once. A title you set stays.
 
 Click **+** in the right sidebar and choose **Terminal**, or press Cmd+T, to open a shell in the thread's folder. Each shell is a tab: **Terminal 1**, **Terminal 2**, and so on. The center always shows the program.
 
-Click a tab, or press Shift+Cmd+] and Shift+Cmd+[, to move between the program and the shells. Close a shell with **×**, Cmd+Shift+W, or `exit`.
+Click a tab, or press Shift+Cmd+] and Shift+Cmd+[ (Ctrl+Page Down and Ctrl+Page Up off macOS), to move between the program and the shells. Close a shell with **×**, Cmd+Shift+W, or `exit`.
 
 `kg thread terminal new`, `list`, and `close` do this from a terminal. Add `--terminal <n>` to `kg thread input` and the other terminal commands to select an extra terminal.
 
@@ -77,7 +77,7 @@ Extra terminals do not change the thread's marks. Archive and Quit end them. The
 
 Hold Cmd and click a link in the terminal. On Linux and Windows, hold Ctrl and click it.
 
-When a program prints a local address, **Open localhost:3000** appears over the terminal. Click it, or press Cmd+Alt+O. `kg thread links` lists the links from the thread's terminals.
+When a program prints a local address, **Open localhost:3000** appears over the terminal. Click it, or press Cmd+Alt+O (Ctrl+Shift+K, then O, off macOS). `kg thread links` lists the links from the thread's terminals.
 
 ### Browser
 
@@ -109,7 +109,7 @@ Type to filter. Each row shows its key. Enter runs the selected command. A comma
 
 **Search threads…** (Cmd+Shift+F) finds threads by title and terminal text. Enter opens the thread at the matching line. After an archived thread's 10 seconds end, search finds it only by title. `kg thread search` gives the same results.
 
-**Saved prompts** (Cmd+Shift+I) lists stored text the person can send. The field searches the title and the body. Cmd+D stars the selected row and Cmd+Alt+Backspace deletes it (Ctrl+Shift off macOS). Enter sends its body into the shown thread and presses Enter. **New saved prompt** (Cmd+Alt+N) writes one in the same list; Cmd+Alt+S saves it and Escape drops it. `kg saved-prompt` does the same.
+**Saved prompts** (Cmd+Shift+I) lists stored text the person can send. The field searches the title and the body. Cmd+D stars the selected row and Cmd+Alt+Backspace deletes it (off macOS, press Ctrl+Shift+K and then D or Backspace). Enter sends its body into the shown thread and presses Enter. **New saved prompt** (Cmd+Alt+N, or Ctrl+Shift+K then N off macOS) writes one in the same list; Cmd+Alt+S (Ctrl+Shift+K then S off macOS) saves it and Escape drops it. `kg saved-prompt` does the same.
 
 ## Settings
 

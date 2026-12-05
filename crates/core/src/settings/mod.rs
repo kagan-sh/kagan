@@ -392,7 +392,7 @@ pub(crate) fn chord(key: &str, scope: ShortcutScope) -> Result<String> {
 // Only a window shortcut's first key must stay clear of the program; a key scoped to a surface
 // where the terminal is not listening may be plain, and a later key of a sequence is typed while
 // its chord is pending.
-fn chord_at(key: &str, first: bool, scope: ShortcutScope) -> Result<String> {
+pub(crate) fn chord_at(key: &str, first: bool, scope: ShortcutScope) -> Result<String> {
     if key.trim().is_empty() {
         return Err(OpError::Invalid("key cannot be empty".into()));
     }
@@ -475,7 +475,7 @@ fn effective(
         keys_for(chord, platform).map(|keys| (keys, shortcut.name.to_owned(), shortcut.scope))
     });
     let fixed = kg_domain::FIXED_KEYS.iter().filter_map(|key| {
-        keys_for(key.chord, platform)
+        keys_for(key.chord(platform), platform)
             .map(|keys| (keys, key.name.to_owned(), kg_domain::ShortcutScope::Window))
     });
     table.chain(fixed).collect()

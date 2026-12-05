@@ -10,22 +10,22 @@ The tables here are generated from the shortcut table that Settings → Keyboard
 read, so the three cannot disagree; change a key in Settings → Keyboard, or with `kg keymap set`.
 The notes around the tables are written by hand.
 
-On Linux and Windows most Cmd chords become Ctrl+Shift, and a few rows differ: the table says the key
-each platform binds. Alt is the Option key on macOS. A row that says **Not set** has no default key:
-run it from the command list, or bind one in Settings → Keyboard.
+On Linux and Windows most Cmd chords become Ctrl+Shift, the focused surfaces take plain Ctrl, and an
+action that would need a third modifier is a two-key chord. The table says the key each platform
+binds. Alt is the Option key on macOS. A row that says **Not set** has no default key: run it from
+the command list, or bind one in Settings → Keyboard.
 
-Quit (Cmd+Q), Close (Cmd+W), Hide (Cmd+H), Hide Others (Option+Cmd+H) and Minimize (Cmd+M) are the
-macOS menu keys; Zoom is a Window menu action with no chord. Off macOS the five chords use the
-platform key, Win on Windows and Super on Linux, which the system may take; the command list runs
-all six. Cmd+click (Ctrl+click on Linux and Windows) opens the link under the pointer. On Linux and
-Windows, Ctrl+Shift+C copies terminal text and Ctrl+Shift+V pastes it, and Ctrl alone always goes to
-the terminal program.
+Quit is Cmd+Q on macOS and Ctrl+Shift+Q on Linux and Windows; Close is Cmd+W on macOS and the
+system's Alt+F4 elsewhere. Hide, Hide Others and Minimize are macOS menu keys, and Zoom has no
+chord; the command list runs all six. Cmd+click (Ctrl+click on Linux and Windows) opens the link
+under the pointer. On Linux and Windows, Ctrl+Shift+C copies terminal text and Ctrl+Shift+V pastes
+it, and Ctrl alone goes to the terminal program except the few chords the window takes on purpose.
 ";
 
 const TAIL: &str = "\
 In the saved prompts list, Cmd+D stars the selected row, Cmd+Alt+Backspace deletes it, Cmd+Alt+N
-starts a new one, and Cmd+Alt+S saves a draft. Escape drops a draft before it closes the list.
-Ctrl+Shift replaces Cmd off macOS there.
+starts a new one, and Cmd+Alt+S saves a draft. Off macOS press Ctrl+Shift+K, then D, Backspace, N or
+S. Escape drops a draft before it closes the list.
 
 In the left sidebar, Up and Down move between rows. Enter or Space opens a thread. In the terminal,
 Up and Down go to the program.
@@ -44,8 +44,9 @@ keys on any machine.
 2. Click **Change** or **Bind**.
 3. Press the new key.
 
-A window shortcut must use Cmd, Alt, Ctrl+Shift, or an F key. The terminal needs the plain keys.
-Only Ctrl+Tab and Ctrl+backtick are taken bare, because a terminal reads neither.
+A window shortcut must use Cmd, Alt, Ctrl+Shift, or an F key. The terminal needs the plain keys, so
+the bare Control chords kagan accepts are Ctrl+Tab, Ctrl+backtick, Ctrl+Page Up, Ctrl+Page Down
+and, off macOS, Ctrl+1 through Ctrl+9, Ctrl+comma and Ctrl+full stop.
 kagan refuses a key that belongs to the program or to a different command.
 
 ```bash
@@ -114,7 +115,15 @@ fn chord(shortcut: &Shortcut, platform: KeyPlatform) -> String {
     if expanded.is_empty() {
         return "Not set".to_owned();
     }
-    let (mut words, mut rest) = (Vec::new(), expanded.as_str());
+    expanded
+        .split_whitespace()
+        .map(|key| key_text(key, platform))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn key_text(chord: &str, platform: KeyPlatform) -> String {
+    let (mut words, mut rest) = (Vec::new(), chord);
     while let Some((head, tail)) = rest.split_once('-') {
         if !matches!(head, "secondary" | "cmd" | "ctrl" | "shift" | "alt") {
             break;

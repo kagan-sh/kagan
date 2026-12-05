@@ -19,13 +19,7 @@ actions!(
 pub(crate) fn bind(cx: &mut App) {
     super::navigation::bind(cx);
     super::tabs::bind(cx);
-    cx.bind_keys([
-        KeyBinding::new("cmd-q", Quit, None),
-        KeyBinding::new("cmd-h", Hide, None),
-        KeyBinding::new("cmd-alt-h", HideOthers, None),
-        KeyBinding::new("cmd-m", Minimize, None),
-        KeyBinding::new("cmd-w", Close, None),
-    ]);
+    cx.bind_keys(menu_keys());
     cx.bind_keys(crate::about::bindings());
     window::bind::<About>(cx, WindowOp::About);
     window::bind::<Hide>(cx, WindowOp::Hide);
@@ -44,6 +38,23 @@ pub(crate) fn bind(cx: &mut App) {
         }
     })
     .detach();
+}
+
+// The application menu owns Hide, Hide Others, Minimize and Close on macOS, and its chords there
+// are the standard ones. Windows and Linux own the window keys, so nothing binds them there but
+// Quit, which keeps its own chord; the system closes the window with Alt+F4.
+fn menu_keys() -> Vec<KeyBinding> {
+    if cfg!(target_os = "macos") {
+        vec![
+            KeyBinding::new("cmd-q", Quit, None),
+            KeyBinding::new("cmd-h", Hide, None),
+            KeyBinding::new("cmd-alt-h", HideOthers, None),
+            KeyBinding::new("cmd-m", Minimize, None),
+            KeyBinding::new("cmd-w", Close, None),
+        ]
+    } else {
+        vec![KeyBinding::new("ctrl-shift-q", Quit, None)]
+    }
 }
 
 pub(crate) fn refresh(cx: &mut App) {
