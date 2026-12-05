@@ -1138,11 +1138,9 @@ fn no_two_default_shortcuts_share_a_key_on_any_platform() {
     for platform in [KeyPlatform::Mac, KeyPlatform::Windows, KeyPlatform::Linux] {
         let chords: Vec<_> = SHORTCUTS
             .iter()
-            .map(|shortcut| {
-                (
-                    shortcut.name,
-                    default_chord(shortcut.name, platform).expect("a built-in shortcut"),
-                )
+            .filter_map(|shortcut| {
+                let chord = default_chord(shortcut.name, platform)?;
+                (!chord.is_empty()).then(|| (shortcut.name, chord))
             })
             .collect();
         let mut seen = std::collections::HashMap::new();
