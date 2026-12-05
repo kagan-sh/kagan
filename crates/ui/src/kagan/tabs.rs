@@ -244,11 +244,13 @@ impl Kagan {
             );
         }
         match self.screen.shown() {
-            Shown::Thread(view) => {
+            Shown::Thread(_) | Shown::Chat(_) => {
                 self.note = None;
-                window.focus(&view.focus_handle(cx), cx);
+                self.focus_work(window, cx);
             }
-            _ => self.note = Some("There is no terminal in this thread.".into()),
+            Shown::Nothing | Shown::Start(_) => {
+                self.note = Some("Open a thread first.".into());
+            }
         }
         cx.notify();
     }

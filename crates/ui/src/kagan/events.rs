@@ -146,11 +146,8 @@ impl Kagan {
             FocusWalk::Sidebar => self.focus_sidebar_row(window, cx),
             FocusWalk::Terminal => self.focus_work(window, cx),
             FocusWalk::Panels => {
-                if self.panes.right {
-                    self.focus_right_panel(window, cx);
-                } else {
-                    self.show_right(window, cx);
-                }
+                self.show_right(window, cx);
+                self.focus_right_panel(window, cx);
             }
         }
     }
@@ -168,6 +165,14 @@ impl Kagan {
     }
 
     fn center_holds_focus(&self, window: &Window, cx: &App) -> bool {
+        if self
+            .asks
+            .popup
+            .as_ref()
+            .is_some_and(|popup| popup.is_focused(window))
+        {
+            return true;
+        }
         match self.screen.shown() {
             super::Shown::Thread(view) => view.focus_handle(cx).contains_focused(window, cx),
             super::Shown::Chat(view) => view.read(cx).focus_handle(cx).contains_focused(window, cx),

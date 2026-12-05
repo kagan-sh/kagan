@@ -3,7 +3,7 @@ use crate::kagan::screen_read;
 
 use gpui_kit::{AppContext as _, TestAppContext};
 use kg_core::Workspace;
-use kg_domain::{Op, ProgramOp, ProjectId, ProjectOp};
+use kg_domain::{InteractionOption, Op, ProgramOp, ProjectId, ProjectOp, ThreadOp};
 
 use crate::kagan::{ArchiveThread, TogglePinned, ToggleSidebar};
 
@@ -186,6 +186,60 @@ fn the_section_key_walks_the_sidebar_the_terminal_and_the_panels(cx: &mut TestAp
     cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     cx.run_until_parked();
     assert_eq!(focused_of(cx, window, &row), Some(true));
+}
+
+#[gpui_kit::test]
+fn the_section_key_reaches_the_panels_while_a_question_waits(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let _asking = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: id.clone(),
+                title: "Ship it?".into(),
+                options: vec![
+                    InteractionOption {
+                        id: "yes".into(),
+                        label: "Yes".into(),
+                        role: None,
+                    },
+                    InteractionOption {
+                        id: "no".into(),
+                        label: "No".into(),
+                        role: None,
+                    },
+                ],
+                fields: None,
+            }),
+            cx,
+        )
+    });
+    wait_until(cx, |cx| focused_of(cx, window, "ask-popup") == Some(true));
+
+    // The walk lands on the sidebar first, counts the popup as the centre, then reaches the panels.
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    assert_eq!(
+        focused_of(cx, window, &format!("thread-{}", id.0)),
+        Some(true)
+    );
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "ask-popup"), Some(true));
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    assert_eq!(
+        focused_of(cx, window, "needs-you-header"),
+        Some(true),
+        "the popup is the centre step, so the panels follow it"
+    );
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    assert_eq!(
+        focused_of(cx, window, &format!("thread-{}", id.0)),
+        Some(true)
+    );
 }
 
 #[gpui_kit::test]

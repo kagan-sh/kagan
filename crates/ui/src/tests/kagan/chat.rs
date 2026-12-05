@@ -9,9 +9,9 @@ use kg_domain::{
 };
 
 use super::{
-    bounds_of, click, disabled, focused_of, hint_of, label, open, pending, press_key, row_top,
-    run_shell, selected_of, set_preference, shown, shows, shows_within, thread_record, value_of,
-    wait_until,
+    bounds_of, chord, click, disabled, focused_of, hint_of, label, open, pending, press_key,
+    row_top, run_shell, selected_of, set_preference, shown, shows, shows_within, thread_record,
+    value_of, wait_until,
 };
 use crate::tests::sidebar::layout::span;
 
@@ -3456,6 +3456,25 @@ fn a_running_turn_reads_as_one_live_row(cx: &mut TestAppContext) {
         label(cx, window, "chat-turn-2"),
         "Working · 2 steps Running command cargo test one",
         "opening the steps does not change what the row says"
+    );
+}
+
+#[gpui_kit::test]
+fn the_terminal_key_takes_the_chat_back_from_the_sidebar(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, Vec::new());
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    assert_ne!(
+        focused_of(cx, window, "chat-prompt"),
+        Some(true),
+        "the sidebar has the keyboard"
+    );
+    cx.simulate_keystrokes(window, &chord("FocusTerminal"));
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "chat-prompt"), Some(true));
+    assert!(
+        !shows(cx, window, "note"),
+        "a chat is the centre, not an error"
     );
 }
 

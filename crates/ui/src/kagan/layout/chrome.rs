@@ -59,15 +59,13 @@ impl Kagan {
             )
             .into_any_element();
         if matches!(self.screen.painted(Side::Right), Some(Activation::Focus)) {
-            let handle = match self.overlay_focus(cx) {
+            match self.overlay_focus(cx) {
                 OverlayFocus::Answer(key) => {
-                    crate::kagan::tab_stop(window, cx, ElementId::Name(key.into()))
+                    let answer = crate::kagan::tab_stop(window, cx, ElementId::Name(key.into()));
+                    window.focus(&answer, cx);
                 }
-                OverlayFocus::Panel => right::selected_tab(self, cx)
-                    .and_then(|tab| tab.header(self))
-                    .unwrap_or_else(|| self.focus.clone()),
-            };
-            window.focus(&handle, cx);
+                OverlayFocus::Panel => self.focus_right_panel(window, cx),
+            }
         }
         Some(layer)
     }

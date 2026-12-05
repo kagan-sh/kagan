@@ -885,7 +885,7 @@ The macOS menu bar. These shortcuts are not keymap overrides. Quit asks when a p
 
 ### `NextThread`, `PreviousThread`, `Thread`, `NextThreadNeedingYou`, `PreviousThreadNeedingYou`, `FocusTerminal`
 
-- **Changes**: `NextThread` and `PreviousThread` open the next or previous visible thread, wrapping, and focus its terminal; `Thread` opens the Nth. The attention pair walks the threads that need you in attention order, oldest first, with the shown thread in the list, and wraps both ways, so a key always has somewhere to go. `FocusTerminal` leaves Settings, a review or a page first, then focuses the shown thread's terminal; a thread with no terminal on screen says so. `FocusSidebar` walks the sidebar, the terminal and the right panel's selected tab in turn, and lands on the sidebar from anywhere else.
+- **Changes**: `NextThread` and `PreviousThread` open the next or previous visible thread, wrapping, and focus its terminal; `Thread` opens the Nth. The attention pair walks the threads that need you in attention order, oldest first, with the shown thread in the list, and wraps both ways, so a key always has somewhere to go. `FocusTerminal` leaves Settings, a review or a page first, then focuses the centre: the shown thread's terminal, or a chat's prompt; with no thread open it says `Open a thread first.` `FocusSidebar` walks the sidebar, the centre and the right panel's selected tab in turn, and lands on the sidebar from anywhere else; a waiting question's popup is the centre step, so the panels stay reachable.
 - **Shows**: the thread, with the keyboard in its terminal.
 
 ### `CommandList`, `SearchThreads`, `SavedPrompts`
