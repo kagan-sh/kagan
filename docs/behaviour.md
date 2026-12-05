@@ -764,7 +764,7 @@ Built-in shortcut overrides, and the keys of plugin commands, named `<plugin-id>
 
 ### `Check`
 
-- **Shows**: one line for every pair of bindings whose keys overlap, the shorter key first, naming both; a key sequence overlaps another when one starts with the other, so `Ctrl+Shift+K` and `Ctrl+Shift+K D` collide. The fixed chords count as bindings, so a shortcut saved on `Cmd+M` is reported [decision 313]. An empty key is no key and is left out; a saved key the machine cannot read counts as its default [op/] [decision 313].
+- **Shows**: one line for every pair of built-in and fixed bindings whose keys overlap, the shorter key first, naming both; a key sequence overlaps another when one starts with the other, so `Ctrl+Shift+K` and `Ctrl+Shift+K D` collide. The fixed chords count as bindings, so a shortcut saved on `Cmd+M` is reported [decision 313]. An empty key is no key and is left out; a saved key the machine cannot read counts as its default [op/] [decision 313].
 - **Changes**: nothing. Exits non-zero when it finds a collision [op/].
 - **Allowed when**: `--platform` names `mac`, `windows` or `linux`; without it the check uses this machine [op/] [book:cli].
 

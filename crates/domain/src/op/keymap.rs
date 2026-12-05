@@ -193,7 +193,7 @@ pub enum PluginKeymap {
 pub enum KeymapOp {
     /// Saved shortcut overrides, and the key of each enabled plugin's commands
     Get,
-    /// Report every pair of shortcuts whose keys overlap, and exit non-zero when one does
+    /// Report every pair of built-in and fixed shortcuts whose keys overlap, and exit non-zero when one does
     Check {
         /// Machine whose keys to check; defaults to this one
         #[arg(long)]

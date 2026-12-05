@@ -3272,7 +3272,7 @@ Usage: kg keymap [OPTIONS] <COMMAND>
 
 Commands:
   get     Saved shortcut overrides, and the key of each enabled plugin's commands
-  check   Report every pair of shortcuts whose keys overlap, and exit non-zero when one does
+  check   Report every pair of built-in and fixed shortcuts whose keys overlap, and exit non-zero when one does
   set     Rebind a shortcut, or reset it
   remove  Leave a shortcut with no key, until it is set or reset
   help    Print this message or the help of the given subcommand(s)
@@ -3300,7 +3300,7 @@ Options:
 ## `kg keymap check`
 
 ```text
-Report every pair of shortcuts whose keys overlap, and exit non-zero when one does
+Report every pair of built-in and fixed shortcuts whose keys overlap, and exit non-zero when one does
 
 Usage: kg keymap check [OPTIONS]
 

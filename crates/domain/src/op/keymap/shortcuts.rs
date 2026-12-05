@@ -154,7 +154,8 @@ pub const SHORTCUTS: &[Shortcut] = &[
 ];
 
 /// A key the window binds that is not a `SHORTCUTS` row: the OS menu's chords, Bigger's `cmd-+`
-/// alias, and the context-menu key the kit binds. Settings lists none of them.
+/// alias, and the context-menu key the kit binds. Settings lists none of the menu chords, and
+/// Bigger's row keeps its own default rather than the alias.
 #[derive(Debug, PartialEq, Eq)]
 pub struct FixedKey {
     pub action: &'static str,

@@ -111,9 +111,9 @@ Up and Down go to the program.
 
 ## Check the keymap
 
-`kg keymap check` prints every pair of shortcuts whose keys overlap, with both names, and exits
-non-zero when it finds one. `kg keymap check --platform windows` checks the Windows keys on any
-machine.
+`kg keymap check` prints every pair of built-in and fixed shortcuts whose keys overlap, with both
+names, and exits non-zero when it finds one. `kg keymap check --platform windows` checks the Windows
+keys on any machine.
 
 ## Change a key
 
