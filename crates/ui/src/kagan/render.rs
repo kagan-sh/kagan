@@ -7,6 +7,7 @@ use super::{archived, layout, overlays, right, screen, surface};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
 use crate::ui_observe::UiObserveExt as _;
+use gpui_kit::base::TextSelectionLayer;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::h_flex;
 use gpui_kit::component::resizable::{ResizablePanel, h_resizable, resizable_panel};
@@ -161,6 +162,9 @@ impl Render for Kagan {
             .on_action(commands::open_saved_prompts)
             .on_action(|_: &settings::NextItem, window, cx| window.focus_next(cx))
             .on_action(|_: &settings::PreviousItem, window, cx| window.focus_prev(cx))
+            // The kit's window selection: one layer for the window, painted before the content it
+            // lets the person select.
+            .child(TextSelectionLayer)
             .child(self.title_bar(window, cx))
             .child(window_body(self, columns, window, cx))
             .child(self.activity_strip(window, cx))

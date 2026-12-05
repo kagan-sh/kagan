@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use crate::theme::TypeScale as _;
+use gpui_kit::base::TextSelection;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
@@ -8,8 +9,8 @@ use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
-    StyleRefinement, Styled as _, Subscription, Window, div, px,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Render,
+    SharedString, StyleRefinement, Styled as _, Subscription, Window, div, px,
 };
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{Event, Op, ThreadId, ThreadOp, program_label};
@@ -40,6 +41,13 @@ pub(crate) use embed::{Place, boxed, shown_threads};
 pub(crate) use kind::{cut, step};
 
 pub(crate) const CONTEXT: &str = "Chat";
+
+// The theme's selection orders its runs by document order, not by the order a frame painted them,
+// so every run of a row takes its place from the row's first event and its part in the row.
+pub(super) fn order(row: u64, part: u32) -> u64 {
+    row.saturating_mul(4096)
+        .saturating_add(u64::from(part.min(4095)))
+}
 
 // The inset each transcript row carries, so the kit's bar at the panel's edge never sits on a word.
 const ROW_INSET: f32 = 16.;
@@ -329,6 +337,14 @@ impl ChatView {
         cx.notify();
     }
 
+    // Copy on select for the transcript: the release that ends a selection drawn across its rows
+    // hands the words to the same switch the box reads.
+    fn copied_transcript(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if TextSelection::has_selection(window, cx) {
+            self.copied(TextSelection::selected_text(window, cx), cx);
+        }
+    }
+
     fn run(
         &mut self,
         op: Op,
@@ -541,6 +557,10 @@ impl ChatView {
             .relative()
             .flex_1()
             .min_h_0()
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| this.copied_transcript(window, cx)),
+            )
             .child(
                 v_flex()
                     .flex_1()

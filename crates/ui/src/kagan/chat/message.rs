@@ -1,5 +1,6 @@
 //! The rows that are words alone: a person's or agent's message, and a notice.
 
+use gpui_kit::base::SelectableText;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::text::TextView;
@@ -32,10 +33,13 @@ pub(super) fn message_view(
         .type_body(cx)
         .line_height(relative(1.5))
         .text_color(cx.theme().foreground)
-        .child(TextView::markdown(
-            SharedString::from(format!("chat-message-md-{id}")),
-            text.to_owned(),
-        ));
+        .child(
+            TextView::markdown(
+                SharedString::from(format!("chat-message-md-{id}")),
+                text.to_owned(),
+            )
+            .selection_order(super::order(id, 0)),
+        );
     let hover = h_flex()
         .gap_2()
         .items_center()
@@ -90,7 +94,13 @@ pub(super) fn notice_view(id: u64, text: &str, cx: &mut App) -> gpui_kit::AnyEle
         .ui_observe_as(Facts::label(text.to_owned(), text.to_owned()))
         .type_small(cx)
         .text_color(cx.theme().muted_foreground)
-        .child(text.to_owned())
+        .child(
+            SelectableText::new(
+                gpui_kit::ElementId::Name(format!("chat-notice-text-{id}").into()),
+                text.to_owned(),
+            )
+            .document_order(super::order(id, 0)),
+        )
         .into_any_element()
 }
 

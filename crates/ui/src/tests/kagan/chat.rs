@@ -1304,6 +1304,101 @@ fn drag_over_draft(cx: &mut TestAppContext, window: AnyWindowHandle) {
     );
 }
 
+// A drag across the transcript takes the words of a message and a tool's output, in reading
+// order, as plain text: the message's `code` arrives without its backticks.
+#[gpui_kit::test]
+fn a_drag_across_the_transcript_copies_its_words_in_reading_order(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::Completed,
+                "Ran command",
+                Some(serde_json::json!({"command": "ls"})),
+                Some("line one\nline two"),
+            ),
+            message("m1", "Use `cargo t` here"),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    drag_across_transcript(cx, window);
+
+    wait_until(cx, |cx| {
+        clipboard(cx).is_some_and(|text| text.contains("line two"))
+    });
+    let copied = clipboard(cx).unwrap_or_default();
+    let message = copied
+        .find("Use cargo t here")
+        .expect("the message's words");
+    let one = copied.find("line one").expect("the output's first line");
+    let two = copied.find("line two").expect("the output's second line");
+    assert!(one < two && two < message, "out of order: {copied:?}");
+    assert!(!copied.contains('`'), "markup was copied: {copied:?}");
+    assert!(shows(cx, window, "toast"));
+    assert_eq!(
+        value_of(cx, window, "toast-message").as_deref(),
+        Some("Copied")
+    );
+}
+
+#[gpui_kit::test]
+fn the_transcript_copies_nothing_while_the_switch_is_off(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::Completed,
+                "Ran command",
+                Some(serde_json::json!({"command": "ls"})),
+                Some("line one\nline two"),
+            ),
+            message("m1", "Use `cargo t` here"),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+    set_preference(
+        cx,
+        kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
+        serde_json::json!(false),
+    );
+
+    drag_across_transcript(cx, window);
+    cx.run_until_parked();
+    assert_eq!(
+        clipboard(cx).as_deref(),
+        Some("before"),
+        "the switch is off"
+    );
+    assert!(!shows(cx, window, "toast"), "nothing was copied to say");
+}
+
+// From a tool's first output line down past the message that follows it, in one held press: the
+// tool draws first here, as a turn's work does before its answer.
+fn drag_across_transcript(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    let from = bounds_of(cx, window, "chat-terminal-1");
+    let to = bounds_of(cx, window, "chat-message-2");
+    let (start, end) = (
+        point(from.origin.x + px(10.), from.origin.y + px(6.)),
+        point(to.right() - px(10.), to.origin.y + px(6.)),
+    );
+    press(cx, window, start, 1, Modifiers::default());
+    drag_to(cx, window, end);
+    release(cx, window, end, 1, Modifiers::default());
+}
+
 fn clipboard(cx: &mut TestAppContext) -> Option<String> {
     cx.update(|cx| cx.read_from_clipboard())
         .and_then(|item| item.text())

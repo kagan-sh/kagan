@@ -26,11 +26,15 @@ use crate::ui_registry::Facts;
 pub(super) const COLUMN: f32 = 760.;
 
 impl ChatView {
-    // Copy on select, as the terminal does: a release with words selected in the box copies them,
-    // while the switch says so, and one calm word says it happened.
+    // Copy on select, as the terminal does: a release with words selected in the box copies them.
     fn copy_selection(&mut self, cx: &mut Context<Self>) {
-        let text = self.prompt.read(cx).selected_value().to_string();
-        if text.is_empty() {
+        self.copied(self.prompt.read(cx).selected_value().to_string(), cx);
+    }
+
+    // One habit for the box and the transcript: the words go to the clipboard, while the switch
+    // says so, and one calm word says it happened.
+    pub(super) fn copied(&mut self, text: String, cx: &mut Context<Self>) {
+        if text.trim().is_empty() {
             return;
         }
         let setting =
