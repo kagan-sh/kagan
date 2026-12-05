@@ -3428,12 +3428,7 @@ fn fake_agent() {
                 set_call(&dir, method, &line);
                 write(&mut out, &reply(&id, &set_reply(method)));
             }
-            "session/cancel" => {
-                std::fs::write(dir.join("cancelled"), "").unwrap();
-                if let Some((id, _record)) = open.take() {
-                    write(&mut out, &reply(&id, &json!({ "stopReason": "cancelled" })));
-                }
-            }
+            "session/cancel" => cancel(&dir, &mut out, &mut open),
             method if !id.is_null() => {
                 write(
                     &mut out,
@@ -3446,6 +3441,13 @@ fn fake_agent() {
             }
             _ => {}
         }
+    }
+}
+
+fn cancel(dir: &Path, out: &mut std::io::Stdout, open: &mut Option<(Value, Value)>) {
+    std::fs::write(dir.join("cancelled"), "").unwrap();
+    if let Some((id, _record)) = open.take() {
+        write(out, &reply(&id, &json!({ "stopReason": "cancelled" })));
     }
 }
 
