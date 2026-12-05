@@ -487,7 +487,9 @@ impl Kagan {
         let fork = cx.subscribe_in(&page, window, |this, _, request: &ForkSkill, window, cx| {
             this.fork_skill(request, window, cx);
         });
+        let focus = page.read(cx).search_focus(cx);
         self.open_center(Center::Skills(Open { page, _fork: fork }), window, cx);
+        window.focus(&focus, cx);
         cx.notify();
     }
 }

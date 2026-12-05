@@ -25,6 +25,13 @@ fn write_user_skill(data: &std::path::Path, name: &str) {
 }
 
 #[gpui_kit::test]
+fn the_skills_page_opens_on_its_search(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    show_skills(cx, &kagan, window);
+    assert_eq!(focused_of(cx, window, "skills-search"), Some(true));
+}
+
+#[gpui_kit::test]
 fn the_skills_page_lists_the_built_in_skills(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);

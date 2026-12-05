@@ -510,6 +510,7 @@ A skill is a folder with a `SKILL.md`: a lowercase hyphenated `name` that matche
 ### `Open`
 
 - **Changes**: nothing on disk. It asks the window to show the Skills page (`kg skill open`). If no window is open, it opens one [decision 205].
+- **Shows**: the page opens on its search field, so the keyboard starts on the page's own control [decision 314].
 - **Refused when**: never.
 
 ### `Update`
