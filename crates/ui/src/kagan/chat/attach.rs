@@ -113,7 +113,7 @@ pub(super) fn plus(
             },
             div()
                 .capture_key_down(move |event: &KeyDownEvent, window, cx| {
-                    if event.keystroke.key == "escape" {
+                    if open && event.keystroke.key == "escape" {
                         _ = escaped.update(cx, ChatView::close_composer_menu);
                         window.focus(&escape_focus, cx);
                         cx.stop_propagation();

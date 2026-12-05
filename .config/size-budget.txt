@@ -13,17 +13,17 @@ target 35000
 # Cost: the compact ThreadStatus adds 24 product lines on top of main (84175, after #154), in crates/ui/src/components: the shared method helpers and the compact call. The ceiling is set to the branch count, and decision 276 records it.
 # Cost: product Rust went from main's 84147 to 91967 (+7820). Decision 279 records it.
 # Cost: product Rust went from main's 92019 to 92570 (+551): the new-thread form's one column and control height, the chat's transcript rail and rhythm, its one-line box, the block indicator, one chip per option group and the searchable overlay. Decision 289 records it, and decision 290 records the chat polish's share.
-ceiling 101646
+ceiling 101685
 # Cost: product Rust went from main's 92019 to 92570 (+551), of which the chat polish is the one-rail body wrapper and the row rhythm, the box's one-line start and six-line clamp, the block indicator, the chips per group and the searchable overlay. Decision 290 records it.
 allow_expect 10
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 642
-crates/ui/src/kagan/chat.rs 832
+crates/ui/src/kagan/chat.rs 835
 crates/domain/src/event.rs 624
 crates/domain/src/op/thread.rs 606
 crates/ui/src/kagan/chat/part.rs 837
 crates/ui/src/kagan/chat/attach.rs 867
-crates/ui/src/kagan/chat/mode.rs 673
+crates/ui/src/kagan/chat/mode.rs 709
 crates/ui/src/kagan/threads.rs 617
 crates/ui/src/kagan/chat/option_menu.rs 824
 crates/ui/src/kagan/chat/composer.rs 676
@@ -48,3 +48,4 @@ crates/core/src/thread/acp/mod.rs 766
 # Cost: product Rust went from main's 95766 to 100566 (+4800) with every chat-polish lane merged; the combine fix round adds 5 of them on top of the merged 100561: the composer measures its rows at the column it paints and asks for the frame that draws them, and the plugin build test holds the seeded box's height. Decision 321 records it.
 # Cost: product Rust went from the merged 100566 to 101349 including the keyboard focus lane and its merge fix round: the focus contract's initial row, the named terminal, the reported Tab stops and group facts, the F6 section pair with its WindowOp and right-panel headers, Settings' own page focus and Tab loop, the new-thread Title field, Escape returning to the covered thread, the section walk that lands on every center, the form's buttons and scrollbar, the attention key that names the shown thread, and the chat composer, model popover and Skills page reporting every Tab stop; `crates/ui/src/kagan/threads.rs` is listed at 617, `chat/attach.rs` at 781, `chat/composer.rs` at 676 and `chat/option_menu.rs` at 823. Decisions 322, 323 and 325 record it.
 # Cost: the composer-menu fix round adds 297 product lines on top of the merged 101349 (101646): the mode's and +'s own cards with their rows and keyboard, the plugin ask's field in the section walk, the Skills search after the box closes, and the tests that hold them; `crates/ui/src/kagan/chat.rs` is listed at 832, `chat/attach.rs` at 867 and `chat/mode.rs` at 673. Decision 326 records it.
+# Cost: the composer-menu review round adds 39 product lines on top of the merged 101646 (101685): the risky mode's confirmation hands the keyboard back to its chip, the mode card stops at 320 points and keeps the row it focuses in view, and the Escape handler runs only while a card is open; `crates/ui/src/kagan/chat.rs` is listed at 835 and `chat/mode.rs` at 709. Decision 327 records it.

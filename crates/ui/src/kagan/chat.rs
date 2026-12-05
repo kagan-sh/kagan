@@ -9,8 +9,8 @@ use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
-    StyleRefinement, Styled as _, Subscription, Window, actions, div, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, ScrollHandle,
+    SharedString, StyleRefinement, Styled as _, Subscription, Window, actions, div, px,
 };
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{Event, EventKind, Op, ThreadId, ThreadOp, program_label};
@@ -104,8 +104,10 @@ pub(crate) struct ChatView {
     more: BTreeSet<u64>,
     // The long option group whose searchable overlay is open.
     option_menu: Option<option_menu::Menu>,
-    // The small card open under the mode chip or the + button.
+    // The small card open under the mode chip or the + button, and the scroll the mode card keeps
+    // so a long list opens on the value in force and follows the keyboard.
     composer_menu: Option<ComposerMenu>,
+    composer_scroll: ScrollHandle,
     // The command or file list open over the draft.
     picker: Option<picker::Picker>,
     // The token a list was closed with, until the person types something else.
@@ -276,6 +278,7 @@ impl ChatView {
             more: BTreeSet::new(),
             option_menu: None,
             composer_menu: None,
+            composer_scroll: ScrollHandle::new(),
             picker: None,
             dismissed: None,
             files: picker::Files::Idle,

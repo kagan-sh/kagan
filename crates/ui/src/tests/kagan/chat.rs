@@ -2672,6 +2672,147 @@ fn the_attach_menu_opens_on_its_row_and_closes_back_to_the_button(cx: &mut TestA
     assert_eq!(focused_name(cx, window).as_deref(), Some("chat-attach"));
 }
 
+// The dialog is modal and the row that opened it is gone, so cancelling or confirming a risky mode
+// must give the keyboard back to the chip rather than leaving it nowhere.
+#[gpui_kit::test]
+fn a_risky_mode_picked_from_the_keyboard_hands_the_chip_back(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![mode(
+            "default",
+            &[
+                ("default", "Manual"),
+                ("bypassPermissions", "Bypass permissions"),
+            ],
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    click(cx, window, "chat-prompt");
+    for _ in 0..2 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    let risky = |cx: &mut TestAppContext| {
+        cx.simulate_keystrokes(window, "enter");
+        cx.run_until_parked();
+        wait_until(cx, |cx| shows(cx, window, "chat-option-mode-default"));
+        cx.simulate_keystrokes(window, "down");
+        cx.run_until_parked();
+        assert_eq!(
+            focused_name(cx, window).as_deref(),
+            Some("chat-option-mode-bypassPermissions")
+        );
+        cx.simulate_keystrokes(window, "enter");
+        cx.run_until_parked();
+        wait_until(cx, |cx| dialog(cx, window));
+    };
+    risky(cx);
+    cx.dispatch_action(window, gpui_kit::base::actions::Cancel);
+    wait_until(cx, |cx| !dialog(cx, window));
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode"),
+        "a cancelled confirmation hands the keyboard back to the chip"
+    );
+
+    risky(cx);
+    cx.dispatch_action(
+        window,
+        gpui_kit::base::actions::Confirm { secondary: false },
+    );
+    wait_until(cx, |cx| !dialog(cx, window));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice")
+            .is_some_and(|text| text.contains("Could not change Mode"))
+    });
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode"),
+        "a confirmed pick hands the keyboard back to the chip"
+    );
+}
+
+// The card stays inside the window and follows the row it focuses: an agent may advertise more
+// modes than fit, and a row the keyboard reaches must be the row a person can see.
+#[gpui_kit::test]
+fn the_mode_card_stops_at_its_height_and_follows_the_keyboard(cx: &mut TestAppContext) {
+    let values: Vec<(String, String)> = (0..18)
+        .map(|index| (format!("m{index}"), format!("Mode {index}")))
+        .collect();
+    let values: Vec<(&str, &str)> = values
+        .iter()
+        .map(|(value, name)| (value.as_str(), name.as_str()))
+        .collect();
+    let (_kagan, window, _data) = show_running_chat(cx, vec![mode("m17", &values)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    click(cx, window, "chat-prompt");
+    for _ in 0..2 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-m17"));
+    let card = bounds_of(cx, window, "chat-mode-menu");
+    assert!(
+        f32::from(card.size.height) <= 320.5,
+        "the card stops at its height: {}",
+        f32::from(card.size.height)
+    );
+    let in_view = |row: gpui_kit::Bounds<gpui_kit::Pixels>| {
+        row.top() >= card.top() && row.bottom() <= card.bottom()
+    };
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode-m17"),
+        "the card opens on the value in force"
+    );
+    assert!(
+        in_view(bounds_of(cx, window, "chat-option-mode-m17")),
+        "the value in force is in view"
+    );
+    for _ in 0..17 {
+        cx.simulate_keystrokes(window, "up");
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode-m0")
+    );
+    assert!(
+        in_view(bounds_of(cx, window, "chat-option-mode-m0")),
+        "the row the keyboard lands on is in view"
+    );
+}
+
+// The row that opened the picker is gone while the system dialog is up, so the files land back on
+// the box where the person writes the message they just added them to.
+#[gpui_kit::test]
+fn the_attach_pick_hands_the_keyboard_back_to_the_box(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_running_chat(cx, Vec::new());
+    let file = data.path().join("notes.md");
+    std::fs::write(&file, "worktree\n").unwrap();
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-attach");
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-files"));
+    assert_eq!(focused_of(cx, window, "chat-attach-files"), Some(true));
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert!(
+        cx.did_prompt_for_paths(),
+        "Enter on the row opens the picker"
+    );
+    assert!(!shows(cx, window, "chat-attach-files"));
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    assert_eq!(
+        focused_of(cx, window, "chat-prompt"),
+        Some(true),
+        "the pick hands the keyboard back to the box"
+    );
+}
+
 #[gpui_kit::test]
 fn the_mode_menu_opens_above_the_chip(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(

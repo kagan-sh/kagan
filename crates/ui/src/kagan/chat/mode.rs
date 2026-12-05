@@ -5,12 +5,13 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::popover::Popover;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, FontWeight,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Role, SharedString,
-    Styled as _, WeakEntity, Window, div, px,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_domain::{ModeRisk, ThreadOption, ThreadOptionValue};
 
@@ -32,6 +33,10 @@ const ON_WORDS: [&str; 3] = ["on", "true", "enabled"];
 // takes no ceiling from its text, so without this it pushes the chip and Send out. 220 leaves the
 // chip and the 24-point Send their room in the narrowest bar the composer draws.
 const MODE_MAX: f32 = 220.;
+
+// The card stops at this height and scrolls, as the kit menu it replaced did: past 320 a long
+// mode list ran off the window, and rows the keyboard reached were never on screen.
+const MENU_MAX: f32 = 320.;
 
 // The bar holds the mode and then one model chip. The mode is a control of its own, so a mode
 // that lets the agent act without asking stays visible in the bar instead of hiding under a chip.
@@ -210,7 +215,7 @@ fn mode_opener(
     let content_handles = handles.to_vec();
     div()
         .capture_key_down(move |event: &KeyDownEvent, window, cx| {
-            if event.keystroke.key == "escape" {
+            if open && event.keystroke.key == "escape" {
                 _ = escaped.update(cx, ChatView::close_composer_menu);
                 window.focus(&escape_focus, cx);
                 cx.stop_propagation();
@@ -225,6 +230,7 @@ fn mode_opener(
                     if *open {
                         _ = opened.update(cx, |this, cx| {
                             this.open_composer_menu(ComposerMenu::Mode(opened_option.clone()), cx);
+                            this.composer_scroll.scroll_to_item(chosen);
                         });
                         window.focus(&opened_handles[chosen], cx);
                     } else {
@@ -234,8 +240,15 @@ fn mode_opener(
                 .trigger(button)
                 .content(move |_, _window, cx| {
                     content
-                        .update(cx, |_, cx| {
-                            mode_menu(&content_option, &content, &content_handles, &chip, cx)
+                        .update(cx, |this, cx| {
+                            mode_menu(
+                                &content_option,
+                                &content,
+                                &content_handles,
+                                &chip,
+                                &this.composer_scroll,
+                                cx,
+                            )
                         })
                         .unwrap_or_else(|_| div().into_any_element())
                 }),
@@ -310,11 +323,13 @@ fn mode_menu(
     weak: &WeakEntity<ChatView>,
     handles: &[FocusHandle],
     chip: &FocusHandle,
+    scroll: &ScrollHandle,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let keys = weak.clone();
     let keys_handles = handles.to_vec();
     let keys_chip = chip.clone();
+    let keys_scroll = scroll.clone();
     let action_weak = weak.clone();
     let action_handles = handles.to_vec();
     let action_chip = chip.clone();
@@ -329,6 +344,9 @@ fn mode_menu(
     v_flex()
         .id("chat-mode-menu")
         .key_context(crate::kagan::keys::CHAT_MENU)
+        .track_scroll(scroll)
+        .overflow_y_scroll()
+        .max_h(px(MENU_MAX))
         .w(px(240.))
         .p_1()
         .rounded(px(crate::theme::radius_lg(cx)))
@@ -366,6 +384,7 @@ fn mode_menu(
                             usize::try_from((at.cast_signed() + step).rem_euclid(len)).unwrap_or(0)
                         });
                     window.focus(&keys_handles[next], cx);
+                    keys_scroll.scroll_to_item(next);
                     cx.stop_propagation();
                 }
                 "tab" | "escape" => {
@@ -377,6 +396,8 @@ fn mode_menu(
             }
         })
         .children(rows)
+        .vertical_scrollbar(scroll)
+        .ui_container()
         .into_any_element()
 }
 
@@ -473,9 +494,18 @@ fn switch_chip(
     };
     let (target_value, target_name) = (target.value.clone(), target.name.clone());
     let option_id = option.id.clone();
+    let confirm_focus = focus.clone();
     let flip = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
         if confirm {
-            ask(&weak, &target_name, &option_id, &target_value, window, cx);
+            ask(
+                &weak,
+                &target_name,
+                &option_id,
+                &target_value,
+                &confirm_focus,
+                window,
+                cx,
+            );
         } else {
             send(&weak, &option_id, &target_value, cx);
         }
@@ -567,7 +597,7 @@ fn pick_mode(
     let (option_id, value_id, name) = (option.id.clone(), value.value.clone(), value.name.clone());
     _ = weak.update(cx, ChatView::close_composer_menu);
     if risky {
-        ask(weak, &name, &option_id, &value_id, window, cx);
+        ask(weak, &name, &option_id, &value_id, chip, window, cx);
     } else {
         send(weak, &option_id, &value_id, cx);
         window.focus(chip, cx);
@@ -581,19 +611,24 @@ pub(super) fn send(weak: &WeakEntity<ChatView>, option: &str, value: &str, cx: &
     .ok();
 }
 
-// A mode that asks nothing is one click away from every other mode, so it asks once here.
+// A mode that asks nothing is one click away from every other mode, so it asks once here. The
+// dialog is modal and the row that opened it is gone, so every way out gives the keyboard back to
+// the chip rather than leaving it on the unmounted row.
 pub(super) fn ask(
     weak: &WeakEntity<ChatView>,
     name: &str,
     option: &str,
     value: &str,
+    chip: &FocusHandle,
     window: &mut Window,
     cx: &mut App,
 ) {
     let weak = weak.clone();
+    let chip = chip.clone();
     let (name, option, value) = (name.to_owned(), option.to_owned(), value.to_owned());
     window.open_alert_dialog(cx, move |dialog, _, cx| {
         let weak = weak.clone();
+        let close_chip = chip.clone();
         let (option, value) = (option.clone(), value.clone());
         dialog
             .icon(Icon::new(IconName::TriangleAlert).text_color(cx.theme().warning))
@@ -607,6 +642,7 @@ pub(super) fn ask(
                 send(&weak, &option, &value, cx);
                 true
             })
+            .on_close(move |_, window, cx| window.focus(&close_chip, cx))
     });
 }
 
