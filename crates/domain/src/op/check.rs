@@ -301,6 +301,7 @@ fn thread_ids(op: &ThreadOp) -> Vec<&ThreadId> {
         | ThreadOp::Ask { id, .. }
         | ThreadOp::StartAgain { id, .. }
         | ThreadOp::Tools { id, .. }
+        | ThreadOp::Files { id }
         | ThreadOp::CallTool { id, .. }
         | ThreadOp::Interactions { id, .. } => vec![id],
     }

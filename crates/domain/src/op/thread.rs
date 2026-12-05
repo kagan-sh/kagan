@@ -352,6 +352,12 @@ pub enum ThreadOp {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
     },
+    /// The thread folder's files, as paths relative to it: what git tracks, and what it does not
+    /// ignore
+    Files {
+        #[arg(env = "KG_THREAD_ID")]
+        id: ThreadId,
+    },
     /// Call an agent tool as the thread
     CallTool {
         #[arg(env = "KG_THREAD_ID")]

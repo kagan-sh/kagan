@@ -1,14 +1,17 @@
 //! The rows that are words alone: a person's or agent's message, and a notice.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::text::TextView;
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    App, ClipboardItem, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div, px, relative,
+    AnyElement, App, ClipboardItem, ElementId, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    relative,
 };
-use kg_domain::{Role, Timestamp};
+use kg_domain::{Attachment, MentionOf, Role, Timestamp};
 
 use super::work;
 use crate::kagan::controls::control;
@@ -20,10 +23,11 @@ pub(super) fn message_view(
     id: u64,
     role: Role,
     text: &str,
+    attachments: &[Attachment],
     at: Timestamp,
     who: &str,
     cx: &mut App,
-) -> gpui_kit::AnyElement {
+) -> AnyElement {
     let user = role == Role::User;
     let element = work::named("message", id);
     let label = who.to_owned();
@@ -36,6 +40,7 @@ pub(super) fn message_view(
             SharedString::from(format!("chat-message-md-{id}")),
             text.to_owned(),
         ));
+    let files = file_chips(id, attachments, cx);
     let hover = h_flex()
         .gap_2()
         .items_center()
@@ -67,10 +72,11 @@ pub(super) fn message_view(
                 .rounded(px(crate::theme::radius_lg(cx)))
                 .px_3()
                 .py_2()
-                .child(wording),
+                .child(wording)
+                .children(files),
         )
     } else {
-        v_flex().gap_1().child(wording)
+        v_flex().gap_1().child(wording).children(files)
     }
     .child(hover);
     div()
@@ -84,7 +90,68 @@ pub(super) fn message_view(
         .into_any_element()
 }
 
-pub(super) fn notice_view(id: u64, text: &str, cx: &mut App) -> gpui_kit::AnyElement {
+// The files and things a message carries, each a chip with its own name and mark: the person can
+// see what went with the words without opening the agent's view of them.
+fn file_chips(id: u64, attachments: &[Attachment], cx: &App) -> Option<AnyElement> {
+    let files: Vec<AnyElement> = attachments
+        .iter()
+        .enumerate()
+        .filter_map(|(index, attachment)| match attachment {
+            Attachment::File { name, .. } => {
+                Some(chip(index, id, name, "File", IconName::FileText, cx))
+            }
+            Attachment::Mention { of, name, .. } => {
+                let (kind, icon) = match of {
+                    MentionOf::Folder => ("Folder", IconName::Folder),
+                    MentionOf::Thread => ("Thread", IconName::MessagesSquare),
+                    MentionOf::Project => ("Project", IconName::Boxes),
+                };
+                Some(chip(index, id, name, kind, icon, cx))
+            }
+            Attachment::Image { .. } => None,
+        })
+        .collect();
+    (!files.is_empty()).then(|| {
+        h_flex()
+            .gap_1()
+            .flex_wrap()
+            .min_w_0()
+            .children(files)
+            .into_any_element()
+    })
+}
+
+fn chip(index: usize, id: u64, name: &str, kind: &str, icon: IconName, cx: &App) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let tip = name.to_owned();
+    let label = format!("{kind} {name}");
+    div()
+        .id(ElementId::Name(format!("chat-file-{id}-{index}").into()))
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .ui_observe_as(Facts::label(label, name.to_owned()))
+        .flex()
+        .items_center()
+        .gap_1()
+        .min_w_0()
+        .max_w(px(280.))
+        .px_2()
+        .h(px(crate::theme::control_height(cx)))
+        .rounded(px(crate::theme::radius_xs(cx)))
+        .bg(cx.theme().background)
+        .child(Icon::new(icon).xsmall().text_color(muted))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .type_caption(cx)
+                .child(name.to_owned()),
+        )
+        .into_any_element()
+}
+
+pub(super) fn notice_view(id: u64, text: &str, cx: &mut App) -> AnyElement {
     div()
         .id(work::named("notice", id))
         .ui_observe_as(Facts::label(text.to_owned(), text.to_owned()))

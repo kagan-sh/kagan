@@ -1,8 +1,8 @@
 use std::{collections::BTreeMap, rc::Rc, time::Duration};
 
 use kg_domain::{
-    Event, EventKind, PendingInteractionId, PlanEntry, Role, ThreadOption, Timestamp, ToolCall,
-    ToolKind, ToolStatus, TurnOutcome, WorkKind,
+    Attachment, Event, EventKind, PendingInteractionId, PlanEntry, Role, ThreadCommand,
+    ThreadOption, Timestamp, ToolCall, ToolKind, ToolStatus, TurnOutcome, WorkKind,
 };
 
 mod diff;
@@ -43,6 +43,7 @@ pub(super) enum RowKind {
         role: Role,
         text: String,
         message_id: Option<String>,
+        attachments: Vec<Attachment>,
         at: Timestamp,
     },
     Thought(Box<ThoughtRow>),
@@ -161,6 +162,8 @@ pub(super) struct Transcript {
     pub(super) usage: Option<(u64, u64)>,
     // The modes and options the agent offers, whole; the box's chip and its menu read this.
     pub(super) options: Vec<ThreadOption>,
+    // The slash commands the agent advertises, whole; the box's command list reads this.
+    pub(super) commands: Vec<ThreadCommand>,
     pub(super) last_outcome: Option<TurnOutcome>,
     open: BTreeMap<RowKey, bool>,
     last_seq: Option<u64>,
@@ -185,15 +188,27 @@ impl Transcript {
                 role,
                 text,
                 message_id,
-                ..
+                attachments,
             } => {
                 // A message's group never says `Working` after the answer, so the message ends it.
                 self.close_run(event.at);
-                self.chunk(*role, text, message_id.clone(), event, false)
+                self.chunk(
+                    *role,
+                    text,
+                    message_id.clone(),
+                    attachments.clone(),
+                    event,
+                    false,
+                )
             }
-            EventKind::Thought { text, message_id } => {
-                self.chunk(Role::Agent, text, message_id.clone(), event, true)
-            }
+            EventKind::Thought { text, message_id } => self.chunk(
+                Role::Agent,
+                text,
+                message_id.clone(),
+                Vec::new(),
+                event,
+                true,
+            ),
             EventKind::Tool(call) => {
                 let delta = ToolRow::new(call.clone(), event.at);
                 self.tool(event.seq, delta)
@@ -209,6 +224,10 @@ impl Transcript {
             }
             EventKind::Options { options } => {
                 self.options.clone_from(options);
+                Fold::Ignored
+            }
+            EventKind::Commands { commands } => {
+                self.commands.clone_from(commands);
                 Fold::Ignored
             }
             EventKind::TurnStarted => {
@@ -363,6 +382,7 @@ impl Transcript {
         role: Role,
         text: &str,
         message_id: Option<String>,
+        attachments: Vec<Attachment>,
         event: &Event,
         thought: bool,
     ) -> Fold {
@@ -438,6 +458,7 @@ impl Transcript {
                 role,
                 text: text.to_owned(),
                 message_id,
+                attachments,
                 at: event.at,
             }
         };

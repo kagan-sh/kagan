@@ -13,16 +13,19 @@ target 35000
 # Cost: the compact ThreadStatus adds 24 product lines on top of main (84175, after #154), in crates/ui/src/components: the shared method helpers and the compact call. The ceiling is set to the branch count, and decision 276 records it.
 # Cost: product Rust went from main's 84147 to 91967 (+7820). Decision 279 records it.
 # Cost: product Rust went from main's 92019 to 92570 (+551): the new-thread form's one column and control height, the chat's transcript rail and rhythm, its one-line box, the block indicator, one chip per option group and the searchable overlay. Decision 289 records it, and decision 290 records the chat polish's share.
-ceiling 96014
+ceiling 97457
 # Cost: product Rust went from main's 92019 to 92570 (+551), of which the chat polish is the one-rail body wrapper and the row rhythm, the box's one-line start and six-line clamp, the block indicator, the chips per group and the searchable overlay. Decision 290 records it.
 allow_expect 9
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 642
-crates/ui/src/kagan/chat.rs 670
-crates/ui/src/kagan/chat/part.rs 691
+crates/ui/src/kagan/chat.rs 712
+crates/ui/src/kagan/chat/part.rs 712
 # Cost: product Rust went from main's 92570 to 93081 (+511): the full-QA round's 18 screen fixes and the plugin log's own module. Decision 291 records it.
 # Cost: product Rust went from main's 92570 to 93151 (+581): review round 1's tab release word, the review's sized focus area with its scrolling cursor, the shared mono column model and Preview's per-line fade. Decision 291 records it.
 # Cost: the chat refine pass went from the merged 95619 to 95679 (+60): a tool row keeps the output line count and the diff body it used to read whole on every frame, from one diff pass. Decision 302 records it.
 # Cost: product Rust went from main's 95678 to 95754 (+76): the chat guard's note in a claude chat's session and the two tools it refuses, the option menu's one left edge and its row insets, and the tests that hold them. Decisions 303 and 304 record it.
 # Cost: product Rust went from main's 95754 to 95857 (+103): the Linux Browser asks a page for its address again while the view is idle, until the load commits or a newer address replaces it, and the page reports its requests, its commit and its navigations in flight. Decision 164 records it.
 # Cost: product Rust went from main's 95768 to 96014 (+246): the fieldless skill Start and its event, the shared build-thread start that the plugin entry now calls, the Skills page's new-skill row and first message, the creator skill's project and finish lines, and the review rounds' one-line prompt, Escape focus, row heights, copy, escape-over-detail with the keyboard back in the box, the row's one filled button, and the one-Create-at-a-time guard. Decision 313 records it.
+crates/core/src/thread/acp/client.rs 623
+crates/core/src/thread/acp/mod.rs 681
+# Cost: the pickers lane adds 1443 product lines on top of the merged 96014 (97457), with its own command events, the thread's file list, the two prompt lists and their keys, the mention reader, the message's file chip, the rows' groups and marks, the scroll, the whole-token pick, the thread, project and folder targets of a mention, and the tests that hold them. Decision 314 records it.

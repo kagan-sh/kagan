@@ -7,7 +7,7 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{FocusableExt as _, Sizable as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
+    AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, KeyDownEvent, ParentElement as _, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
@@ -21,7 +21,9 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 const WIDTH: f32 = 320.;
-const HEIGHT: f32 = 360.;
+pub(super) const HEIGHT: f32 = 360.;
+// The list's cap: the card's, less the field with its gap and the inset at each end.
+const LIST: f32 = HEIGHT - 96.;
 const ROW: f32 = 32.;
 
 fn keeps(value: &ThreadOptionValue, needle: &str) -> bool {
@@ -92,7 +94,6 @@ pub(super) fn card(
     weak: &WeakEntity<ChatView>,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
     let query = !menu.search.query.trim().is_empty();
     let rows: Vec<AnyElement> = menu
         .search
@@ -102,37 +103,28 @@ pub(super) fn card(
         .map(|(index, value)| row(menu, value, index, weak, cx))
         .collect();
     // The list takes whatever the card has left after the field and the count line, so a query
-    // can never push the last row past the card's floor.
+    // can never push the last row past the card's floor; its own cap gives it a definite height,
+    // which the wheel and a scroll to a row both need.
     let list = v_flex()
         .id("chat-option-list")
         .track_scroll(&menu.scroll)
         .overflow_y_scrollbar()
         .flex_1()
+        .max_h(px(LIST))
         .min_h_0()
         .children(rows);
     let count = query.then(|| {
-        div()
-            .id("chat-option-count")
-            .ui_observe_as(Facts::label(
-                "Matches",
-                format!("{} of {}", menu.search.matches.len(), menu.search.all.len()),
-            ))
-            .px_2()
-            .pb_1()
-            .type_caption(cx)
-            .text_color(muted)
-            .child(format!(
-                "{} of {}",
-                menu.search.matches.len(),
-                menu.search.all.len()
-            ))
-            .into_any_element()
+        count(
+            "chat-option-count",
+            menu.search.matches.len(),
+            menu.search.all.len(),
+            cx,
+        )
     });
     let weak_keys = weak.clone();
     // The card pads, so the field's border and every row's text share one left edge; the field's
     // own inset then comes only from the kit.
     let input = div()
-        .pt(px(space(SpaceStep::Sm, cx)))
         .pb(px(space(SpaceStep::Sm, cx)))
         .child(
             div()
@@ -158,10 +150,34 @@ pub(super) fn card(
                 _ => this.close_option_menu(window, cx),
             });
         });
-    v_flex()
-        .id("chat-option-overlay")
+    let mut children = vec![input.into_any_element()];
+    children.extend(count);
+    children.push(list.into_any_element());
+    overlay("chat-option-overlay", Width::Popover, cx, children)
+}
+
+/// The width the frame takes: the chip's own column, or the whole width of the box it sits in.
+#[derive(Clone, Copy)]
+pub(super) enum Width {
+    Popover,
+    Full,
+}
+
+/// The frame every searchable list in the chat wears: one width, one height ceiling, the theme's
+/// border and fill, and one horizontal inset so the rows and the count line share an edge.
+pub(super) fn overlay(
+    id: &'static str,
+    width: Width,
+    cx: &App,
+    children: Vec<AnyElement>,
+) -> AnyElement {
+    let frame = match width {
+        Width::Full => v_flex().w_full(),
+        Width::Popover => v_flex().w(px(WIDTH)),
+    };
+    frame
+        .id(id)
         .ui_container()
-        .w(px(WIDTH))
         .max_h(px(HEIGHT))
         .rounded(px(crate::theme::radius_lg(cx)))
         .border_1()
@@ -169,10 +185,32 @@ pub(super) fn card(
         .bg(cx.theme().popover)
         .shadow_md()
         .px(px(space(SpaceStep::Sm, cx)))
+        .pt(px(space(SpaceStep::Sm, cx)))
         .pb(px(space(SpaceStep::Sm, cx)))
-        .child(input)
-        .children(count)
-        .child(list)
+        .children(children)
+        .into_any_element()
+}
+
+/// How many rows a query leaves, out of all of them.
+pub(super) fn count(id: &'static str, shown: usize, total: usize, cx: &App) -> AnyElement {
+    count_line(id, "Matches", format!("{shown} of {total}"), cx)
+}
+
+/// A count line over a list: one muted caption on the rows' own left edge.
+pub(super) fn count_line(
+    id: &'static str,
+    name: &'static str,
+    text: String,
+    cx: &App,
+) -> AnyElement {
+    div()
+        .id(id)
+        .ui_observe_as(Facts::label(name, text.clone()))
+        .px_2()
+        .pb_1()
+        .type_caption(cx)
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
         .into_any_element()
 }
 
@@ -246,6 +284,8 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // One panel at a time: the chip's menu takes the place of any list left open over the box.
+        self.picker = None;
         let menu = Menu::new(option, window, cx);
         menu.focus(window, cx);
         self.option_menu = Some(menu);

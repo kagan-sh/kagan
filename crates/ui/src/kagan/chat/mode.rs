@@ -183,6 +183,7 @@ fn value_chip(
     };
     let option = option.clone();
     let weak = cx.weak_entity();
+    let weak_menu = weak.clone();
     let facts = Facts {
         value: Some(value),
         ..Facts::button(label)
@@ -229,9 +230,19 @@ fn value_chip(
     control(
         ElementId::Name(id.into()),
         facts,
-        button.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
-            options_menu(menu, &option, &weak)
-        }),
+        button
+            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+                options_menu(menu, &option, &weak)
+            })
+            // One panel at a time: the menu takes the place of a list left open over the box.
+            .on_open_change(move |open, _, cx| {
+                if *open {
+                    _ = weak_menu.update(cx, |this, cx| {
+                        this.picker = None;
+                        cx.notify();
+                    });
+                }
+            }),
     )
     .min_w_0()
     .flex_shrink(1.)

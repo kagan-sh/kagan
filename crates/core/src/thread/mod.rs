@@ -4,6 +4,7 @@ pub(crate) mod archive;
 mod conversation;
 mod details;
 mod extra;
+mod files;
 pub(crate) mod finish;
 mod halt;
 mod interaction;
@@ -186,6 +187,7 @@ pub(crate) async fn dispatch_thread(
             let entity = thread(this, &id, cx)?;
             crate::skill::tools(this, &entity, cx).await
         }
+        ThreadOp::Files { id } => files::files(database, id, cx).await,
         ThreadOp::CallTool { id, name, input } => read::call_tool(this, id, name, input, cx).await,
         ThreadOp::Interactions { id } => read::interactions(this, database, id, cx).await,
     }

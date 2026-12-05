@@ -14,6 +14,7 @@ gpui-kit.workspace = true
 async-channel.workspace = true
 agent-client-protocol = { version = "=5.5.1", default-features = false }
 base64 = "=0.23.1"
+url.workspace = true
 jiff = "=1.0.3"
 dunce.workspace = true
 futures.workspace = true

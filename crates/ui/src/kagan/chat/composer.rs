@@ -129,10 +129,12 @@ pub(super) fn composer(
         archived: view.archived(cx),
     };
     // The box's hint says what it takes, or how to get the agent back, so a stopped box never
-    // looks like it can send. Read-only, the area keeps the draft and takes no typing.
+    // looks like it can send. A picked command's hint says what the command takes. Read-only, the
+    // area keeps the draft and takes no typing.
+    let command = view.command_hint(&prompt).map(str::to_owned);
     let hint = match (shown.archived, shown.turn.running()) {
         (true, _) => ARCHIVED.to_owned(),
-        (false, true) => format!("Ask {}…", view.who(cx)),
+        (false, true) => command.unwrap_or_else(|| format!("Ask {}…", view.who(cx))),
         (false, false) => format!("{} Start it again to send.", end_line(view, cx)),
     };
     let stale = view.prompt.read(cx).presentation().placeholder().as_ref() != hint.as_str();
@@ -146,10 +148,13 @@ pub(super) fn composer(
     let place = match view.asked(cx) {
         Some((asked, total)) => {
             view.asking = true;
+            // The card is the one thing to do, so a list left open over the box goes with it.
+            view.picker = None;
             asked_card(view, asked, total, window, cx)
         }
         None => boxed(view, &shown, &hint, cx),
     };
+    let picker = super::picker::card(view, &cx.weak_entity(), cx);
     v_flex()
         .flex_none()
         .px_4()
@@ -164,6 +169,7 @@ pub(super) fn composer(
                 .gap_2()
                 .children(cards)
                 .children(queued)
+                .children(picker)
                 .child(place)
                 .children(context_row(view, cx)),
         )
@@ -209,6 +215,10 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
         }
     });
     let notice = view.notice.clone();
+    // A picked command's hint, one muted line under the draft that leads with it.
+    let command_hint = view
+        .command_hint(&view.prompt.read(cx).value())
+        .map(str::to_owned);
     v_flex()
         .id("chat-box")
         .ui_container()
@@ -221,6 +231,21 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
         .rounded(cx.theme().radius)
         .bg(cx.theme().secondary)
         .child(area(view, !shown.turn.running(), hint, cx))
+        .children(command_hint.map(|line| {
+            let tip = line.clone();
+            div()
+                .id("chat-command-hint")
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .px_2()
+                .py_1()
+                .w_full()
+                .min_w_0()
+                .text_ellipsis()
+                .type_small(cx)
+                .text_color(cx.theme().muted_foreground)
+                .ui_observe_as(Facts::label("Hint", line.clone()))
+                .child(line)
+        }))
         .children(stopped.map(|line| {
             div()
                 .id("chat-stopped")

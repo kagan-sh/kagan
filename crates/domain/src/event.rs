@@ -75,6 +75,11 @@ pub enum EventKind {
         #[serde(default)]
         options: Vec<ThreadOption>,
     },
+    /// The slash commands the agent advertised, whole; a later event replaces it.
+    Commands {
+        #[serde(default)]
+        commands: Vec<ThreadCommand>,
+    },
     /// One tool call; later events with the same `id` update it. Each event carries only what the
     /// agent said this time, so a reader folds the events for one id into one row.
     Tool(ToolCall),
@@ -258,6 +263,7 @@ impl EventKind {
             Self::Plan { .. } => "plan",
             Self::Usage { .. } => "usage",
             Self::Options { .. } => "options",
+            Self::Commands { .. } => "commands",
             Self::Tool { .. } => "tool",
             Self::ToolStarted { .. } => "tool.started",
             Self::ToolEnded { .. } => "tool.ended",
@@ -290,7 +296,7 @@ pub enum Role {
     Agent,
 }
 
-/// A file or image sent with a user message.
+/// A file, image or named thing sent with a user message.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -311,6 +317,22 @@ pub enum Attachment {
         #[serde(default, skip_serializing_if = "Option::is_none", alias = "mime_type")]
         mime_type: Option<String>,
     },
+    /// A folder, thread or project a prompt names, as the agent receives it: `name` is what a
+    /// person reads and `uri` is the address that reached the agent.
+    Mention {
+        of: MentionOf,
+        name: String,
+        uri: String,
+    },
+}
+
+/// What a [`Attachment::Mention`] names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MentionOf {
+    Folder,
+    Thread,
+    Project,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -520,6 +542,17 @@ pub struct ThreadOptionValue {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+}
+
+/// One slash command an agent advertises for a session: the name typed after `/`, the agent's
+/// description of it, and the hint it shows for the input the command takes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadCommand {
+    pub name: String,
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
 }
 
 /// The category, and the option id, ACP gives a session's modes.
