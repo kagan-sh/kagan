@@ -53,8 +53,7 @@ impl Kagan {
                 this.start.ask_note = None;
                 cx.notify();
             }
-            InputEvent::Focus | InputEvent::Blur => {}
-            InputEvent::PressEnter { .. } => {}
+            InputEvent::PressEnter { .. } | InputEvent::Focus | InputEvent::Blur => {}
         });
         self.start.ask = Some(Ask {
             text,
