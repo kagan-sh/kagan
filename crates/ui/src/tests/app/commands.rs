@@ -344,6 +344,17 @@ fn a_command_shows_its_saved_key(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_window_actions_without_a_row_stay_in_the_command_list(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    query(cx, window, &kagan, "zoom");
+    assert!(
+        shows(cx, window, "command-Zoom"),
+        "Zoom is not a Settings row, so the command list must run it"
+    );
+}
+
+#[gpui_kit::test]
 fn a_command_with_no_default_key_is_listed_and_takes_one(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::CommandList));

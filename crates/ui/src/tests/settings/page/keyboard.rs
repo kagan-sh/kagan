@@ -55,6 +55,10 @@ fn the_keyboard_page_shows_bound_keycaps_only(cx: &mut TestAppContext) {
         present(cx, window, "setting-row-RenameThread"),
         "a shortcut with no key is listed"
     );
+    assert!(
+        !present(cx, window, "setting-row-Zoom"),
+        "Zoom is a menu action with no row"
+    );
     assert!(!present(cx, window, "settings-heading-shortcuts"));
 }
 
