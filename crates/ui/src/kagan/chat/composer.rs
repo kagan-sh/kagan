@@ -317,8 +317,10 @@ fn boxed(
                 .child(line)
         }))
         .children(notice.map(|notice| {
+            let tip = notice.clone();
             div()
                 .id("chat-notice")
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .ui_observe_as(Facts::label("Notice", notice.clone()))
                 .px_2()
                 .py_1()
