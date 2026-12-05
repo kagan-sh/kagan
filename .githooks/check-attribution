@@ -4,6 +4,12 @@ set -eu
 cd "$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
 hook="$PWD/.githooks/commit-msg"
 
+tracked=$(git ls-files | grep -E '(^|/)(CLAUDE(\.local)?|GEMINI)\.md$' || true)
+if [ -n "$tracked" ]; then
+  printf '%s\n' "$tracked" | sed 's/^/::error::Agent config file is tracked, keep it out of the repo: /' >&2
+  exit 1
+fi
+
 if [ -z "${BASE_REF:-}" ]; then
   echo "BASE_REF is unset" >&2
   exit 2
