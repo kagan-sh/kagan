@@ -702,7 +702,20 @@ fn the_default_window_shows_every_section_above_the_footer(cx: &mut TestAppConte
 #[gpui_kit::test]
 fn the_plugin_ask_leaves_the_folder_above_the_footer(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
-    fixture_programs(cx, data.path(), &["codex", "gemini", "aider"]);
+    fixture_programs(
+        cx,
+        data.path(),
+        &[
+            "codex",
+            "gemini",
+            "aider",
+            "opencode",
+            "cursor-agent",
+            "kimi",
+            "amp",
+            "copilot",
+        ],
+    );
     let (_repo, project) = committed_repo(cx, data.path());
     cx.simulate_window_resize(window, size(px(1120.), px(720.)));
     cx.run_until_parked();
@@ -713,7 +726,8 @@ fn the_plugin_ask_leaves_the_folder_above_the_footer(cx: &mut TestAppContext) {
         label(cx, window, "start-prompt") == format!("New plugin in {}", project.name)
     });
     wait_until(cx, |cx| shows(cx, window, "program-codex"));
-    click(cx, window, "program-codex");
+    // No card is clicked: that would confirm the picker, and Build plugin on the empty ask
+    // adds its note, which is not the layout this test measures.
     wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
     let (_, fields_y, _, fields_height) = bounds(cx, window, "start-fields").unwrap();
     for id in [

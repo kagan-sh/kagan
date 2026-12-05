@@ -48,6 +48,15 @@ impl Kagan {
         let ready = self.start_ready(kind, cx);
         let section = space(SpaceStep::Xl, cx);
         // The fields scroll inside the centre, and the actions sit in a fixed bar under them.
+        // The ask starts a step higher: its field is the room the folder below it needs.
+        let top = space(
+            if self.start.has_ask() {
+                SpaceStep::Md
+            } else {
+                SpaceStep::Xl
+            },
+            cx,
+        );
         v_flex()
             .id("start-form")
             .size_full()
@@ -68,7 +77,7 @@ impl Kagan {
                         .max_w(px(COLUMN_WIDTH))
                         .h_full()
                         .min_h_0()
-                        .pt(px(section))
+                        .pt(px(top))
                         .px(px(section))
                         .key_context(CONTROLS_CONTEXT)
                         .child(

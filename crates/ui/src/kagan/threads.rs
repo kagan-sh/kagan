@@ -168,7 +168,7 @@ impl Kagan {
             // The agents are the same everywhere; rereading keeps the project's own default
             // program in step with the project the ask now shows.
             self.picker.update(cx, |picker, cx| {
-                picker.reload(Some(project.clone()), window, cx)
+                picker.reload(Some(project.clone()), window, cx);
             });
             self.load_branches(project, cx);
             if let Some(focus) = self.start.ask_focus() {
