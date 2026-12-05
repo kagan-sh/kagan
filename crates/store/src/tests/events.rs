@@ -28,6 +28,56 @@ fn last_started_is_the_newest_started_event() {
         Some(Timestamp(9))
     );
 }
+
+fn model(value: &str) -> EventKind {
+    let names = [("sonnet", "Sonnet"), ("opus", "Opus")];
+    EventKind::Options {
+        options: vec![kg_domain::ThreadOption {
+            id: "model".into(),
+            name: "Model".into(),
+            category: None,
+            description: None,
+            value: value.into(),
+            values: names
+                .iter()
+                .map(|(value, name)| kg_domain::ThreadOptionValue {
+                    value: (*value).into(),
+                    name: (*name).into(),
+                    description: None,
+                })
+                .collect(),
+        }],
+    }
+}
+
+#[test]
+fn latest_options_is_the_newest_choice_of_that_agents_threads() {
+    let mut store = store();
+    store.put_thread(&thread("thr_1", 1)).unwrap();
+    let mut other = thread("thr_2", 2);
+    other.provider = "codex".into();
+    store.put_thread(&other).unwrap();
+    store
+        .append_events(&id("thr_1"), Timestamp(5), [model("sonnet")])
+        .unwrap();
+    store
+        .append_events(&id("thr_2"), Timestamp(9), [model("opus")])
+        .unwrap();
+    assert_eq!(
+        store.latest_options("claude-code").unwrap().unwrap()[0].value,
+        "sonnet",
+        "another agent's newer choice is not this agent's"
+    );
+    store
+        .append_events(&id("thr_1"), Timestamp(12), [model("opus")])
+        .unwrap();
+    assert_eq!(
+        store.latest_options("claude-code").unwrap().unwrap()[0].value,
+        "opus"
+    );
+    assert_eq!(store.latest_options("aider").unwrap(), None);
+}
+
 #[test]
 fn events_number_per_thread_and_read_back() {
     let mut store = store();

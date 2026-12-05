@@ -10,12 +10,12 @@ struct Drafts(BTreeMap<ThreadId, String>);
 
 impl Global for Drafts {}
 
-pub(super) fn of(thread: &ThreadId, cx: &App) -> Option<String> {
+pub(in crate::kagan) fn of(thread: &ThreadId, cx: &App) -> Option<String> {
     cx.try_global::<Drafts>()?.0.get(thread).cloned()
 }
 
 // A sent or cleared box holds nothing, so its thread leaves the map.
-pub(super) fn keep(thread: &ThreadId, text: String, cx: &mut App) {
+pub(in crate::kagan) fn keep(thread: &ThreadId, text: String, cx: &mut App) {
     let drafts = cx.default_global::<Drafts>();
     if text.is_empty() {
         drafts.0.remove(thread);

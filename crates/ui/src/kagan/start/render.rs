@@ -96,6 +96,12 @@ impl Kagan {
                                                     .gap(px(section))
                                                     .pb(px(section))
                                                     .child(self.start_title(&name, &heading, cx))
+                                                    .children(
+                                                        self.start
+                                                            .ask
+                                                            .as_ref()
+                                                            .map(|ask| self.plugin_ask(ask, window, cx)),
+                                                    )
                                                     .child(self.picker.clone())
                                                     .children(self.run_as(window, cx))
                                                     .children(
@@ -145,6 +151,7 @@ impl Kagan {
     fn start_title(&self, name: &str, heading: &str, cx: &App) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let heading: SharedString = heading.to_owned().into();
+        let title = self.start.title.as_deref().unwrap_or("New thread");
         let project = self.start.reuse.is_none().then(|| format!("in {name}"));
         div()
             .id("start-prompt")
@@ -158,9 +165,9 @@ impl Kagan {
                     .type_title(cx)
                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                     .child(if project.is_some() {
-                        "New thread".into()
+                        title.to_owned()
                     } else {
-                        heading.clone()
+                        heading.to_string()
                     }),
             )
             .children(project.map(|project| div().type_title(cx).text_color(muted).child(project)))
@@ -255,7 +262,11 @@ impl Kagan {
     ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let retry = self.setup_retry_pending();
-        let label = if retry { "Retry setup" } else { "Start" };
+        let label = match (retry, self.start.ask.is_some()) {
+            (true, _) => "Retry setup",
+            (false, true) => "Build plugin",
+            (false, false) => "Start",
+        };
         // Start waits for the branch's setup script, so say so while it is missing.
         let reason = if retry {
             Some("Fix .kagan/setup, then retry.")
@@ -317,7 +328,7 @@ impl Kagan {
                                 }),
                         ),
                 )
-                .on_click(cx.listener(|this, _, window, cx| this.start(window, cx))),
+                .on_click(cx.listener(|this, _, window, cx| this.start_thread(window, cx))),
         )
         .into_any_element()
     }

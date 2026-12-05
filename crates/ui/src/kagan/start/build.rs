@@ -1,15 +1,30 @@
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::h_flex;
+use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, Window,
+    App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, Styled as _, Subscription, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{EnvironmentSpec, Op, OpResult, ProgramOp, ProjectId, Run, ThreadOp};
 
-use super::{BUILD_PLUGIN_PROMPT, NO_AGENT, follow_prompt};
+use super::{NO_AGENT, follow_prompt};
 use crate::kagan::Kagan;
+use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
+
+pub(super) const PLUGIN_TITLE: &str = "New plugin";
+const ASK: &str = "What should the plugin do?";
+const EMPTY: &str = "Say what the plugin should do first.";
+
+// The words the person typed for a new plugin, in the field that holds them.
+pub(in crate::kagan) struct Ask {
+    pub(super) text: Entity<TextareaState>,
+    pub(super) focus: FocusHandle,
+    _watch: Subscription,
+}
 
 impl Kagan {
     pub(in crate::kagan) fn cancel_build_start(&mut self) {
@@ -17,8 +32,118 @@ impl Kagan {
         self.start.build_thread = None;
     }
 
+    // `+`, `kg plugin start`: one ask on the new-thread screen, then the thread it starts.
     pub(in crate::kagan) fn add_plugin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.start_build("New plugin", BUILD_PLUGIN_PROMPT, window, cx);
+        let back = self.shown_thread(cx);
+        self.show_start(ProjectId::personal(), window, cx);
+        self.start.back = back;
+        self.start.title = Some(PLUGIN_TITLE.to_owned());
+        let text = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(1, 4)
+                .placeholder(ASK)
+        });
+        let focus = text.read(cx).focus_handle(cx);
+        let watch = cx.subscribe_in(&text, window, |this, _, event, window, cx| match event {
+            InputEvent::PressEnter {
+                shift: false,
+                secondary: false,
+            } => this.build_plugin(window, cx),
+            InputEvent::Change => {
+                this.start.ask_note = None;
+                cx.notify();
+            }
+            InputEvent::PressEnter { .. } | InputEvent::Focus | InputEvent::Blur => {}
+        });
+        self.start.ask = Some(Ask {
+            text,
+            focus: focus.clone(),
+            _watch: watch,
+        });
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    pub(super) fn build_plugin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ask) = self.start.ask.as_ref() else {
+            return;
+        };
+        let words = ask.text.read(cx).value().trim().to_owned();
+        if words.is_empty() {
+            self.start.ask_note = Some(EMPTY);
+            cx.notify();
+            return;
+        }
+        if self.start.starting {
+            return;
+        }
+        self.start.prompt = Some(plugin_prompt(&words));
+        self.start(window, cx);
+    }
+
+    // The ask's field, its frame and the line under it that says where the words go.
+    pub(super) fn plugin_ask(
+        &self,
+        ask: &Ask,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let focused = ask.focus.is_focused(window);
+        let border = if focused {
+            cx.theme().accent
+        } else {
+            cx.theme().input
+        };
+        let value = ask.text.read(cx).value().to_string();
+        let hint = match self.picker.read(cx).command(cx) {
+            Ok(program) if self.start.link(&program) == kg_domain::Link::Acp => {
+                "The first message waits in the chat's box. Check the model, then press Enter to send it."
+            }
+            _ => "The first message is typed into the terminal. Press Enter there to send it.",
+        };
+        v_flex()
+            .w_full()
+            .gap(px(space(SpaceStep::Sm, cx)))
+            .child(
+                div()
+                    .id("plugin-ask")
+                    .ui_observe_as(Facts {
+                        role: gpui_kit::Role::TextInput,
+                        value: Some(value.into()),
+                        focus: Some(ask.focus.clone()),
+                        hint: Some(ASK.into()),
+                        ..Facts::button(ASK)
+                    })
+                    .w_full()
+                    .px_3()
+                    .py_2()
+                    .border_1()
+                    .border_color(border)
+                    .rounded(cx.theme().radius)
+                    .bg(cx.theme().secondary)
+                    .child(
+                        Textarea::new(&ask.text)
+                            .bordered(false)
+                            .appearance(false)
+                            .text_size(px(crate::theme::type_body(cx)))
+                            .small(),
+                    ),
+            )
+            .children(self.start.ask_note.map(|note| {
+                div()
+                    .id("plugin-ask-note")
+                    .type_caption(cx)
+                    .text_color(cx.theme().danger)
+                    .ui_observe_as(Facts::label("Note", note))
+                    .child(note)
+            }))
+            .child(
+                div()
+                    .id("plugin-ask-hint")
+                    .type_caption(cx)
+                    .text_color(cx.theme().muted_foreground)
+                    .child(hint),
+            )
     }
 
     // Starts a Personal thread with the first installed agent, then pastes the prompt into it.
@@ -146,4 +271,14 @@ impl Kagan {
     ) {
         self.show_start(ProjectId::personal(), window, cx);
     }
+}
+
+// The first message of the thread that builds the plugin the person described. One line: a
+// multi-line paste reaches a shell that reads its input, and the chat box holds one message.
+fn plugin_prompt(words: &str) -> String {
+    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = words.strip_suffix('.').unwrap_or(&words);
+    format!(
+        "Build a kagan plugin that does this: {words}. Load the `kg-plugin-authoring` skill first, or read it with `kg skill show kg-plugin-authoring`, and follow it end to end."
+    )
 }

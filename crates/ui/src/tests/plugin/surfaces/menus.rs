@@ -8,10 +8,15 @@ use super::use_environment;
 use super::{height_of, install_pair, origin_x, origin_y, wide, width_of};
 #[cfg(unix)]
 use super::{plugin_agent, wait_for_plugin};
-use crate::tests::kagan::{click, open_with_plugins_then, run_shell, shows, wait_until};
+use crate::tests::kagan::{click, open_with_plugins_then, run_shell, shows, value_of, wait_until};
 #[cfg(unix)]
 use crate::tests::kagan::{label, open, thread_record};
 use crate::tests::sidebar::layout::focus_row;
+
+#[cfg(unix)]
+fn failed_programs(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) -> String {
+    value_of(cx, window, "programs-failed").unwrap_or_default()
+}
 
 #[cfg(unix)]
 #[gpui_kit::test]
@@ -21,11 +26,16 @@ fn new_plugin_shows_the_real_discovery_error_and_can_try_again(cx: &mut TestAppC
     std::fs::create_dir_all(&empty).unwrap();
     use_environment(cx, &empty, Path::new("/nonexistent/kagan-shell"));
     click(cx, window, "plugins-add");
-    wait_until(cx, |cx| label(cx, window, "note").contains("the shell"));
-    assert!(!label(cx, window, "note").contains("No agent"));
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    wait_until(cx, |cx| failed_programs(cx, window).contains("the shell"));
+    assert!(!failed_programs(cx, window).contains("No agent"));
+    assert_eq!(label(cx, window, "start"), "Build plugin");
 
     plugin_agent(cx, data.path(), "printf 'Ready> '; read line; sleep 30");
-    click(cx, window, "plugins-add");
+    click(cx, window, "programs-retry");
+    wait_until(cx, |cx| !shows(cx, window, "programs-failed"));
+    cx.simulate_input(window, "adds a hello button");
+    click(cx, window, "start");
     wait_for_plugin(cx, &kagan);
     let id = cx.update(|cx| kagan.read(cx).shown_thread(cx)).unwrap();
     assert_eq!(thread_record(cx, &id).title, "New plugin");

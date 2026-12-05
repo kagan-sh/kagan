@@ -1,46 +1,180 @@
 #[cfg(unix)]
 use std::path::Path;
 
-use gpui_kit::TestAppContext;
-#[cfg(unix)]
-use gpui_kit::{AppContext as _, ElementId};
+use gpui_kit::{AppContext as _, TestAppContext};
+
 #[cfg(unix)]
 use kg_core::Workspace;
-#[cfg(unix)]
-use kg_domain::{Op, PluginOp, ThreadId};
+use kg_domain::{Op, PluginOp};
 
-use super::wide;
+use super::{run, wide};
+use crate::tests::kagan::{click, focused_of, label, open, press_key, set_program};
 #[cfg(unix)]
-use super::{run, tab_to};
-use crate::tests::kagan::{click, label, open, wait_until};
-#[cfg(unix)]
-use crate::tests::kagan::{press_key, shows, thread_record};
+use crate::tests::kagan::{grid_text, thread_record};
+use crate::tests::kagan::{shows, value_of, wait_until};
+
+// The ask with its program list loaded, which is when Build plugin can start anything.
+fn ready(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) -> bool {
+    shows(cx, window, "plugin-ask") && shows(cx, window, "program-list")
+}
+
+fn thread_count(cx: &mut TestAppContext) -> usize {
+    cx.update(|cx| Workspace::global(cx).read(cx).thread_records(cx).len())
+}
+
+#[gpui_kit::test]
+fn the_start_op_opens_the_ask(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    run(cx, Op::Plugin(PluginOp::Start)).unwrap();
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    assert_eq!(focused_of(cx, window, "plugin-ask"), Some(true));
+}
+
+#[gpui_kit::test]
+fn new_plugin_opens_the_ask_and_starts_nothing(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    assert_eq!(focused_of(cx, window, "plugin-ask"), Some(true));
+    assert_eq!(label(cx, window, "start-prompt"), "New plugin in Personal");
+    assert_eq!(label(cx, window, "start"), "Build plugin");
+    assert_eq!(
+        crate::tests::kagan::disabled(cx, window, "start"),
+        Some(false)
+    );
+    assert!(!shows(cx, window, "plugin-ask-note"));
+    assert_eq!(thread_count(cx), 0);
+}
+
+#[gpui_kit::test]
+fn build_plugin_says_what_to_type_and_starts_nothing(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| ready(cx, window));
+    click(cx, window, "start");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask-note"));
+    assert_eq!(
+        value_of(cx, window, "plugin-ask-note"),
+        Some("Say what the plugin should do first.".to_owned())
+    );
+    assert_eq!(thread_count(cx), 0);
+    cx.simulate_input(window, "a");
+    wait_until(cx, |cx| !shows(cx, window, "plugin-ask-note"));
+}
+
+#[gpui_kit::test]
+fn escape_from_the_ask_returns_to_the_thread_the_person_was_on(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = crate::tests::kagan::run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "plugin-ask"));
+    assert_eq!(
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)),
+        Some(id),
+        "Escape puts the thread back"
+    );
+}
+
+#[gpui_kit::test]
+fn the_ask_is_opened_for_the_personal_project(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    wide(cx, window);
+    click(cx, window, "project-prj_kagan");
+    wait_until(cx, |cx| {
+        label(cx, window, "start-prompt").starts_with("New thread")
+    });
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    assert_eq!(label(cx, window, "start-prompt"), "New plugin in Personal");
+}
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn add_plugin_starts_a_thread_and_pastes_without_enter(cx: &mut TestAppContext) {
+fn build_plugin_starts_a_thread_with_the_words_and_the_authoring_skill(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     plugin_agent(
         cx,
         data.path(),
         "printf 'Ready> '\nread line\nprintf 'SUBMITTED:%s' \"$line\"\nsleep 30",
     );
-    assert_eq!(label(cx, window, "plugins-add"), "New plugin…");
     click(cx, window, "plugins-add");
+    wait_until(cx, |cx| ready(cx, window));
+    cx.simulate_input(window, "reads our git log and says what changed");
+    click(cx, window, "start");
     wait_until(cx, |cx| {
-        crate::tests::kagan::grid_text(cx, &kagan).contains("Build a kagan plugin that")
+        grid_text(cx, &kagan).contains("kg-plugin-authoring")
     });
-    let text = crate::tests::kagan::grid_text(cx, &kagan);
-    assert!(!text.contains("SUBMITTED:"));
     let id = cx.update(|cx| kagan.read(cx).shown_thread(cx)).unwrap();
     let thread = thread_record(cx, &id);
     assert_eq!(thread.title, "New plugin");
     assert_eq!(thread.project_id.0, "personal");
+    assert_eq!(thread.provider, "aider");
+    let text = grid_text(cx, &kagan);
+    assert!(
+        text.contains(
+            "Build a kagan plugin that does this: reads our git log and says what changed."
+        ),
+        "{text}"
+    );
+    assert!(text.contains("kg skill show kg-plugin-authoring"), "{text}");
+    assert!(!text.contains("SUBMITTED:"), "{text}");
 }
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn add_plugin_offers_copy_when_output_never_settles(cx: &mut TestAppContext) {
+fn enter_in_the_ask_builds_the_plugin(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    plugin_agent(cx, data.path(), "printf 'Ready> '\nread line\nsleep 30");
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| ready(cx, window));
+    cx.simulate_input(window, "adds a hello button");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        grid_text(cx, &kagan).contains("kg-plugin-authoring")
+    });
+    assert_eq!(thread_count(cx), 1);
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_program_the_person_picks_is_the_agent_that_starts(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    plugin_agent(cx, data.path(), "printf 'Ready> '\nread line\nsleep 30");
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| ready(cx, window));
+    cx.simulate_input(window, "adds a hello button");
+    set_program(cx, window, &kagan, "/bin/sh");
+    click(cx, window, "start");
+    wait_until(cx, |cx| thread_count(cx) == 1);
+    let id = cx.update(|cx| kagan.read(cx).shown_thread(cx)).unwrap();
+    assert_eq!(thread_record(cx, &id).provider, "/bin/sh");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_second_build_while_starting_starts_one_thread(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    plugin_agent(cx, data.path(), "printf 'Ready> '; read line; sleep 30");
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| ready(cx, window));
+    cx.simulate_input(window, "adds a hello button");
+    cx.update_window(window, |_, window, cx| {
+        let id = gpui_kit::ElementId::Name("start".into());
+        crate::ui_dispatch::click(window, &id, cx).unwrap();
+        crate::ui_dispatch::click(window, &id, cx).unwrap();
+    })
+    .unwrap();
+    wait_until(cx, |cx| thread_count(cx) == 1);
+    pump_for(cx, std::time::Duration::from_secs(2));
+    assert_eq!(thread_count(cx), 1);
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_terminal_thread_offers_copy_when_output_never_settles(cx: &mut TestAppContext) {
     use std::time::{Duration, Instant};
     let (kagan, window, data) = open(cx);
     plugin_agent(
@@ -49,6 +183,9 @@ fn add_plugin_offers_copy_when_output_never_settles(cx: &mut TestAppContext) {
         "i=0; while :; do printf '%s\\n' \"$i\"; i=$((i + 1)); sleep 0.1; done",
     );
     click(cx, window, "plugins-add");
+    wait_until(cx, |cx| ready(cx, window));
+    cx.simulate_input(window, "adds a hello button");
+    click(cx, window, "start");
     let deadline = Instant::now() + Duration::from_secs(20);
     while !shows(cx, window, "prompt-notice") {
         cx.executor().advance_clock(Duration::from_millis(50));
@@ -56,7 +193,26 @@ fn add_plugin_offers_copy_when_output_never_settles(cx: &mut TestAppContext) {
         assert!(Instant::now() < deadline, "no copy notice");
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(!crate::tests::kagan::grid_text(cx, &kagan).contains("Build a kagan plugin that"));
+    assert!(!crate::tests::kagan::grid_text(cx, &kagan).contains("Build a kagan plugin"));
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_paused_splash_still_receives_the_prompt(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    plugin_agent(
+        cx,
+        data.path(),
+        "printf 'Ready> '; sleep 8; printf 'SECOND'; read line; sleep 30",
+    );
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| ready(cx, window));
+    cx.simulate_input(window, "adds a hello button");
+    click(cx, window, "start");
+    wait_until(cx, |cx| {
+        crate::tests::kagan::grid_text(cx, &kagan).contains("Build a kagan plugin that")
+    });
+    assert!(!crate::tests::kagan::grid_text(cx, &kagan).contains("SECOND"));
 }
 
 #[cfg(unix)]
@@ -90,7 +246,7 @@ pub(in crate::tests) fn use_environment(cx: &mut TestAppContext, bin: &Path, she
 pub(in crate::tests) fn wait_for_plugin(
     cx: &mut TestAppContext,
     kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
-) -> ThreadId {
+) -> kg_domain::ThreadId {
     wait_until(cx, |cx| {
         crate::tests::kagan::grid_text(cx, kagan).contains("Ready>")
     });
@@ -106,153 +262,4 @@ pub(in crate::tests) fn pump_for(cx: &mut TestAppContext, duration: std::time::D
         cx.run_until_parked();
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-}
-
-#[cfg(unix)]
-pub(in crate::tests) fn screen_text(cx: &mut TestAppContext, id: &ThreadId) -> String {
-    let grid = cx
-        .update(|cx| Workspace::global(cx).read(cx).grid(id, None))
-        .unwrap();
-    grid.lines.iter().flatten().map(|cell| cell.c).collect()
-}
-
-#[cfg(unix)]
-#[gpui_kit::test]
-fn new_plugin_ignores_a_second_click_while_starting(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    plugin_agent(cx, data.path(), "printf 'Ready> '; read line; sleep 30");
-    cx.update_window(window, |_, window, cx| {
-        let id = ElementId::Name("plugins-add".into());
-        crate::ui_dispatch::click(window, &id, cx).unwrap();
-        crate::ui_dispatch::click(window, &id, cx).unwrap();
-    })
-    .unwrap();
-    wait_for_plugin(cx, &kagan);
-    pump_for(cx, std::time::Duration::from_secs(2));
-    let count = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .thread_records(cx)
-            .iter()
-            .filter(|t| t.title == "New plugin")
-            .count()
-    });
-    assert_eq!(count, 1);
-}
-
-#[cfg(unix)]
-#[gpui_kit::test]
-fn new_plugin_starts_the_agent_not_the_last_program(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    crate::tests::kagan::run_program(cx, "/bin/sh");
-    plugin_agent(cx, data.path(), "printf 'Ready> '; read line; sleep 30");
-    click(cx, window, "plugins-add");
-    let id = wait_for_plugin(cx, &kagan);
-    assert_eq!(thread_record(cx, &id).provider, "aider");
-}
-
-#[cfg(unix)]
-#[gpui_kit::test]
-fn new_plugin_says_so_when_no_agent_is_installed(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let empty = data.path().join("no-agents");
-    std::fs::create_dir_all(&empty).unwrap();
-    use_path(cx, &empty);
-    click(cx, window, "plugins-add");
-    wait_until(cx, |cx| {
-        label(cx, window, "note").contains("No agent is installed")
-    });
-    let started = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .thread_records(cx)
-            .iter()
-            .filter(|t| t.title == "New plugin")
-            .count()
-    });
-    assert_eq!(started, 0);
-}
-
-#[gpui_kit::test]
-fn selecting_a_project_targets_it_for_a_new_thread(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    wide(cx, window);
-    click(cx, window, "project-prj_kagan");
-    wait_until(cx, |cx| {
-        label(cx, window, "start-prompt").starts_with("New thread in")
-    });
-    assert!(!label(cx, window, "start-prompt").contains("Personal"));
-}
-
-#[cfg(unix)]
-#[gpui_kit::test]
-fn enter_on_a_project_starts_a_thread_there(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    wide(cx, window);
-    plugin_agent(cx, data.path(), "printf 'Ready> '; read line; sleep 30");
-    tab_to(cx, window, "project-prj_kagan");
-    press_key(cx, window, "enter");
-    wait_until(cx, |cx| {
-        let records = cx.update(|cx| Workspace::global(cx).read(cx).thread_records(cx));
-        records
-            .iter()
-            .any(|t| t.project_id.0 == "prj_kagan" && t.provider == "aider")
-    });
-}
-
-#[cfg(unix)]
-#[gpui_kit::test]
-fn typing_cancels_the_plugin_prompt(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    plugin_agent(cx, data.path(), "printf 'Ready> '; read line; sleep 30");
-    run(cx, Op::Plugin(PluginOp::Start)).unwrap();
-    let id = wait_for_plugin(cx, &kagan);
-    cx.simulate_keystrokes(window, "x");
-    pump_for(cx, std::time::Duration::from_secs(2));
-    let text = screen_text(cx, &id);
-    assert!(text.contains('x'));
-    assert!(!text.contains("Build a kagan plugin"));
-}
-
-#[cfg(unix)]
-#[gpui_kit::test]
-fn switching_threads_cancels_the_plugin_prompt(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    plugin_agent(cx, data.path(), "printf 'Ready> '; read line; sleep 30");
-    let other = crate::tests::kagan::run_program(cx, "/bin/sh");
-    click(cx, window, "plugins-add");
-    let id = wait_for_plugin(cx, &kagan);
-    click(cx, window, &format!("thread-{}", other.0));
-    pump_for(cx, std::time::Duration::from_secs(2));
-    assert!(!screen_text(cx, &id).contains("Build a kagan plugin"));
-}
-
-#[cfg(unix)]
-#[gpui_kit::test]
-fn closing_the_window_cancels_the_plugin_prompt(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    plugin_agent(cx, data.path(), "printf 'Ready> '; read line; sleep 30");
-    click(cx, window, "plugins-add");
-    let id = wait_for_plugin(cx, &kagan);
-    cx.update_window(window, |_, window, _| window.remove_window())
-        .unwrap();
-    drop(kagan);
-    pump_for(cx, std::time::Duration::from_secs(2));
-    assert!(!screen_text(cx, &id).contains("Build a kagan plugin"));
-}
-
-#[cfg(unix)]
-#[gpui_kit::test]
-fn a_paused_splash_can_receive_the_plugin_prompt(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    plugin_agent(
-        cx,
-        data.path(),
-        "printf 'Ready> '; sleep 8; printf 'SECOND'; read line; sleep 30",
-    );
-    click(cx, window, "plugins-add");
-    wait_until(cx, |cx| {
-        crate::tests::kagan::grid_text(cx, &kagan).contains("Build a kagan plugin that")
-    });
-    assert!(!crate::tests::kagan::grid_text(cx, &kagan).contains("SECOND"));
 }

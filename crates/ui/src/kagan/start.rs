@@ -10,8 +10,7 @@ use std::time::{Duration, Instant};
 
 use super::{Kagan, Shown};
 
-pub(super) const BUILD_PLUGIN_PROMPT: &str = "Build a kagan plugin that ";
-const NO_AGENT: &str =
+pub(super) const NO_AGENT: &str =
     "No agent is installed, so kagan cannot start a thread. Install an agent, then try again.";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -148,6 +147,13 @@ pub(super) struct StartState {
     starting: bool,
     load: Option<Task<()>>,
     run: Option<Task<()>>,
+    // The words a new plugin asks for, and the title its thread takes. Both set only by `+`.
+    pub(super) ask: Option<build::Ask>,
+    // Why Build plugin did nothing, said under the field until the person types again.
+    pub(super) ask_note: Option<&'static str>,
+    title: Option<String>,
+    // The thread the person was on, so Cancel returns to it.
+    pub(super) back: Option<ThreadId>,
     pub(super) build_opening: bool,
     pub(super) build_start: Option<Task<()>>,
     pub(super) build_thread: Option<kg_domain::ThreadId>,
@@ -173,6 +179,10 @@ impl StartState {
         self.intent = ProjectIntent::Current;
         self.panel = Panel::Closed;
         self.prompt = None;
+        self.ask = None;
+        self.ask_note = None;
+        self.title = None;
+        self.back = None;
         self.branch_query = None;
         self.branch_watch = None;
         self.branches = Branches::Loading;
@@ -308,6 +318,10 @@ impl Kagan {
         let Shown::Start(project) = self.screen.shown() else {
             return;
         };
+        if self.start.ask.is_some() {
+            self.build_plugin(window, cx);
+            return;
+        }
         let kind = project_kind(project, cx);
         if self.start_ready(kind, cx) {
             self.start(window, cx);
@@ -338,6 +352,14 @@ impl Kagan {
             cx.notify();
             return;
         }
+        // `+` opens over the thread the person was on, so Cancel puts it back.
+        if let Some(thread) = self.start.back.take()
+            && self.record(&thread, cx).is_some()
+        {
+            self.select(thread, window, cx);
+            cx.notify();
+            return;
+        }
         self.show_work(Shown::Nothing, window, cx);
         window.focus(&self.focus, cx);
         self.tell_host(window, cx);
@@ -355,7 +377,10 @@ impl Kagan {
     pub(super) fn start_heading(&self, project_name: &str) -> String {
         match &self.start.reuse {
             Some(reuse) => format!("New thread beside “{}”", reuse.title),
-            None => format!("New thread in {project_name}"),
+            None => format!(
+                "{} in {project_name}",
+                self.start.title.as_deref().unwrap_or("New thread")
+            ),
         }
     }
 

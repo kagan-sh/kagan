@@ -230,9 +230,11 @@ fn programs_failed(message: &str, muted: Hsla, cx: &App) -> AnyElement {
         .items_start()
         .child(
             div()
+                .id("programs-failed")
                 .w_full()
                 .type_body(cx)
                 .text_color(muted)
+                .ui_observe_as(Facts::label("Programs", message))
                 .child(format!("Couldn’t look for programs: {message}")),
         )
         .child(control(

@@ -351,7 +351,7 @@ impl Kagan {
             link,
             project_id,
             program,
-            title: None,
+            title: self.start.title.clone(),
             environment,
             visibility: None,
             parent_thread_id: None,
@@ -380,8 +380,16 @@ impl Kagan {
                             }
                             _ => None,
                         };
+                        // A chat holds the first message in its box, where the model, effort and
+                        // mode chips are; a terminal gets it typed in and waits for Enter.
+                        let seeds = follow.clone().filter(|_| link == kg_domain::Link::Acp);
+                        if let Some((id, text)) = seeds {
+                            crate::kagan::chat::seed(&id, text, cx);
+                        }
                         this.finish(result, "start the thread", window, cx);
-                        if let Some((id, text)) = follow {
+                        if let Some((id, text)) = follow
+                            && link != kg_domain::Link::Acp
+                        {
                             this.start.fork_follow = Some(cx.spawn(async move |this, cx| {
                                 let pasted = follow_prompt(id.clone(), text.clone(), cx).await;
                                 _ = this.update(cx, |this, cx| {
