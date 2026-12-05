@@ -12,9 +12,9 @@ use kg_domain::{
 };
 
 use super::{
-    bounds_of, chord, click, click_through_driver, disabled, drag_to, focused_of, git, hint_of,
-    hover_to, label, open, pending, press, press_key, release, row_top, run_shell, selected_of,
-    set_preference, shown, shows, shows_within, thread_record, value_of, wait_until,
+    bounds_of, chord, click, click_through_driver, disabled, drag_to, focused_name, focused_of,
+    git, hint_of, hover_to, label, open, pending, press, press_key, release, row_top, run_shell,
+    selected_of, set_preference, shown, shows, shows_within, thread_record, value_of, wait_until,
 };
 use crate::tests::sidebar::layout::span;
 
@@ -2562,6 +2562,27 @@ fn a_chat_with_no_mode_offer_has_no_chip(cx: &mut TestAppContext) {
     assert!(
         !shows(cx, window, "chat-option-mode"),
         "no offer, no chip: an agent that names no mode shows none"
+    );
+}
+
+#[gpui_kit::test]
+fn the_composer_reports_every_tab_stop(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) =
+        show_running_chat(cx, vec![described_model("opus", SEARCHABLE_MODELS)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    let mut names = Vec::new();
+    for step in 0..2 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+        let name = focused_name(cx, window);
+        assert!(name.is_some(), "tab {step} left nothing focused");
+        names.push(name.unwrap_or_default());
+    }
+    assert!(
+        names.iter().any(|name| name == "chat-attach")
+            && names.iter().any(|name| name == "chat-model-chip"),
+        "the composer's controls report the focus: {names:?}"
     );
 }
 

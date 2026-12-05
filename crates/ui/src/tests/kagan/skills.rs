@@ -2,8 +2,8 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    chord, click, focused_of, grid_text, label, open, scroll_form_to_end, selected_of, shell,
-    shows, wait_for_screen, wait_until,
+    chord, click, focused_name, focused_of, grid_text, label, open, scroll_form_to_end,
+    selected_of, shell, shows, wait_for_screen, wait_until,
 };
 use kg_domain::{Op, SkillOp};
 
@@ -402,6 +402,21 @@ fn build_skill_without_a_description_says_what_to_type(cx: &mut TestAppContext) 
     wait_until(cx, |cx| {
         label(cx, window, "skills-notice") == "Say what the skill should do first."
     });
+}
+
+#[gpui_kit::test]
+fn tab_across_the_new_skill_row_never_leaves_nothing_focused(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    run(cx, Op::Skill(SkillOp::Start)).unwrap();
+    wait_until(cx, |cx| shows(cx, window, "skills-ask"));
+    for step in 0..3 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+        assert!(
+            focused_name(cx, window).is_some(),
+            "tab {step} left nothing focused"
+        );
+    }
 }
 
 #[gpui_kit::test]

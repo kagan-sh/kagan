@@ -21,7 +21,7 @@ use kg_domain::{ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment};
 
 use super::ChatView;
 use super::composer::Shown;
-use crate::kagan::controls::control;
+use crate::kagan::controls::reported;
 use crate::theme::{SpaceStep, TypeScale as _, control_height, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -79,23 +79,29 @@ impl Staged {
 pub(super) fn plus(
     _view: &mut ChatView,
     shown: &Shown,
+    window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> Option<AnyElement> {
     if shown.archived {
         return None;
     }
+    let focus = crate::kagan::tab_stop(window, cx, "chat-attach-focus");
     let weak = cx.weak_entity();
     let weak_menu = weak.clone();
     Some(
-        control(
+        reported(
             "chat-attach",
-            Facts::button("Add files"),
+            Facts {
+                focus: Some(focus.clone()),
+                ..Facts::button("Add files")
+            },
             Button::new("chat-attach-button")
                 .small()
                 .ghost()
                 .icon(IconName::Plus)
                 .accessibility_label("Add files")
                 .tooltip("Add files")
+                .track_focus(&focus)
                 .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _cx| {
                     let weak = weak.clone();
                     menu.item(PopupMenuItem::element(|_, cx| attach_item(cx)).on_click(
@@ -138,7 +144,11 @@ fn attach_item(cx: &App) -> crate::ui_registry::Observed<gpui_kit::Stateful<gpui
 
 // The files waiting in the box, above its controls: a thumbnail for an image, a named card for
 // anything else, and the x that takes each one back out.
-pub(super) fn row(view: &mut ChatView, cx: &mut Context<ChatView>) -> Option<AnyElement> {
+pub(super) fn row(
+    view: &mut ChatView,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> Option<AnyElement> {
     if view.attachments.is_empty() {
         return None;
     }
@@ -152,12 +162,17 @@ pub(super) fn row(view: &mut ChatView, cx: &mut Context<ChatView>) -> Option<Any
         // touches a card and the box keeps one spacing step between its parts.
         .pb(px(space(SpaceStep::Sm, cx)));
     for (index, staged) in view.attachments.iter().enumerate() {
-        list = list.child(staged_card(staged, Some(index), cx));
+        list = list.child(staged_card(staged, Some(index), window, cx));
     }
     Some(list.into_any_element())
 }
 
-fn staged_card(staged: &Staged, remove: Option<usize>, cx: &mut Context<ChatView>) -> AnyElement {
+fn staged_card(
+    staged: &Staged,
+    remove: Option<usize>,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
     let id = remove.map_or_else(
         || format!("chat-attachment-{}", staged.name()),
         |index| format!("chat-attach-item-{index}"),
@@ -178,11 +193,13 @@ fn staged_card(staged: &Staged, remove: Option<usize>, cx: &mut Context<ChatView
         return card.into_any_element();
     };
     let remove_id = format!("chat-attach-remove-{index}");
+    let focus = crate::kagan::tab_stop(window, cx, format!("{remove_id}-focus"));
     let glyph = Button::new(ElementId::Name(format!("{remove_id}-button").into()))
         .ghost()
         .icon(IconName::X)
         .accessibility_label(format!("Remove {name}"))
         .tooltip(format!("Remove {name}"))
+        .track_focus(&focus)
         .on_click(cx.listener(move |this, _, _, cx| this.remove_attachment(index, cx)));
     // A video's play mark sits at the tile's centre, so its remove control hangs over the tile's
     // corner, clear of the mark; the other cards keep theirs inside their corner.
@@ -197,9 +214,12 @@ fn staged_card(staged: &Staged, remove: Option<usize>, cx: &mut Context<ChatView
         .right(px(inset))
         .rounded(px(999.))
         .bg(cx.theme().background)
-        .child(control(
+        .child(reported(
             remove_id,
-            Facts::button(format!("Remove {name}")),
+            Facts {
+                focus: Some(focus),
+                ..Facts::button(format!("Remove {name}"))
+            },
             mark,
         ));
     if staged.video() {

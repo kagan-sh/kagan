@@ -20,7 +20,7 @@ use kg_domain::{ThreadOption, ThreadOptionValue};
 
 use super::ChatView;
 use super::mode;
-use crate::kagan::controls::{Selected, control, segment};
+use crate::kagan::controls::reported;
 use crate::kagan::search::Search;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -243,7 +243,7 @@ fn chip_label(
 pub(super) fn model_chip(
     rest: &[&ThreadOption],
     menu: Option<&Menu>,
-    window: &Window,
+    window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let Some(primary) = rest
@@ -261,6 +261,7 @@ pub(super) fn model_chip(
         shown,
         tip,
     } = headline(primary, rest);
+    let focus = crate::kagan::tab_stop(window, cx, "chat-model-chip-focus");
     let button = Button::new("chat-model-chip-button")
         .small()
         .min_w_0()
@@ -268,6 +269,7 @@ pub(super) fn model_chip(
         .ghost()
         .accessibility_label(SharedString::from(name.clone()))
         .tooltip(tip)
+        .track_focus(&focus)
         .dropdown_caret(true)
         .child(chip_label(primary, &value, effort.as_ref(), cx));
     let weak = cx.weak_entity();
@@ -285,6 +287,7 @@ pub(super) fn model_chip(
         .id("chat-model-chip")
         .ui_observe_as(Facts {
             value: Some(shown.into()),
+            focus: Some(focus),
             ..Facts::button(name)
         })
         .min_w_0()
@@ -332,12 +335,18 @@ fn toggle_row(
     option: &ThreadOption,
     ends: &mode::Ends<'_>,
     weak: &WeakEntity<ChatView>,
+    window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let value = mode::current(option);
     let live = value.value == ends.on.value;
     let target = if live { ends.off } else { ends.on };
     let (target_value, option_id) = (target.value.clone(), option.id.clone());
+    let focus = crate::kagan::tab_stop(
+        window,
+        cx,
+        ElementId::Name(format!("chat-toggle-{}-switch", option.id).into()),
+    );
     let weak = weak.clone();
     let label = SharedString::from(format!("{}: {}", option.name, value.name));
     let tip = format!(
@@ -362,12 +371,13 @@ fn toggle_row(
                 .whitespace_nowrap()
                 .child(option.name.clone()),
         )
-        .child(control(
+        .child(reported(
             format!("chat-toggle-{}", option.id),
             Facts {
                 role: Role::Switch,
                 selected: Some(live),
                 value: Some(value.name.clone().into()),
+                focus: Some(focus),
                 ..Facts::button(label.clone())
             },
             Switch::new(ElementId::Name(
@@ -386,6 +396,7 @@ fn toggle_row(
 fn section(
     option: &ThreadOption,
     weak: &WeakEntity<ChatView>,
+    window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let id = format!("chat-group-{}", option.id);
@@ -397,30 +408,53 @@ fn section(
         .children(option.values.iter().map(|value| {
             let chosen = value.value == option.value;
             let pill = format!("{id}-{}", value.value);
+            let toggle_id = ElementId::Name(format!("{pill}-button").into());
+            let focus = crate::kagan::tab_stop(window, cx, toggle_id.clone());
             let picked = weak.clone();
             let option_id = option.id.clone();
             let picked_value = value.value.clone();
-            control(
+            let name = value.name.clone();
+            let tip = value
+                .description
+                .clone()
+                .unwrap_or_else(|| value.name.clone());
+            let pill_button = Button::new(toggle_id)
+                .small()
+                .label(name.clone())
+                .tooltip(tip)
+                .track_focus(&focus)
+                .toggled(chosen)
+                .h_5()
+                .px(px(space(SpaceStep::Sm, cx)))
+                .rounded(cx.theme().radius / 2.)
+                .text_color(if chosen {
+                    cx.theme().foreground
+                } else {
+                    cx.theme().muted_foreground
+                })
+                .border_1()
+                .border_color(if chosen {
+                    cx.theme().border
+                } else {
+                    cx.theme().transparent
+                })
+                .when(chosen, |button| {
+                    button
+                        .bg(cx.theme().secondary)
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                })
+                .ghost()
+                .on_click(move |_, _, cx| mode::send(&picked, &option_id, &picked_value, cx));
+            reported(
                 pill.clone(),
                 Facts {
                     role: Role::RadioButton,
                     selected: Some(chosen),
                     value: Some(value.name.clone().into()),
+                    focus: Some(focus),
                     ..Facts::button(format!("{}: {}", option.name, value.name))
                 },
-                segment(
-                    ElementId::Name(format!("{pill}-button").into()),
-                    if chosen { Selected::Yes } else { Selected::No },
-                    cx,
-                )
-                .label(value.name.clone())
-                .tooltip(
-                    value
-                        .description
-                        .clone()
-                        .unwrap_or_else(|| value.name.clone()),
-                )
-                .on_click(move |_, _, cx| mode::send(&picked, &option_id, &picked_value, cx)),
+                pill_button,
             )
         }));
     v_flex()
@@ -435,7 +469,7 @@ pub(super) fn card(
     menu: &Menu,
     options: &[ThreadOption],
     weak: &WeakEntity<ChatView>,
-    window: &Window,
+    window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     // The card is the observed element, so its id is what `kg ui` finds; the body inside it is
@@ -458,8 +492,8 @@ pub(super) fn card(
         .filter(|option| !option.is_mode() && !option.is(mode::MODEL) && option.current().is_some())
     {
         card = match mode::switch(option) {
-            Some(ends) => card.child(toggle_row(option, &ends, weak, cx)),
-            None => card.child(section(option, weak, cx)),
+            Some(ends) => card.child(toggle_row(option, &ends, weak, window, cx)),
+            None => card.child(section(option, weak, window, cx)),
         };
     }
     let column = place(window);

@@ -17,7 +17,7 @@ use super::ChatView;
 use super::card;
 use super::embed;
 use crate::kagan::SaveDiagnostics;
-use crate::kagan::controls::{control, dispatch, menu_item};
+use crate::kagan::controls::{control, dispatch, menu_item, reported};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -289,7 +289,7 @@ fn boxed(
             }),
         )
         .child(area(view, !shown.turn.running(), hint, cx))
-        .children(super::attach::row(view, cx))
+        .children(super::attach::row(view, window, cx))
         .children(command_hint.map(|line| {
             let tip = line.clone();
             div()
@@ -373,12 +373,12 @@ fn toolbar(
     } else {
         more(view, cx)
     };
-    let action = action(view, shown, cx);
+    let action = action(view, shown, window, cx);
     h_flex()
         .items_center()
         .gap_2()
         .min_w_0()
-        .children(super::attach::plus(view, shown, cx))
+        .children(super::attach::plus(view, shown, window, cx))
         .children(super::mode::controls(view, shown, window, cx))
         .children(crate::kagan::header::prompt(window, cx))
         .children(menu)
@@ -440,23 +440,31 @@ fn more(view: &ChatView, cx: &App) -> Option<AnyElement> {
     )
 }
 
-fn action(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> Option<AnyElement> {
+fn action(
+    view: &mut ChatView,
+    shown: &Shown,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> Option<AnyElement> {
     if shown.archived {
         return None;
     }
     // A stop is on its way; the action place says so rather than repeating the state word.
     if matches!(view.thread_state(cx), Some((ThreadStatus::Stopping, _))) {
+        let focus = crate::kagan::tab_stop(window, cx, "chat-stopping-focus");
         return Some(
-            control(
+            reported(
                 "chat-stopping",
                 Facts {
                     disabled: true,
+                    focus: Some(focus.clone()),
                     ..Facts::button("Stopping…")
                 },
                 Button::new("chat-stopping-button")
                     .small()
                     .label("Stopping…")
-                    .disabled(true),
+                    .disabled(true)
+                    .track_focus(&focus),
             )
             .into_any_element(),
         );
@@ -464,13 +472,17 @@ fn action(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> Opt
     if matches!(shown.turn, Turn::Answering) {
         // Two things to do while the agent answers: end the reply, or send this message anyway.
         // Send waits its turn and Cmd+Enter steers it first, both said in its tooltip.
+        let cancel_focus = crate::kagan::tab_stop(window, cx, "chat-cancel-focus");
         return Some(
             h_flex()
                 .items_center()
                 .gap_2()
-                .child(control(
+                .child(reported(
                     "chat-cancel",
-                    Facts::button("Cancel"),
+                    Facts {
+                        focus: Some(cancel_focus.clone()),
+                        ..Facts::button("Cancel")
+                    },
                     Button::new("chat-cancel-button")
                         .small()
                         .ghost()
@@ -478,31 +490,42 @@ fn action(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> Opt
                         .rounded(px(999.))
                         .accessibility_label("Cancel")
                         .tooltip("Cancel the agent's reply (Esc)")
+                        .track_focus(&cancel_focus)
                         .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
                 ))
-                .child(send(view, shown, cx))
+                .child(send(view, shown, window, cx))
                 .into_any_element(),
         );
     }
     if !shown.turn.running() {
+        let focus = crate::kagan::tab_stop(window, cx, "chat-start-again-focus");
         return Some(
-            control(
+            reported(
                 "chat-start-again",
-                Facts::button("Start again"),
+                Facts {
+                    focus: Some(focus.clone()),
+                    ..Facts::button("Start again")
+                },
                 Button::new("chat-start-again-button")
                     .small()
                     .primary()
                     .label("Start again")
                     .tooltip("Start the agent again in this thread")
+                    .track_focus(&focus)
                     .on_click(cx.listener(|this, _, window, cx| this.start_again(window, cx))),
             )
             .into_any_element(),
         );
     }
-    Some(send(view, shown, cx))
+    Some(send(view, shown, window, cx))
 }
 
-fn send(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> AnyElement {
+fn send(
+    view: &mut ChatView,
+    shown: &Shown,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
     // The key that sends now is the platform's secondary modifier, so the tooltip names the key
     // the person actually presses.
     let steer = if cfg!(target_os = "macos") {
@@ -515,12 +538,14 @@ fn send(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> AnyEl
     } else {
         "Send (Enter). Shift+Enter adds a line.".to_owned()
     };
+    let focus = crate::kagan::tab_stop(window, cx, "chat-send-focus");
     let button = Button::new("chat-send-button")
         .small()
         .icon(IconName::ArrowUp)
         .rounded(px(999.))
         .accessibility_label("Send")
         .tooltip(tip)
+        .track_focus(&focus)
         .loading(view.sending.is_some())
         .disabled(!shown.ready)
         .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
@@ -535,10 +560,11 @@ fn send(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> AnyEl
             .border_color(cx.theme().muted_foreground)
             .text_color(cx.theme().muted_foreground)
     };
-    control(
+    reported(
         "chat-send",
         Facts {
             disabled: !shown.ready,
+            focus: Some(focus),
             ..Facts::button("Send")
         },
         button,

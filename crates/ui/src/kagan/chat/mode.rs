@@ -15,7 +15,7 @@ use kg_domain::{ModeRisk, ThreadOption, ThreadOptionValue};
 
 use super::ChatView;
 use super::composer::Shown;
-use crate::kagan::controls::control;
+use crate::kagan::controls::reported;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -37,7 +37,7 @@ const MODE_MAX: f32 = 220.;
 pub(super) fn controls(
     view: &ChatView,
     shown: &Shown,
-    window: &Window,
+    window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> Vec<AnyElement> {
     if !shown.chip() {
@@ -52,7 +52,7 @@ pub(super) fn controls(
     let mut controls: Vec<AnyElement> = offered
         .iter()
         .filter(|option| option.is_mode())
-        .map(|option| value_chip(option, &current(option), cx))
+        .map(|option| value_chip(option, &current(option), window, cx))
         .collect();
     let rest: Vec<&ThreadOption> = offered
         .iter()
@@ -107,10 +107,11 @@ pub(super) fn describe(option: &ThreadOption, current: &ThreadOptionValue) -> St
 fn value_chip(
     option: &ThreadOption,
     current: &ThreadOptionValue,
+    window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     if let Some(ends) = switch(option) {
-        return switch_chip(option, current, &ends, cx);
+        return switch_chip(option, current, &ends, window, cx);
     }
     let risky = option.is_mode() && ModeRisk::of(&current.value, &current.name);
     let value = SharedString::from(current.name.clone());
@@ -118,6 +119,7 @@ fn value_chip(
     let label = SharedString::from(format!("{}: {value}", option.name));
     let tooltip = describe(option, current);
     let id = format!("chat-option-{}", option.id);
+    let focus = crate::kagan::tab_stop(window, cx, format!("{id}-focus"));
     let button_id = format!("{id}-button");
     let muted = cx.theme().muted_foreground;
     let mut button = Button::new(SharedString::from(button_id))
@@ -129,6 +131,7 @@ fn value_chip(
         .max_w(px(MODE_MAX))
         .accessibility_label(label.clone())
         .tooltip(tooltip)
+        .track_focus(&focus)
         .dropdown_caret(true)
         .when(risky, |button| button.icon(IconName::TriangleAlert))
         .child(
@@ -154,10 +157,11 @@ fn value_chip(
     let option = option.clone();
     let weak = cx.weak_entity();
     let weak_menu = weak.clone();
-    control(
+    reported(
         ElementId::Name(id.into()),
         Facts {
             value: Some(value),
+            focus: Some(focus),
             ..Facts::button(label)
         },
         button
@@ -257,12 +261,14 @@ fn switch_chip(
     option: &ThreadOption,
     current: &ThreadOptionValue,
     ends: &Ends<'_>,
+    window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let live = current.value == ends.on.value;
     let risky = asks_first(option, ends.on);
     let (label, tooltip) = switch_text(option, current, live);
     let id = format!("chat-option-{}", option.id);
+    let focus = crate::kagan::tab_stop(window, cx, format!("{id}-focus"));
     let weak = cx.weak_entity();
     // A switch has no menu, so the tooltip says what the click does and the name says what it is.
     let (target, confirm) = match clicked(option, live, ends) {
@@ -303,6 +309,7 @@ fn switch_chip(
         .max_w(px(MODE_MAX))
         .accessibility_label(label.clone())
         .tooltip(tooltip)
+        .track_focus(&focus)
         .toggled(live)
         .on_click(flip)
         .child(
@@ -335,11 +342,12 @@ fn switch_chip(
     } else {
         toggle.ghost()
     };
-    control(
+    reported(
         ElementId::Name(id.into()),
         Facts {
             value: Some(current.name.clone().into()),
             selected: Some(live),
+            focus: Some(focus),
             ..Facts::button(label)
         },
         toggle,
