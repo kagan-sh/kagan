@@ -1,5 +1,5 @@
 #!/bin/sh
-# Workspace crate graph must match docs/architecture.md (normal dependencies only).
+# Workspace crate graph must match the EXPECTED table below (normal dependencies only).
 set -eu
 
 cd "$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
@@ -9,16 +9,20 @@ import json
 import subprocess
 import sys
 
+# Roots of the GPUI crate families. A walk stops at the first hit, so the crates they pull in need no entry.
 GPUI = frozenset(
     {
         "gpui-kit",
+        "gpui-base",
+        "gpui-component",
         "gpui-shell",
-        "gpui-component-shell",
+        "gpui-webview",
+        "gpui-fast",
         "gpui-pre",
     }
 )
 
-# Direct kg-* edges from docs/architecture.md
+# Direct kg-* edges. The diagram in docs/architecture.md draws this table; review keeps them in step.
 EXPECTED = {
     "kg": {"kg-core", "kg-domain", "kg-plugins", "kg-process", "kg-ui"},
     "kg-ui": {"kg-core", "kg-domain", "kg-plugins"},
@@ -96,6 +100,8 @@ for pkg in meta["packages"]:
         dep_name = dep["name"]
         if dep_name == "kg-store" and name != "kg-core":
             errors.append(f"only kg-core may depend on {dep_name}; {name} does too")
+        if dep_name == "anyhow" and name != "kg":
+            errors.append(f"only the kg binary may depend on {dep_name}; {name} does too")
 
 for crate, want in sorted(EXPECTED.items()):
     have = normal_dep_names(crate)
