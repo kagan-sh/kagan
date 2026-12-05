@@ -207,6 +207,139 @@ async fn the_old_settings_map_migrates_to_the_file_once(cx: &mut TestAppContext)
     assert_eq!(binding.as_deref(), Some("secondary-j"));
 }
 
+#[gpui_kit::test]
+async fn a_migrated_new_thread_key_keeps_its_own_context(cx: &mut TestAppContext) {
+    let fixture = Fixture::seeded(cx, |store| {
+        store
+            .set_setting(
+                "keymap",
+                &json!({ "shared": { "UseProjectFolder": "secondary-alt-j" } }),
+            )
+            .unwrap();
+    })
+    .await;
+    let path = fixture.dir.path().join("keymap.json");
+    let saved: Keymap =
+        serde_json::from_str(&std::fs::read_to_string(&path).expect("migrated")).unwrap();
+    assert_eq!(
+        saved.context_of("UseProjectFolder"),
+        Some(KeyContext::Start)
+    );
+    let copy = fixture.dir.path().join("export.json");
+    op(
+        Op::Keymap(KeymapOp::Export {
+            path: Some(copy.clone()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    op(
+        Op::Keymap(KeymapOp::Import {
+            file: Some(copy),
+            force: false,
+        }),
+        cx,
+    )
+    .await
+    .expect("the migrated file imports");
+}
+
+#[gpui_kit::test]
+async fn deleting_the_keymap_file_does_not_bring_back_the_settings_row(cx: &mut TestAppContext) {
+    let fixture = Fixture::seeded(cx, |store| {
+        store
+            .set_setting(
+                "keymap",
+                &json!({ "shared": { "NewThread": "secondary-j" } }),
+            )
+            .unwrap();
+    })
+    .await;
+    let path = fixture.dir.path().join("keymap.json");
+    let _fixture = fixture
+        .restart(cx, move |_| {
+            std::fs::remove_file(&path).unwrap();
+        })
+        .await;
+    let binding = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .keymap()
+            .binding("NewThread")
+            .map(str::to_owned)
+    });
+    assert_eq!(binding, None, "the old settings row came back");
+}
+
+#[gpui_kit::test]
+async fn a_keymap_file_kagan_cannot_read_does_not_stop_the_app(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("keymap.json"),
+        "{\"version\":1,\"bindings\":{",
+    )
+    .unwrap();
+    let store = kg_store::Store::open(dir.path().join("kagan.sqlite3")).unwrap();
+    store
+        .put_project(&Project {
+            id: ProjectId("project".into()),
+            kind: ProjectKind::Standard,
+            name: "Project".into(),
+            path: dunce::canonicalize(dir.path()).unwrap(),
+            git_remote_url: None,
+            sort: 0,
+            program: None,
+        })
+        .unwrap();
+    drop(store);
+    let workspace = super::open_at(&dir, cx, |_| {}).await.unwrap();
+    cx.update(|cx| {
+        let workspace = workspace.read(cx);
+        assert_eq!(workspace.keymap().binding("NewThread"), None);
+        assert!(
+            workspace.keymap_error().is_some(),
+            "the read error is kept for Settings"
+        );
+    });
+}
+
+#[gpui_kit::test]
+async fn a_fixed_system_key_cannot_be_taken_with_replace(cx: &mut TestAppContext) {
+    let _fixture = Fixture::new(cx).await;
+    let quit = FIXED_KEYS
+        .iter()
+        .find(|key| key.name == "Quit kagan")
+        .expect("Quit is a fixed key");
+    let error = op(
+        Op::Keymap(KeymapOp::Set {
+            action: "NewThread".into(),
+            key: quit.chord(KeyPlatform::host()).into(),
+            reset: false,
+            replace: true,
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(error, OpError::Invalid(ref message) if message.contains("fixed system key")),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_keymap_file_over_64_kib_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("keymap.json");
+    std::fs::write(&path, " ".repeat(64 * 1024 + 1)).unwrap();
+    let refused = crate::settings::read_keymap_file(&path).unwrap_err();
+    assert!(
+        refused.to_string().contains("larger than 64 KiB"),
+        "{refused}"
+    );
+}
+
 #[test]
 fn a_key_in_another_context_is_not_a_collision() {
     let overrides = Keymap::default();

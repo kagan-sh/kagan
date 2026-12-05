@@ -374,6 +374,7 @@ fn entries(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<(String, Vec<Entry>)> 
         ShortcutWhen::Review if !review => Some("Open a review first."),
         ShortcutWhen::NewThread if !start => Some("Open New thread first."),
         ShortcutWhen::Thread if !thread => Some("Open a thread first."),
+        ShortcutWhen::SavedPrompts => Some("Open Saved prompts first."),
         _ => None,
     };
     let mut groups: Vec<(String, Vec<Entry>)> = GROUPS

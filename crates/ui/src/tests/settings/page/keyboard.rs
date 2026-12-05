@@ -1,8 +1,9 @@
+use gpui_kit::component::kbd::Kbd;
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
-use kg_domain::{KeymapOp, Op};
+use kg_domain::{FIXED_KEYS, KeyPlatform, KeymapOp, Op};
 
 use super::{aria_label, bound_keycap, run_op, try_op};
-use crate::tests::kagan::{chord, click, label, open, present, shows, wait_until};
+use crate::tests::kagan::{chord, click, label, open, present, press_key, shows, wait_until};
 use crate::tests::sidebar::layout::span;
 
 #[gpui_kit::test]
@@ -269,4 +270,110 @@ fn a_removed_built_in_shortcut_stays_listed_with_bind_and_reset(cx: &mut TestApp
             .map(str::to_owned)
     });
     assert_eq!(binding, None, "reset did not bring the default back");
+}
+
+#[gpui_kit::test]
+fn the_recorder_shows_the_first_key_while_it_waits(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-keyboard");
+    click(cx, window, "shortcut-NewThread-key");
+    cx.simulate_keystrokes(window, "cmd-k");
+    let first = Kbd::format(&kg_core::parse_key("cmd-k").expect("cmd-k"));
+    assert_eq!(
+        aria_label(cx, window, "shortcut-NewThread").as_deref(),
+        Some(first.as_str()),
+        "the captured first key is not in the row"
+    );
+}
+
+#[gpui_kit::test]
+fn leaving_the_keyboard_section_stops_the_recorder(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-keyboard");
+    click(cx, window, "shortcut-NewThread-key");
+    cx.simulate_keystrokes(window, "cmd-k");
+    click(cx, window, "settings-section-general");
+    cx.simulate_keystrokes(window, "cmd-j");
+    cx.run_until_parked();
+    let binding = cx.update(|cx| {
+        kg_core::Workspace::global(cx)
+            .read(cx)
+            .keymap()
+            .binding("NewThread")
+            .map(str::to_owned)
+    });
+    assert_eq!(binding, None, "a key typed in another section was recorded");
+}
+
+#[gpui_kit::test]
+fn a_fixed_system_key_is_refused_without_a_replace_button(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-keyboard");
+    click(cx, window, "shortcut-NewThread-key");
+    let quit = FIXED_KEYS
+        .iter()
+        .find(|key| key.name == "Quit kagan")
+        .expect("Quit is a fixed key");
+    cx.simulate_keystrokes(window, quit.chord(KeyPlatform::host()));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1100));
+    cx.run_until_parked();
+    assert!(
+        present(cx, window, "setting-row-NewThread-note"),
+        "the refusal left no note"
+    );
+    let note = label(cx, window, "setting-row-NewThread-note");
+    assert!(note.contains("fixed system key"), "{note:?}");
+    assert!(
+        !present(cx, window, "shortcut-NewThread-replace"),
+        "a fixed key offers Replace"
+    );
+}
+
+#[gpui_kit::test]
+fn reset_this_context_drops_only_that_context(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    for (action, key) in [("NewThread", "secondary-j"), ("NewSavedPrompt", "f9")] {
+        run_op(
+            cx,
+            Op::Keymap(KeymapOp::Set {
+                action: action.into(),
+                key: key.into(),
+                reset: false,
+                replace: false,
+            }),
+        );
+    }
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-keyboard");
+    click(cx, window, "keymap-reset-context-select");
+    press_key(cx, window, "down");
+    press_key(cx, window, "enter");
+    cx.run_until_parked();
+    click(cx, window, "shortcut-keymap-reset-context-reset");
+    cx.run_until_parked();
+    let (window_key, prompt_key) = cx.update(|cx| {
+        let map = kg_core::Workspace::global(cx).read(cx).keymap().clone();
+        (
+            map.binding("NewThread").map(str::to_owned),
+            map.binding("NewSavedPrompt").map(str::to_owned),
+        )
+    });
+    assert_eq!(window_key, None, "the window context was not reset");
+    assert!(prompt_key.is_some(), "another context was reset too");
+}
+
+#[gpui_kit::test]
+fn an_unreadable_keymap_file_is_reported_where_it_is_fixed(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    std::fs::write(data.path().join("keymap.json"), "{").unwrap();
+    cx.update(|cx| kg_core::Workspace::global(cx).update(cx, kg_core::Workspace::reload_keymap));
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-keyboard");
+    assert!(present(cx, window, "setting-row-keymap-unreadable"));
+    let note = label(cx, window, "setting-row-keymap-unreadable-note");
+    assert!(note.contains("not a keymap"), "{note:?}");
 }

@@ -24,12 +24,6 @@ impl ShortcutScope {
             Self::SavedPrompts => super::KeyContext::SavedPrompts,
         }
     }
-
-    /// Whether both scopes can hold the keyboard at once, so their keys can collide.
-    #[must_use]
-    pub fn can_overlap(self, other: Self) -> bool {
-        self.context().can_overlap(other.context())
-    }
 }
 
 /// What must be open to run a shortcut from the command list.
@@ -39,6 +33,8 @@ pub enum ShortcutWhen {
     Thread,
     NewThread,
     Review,
+    /// The saved prompts list.
+    SavedPrompts,
 }
 
 /// The heading under which a built-in appears in the command list.
@@ -198,10 +194,10 @@ pub const SHORTCUTS: &[Shortcut] = &[
     bind_mac("PreviousTerminal", "kagan::PreviousTerminal", "ctrl-pageup", "secondary-shift-[", "Previous terminal", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind_mac("OpenLocalLink", "kagan::OpenLocalLink", "ctrl-shift-k o", "secondary-alt-o", "Open local link", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("RenameThread", "kagan::RenameThread", "f2", "Rename thread…", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
-    bind_mac("StarSavedPrompt", "kagan::StarSavedPrompt", "ctrl-shift-k d", "secondary-d", "Star saved prompt", (ShortcutScope::SavedPrompts, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::SavedPrompts)),
-    bind_mac("NewSavedPrompt", "kagan::NewSavedPrompt", "ctrl-shift-k n", "secondary-alt-n", "New saved prompt", (ShortcutScope::SavedPrompts, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::SavedPrompts)),
-    bind_mac("DeleteSavedPrompt", "kagan::DeleteSavedPrompt", "ctrl-shift-k backspace", "secondary-alt-backspace", "Delete saved prompt", (ShortcutScope::SavedPrompts, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::SavedPrompts)),
-    bind_mac("SaveSavedPrompt", "kagan::SaveSavedPrompt", "ctrl-shift-k s", "secondary-alt-s", "Save saved prompt draft", (ShortcutScope::SavedPrompts, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::SavedPrompts)),
+    bind_mac("StarSavedPrompt", "kagan::StarSavedPrompt", "ctrl-shift-k d", "secondary-d", "Star saved prompt", (ShortcutScope::SavedPrompts, ShortcutWhen::SavedPrompts, CommandGroup::Threads, ShortcutGroup::SavedPrompts)),
+    bind_mac("NewSavedPrompt", "kagan::NewSavedPrompt", "ctrl-shift-k n", "secondary-alt-n", "New saved prompt", (ShortcutScope::SavedPrompts, ShortcutWhen::SavedPrompts, CommandGroup::Threads, ShortcutGroup::SavedPrompts)),
+    bind_mac("DeleteSavedPrompt", "kagan::DeleteSavedPrompt", "ctrl-shift-k backspace", "secondary-alt-backspace", "Delete saved prompt", (ShortcutScope::SavedPrompts, ShortcutWhen::SavedPrompts, CommandGroup::Threads, ShortcutGroup::SavedPrompts)),
+    bind_mac("SaveSavedPrompt", "kagan::SaveSavedPrompt", "ctrl-shift-k s", "secondary-alt-s", "Save saved prompt draft", (ShortcutScope::SavedPrompts, ShortcutWhen::SavedPrompts, CommandGroup::Threads, ShortcutGroup::SavedPrompts)),
     bind("SaveDiagnostics", "kagan::SaveDiagnostics", "", "Save diagnostics", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
     bind("About", "kagan::About", "", "About kagan", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind("ShowAll", "kagan::ShowAll", "", "Show all", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),

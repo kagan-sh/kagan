@@ -152,6 +152,8 @@ pub struct Workspace {
     pub(crate) diffs: std::sync::Arc<crate::diff::Cache>,
     pub(crate) usage: crate::usage::Cache,
     keymap: kg_domain::Keymap,
+    /// Why the keymap file could not be read, when it could not: Settings says so.
+    keymap_error: Option<String>,
     pub(crate) plugins: Option<PluginDispatch>,
     /// Where this workspace finds programs, when a test has set it; None is the login PATH
     #[cfg(any(test, feature = "test"))]
@@ -204,14 +206,6 @@ impl EventEmitter<WorkspaceEvent> for Workspace {}
 pub(crate) struct WorkspaceGlobal(Entity<Workspace>);
 impl Global for WorkspaceGlobal {}
 impl Workspace {
-    /// Built-in shortcut overrides last read or written by a keymap operation.
-    #[must_use]
-    pub fn keymap(&self) -> &kg_domain::Keymap {
-        &self.keymap
-    }
-    pub(crate) fn set_keymap(&mut self, keymap: kg_domain::Keymap) {
-        self.keymap = keymap;
-    }
     /// Opens the database and installs the workspace global. I/O runs in the background.
     ///
     /// # Errors
@@ -301,6 +295,7 @@ impl Workspace {
                         diffs: crate::diff::Cache::new(),
                         usage: crate::usage::Cache::new(),
                         keymap: kg_domain::Keymap::default(),
+                        keymap_error: None,
                         plugins: None,
                         #[cfg(any(test, feature = "test"))]
                         program_environment: None,

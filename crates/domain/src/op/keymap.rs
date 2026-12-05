@@ -261,12 +261,20 @@ impl Keymap {
         Ok(Self::from_shared(serde_json::from_value(shared)?))
     }
 
-    /// The old flat map, kept as the window's bindings.
+    /// The old flat map, each action kept in its own context.
     #[must_use]
     pub fn from_shared(shared: BTreeMap<String, String>) -> Self {
         let mut keymap = Self::default();
-        if !shared.is_empty() {
-            keymap.bindings.insert(KeyContext::Window, shared);
+        for (action, key) in shared {
+            let context = SHORTCUTS
+                .iter()
+                .find(|shortcut| shortcut.name == action)
+                .map_or(KeyContext::Window, |shortcut| shortcut.scope.context());
+            keymap
+                .bindings
+                .entry(context)
+                .or_default()
+                .insert(action, key);
         }
         keymap
     }
@@ -317,11 +325,6 @@ impl Keymap {
     /// Drops every saved binding.
     pub fn clear(&mut self) {
         self.bindings.clear();
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.bindings.values().all(BTreeMap::is_empty)
     }
 
     fn remove(&mut self, action: &str) {

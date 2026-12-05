@@ -1,17 +1,17 @@
-use crate::theme::TypeScale as _;
+mod caps;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
 use std::collections::BTreeMap;
 
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, Hsla, InteractiveElement as _, IntoElement, Keystroke,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    Window, div,
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, Keystroke,
+    ParentElement as _, Styled as _, Subscription, Window, div,
 };
 use kg_core::Workspace;
-use kg_domain::{KeymapAction, KeymapOp, Op, OpError, PluginId, SHORTCUTS, ShortcutGroup};
+use kg_domain::{
+    FIXED_KEYS, KeymapAction, KeymapOp, Op, OpError, PluginId, SHORTCUTS, ShortcutGroup,
+};
 use kg_plugins::{CommandContribution, KeySource, PluginHost};
 
 use super::Kagan;
@@ -20,6 +20,7 @@ use crate::kagan::keys::chord_for;
 use crate::plugins::{Refused, Why, refused};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+use caps::{keycaps, parse, status, taken};
 
 #[derive(Default)]
 pub(in crate::kagan) struct Recorder {
@@ -202,6 +203,16 @@ fn shortcut_row(
             }
         })
         .collect();
+    // Only the refused row reads in the failed tone; the note an overlap puts on the other row
+    // just says why its key is shared.
+    let fault = kagan
+        .settings
+        .keyboard
+        .fault
+        .as_ref()
+        .filter(|(fault, _)| *fault == action)
+        .map(|(_, fault)| fault.clone());
+    notes.extend(fault.clone());
     notes.extend(
         refused
             .iter()
@@ -217,15 +228,6 @@ fn shortcut_row(
             )
         }));
     }
-    if let Some((_, fault)) = kagan
-        .settings
-        .keyboard
-        .fault
-        .as_ref()
-        .filter(|(fault, _)| *fault == action)
-    {
-        notes.push(fault.clone());
-    }
     let recording = kagan
         .settings
         .keyboard
@@ -233,7 +235,16 @@ fn shortcut_row(
         .as_ref()
         .is_some_and(|(recording, _)| *recording == action);
     let control = controls(kagan, shortcut, &action, recording, window, cx);
-    row(&shortcut.id, &shortcut.title, &notes.join(" "), control)
+    let mut row = row(&shortcut.id, &shortcut.title, &notes.join(" "), control);
+    if fault.is_some() || refused.iter().any(|refused| refused.action == action) {
+        row.note_content = Some(
+            div()
+                .text_color(cx.theme().danger)
+                .child(notes.join(" "))
+                .into_any_element(),
+        );
+    }
+    row
 }
 
 // One button, Bind, Change or Cancel, keeps its id, so keyboard focus stays on it while it waits.
@@ -250,8 +261,10 @@ fn controls(
     let waiting = recording && kagan.settings.keyboard.first.is_some();
     let line = h_flex().gap_1().items_center();
     let line = if waiting {
-        line.child(status(
-            id,
+        // Show the key that was captured, not only the wait: the person can see the chord start.
+        let first = kagan.settings.keyboard.first.as_deref().unwrap_or_default();
+        line.child(keycaps(id, &parse(first))).child(status(
+            &format!("{id}-next"),
             "Press the next key",
             "Press the next key…",
             muted,
@@ -342,22 +355,6 @@ fn controls(
     line.into_any_element()
 }
 
-fn status(
-    id: &str,
-    label: &'static str,
-    text: &'static str,
-    muted: Hsla,
-    cx: &App,
-) -> impl IntoElement {
-    div()
-        .id(ElementId::Name(format!("shortcut-{id}").into()))
-        .ui_container()
-        .aria_label(label)
-        .type_small(cx)
-        .text_color(muted)
-        .child(text)
-}
-
 pub(super) fn button(
     id: &str,
     name: &str,
@@ -393,35 +390,6 @@ pub(super) fn button(
             .on_click(cx.listener(move |this, _, window, cx| act(this, window, cx))),
         )
         .into_any_element()
-}
-
-fn keycaps(id: &str, strokes: &[Keystroke]) -> AnyElement {
-    div()
-        .id(ElementId::Name(format!("shortcut-{id}").into()))
-        .ui_container()
-        .aria_label(SharedString::from(crate::kagan::controls::keys_text(
-            strokes,
-        )))
-        .child(
-            h_flex()
-                .gap_1()
-                .items_center()
-                .children(strokes.iter().cloned().map(Kbd::new)),
-        )
-        .into_any_element()
-}
-
-fn parse(key: &str) -> Vec<Keystroke> {
-    key.split_whitespace()
-        .filter_map(|key| kg_core::parse_key(key).ok())
-        .collect()
-}
-
-fn taken(key: &str, by: &str) -> String {
-    format!(
-        "{} is already used by {by}.",
-        crate::kagan::controls::keys_text(&parse(key))
-    )
 }
 
 impl Kagan {
@@ -556,12 +524,20 @@ impl Kagan {
             this.update(cx, |this, cx| {
                 let message = match result {
                     Err(OpError::Conflict(owner)) => {
-                        this.settings.keyboard.replace =
-                            key.clone().map(|key| (action.clone(), key));
-                        taken(
-                            key.as_deref().unwrap_or_default(),
-                            &label(&labels(cx), &owner),
-                        )
+                        let fixed = FIXED_KEYS.iter().any(|key| key.name == owner);
+                        if !fixed {
+                            this.settings.keyboard.replace =
+                                key.clone().map(|key| (action.clone(), key));
+                        }
+                        let chord = key.as_deref().unwrap_or_default();
+                        if fixed {
+                            format!(
+                                "{} belongs to {owner}, a fixed system key.",
+                                crate::kagan::controls::keys_text(&parse(chord))
+                            )
+                        } else {
+                            taken(chord, &label(&labels(cx), &owner))
+                        }
                     }
                     Ok(_) => {
                         cx.notify();

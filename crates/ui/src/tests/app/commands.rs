@@ -325,6 +325,30 @@ fn a_command_that_needs_a_thread_is_greyed_with_the_reason(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
+fn a_saved_prompt_command_says_how_to_reach_it(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    query(cx, window, &kagan, "saved");
+    for command in [
+        "command-StarSavedPrompt",
+        "command-NewSavedPrompt",
+        "command-DeleteSavedPrompt",
+        "command-SaveSavedPrompt",
+    ] {
+        assert_eq!(
+            disabled_of(cx, window, command),
+            Some(true),
+            "{command} is enabled where it cannot run"
+        );
+        assert_eq!(
+            hint_of(cx, window, command).as_deref(),
+            Some("Open Saved prompts first."),
+            "{command} does not say why"
+        );
+    }
+}
+
+#[gpui_kit::test]
 fn a_command_shows_its_saved_key(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     dispatch(

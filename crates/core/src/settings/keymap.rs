@@ -99,7 +99,7 @@ pub(crate) async fn keymap(
             KeymapAction::BuiltIn(shortcut) => {
                 let mut overrides = load_keymap(this, &database, cx).await?;
                 overrides.unbind(shortcut.name.to_owned(), shortcut.scope.context());
-                store_keymap(this, &database, &overrides, cx).await
+                store_keymap(this, &overrides, cx).await
             }
         },
         KeymapOp::Reset { context } => {
@@ -108,7 +108,7 @@ pub(crate) async fn keymap(
                 Some(context) => overrides.reset_context(context),
                 None => overrides.clear(),
             }
-            store_keymap(this, &database, &overrides, cx).await
+            store_keymap(this, &overrides, cx).await
         }
     }
 }
@@ -136,6 +136,11 @@ async fn set_built_in(
             if !replace {
                 return Err(OpError::Conflict(owner));
             }
+            if kg_domain::FIXED_KEYS.iter().any(|key| key.name == owner) {
+                return Err(OpError::Invalid(format!(
+                    "{owner} is a fixed system key; it keeps its key"
+                )));
+            }
             let KeymapAction::BuiltIn(taken) = KeymapAction::parse(&owner)? else {
                 return Err(OpError::Invalid(format!(
                     "{owner} is a plugin command. Remove its key first."
@@ -145,7 +150,7 @@ async fn set_built_in(
         }
         overrides.set(shortcut.name.to_owned(), context, key);
     }
-    store_keymap(this, database, &overrides, cx).await
+    store_keymap(this, &overrides, cx).await
 }
 
 async fn plugin_conflict(
@@ -262,7 +267,6 @@ fn changes(old: &kg_domain::Keymap, new: &kg_domain::Keymap, platform: KeyPlatfo
 
 async fn store_keymap(
     this: &WeakEntity<Workspace>,
-    _database: &Database,
     overrides: &kg_domain::Keymap,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
@@ -293,9 +297,21 @@ fn keymap_path(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<PathBu
 
 pub(crate) async fn remember_keymap(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
     let database = crate::workspace::database(this, cx)?;
-    let overrides = load_keymap(this, &database, cx).await?;
+    let path = keymap_path(this, cx)?;
+    let (overrides, error) = match read_keymap(&path, cx).await {
+        Ok(Some(keymap)) => (keymap, None),
+        Ok(None) => (migrate(&database, &path, cx).await?, None),
+        // A file the person edited by hand is reported by the keymap ops and Settings; the window
+        // keeps the last map it read and still starts.
+        Err(error) => {
+            let kept = this
+                .update(cx, |workspace, _| workspace.keymap().clone())
+                .map_err(closed)?;
+            (kept, Some(error.to_string()))
+        }
+    };
     this.update(cx, |workspace, cx| {
-        workspace.set_keymap(overrides);
+        workspace.set_keymap(overrides, error);
         cx.emit(crate::WorkspaceEvent::Changed);
         cx.notify();
     })
@@ -309,17 +325,22 @@ async fn load_keymap(
     cx: &mut AsyncApp,
 ) -> Result<kg_domain::Keymap> {
     let path = keymap_path(this, cx)?;
-    if let Some(keymap) = read_keymap(&path, cx).await? {
-        return Ok(keymap);
+    match read_keymap(&path, cx).await? {
+        Some(keymap) => Ok(keymap),
+        None => migrate(database, &path, cx).await,
     }
-    // The settings row is read once for migration; after this the file is the only store.
+}
+
+// The settings row is read once to write the file, then deleted, so a deleted file means defaults.
+async fn migrate(database: &Database, path: &Path, cx: &mut AsyncApp) -> Result<kg_domain::Keymap> {
     let value = database.call(|store| store.setting(KEYMAP)).await?;
     let keymap = kg_domain::Keymap::from_setting(value)
         .map_err(|error| OpError::Failed(error.to_string()))?;
-    let written = path.clone();
+    let written = path.to_owned();
     let saved = keymap.clone();
     cx.background_spawn(async move { write_keymap(&written, &saved) })
         .await?;
+    database.call(|store| store.delete_setting(KEYMAP)).await?;
     Ok(keymap)
 }
 
@@ -332,15 +353,25 @@ fn read_keymap(
     cx.background_spawn(async move { read_keymap_file(&path) })
 }
 
+/// The most a keymap file may hold. A larger file is a mistake and would be read on a timer.
+const KEYMAP_MAX: u64 = 64 * 1024;
+
 pub(crate) fn read_keymap_file(path: &Path) -> Result<Option<kg_domain::Keymap>> {
-    let mut text = String::new();
-    match std::fs::File::open(path) {
-        Ok(mut file) => {
-            file.read_to_string(&mut text)?;
-        }
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
+    };
+    let mut bytes = Vec::new();
+    file.take(KEYMAP_MAX + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > KEYMAP_MAX {
+        return Err(OpError::Invalid(format!(
+            "{} is larger than 64 KiB",
+            path.display()
+        )));
     }
+    let text = String::from_utf8(bytes)
+        .map_err(|_| OpError::Invalid(format!("{} is not text", path.display())))?;
     serde_json::from_str(&text)
         .map(Some)
         .map_err(|error| OpError::Invalid(format!("{} is not a keymap: {error}", path.display())))

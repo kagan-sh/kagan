@@ -218,9 +218,9 @@ fn a_plugin_command_binds_in_settings_and_its_key_runs_it(cx: &mut TestAppContex
     click(cx, window, &format!("{}-key", nav("probe")));
     cx.simulate_keystrokes(window, "f8");
     wait_until(cx, |cx| {
-        aria_label(cx, window, &nav("probe")) == Some(keycap("f8"))
+        plugin_keys(cx)[format!("{NAVIGATOR}:probe")] == "f8"
     });
-    assert_eq!(plugin_keys(cx)[format!("{NAVIGATOR}:probe")], "f8");
+    assert_eq!(aria_label(cx, window, &nav("probe")), Some(keycap("f8")));
     assert_eq!(nav_note(cx, window, "probe"), None);
 
     click(cx, window, "settings-close");
