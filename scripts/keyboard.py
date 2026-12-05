@@ -23,6 +23,8 @@ import time
 from pathlib import Path
 
 ANSI = re.compile(r"\x1b(\[[0-9;?]*[A-Za-z]|.)")
+# shortcut: the chords below are today's keymap; a lane that moves one (2, 3 or 4)
+# updates this harness in the same commit, because `kg keymap get` lists overrides only.
 TASKS = [
     "needs-you",
     "tab-cycle",
@@ -30,15 +32,18 @@ TASKS = [
     "threads",
     "search",
     "settings",
-    "archive-restore",
     "changes-review",
     "terminal",
     "sidebars",
+    "full-screen",
+    # Its toast stays over the footer after the restore, so it runs after every shot.
+    "archive-restore",
 ]
-KNOWN_BLOCKED = {
-    "command-list": "the palette reports no focused control and Tab leaves focused=-",
-    "terminal-tabs": "F6 lands on Add tab, not an extra terminal, and Close terminal does nothing",
-    "full-screen": "Full screen hides the sidebar and leaves focused=- with no key out",
+PROBES = {
+    "command-list": "probe_command_list",
+    "terminal-tabs": "probe_terminal_tabs",
+}
+NOT_RUN = {
     "chat": "needs an ACP agent, and a real agent is never started in this harness",
     "plugin": "the header command is not seeded; its key is managed in Settings → Keyboard",
 }
@@ -46,6 +51,10 @@ KNOWN_BLOCKED = {
 
 class TaskFailed(Exception):
     pass
+
+
+class GapOpen(TaskFailed):
+    """The documented gap is still there, so the probe has no task to promote yet."""
 
 
 class Kagan:
@@ -182,6 +191,17 @@ class Snapshot:
         element = self.one(element_id)
         return element is not None and element.get("visible") is True
 
+    def found(self) -> list[str]:
+        return [
+            element["label"]
+            for element in self.elements
+            if element["id"].startswith('Name("found-') and element.get("label")
+        ]
+
+    def shows_thread(self, thread: str) -> bool:
+        element = self.one(f"thread-{thread}")
+        return element is not None and element.get("visible") is True
+
 
 def git(path: Path, *args: str) -> None:
     subprocess.run(
@@ -235,7 +255,7 @@ def seed(app: Kagan) -> dict[str, str]:
         "old": thread(projects["infra"], "sleep 100000", "project-default", "Terraform 1.11 upgrade"),
     }
     ids.update(projects)
-    app.run("thread", "terminal", "new", ids["term"], check=False)
+    app.run("thread", "terminal", "new", ids["term"])
 
     details = json.loads(app.run("thread", "details", ids["review"], "--json"))["details"]
     folder = Path(details["folder"])
@@ -274,9 +294,20 @@ class Harness:
         if self.app.snapshot().selected_thread() == label:
             return
         self.app.key("cmd-alt-f")
+        self.app.wait(lambda snap: snap.one("command-list") is not None, "the thread search")
         self.app.type(label)
+        self.app.wait(lambda snap: label in snap.found(), f"a result for {label!r}")
         self.app.key("enter")
         self.app.wait(lambda snap: snap.selected_thread() == label, f"thread {label!r}")
+
+    def thread_rows(self) -> list[str]:
+        return [
+            element["label"]
+            for element in self.app.snapshot().elements
+            if element.get("role") == "TreeItem"
+            and element["id"].startswith('Name("thread-')
+            and element.get("label")
+        ]
 
     def tab_to(self, predicate, what: str, limit: int = 20) -> dict:
         for _ in range(limit):
@@ -322,8 +353,8 @@ class Harness:
             self.app.key("f6")
             self.focus("needs-you-header")
             # The Questions body sits before its header in the Tab order.
-            self.app.key("shift-tab")
-            self.app.key("shift-tab")
+            self.app.key("shift-tab", tab=True)
+            self.app.key("shift-tab", tab=True)
             snap = self.app.wait(self.answer_focused, "an answer button")
         if snap.focused_label() not in ("Reuse the rotation", "Issue a new one"):
             raise TaskFailed(f"the answer button is not named: {snap.focused_label()}")
@@ -361,9 +392,10 @@ class Harness:
                 "the form would start a real agent; refusing to press Enter "
                 f"(selected {selected or 'nothing'})"
             )
-        time.sleep(0.3)
         self.app.type("Harness thread")
-        time.sleep(0.3)
+        self.app.wait(
+            lambda snap: snap.value("start-title") == "Harness thread", "the title's value"
+        )
         for _ in range(3):
             self.app.key("enter")
             try:
@@ -391,8 +423,13 @@ class Harness:
         ).selected_thread()
         self.app.key("cmd-shift-[")
         self.app.wait(lambda snap: snap.selected_thread() == before, "the previous thread")
+        rows = self.thread_rows()
+        if len(rows) < 3:
+            raise TaskFailed(f"the list shows {len(rows)} threads; no third row to jump to")
+        self.app.key("cmd-1")
+        self.app.wait(lambda snap: snap.selected_thread() == rows[0], f"thread 1 {rows[0]!r}")
         self.app.key("cmd-3")
-        self.app.wait(lambda snap: snap.selected_thread() is not None, "a numbered thread jump")
+        self.app.wait(lambda snap: snap.selected_thread() == rows[2], f"thread 3 {rows[2]!r}")
         if after is None:
             raise TaskFailed("next thread selected nothing")
 
@@ -407,10 +444,14 @@ class Harness:
         )
         # Arrows move through the results, and Enter opens the one under the cursor.
         self.app.key("cmd-alt-f")
-        self.app.type("a")
+        self.app.wait(lambda snap: snap.one("command-list") is not None, "the thread search")
+        self.app.type("vi")
+        found = self.app.wait(lambda snap: len(snap.found()) >= 2, "two search results").found()
         self.app.key("down")
         self.app.key("enter")
-        self.app.wait(lambda snap: snap.selected_thread() is not None, "a thread from the results")
+        self.app.wait(
+            lambda snap: snap.selected_thread() == found[1], f"the second result {found[1]!r}"
+        )
 
     def settings(self) -> None:
         self.app.key("cmd-,")
@@ -473,11 +514,16 @@ class Harness:
         self.dismiss()
         self.select("Review PR: retry policy")
         self.right_tab("changes-header")
+        self.app.wait(
+            lambda snap: any(
+                element["id"].startswith('Name("change-') for element in snap.elements
+            ),
+            "the changed files",
+        )
         self.tab_to(lambda element: element["id"].startswith('Name("change-'), "a changed file")
         self.app.key("enter")
         self.focus("review-keys")
         time.sleep(0.6)
-        self.shot("review")
         self.app.key("down")
         time.sleep(0.2)
         self.app.key("c")
@@ -489,6 +535,7 @@ class Harness:
         send = snap.one("review-send")
         if send is None or "(1)" not in (send.get("label") or ""):
             raise TaskFailed("adding a comment did not put it in Send review")
+        self.shot("review")
         self.app.key("cmd-enter")
         self.app.wait(lambda snap: snap.one("review-keys") is None, "the review to close")
         if not self.app.snapshot().focused():
@@ -528,6 +575,46 @@ class Harness:
                 raise TaskFailed(f"toggling {element_id} left focused=-")
             self.app.key(chord)
 
+    def full_screen(self) -> None:
+        for _ in range(4):
+            self.app.key("f6")
+            if any("right-sidebar" in element["id"] for element in self.app.snapshot().focused()):
+                break
+        else:
+            raise TaskFailed("F6 never reached the right panel")
+        self.tab_to(lambda element: element["id"] == 'Name("right-full")', "the full-screen button")
+        self.app.key("enter")
+        self.app.wait(lambda snap: not snap.shows_thread(self.ids["review"]), "full screen")
+        self.app.key("enter")
+        self.app.wait(lambda snap: snap.shows_thread(self.ids["review"]), "the window back")
+        self.app.key("tab", tab=True)
+
+    def probe_command_list(self) -> None:
+        self.app.key("cmd-shift-a")
+        self.app.wait(lambda snap: snap.one("command-list") is not None, "the command list")
+        try:
+            self.app.key("tab", tab=True)
+        except TaskFailed as reason:
+            self.app.key("escape")
+            raise GapOpen(f"the command list still reports no focus ({reason})") from None
+        self.app.key("escape")
+        raise TaskFailed("the command list takes a Tab now; write its task")
+
+    def probe_terminal_tabs(self) -> None:
+        self.select("Add request tracing")
+        self.app.key("cmd-t")
+        self.app.wait(
+            lambda snap: snap.one("right-tab-terminal-2") is not None, "a second terminal tab"
+        )
+        for _ in range(6):
+            self.app.key("f6")
+            if any(
+                element["id"] == 'Name("right-tab-terminal-2")'
+                for element in self.app.snapshot().focused()
+            ):
+                raise TaskFailed("F6 reaches the selected terminal tab now; write its task")
+        raise GapOpen("F6 never puts the selected extra terminal tab first")
+
 
 def run(app: Kagan, tasks: list[str], shots: Path | None) -> int:
     ids = seed(app)
@@ -543,8 +630,16 @@ def run(app: Kagan, tasks: list[str], shots: Path | None) -> int:
             print(f"keyboard: FAIL {name}: {error}", file=sys.stderr)
         else:
             print(f"keyboard: ok {name} ({time.monotonic() - started:.1f}s)")
-    for name, reason in KNOWN_BLOCKED.items():
-        print(f"keyboard: not in the gate: {name}: {reason}", file=sys.stderr)
+    for name, probe in PROBES.items():
+        try:
+            getattr(harness, probe)()
+        except GapOpen as reason:
+            print(f"keyboard: not in the gate: {name}: {reason}", file=sys.stderr)
+        except TaskFailed as error:
+            failures += 1
+            print(f"keyboard: FAIL {name}: {error}", file=sys.stderr)
+    for name, reason in NOT_RUN.items():
+        print(f"keyboard: not run: {name}: {reason}", file=sys.stderr)
     return failures
 
 
