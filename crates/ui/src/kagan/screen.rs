@@ -287,6 +287,10 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) {
         self.supersede_surface();
+        // The plugin ask belongs to the start screen and goes with it, so no other door reopens it.
+        if !matches!(&center, Center::Work(Shown::Start(_))) {
+            self.start.clear_ask();
+        }
         if self.in_settings() && !matches!(center, Center::Settings) {
             self.hold_resizes(cx);
             self.screen.close();

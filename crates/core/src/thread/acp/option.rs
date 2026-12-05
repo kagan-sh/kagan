@@ -180,7 +180,7 @@ pub(super) fn carried(
         .collect()
 }
 
-/// The last options event among the threads this agent runs.
+// The last options event among the threads this agent runs.
 pub(super) async fn agent_options(
     this: &WeakEntity<Workspace>,
     provider: String,

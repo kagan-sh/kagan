@@ -22,7 +22,7 @@ impl Kagan {
             Event::Start(id) => {
                 self.show_start(id.clone(), window, cx);
                 // The plugin ask only moves to the picked project; it never starts its thread on Enter.
-                if self.start.ask.is_some() {
+                if self.start.has_ask() {
                     return;
                 }
                 if self.picker.read(cx).command(cx).is_ok() {

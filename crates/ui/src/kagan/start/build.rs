@@ -16,12 +16,12 @@ use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-pub(super) const PLUGIN_TITLE: &str = "New plugin";
+const PLUGIN_TITLE: &str = "New plugin";
 const ASK: &str = "What should the plugin do?";
 const EMPTY: &str = "Say what the plugin should do first.";
 
 // The words the person typed for a new plugin, in the field that holds them.
-pub(in crate::kagan) struct Ask {
+pub(super) struct Ask {
     text: Entity<TextareaState>,
     focus: FocusHandle,
     _watch: Subscription,
@@ -41,7 +41,8 @@ impl Kagan {
 
     // `+`, `kg plugin start`: one ask on the new-thread screen, then the thread it starts.
     pub(in crate::kagan) fn add_plugin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let back = self.shown_thread(cx);
+        // A second `+` on the ask screen still remembers the thread Escape should return to.
+        let back = self.shown_thread(cx).or_else(|| self.start.back.clone());
         self.show_start(ProjectId::personal(), window, cx);
         self.start.back = back;
         self.start.title = Some(PLUGIN_TITLE.to_owned());
@@ -89,15 +90,9 @@ impl Kagan {
         self.start(window, cx);
     }
 
-    // The ask's field, its frame and the line under it that says where the words go.
+    // The ask's field and the line under it that says Build did nothing yet.
     pub(super) fn plugin_ask(&self, ask: &Ask, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let value = ask.text.read(cx).value().to_string();
-        let hint = match self.picker.read(cx).command(cx) {
-            Ok(program) if self.start.link(&program) == kg_domain::Link::Acp => {
-                "The first message waits in the chat's box. Check the model, then press Enter to send it."
-            }
-            _ => "The first message is typed into the terminal. Press Enter there to send it.",
-        };
         v_flex()
             .w_full()
             .gap(px(space(SpaceStep::Sm, cx)))
@@ -124,13 +119,17 @@ impl Kagan {
                     .ui_observe_as(Facts::label("Note", note))
                     .child(note)
             }))
-            .child(
-                div()
-                    .id("plugin-ask-hint")
-                    .type_caption(cx)
-                    .text_color(cx.theme().muted_foreground)
-                    .child(hint),
-            )
+    }
+
+    // Where Build plugin leaves the first line, said beside the action that will leave it.
+    pub(super) fn ask_hint(&self, cx: &App) -> Option<&'static str> {
+        self.start.ask.as_ref()?;
+        Some(match self.picker.read(cx).command(cx) {
+            Ok(program) if self.start.link(&program) == kg_domain::Link::Acp => {
+                "The first message waits in the chat's box."
+            }
+            _ => "The first message is typed into the terminal.",
+        })
     }
 
     // Starts a Personal thread with the first installed agent, then pastes the prompt into it.

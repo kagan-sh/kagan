@@ -148,7 +148,7 @@ pub(super) struct StartState {
     load: Option<Task<()>>,
     run: Option<Task<()>>,
     // The words a new plugin asks for, and the title its thread takes. Both set only by `+`.
-    pub(super) ask: Option<build::Ask>,
+    ask: Option<build::Ask>,
     // Why Build plugin did nothing, said under the field until the person types again.
     pub(super) ask_note: Option<&'static str>,
     title: Option<String>,
@@ -179,10 +179,7 @@ impl StartState {
         self.intent = ProjectIntent::Current;
         self.panel = Panel::Closed;
         self.prompt = None;
-        self.ask = None;
-        self.ask_note = None;
-        self.title = None;
-        self.back = None;
+        self.clear_ask();
         self.branch_query = None;
         self.branch_watch = None;
         self.branches = Branches::Loading;
@@ -201,8 +198,20 @@ impl StartState {
         self.reuse.take().map(|reuse| reuse.thread)
     }
 
+    pub(super) fn has_ask(&self) -> bool {
+        self.ask.is_some()
+    }
+
     pub(super) fn ask_focus(&self) -> Option<&FocusHandle> {
         self.ask.as_ref().map(build::Ask::focus)
+    }
+
+    // The ask is the start screen's, so leaving that screen drops its words and title too.
+    pub(super) fn clear_ask(&mut self) {
+        self.ask = None;
+        self.ask_note = None;
+        self.title = None;
+        self.back = None;
     }
 
     // Another project for the plugin ask: its words and title stay, the project's own

@@ -696,6 +696,42 @@ fn the_default_window_shows_every_section_above_the_footer(cx: &mut TestAppConte
     }
 }
 
+// The ask adds its field to the form, so the folder it sends the thread to must still sit above
+// the footer at the default window, where the person picks the project the plugin runs in.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_plugin_ask_leaves_the_folder_above_the_footer(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["codex", "gemini", "aider"]);
+    let (_repo, project) = committed_repo(cx, data.path());
+    cx.simulate_window_resize(window, size(px(1120.), px(720.)));
+    cx.run_until_parked();
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    click(cx, window, &format!("project-{}", project.id.0));
+    wait_until(cx, |cx| {
+        label(cx, window, "start-prompt") == format!("New plugin in {}", project.name)
+    });
+    wait_until(cx, |cx| shows(cx, window, "program-codex"));
+    click(cx, window, "program-codex");
+    wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
+    let (_, fields_y, _, fields_height) = bounds(cx, window, "start-fields").unwrap();
+    for id in [
+        "run-as-segments",
+        "folder-segments",
+        "branch-from",
+        "worktree-hint",
+    ] {
+        let (_, y, _, height) = bounds(cx, window, id).unwrap();
+        assert!(
+            y >= fields_y && y + height <= fields_y + fields_height,
+            "{id} is cut by the footer: {y}..{} outside {fields_y}..{}",
+            y + height,
+            fields_y + fields_height
+        );
+    }
+}
+
 /// The drawn width of a kit control, in points.
 fn drawn_width(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> f32 {
     cx.update_window(window, |_, window, _| {

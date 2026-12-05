@@ -128,8 +128,14 @@ impl Kagan {
             .flex_shrink_0()
             .gap(px(section))
             .pb(px(section))
-            .child(self.start_title(name, heading, cx))
-            .children(self.start.ask.as_ref().map(|ask| self.plugin_ask(ask, cx)))
+            // The ask is the heading's own field, so it sits one step under it rather than a whole
+            // section away, which is the room the folder below needs.
+            .child(
+                v_flex()
+                    .gap(px(space(SpaceStep::Sm, cx)))
+                    .child(self.start_title(name, heading, cx))
+                    .children(self.start.ask.as_ref().map(|ask| self.plugin_ask(ask, cx))),
+            )
             .child(self.picker.clone())
             .children(self.run_as(window, cx))
             .children(kind.map(|kind| self.render_folder(kind, window, cx)))
@@ -245,7 +251,9 @@ impl Kagan {
                         .child("Run as"),
                 )
                 .child(row)
-                .children(chat.then(|| {
+                // The footer already says where the first message goes; this note would only cost
+                // the folder below it room.
+                .children((chat && self.start.ask.is_none()).then(|| {
                     div()
                         .id("run-as-chat-note")
                         .type_caption(cx)
@@ -270,12 +278,14 @@ impl Kagan {
             (false, true) => "Build plugin",
             (false, false) => "Start",
         };
-        // Start waits for the branch's setup script, so say so while it is missing.
+        // Start waits for the branch's setup script, so say so while it is missing. On the ask,
+        // the free line says where Build plugin will leave the first message.
         let reason = if retry {
             Some("Fix .kagan/setup, then retry.")
+        } else if kind.is_some() && !self.setup_ready() {
+            Some("Start is off until kagan reads this branch’s setup script.")
         } else {
-            (kind.is_some() && !self.setup_ready())
-                .then_some("Start is off until kagan reads this branch’s setup script.")
+            self.ask_hint(cx)
         };
         footer(
             reason,

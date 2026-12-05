@@ -13,11 +13,12 @@ target 35000
 # Cost: the compact ThreadStatus adds 24 product lines on top of main (84175, after #154), in crates/ui/src/components: the shared method helpers and the compact call. The ceiling is set to the branch count, and decision 276 records it.
 # Cost: product Rust went from main's 84147 to 91967 (+7820). Decision 279 records it.
 # Cost: product Rust went from main's 92019 to 92570 (+551): the new-thread form's one column and control height, the chat's transcript rail and rhythm, its one-line box, the block indicator, one chip per option group and the searchable overlay. Decision 289 records it, and decision 290 records the chat polish's share.
-ceiling 96274
+ceiling 96301
 # Cost: product Rust went from main's 92019 to 92570 (+551), of which the chat polish is the one-rail body wrapper and the row rhythm, the box's one-line start and six-line clamp, the block indicator, the chips per group and the searchable overlay. Decision 290 records it.
 allow_expect 9
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 642
+crates/ui/src/kagan/threads.rs 603
 crates/ui/src/kagan/chat.rs 673
 crates/ui/src/kagan/chat/part.rs 691
 # Cost: product Rust went from main's 92570 to 93081 (+511): the full-QA round's 18 screen fixes and the plugin log's own module. Decision 291 records it.
@@ -28,3 +29,4 @@ crates/ui/src/kagan/chat/part.rs 691
 # Cost: product Rust went from main's 95768 to 96014 (+246): the fieldless skill Start and its event, the shared build-thread start that the plugin entry now calls, the Skills page's new-skill row and first message, the creator skill's project and finish lines, and the review rounds' one-line prompt, Escape focus, row heights, copy, escape-over-detail with the keyboard back in the box, the row's one filled button, and the one-Create-at-a-time guard. Decision 306 records it.
 # Cost: product Rust went from main's 95857 to 96229 (+372), of which this lane is 215 and the parent skill lane 157: the New plugin ask on the start screen and its one-line first message, the title, the Escape return, the empty-ask note, the chat box that holds the message, and the model and effort a fresh session carries from the same agent. Decision 307 records it.
 # Cost: the plugin start fix round took the lane from 96229 to 96274 (+45): the ask follows the project picked in the sidebar, its field is the form's one-row height, the skill fork note no longer shows over it, a reopened ask starts without the old note, and their tests. Decision 314 records it.
+# Cost: product Rust went from main's 96274 to 96301 (+27): the plugin ask goes with the start screen, the second `+` keeps the thread Escape returns to, the ask reads with its heading so the folder fits at the default window, the chat note gives the ask its room, the picker rereads the followed project, and the chat build test. Decision 315 records it.

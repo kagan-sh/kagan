@@ -84,7 +84,7 @@ impl Picker {
 
     // A change to the saved programs: the grid stays on screen, and the card the person had
     // selected stays selected if it is still there.
-    pub(super) fn reload(
+    pub(crate) fn reload(
         &mut self,
         project: Option<kg_domain::ProjectId>,
         window: &mut Window,

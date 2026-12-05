@@ -115,6 +115,39 @@ fn the_ask_follows_the_project_the_person_picks(cx: &mut TestAppContext) {
     );
 }
 
+// The ask belongs to the start screen: a cancelled one is gone, so the next door opens the form.
+#[gpui_kit::test]
+fn a_cancelled_ask_does_not_reopen_on_the_next_screen(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    wide(cx, window);
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    cx.simulate_input(window, "adds a hello button");
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "plugin-ask"));
+    click(cx, window, "project-prj_kagan");
+    wait_until(cx, |cx| {
+        label(cx, window, "start-prompt") == "New thread in Kagan project"
+    });
+    assert!(!shows(cx, window, "plugin-ask"));
+    assert_eq!(value_of(cx, window, "plugin-ask"), None);
+}
+
+// A second `+` on the ask screen keeps the thread Escape returns to.
+#[gpui_kit::test]
+fn escape_after_a_second_plus_returns_to_the_thread(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = crate::tests::kagan::run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "plugin-ask"));
+    assert_eq!(cx.update(|cx| kagan.read(cx).shown_thread(cx)), Some(id));
+}
+
 // The fork note belongs to a skill's prompt; the plugin ask has its own hint, not that sentence.
 #[gpui_kit::test]
 fn the_plugin_ask_never_shows_the_skill_fork_note(cx: &mut TestAppContext) {
@@ -186,6 +219,34 @@ fn build_plugin_starts_a_thread_with_the_words_and_the_authoring_skill(cx: &mut 
     );
     assert!(text.contains("kg skill show kg-plugin-authoring"), "{text}");
     assert!(!text.contains("SUBMITTED:"), "{text}");
+}
+
+// The chat link is the lane's claim: the first line waits in the thread's own box, beside the
+// model and effort chips, and the finished ask does not reopen on the next screen.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn build_plugin_with_a_chat_agent_leaves_the_first_message_in_the_chats_box(
+    cx: &mut TestAppContext,
+) {
+    let (_kagan, window, data) = open(cx);
+    plugin_chat_agent(cx, data.path());
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| ready(cx, window));
+    cx.simulate_input(window, "adds a hello button");
+    click(cx, window, "start");
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    assert_eq!(
+        value_of(cx, window, "chat-prompt"),
+        Some(
+            "Build a kagan plugin that does this: adds a hello button. Load the \
+             `kg-plugin-authoring` skill first, or read it with `kg skill show \
+             kg-plugin-authoring`, and follow it end to end."
+                .to_owned()
+        )
+    );
+    click(cx, window, "sidebar-new-thread");
+    wait_until(cx, |cx| shows(cx, window, "start-prompt"));
+    assert!(!shows(cx, window, "plugin-ask"));
 }
 
 #[cfg(unix)]
@@ -306,6 +367,22 @@ pub(in crate::tests) fn plugin_agent(cx: &mut TestAppContext, data: &Path, scrip
     std::fs::create_dir_all(&bin).unwrap();
     let program = bin.join("aider");
     std::fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    use_path(cx, &bin);
+}
+
+// A fake agent that answers over ACP, so a build starts a chat rather than a terminal.
+#[cfg(unix)]
+fn plugin_chat_agent(cx: &mut TestAppContext, data: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let bin = data.join("chat-bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let program = bin.join("opencode");
+    std::fs::write(
+        &program,
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"opencode 1.0.0\"; exit 0; fi\nexec cat >/dev/null\n",
+    )
+    .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     use_path(cx, &bin);
 }
