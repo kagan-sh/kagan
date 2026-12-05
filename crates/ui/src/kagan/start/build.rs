@@ -53,7 +53,8 @@ impl Kagan {
                 this.start.ask_note = None;
                 cx.notify();
             }
-            InputEvent::PressEnter { .. } | InputEvent::Focus | InputEvent::Blur => {}
+            InputEvent::Focus | InputEvent::Blur => {}
+            InputEvent::PressEnter { .. } => {}
         });
         self.start.ask = Some(Ask {
             text,
@@ -82,18 +83,7 @@ impl Kagan {
     }
 
     // The ask's field, its frame and the line under it that says where the words go.
-    pub(super) fn plugin_ask(
-        &self,
-        ask: &Ask,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let focused = ask.focus.is_focused(window);
-        let border = if focused {
-            cx.theme().accent
-        } else {
-            cx.theme().input
-        };
+    pub(super) fn plugin_ask(&self, ask: &Ask, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let value = ask.text.read(cx).value().to_string();
         let hint = match self.picker.read(cx).command(cx) {
             Ok(program) if self.start.link(&program) == kg_domain::Link::Acp => {
@@ -115,19 +105,7 @@ impl Kagan {
                         ..Facts::button(ASK)
                     })
                     .w_full()
-                    .px_3()
-                    .py_2()
-                    .border_1()
-                    .border_color(border)
-                    .rounded(cx.theme().radius)
-                    .bg(cx.theme().secondary)
-                    .child(
-                        Textarea::new(&ask.text)
-                            .bordered(false)
-                            .appearance(false)
-                            .text_size(px(crate::theme::type_body(cx)))
-                            .small(),
-                    ),
+                    .child(Textarea::new(&ask.text).small()),
             )
             .children(self.start.ask_note.map(|note| {
                 div()

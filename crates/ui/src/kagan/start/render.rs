@@ -62,88 +62,89 @@ impl Kagan {
                 this.start_thread(window, cx);
             }))
             .child(
-                v_flex()
-                    .w_full()
-                    .flex_1()
-                    .min_h_0()
-                    .items_center()
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .max_w(px(COLUMN_WIDTH))
-                            .h_full()
-                            .min_h_0()
-                            .pt(px(section))
-                            .px(px(section))
-                            .key_context(CONTROLS_CONTEXT)
-                            .child(
-                                div()
-                                    .relative()
-                                    .w_full()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .child(
-                                        v_flex()
-                                            .id("start-fields")
-                                            .ui_container()
-                                            .size_full()
-                                            .min_h_0()
-                                            .overflow_y_scroll()
-                                            .track_scroll(&self.start.scroll)
-                                            .child(
-                                                v_flex()
-                                                    .flex_shrink_0()
-                                                    .gap(px(section))
-                                                    .pb(px(section))
-                                                    .child(self.start_title(&name, &heading, cx))
-                                                    .children(
-                                                        self.start
-                                                            .ask
-                                                            .as_ref()
-                                                            .map(|ask| self.plugin_ask(ask, window, cx)),
-                                                    )
-                                                    .child(self.picker.clone())
-                                                    .children(self.run_as(window, cx))
-                                                    .children(
-                                                        kind.map(|kind| {
-                                                            self.render_folder(kind, window, cx)
-                                                        }),
-                                                    )
-                                                    .children(self.start.prompt.is_some().then(|| {
-                                                        div()
-                                                            .id("start-fork-note")
-                                                            .type_caption(cx)
-                                                            .text_color(cx.theme().muted_foreground)
-                                                            .ui_observe_as(Facts {
-                                                                role: Role::Status,
-                                                                ..Facts::button("Fork prompt")
-                                                            })
-                                                            .child("The skill's fork prompt is typed into the program after Start.")
-                                                    }))
-                                                    .children(self.setup_block(cx)),
-                                            ),
-                                    )
-                                    .child(
-                                        // In the column's 24-point padding, so no field's text
-                                        // passes under the bar.
-                                        div()
-                                            .id("start-fields-bar")
-                                            .ui_container()
-                                            .absolute()
-                                            .top_0()
-                                            .bottom_0()
-                                            .right(-Scrollbar::width())
-                                            .w(Scrollbar::width())
-                                            .child(
-                                                Scrollbar::vertical(&self.start.scroll)
-                                                    .id("start-fields-bar-scroll")
-                                                    .viewport_from_layout(),
-                                            ),
-                                    ),
-                            ),
-                    ),
+                v_flex().w_full().flex_1().min_h_0().items_center().child(
+                    v_flex()
+                        .w_full()
+                        .max_w(px(COLUMN_WIDTH))
+                        .h_full()
+                        .min_h_0()
+                        .pt(px(section))
+                        .px(px(section))
+                        .key_context(CONTROLS_CONTEXT)
+                        .child(
+                            div()
+                                .relative()
+                                .w_full()
+                                .flex_1()
+                                .min_h_0()
+                                .child(
+                                    v_flex()
+                                        .id("start-fields")
+                                        .ui_container()
+                                        .size_full()
+                                        .min_h_0()
+                                        .overflow_y_scroll()
+                                        .track_scroll(&self.start.scroll)
+                                        .child(
+                                            self.start_fields(&name, &heading, kind, window, cx),
+                                        ),
+                                )
+                                .child(
+                                    // In the column's 24-point padding, so no field's text
+                                    // passes under the bar.
+                                    div()
+                                        .id("start-fields-bar")
+                                        .ui_container()
+                                        .absolute()
+                                        .top_0()
+                                        .bottom_0()
+                                        .right(-Scrollbar::width())
+                                        .w(Scrollbar::width())
+                                        .child(
+                                            Scrollbar::vertical(&self.start.scroll)
+                                                .id("start-fields-bar-scroll")
+                                                .viewport_from_layout(),
+                                        ),
+                                ),
+                        ),
+                ),
             )
             .child(self.start_actions(kind, ready, cx))
+            .into_any_element()
+    }
+
+    // The form's fields, top to bottom: the title, the plugin ask when there is one, the agent
+    // cards, Run as, the folder, and any note about what Start will do.
+    fn start_fields(
+        &self,
+        name: &str,
+        heading: &str,
+        kind: Option<ProjectKind>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let section = space(SpaceStep::Xl, cx);
+        v_flex()
+            .flex_shrink_0()
+            .gap(px(section))
+            .pb(px(section))
+            .child(self.start_title(name, heading, cx))
+            .children(self.start.ask.as_ref().map(|ask| self.plugin_ask(ask, cx)))
+            .child(self.picker.clone())
+            .children(self.run_as(window, cx))
+            .children(kind.map(|kind| self.render_folder(kind, window, cx)))
+            .children(self.start.prompt.is_some().then(|| {
+                div()
+                    .id("start-fork-note")
+                    .type_caption(cx)
+                    .text_color(cx.theme().muted_foreground)
+                    .ui_observe_as(Facts {
+                        role: Role::Status,
+                        ..Facts::button("Fork prompt")
+                    })
+                    .child("The skill's fork prompt is typed into the program after Start.")
+            }))
+            .children(self.setup_block(cx))
             .into_any_element()
     }
 
