@@ -260,8 +260,6 @@ pub enum OpResult {
     Thread(Thread),
     Threads(Vec<Thread>),
     Queued(Vec<crate::QueuedMessage>),
-    /// Child outcomes a parent thread had not read yet, oldest first
-    Outcomes(Vec<crate::ChildOutcome>),
     Automation(Automation),
     Automations(Vec<Automation>),
     Found(Vec<crate::Found>),

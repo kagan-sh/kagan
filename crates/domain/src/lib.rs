@@ -5,7 +5,6 @@ mod event;
 mod id;
 mod notify;
 mod op;
-mod outcome;
 pub mod prefs;
 mod preview;
 mod program;
@@ -52,7 +51,6 @@ pub use op::{
     UiSnapshot, UpdateTarget, WaitOutcome, WindowOp, branch_slug, check, default_chord,
     expand_secondary, invalid_json, valid_branch, valid_theme_choice, valid_theme_id,
 };
-pub use outcome::{ChildOutcome, ChildOutcomeKind};
 pub use preview::{PreviewCut, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp};
 pub use program::{
     ACP_COMMANDS, AGENT_MARKS, KNOWN_PROGRAMS, LISTED_WHEN_MISSING, PROGRAM_INSTALL_FOLDERS,

@@ -9,8 +9,8 @@ use kg_domain::*;
 use serde_json::{Value, json};
 
 use super::{
-    Fixture, alive, assert_quit_leaves_the_turn, drive, events, finish_quit, gone, inbox, kinds_of,
-    op, thread, wait_for_status,
+    Fixture, alive, ask_options, assert_quit_leaves_the_turn, drive, events, finish_quit, gone,
+    kinds_of, op, thread, wait_for_status,
 };
 use crate::Workspace;
 use crate::workspace::recovery::resume_threads;
@@ -2197,20 +2197,75 @@ async fn an_agents_updates_write_a_new_options_event(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
+fn kagan_said(kinds: &[EventKind]) -> Vec<String> {
+    kinds
+        .iter()
+        .filter_map(|kind| match kind {
+            EventKind::Message {
+                role: Role::User,
+                text,
+                ..
+            } if text.starts_with("[kagan]") => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn told(kinds: &[EventKind]) -> bool {
+    !kagan_said(kinds).is_empty()
+}
+
+fn seconds(cx: &mut TestAppContext, count: u64) {
+    for _ in 0..count * 20 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 #[gpui_kit::test]
-async fn a_chat_child_finished_turn_reaches_its_parents_inbox(cx: &mut TestAppContext) {
+async fn two_children_that_end_together_reach_a_chat_parent_once(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let parent_agent = Agent::new(&["ses_inbox_parent"], &[]);
+    let parent_agent = Agent::new(&["ses_push_parent"], &[]);
     let parent = started(&fixture, &parent_agent, cx).await;
-    let agent = Agent::new(&["ses_inbox_done"], &[turn(&["hello"], "end_turn")]);
-    let child = under(&fixture, &agent, &parent, cx).await;
+    let first_agent = Agent::new(&["ses_push_first"], &[turn(&["one"], "end_turn")]);
+    let first = under(&fixture, &first_agent, &parent, false, cx).await;
+    let second_agent = Agent::new(&["ses_push_second"], &[turn(&["two"], "end_turn")]);
+    let second = under(&fixture, &second_agent, &parent, false, cx).await;
+    send(&first, "hi", cx).await;
+    send(&second, "hi", cx).await;
+    wait_for(&first, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    wait_for(&second, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let kinds = wait_for(&parent, told, cx).await;
+    let said = kagan_said(&kinds);
+    assert_eq!(said.len(), 1, "one message for both children: {said:?}");
+    assert!(said[0].starts_with("[kagan] Child \""), "{}", said[0]);
+    assert!(said[0].contains(&first.to_string()), "{}", said[0]);
+    assert!(said[0].contains(&second.to_string()), "{}", said[0]);
+    for id in [first, second, parent] {
+        op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn a_chat_parent_hears_a_failed_turns_error(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let parent_agent = Agent::new(&["ses_push_parent_failed"], &[]);
+    let parent = started(&fixture, &parent_agent, cx).await;
+    let agent = Agent::new(&["ses_push_failed"], &[turn(&[], "refusal")]);
+    let child = under(&fixture, &agent, &parent, false, cx).await;
     send(&child, "hi", cx).await;
-    wait_for(&child, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
-    let outcomes = inbox(&parent, cx).await;
-    assert_eq!(outcomes.len(), 1, "{outcomes:?}");
-    assert_eq!(outcomes[0].thread_id, child);
-    assert_eq!(outcomes[0].outcome, ChildOutcomeKind::Done);
-    assert!(inbox(&parent, cx).await.is_empty(), "read once");
+    wait_for(&child, |kinds| ended(kinds, TurnOutcome::Failed), cx).await;
+    let kinds = wait_for(&parent, told, cx).await;
+    let said = kagan_said(&kinds);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains(&child.to_string()), "{}", said[0]);
+    assert!(
+        said[0].contains("failed: the agent refused to continue"),
+        "{}",
+        said[0]
+    );
     op(Op::Thread(ThreadOp::Stop { id: child }), cx)
         .await
         .unwrap();
@@ -2219,27 +2274,83 @@ async fn a_chat_child_finished_turn_reaches_its_parents_inbox(cx: &mut TestAppCo
         .unwrap();
 }
 
-// The provider error an agent reports at the end of a turn, a usage limit included, is the one
-// the root thread waited almost eight hours to hear about.
 #[gpui_kit::test]
-async fn a_chat_child_failed_turn_reaches_its_parents_inbox_with_its_error(
-    cx: &mut TestAppContext,
-) {
+async fn a_chat_parent_hears_its_child_ask_with_the_title(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let parent_agent = Agent::new(&["ses_inbox_parent_failed"], &[]);
+    let parent_agent = Agent::new(&["ses_push_parent_ask"], &[]);
     let parent = started(&fixture, &parent_agent, cx).await;
-    let agent = Agent::new(&["ses_inbox_failed"], &[turn(&[], "refusal")]);
-    let child = under(&fixture, &agent, &parent, cx).await;
-    send(&child, "hi", cx).await;
-    wait_for(&child, |kinds| ended(kinds, TurnOutcome::Failed), cx).await;
-    let outcomes = inbox(&parent, cx).await;
-    assert_eq!(outcomes.len(), 1, "{outcomes:?}");
-    assert_eq!(outcomes[0].thread_id, child);
-    assert_eq!(outcomes[0].outcome, ChildOutcomeKind::Failed);
-    assert_eq!(
-        outcomes[0].detail.as_deref(),
-        Some("the agent refused to continue")
+    let agent = Agent::new(&["ses_push_ask"], &[]);
+    let child = under(&fixture, &agent, &parent, false, cx).await;
+    let _asking = cx.update(|cx| {
+        Workspace::ask_for_person(Some(&child), None, "Ship it?".into(), ask_options(), cx)
+    });
+    cx.run_until_parked();
+    let kinds = wait_for(&parent, told, cx).await;
+    let said = kagan_said(&kinds);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("asks: Ship it?"), "{}", said[0]);
+    assert!(said[0].contains(&child.to_string()), "{}", said[0]);
+    op(Op::Thread(ThreadOp::Stop { id: child }), cx)
+        .await
+        .unwrap();
+    op(Op::Thread(ThreadOp::Stop { id: parent }), cx)
+        .await
+        .unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_stop_and_a_quiet_child_send_a_chat_parent_nothing(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let parent_agent = Agent::new(&["ses_push_parent_silent"], &[]);
+    let parent = started(&fixture, &parent_agent, cx).await;
+    let stopped_agent = Agent::new(&["ses_push_stopped"], &[holding()]);
+    let stopped = under(&fixture, &stopped_agent, &parent, false, cx).await;
+    send(&stopped, "hi", cx).await;
+    wait_for(
+        &stopped,
+        |kinds| {
+            kinds
+                .iter()
+                .any(|kind| matches!(kind, EventKind::TurnStarted))
+        },
+        cx,
+    )
+    .await;
+    op(
+        Op::Thread(ThreadOp::Stop {
+            id: stopped.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let quiet_agent = Agent::new(&["ses_push_quiet"], &[turn(&["done"], "end_turn")]);
+    let quiet = under(&fixture, &quiet_agent, &parent, true, cx).await;
+    send(&quiet, "hi", cx).await;
+    wait_for(&quiet, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    seconds(cx, 3);
+    assert!(
+        kagan_said(&kinds_of(&parent, cx).await).is_empty(),
+        "a stop and a quiet child are silent"
     );
+    for id in [quiet, stopped, parent] {
+        op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn a_chat_parent_is_told_a_childs_end_once(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let parent_agent = Agent::new(&["ses_push_parent_once"], &[]);
+    let parent = started(&fixture, &parent_agent, cx).await;
+    let agent = Agent::new(&["ses_push_once"], &[turn(&["one"], "end_turn")]);
+    let child = under(&fixture, &agent, &parent, false, cx).await;
+    send(&child, "hi", cx).await;
+    wait_for(&child, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    wait_for(&parent, told, cx).await;
+    seconds(cx, 3);
+    let said = kagan_said(&kinds_of(&parent, cx).await);
+    assert_eq!(said.len(), 1, "the end landed twice: {said:?}");
     op(Op::Thread(ThreadOp::Stop { id: child }), cx)
         .await
         .unwrap();
@@ -2356,12 +2467,14 @@ async fn under(
     fixture: &Fixture,
     agent: &Agent,
     parent: &ThreadId,
+    quiet: bool,
     cx: &mut TestAppContext,
 ) -> ThreadId {
     let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
         panic!("a run")
     };
     run.parent_thread_id = Some(parent.clone());
+    run.quiet = quiet;
     let OpResult::Thread(started) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
         panic!("thread")
     };

@@ -21,7 +21,7 @@ Keep the work here when it is one task, the person is talking to you, or you are
 
 Start another thread when the work is a separate helper, reviewer, or parallel worker, or when the person asked for one. A thread is one program in one folder. The child does not inherit this conversation. Give it a prompt that names the outcome, the constraints, what to check, and what to report back.
 
-A parent is told about every child without polling: `kg thread inbox` returns what its children recorded since it last read — a finished turn, a question, a failure with the agent's error, or an exit — and `--wait-ms` blocks for the first one, so one call covers all of them. The same child also gets a line typed into a terminal parent's program; a chat parent has no terminal, so its inbox is how it hears. A stop or cancel the person asked for records nothing. Pass `--quiet` to `kg thread run` to turn both off for that child. `kg thread wait` is still there when this thread has to block until one child's reply ends.
+A parent is told about every child without polling: a chat parent receives one short `[kagan]` message in its own conversation when a child's turn ends, it asks a question, it fails (with the agent's error), or its program exits, and children that end within two seconds arrive as one message. The message names the child and `kg thread events <id>`. A terminal parent is typed one line instead. A stop or cancel the person asked for sends nothing. Pass `--quiet` to `kg thread run` to turn both off for that child. `kg thread wait` is still there when this thread has to block until one child's reply ends.
 
 Report the new thread id. Do not build a URL for it.
 
@@ -38,7 +38,6 @@ A thread whose link is `acp` (started with `--link acp`, or by the window's own 
 | drop a waiting message | `kg thread unqueue <id> <n>` |
 | interrupt the reply, keep the agent | `kg thread cancel <id>` |
 | end the agent | `kg thread stop <id>` |
-| hear what my children did | `kg thread inbox --wait-ms <ms>` |
 
 ## Start one
 
@@ -85,7 +84,7 @@ Do not poll with sleeps or repeated status reads.
 - `kg thread send <id> <text>` types that text and presses Enter, and writes a user message. On a chat thread a send while the agent replies waits in the thread's queue and says so, with the queue's length: `kg thread queue <id>` lists it, `kg thread unqueue <id> <n>` drops it, and `kg thread steer <id>` sends it first by cancelling the reply.
 - `kg thread wait <id> --timeout-ms <ms>` waits until a reply ends, the program ends, or the time is up. `--timeout-ms` is required. It returns `waiting`, `exited` (the row is idle, including after Stop), `failed`, `not-busy`, or `timeout`.
 - `kg thread wait-event <id> --kind <kind> --timeout-ms <ms>` waits for one event. `--after-seq` skips what you have already read.
-- `kg thread inbox [id] --wait-ms <ms>` is how a parent hears its children: it returns and clears each `done`, `asked`, `failed` (with the agent's error) and `exited` outcome, and `--wait-ms` blocks until the first one lands, then collects for two quiet seconds so children that finish together come in one batch. Use it instead of a sleep loop. A terminal parent also gets a typed line; a chat parent does not, so its inbox is the only way it hears. `--json` gives `{"outcomes":[…]}`.
+- You do not poll for children: kagan sends a `[kagan]` message into this conversation when a child's turn ends, it asks, it fails, or it exits, with the child's title, its id and `kg thread events <id>`; children that end within two seconds come as one message. Read the child with `kg thread events <id>`, and answer its question from Questions. A terminal parent is typed one line instead. A stop the person asked for sends nothing, and `--quiet` turns it off for that child.
 - `kg thread stop <id>` stops the program now. `kg thread archive <id>` is not a stop. Archive retires the thread after a short undo grace. `kg thread unarchive` brings it back.
 - `kg thread ask <id> <title> --option <id=label> --option <id=label>` raises a question. Pass at least two options. The question shows in Questions, with approvals first. The answer arrives as an `answered` event.
 - `kg thread get <id>` is the row: status, parent, environment, title. `kg thread events <id> --json` is the log. `--after-seq` and `--limit` page it. `kg thread screen <id> --scrollback` is the kept terminal text.
