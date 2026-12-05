@@ -172,10 +172,13 @@ impl Kagan {
     ) {
         self.cancel_plugin_start();
         self.start_on_load = None;
+        let previous = self.screen.covered_thread(cx);
+        self.screen.remember_center(window, cx);
         self.show_work(Shown::Start(project.clone()), window, cx);
         self.sidebar
             .update(cx, |sidebar, _| sidebar.choose(Some(project.clone())));
         self.start.reset();
+        self.start.return_to = previous;
         self.remember_worktree_root(cx);
         self.picker.update(cx, |picker, cx| {
             picker.load(Some(project.clone()), window, cx);
@@ -258,14 +261,16 @@ impl Kagan {
                     .first()
                     .map(|project| project.id.clone())
             });
-        if let Some(project) = project {
-            self.show_start(project, window, cx);
+        match project {
+            Some(project) => self.show_start(project, window, cx),
+            None => self.say("Add a project first.", cx),
         }
     }
 
     pub(super) fn stop(&mut self, _: &StopThread, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.shown_thread(cx) {
-            self.run(Op::Thread(ThreadOp::Stop { id }), "stop the thread", cx);
+        match self.shown_thread(cx) {
+            Some(id) => self.run(Op::Thread(ThreadOp::Stop { id }), "stop the thread", cx),
+            None => self.say("Open a thread first.", cx),
         }
     }
 
@@ -302,12 +307,13 @@ impl Kagan {
     }
 
     pub(super) fn start_again(&mut self, _: &StartAgain, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.shown_thread(cx) {
-            self.run(
+        match self.shown_thread(cx) {
+            Some(id) => self.run(
                 Op::Thread(ThreadOp::StartAgain { id }),
                 "start the thread again",
                 cx,
-            );
+            ),
+            None => self.say("Open a thread first.", cx),
         }
     }
 
@@ -317,8 +323,9 @@ impl Kagan {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(id) = self.shown_thread(cx) {
-            self.set_pinned(&id, cx);
+        match self.shown_thread(cx) {
+            Some(id) => self.set_pinned(&id, cx),
+            None => self.say("Open a thread first.", cx),
         }
     }
 
@@ -362,12 +369,13 @@ impl Kagan {
     }
 
     pub(crate) fn restore(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.shown_thread(cx) {
-            self.run(
+        match self.shown_thread(cx) {
+            Some(id) => self.run(
                 Op::Thread(ThreadOp::Unarchive { id }),
                 "restore the thread",
                 cx,
-            );
+            ),
+            None => self.say("Open a thread first.", cx),
         }
     }
 
@@ -386,8 +394,9 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(id) = self.shown_thread(cx) {
-            self.archive_thread(&id, window, cx);
+        match self.shown_thread(cx) {
+            Some(id) => self.archive_thread(&id, window, cx),
+            None => self.say("Open a thread first.", cx),
         }
     }
 

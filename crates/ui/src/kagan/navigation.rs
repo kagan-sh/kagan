@@ -163,8 +163,10 @@ impl Kagan {
         if let Some(id) = id {
             self.select(id, window, cx);
             cx.notify();
+        } else if op == WindowOp::NextThreadNeedingYou {
+            self.say("No thread needs you.", cx);
         } else {
-            window.play_system_bell();
+            self.say("There is no thread to open.", cx);
         }
     }
 }

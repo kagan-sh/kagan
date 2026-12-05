@@ -140,3 +140,38 @@ fn the_new_thread_form_starts_on_the_title(cx: &mut TestAppContext) {
     assert_eq!(role_of(cx, window, "start-title"), Some(Role::TextInput));
     assert_eq!(label(cx, window, "start-title"), "Thread title");
 }
+
+#[gpui_kit::test]
+fn escape_leaves_the_new_thread_screen_on_the_thread_it_covered(cx: &mut TestAppContext) {
+    let (_kagan, id) = open_with_a_thread(cx);
+    let window = cx.update(|cx| cx.windows()[0]);
+    let row = format!("thread-{}", id.0);
+
+    cx.simulate_keystrokes(window, &chord("NewThread"));
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+
+    assert_eq!(focused_of(cx, window, &row), Some(true));
+    assert_eq!(focused_of(cx, window, "terminal"), Some(false));
+}
+
+#[gpui_kit::test]
+fn a_key_with_nothing_to_do_says_why(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = crate::tests::kagan::open_empty(cx);
+
+    cx.simulate_keystrokes(window, &chord("NextThreadNeedingYou"));
+    cx.run_until_parked();
+    assert_eq!(label(cx, window, "toast-message"), "No thread needs you.");
+
+    cx.simulate_keystrokes(window, &chord("ArchiveThread"));
+    cx.run_until_parked();
+    assert_eq!(label(cx, window, "toast-message"), "Open a thread first.");
+
+    cx.simulate_keystrokes(window, &chord("NextThread"));
+    cx.run_until_parked();
+    assert_eq!(
+        label(cx, window, "toast-message"),
+        "There is no thread to open."
+    );
+}

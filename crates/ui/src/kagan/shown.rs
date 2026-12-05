@@ -133,6 +133,7 @@ impl Kagan {
         }
         // Settings covers the terminal, so a thread only has a menu when it is visibly shown.
         let Some(thread) = self.shown_open_thread(cx) else {
+            self.say("Open a thread first.", cx);
             return;
         };
         self.sidebar
@@ -195,6 +196,7 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) {
         let Some(thread) = self.shown_open_thread(cx) else {
+            self.say("Open a thread first.", cx);
             return;
         };
         self.dismiss_thread_menus(cx);

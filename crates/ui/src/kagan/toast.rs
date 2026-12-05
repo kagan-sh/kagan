@@ -40,6 +40,11 @@ pub(super) struct ToastCommand {
 }
 
 impl Kagan {
+    // A key with nothing to act on says why, so a person never wonders whether it was heard.
+    pub(super) fn say(&mut self, message: &'static str, cx: &mut Context<Self>) {
+        self.show_toast(Toast::said(message.to_owned()), cx);
+    }
+
     pub(super) fn show_toast(&mut self, toast: Toast, cx: &mut Context<Self>) {
         self.toast_epoch = self.toast_epoch.wrapping_add(1);
         let epoch = self.toast_epoch;

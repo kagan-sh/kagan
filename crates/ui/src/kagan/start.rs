@@ -124,6 +124,8 @@ impl FolderUse {
 #[derive(Default)]
 pub(super) struct StartState {
     reuse: Option<Reuse>,
+    // The thread that was shown when the screen opened, so Escape returns to it.
+    pub(super) return_to: Option<ThreadId>,
     pub(super) link: Option<kg_domain::Link>,
     // The data folder's worktrees, as the line under "Runs in" shows it. Set once when the screen opens.
     pub(super) worktree_root: String,
@@ -174,6 +176,7 @@ impl StartState {
 
     pub(super) fn reset(&mut self) {
         self.reuse = None;
+        self.return_to = None;
         self.link = None;
         self.folder = None;
         self.pick = BranchPick::Current;
@@ -337,16 +340,19 @@ impl Kagan {
         self.leave_start(window, cx);
     }
 
-    // Cancel leaves the screen, and a branch menu open over it closes with it.
+    // Cancel leaves the screen, and a branch menu open over it closes with it. The thread that was
+    // shown when the screen opened comes back, with the control that opened it.
     pub(super) fn leave_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_branch_menu(window, cx);
-        if let Some(thread) = self.start.take_reuse_thread() {
-            self.select(thread, window, cx);
-            cx.notify();
-            return;
+        match self
+            .start
+            .take_reuse_thread()
+            .or_else(|| self.start.return_to.take())
+        {
+            Some(thread) => self.select(thread, window, cx),
+            None => self.show_work(Shown::Nothing, window, cx),
         }
-        self.show_work(Shown::Nothing, window, cx);
-        window.focus(&self.focus, cx);
+        self.return_focus(super::screen::FocusReturn::Center, window, cx);
         self.tell_host(window, cx);
         cx.notify();
     }
