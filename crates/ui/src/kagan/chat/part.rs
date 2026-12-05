@@ -416,7 +416,7 @@ impl Transcript {
                         ..
                     },
                     false,
-                ) => *seen == Role::Agent && *seen_id == message_id,
+                ) => role == Role::Agent && *seen == Role::Agent && *seen_id == message_id,
                 (RowKind::Thought(seen), true) => seen.message_id == message_id,
                 _ => false,
             };

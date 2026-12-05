@@ -17,7 +17,8 @@ target 35000
 # Cost: the attach review's third round adds 77 product lines on top of 97093 (97170): the paste size check, a share path's authority, the smaller remove chip hung on a video's corner, the tile's name and size caption, and the card ids the tests hold. The ceiling is set to the branch count.
 # Cost: the attach review's fourth round adds 16 product lines on top of the previous round's 97170 (97186; main is 95766): two sent messages stay two rows, a copy keeps its own name in a folder of its own, and a prompt with files waits for the session's capabilities. The ceiling is set to the branch count.
 # Cost: the attach review's fifth round adds 23 product lines on top of 97186 (97209): a copy claims its own folder, taking the next number when another prompt already has it, so two prompts in one millisecond do not overwrite one another; the test that holds it. The ceiling is set to the branch count.
-ceiling 97209
+# Cost: the attach review's sixth round adds 1 product line on top of 97209 (97210; main is 95766): removing a file clears the refusal its files put in the box. The ceiling is set to the branch count.
+ceiling 97210
 # Cost: product Rust went from main's 92019 to 92570 (+551), of which the chat polish is the one-rail body wrapper and the row rhythm, the box's one-line start and six-line clamp, the block indicator, the chips per group and the searchable overlay. Decision 290 records it.
 allow_expect 9
 crates/plugins/src/runtime/ui_host.rs 630
@@ -26,7 +27,7 @@ crates/core/src/thread/acp/client.rs 609
 crates/core/src/thread/acp/mod.rs 646
 crates/ui/src/kagan/chat.rs 720
 crates/ui/src/kagan/chat/part.rs 706
-crates/ui/src/kagan/chat/attach.rs 748
+crates/ui/src/kagan/chat/attach.rs 749
 # Cost: product Rust went from main's 92570 to 93081 (+511): the full-QA round's 18 screen fixes and the plugin log's own module. Decision 291 records it.
 # Cost: product Rust went from main's 92570 to 93151 (+581): review round 1's tab release word, the review's sized focus area with its scrolling cursor, the shared mono column model and Preview's per-line fade. Decision 291 records it.
 # Cost: the chat refine pass went from the merged 95619 to 95679 (+60): a tool row keeps the output line count and the diff body it used to read whole on every frame, from one diff pass. Decision 302 records it.

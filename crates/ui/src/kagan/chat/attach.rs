@@ -539,6 +539,7 @@ impl ChatView {
     pub(super) fn remove_attachment(&mut self, index: usize, cx: &mut Context<Self>) {
         if index < self.attachments.len() {
             self.attachments.remove(index);
+            self.notice = None;
             self.keep_draft(cx);
             cx.notify();
         }

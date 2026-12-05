@@ -647,7 +647,7 @@ One file, read-only, in the Preview tab of the right sidebar [docs:look] [decisi
 
 ### `Attach`
 
-- **Changes**: attaches a file to the shown chat's prompt, through the same read and limits a drop takes [decision 312]. It is the driver's way to reach a state that otherwise needs a system file dialog, and it does nothing on a screen with no chat.
+- **Changes**: attaches a file to the shown chat's prompt, through the same read and limits a drop takes [decision 312]. It is the driver's way to reach a state that otherwise needs a system file dialog, and it is refused on a screen with no chat.
 - **Refused when**: a window with no chat, or a window index with no window — `not-found` [docs:ui-driver] [op/]. A file that is a folder, cannot be read, or is over 8 MiB — the chat says so in its box and the op still returns done, as a drop does.
 
 ### `Scroll`

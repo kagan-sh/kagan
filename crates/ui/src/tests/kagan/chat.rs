@@ -4316,6 +4316,45 @@ fn two_sent_messages_stay_two_rows(cx: &mut TestAppContext) {
     );
 }
 
+// An agent's reply may carry no `messageId`, and neither does a person's message: the next send
+// must still be its own row, with the files it carried, rather than joining the reply.
+#[gpui_kit::test]
+fn a_person_message_after_an_agent_reply_stays_its_own_row(cx: &mut TestAppContext) {
+    let notes = Attachment::File {
+        name: "notes.md".into(),
+        uri: "/tmp/notes.md".into(),
+        mime_type: Some("text/markdown".into()),
+        size: 6,
+    };
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            EventKind::Message {
+                role: Role::Agent,
+                text: "I can see the files.".into(),
+                message_id: None,
+                attachments: Vec::new(),
+            },
+            EventKind::Message {
+                role: Role::User,
+                text: "here is the note".into(),
+                message_id: None,
+                attachments: vec![notes],
+            },
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    assert!(shows(cx, window, "chat-message-words-1"), "the reply");
+    assert!(
+        shows(cx, window, "chat-message-words-2"),
+        "the person's message is its own row, not the reply's words"
+    );
+    assert!(
+        shows(cx, window, "chat-message-attachment-0-notes.md"),
+        "its file is drawn on its own row"
+    );
+}
+
 #[gpui_kit::test]
 fn a_sent_message_draws_its_image_and_file(cx: &mut TestAppContext) {
     let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -4456,6 +4495,26 @@ fn the_eleventh_file_is_refused_by_count(cx: &mut TestAppContext) {
     assert!(notice.contains("up to 10 files"), "{notice}");
     assert!(shows(cx, window, "chat-attach-item-9"));
     assert!(!shows(cx, window, "chat-attach-item-10"));
+}
+
+// A refusal belongs to the files that caused it, so taking one back out clears it.
+#[gpui_kit::test]
+fn removing_a_file_clears_the_refusal(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let files: Vec<_> = (0..11)
+        .map(|index| {
+            let path = data.path().join(format!("{index}.txt"));
+            std::fs::write(&path, "x\n").unwrap();
+            path
+        })
+        .collect();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(files.clone()));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
+    click(cx, window, "chat-attach-remove-0");
+    wait_until(cx, |cx| !shows(cx, window, "chat-notice"));
 }
 
 #[gpui_kit::test]
