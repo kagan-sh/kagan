@@ -193,16 +193,6 @@ impl ChatView {
                 prompt.set_value(draft.text, window, cx);
                 prompt.set_selected_range(end..end, cx);
             });
-            // A restored draft is not an input event, so the box was laid out before it knew the
-            // column's width. Measure it once more after the first frame, as a keystroke would.
-            let chat = cx.weak_entity();
-            window.on_next_frame(move |_, cx| {
-                _ = chat.update(cx, |this, cx| {
-                    this.prompt
-                        .update(cx, |prompt, cx| prompt.set_auto_grow(1, BOX_ROWS, cx));
-                    cx.notify();
-                });
-            });
         }
         let prompt_watch = cx.subscribe_in(&prompt, window, |this, _, event, window, cx| {
             this.prompt_event(event, window, cx);

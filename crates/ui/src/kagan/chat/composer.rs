@@ -175,8 +175,9 @@ pub(super) fn composer(
         None => boxed(view, &shown, &hint, window, cx),
     };
     let picker = super::picker::card(view, &cx.weak_entity(), cx);
-    // The card reads the column's width at paint, so one opened before the column moved shows that
-    // width: a move asks for the frame that redraws it.
+    // The box reads its column at paint. A restored draft or a sidebar that moved rewraps the
+    // text there, so the rows measured in this frame are the next one's: ask for that frame.
+    let prompt = view.prompt.clone();
     let measured = cx.weak_entity();
     v_flex()
         .flex_none()
@@ -189,10 +190,11 @@ pub(super) fn composer(
                     return;
                 }
                 this.column = width;
-                if this.option_menu.is_some() {
-                    let view = cx.entity_id();
-                    cx.defer(move |cx| cx.notify(view));
-                }
+                prompt.update(cx, |prompt, cx| {
+                    prompt.set_auto_grow(1, super::BOX_ROWS, cx);
+                });
+                let view = cx.entity_id();
+                cx.defer(move |cx| cx.notify(view));
             });
         })
         .child(
