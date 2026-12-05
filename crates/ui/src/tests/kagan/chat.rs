@@ -2586,6 +2586,92 @@ fn the_composer_reports_every_tab_stop(cx: &mut TestAppContext) {
     );
 }
 
+// The mode and the + menus are floating cards, so the keyboard must choose a row and never walk
+// out leaving the card open behind it.
+#[gpui_kit::test]
+fn a_mode_is_picked_from_the_keyboard_alone(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![mode("default", &[("default", "Manual"), ("plan", "Plan")])],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    click(cx, window, "chat-prompt");
+    // The box's Tab order starts with +, then the mode chip.
+    for _ in 0..2 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode")
+    );
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode-default"),
+        "the card opens on the value in force"
+    );
+    // Tab closes the card back to the chip: it must never walk out and leave it open.
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "chat-option-mode-plan"));
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode")
+    );
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode-default")
+    );
+    cx.simulate_keystrokes(window, "down");
+    cx.run_until_parked();
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode-plan")
+    );
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    // The seeded chat has no live agent to take the change, so the refusal naming Plan is the
+    // proof the row was chosen rather than the card closed.
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice")
+            .is_some_and(|text| text.contains("Could not change Mode to Plan"))
+    });
+    assert!(!shows(cx, window, "chat-option-mode-plan"));
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode"),
+        "the pick hands the keyboard back to the chip"
+    );
+}
+
+#[gpui_kit::test]
+fn the_attach_menu_opens_on_its_row_and_closes_back_to_the_button(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-attach");
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-files"));
+    assert_eq!(focused_of(cx, window, "chat-attach-files"), Some(true));
+    // Tab closes the card back to the + button, so the menu is never left open behind it.
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "chat-attach-files"));
+    assert_eq!(focused_name(cx, window).as_deref(), Some("chat-attach"));
+    // Escape closes it the same way.
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-files"));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    wait_until(cx, |cx| !shows(cx, window, "chat-attach-files"));
+    assert_eq!(focused_name(cx, window).as_deref(), Some("chat-attach"));
+}
+
 #[gpui_kit::test]
 fn the_mode_menu_opens_above_the_chip(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(

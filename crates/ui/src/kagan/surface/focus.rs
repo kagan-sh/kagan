@@ -37,7 +37,10 @@ impl Kagan {
             Shown::Thread(view) => window.focus(&view.focus_handle(cx), cx),
             Shown::Chat(view) => window.focus(&view.read(cx).focus_handle(cx), cx),
             Shown::Start(_) => {
-                if let Some(title) = self.start.title.clone() {
+                // The plugin ask hides the Title field, so its own field is the center's control.
+                if let Some(focus) = self.start.ask_focus() {
+                    window.focus(focus, cx);
+                } else if let Some(title) = self.start.title.clone() {
                     window.focus(&title.read(cx).focus_handle(cx), cx);
                 } else {
                     self.focus_threads_icon(window, cx);

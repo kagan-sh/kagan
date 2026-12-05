@@ -735,6 +735,7 @@ impl ChatView {
     pub(super) fn open_option_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // One panel at a time: the chip's menu takes the place of any list left open over the box.
         self.picker = None;
+        self.composer_menu = None;
         let menu = Menu::new(&self.transcript.options, window, cx);
         if menu.model.is_some() {
             // The list opens on the value in force, so it comes to rest one row past it, as a

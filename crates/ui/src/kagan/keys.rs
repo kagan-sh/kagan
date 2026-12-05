@@ -15,6 +15,8 @@ const COPY: &str = if cfg!(target_os = "macos") {
     "ctrl-shift-c"
 };
 pub(crate) const NAV_CONTEXT: &str = "ReviewNav";
+// A composer card closes on Tab instead of walking out and leaving itself open.
+pub(crate) const CHAT_MENU: &str = "ChatMenu";
 
 fn contextual_bindings() -> Vec<KeyBinding> {
     terminal_bindings()
@@ -25,6 +27,9 @@ fn contextual_bindings() -> Vec<KeyBinding> {
         .chain([
             KeyBinding::new("tab", NoAction, Some("CommandList")),
             KeyBinding::new("shift-tab", NoAction, Some("CommandList")),
+            KeyBinding::new("tab", NoAction, Some(CHAT_MENU)),
+            KeyBinding::new("shift-tab", NoAction, Some(CHAT_MENU)),
+            KeyBinding::new("enter", super::chat::PickComposerRow, Some(CHAT_MENU)),
         ])
         .collect()
 }

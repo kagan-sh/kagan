@@ -212,6 +212,10 @@ impl Page {
             }
         } else if self.new.take().is_some() {
             self.notice = None;
+            // The box was the layer closed, and the search is the page's named control.
+            window.focus(&self.search_focus(cx), cx);
+            cx.notify();
+            return;
         }
         self.refocus = true;
         cx.notify();
@@ -494,13 +498,5 @@ impl Kagan {
         );
         window.focus(&focus, cx);
         cx.notify();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn skills_page_focused(&self, window: &Window, cx: &gpui_kit::App) -> bool {
-        match self.screen.current() {
-            Center::Skills(open) => open.page.read(cx).focus.is_focused(window),
-            _ => false,
-        }
     }
 }

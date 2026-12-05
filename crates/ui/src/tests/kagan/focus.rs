@@ -373,6 +373,24 @@ fn f6_returns_to_the_new_thread_screen_on_its_title(cx: &mut TestAppContext) {
     assert_eq!(focused_of(cx, window, "start-title"), Some(true));
 }
 
+// The plugin ask hides the Title field, so F6 must land on the ask's own field rather than a
+// control the screen does not draw.
+#[gpui_kit::test]
+fn f6_on_the_plugin_ask_lands_on_its_own_field(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_empty(cx);
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    cx.simulate_keystrokes(window, "f6");
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "f6");
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "plugin-ask"), Some(true));
+    assert!(
+        focused_name(cx, window).is_some(),
+        "F6 left the ask without a control"
+    );
+}
+
 #[gpui_kit::test]
 fn escape_after_f6_on_the_empty_window_leaves_a_named_control(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_empty(cx);

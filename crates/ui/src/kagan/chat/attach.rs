@@ -7,20 +7,21 @@ use base64::Engine as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, AppContext as _, ClipboardEntry, Context, ElementId, ExternalPaths,
-    Image, ImageFormat, ImageSource, InteractiveElement as _, IntoElement, ParentElement as _,
-    PathPromptOptions, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, img, px, relative,
+    FocusHandle, Image, ImageFormat, ImageSource, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, PathPromptOptions, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, WeakEntity, Window, div, img,
+    px, relative,
 };
 use kg_domain::{ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment};
 
-use super::ChatView;
 use super::composer::Shown;
+use super::{ChatView, ComposerMenu, PickComposerRow};
 use crate::kagan::controls::reported;
 use crate::theme::{SpaceStep, TypeScale as _, control_height, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -77,7 +78,7 @@ impl Staged {
 }
 
 pub(super) fn plus(
-    _view: &mut ChatView,
+    view: &mut ChatView,
     shown: &Shown,
     window: &mut Window,
     cx: &mut Context<ChatView>,
@@ -86,8 +87,23 @@ pub(super) fn plus(
         return None;
     }
     let focus = crate::kagan::tab_stop(window, cx, "chat-attach-focus");
+    let item_focus = crate::kagan::tab_stop(window, cx, "chat-attach-files-focus");
+    let open = matches!(view.composer_menu.as_ref(), Some(ComposerMenu::Attach));
     let weak = cx.weak_entity();
-    let weak_menu = weak.clone();
+    let opened = weak.clone();
+    let closed = weak.clone();
+    let escaped = weak.clone();
+    let escape_focus = focus.clone();
+    let content = weak.clone();
+    let content_item = item_focus.clone();
+    let content_chip = focus.clone();
+    let button = Button::new("chat-attach-button")
+        .small()
+        .ghost()
+        .icon(IconName::Plus)
+        .accessibility_label("Add files")
+        .tooltip("Add files")
+        .track_focus(&focus);
     Some(
         reported(
             "chat-attach",
@@ -95,51 +111,121 @@ pub(super) fn plus(
                 focus: Some(focus.clone()),
                 ..Facts::button("Add files")
             },
-            Button::new("chat-attach-button")
-                .small()
-                .ghost()
-                .icon(IconName::Plus)
-                .accessibility_label("Add files")
-                .tooltip("Add files")
-                .track_focus(&focus)
-                .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _cx| {
-                    let weak = weak.clone();
-                    menu.item(PopupMenuItem::element(|_, cx| attach_item(cx)).on_click(
-                        move |_, window, cx| {
-                            _ = weak.update(cx, |this, cx| this.pick_attachments(window, cx));
-                        },
-                    ))
-                    .item(PopupMenuItem::label(format!(
-                        "Up to {ATTACHMENT_LIMIT} files, {} MB each",
-                        ATTACHMENT_MAX_BYTES >> 20
-                    )))
-                })
-                // One panel at a time: the menu takes the place of a list left open over the box.
-                .on_open_change(move |open, _, cx| {
-                    if *open {
-                        _ = weak_menu.update(cx, |this, cx| {
-                            this.picker = None;
-                            cx.notify();
-                        });
+            div()
+                .capture_key_down(move |event: &KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "escape" {
+                        _ = escaped.update(cx, ChatView::close_composer_menu);
+                        window.focus(&escape_focus, cx);
+                        cx.stop_propagation();
                     }
-                }),
+                })
+                .child(
+                    Popover::new("chat-attach-popover")
+                        .anchor(Anchor::BottomLeft)
+                        .appearance(false)
+                        .open(open)
+                        .on_open_change(move |open, window, cx| {
+                            if *open {
+                                _ = opened.update(cx, |this, cx| {
+                                    this.open_composer_menu(ComposerMenu::Attach, cx);
+                                });
+                                window.focus(&item_focus, cx);
+                            } else {
+                                _ = closed.update(cx, ChatView::close_composer_menu);
+                            }
+                        })
+                        .trigger(button)
+                        .content(move |_, _window, cx| {
+                            content
+                                .update(cx, |_, cx| {
+                                    attach_menu(&content, &content_item, &content_chip, cx)
+                                })
+                                .unwrap_or_else(|_| div().into_any_element())
+                        }),
+                ),
         )
         .into_any_element(),
     )
 }
 
-fn attach_item(cx: &App) -> crate::ui_registry::Observed<gpui_kit::Stateful<gpui_kit::Div>> {
-    h_flex()
-        .id("chat-attach-files")
-        .ui_observe_as(Facts {
-            role: Role::MenuItem,
-            ..Facts::button("Attach files")
+fn pick_attachments(weak: &WeakEntity<ChatView>, window: &mut Window, cx: &mut App) {
+    _ = weak.update(cx, |this, cx| {
+        this.close_composer_menu(cx);
+        this.pick_attachments(window, cx);
+    });
+}
+
+// The + card's one row and its caption. Tab or Escape closes it back to the + button, and Enter
+// on the row opens the file dialog, so the menu is never left open behind the keyboard.
+fn attach_menu(
+    weak: &WeakEntity<ChatView>,
+    row: &FocusHandle,
+    chip: &FocusHandle,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
+    let keys = weak.clone();
+    let keys_chip = chip.clone();
+    let action_weak = weak.clone();
+    let picked = weak.clone();
+    let focus = row.clone();
+    let item = Button::new(ElementId::Name("chat-attach-files-button".into()))
+        .ghost()
+        .w_full()
+        .justify_start()
+        .h_auto()
+        .px_2()
+        .py_1()
+        .track_focus(&focus)
+        .on_click(move |_, window, cx| pick_attachments(&picked, window, cx))
+        .child(
+            h_flex()
+                .items_center()
+                .gap_2()
+                .child(Icon::new(IconName::Paperclip).xsmall())
+                .child("Attach files"),
+        );
+    v_flex()
+        .id("chat-attach-menu")
+        .key_context(crate::kagan::keys::CHAT_MENU)
+        .w(px(260.))
+        .p_1()
+        .rounded(px(crate::theme::radius_lg(cx)))
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().popover)
+        .shadow_md()
+        .on_action(move |_: &PickComposerRow, window, cx| {
+            cx.stop_propagation();
+            pick_attachments(&action_weak, window, cx);
         })
-        .items_center()
-        .gap_2()
-        .px(px(space(crate::theme::SpaceStep::Sm, cx)))
-        .child(Icon::new(IconName::Paperclip).xsmall())
-        .child("Attach files")
+        .capture_key_down(move |event: &KeyDownEvent, window, cx| {
+            if matches!(event.keystroke.key.as_str(), "tab" | "escape") {
+                _ = keys.update(cx, ChatView::close_composer_menu);
+                window.focus(&keys_chip, cx);
+                cx.stop_propagation();
+            }
+        })
+        .child(reported(
+            "chat-attach-files",
+            Facts {
+                role: Role::MenuItem,
+                focus: Some(focus),
+                ..Facts::button("Attach files")
+            },
+            item,
+        ))
+        .child(
+            div()
+                .px_2()
+                .pb_1()
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child(format!(
+                    "Up to {ATTACHMENT_LIMIT} files, {} MB each",
+                    ATTACHMENT_MAX_BYTES >> 20
+                )),
+        )
+        .into_any_element()
 }
 
 // The files waiting in the box, above its controls: a thumbnail for an image, a named card for

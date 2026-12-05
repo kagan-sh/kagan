@@ -420,19 +420,14 @@ fn tab_across_the_new_skill_row_never_leaves_nothing_focused(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn escape_from_the_new_skill_box_keeps_the_page_on_the_keyboard(cx: &mut TestAppContext) {
+fn escape_from_the_new_skill_box_returns_to_its_search(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
     click(cx, window, "skills-new");
     wait_until(cx, |cx| shows(cx, window, "skills-ask"));
     cx.simulate_keystrokes(window, "escape");
     wait_until(cx, |cx| !shows(cx, window, "skills-ask"));
-    let focused = cx
-        .update_window(window, |_, window, cx| {
-            kagan.read(cx).skills_page_focused(window, cx)
-        })
-        .unwrap();
-    assert!(focused, "Escape left the page without the keyboard");
+    assert_eq!(focused_of(cx, window, "skills-search"), Some(true));
 }
 
 #[gpui_kit::test]

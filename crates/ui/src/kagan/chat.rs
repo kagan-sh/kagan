@@ -10,7 +10,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
-    StyleRefinement, Styled as _, Subscription, Window, div, px,
+    StyleRefinement, Styled as _, Subscription, Window, actions, div, px,
 };
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{Event, EventKind, Op, ThreadId, ThreadOp, program_label};
@@ -50,11 +50,28 @@ pub(crate) fn seed(thread: &ThreadId, text: String, cx: &mut App) {
 
 pub(crate) const CONTEXT: &str = "Chat";
 
+// Enter in a composer card takes the row the keyboard stands on; the popover's own Enter would
+// close the card instead.
+actions!(chat, [PickComposerRow]);
+
 // The inset each transcript row carries, so the kit's bar at the panel's edge never sits on a word.
 const ROW_INSET: f32 = 16.;
 
 // The prompt box draws one line and grows to this many before it scrolls on its own.
 const BOX_ROWS: usize = 6;
+
+// The one small card open under a composer control: the mode's values or the + menu.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum ComposerMenu {
+    Attach,
+    Mode(String),
+}
+
+impl ComposerMenu {
+    pub(super) fn is_mode(&self, id: &str) -> bool {
+        matches!(self, Self::Mode(open) if open == id)
+    }
+}
 
 // The waiting message the person is rewriting, with its own box and the Enter that saves it.
 pub(super) struct Editing {
@@ -87,6 +104,8 @@ pub(crate) struct ChatView {
     more: BTreeSet<u64>,
     // The long option group whose searchable overlay is open.
     option_menu: Option<option_menu::Menu>,
+    // The small card open under the mode chip or the + button.
+    composer_menu: Option<ComposerMenu>,
     // The command or file list open over the draft.
     picker: Option<picker::Picker>,
     // The token a list was closed with, until the person types something else.
@@ -145,6 +164,19 @@ fn box_keys(window: &Window, cx: &mut Context<ChatView>) -> Subscription {
 }
 
 impl ChatView {
+    // One panel at a time: a small card takes the place of the model card or a list over the box.
+    pub(super) fn open_composer_menu(&mut self, menu: ComposerMenu, cx: &mut Context<Self>) {
+        self.picker = None;
+        self.option_menu = None;
+        self.composer_menu = Some(menu);
+        cx.notify();
+    }
+
+    pub(super) fn close_composer_menu(&mut self, cx: &mut Context<Self>) {
+        self.composer_menu = None;
+        cx.notify();
+    }
+
     // The box goes with this view when the center shows another thread, so every change is kept
     // with its thread. A keystroke touches the text alone: the files already kept for that thread
     // stay where they are, so typing never copies their bytes.
@@ -243,6 +275,7 @@ impl ChatView {
             scroller,
             more: BTreeSet::new(),
             option_menu: None,
+            composer_menu: None,
             picker: None,
             dismissed: None,
             files: picker::Files::Idle,
