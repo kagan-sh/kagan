@@ -66,13 +66,12 @@ pub(super) fn tab_body(
 pub(super) fn tab_bar(
     kagan: &mut Kagan,
     selected: Option<&Tab>,
-    window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
     let mut tabs: Vec<(Tab, AnyElement)> = Vec::new();
     for (tab, title) in BUILT_IN {
         if tab.available(kagan, cx) {
-            let drawn = built_in_tab(kagan, &tab, title, selected, window, cx);
+            let drawn = built_in_tab(kagan, &tab, title, selected, cx);
             tabs.push((tab, drawn));
         }
     }
@@ -141,11 +140,10 @@ fn full_button(kagan: &Kagan, cx: &mut Context<Kagan>) -> impl IntoElement {
 }
 
 fn built_in_tab(
-    kagan: &mut Kagan,
+    kagan: &Kagan,
     tab: &Tab,
     title: &str,
     selected: Option<&Tab>,
-    _window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
     let id = tab.id().into_owned();

@@ -9,7 +9,8 @@ use crate::kagan::{ArchiveThread, TogglePinned, ToggleSidebar};
 
 use super::terminal::shell;
 use super::{
-    click, focused_of, open, press_key, run_shell, selected_of, shows, thread_record, wait_until,
+    click, focused_of, open, pending, press_key, run_shell, selected_of, shows, thread_record,
+    wait_until,
 };
 
 #[gpui_kit::test]
@@ -189,6 +190,33 @@ fn the_section_key_walks_the_sidebar_the_terminal_and_the_panels(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+fn hiding_the_panels_while_a_header_has_the_keyboard_gives_it_back_to_the_terminal(
+    cx: &mut TestAppContext,
+) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.run_until_parked();
+    for _ in 0..3 {
+        cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    }
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "changes-header"), Some(true));
+    cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
+    cx.run_until_parked();
+    assert!(!cx.update(|cx| kagan.read(cx).right_open()));
+    let terminal = cx
+        .update_window(window, |_, window, cx| {
+            screen_read::terminal_focused(kagan.read(cx), window, cx)
+        })
+        .unwrap();
+    assert!(
+        terminal,
+        "hiding the panels hands the keyboard to the terminal"
+    );
+}
+
+#[gpui_kit::test]
 fn the_section_key_reaches_the_panels_while_a_question_waits(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -227,6 +255,14 @@ fn the_section_key_reaches_the_panels_while_a_question_waits(cx: &mut TestAppCon
     cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     cx.run_until_parked();
     assert_eq!(focused_of(cx, window, "ask-popup"), Some(true));
+    // The digits move the keyboard inside the popup, which is still the centre.
+    let question = pending(cx, &id).into_iter().next().expect("question");
+    press_key(cx, window, "2");
+    cx.run_until_parked();
+    assert_eq!(
+        focused_of(cx, window, &format!("answer-{}-no", question.id.0)),
+        Some(true)
+    );
     cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     cx.run_until_parked();
     assert_eq!(

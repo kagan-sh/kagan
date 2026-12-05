@@ -169,7 +169,7 @@ impl Kagan {
             .asks
             .popup
             .as_ref()
-            .is_some_and(|popup| popup.is_focused(window))
+            .is_some_and(|popup| popup.contains_focused(window, cx))
         {
             return true;
         }

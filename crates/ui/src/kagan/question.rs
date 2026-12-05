@@ -358,20 +358,6 @@ pub(super) fn number_focuses(
         .collect()
 }
 
-pub(super) fn number_handles(
-    asked: &PendingInteraction,
-    window: &mut Window,
-    cx: &mut App,
-) -> Vec<FocusHandle> {
-    number_focuses(
-        &asked.id.0,
-        &asked.options,
-        asked.is_permission(),
-        window,
-        cx,
-    )
-}
-
 pub(super) fn pick_number(
     keystroke: &gpui_kit::Keystroke,
     picker: &FocusHandle,

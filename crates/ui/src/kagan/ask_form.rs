@@ -470,7 +470,13 @@ pub(super) fn popup(
     let card =
         super::question::form_card(&asked, &draft, &entity, &weak, window, cx).into_any_element();
     let focus = kagan.asks.popup.clone()?;
-    let numbers = super::question::number_handles(&asked, window, cx);
+    let numbers = super::question::number_focuses(
+        &asked.id.0,
+        &asked.options,
+        asked.is_permission(),
+        window,
+        cx,
+    );
     let picking = focus.clone();
     let scrim = cx.theme().background.opacity(0.72);
     let dismiss = cx.listener(|this, _: &DismissAskPopup, window, cx| {
@@ -484,7 +490,6 @@ pub(super) fn popup(
                 ..Facts::label("Question", asked.title.clone())
             })
             .key_context(CONTEXT)
-            .track_focus(&focus)
             .tab_stop(true)
             .capture_action(dismiss)
             .on_key_down(move |event, window, cx| {

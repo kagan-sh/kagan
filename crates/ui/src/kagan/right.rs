@@ -62,6 +62,12 @@ impl Sidebar {
             .position(|(built_in, _)| built_in == tab)
             .and_then(|at| self.built_in_focus.get(at))
     }
+
+    pub(super) fn header_holds_focus(&self, window: &Window, cx: &App) -> bool {
+        self.built_in_focus
+            .iter()
+            .any(|focus| focus.contains_focused(window, cx))
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Action)]
@@ -120,7 +126,7 @@ pub(super) fn render(
         .ui_container()
         .id("right-sidebar")
         .bg(cx.theme().sidebar)
-        .child(tab_bar(kagan, selected.as_ref(), window, cx))
+        .child(tab_bar(kagan, selected.as_ref(), cx))
         .child({
             let body_row = div()
                 .id("right-sidebar-body")
