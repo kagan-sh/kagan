@@ -90,6 +90,9 @@ pub(crate) struct ChatView {
     row_width: Option<f32>,
     track_height: Option<f32>,
     ticks: Ticks,
+    // The composer's column width at the last paint, so a card open over a column that moved asks
+    // for the frame that redraws it at the new width.
+    column: Option<f32>,
     notice: Option<SharedString>,
     sending: Option<gpui_kit::Task<()>>,
     cards: above::Cards,
@@ -222,6 +225,7 @@ impl ChatView {
             row_width: None,
             track_height: None,
             ticks: Ticks::default(),
+            column: None,
             notice: None,
             sending: None,
             cards: above::Cards::default(),

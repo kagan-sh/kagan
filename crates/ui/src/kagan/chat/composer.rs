@@ -6,9 +6,9 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable as _, Icon, Placement, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, Context, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, px,
+    AnyElement, App, Bounds, Context, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, PendingInteraction, ThreadOp, ThreadStatus};
@@ -27,12 +27,24 @@ pub(super) const COLUMN: f32 = 760.;
 impl ChatView {
     // One of the agent's modes or options, from the chip's menu. A refusal stays with the box.
     pub(super) fn choose(&mut self, option: String, value: String, cx: &mut Context<Self>) {
-        let name = self
+        // The refusal names the group and the value the person chose, so it says what did not
+        // change rather than only which group did.
+        let (name, picked) = self
             .transcript
             .options
             .iter()
             .find(|known| known.id == option)
-            .map_or_else(|| option.clone(), |known| known.name.clone());
+            .map_or_else(
+                || (option.clone(), value.clone()),
+                |known| {
+                    let picked = known
+                        .values
+                        .iter()
+                        .find(|offered| offered.value == value)
+                        .map_or_else(|| value.clone(), |offered| offered.name.clone());
+                    (known.name.clone(), picked)
+                },
+            );
         let choose = Workspace::dispatch(
             Op::Thread(ThreadOp::Option {
                 id: self.thread.clone(),
@@ -46,7 +58,7 @@ impl ChatView {
                 return;
             };
             _ = this.update(cx, |this, cx| {
-                this.notice = Some(format!("Could not change {name}: {error}").into());
+                this.notice = Some(format!("Could not change {name} to {picked}: {error}").into());
                 cx.notify();
             });
         })
@@ -145,20 +157,44 @@ pub(super) fn composer(
     }
     let cards = super::above::stack(view, window, cx);
     let queued = super::queue::rows(view, cx);
-    let place = match view.asked(cx) {
+    let asked = view.asked(cx);
+    // The popover belongs to the chip it covers; when the box or the chip goes, it goes with them.
+    // The menu owned the keyboard, so the draft takes it back after this frame, as Esc does.
+    if (asked.is_some() || !shown.chip()) && view.option_menu.is_some() {
+        view.option_menu = None;
+        let focus = view.prompt.read(cx).focus_handle(cx);
+        window.defer(cx, move |window, cx| window.focus(&focus, cx));
+    }
+    let place = match asked {
         Some((asked, total)) => {
             view.asking = true;
             // The card is the one thing to do, so a list left open over the box goes with it.
             view.picker = None;
             asked_card(view, asked, total, window, cx)
         }
-        None => boxed(view, &shown, &hint, cx),
+        None => boxed(view, &shown, &hint, window, cx),
     };
     let picker = super::picker::card(view, &cx.weak_entity(), cx);
+    // The card reads the column's width at paint, so one opened before the column moved shows that
+    // width: a move asks for the frame that redraws it.
+    let measured = cx.weak_entity();
     v_flex()
         .flex_none()
         .px_4()
         .pb_4()
+        .on_children_prepainted(move |bounds: Vec<Bounds<Pixels>>, _, cx| {
+            let width = bounds.first().map(|column| column.size.width.as_f32());
+            _ = measured.update(cx, |this, cx| {
+                if this.column == width {
+                    return;
+                }
+                this.column = width;
+                if this.option_menu.is_some() {
+                    let view = cx.entity_id();
+                    cx.defer(move |cx| cx.notify(view));
+                }
+            });
+        })
         .child(
             v_flex()
                 .id("chat-column")
@@ -198,7 +234,13 @@ fn asked_card(
     )
 }
 
-fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatView>) -> AnyElement {
+fn boxed(
+    view: &mut ChatView,
+    shown: &Shown,
+    hint: &str,
+    window: &Window,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
     let border = if shown.focused {
         cx.theme().accent
     } else {
@@ -272,7 +314,7 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
                 .text_color(cx.theme().danger)
                 .child(notice)
         }))
-        .child(toolbar(view, shown, cx))
+        .child(toolbar(view, shown, window, cx))
         .into_any_element()
 }
 
@@ -301,7 +343,12 @@ fn area(view: &ChatView, stopped: bool, hint: &str, cx: &App) -> impl IntoElemen
     )
 }
 
-fn toolbar(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> AnyElement {
+fn toolbar(
+    view: &mut ChatView,
+    shown: &Shown,
+    window: &Window,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
     let menu = if shown.turn.running() || shown.archived {
         None
     } else {
@@ -312,7 +359,7 @@ fn toolbar(view: &mut ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> An
         .items_center()
         .gap_2()
         .min_w_0()
-        .children(super::mode::chips(view, shown, cx))
+        .children(super::mode::controls(view, shown, window, cx))
         .children(crate::kagan::header::prompt(cx))
         .children(menu)
         .child(div().flex_1())
