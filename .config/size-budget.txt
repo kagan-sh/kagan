@@ -18,7 +18,8 @@ target 35000
 # Cost: the attach review's fourth round adds 16 product lines on top of the previous round's 97170 (97186; main is 95766): two sent messages stay two rows, a copy keeps its own name in a folder of its own, and a prompt with files waits for the session's capabilities. The ceiling is set to the branch count.
 # Cost: the attach review's fifth round adds 23 product lines on top of 97186 (97209): a copy claims its own folder, taking the next number when another prompt already has it, so two prompts in one millisecond do not overwrite one another; the test that holds it. The ceiling is set to the branch count.
 # Cost: the attach review's sixth round adds 1 product line on top of 97209 (97210; main is 95766): removing a file clears the refusal its files put in the box. The ceiling is set to the branch count.
-ceiling 97210
+# Cost: product Rust went from main's 95766 to 95876 (+110): a chunk joins the row its own message id opened, found through a small map of the live turn's ids, so one message or one thought stays whole when an agent's streams interleave; a step after a message rejoins the turn's one group; and, in the fix round, a thought chunk that names no message joins the step in hand and a message ends its run wherever the group's own row sits. Decision 302 records it.
+ceiling 97328
 # Cost: product Rust went from main's 92019 to 92570 (+551), of which the chat polish is the one-rail body wrapper and the row rhythm, the box's one-line start and six-line clamp, the block indicator, the chips per group and the searchable overlay. Decision 290 records it.
 allow_expect 9
 crates/plugins/src/runtime/ui_host.rs 630
@@ -26,7 +27,7 @@ crates/ui/src/theme/catalog.rs 642
 crates/core/src/thread/acp/client.rs 609
 crates/core/src/thread/acp/mod.rs 646
 crates/ui/src/kagan/chat.rs 720
-crates/ui/src/kagan/chat/part.rs 706
+crates/ui/src/kagan/chat/part.rs 821
 crates/ui/src/kagan/chat/attach.rs 749
 # Cost: product Rust went from main's 92570 to 93081 (+511): the full-QA round's 18 screen fixes and the plugin log's own module. Decision 291 records it.
 # Cost: product Rust went from main's 92570 to 93151 (+581): review round 1's tab release word, the review's sized focus area with its scrolling cursor, the shared mono column model and Preview's per-line fade. Decision 291 records it.

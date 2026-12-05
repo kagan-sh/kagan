@@ -3585,7 +3585,6 @@ fn a_group_a_mid_turn_message_closed_does_not_read_stopped(cx: &mut TestAppConte
             EventKind::TurnStarted,
             call_again("t1", "cargo t", ToolStatus::Completed),
             message("m1", "one moment"),
-            call_again("t2", "cargo test one", ToolStatus::InProgress),
         ],
     );
     wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
@@ -3594,10 +3593,22 @@ fn a_group_a_mid_turn_message_closed_does_not_read_stopped(cx: &mut TestAppConte
         "Worked for 1 s · 1 step",
         "a group a message closed on a running thread is done, not stopped"
     );
-    assert_eq!(
-        label(cx, window, "chat-turn-4"),
-        "Working · 1 step Running command cargo test one",
-        "the work after the message is the turn's live group"
+    // The work after the message takes the same group back, so one turn stays one fold.
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 4,
+            at: Timestamp(4),
+            kind: call_again("t2", "cargo test one", ToolStatus::InProgress),
+        },
+    );
+    wait_until(cx, |cx| {
+        label(cx, window, "chat-turn-2") == "Working · 2 steps Running command cargo test one"
+    });
+    assert!(
+        !shows(cx, window, "chat-turn-4"),
+        "the message never splits the turn's group"
     );
 }
 
