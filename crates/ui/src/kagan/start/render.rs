@@ -4,7 +4,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::scroll::Scrollbar;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -133,6 +133,7 @@ impl Kagan {
                                             .child(
                                                 Scrollbar::vertical(&self.start.scroll)
                                                     .id("start-fields-bar-scroll")
+                                                    .mode(ScrollbarMode::Always)
                                                     .viewport_from_layout(),
                                             ),
                                     ),
