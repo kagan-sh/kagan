@@ -146,6 +146,9 @@ pub(in crate::tests) fn starter_key_runs_hello(cx: &mut TestAppContext, window: 
     assert_eq!(observed_label(cx, window, row).as_deref(), Some("Not set"));
     click(cx, window, &format!("{row}-key"));
     cx.simulate_keystrokes(window, "secondary-shift-h");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1100));
+    cx.run_until_parked();
     wait_until(cx, |cx| {
         observed_label(cx, window, row)
             .is_some_and(|label| label != "Not set" && label != "Press a key")

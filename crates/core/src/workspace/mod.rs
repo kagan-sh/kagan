@@ -22,7 +22,9 @@ mod clock;
 mod data;
 pub use data::seed_preview;
 pub(crate) mod entity;
+mod keymap;
 mod lifecycle;
+
 mod plugins;
 mod questions;
 pub use questions::NO_ONE_HERE;

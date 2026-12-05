@@ -81,15 +81,15 @@ it, and Ctrl alone goes to the terminal program except the few chords the window
 
 | macOS | Windows and Linux | Action | Where |
 | --- | --- | --- | --- |
-| Cmd+Alt+P | Ctrl+Shift+K, P | Project folder | The window |
-| Cmd+Alt+W | Ctrl+Shift+K, W | New worktree | The window |
-| Cmd+Alt+R | Ctrl+Shift+K, R | Retry branches | The window |
-| Cmd+Alt+L | Ctrl+Shift+K, L | Retry programs | The window |
-| Cmd+Alt+C | Ctrl+Shift+K, C | Custom command | The window |
-| Cmd+D | Ctrl+Shift+K, D | Pin saved program | The window |
-| Cmd+Alt+E | Ctrl+Shift+K, E | Rename saved program | The window |
-| Cmd+Alt+Backspace | Ctrl+Shift+K, Backspace | Delete saved program | The window |
-| Cmd+Alt+S | Ctrl+Shift+K, S | Save program | The window |
+| Cmd+Alt+P | Ctrl+Shift+K, P | Project folder | The new-thread form |
+| Cmd+Alt+W | Ctrl+Shift+K, W | New worktree | The new-thread form |
+| Cmd+Alt+R | Ctrl+Shift+K, R | Retry branches | The new-thread form |
+| Cmd+Alt+L | Ctrl+Shift+K, L | Retry programs | The new-thread form |
+| Cmd+Alt+C | Ctrl+Shift+K, C | Custom command | The new-thread form |
+| Cmd+D | Ctrl+Shift+K, D | Pin saved program | The new-thread form |
+| Cmd+Alt+E | Ctrl+Shift+K, E | Rename saved program | The new-thread form |
+| Cmd+Alt+Backspace | Ctrl+Shift+K, Backspace | Delete saved program | The new-thread form |
+| Cmd+Alt+S | Ctrl+Shift+K, S | Save program | The new-thread form |
 
 ## Review keys
 
@@ -103,9 +103,32 @@ it, and Ctrl alone goes to the terminal program except the few chords the window
 | Cmd+G | Ctrl+G | Next match | A review |
 | Cmd+Shift+G | Ctrl+Shift+G | Previous match | A review |
 
-In the saved prompts list, Cmd+D stars the selected row, Cmd+Alt+Backspace deletes it, Cmd+Alt+N
-starts a new one, and Cmd+Alt+S saves a draft. Off macOS press Ctrl+Shift+K, then D, Backspace, N or
-S. Escape drops a draft before it closes the list.
+## Saved prompt keys
+
+| macOS | Windows and Linux | Action | Where |
+| --- | --- | --- | --- |
+| Cmd+D | Ctrl+Shift+K, D | Star saved prompt | The saved prompts list |
+| Cmd+Alt+N | Ctrl+Shift+K, N | New saved prompt | The saved prompts list |
+| Cmd+Alt+Backspace | Ctrl+Shift+K, Backspace | Delete saved prompt | The saved prompts list |
+| Cmd+Alt+S | Ctrl+Shift+K, S | Save saved prompt draft | The saved prompts list |
+
+Every saved key lives in `<dataDir>/keymap.json`, one map per context, so the window, a review, a
+chat, the new-thread form and the saved prompts list can each use the same key. kagan reads the file
+again when it changes, so an edit lands without a restart. The file starts at
+[`keymap.example.json`](keymap.example.json): copy it into your data folder as `keymap.json` to
+import it.
+
+Settings → Keyboard groups a row by where it applies. A window key can fire while a panel is open; a
+panel key wins while that panel has the keyboard. A key another action already holds in the same
+context is refused, and **Replace** gives it to the action you just bound. Two actions in contexts
+that can be open at once may share a key; both rows say which surface wins. Escape cancels a chord
+you are recording.
+
+A key is one chord or two, such as `secondary-k secondary-n`. The recorder waits one second for a
+second key. A window or new-thread shortcut must use Cmd, Alt, Ctrl+Shift, or an F key; a chat or
+review shortcut may use a named key such as Escape. The terminal needs the plain keys, so the bare
+Control chords kagan accepts are Ctrl+Tab, Ctrl+backtick, Ctrl+Page Up, Ctrl+Page Down and, off
+macOS, Ctrl+1 through Ctrl+9, Ctrl+comma and Ctrl+full stop.
 
 In the left sidebar, Up and Down move between rows. Enter or Space opens a thread. In the terminal,
 Up and Down go to the program.
@@ -114,28 +137,31 @@ Up and Down go to the program.
 
 ## Check the keymap
 
-`kg keymap check` prints every pair of built-in and fixed shortcuts whose keys overlap, with both
-names, and exits non-zero when it finds one. `kg keymap check --platform windows` checks the Windows
-keys on any machine.
+`kg keymap check` prints every pair of built-in and fixed shortcuts whose keys overlap in a context
+that can be active at once, with both names, and exits non-zero when it finds one.
+`kg keymap check --platform windows` checks the Windows keys on any machine.
 
 ## Change a key
 
 1. Open Settings → Keyboard.
 2. Click **Change** or **Bind**.
-3. Press the new key.
-
-A window shortcut must use Cmd, Alt, Ctrl+Shift, or an F key. The terminal needs the plain keys, so
-the bare Control chords kagan accepts are Ctrl+Tab, Ctrl+backtick, Ctrl+Page Up, Ctrl+Page Down
-and, off macOS, Ctrl+1 through Ctrl+9, Ctrl+comma and Ctrl+full stop.
-kagan refuses a key that belongs to the program or to a different command.
+3. Press the new key, or a key and then the second one.
 
 ```bash
 kg keymap get
-kg keymap set <id>:<command> <key>
-kg keymap remove <id>:<command>
+kg keymap set <shortcut> <key>
+kg keymap set <shortcut> <key> --replace
+kg keymap reset
+kg keymap reset review
+kg keymap export
+kg keymap export ~/keys.json
+kg keymap import ~/keys.json
 ```
 
 To take the key off a built-in shortcut, remove it in Settings → Keyboard, or run
 `kg keymap remove <shortcut>`. `kg keymap set <shortcut> "" --reset` puts its default key back.
+`kg keymap reset` drops every saved key; `kg keymap reset <context>` drops one context's.
+`kg keymap import` prints what changes and refuses a key another shortcut holds, unless `--force`.
+Settings → Keyboard has **Export…**, **Import…** and **Reset all**.
 
 Settings → Keyboard lists plugin commands under the plugin name.

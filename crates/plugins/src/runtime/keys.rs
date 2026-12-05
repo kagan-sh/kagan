@@ -39,10 +39,15 @@ pub fn window_keys(cx: &App) -> Vec<Taken> {
         .collect()
 }
 
-/// The keys of a key text such as `secondary-n x`, one keystroke each, as text.
+/// The keys of a key text such as `secondary-n x`, one keystroke each, as this host spells them.
 #[must_use]
 pub fn text_sequence(key: &str) -> Vec<String> {
-    key.split_whitespace().map(str::to_owned).collect()
+    key.split_whitespace()
+        .map(|key| {
+            kg_core::parse_key(key)
+                .map_or_else(|_| key.to_owned(), |key| key.unparse(kg_core::host_os()))
+        })
+        .collect()
 }
 
 /// The keys a binding presses, in order, as text.

@@ -44,7 +44,11 @@ fn a_program_that_ends_keeps_its_last_output_on_screen(cx: &mut TestAppContext) 
 #[test]
 fn a_saved_chord_that_does_not_parse_falls_back_to_the_default() {
     let mut keymap = Keymap::default();
-    keymap.set("NewThread".into(), "ctrl-n-x".into());
+    keymap.set(
+        "NewThread".into(),
+        kg_domain::KeyContext::Window,
+        "ctrl-n-x".into(),
+    );
     assert_eq!(
         chord_for("NewThread", &keymap, KeyPlatform::Linux),
         "ctrl-shift-n"

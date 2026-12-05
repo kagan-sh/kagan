@@ -5,7 +5,6 @@ use kg_domain::{Op, OpError, OpResult, SavedPrompt, SavedPromptId, SavedPromptOp
 use kg_domain::{SettingsOp, ThreadOp};
 
 use crate::kagan::Kagan;
-use crate::kagan::commands::saved::chords;
 use crate::kagan::commands::state as commands_state;
 use crate::tests::kagan::{click, open, shows, value_of};
 #[cfg(unix)]
@@ -47,12 +46,16 @@ fn add(cx: &mut TestAppContext, title: &str, body: &str) -> SavedPrompt {
     }
 }
 
-fn star_key() -> &'static str {
-    chords()[0]
+fn default_key(name: &str) -> String {
+    kg_domain::default_chord(name, kg_domain::KeyPlatform::host()).unwrap_or_default()
 }
 
-fn new_key() -> &'static str {
-    chords()[1]
+fn star_key() -> String {
+    default_key("StarSavedPrompt")
+}
+
+fn new_key() -> String {
+    default_key("NewSavedPrompt")
 }
 
 // Deleting a saved prompt asks the person first, so the test answers the question.
@@ -71,12 +74,12 @@ fn approve_delete(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-fn delete_key() -> &'static str {
-    chords()[2]
+fn delete_key() -> String {
+    default_key("DeleteSavedPrompt")
 }
 
-fn save_key() -> &'static str {
-    chords()[3]
+fn save_key() -> String {
+    default_key("SaveSavedPrompt")
 }
 
 fn row(id: &SavedPromptId) -> String {
@@ -143,13 +146,13 @@ fn star_and_delete_act_on_the_selected_row_from_the_keyboard(cx: &mut TestAppCon
     let notes = add(cx, "Notes", "remember this");
     dispatch(cx, Op::Window(WindowOp::SavedPrompts));
     cx.run_until_parked();
-    cx.simulate_keystrokes(window, star_key());
+    cx.simulate_keystrokes(window, &star_key());
     cx.run_until_parked();
     assert_eq!(
         value_of(cx, window, &format!("saved-prompt-star-{}", notes.id.0)).as_deref(),
         Some("starred")
     );
-    cx.simulate_keystrokes(window, delete_key());
+    cx.simulate_keystrokes(window, &delete_key());
     cx.run_until_parked();
     approve_delete(cx);
     assert!(cx.update(|cx| commands_state(kagan.read(cx))).is_none());
@@ -169,7 +172,7 @@ fn new_then_escape_leaves_the_list_open_and_drops_the_draft(cx: &mut TestAppCont
     let (kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::SavedPrompts));
     cx.run_until_parked();
-    cx.simulate_keystrokes(window, new_key());
+    cx.simulate_keystrokes(window, &new_key());
     assert!(shows(cx, window, "saved-prompt-title"));
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
@@ -182,10 +185,10 @@ fn the_new_key_mid_draft_keeps_the_typed_title(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::SavedPrompts));
     cx.run_until_parked();
-    cx.simulate_keystrokes(window, new_key());
+    cx.simulate_keystrokes(window, &new_key());
     click(cx, window, "saved-prompt-title");
     cx.simulate_input(window, "Kept");
-    cx.simulate_keystrokes(window, new_key());
+    cx.simulate_keystrokes(window, &new_key());
     cx.run_until_parked();
     assert!(has_value(cx, window, "Kept"));
 }
@@ -195,12 +198,12 @@ fn the_save_key_adds_the_draft_from_its_body(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::SavedPrompts));
     cx.run_until_parked();
-    cx.simulate_keystrokes(window, new_key());
+    cx.simulate_keystrokes(window, &new_key());
     click(cx, window, "saved-prompt-title");
     cx.simulate_input(window, "Keys");
     click(cx, window, "saved-prompt-body");
     cx.simulate_input(window, "typed by key");
-    cx.simulate_keystrokes(window, save_key());
+    cx.simulate_keystrokes(window, &save_key());
     cx.run_until_parked();
     assert!(!shows(cx, window, "saved-prompt-title"));
     assert!(has_value(cx, window, "typed by key"));

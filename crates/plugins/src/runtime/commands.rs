@@ -203,6 +203,19 @@ pub(crate) async fn keymap(
     op: PluginKeymap,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
+    if let PluginKeymap::Conflict { keys } = &op {
+        let owner = host.read_with(cx, |host, _| {
+            host.commands()
+                .into_iter()
+                .find(|command| {
+                    command.key.as_deref().is_some_and(|key| {
+                        kg_domain::overlaps(&crate::keys::text_sequence(key), keys)
+                    })
+                })
+                .map_or_else(String::new, |command| command.action())
+        });
+        return Ok(OpResult::Text(owner));
+    }
     let (action, key) = match op {
         PluginKeymap::Get => {
             let keys: Map<String, Value> = host.read_with(cx, |host, _| {
@@ -218,6 +231,7 @@ pub(crate) async fn keymap(
             });
             return Ok(OpResult::Setting(Value::Object(keys)));
         }
+        PluginKeymap::Conflict { .. } => return Ok(OpResult::Text(String::new())),
         PluginKeymap::Set {
             action,
             reset: true,

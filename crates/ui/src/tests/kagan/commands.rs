@@ -253,24 +253,22 @@ fn plugin_keys_follow_a_reload_and_a_changed_window_shortcut(cx: &mut TestAppCon
         "reload kept the window's key"
     );
 
-    // New Thread moves onto the project key, and frees its old key for the plugin.
+    // New Thread moves off its old key, and frees it for the plugin.
     let set = cx.update(|cx| {
         Workspace::dispatch(
             Op::Keymap(KeymapOp::Set {
                 action: "NewThread".into(),
-                key: secondary("alt-t"),
+                key: "f4".into(),
                 reset: false,
+                replace: false,
             }),
             cx,
         )
     });
     cx.foreground_executor().block_test(set).unwrap();
     cx.run_until_parked();
-    cx.simulate_keystrokes(window, &secondary("alt-t"));
+    cx.simulate_keystrokes(window, "f4");
     cx.run_until_parked();
-    let log = plugin_log(cx, NAVIGATOR);
-    assert!(!log.contains("project ran"), "{log}");
-    assert!(log.contains("command project is not bound to"), "{log}");
     assert_eq!(
         cx.update(|cx| screen_read::start_project(kagan.read(cx))),
         Some(ProjectId("prj_kagan".into()))
@@ -365,7 +363,7 @@ fn a_plugin_sequence_that_starts_with_a_window_shortcut_is_not_bound(cx: &mut Te
 }
 
 #[gpui_kit::test]
-fn a_saved_shortcut_that_starts_a_plugin_sequence_takes_it_on_change(cx: &mut TestAppContext) {
+fn a_saved_shortcut_cannot_take_the_start_of_a_plugin_sequence(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
     cx.run_until_parked();
     assert!(!plugin_log(cx, NAVIGATOR).contains("command prefixed is not bound"));
@@ -376,21 +374,27 @@ fn a_saved_shortcut_that_starts_a_plugin_sequence_takes_it_on_change(cx: &mut Te
                 action: "NewThread".into(),
                 key: secondary("alt-z"),
                 reset: false,
+                replace: false,
             }),
             cx,
         )
     });
-    cx.foreground_executor().block_test(set).unwrap();
+    let refused = cx.foreground_executor().block_test(set).unwrap_err();
+    assert!(
+        matches!(refused, kg_domain::OpError::Conflict(ref owner) if owner == &format!("{NAVIGATOR}:prefixed")),
+        "{refused}"
+    );
     cx.run_until_parked();
-    assert!(plugin_log(cx, NAVIGATOR).contains("command prefixed is not bound to"));
+    assert!(!plugin_log(cx, NAVIGATOR).contains("command prefixed is not bound"));
 
-    cx.simulate_keystrokes(window, &secondary("alt-z"));
+    // The plugin keeps its sequence; the window did not take its first key.
+    cx.simulate_keystrokes(window, &format!("{} z", secondary("alt-z")));
     cx.run_until_parked();
     assert_eq!(
         cx.update(|cx| screen_read::start_project(kagan.read(cx))),
-        Some(ProjectId("prj_kagan".into()))
+        None
     );
-    assert!(!plugin_log(cx, NAVIGATOR).contains("prefixed ran"));
+    assert!(plugin_log(cx, NAVIGATOR).contains("prefixed ran"));
 }
 
 #[gpui_kit::test]
@@ -404,6 +408,7 @@ fn a_saved_plugin_key_is_refused_where_the_window_refuses_it(cx: &mut TestAppCon
                     action: format!("{NAVIGATOR}:{command}"),
                     key: key.into(),
                     reset: false,
+                    replace: false,
                 }),
                 cx,
             )

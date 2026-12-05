@@ -38,7 +38,7 @@ window: `kg window about`, `kg window hide`, `kg window hide-others`, `kg window
 
 surface: `kg surface list`, `kg surface threads`, `kg surface open`, `kg surface close`.
 
-keymap: `kg keymap get`, `kg keymap check`, `kg keymap set`, `kg keymap remove`.
+keymap: `kg keymap get`, `kg keymap check`, `kg keymap set`, `kg keymap remove`, `kg keymap export`, `kg keymap import`, `kg keymap reset`.
 
 preference: `kg preference get`, `kg preference set`.
 notify: `kg notify test`.

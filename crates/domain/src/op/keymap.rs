@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use clap::{Subcommand, ValueEnum};
 use serde::{Deserialize, Serialize};
@@ -142,16 +143,98 @@ impl KeyPlatform {
     }
 }
 
-/// Saved shortcut overrides. One data directory is one machine, so a chord is not scoped to a platform.
-/// An older map that named `mac`, `windows`, or `linux` keeps only its `shared` part.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Where a saved binding applies. The window is the parent of every surface, so its bindings can
+/// fire while a deeper context holds the keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ValueEnum)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyContext {
+    Window,
+    /// Reserved: the terminal program owns these keys.
+    Terminal,
+    Review,
+    ReviewTree,
+    Chat,
+    Sidebar,
+    Settings,
+    Picker,
+    Start,
+    Pages,
+    SavedPrompts,
+}
+
+impl KeyContext {
+    /// The contexts a person may bind in, in the order the file lists them.
+    pub const EDITABLE: [Self; 10] = [
+        Self::Window,
+        Self::Review,
+        Self::ReviewTree,
+        Self::Chat,
+        Self::Sidebar,
+        Self::Settings,
+        Self::Picker,
+        Self::Start,
+        Self::Pages,
+        Self::SavedPrompts,
+    ];
+
+    /// Whether both contexts can hold the keyboard at once, so a shared chord has a winner.
+    #[must_use]
+    pub fn can_overlap(self, other: Self) -> bool {
+        self == other
+            || self == Self::Window
+            || other == Self::Window
+            || matches!(
+                (self, other),
+                (Self::Review, Self::ReviewTree) | (Self::ReviewTree, Self::Review)
+            )
+    }
+
+    #[must_use]
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Window => "Window",
+            Self::Terminal => "Terminal",
+            Self::Review => "Review",
+            Self::ReviewTree => "Review files",
+            Self::Chat => "Chat",
+            Self::Sidebar => "Sidebar",
+            Self::Settings => "Settings",
+            Self::Picker => "Picker",
+            Self::Start => "New thread",
+            Self::Pages => "Pages",
+            Self::SavedPrompts => "Saved prompts",
+        }
+    }
+}
+
+pub const KEYMAP_VERSION: u32 = 1;
+
+fn version() -> u32 {
+    KEYMAP_VERSION
+}
+
+/// Saved shortcut overrides, one map per context. One data directory is one machine, so a chord is
+/// not scoped to a platform. An older settings value that named `shared`, or a flat map of action
+/// to chord, becomes the window context once.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Keymap {
+    #[serde(default = "version")]
+    pub version: u32,
     #[serde(default)]
-    pub shared: BTreeMap<String, String>,
+    pub bindings: BTreeMap<KeyContext, BTreeMap<String, String>>,
+}
+
+impl Default for Keymap {
+    fn default() -> Self {
+        Self {
+            version: KEYMAP_VERSION,
+            bindings: BTreeMap::new(),
+        }
+    }
 }
 
 impl Keymap {
-    /// Reads `shared`, or an older flat map of action to chord.
+    /// Reads this file, or the older settings value the file replaces.
     ///
     /// # Errors
     ///
@@ -160,42 +243,91 @@ impl Keymap {
         let Some(value) = value else {
             return Ok(Self::default());
         };
+        if value.get("bindings").is_some() || value.get("version").is_some() {
+            return serde_json::from_value(value);
+        }
         let scoped = value.as_object().is_some_and(|map| {
             map.keys()
                 .any(|key| matches!(key.as_str(), "shared" | "mac" | "windows" | "linux"))
         });
-        if scoped {
-            Ok(Self {
-                shared: serde_json::from_value(
-                    value
-                        .get("shared")
-                        .cloned()
-                        .unwrap_or_else(|| Value::Object(serde_json::Map::new())),
-                )?,
-            })
+        let shared = if scoped {
+            value
+                .get("shared")
+                .cloned()
+                .unwrap_or_else(|| Value::Object(serde_json::Map::new()))
         } else {
-            Ok(Self {
-                shared: serde_json::from_value(value)?,
-            })
+            value
+        };
+        Ok(Self::from_shared(serde_json::from_value(shared)?))
+    }
+
+    /// The old flat map, kept as the window's bindings.
+    #[must_use]
+    pub fn from_shared(shared: BTreeMap<String, String>) -> Self {
+        let mut keymap = Self::default();
+        if !shared.is_empty() {
+            keymap.bindings.insert(KeyContext::Window, shared);
         }
+        keymap
+    }
+
+    /// The saved chord for `action`, whichever context holds it. An empty string means the person
+    /// took the key off.
+    #[must_use]
+    pub fn binding(&self, action: &str) -> Option<&str> {
+        self.bindings
+            .values()
+            .find_map(|context| context.get(action))
+            .map(String::as_str)
     }
 
     #[must_use]
-    pub fn binding(&self, action: &str) -> Option<&str> {
-        self.shared.get(action).map(String::as_str)
+    pub fn context_of(&self, action: &str) -> Option<KeyContext> {
+        self.bindings
+            .iter()
+            .find(|(_, context)| context.contains_key(action))
+            .map(|(context, _)| *context)
     }
 
-    pub fn set(&mut self, action: String, key: String) {
-        self.shared.insert(action, key);
+    /// Saves `action` in one context, moving it there from any other.
+    pub fn set(&mut self, action: String, context: KeyContext, key: String) {
+        self.remove(&action);
+        self.bindings
+            .entry(context)
+            .or_default()
+            .insert(action, key);
     }
 
     /// Leaves a shortcut with no key. An empty chord is the saved mark for that.
-    pub fn unbind(&mut self, action: String) {
-        self.shared.insert(action, String::new());
+    pub fn unbind(&mut self, action: String, context: KeyContext) {
+        self.set(action, context, String::new());
     }
 
     pub fn reset(&mut self, action: &str) {
-        self.shared.remove(action);
+        for context in self.bindings.values_mut() {
+            context.remove(action);
+        }
+    }
+
+    /// Drops every saved binding in `context`.
+    pub fn reset_context(&mut self, context: KeyContext) {
+        self.bindings.remove(&context);
+    }
+
+    /// Drops every saved binding.
+    pub fn clear(&mut self) {
+        self.bindings.clear();
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.bindings.values().all(BTreeMap::is_empty)
+    }
+
+    fn remove(&mut self, action: &str) {
+        for context in self.bindings.values_mut() {
+            context.remove(action);
+        }
     }
 }
 
@@ -212,13 +344,33 @@ pub enum PluginKeymap {
     Remove {
         action: String,
     },
+    /// Name the plugin command whose key overlaps `keys`, or an empty string when none does.
+    Conflict {
+        keys: Vec<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Subcommand)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum KeymapOp {
-    /// Saved shortcut overrides, and the key of each enabled plugin's commands
+    /// Saved shortcut overrides in each context, and the key of each enabled plugin's commands
     Get,
+    /// Write the keymap file to this path, or print it
+    Export {
+        /// File to write; omit to print the keymap
+        #[serde(default)]
+        path: Option<PathBuf>,
+    },
+    /// Replace every saved shortcut from a keymap file, after showing what changes
+    Import {
+        /// File to read, or `-` for stdin
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<PathBuf>,
+        /// Save even when the file takes a key another shortcut holds
+        #[arg(long)]
+        #[serde(default)]
+        force: bool,
+    },
     /// Report every pair of built-in and fixed shortcuts whose keys overlap, and exit non-zero when one does
     Check {
         /// Machine whose keys to check; defaults to this one
@@ -241,10 +393,20 @@ pub enum KeymapOp {
         #[arg(long)]
         #[serde(default)]
         reset: bool,
+        /// Give the key to this action even when another shortcut holds it
+        #[arg(long)]
+        #[serde(default)]
+        replace: bool,
     },
     /// Leave a shortcut with no key, until it is set or reset
     Remove {
         /// `<plugin-id>:<command>`
         action: String,
+    },
+    /// Drop every saved shortcut, or one context's
+    Reset {
+        /// Context to clear, such as `review`; omit for every context
+        #[serde(default)]
+        context: Option<KeyContext>,
     },
 }

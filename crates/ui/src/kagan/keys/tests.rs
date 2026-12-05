@@ -6,7 +6,11 @@ use kg_domain::{Keymap, SHORTCUTS};
 fn a_shortcut_saved_as_a_sequence_binds_both_keys(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let mut keymap = Keymap::default();
-        keymap.set("OpenSkills".into(), "ctrl-shift-k k".into());
+        keymap.set(
+            "OpenSkills".into(),
+            kg_domain::KeyContext::Window,
+            "ctrl-shift-k k".into(),
+        );
         let bindings = chord_bindings(&keymap, cx);
         let skills = bindings
             .iter()

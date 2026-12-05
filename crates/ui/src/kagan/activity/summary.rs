@@ -15,7 +15,7 @@ use super::plugins::{more_part, plugin_item};
 use super::{DOT, HEIGHT, Kagan, Part};
 
 const INSTALL_MAX: f32 = 240.;
-use crate::kagan::controls::control;
+use crate::kagan::controls::{control, keys_text};
 use crate::kagan::navigation::NextThreadNeedingYou;
 use crate::kagan::update;
 use crate::theme::{Tone, TypeScale as _};
@@ -29,6 +29,7 @@ impl Kagan {
         plugins: Vec<StatusItem>,
         hidden: &[String],
         working: usize,
+        pending: &[gpui_kit::Keystroke],
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let needs = self.needs_you(cx);
@@ -53,6 +54,21 @@ impl Kagan {
             } else {
                 cx.theme().muted_foreground
             });
+        let pending = (!pending.is_empty()).then(|| {
+            let shown = format!("{}…", keys_text(pending));
+            div()
+                .id("activity-pending")
+                .ui_observe_as(Facts {
+                    role: Role::Status,
+                    name: "Waiting for the second key".into(),
+                    value: Some(shown.clone().into()),
+                    ..Facts::button(shown.clone())
+                })
+                .flex_none()
+                .type_small(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child(shown)
+        });
         let head = h_flex()
             .id("activity-summary")
             .ui_observe_as(Facts {
@@ -68,6 +84,7 @@ impl Kagan {
             .min_w(px(120.))
             .items_center()
             .gap_2()
+            .children(pending)
             .child(dot)
             .child(div().min_w_0().text_ellipsis().child(summary));
         h_flex()

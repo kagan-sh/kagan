@@ -55,9 +55,9 @@ pub use guide::GuideChapter;
 pub use index::IndexOp;
 pub use instructions::{INSTRUCTIONS_MAX, InstructionsOp};
 pub use keymap::{
-    CommandGroup, FIXED_KEYS, FixedKey, KeyPlatform, Keymap, KeymapAction, KeymapOp, PluginKeymap,
-    SHORTCUTS, Shortcut, ShortcutGroup, ShortcutScope, ShortcutWhen, conflict, default_chord,
-    expand_secondary, overlaps,
+    CommandGroup, FIXED_KEYS, FixedKey, KEYMAP_VERSION, KeyContext, KeyPlatform, Keymap,
+    KeymapAction, KeymapOp, PluginKeymap, SHORTCUTS, Shortcut, ShortcutGroup, ShortcutScope,
+    ShortcutWhen, conflict, default_chord, expand_secondary, overlaps,
 };
 pub use notify::NotifyOp;
 #[cfg(unix)]

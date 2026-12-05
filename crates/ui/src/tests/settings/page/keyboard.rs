@@ -2,7 +2,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, 
 use kg_domain::{KeymapOp, Op};
 
 use super::{aria_label, bound_keycap, run_op, try_op};
-use crate::tests::kagan::{chord, click, label, open, present, shows};
+use crate::tests::kagan::{chord, click, label, open, present, shows, wait_until};
 use crate::tests::sidebar::layout::span;
 
 #[gpui_kit::test]
@@ -129,10 +129,79 @@ fn every_key_the_window_binds_is_refused_as_an_override(cx: &mut TestAppContext)
                 action: "NewThread".into(),
                 key: key.clone(),
                 reset: false,
+                replace: false,
             }),
         );
         assert!(refused.is_err(), "{key} is bound by {by} and was accepted");
     }
+}
+
+#[gpui_kit::test]
+fn the_recorder_waits_for_a_second_key_and_saves_a_chord(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-keyboard");
+    click(cx, window, "shortcut-NewThread-key");
+    cx.simulate_keystrokes(window, "cmd-k");
+    cx.simulate_keystrokes(window, "cmd-n");
+    cx.run_until_parked();
+    let binding = cx.update(|cx| {
+        kg_core::Workspace::global(cx)
+            .read(cx)
+            .keymap()
+            .binding("NewThread")
+            .map(str::to_owned)
+    });
+    assert_eq!(binding.as_deref(), Some("cmd-k cmd-n"));
+    let label = aria_label(cx, window, "shortcut-NewThread");
+    assert!(
+        label.as_ref().is_some_and(|label| label.contains(' ')),
+        "the row did not draw both keys: {label:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn the_recorder_saves_one_key_after_its_wait(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-keyboard");
+    click(cx, window, "shortcut-NewThread-key");
+    cx.simulate_keystrokes(window, "f10");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1100));
+    cx.run_until_parked();
+    let binding = cx.update(|cx| {
+        kg_core::Workspace::global(cx)
+            .read(cx)
+            .keymap()
+            .binding("NewThread")
+            .map(str::to_owned)
+    });
+    assert_eq!(binding.as_deref(), Some("f10"));
+}
+
+#[gpui_kit::test]
+fn a_refused_key_can_replace_the_other_shortcut(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-keyboard");
+    click(cx, window, "shortcut-NewThread-key");
+    cx.simulate_keystrokes(window, "cmd-b");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1100));
+    cx.run_until_parked();
+    wait_until(cx, |cx| present(cx, window, "shortcut-NewThread-replace"));
+    click(cx, window, "shortcut-NewThread-replace");
+    cx.run_until_parked();
+    let (taken, old) = cx.update(|cx| {
+        let map = kg_core::Workspace::global(cx).read(cx).keymap().clone();
+        (
+            map.binding("NewThread").map(str::to_owned),
+            map.binding("ToggleSidebar").map(str::to_owned),
+        )
+    });
+    assert_eq!(taken.as_deref(), Some("cmd-b"));
+    assert_eq!(old.as_deref(), Some(""));
 }
 
 #[gpui_kit::test]
@@ -144,6 +213,7 @@ fn a_saved_shortcut_changes_the_keycap(cx: &mut TestAppContext) {
             action: "NewThread".into(),
             key: "f10".into(),
             reset: false,
+            replace: false,
         }),
     );
     click(cx, window, "settings-gear");

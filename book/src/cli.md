@@ -3297,10 +3297,13 @@ Keyboard shortcuts: built-in ones and plugin commands
 Usage: kg keymap [OPTIONS] <COMMAND>
 
 Commands:
-  get     Saved shortcut overrides, and the key of each enabled plugin's commands
+  get     Saved shortcut overrides in each context, and the key of each enabled plugin's commands
+  export  Write the keymap file to this path, or print it
+  import  Replace every saved shortcut from a keymap file, after showing what changes
   check   Report every pair of built-in and fixed shortcuts whose keys overlap, and exit non-zero when one does
   set     Rebind a shortcut, or reset it
   remove  Leave a shortcut with no key, until it is set or reset
+  reset   Drop every saved shortcut, or one context's
   help    Print this message or the help of the given subcommand(s)
 
 Options:
@@ -3314,11 +3317,46 @@ Options:
 ## `kg keymap get`
 
 ```text
-Saved shortcut overrides, and the key of each enabled plugin's commands
+Saved shortcut overrides in each context, and the key of each enabled plugin's commands
 
 Usage: kg keymap get
 
 Options:
+  -h, --help
+          Print help
+```
+
+## `kg keymap export`
+
+```text
+Write the keymap file to this path, or print it
+
+Usage: kg keymap export [PATH]
+
+Arguments:
+  [PATH]
+          File to write; omit to print the keymap
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg keymap import`
+
+```text
+Replace every saved shortcut from a keymap file, after showing what changes
+
+Usage: kg keymap import [OPTIONS] [FILE]
+
+Arguments:
+  [FILE]
+          File to read, or `-` for stdin
+
+Options:
+      --force
+          Save even when the file takes a key another shortcut holds
+
   -h, --help
           Print help
 ```
@@ -3358,6 +3396,9 @@ Options:
       --reset
           Drop the saved chord and use the default key
 
+      --replace
+          Give the key to this action even when another shortcut holds it
+
   -h, --help
           Print help
 ```
@@ -3376,6 +3417,35 @@ Arguments:
 Options:
   -h, --help
           Print help
+```
+
+## `kg keymap reset`
+
+```text
+Drop every saved shortcut, or one context's
+
+Usage: kg keymap reset [CONTEXT]
+
+Arguments:
+  [CONTEXT]
+          Context to clear, such as `review`; omit for every context
+
+          Possible values:
+          - window
+          - terminal:      Reserved: the terminal program owns these keys
+          - review
+          - review-tree
+          - chat
+          - sidebar
+          - settings
+          - picker
+          - start
+          - pages
+          - saved-prompts
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ## `kg preference`

@@ -6,19 +6,29 @@ pub enum ShortcutScope {
     Chat,
     Review,
     ReviewSend,
+    /// The new-thread form.
+    Start,
+    /// The saved prompts list.
+    SavedPrompts,
 }
 
 impl ShortcutScope {
+    /// The context this scope saves and checks bindings in.
+    #[must_use]
+    pub fn context(self) -> super::KeyContext {
+        match self {
+            Self::Window => super::KeyContext::Window,
+            Self::Chat => super::KeyContext::Chat,
+            Self::Review | Self::ReviewSend => super::KeyContext::Review,
+            Self::Start => super::KeyContext::Start,
+            Self::SavedPrompts => super::KeyContext::SavedPrompts,
+        }
+    }
+
     /// Whether both scopes can hold the keyboard at once, so their keys can collide.
     #[must_use]
     pub fn can_overlap(self, other: Self) -> bool {
-        match (self, other) {
-            (Self::Window, _)
-            | (_, Self::Window)
-            | (Self::Review, Self::ReviewSend)
-            | (Self::ReviewSend, Self::Review) => true,
-            (left, right) => left == right,
-        }
+        self.context().can_overlap(other.context())
     }
 }
 
@@ -61,6 +71,7 @@ pub enum ShortcutGroup {
     Thread,
     NewThread,
     Review,
+    SavedPrompts,
 }
 
 /// One shortcut: the saved name, the GPUI action it binds, the default chord, and the label.
@@ -150,15 +161,15 @@ pub const SHORTCUTS: &[Shortcut] = &[
     bind("OpenSettings", "kagan::OpenSettings", "primary-,", "Settings", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
     bind_mac("OpenUsage", "kagan::OpenUsage", "ctrl-shift-k u", "secondary-alt-u", "Provider usage", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind_mac("OpenSkills", "kagan::OpenSkills", "ctrl-shift-k k", "secondary-alt-k", "Skills", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
-    bind_mac("UseProjectFolder", "kagan::UseProjectFolder", "ctrl-shift-k p", "secondary-alt-p", "Project folder", (ShortcutScope::Window, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
-    bind_mac("UseWorktreeFolder", "kagan::UseWorktreeFolder", "ctrl-shift-k w", "secondary-alt-w", "New worktree", (ShortcutScope::Window, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
-    bind_mac("RetryBranches", "kagan::RetryBranches", "ctrl-shift-k r", "secondary-alt-r", "Retry branches", (ShortcutScope::Window, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
-    bind_mac("RetryPrograms", "kagan::RetryPrograms", "ctrl-shift-k l", "secondary-alt-l", "Retry programs", (ShortcutScope::Window, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
-    bind_mac("ToggleCustomCommand", "kagan::ToggleCustomCommand", "ctrl-shift-k c", "secondary-alt-c", "Custom command", (ShortcutScope::Window, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
-    bind_mac("PinSavedProgram", "kagan::PinSavedProgram", "ctrl-shift-k d", "secondary-d", "Pin saved program", (ShortcutScope::Window, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
-    bind_mac("RenameSavedProgram", "kagan::RenameSavedProgram", "ctrl-shift-k e", "secondary-alt-e", "Rename saved program", (ShortcutScope::Window, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
-    bind_mac("DeleteSavedProgram", "kagan::DeleteSavedProgram", "ctrl-shift-k backspace", "secondary-alt-backspace", "Delete saved program", (ShortcutScope::Window, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
-    bind_mac("SaveSavedProgram", "kagan::SaveSavedProgram", "ctrl-shift-k s", "secondary-alt-s", "Save program", (ShortcutScope::Window, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
+    bind_mac("UseProjectFolder", "kagan::UseProjectFolder", "ctrl-shift-k p", "secondary-alt-p", "Project folder", (ShortcutScope::Start, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
+    bind_mac("UseWorktreeFolder", "kagan::UseWorktreeFolder", "ctrl-shift-k w", "secondary-alt-w", "New worktree", (ShortcutScope::Start, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
+    bind_mac("RetryBranches", "kagan::RetryBranches", "ctrl-shift-k r", "secondary-alt-r", "Retry branches", (ShortcutScope::Start, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
+    bind_mac("RetryPrograms", "kagan::RetryPrograms", "ctrl-shift-k l", "secondary-alt-l", "Retry programs", (ShortcutScope::Start, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
+    bind_mac("ToggleCustomCommand", "kagan::ToggleCustomCommand", "ctrl-shift-k c", "secondary-alt-c", "Custom command", (ShortcutScope::Start, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
+    bind_mac("PinSavedProgram", "kagan::PinSavedProgram", "ctrl-shift-k d", "secondary-d", "Pin saved program", (ShortcutScope::Start, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
+    bind_mac("RenameSavedProgram", "kagan::RenameSavedProgram", "ctrl-shift-k e", "secondary-alt-e", "Rename saved program", (ShortcutScope::Start, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
+    bind_mac("DeleteSavedProgram", "kagan::DeleteSavedProgram", "ctrl-shift-k backspace", "secondary-alt-backspace", "Delete saved program", (ShortcutScope::Start, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
+    bind_mac("SaveSavedProgram", "kagan::SaveSavedProgram", "ctrl-shift-k s", "secondary-alt-s", "Save program", (ShortcutScope::Start, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
     bind("ThreadActions", "kagan::ThreadActions", "secondary-shift-m", "Thread actions", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
     bind("ToggleSidebar", "kagan::ToggleSidebar", "secondary-b", "Show or hide left sidebar", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind("ToggleRightSidebar", "kagan::ToggleRightSidebar", "secondary-\\", "Show or hide right sidebar", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
@@ -187,6 +198,10 @@ pub const SHORTCUTS: &[Shortcut] = &[
     bind_mac("PreviousTerminal", "kagan::PreviousTerminal", "ctrl-pageup", "secondary-shift-[", "Previous terminal", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind_mac("OpenLocalLink", "kagan::OpenLocalLink", "ctrl-shift-k o", "secondary-alt-o", "Open local link", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("RenameThread", "kagan::RenameThread", "f2", "Rename thread…", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
+    bind_mac("StarSavedPrompt", "kagan::StarSavedPrompt", "ctrl-shift-k d", "secondary-d", "Star saved prompt", (ShortcutScope::SavedPrompts, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::SavedPrompts)),
+    bind_mac("NewSavedPrompt", "kagan::NewSavedPrompt", "ctrl-shift-k n", "secondary-alt-n", "New saved prompt", (ShortcutScope::SavedPrompts, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::SavedPrompts)),
+    bind_mac("DeleteSavedPrompt", "kagan::DeleteSavedPrompt", "ctrl-shift-k backspace", "secondary-alt-backspace", "Delete saved prompt", (ShortcutScope::SavedPrompts, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::SavedPrompts)),
+    bind_mac("SaveSavedPrompt", "kagan::SaveSavedPrompt", "ctrl-shift-k s", "secondary-alt-s", "Save saved prompt draft", (ShortcutScope::SavedPrompts, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::SavedPrompts)),
     bind("SaveDiagnostics", "kagan::SaveDiagnostics", "", "Save diagnostics", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
     bind("About", "kagan::About", "", "About kagan", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind("ShowAll", "kagan::ShowAll", "", "Show all", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),

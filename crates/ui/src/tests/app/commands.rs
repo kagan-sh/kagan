@@ -333,6 +333,7 @@ fn a_command_shows_its_saved_key(cx: &mut TestAppContext) {
             action: "NewThread".into(),
             key: "secondary-j".into(),
             reset: false,
+            replace: false,
         }),
     );
     dispatch(cx, Op::Window(WindowOp::CommandList));
@@ -372,6 +373,7 @@ fn a_command_with_no_default_key_is_listed_and_takes_one(cx: &mut TestAppContext
             action: "SaveDiagnostics".into(),
             key: "f3".into(),
             reset: false,
+            replace: false,
         }),
     );
     let saved = cx.update(|cx| {

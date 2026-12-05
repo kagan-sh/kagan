@@ -1319,7 +1319,7 @@ fn no_two_default_shortcuts_share_a_key_on_any_platform() {
                     .iter()
                     .find_map(|(other, other_chord, other_scope)| {
                         (name != other
-                            && scope.can_overlap(*other_scope)
+                            && scope.context() == other_scope.context()
                             && keys(chord) == keys(other_chord))
                         .then_some(((*name, *scope), (*other, *other_scope)))
                     })

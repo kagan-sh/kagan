@@ -209,6 +209,7 @@ pub(crate) struct Kagan {
     toast_epoch: u64,
     activity: activity::Strip,
     _update_watch: Subscription,
+    _pending_watch: Subscription,
     _release: Subscription,
     _poll: Task<()>,
     commands: Option<commands::CommandList>,

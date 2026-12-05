@@ -12,10 +12,10 @@ use gpui_kit::{
 };
 use kg_core::Workspace;
 use kg_domain::{KeymapAction, KeymapOp, Op, OpError, PluginId, SHORTCUTS, ShortcutGroup};
-use kg_plugins::{CommandContribution, PluginHost};
+use kg_plugins::{CommandContribution, KeySource, PluginHost};
 
 use super::Kagan;
-use super::row::{Group, Row, group, row, save};
+use super::row::{Group, Row, group, row};
 use crate::kagan::keys::chord_for;
 use crate::plugins::{Refused, Why, refused};
 use crate::ui_observe::UiObserveExt as _;
@@ -24,7 +24,12 @@ use crate::ui_registry::Facts;
 #[derive(Default)]
 pub(in crate::kagan) struct Recorder {
     recording: Option<(String, Subscription)>,
+    /// The first key of a chord the person is recording; the next key or a one-second wait ends it.
+    first: Option<String>,
+    epoch: u64,
     fault: Option<(String, String)>,
+    /// A key a refused save wanted, kept so Replace can take it.
+    replace: Option<(String, String)>,
 }
 
 struct Shortcut {
@@ -34,6 +39,8 @@ struct Shortcut {
     keys: Vec<Keystroke>,
     /// The person saved a key or removed one; Reset puts the default back.
     overridden: bool,
+    /// Other shortcuts whose keys overlap this one in a context that can also be active.
+    shadowed: Vec<String>,
 }
 
 type Labels = BTreeMap<String, String>;
@@ -42,7 +49,8 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
     let refused = refused(cx);
     let labels = labels(cx);
     let keymap = Workspace::global(cx).read(cx).keymap().clone();
-    let mut built_in: [Vec<Shortcut>; 4] = std::array::from_fn(|_| Vec::new());
+    let warnings = kg_core::keymap_warnings(&keymap, kg_domain::KeyPlatform::host());
+    let mut built_in: [Vec<Shortcut>; 5] = std::array::from_fn(|_| Vec::new());
     // Every built-in is listed, even one with no key, so a removed key can be bound again.
     for shortcut in SHORTCUTS {
         let section = match shortcut.settings_group {
@@ -50,6 +58,7 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
             ShortcutGroup::Thread => 1,
             ShortcutGroup::NewThread => 2,
             ShortcutGroup::Review => 3,
+            ShortcutGroup::SavedPrompts => 4,
         };
         let short = shortcut
             .action
@@ -66,9 +75,20 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
                 kg_domain::KeyPlatform::host(),
             )),
             overridden: keymap.binding(shortcut.name).is_some(),
+            shadowed: warnings
+                .iter()
+                .filter(|(left, right)| left == shortcut.name || right == shortcut.name)
+                .map(|(left, right)| {
+                    if left == shortcut.name {
+                        right.clone()
+                    } else {
+                        left.clone()
+                    }
+                })
+                .collect(),
         });
     }
-    let mut out: Vec<Group> = ["Window", "Thread", "New thread", "Review"]
+    let mut out: Vec<Group> = ["Window", "Thread", "New thread", "Review", "Saved prompts"]
         .into_iter()
         .zip(built_in)
         .enumerate()
@@ -99,7 +119,8 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
                     id: format!("plugin-{}-{}", plugin.0, command.id),
                     title: command.title.clone(),
                     keys,
-                    overridden: false,
+                    overridden: command.source == KeySource::Saved,
+                    shadowed: Vec::new(),
                 };
                 shortcut_row(kagan, &shortcut, &refused, &labels, window, cx)
             })
@@ -109,6 +130,7 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
             false,
         ));
     }
+    out.push(super::keymap_file::group(window, cx));
     out
 }
 
@@ -186,6 +208,15 @@ fn shortcut_row(
             .filter(|refused| matches!(&refused.why, Why::Taken(by) if *by == action))
             .map(|refused| format!("{} also wants this key.", label(labels, &refused.action))),
     );
+    if !shortcut.keys.is_empty() {
+        notes.extend(shortcut.shadowed.iter().map(|other| {
+            format!(
+                "{} is also {}. The deeper surface wins.",
+                crate::kagan::controls::keys_text(&shortcut.keys),
+                label(labels, other)
+            )
+        }));
+    }
     if let Some((_, fault)) = kagan
         .settings
         .keyboard
@@ -201,12 +232,13 @@ fn shortcut_row(
         .recording
         .as_ref()
         .is_some_and(|(recording, _)| *recording == action);
-    let control = controls(shortcut, &action, recording, window, cx);
+    let control = controls(kagan, shortcut, &action, recording, window, cx);
     row(&shortcut.id, &shortcut.title, &notes.join(" "), control)
 }
 
 // One button, Bind, Change or Cancel, keeps its id, so keyboard focus stays on it while it waits.
 fn controls(
+    kagan: &Kagan,
     shortcut: &Shortcut,
     action: &str,
     recording: bool,
@@ -215,8 +247,17 @@ fn controls(
 ) -> AnyElement {
     let id = &shortcut.id;
     let muted = cx.theme().muted_foreground;
+    let waiting = recording && kagan.settings.keyboard.first.is_some();
     let line = h_flex().gap_1().items_center();
-    let line = if recording {
+    let line = if waiting {
+        line.child(status(
+            id,
+            "Press the next key",
+            "Press the next key…",
+            muted,
+            cx,
+        ))
+    } else if recording {
         line.child(status(id, "Press a key", "Press a key…", muted, cx))
     } else if shortcut.keys.is_empty() {
         line.child(status(id, "Not set", "Not set", muted, cx))
@@ -255,7 +296,7 @@ fn controls(
             window,
             cx,
             move |this, _, cx| {
-                this.save_shortcut(action.clone(), None, cx);
+                this.save_shortcut(action.clone(), None, false, cx);
             },
         ))
     } else {
@@ -271,6 +312,28 @@ fn controls(
             cx,
             move |this, _, cx| {
                 this.reset_shortcut(action.clone(), cx);
+            },
+        ))
+    } else {
+        line
+    };
+    let replace = kagan
+        .settings
+        .keyboard
+        .replace
+        .as_ref()
+        .filter(|(fault, _)| fault == action)
+        .map(|(_, key)| key.clone());
+    let line = if let Some(key) = replace.filter(|_| !recording) {
+        let action = action.to_owned();
+        line.child(button(
+            id,
+            "replace",
+            "Replace",
+            window,
+            cx,
+            move |this, _, cx| {
+                this.save_shortcut(action.clone(), Some(key.clone()), true, cx);
             },
         ))
     } else {
@@ -295,7 +358,7 @@ fn status(
         .child(text)
 }
 
-fn button(
+pub(super) fn button(
     id: &str,
     name: &str,
     label: &str,
@@ -367,18 +430,17 @@ impl Kagan {
         let kagan = cx.entity().downgrade();
         let here = window.window_handle();
         let intercept = cx.intercept_keystrokes(move |event, window, cx| {
-            let key = &event.keystroke;
             if window.window_handle() != here
                 || matches!(
-                    key.key.as_str(),
+                    event.keystroke.key.as_str(),
                     "shift" | "control" | "alt" | "platform" | "function"
                 )
             {
                 return;
             }
-            let key = key.clone();
+            let key = event.keystroke.clone();
             if kagan
-                .update(cx, |this, cx| this.finish_shortcut(&key, cx))
+                .update(cx, |this, cx| this.record_key(&key, cx))
                 .unwrap_or(false)
             {
                 cx.stop_propagation();
@@ -386,61 +448,125 @@ impl Kagan {
         });
         self.settings.keyboard = Recorder {
             recording: Some((action, intercept)),
-            fault: None,
+            ..Recorder::default()
         };
         cx.notify();
     }
 
-    // A key pressed after Settings closed some other way still reaches the window.
-    fn finish_shortcut(&mut self, key: &Keystroke, cx: &mut Context<Self>) -> bool {
-        let Some((action, _)) = self.settings.keyboard.recording.take() else {
+    // A key pressed after Settings closed some other way still reaches the window. The first key
+    // waits a second for a second one, so a two-key chord can be recorded.
+    fn record_key(&mut self, key: &Keystroke, cx: &mut Context<Self>) -> bool {
+        let Some((action, _)) = self.settings.keyboard.recording.as_ref() else {
             return false;
         };
+        let action = action.clone();
         cx.notify();
         if !self.in_settings() {
             return false;
         }
         let text = key.unparse(kg_core::host_os());
-        if text != "escape" {
-            self.save_shortcut(action, Some(text), cx);
+        if text == "escape" {
+            self.recording_off();
+            cx.notify();
+            return true;
         }
+        let Some(first) = self.settings.keyboard.first.take() else {
+            self.settings.keyboard.first = Some(text);
+            self.settings.keyboard.epoch = self.settings.keyboard.epoch.wrapping_add(1);
+            let epoch = self.settings.keyboard.epoch;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(1))
+                    .await;
+                _ = this.update(cx, |this, cx| {
+                    if this.settings.keyboard.epoch == epoch
+                        && this.settings.keyboard.first.is_some()
+                    {
+                        this.finish_recording(cx);
+                    }
+                });
+            })
+            .detach();
+            cx.notify();
+            return true;
+        };
+        self.recording_off();
+        self.save_shortcut(action, Some(format!("{first} {text}")), false, cx);
         true
+    }
+
+    fn finish_recording(&mut self, cx: &mut Context<Self>) {
+        let Some((action, _)) = self.settings.keyboard.recording.take() else {
+            return;
+        };
+        let first = self.settings.keyboard.first.take().unwrap_or_default();
+        if !first.is_empty() {
+            self.save_shortcut(action, Some(first), false, cx);
+        }
+        cx.notify();
+    }
+
+    fn recording_off(&mut self) {
+        self.settings.keyboard.recording = None;
+        self.settings.keyboard.first = None;
     }
 
     fn reset_shortcut(&mut self, action: String, cx: &mut Context<Self>) {
         self.settings.keyboard.fault = None;
-        save(
+        self.settings.keyboard.replace = None;
+        let task = Workspace::dispatch(
             Op::Keymap(KeymapOp::Set {
                 action,
                 key: String::new(),
                 reset: true,
+                replace: false,
             }),
             cx,
         );
+        cx.spawn(async move |this, cx| {
+            _ = task.await;
+            _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
     }
 
-    fn save_shortcut(&mut self, action: String, key: Option<String>, cx: &mut Context<Self>) {
+    fn save_shortcut(
+        &mut self,
+        action: String,
+        key: Option<String>,
+        replace: bool,
+        cx: &mut Context<Self>,
+    ) {
         let op = match key.clone() {
             Some(key) => KeymapOp::Set {
                 action: action.clone(),
                 key,
                 reset: false,
+                replace,
             },
             None => KeymapOp::Remove {
                 action: action.clone(),
             },
         };
         self.settings.keyboard.fault = None;
+        self.settings.keyboard.replace = None;
         let saved = Workspace::dispatch(Op::Keymap(op), cx);
         cx.spawn(async move |this, cx| {
             let result = saved.await;
             this.update(cx, |this, cx| {
                 let message = match result {
-                    Err(OpError::Conflict(action)) => taken(
-                        key.as_deref().unwrap_or_default(),
-                        &label(&labels(cx), &action),
-                    ),
-                    Ok(_) => return,
+                    Err(OpError::Conflict(owner)) => {
+                        this.settings.keyboard.replace =
+                            key.clone().map(|key| (action.clone(), key));
+                        taken(
+                            key.as_deref().unwrap_or_default(),
+                            &label(&labels(cx), &owner),
+                        )
+                    }
+                    Ok(_) => {
+                        cx.notify();
+                        return;
+                    }
                     Err(error) => error.to_string(),
                 };
                 this.settings.keyboard.fault = Some((action, message));

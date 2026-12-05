@@ -2,10 +2,12 @@ use std::path::Path;
 
 use gpui_kit::TestAppContext;
 use kg_core::Workspace;
-use kg_domain::{KeymapOp, Op, OpResult, Plugin, PluginId, PluginOp};
+use kg_domain::{KeymapOp, Op, OpError, OpResult, Plugin, PluginId, PluginOp};
 use serde_json::{Value, json};
 
-use super::{aria_label, keyboard_with_navigator, keycap, nav, nav_note, plugin_keys, run_op};
+use super::{
+    aria_label, keyboard_with_navigator, keycap, nav, nav_note, plugin_keys, run_op, try_op,
+};
 use crate::tests::kagan::{
     NAVIGATOR, chord, click, focused_of, open, open_with_plugins_then, plugin_log, present,
     press_key, shows, wait_until,
@@ -67,12 +69,47 @@ fn two_plugins_that_want_one_key_both_say_so(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_built_in_cannot_take_a_plugin_command_key(cx: &mut TestAppContext) {
+    let (_window, _data) = keyboard_with_navigator(cx);
+    let refused = try_op(
+        cx,
+        Op::Keymap(KeymapOp::Set {
+            action: "NewThread".into(),
+            key: "secondary-alt-y".into(),
+            reset: false,
+            replace: false,
+        }),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(refused, OpError::Conflict(ref owner) if owner == &format!("{NAVIGATOR}:show")),
+        "{refused}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_saved_plugin_key_offers_reset(cx: &mut TestAppContext) {
+    let (window, _data) = keyboard_with_navigator(cx);
+    click(cx, window, &format!("setting-row-plugin-{NAVIGATOR}-show"));
+    click(cx, window, &format!("{}-key", nav("show")));
+    cx.simulate_keystrokes(window, "f3");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1100));
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        present(cx, window, &format!("{}-reset", nav("show")))
+    });
+}
+
+#[gpui_kit::test]
 fn a_key_the_program_needs_is_not_saved(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
     click(cx, window, &format!("setting-row-plugin-{NAVIGATOR}-probe"));
     for key in ["a", "ctrl-c"] {
         click(cx, window, &format!("{}-key", nav("probe")));
         cx.simulate_keystrokes(window, key);
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(1100));
         cx.run_until_parked();
         assert_eq!(
             aria_label(cx, window, &nav("probe")).as_deref(),
@@ -228,6 +265,9 @@ fn change_on_a_review_shortcut_saves_it_under_its_keymap_name(cx: &mut TestAppCo
     click(cx, window, "setting-row-NextChange");
     click(cx, window, "shortcut-NextChange-key");
     cx.simulate_keystrokes(window, "f9");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1100));
+    cx.run_until_parked();
     wait_until(cx, |cx| {
         aria_label(cx, window, "shortcut-NextChange") == Some(keycap("f9"))
     });
@@ -235,7 +275,7 @@ fn change_on_a_review_shortcut_saves_it_under_its_keymap_name(cx: &mut TestAppCo
     let OpResult::Setting(keys) = cx.foreground_executor().block_test(get).unwrap() else {
         panic!("the keymap")
     };
-    assert_eq!(keys["shared"]["NextHunk"], "f9");
+    assert_eq!(keys["bindings"]["review"]["NextHunk"], "f9");
     assert_eq!(aria_label(cx, window, "setting-row-NextChange-note"), None);
 }
 
@@ -258,6 +298,9 @@ fn the_key_button_keeps_focus_while_it_waits_and_after(cx: &mut TestAppContext) 
     assert_eq!(aria_label(cx, window, &button).as_deref(), Some("Cancel"));
     assert_eq!(focused_of(cx, window, &button), Some(true));
     cx.simulate_keystrokes(window, "f8");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1100));
+    cx.run_until_parked();
     wait_until(cx, |cx| {
         aria_label(cx, window, &button).as_deref() == Some("Change")
     });
@@ -311,6 +354,7 @@ fn a_saved_key_wins_over_a_plugin_installed_later(cx: &mut TestAppContext) {
             action: format!("{ZZ}:run"),
             key: "f8".into(),
             reset: false,
+            replace: false,
         }),
     );
     // aa sorts first, and its manifest asks for the same key.

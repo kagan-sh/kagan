@@ -10,6 +10,7 @@ mod installed;
 mod render;
 pub(in crate::kagan) use installed::update_outcome;
 mod keyboard;
+mod keymap_file;
 mod nav;
 mod pages;
 mod plugins;

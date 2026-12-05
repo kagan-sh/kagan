@@ -154,6 +154,261 @@ async fn a_theme_set_after_the_migration_stays(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn a_shortcut_is_saved_in_the_keymap_file(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    op(
+        Op::Keymap(KeymapOp::Set {
+            action: "NewThread".into(),
+            key: "secondary-j".into(),
+            reset: false,
+            replace: false,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let path = fixture.dir.path().join("keymap.json");
+    let text = std::fs::read_to_string(&path).expect("the keymap file is written");
+    let saved: Keymap = serde_json::from_str(&text).expect("the keymap file is JSON");
+    assert_eq!(saved.version, KEYMAP_VERSION);
+    assert_eq!(
+        saved.binding("NewThread"),
+        Some(
+            crate::parse_key("secondary-j")
+                .unwrap()
+                .unparse(crate::host_os())
+                .as_str()
+        )
+    );
+}
+
+#[gpui_kit::test]
+async fn the_old_settings_map_migrates_to_the_file_once(cx: &mut TestAppContext) {
+    let fixture = Fixture::seeded(cx, |store| {
+        store
+            .set_setting(
+                "keymap",
+                &json!({ "shared": { "NewThread": "secondary-j" } }),
+            )
+            .unwrap();
+    })
+    .await;
+    let path = fixture.dir.path().join("keymap.json");
+    let saved: Keymap =
+        serde_json::from_str(&std::fs::read_to_string(&path).expect("migrated")).unwrap();
+    assert_eq!(saved.binding("NewThread"), Some("secondary-j"));
+    let binding = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .keymap()
+            .binding("NewThread")
+            .map(str::to_owned)
+    });
+    assert_eq!(binding.as_deref(), Some("secondary-j"));
+}
+
+#[test]
+fn a_key_in_another_context_is_not_a_collision() {
+    let overrides = Keymap::default();
+    assert_eq!(
+        crate::settings::keymap_conflict("NextHunk", "secondary-b", &overrides, KeyPlatform::Mac),
+        None,
+        "a review key may take a window key"
+    );
+    assert_eq!(
+        crate::settings::keymap_conflict(
+            "ToggleSidebar",
+            "secondary-n",
+            &overrides,
+            KeyPlatform::Mac
+        ),
+        Some("NewThread".into()),
+        "two window keys cannot take one key"
+    );
+}
+
+#[gpui_kit::test]
+async fn a_built_in_takes_a_two_key_chord(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    op(
+        Op::Keymap(KeymapOp::Set {
+            action: "NewThread".into(),
+            key: "secondary-k secondary-n".into(),
+            reset: false,
+            replace: false,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let saved = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .keymap()
+            .binding("NewThread")
+            .map(str::to_owned)
+    });
+    assert_eq!(
+        saved.as_deref().map(|key| key.split_whitespace().count()),
+        Some(2)
+    );
+    assert!(fixture.dir.path().join("keymap.json").exists());
+}
+
+#[gpui_kit::test]
+async fn import_replaces_every_override_and_reset_drops_a_context(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    op(
+        Op::Keymap(KeymapOp::Set {
+            action: "NewThread".into(),
+            key: "f10".into(),
+            reset: false,
+            replace: false,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    op(
+        Op::Keymap(KeymapOp::Set {
+            action: "NextHunk".into(),
+            key: "f9".into(),
+            reset: false,
+            replace: false,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let copy = fixture.dir.path().join("export.json");
+    op(
+        Op::Keymap(KeymapOp::Export {
+            path: Some(copy.clone()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&copy).unwrap(),
+        std::fs::read_to_string(fixture.dir.path().join("keymap.json")).unwrap()
+    );
+    let imported = json!({
+        "version": 1,
+        "bindings": { "window": { "ToggleSidebar": "f10" } }
+    });
+    let path = fixture.dir.path().join("import.json");
+    std::fs::write(&path, serde_json::to_string_pretty(&imported).unwrap()).unwrap();
+    let OpResult::Warnings(diff) = op(
+        Op::Keymap(KeymapOp::Import {
+            file: Some(path.clone()),
+            force: false,
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("import");
+    };
+    assert_eq!(
+        diff,
+        [
+            "NewThread: f10 -> not set",
+            "NextHunk: f9 -> not set",
+            "ToggleSidebar: not set -> f10"
+        ]
+    );
+    let OpResult::Setting(_) = op(
+        Op::Keymap(KeymapOp::Set {
+            action: "NextHunk".into(),
+            key: "f9".into(),
+            reset: false,
+            replace: false,
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("set");
+    };
+    op(
+        Op::Keymap(KeymapOp::Reset {
+            context: Some(KeyContext::Review),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let binding = cx.update(|cx| {
+        let map = Workspace::global(cx).read(cx).keymap().clone();
+        (
+            map.binding("ToggleSidebar").map(str::to_owned),
+            map.binding("NextHunk").map(str::to_owned),
+        )
+    });
+    assert_eq!(binding.0, Some("f10".into()));
+    assert_eq!(binding.1, None);
+}
+
+#[gpui_kit::test]
+async fn import_refuses_a_collision_unless_forced(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let path = fixture.dir.path().join("clash.json");
+    let clashing = json!({
+        "version": 1,
+        "bindings": { "window": { "NewThread": "secondary-b" } }
+    });
+    std::fs::write(&path, serde_json::to_string_pretty(&clashing).unwrap()).unwrap();
+    let refused = op(
+        Op::Keymap(KeymapOp::Import {
+            file: Some(path.clone()),
+            force: false,
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(refused, OpError::Conflict(ref line) if line.starts_with("cmd-b:")),
+        "{refused}"
+    );
+    op(
+        Op::Keymap(KeymapOp::Import {
+            file: Some(path),
+            force: true,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let binding = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .keymap()
+            .binding("NewThread")
+            .map(str::to_owned)
+    });
+    assert_eq!(binding.as_deref(), Some("secondary-b"));
+}
+
+#[gpui_kit::test]
+async fn the_keymap_file_reloads_without_a_restart(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let path = fixture.dir.path().join("keymap.json");
+    let edited = json!({ "version": 1, "bindings": { "window": { "NewThread": "f11" } } });
+    std::fs::write(&path, serde_json::to_string_pretty(&edited).unwrap()).unwrap();
+    fixture.workspace.update(cx, Workspace::reload_keymap);
+    let binding = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .keymap()
+            .binding("NewThread")
+            .map(str::to_owned)
+    });
+    assert_eq!(binding.as_deref(), Some("f11"));
+}
+
+#[gpui_kit::test]
 async fn a_saved_shortcut_is_kept_and_announced(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let announced = std::rc::Rc::new(std::cell::Cell::new(false));
@@ -173,6 +428,7 @@ async fn a_saved_shortcut_is_kept_and_announced(cx: &mut TestAppContext) {
             action: "NewThread".into(),
             key: "secondary-j".into(),
             reset: false,
+            replace: false,
         }),
         cx,
     )
@@ -205,6 +461,7 @@ async fn shortcut_keys_are_checked_before_they_are_saved(cx: &mut TestAppContext
                 action: "NewThread".into(),
                 key: key.into(),
                 reset: false,
+                replace: false,
             }),
             cx,
         )
@@ -224,6 +481,7 @@ async fn shortcut_keys_are_checked_before_they_are_saved(cx: &mut TestAppContext
                 action: "NewThread".into(),
                 key: key.into(),
                 reset: false,
+                replace: false,
             }),
             cx,
         )
@@ -244,6 +502,7 @@ async fn a_plain_key_or_a_bare_ctrl_is_refused_by_the_command_line_too(cx: &mut 
                 action: "ToggleSidebar".into(),
                 key: key.into(),
                 reset: false,
+                replace: false,
             }),
             cx,
         )
@@ -276,7 +535,7 @@ fn every_default_shortcut_is_a_key_the_save_path_accepts() {
         // The chat row's Escape is the plain key a window row must not take. A prefixed default
         // is a sequence, so each key is judged in turn.
         for (at, key) in chord.split_whitespace().enumerate() {
-            crate::settings::chord_at(key, at == 0, shortcut.scope)
+            crate::settings::chord_at(key, at == 0, shortcut.scope.context())
                 .unwrap_or_else(|error| panic!("{}: {error}", shortcut.name));
         }
     }
@@ -302,8 +561,12 @@ fn every_fixed_window_key_is_refused_as_another_shortcut_s_key() {
 #[test]
 fn an_unreadable_saved_chord_is_judged_as_its_default() {
     let mut overrides = Keymap::default();
-    overrides.set("NewThread".into(), "new-thread".into());
-    overrides.set("ToggleSidebar".into(), "secondary-n".into());
+    overrides.set("NewThread".into(), KeyContext::Window, "new-thread".into());
+    overrides.set(
+        "ToggleSidebar".into(),
+        KeyContext::Window,
+        "secondary-n".into(),
+    );
     assert_eq!(
         crate::settings::collisions(&overrides, KeyPlatform::Mac),
         ["cmd-n: NewThread and ToggleSidebar"]
@@ -375,10 +638,8 @@ fn the_checker_judges_a_shared_chord_by_the_context_it_binds_in() {
                 {
                     continue;
                 }
-                let expected = left
-                    .scope
-                    .can_overlap(right.scope)
-                    .then(|| left.name.to_owned());
+                let expected =
+                    (left.scope.context() == right.scope.context()).then(|| left.name.to_owned());
                 assert_eq!(
                     crate::settings::keymap_conflict(
                         right.name,
@@ -417,7 +678,7 @@ fn a_chat_key_and_a_review_key_may_share_one_chord() {
 #[test]
 fn a_saved_chord_that_takes_another_default_is_a_collision() {
     let mut overrides = Keymap::default();
-    overrides.set("NewThread".into(), "secondary-b".into());
+    overrides.set("NewThread".into(), KeyContext::Window, "secondary-b".into());
     let found = crate::settings::collisions(&overrides, KeyPlatform::Mac);
     assert_eq!(found, ["cmd-b: NewThread and ToggleSidebar"]);
 }
@@ -425,7 +686,11 @@ fn a_saved_chord_that_takes_another_default_is_a_collision() {
 #[test]
 fn a_saved_sequence_that_starts_with_another_default_is_a_collision() {
     let mut overrides = Keymap::default();
-    overrides.set("NewThread".into(), "secondary-shift-p secondary-x".into());
+    overrides.set(
+        "NewThread".into(),
+        KeyContext::Window,
+        "secondary-shift-p secondary-x".into(),
+    );
     let found = crate::settings::collisions(&overrides, KeyPlatform::Mac);
     assert_eq!(found, ["cmd-shift-p: NewThread and OpenCommandList"]);
 }
@@ -433,7 +698,11 @@ fn a_saved_sequence_that_starts_with_another_default_is_a_collision() {
 #[test]
 fn a_collision_is_judged_on_the_machines_keys() {
     let mut overrides = Keymap::default();
-    overrides.set("NewThread".into(), "ctrl-shift-up".into());
+    overrides.set(
+        "NewThread".into(),
+        KeyContext::Window,
+        "ctrl-shift-up".into(),
+    );
     assert!(
         crate::settings::collisions(&overrides, KeyPlatform::Mac).is_empty(),
         "Ctrl+Shift+Up is not Bigger on macOS"
@@ -559,6 +828,7 @@ async fn a_built_in_shortcut_can_lose_its_key_and_reset_brings_it_back(cx: &mut 
             action: "NewThread".into(),
             key: "secondary-j".into(),
             reset: false,
+            replace: false,
         }),
         cx,
     )
@@ -569,6 +839,7 @@ async fn a_built_in_shortcut_can_lose_its_key_and_reset_brings_it_back(cx: &mut 
             action: "NewThread".into(),
             key: String::new(),
             reset: true,
+            replace: false,
         }),
         cx,
     )

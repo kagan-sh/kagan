@@ -379,6 +379,7 @@ fn approved_areas_dispatch_core_and_keep_database_transactions(cx: &mut TestAppC
                 action: format!("{ID}:ping"),
                 key: "ctrl-alt-o".into(),
                 reset: false,
+                replace: false,
             })
         )
         .unwrap(),
@@ -518,6 +519,7 @@ fn keymap_sets_removes_and_reads_plugin_keys_and_they_survive_reload(cx: &mut Te
             action: format!("{ID}:{command}"),
             key: key.into(),
             reset: false,
+            replace: false,
         })
     };
     let remove = |command: &str| {
@@ -577,6 +579,7 @@ fn keymap_sets_removes_and_reads_plugin_keys_and_they_survive_reload(cx: &mut Te
             action: format!("{ID}:other"),
             key: String::new(),
             reset: true,
+            replace: false,
         }),
     )
     .unwrap();

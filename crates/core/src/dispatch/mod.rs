@@ -294,7 +294,7 @@ pub(crate) fn serialized(op: &Op) -> bool {
             | EnvironmentOp::Setup { .. },
         )
         | Op::Theme(ThemeOp::Get | ThemeOp::New { .. } | ThemeOp::Folder)
-        | Op::Keymap(KeymapOp::Get | KeymapOp::Check { .. })
+        | Op::Keymap(KeymapOp::Get | KeymapOp::Check { .. } | KeymapOp::Export { path: None })
         | Op::Preference(PreferenceOp::Get { .. })
         | Op::Instructions(kg_domain::InstructionsOp::Get { .. })
         | Op::Plugin(_)
@@ -319,7 +319,13 @@ pub(crate) fn serialized(op: &Op) -> bool {
             | EnvironmentOp::Remove { .. },
         )
         | Op::Theme(ThemeOp::Set { .. })
-        | Op::Keymap(KeymapOp::Set { .. } | KeymapOp::Remove { .. })
+        | Op::Keymap(
+            KeymapOp::Set { .. }
+            | KeymapOp::Remove { .. }
+            | KeymapOp::Export { path: Some(_) }
+            | KeymapOp::Import { .. }
+            | KeymapOp::Reset { .. },
+        )
         | Op::Preference(PreferenceOp::Set { .. })
         | Op::Instructions(
             kg_domain::InstructionsOp::Set { .. } | kg_domain::InstructionsOp::Clear { .. },
@@ -363,6 +369,9 @@ pub(crate) async fn forward(
         (None, PluginRequest::Logs) => Ok(OpResult::PluginLogs(Vec::new())),
         (None, PluginRequest::Keymap(PluginKeymap::Get)) => {
             Ok(OpResult::Setting(serde_json::json!({})))
+        }
+        (None, PluginRequest::Keymap(PluginKeymap::Conflict { .. })) => {
+            Ok(OpResult::Text(String::new()))
         }
         (None, PluginRequest::Plugin(..) | PluginRequest::Keymap(_)) => {
             Err(OpError::Invalid("plugin host is not available".into()))

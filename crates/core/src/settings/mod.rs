@@ -1,15 +1,25 @@
+mod keymap;
 pub(crate) mod keys;
 
-use gpui_kit::{AppContext as _, AsyncApp, WeakEntity};
-use kg_domain::{
-    KeyPlatform, KeymapAction, KeymapOp, OpError, OpResult, PluginKeymap, PreferenceOp, SHORTCUTS,
-    Shortcut, ShortcutScope, Slot, ThemeOp, ThemeSettings, prefs,
-};
+#[cfg(test)]
+pub(crate) use keymap::{chord_at, collisions, keymap_conflict};
+pub(crate) use keymap::{keymap, read_keymap_file, remember_keymap};
+pub use keymap::{keymap_file, keymap_warnings};
 
+use gpui_kit::{AppContext as _, AsyncApp, WeakEntity};
+use kg_domain::{OpError, OpResult, PreferenceOp, Slot, ThemeOp, ThemeSettings, prefs};
+
+use crate::Workspace;
 use crate::host::database::{Database, Result};
-use crate::settings::keys::{PROGRAM_KEY, for_window, os, parse_for};
 use crate::workspace::closed;
-use crate::{PluginRequest, Workspace};
+
+fn function_key(name: &str) -> bool {
+    name.strip_prefix('f').is_some_and(|number| {
+        !number.starts_with('0')
+            && number.bytes().all(|byte| byte.is_ascii_digit())
+            && matches!(number.parse::<u8>(), Ok(1..=35))
+    })
+}
 
 pub(crate) async fn theme(
     this: &WeakEntity<Workspace>,
@@ -56,8 +66,6 @@ pub(crate) async fn theme(
         }
     }
 }
-
-const KEYMAP: &str = "keymap";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -258,262 +266,6 @@ fn known_preference(key: &str) -> Result<()> {
     kind(key)
         .map(|_| ())
         .ok_or_else(|| OpError::Invalid(format!("unknown preference {key}")))
-}
-
-pub(crate) async fn keymap(
-    this: &WeakEntity<Workspace>,
-    database: Database,
-    op: KeymapOp,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    match op {
-        KeymapOp::Get => {
-            let mut value = serde_json::to_value(load_keymap(&database).await?)?;
-            let OpResult::Setting(plugins) =
-                crate::dispatch::forward(this, PluginRequest::Keymap(PluginKeymap::Get), cx)
-                    .await?
-            else {
-                return Err(OpError::Failed("plugin shortcuts could not be read".into()));
-            };
-            value["plugins"] = plugins;
-            Ok(OpResult::Setting(value))
-        }
-        KeymapOp::Check { platform } => {
-            let platform = platform.unwrap_or_else(KeyPlatform::host);
-            let collisions = collisions(&load_keymap(&database).await?, platform);
-            let stdout = if collisions.is_empty() {
-                "No collisions.\n".to_owned()
-            } else {
-                format!("{}\n", collisions.join("\n"))
-            };
-            Ok(OpResult::Cli {
-                exit_code: i32::from(!collisions.is_empty()),
-                stdout,
-                stderr: String::new(),
-            })
-        }
-        KeymapOp::Set { action, key, reset } => match KeymapAction::parse(&action)? {
-            KeymapAction::Plugin { .. } => {
-                let key = if reset { key } else { sequence(&key)? };
-                let op = PluginKeymap::Set { action, key, reset };
-                crate::dispatch::forward(this, PluginRequest::Keymap(op), cx).await
-            }
-            KeymapAction::BuiltIn(shortcut) => {
-                set_built_in(this, &database, shortcut, &key, reset, cx).await
-            }
-        },
-        KeymapOp::Remove { action } => match KeymapAction::parse(&action)? {
-            KeymapAction::Plugin { .. } => {
-                crate::dispatch::forward(
-                    this,
-                    PluginRequest::Keymap(PluginKeymap::Remove { action }),
-                    cx,
-                )
-                .await
-            }
-            KeymapAction::BuiltIn(shortcut) => {
-                let mut overrides = load_keymap(&database).await?;
-                overrides.unbind(shortcut.name.to_owned());
-                store_keymap(this, &database, &overrides, cx).await
-            }
-        },
-    }
-}
-
-async fn set_built_in(
-    this: &WeakEntity<Workspace>,
-    database: &Database,
-    shortcut: &Shortcut,
-    key: &str,
-    reset: bool,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    let mut overrides = load_keymap(database).await?;
-    if reset {
-        overrides.reset(shortcut.name);
-    } else {
-        let key = chord(key, shortcut.scope)?;
-        if let Some(conflict) =
-            keymap_conflict(shortcut.name, &key, &overrides, KeyPlatform::host())
-        {
-            return Err(OpError::Conflict(conflict));
-        }
-        overrides.set(shortcut.name.to_owned(), key);
-    }
-    store_keymap(this, database, &overrides, cx).await
-}
-
-async fn store_keymap(
-    this: &WeakEntity<Workspace>,
-    database: &Database,
-    overrides: &kg_domain::Keymap,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    let value = serde_json::to_value(overrides)?;
-    database
-        .call(move |store| store.set_setting(KEYMAP, &value))
-        .await?;
-    remember_keymap(this, cx).await?;
-    Ok(OpResult::Setting(serde_json::json!({ "ok": true })))
-}
-
-pub(crate) async fn remember_keymap(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
-    let database = crate::workspace::database(this, cx)?;
-    let overrides = load_keymap(&database).await?;
-    this.update(cx, |workspace, cx| {
-        workspace.set_keymap(overrides);
-        cx.emit(crate::WorkspaceEvent::Changed);
-        cx.notify();
-    })
-    .map_err(closed)?;
-    Ok(())
-}
-
-async fn load_keymap(database: &Database) -> Result<kg_domain::Keymap> {
-    let value = database.call(|store| store.setting(KEYMAP)).await?;
-    kg_domain::Keymap::from_setting(value).map_err(|error| OpError::Failed(error.to_string()))
-}
-
-fn sequence(key: &str) -> Result<String> {
-    if key.trim().is_empty() {
-        return Err(OpError::Invalid("key cannot be empty".into()));
-    }
-    key.split_whitespace()
-        .enumerate()
-        .map(|(at, key)| chord_at(key, at == 0, ShortcutScope::Window))
-        .collect::<Result<Vec<_>>>()
-        .map(|keys| keys.join(" "))
-}
-
-pub(crate) fn chord(key: &str, scope: ShortcutScope) -> Result<String> {
-    chord_at(key, true, scope)
-}
-
-// Only a window shortcut's first key must stay clear of the program; a key scoped to a surface
-// where the terminal is not listening may be plain, and a later key of a sequence is typed while
-// its chord is pending.
-pub(crate) fn chord_at(key: &str, first: bool, scope: ShortcutScope) -> Result<String> {
-    if key.trim().is_empty() {
-        return Err(OpError::Invalid("key cannot be empty".into()));
-    }
-    let parsed = crate::parse_key(key).map_err(|error| OpError::Invalid(error.to_string()))?;
-    let name = parsed.key.as_str();
-    let letter_or_mark = name.chars().count() == 1
-        && name
-            .chars()
-            .all(|ch| ch.is_alphanumeric() || ch.is_ascii_punctuation());
-    let valid = letter_or_mark
-        || matches!(
-            name,
-            "enter"
-                | "tab"
-                | "space"
-                | "backspace"
-                | "delete"
-                | "escape"
-                | "left"
-                | "right"
-                | "up"
-                | "down"
-                | "home"
-                | "end"
-                | "pageup"
-                | "pagedown"
-                | "insert"
-        )
-        || function_key(name);
-    if !valid || parsed.key_char.is_some() {
-        return Err(OpError::Invalid(format!("unknown key {name}")));
-    }
-    if first && scope == ShortcutScope::Window && !for_window(&parsed) {
-        return Err(OpError::Invalid(PROGRAM_KEY.into()));
-    }
-    Ok(parsed.unparse(crate::host_os()))
-}
-
-fn function_key(name: &str) -> bool {
-    name.strip_prefix('f').is_some_and(|number| {
-        !number.starts_with('0')
-            && number.bytes().all(|byte| byte.is_ascii_digit())
-            && matches!(number.parse::<u8>(), Ok(1..=35))
-    })
-}
-
-pub(crate) fn keymap_conflict(
-    action: &str,
-    key: &str,
-    overrides: &kg_domain::Keymap,
-    platform: KeyPlatform,
-) -> Option<String> {
-    let entered = keys_for(key, platform)?;
-    let scope = SHORTCUTS
-        .iter()
-        .find(|shortcut| shortcut.name == action)
-        .map_or(kg_domain::ShortcutScope::Window, |shortcut| shortcut.scope);
-    let taken: Vec<_> = effective(overrides, platform)
-        .into_iter()
-        .filter(|(_, name, other)| name != action && scope.can_overlap(*other))
-        .map(|(keys, name, _)| (keys, name))
-        .collect();
-    kg_domain::conflict(&taken, &entered)
-}
-
-/// Every key the window binds: each built-in's saved override or its default for `platform`, and
-/// the fixed keys. An empty chord is left out, and a saved chord the machine cannot read falls
-/// back to the default, as the window does.
-fn effective(
-    overrides: &kg_domain::Keymap,
-    platform: KeyPlatform,
-) -> Vec<(Vec<String>, String, ShortcutScope)> {
-    let table = SHORTCUTS.iter().filter_map(|shortcut| {
-        let default = kg_domain::default_chord(shortcut.name, platform).unwrap_or_default();
-        let chord = match overrides.binding(shortcut.name) {
-            Some("") => return None,
-            Some(saved) if keys_for(saved, platform).is_some() => saved,
-            _ => &default,
-        };
-        keys_for(chord, platform).map(|keys| (keys, shortcut.name.to_owned(), shortcut.scope))
-    });
-    let fixed = kg_domain::FIXED_KEYS.iter().filter_map(|key| {
-        keys_for(key.chord(platform), platform)
-            .map(|keys| (keys, key.name.to_owned(), kg_domain::ShortcutScope::Window))
-    });
-    table.chain(fixed).collect()
-}
-
-fn keys_for(chord: &str, platform: KeyPlatform) -> Option<Vec<String>> {
-    if chord.trim().is_empty() {
-        return None;
-    }
-    chord
-        .split_whitespace()
-        .map(|key| {
-            parse_for(key, platform)
-                .ok()
-                .map(|key| key.unparse(os(platform)))
-        })
-        .collect()
-}
-
-pub(crate) fn collisions(overrides: &kg_domain::Keymap, platform: KeyPlatform) -> Vec<String> {
-    let bindings = effective(overrides, platform);
-    let mut found = Vec::new();
-    for (at, (keys, name, scope)) in bindings.iter().enumerate() {
-        for (other_keys, other, other_scope) in &bindings[at + 1..] {
-            if name != other
-                && scope.can_overlap(*other_scope)
-                && kg_domain::overlaps(keys, other_keys)
-            {
-                let short = if other_keys.starts_with(keys) {
-                    keys
-                } else {
-                    other_keys
-                };
-                found.push(format!("{}: {name} and {other}", short.join(" ")));
-            }
-        }
-    }
-    found
 }
 
 #[cfg(test)]

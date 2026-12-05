@@ -15,6 +15,8 @@ use kg_domain::{ThreadId, ThreadOp, ThreadStatus};
 use crate::kagan::Kagan;
 use crate::kagan::{ArchiveThread, StopThread, chord_for};
 
+use super::present;
+use super::value_of;
 #[cfg(unix)]
 use super::{
     cell_point, host_dimensions, press, release, run_program, selection, shown_row, thread_status,
@@ -45,8 +47,43 @@ fn off_macos_the_default_chord_stays_off_the_program_keys() {
         "ctrl-shift-k k"
     );
     let mut saved = Keymap::default();
-    saved.set("NewThread".into(), "ctrl-j".into());
+    saved.set(
+        "NewThread".into(),
+        kg_domain::KeyContext::Window,
+        "ctrl-j".into(),
+    );
     assert_eq!(chord_for("NewThread", &saved, KeyPlatform::Linux), "ctrl-j");
+}
+
+#[gpui_kit::test]
+fn a_waiting_chord_shows_its_first_key_in_the_strip(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let set = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Keymap(KeymapOp::Set {
+                action: "NewThread".into(),
+                key: "secondary-k secondary-n".into(),
+                reset: false,
+                replace: false,
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(set).unwrap();
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "cmd-k");
+    cx.run_until_parked();
+    assert!(present(cx, window, "activity-pending"), "no pending key");
+    assert_eq!(
+        value_of(cx, window, "activity-pending").as_deref(),
+        Some("⌘K…")
+    );
+    cx.simulate_keystrokes(window, "cmd-n");
+    cx.run_until_parked();
+    assert!(
+        !present(cx, window, "activity-pending"),
+        "the pending key stayed"
+    );
 }
 
 #[gpui_kit::test]
@@ -58,6 +95,7 @@ fn a_saved_shortcut_replaces_the_default(cx: &mut TestAppContext) {
                 action: "NewThread".into(),
                 key: "secondary-j".into(),
                 reset: false,
+                replace: false,
             }),
             cx,
         )
