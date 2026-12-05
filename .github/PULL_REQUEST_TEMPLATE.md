@@ -1,4 +1,4 @@
-Closes #<!-- one line per issue, owner/repo#n for another repo -->
+Closes #<!-- one line per issue, owner/repo#n for another repo; delete the line when the PR closes none -->
 
 ## What
 
