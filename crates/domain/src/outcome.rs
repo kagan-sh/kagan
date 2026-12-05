@@ -25,15 +25,3 @@ pub enum ChildOutcomeKind {
     Failed,
     Exited,
 }
-
-impl ChildOutcomeKind {
-    #[must_use]
-    pub fn word(self) -> &'static str {
-        match self {
-            Self::Done => "done",
-            Self::Asked => "asked",
-            Self::Failed => "failed",
-            Self::Exited => "exited",
-        }
-    }
-}

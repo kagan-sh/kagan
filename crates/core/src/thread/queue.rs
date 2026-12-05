@@ -147,7 +147,7 @@ pub(crate) async fn send(
         .update(cx, |workspace, _| workspace.queued(id).len())
         .map_err(closed)?;
     Ok(OpResult::Text(format!(
-        "Queued as {number}; {waiting} wait for the reply to end. Send it now with `kg thread steer {id} --message {number}`."
+        "Queued as {number}; {waiting} waiting. Send it now with `kg thread steer {id} --message {number}`."
     )))
 }
 

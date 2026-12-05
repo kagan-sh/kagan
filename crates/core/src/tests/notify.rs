@@ -225,6 +225,28 @@ async fn a_terminal_child_finish_lands_in_the_parents_inbox(cx: &mut TestAppCont
 }
 
 #[gpui_kit::test]
+async fn a_not_busy_wait_keeps_the_outcome_it_did_not_read(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;
+    let program = finishing(fixture.dir.path(), "finish");
+    let (child_id, _child_run) = child(&fixture, &program, &parent, false, cx).await;
+    wait_for_waiting(&child_id, 1, cx).await;
+    let waited = begin_wait(&child_id, 10_000, cx);
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    finish_wait(&waited, cx);
+    assert_eq!(outcome(&waited.await.unwrap()), WaitOutcome::NotBusy);
+    let outcomes = inbox(&parent, cx).await;
+    assert_eq!(
+        outcomes.len(),
+        1,
+        "a wait that did not return the end keeps the outcome: {outcomes:?}"
+    );
+    assert_eq!(outcomes[0].outcome, ChildOutcomeKind::Done);
+}
+
+#[gpui_kit::test]
 async fn a_question_is_an_asked_outcome_with_its_title(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;

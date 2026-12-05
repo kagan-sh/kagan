@@ -51,8 +51,9 @@ pub(crate) fn asked(
     at: kg_domain::Timestamp,
     cx: &mut Context<Workspace>,
 ) {
-    record(workspace, id, &Report::Asked(title.to_owned()), at, cx);
-    tell(workspace, id, "needs you", cx);
+    let report = Report::Asked(title.to_owned());
+    record(workspace, id, &report, at, cx);
+    tell(workspace, id, &sentence(&report), cx);
 }
 
 pub(crate) fn typed(workspace: &mut Workspace, id: &ThreadId, text: &str, now: Instant) {
@@ -65,7 +66,11 @@ pub(crate) fn typed(workspace: &mut Workspace, id: &ThreadId, text: &str, now: I
 
 pub(crate) fn reports_end(result: &OpResult) -> bool {
     match result {
-        OpResult::Wait(outcome) => *outcome != WaitOutcome::Timeout,
+        // `not-busy` and `timeout` report no end, so the outcome the wait did not return stays.
+        OpResult::Wait(outcome) => matches!(
+            outcome,
+            WaitOutcome::Waiting | WaitOutcome::Exited | WaitOutcome::Failed
+        ),
         OpResult::Event(Some(event)) => report(&[&event.kind]).is_some(),
         _ => false,
     }

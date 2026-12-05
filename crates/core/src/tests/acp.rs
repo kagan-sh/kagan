@@ -2477,7 +2477,7 @@ async fn a_send_while_the_agent_answers_waits_and_the_turn_end_sends_it_once(
         other => panic!("four did not wait: {other:?}"),
     };
     assert!(
-        told.starts_with("Queued as ") && told.contains("3 wait"),
+        told.starts_with("Queued as ") && told.contains("3 waiting"),
         "the caller is told how long the queue is: {told}"
     );
     op(

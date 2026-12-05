@@ -372,9 +372,7 @@ pub(crate) async fn choose(
         return Ok(());
     }
     let settled = wait_for(this, id, cx, |options: &[ThreadOption]| {
-        changed
-            .iter()
-            .all(|choice| options.iter().any(|option| option.value == choice.value))
+        all_set(options, &changed)
     })
     .await?;
     if settled.is_some() {
@@ -386,6 +384,16 @@ pub(crate) async fn choose(
         choice.id, choice.value
     ));
     failed(this, id, error, cx).await
+}
+
+// A choice is in force only when its own option has the value: two options can share a value, such
+// as `default`, and another option's value must not settle the wait.
+fn all_set(options: &[ThreadOption], changed: &[OptionChoice]) -> bool {
+    changed.iter().all(|choice| {
+        options
+            .iter()
+            .any(|option| option.id == choice.id && option.value == choice.value)
+    })
 }
 
 async fn offered(
@@ -486,12 +494,40 @@ async fn failed(
 
 #[cfg(test)]
 mod tests {
-    use kg_domain::{EnvironmentSpec, ProjectBranch, ThreadId};
+    use kg_domain::{EnvironmentSpec, OptionChoice, ProjectBranch, ThreadId, ThreadOption};
 
-    use super::worktree_branch;
+    use super::{all_set, worktree_branch};
 
     fn thread() -> ThreadId {
         ThreadId("thr_abc123".into())
+    }
+
+    fn option(id: &str, value: &str) -> ThreadOption {
+        ThreadOption {
+            id: id.into(),
+            name: id.into(),
+            category: None,
+            description: None,
+            value: value.into(),
+            values: Vec::new(),
+        }
+    }
+
+    fn choice(id: &str, value: &str) -> OptionChoice {
+        OptionChoice {
+            id: id.into(),
+            value: value.into(),
+        }
+    }
+
+    #[test]
+    fn a_choice_settles_only_when_its_own_option_has_the_value() {
+        let options = [option("model", "high"), option("effort", "default")];
+        assert!(
+            !all_set(&options, &[choice("model", "default")]),
+            "another option's `default` is not the model's"
+        );
+        assert!(all_set(&options, &[choice("effort", "default")]));
     }
 
     #[test]
