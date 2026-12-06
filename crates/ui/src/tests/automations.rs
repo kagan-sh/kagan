@@ -402,12 +402,15 @@ fn an_edit_that_leaves_the_time_alone_keeps_a_one_time_instant(cx: &mut TestAppC
     })
     .detach();
     cx.run_until_parked();
+    // Opened later, so only the stored instant keeps the run at the saved minute.
+    cx.executor()
+        .advance_clock(Duration::from_mins(5) + Duration::from_secs(31));
     let before = rows(cx).remove(0);
     open_page(cx, None);
     click(cx, window, &format!("automation-edit-{}", before.id));
     assert_eq!(
         value_of(cx, window, "automation-when").as_deref(),
-        Some("45"),
+        Some("40"),
         "the form shows how long is left"
     );
     click(cx, window, "automation-save");
