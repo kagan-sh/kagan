@@ -80,6 +80,7 @@ it, and Ctrl alone goes to the terminal program except the few chords the window
 | Cmd+Shift+R | Ctrl+Shift+R | Restore thread | The window |
 | F2 | F2 | Rename thread… | The window |
 | Not set | Not set | Save diagnostics | The window |
+| Cmd+Shift+C | Ctrl+Shift+C | Copy thread ID | The window |
 
 ## New thread keys
 

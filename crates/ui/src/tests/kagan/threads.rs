@@ -388,6 +388,7 @@ fn the_thread_actions_items_are_named_and_activate_through_kg_ui(cx: &mut TestAp
         Some(gpui_kit::Role::MenuItem)
     );
     assert_eq!(label(cx, window, "thread-archive"), "Archive");
+    assert_eq!(label(cx, window, "thread-copy-id"), "Copy thread ID");
 
     click(cx, window, "thread-pin");
     wait_until(cx, |cx| thread_record(cx, &id).pinned);
@@ -568,6 +569,29 @@ fn archive_from_a_row_menu_archives_that_row(cx: &mut TestAppContext) {
         Some(other.clone())
     );
     assert!(thread_record(cx, &other).archived_at.is_none());
+}
+
+#[gpui_kit::test]
+fn copy_thread_id_from_a_row_menu_writes_that_rows_id(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let row = run_shell(cx);
+    let other = run_shell(cx);
+    click(cx, window, &format!("thread-{}", other.0));
+    crate::tests::sidebar::layout::hover_row(cx, window, &format!("thread-{}", row.0));
+    click(cx, window, &format!("thread-actions-{}", row.0));
+    cx.run_until_parked();
+
+    // Down reaches the item below Pin, Archive and Rename…, as Tab and arrows reach every other.
+    cx.simulate_keystrokes(window, "down down down down enter");
+    cx.run_until_parked();
+
+    assert_eq!(
+        cx.update(|cx| cx.read_from_clipboard())
+            .and_then(|item| item.text()),
+        Some(row.to_string()),
+        "the menu copied another thread's id"
+    );
+    assert_eq!(label(cx, window, "toast-message"), "Copied");
 }
 
 #[gpui_kit::test]

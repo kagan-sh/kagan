@@ -1,8 +1,8 @@
 use super::screen;
 use super::shown::ThreadPick;
 use super::{
-    ArchiveThread, Kagan, NewThread, RenameThread, RestoreThread, SaveDiagnostics, Shown,
-    StartAgain, StopThread, TogglePinned, toast::Toast,
+    ArchiveThread, CopyThreadId, Kagan, NewThread, RenameThread, RestoreThread, SaveDiagnostics,
+    Shown, StartAgain, StopThread, TogglePinned, toast::Toast,
 };
 use crate::kagan::dispatch;
 use std::collections::BTreeSet;
@@ -385,8 +385,26 @@ impl Kagan {
                 }
                 self.begin_rename(&RenameThread, window, cx);
             }
+            ThreadPick::CopyId => self.copy_thread_id(id, cx),
             ThreadPick::NewAutomation => self.new_automation_from_thread(id, window, cx),
             ThreadPick::SaveDiagnostics => self.save_diagnostics(&SaveDiagnostics, window, cx),
+        }
+    }
+
+    pub(super) fn copy_thread_id(&mut self, id: &ThreadId, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(id.to_string()));
+        self.show_toast(Toast::said("Copied".to_owned()), cx);
+    }
+
+    pub(super) fn copy_shown_thread_id(
+        &mut self,
+        _: &CopyThreadId,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match self.shown_thread(cx) {
+            Some(id) => self.copy_thread_id(&id, cx),
+            None => self.say("Open a thread first.", cx),
         }
     }
 

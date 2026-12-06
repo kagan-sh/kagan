@@ -295,6 +295,30 @@ fn the_rail_and_the_op_open_the_command_list(cx: &mut TestAppContext) {
 
 #[cfg(unix)]
 #[gpui_kit::test]
+fn the_command_list_copies_the_shown_threads_id(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("OpenCommandList"));
+    cx.run_until_parked();
+    query(cx, window, &kagan, "copy thread id");
+    assert!(shows(cx, window, "command-CopyThreadId"));
+    assert_eq!(
+        value_of(cx, window, "command-CopyThreadId"),
+        Some(keys(&chord("CopyThreadId")))
+    );
+    press_key(cx, window, "enter");
+    cx.run_until_parked();
+
+    assert_eq!(
+        cx.update(|cx| cx.read_from_clipboard())
+            .and_then(|item| item.text()),
+        Some(id.to_string())
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
 fn escape_closes_the_list_with_text_typed_and_gives_the_terminal_back(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
