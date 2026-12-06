@@ -23,10 +23,10 @@ target 35000
 # Cost: the chord-rule fix adds 14 product lines on top of the merged 108218 (108232): one helper that reads a chord's `secondary` and `primary` for the machine, and its use in the save path, the collision check and the window's binding. Decision 361 records it.
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 108241
+ceiling 108333
 allow_expect 12
 crates/plugins/src/runtime/ui_host.rs 630
-crates/ui/src/theme/catalog.rs 642
+crates/ui/src/theme/catalog.rs 724
 crates/ui/src/kagan/chat.rs 962
 crates/domain/src/event.rs 627
 crates/domain/src/op/thread.rs 614
@@ -80,3 +80,4 @@ crates/core/src/thread/acp/mod.rs 772
 # Cost: the combine 5 review round closes the chat's card or list when the command list or the sheet takes the keyboard: 22 product lines on top of the merged 103862 (103884), `close_panels` and its one call; `chat.rs` is listed at 933 and `commands.rs` at 616. Decision 349 records it.
 # Cost: product Rust went from main's 96128 to 108199 (+12071) with the ask card, the toast placement and the automations page merged into the release: the blocking ask and its docked card, the toast's measured band, the automations page and form, and the tests that hold them. Decision 350 records it.
 # Cost: the automations lane adds a page, its time and its runs: 2717 product lines on top of the merged 105482 (108199), the form, the list, the history, the scheduler and its migrations, with `crates/ui/src/kagan/automations/mod.rs` listed at 638. Decisions 355 to 358 record it.
+# Cost: product Rust went from main's 108241 to 108333 (+92): the terminal's Nerd Font fallbacks, chosen from the installed families, and the tests that hold the icon's font and its one-cell width. `crates/ui/src/theme/catalog.rs` is listed at 724. Decision 363 records it.

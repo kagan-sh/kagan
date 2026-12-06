@@ -42,6 +42,8 @@ pub(crate) struct ThemeState {
     pub(crate) installed_fonts: Vec<String>,
     /// The text families whose letters all share one width.
     pub(crate) monospace_fonts: Vec<String>,
+    /// Every family the platform reports, including symbol faces, for the icons a shell prints.
+    all_fonts: Vec<String>,
     font_prefs: FontPrefs,
     // The card's id and theme while a card previews; the saved theme is `applied`.
     preview: Option<(String, ThemeFile)>,
@@ -174,6 +176,7 @@ impl ThemeState {
             density: Density::default(),
             installed_fonts: Vec::new(),
             monospace_fonts: Vec::new(),
+            all_fonts: Vec::new(),
             font_prefs: FontPrefs::default(),
             preview: None,
             focus_preview: false,
@@ -196,10 +199,11 @@ impl ThemeState {
         };
         let text = cx.text_system().clone();
         state.fonts_load = cx.spawn(async move |this, cx| {
-            let faces = cx
+            let (names, faces) = cx
                 .background_spawn(async move {
-                    text.all_font_names()
-                        .into_iter()
+                    let names = text.all_font_names();
+                    let faces = names
+                        .iter()
                         .filter_map(|name| {
                             let id = text.resolve_font(&gpui_kit::font(name.clone()));
                             let kind = face_kind(|ch| {
@@ -207,9 +211,10 @@ impl ThemeState {
                                     .ok()
                                     .map(|size| size.width.as_f32())
                             })?;
-                            Some((name, kind))
+                            Some((name.clone(), kind))
                         })
-                        .collect::<Vec<_>>()
+                        .collect::<Vec<_>>();
+                    (names, faces)
                 })
                 .await;
             _ = this.update(cx, |this, cx| {
@@ -224,6 +229,7 @@ impl ThemeState {
                             .map(|(name, _)| name.clone())
                             .collect(),
                     );
+                    this.all_fonts = names;
                     this.paint(cx);
                 }
             });
@@ -252,6 +258,13 @@ impl ThemeState {
             ui: pick(&self.font_prefs.ui, &default.ui),
             mono: pick_mono(&self.font_prefs.terminal, &default.mono),
         }
+    }
+
+    /// The installed families that draw glyphs the monospace face lacks, such as the icons a
+    /// shell prints. The family patched from the monospace face comes first, so its glyphs keep
+    /// that face's cell width.
+    pub(crate) fn icon_fonts(&self) -> Vec<String> {
+        icon_fonts(&self.all_fonts, &self.families().mono)
     }
 
     fn load_settings(&mut self, cx: &mut Context<Self>) {
@@ -391,6 +404,7 @@ impl ThemeState {
 
     #[cfg(test)]
     pub(crate) fn set_installed_fonts_for_test(&mut self, fonts: Vec<String>) {
+        self.all_fonts = fonts.clone();
         self.monospace_fonts = fonts.clone();
         self.installed_fonts = fonts;
     }
@@ -473,6 +487,39 @@ fn text_of(result: Result<OpResult, OpError>) -> String {
         Ok(OpResult::Setting(value)) => value.as_str().unwrap_or_default().to_owned(),
         _ => String::new(),
     }
+}
+
+/// The installed families that draw the shell's icons, the one patched from `mono` first.
+fn icon_fonts(installed: &[String], mono: &str) -> Vec<String> {
+    let mono = bare(mono);
+    let mut fonts: Vec<String> = installed
+        .iter()
+        .filter(|name| name.contains("Nerd Font"))
+        .cloned()
+        .collect();
+    fonts.sort_by_cached_key(|name| {
+        let name = bare(name);
+        let patched = strip_patch(&name) == mono;
+        let monospaced = name.ends_with("nerdfontmono");
+        (!patched, !monospaced, name)
+    });
+    fonts
+}
+
+/// A family name as its letters and digits, so `JetBrains Mono` meets `JetBrainsMono`.
+fn bare(name: &str) -> String {
+    name.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|ch| ch.to_ascii_lowercase())
+        .collect()
+}
+
+/// A patched family without its Nerd Font suffix, so it meets the face it was cut from.
+fn strip_patch(name: &str) -> &str {
+    ["nerdfontmono", "nerdfontpropo", "nerdfont"]
+        .into_iter()
+        .find_map(|suffix| name.strip_suffix(suffix))
+        .unwrap_or(name)
 }
 
 fn face_kind(advance: impl Fn(char) -> Option<f32>) -> Option<bool> {
@@ -608,6 +655,42 @@ pub(super) fn read_user(dir: &Path) -> Vec<CatalogEntry> {
     }
     user.sort_by(|a, b| a.id.cmp(&b.id));
     user
+}
+
+#[cfg(test)]
+mod icon_font_tests {
+    use super::icon_fonts;
+
+    fn names(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_nerd_font_patched_from_the_mono_face_comes_first() {
+        let installed = names(&[
+            "Inter",
+            "FiraCode Nerd Font",
+            "JetBrains Mono",
+            "JetBrainsMono Nerd Font",
+            "JetBrainsMono Nerd Font Mono",
+            "Symbols Nerd Font Mono",
+        ]);
+        assert_eq!(
+            icon_fonts(&installed, "JetBrains Mono"),
+            names(&[
+                "JetBrainsMono Nerd Font Mono",
+                "JetBrainsMono Nerd Font",
+                "Symbols Nerd Font Mono",
+                "FiraCode Nerd Font",
+            ])
+        );
+    }
+
+    #[test]
+    fn a_machine_with_no_nerd_font_has_no_icon_fallbacks() {
+        let installed = names(&["Inter", "Menlo", "JetBrains Mono"]);
+        assert!(icon_fonts(&installed, "JetBrains Mono").is_empty());
+    }
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@ use std::cell::Cell;
 use std::time::Duration;
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{Animation, App, Hsla, Styled, ease_in_out, px, rgb};
+use gpui_kit::{Animation, App, Font, FontFallbacks, Hsla, Styled, ease_in_out, px, rgb};
 use kg_domain::Color;
 
 mod terminal;
@@ -141,6 +141,15 @@ pub(crate) trait TypeScale: Styled {
 }
 
 impl<E: Styled> TypeScale for E {}
+
+/// The monospace face, with installed Nerd Fonts after it for glyphs the face lacks, such as
+/// the icons a shell prints.
+pub(crate) fn mono_font(cx: &App) -> Font {
+    let mut font = gpui_kit::font(cx.theme().mono_font_family.clone());
+    let icons = ThemeState::global(cx).read(cx).icon_fonts();
+    font.fallbacks = (!icons.is_empty()).then(|| FontFallbacks::from_fonts(icons));
+    font
+}
 
 pub(crate) fn load_fonts(cx: &mut App) {
     use std::borrow::Cow;

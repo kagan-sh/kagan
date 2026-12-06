@@ -187,6 +187,80 @@ fn a_dim_run_is_faded(cx: &mut TestAppContext) {
     assert!((run.color.a - 0.6).abs() < 0.001, "{}", run.color.a);
 }
 
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn a_nerd_font_icon_draws_from_the_installed_nerd_font(cx: &mut TestAppContext) {
+    use gpui_kit::PlatformTextSystem as _;
+
+    // A file icon, which eza prints in front of `README.md` and `AGENTS.md`.
+    const ICON: char = '\u{f48a}';
+    let _data = init_theme(cx);
+    let text = gpui_apple::AppleTextSystem::new();
+    let installed = text.all_font_names();
+    if !installed.iter().any(|name| name.contains("Nerd Font")) {
+        return; // no Nerd Font on this machine, so there is nothing to draw the icon with
+    }
+    let primary = text
+        .font_id(&font("JetBrains Mono"))
+        .expect("the mono face resolves");
+    if text.glyph_for_char(primary, ICON).is_some() {
+        return; // this machine's mono face already draws the icon
+    }
+    cx.update(|cx| {
+        crate::theme::ThemeState::global(cx).update(cx, |state, _| {
+            state.set_installed_fonts_for_test(installed);
+        });
+    });
+    let mono = cx.update(|cx| crate::theme::mono_font(cx));
+    let icons = cx.update(|cx| crate::theme::ThemeState::global(cx).read(cx).icon_fonts());
+    let fallbacks = mono
+        .fallbacks
+        .as_ref()
+        .expect("the mono face names the Nerd Fonts")
+        .fallback_list();
+    assert_eq!(
+        fallbacks, icons,
+        "the terminal asks for every installed Nerd Font"
+    );
+    let first = icons.first().expect("a Nerd Font is named").clone();
+    let drawn = text
+        .font_id(&mono)
+        .expect("the mono face with fallbacks resolves");
+    let nerd = text
+        .font_id(&font(first.clone()))
+        .expect("the Nerd Font resolves");
+    let runs = [gpui_kit::FontRun {
+        len: ICON.len_utf8(),
+        font_id: drawn,
+    }];
+    let layout = text.layout_line(&ICON.to_string(), px(12.), &runs);
+    assert_eq!(
+        layout.runs.first().map(|run| run.font_id),
+        Some(nerd),
+        "{first} draws the icon, not the missing-glyph box"
+    );
+    let icon = text
+        .glyph_for_char(nerd, ICON)
+        .expect("the Nerd Font has the icon");
+    let letter = text
+        .glyph_for_char(nerd, 'm')
+        .expect("the Nerd Font has letters");
+    assert_eq!(
+        text.advance(nerd, icon)
+            .expect("the icon has a width")
+            .width,
+        text.advance(nerd, letter)
+            .expect("a letter has a width")
+            .width,
+        "the icon takes one cell, so the columns after it keep their place"
+    );
+    assert_eq!(
+        text.glyph_for_char(drawn, 'm'),
+        text.glyph_for_char(primary, 'm'),
+        "letters still draw from the mono face"
+    );
+}
+
 #[test]
 fn a_thin_window_keeps_the_programs_size() {
     assert!(fits_program(80, 24));
