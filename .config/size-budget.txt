@@ -24,7 +24,7 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 108403
+ceiling 108437
 allow_expect 12
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 737
@@ -87,3 +87,4 @@ crates/core/src/thread/acp/mod.rs 772
 # Cost: product Rust went from main's 108299 to 108306 (+7): a drain leaves the queue alone while a turn runs.
 # Cost: product Rust went from main's 108299 to 108305 (+6): a thread title is capped at the saved prompt's 200 characters.
 # Cost: product Rust went from main's 108299 to 108317 (+18): a deleted thread's draft and files leave the draft map on the refresh that drops it.
+# Cost: product Rust went from main's 108403 to 108437 (+34): the known agents' versions are probed at the same time and kept for the app run. Decision 365 records it.
