@@ -10,6 +10,13 @@ use crate::tests::kagan::{
 };
 use crate::tests::sidebar::layout::span;
 
+// A key as the recorder keeps it: what the person pressed, spelled by this machine.
+fn recorded(key: &str) -> String {
+    kg_core::parse_key(key)
+        .expect("the key parses")
+        .unparse(kg_core::host_os())
+}
+
 #[gpui_kit::test]
 fn leaving_settings_at_480_brings_back_the_window_layout(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -157,7 +164,10 @@ fn the_recorder_waits_for_a_second_key_and_saves_a_chord(cx: &mut TestAppContext
             .binding("NewThread")
             .map(str::to_owned)
     });
-    assert_eq!(binding.as_deref(), Some("cmd-k cmd-n"));
+    assert_eq!(
+        binding.as_deref(),
+        Some(format!("{} {}", recorded("cmd-k"), recorded("cmd-n")).as_str())
+    );
     let label = aria_label(cx, window, "shortcut-NewThread");
     assert!(
         label.as_ref().is_some_and(|label| label.contains(' ')),
@@ -191,7 +201,8 @@ fn a_refused_key_can_replace_the_other_shortcut(cx: &mut TestAppContext) {
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-keyboard");
     click(cx, window, "shortcut-NewThread-key");
-    cx.simulate_keystrokes(window, "cmd-b");
+    let taken_key = chord("ToggleSidebar");
+    cx.simulate_keystrokes(window, &taken_key);
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(1100));
     cx.run_until_parked();
@@ -205,7 +216,7 @@ fn a_refused_key_can_replace_the_other_shortcut(cx: &mut TestAppContext) {
             map.binding("ToggleSidebar").map(str::to_owned),
         )
     });
-    assert_eq!(taken.as_deref(), Some("cmd-b"));
+    assert_eq!(taken.as_deref(), Some(recorded(&taken_key).as_str()));
     assert_eq!(old.as_deref(), Some(""));
 }
 
@@ -463,7 +474,10 @@ fn a_stale_recorder_timer_does_not_finish_a_new_recording_early(cx: &mut TestApp
             .binding("NewThread")
             .map(str::to_owned)
     });
-    assert_eq!(binding.as_deref(), Some("cmd-j cmd-n"));
+    assert_eq!(
+        binding.as_deref(),
+        Some(format!("{} {}", recorded("cmd-j"), recorded("cmd-n")).as_str())
+    );
 }
 
 #[gpui_kit::test]

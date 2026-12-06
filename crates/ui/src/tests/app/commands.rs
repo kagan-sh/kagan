@@ -36,7 +36,7 @@ fn install_header(data: &std::path::Path) {
                 "Hand off",
                 true,
                 false,
-                Some("secondary-shift-h"),
+                Some("secondary-shift-v"),
             ),
             (
                 "ship",
@@ -356,7 +356,7 @@ fn a_command_shows_its_saved_key(cx: &mut TestAppContext) {
         cx,
         Op::Keymap(KeymapOp::Set {
             action: "NewThread".into(),
-            key: "secondary-j".into(),
+            key: "alt-j".into(),
             reset: false,
             replace: false,
         }),
@@ -365,7 +365,7 @@ fn a_command_shows_its_saved_key(cx: &mut TestAppContext) {
     query(cx, window, &kagan, "new thread");
     assert_eq!(
         value_of(cx, window, "command-NewThread"),
-        Some(keys("secondary-j"))
+        Some(keys("alt-j"))
     );
 }
 
@@ -771,7 +771,7 @@ fn a_header_tooltip_shows_that_command_s_shortcut(cx: &mut TestAppContext) {
     let handoff = header_id("dev.kagan.header", "handoff");
     let ship = header_id("dev.kagan.header", "ship");
     wait_until(cx, |cx| shows_id(cx, window, &handoff));
-    let handoff_keys = keys("secondary-shift-h");
+    let handoff_keys = keys("secondary-shift-v");
     let ship_keys = keys("secondary-shift-u");
     assert_eq!(
         hint_of_id(cx, window, &handoff),

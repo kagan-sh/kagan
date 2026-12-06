@@ -3,7 +3,7 @@ use std::time::Duration;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Role, TestAppContext};
 
 use crate::about::{BOOK, LICENSE, NOTICES_ONLINE, REPO, notices, version};
-use crate::kagan::menus::About;
+use crate::kagan::menus::{About, Close};
 
 use crate::tests::kagan::{click, label, open, press_key, role_of, value_of};
 
@@ -102,7 +102,8 @@ fn close_closes_about_and_leaves_the_main_window(cx: &mut TestAppContext) {
     let (_kagan, main, _data) = open(cx);
     let about = open_about(cx, main);
 
-    cx.simulate_keystrokes(about, "cmd-w");
+    // The OS owns the window keys off macOS, so the test runs the action the menu binds on a Mac.
+    cx.dispatch_action(about, Close);
     cx.run_until_parked();
 
     assert_eq!(open_windows(cx), [main]);

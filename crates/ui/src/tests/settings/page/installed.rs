@@ -237,9 +237,14 @@ pub(in crate::tests) fn bound_keycap(cx: &mut TestAppContext, action: &str) -> S
             let name = binding.action().name();
             name.rsplit("::").next() == Some(action) && crate::kagan::is_chord(binding.action())
         });
-        stroke
-            .and_then(|binding| binding.keystrokes().first())
-            .map_or_default(|key| gpui_kit::component::kbd::Kbd::format(key.inner()))
+        stroke.map_or_default(|binding| {
+            binding
+                .keystrokes()
+                .iter()
+                .map(|key| gpui_kit::component::kbd::Kbd::format(key.inner()))
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
     })
 }
 

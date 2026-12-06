@@ -145,7 +145,7 @@ pub(in crate::tests) fn starter_key_runs_hello(cx: &mut TestAppContext, window: 
     click(cx, window, "setting-row-plugin-dev.kagan.counter-lab-hello");
     assert_eq!(observed_label(cx, window, row).as_deref(), Some("Not set"));
     click(cx, window, &format!("{row}-key"));
-    cx.simulate_keystrokes(window, "secondary-shift-h");
+    cx.simulate_keystrokes(window, "f9");
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(1100));
     cx.run_until_parked();
@@ -155,7 +155,7 @@ pub(in crate::tests) fn starter_key_runs_hello(cx: &mut TestAppContext, window: 
     });
     click(cx, window, "settings-close");
     let before = hellos(cx);
-    cx.simulate_keystrokes(window, "secondary-shift-h");
+    cx.simulate_keystrokes(window, "f9");
     wait_until(cx, |cx| hellos(cx) > before);
 }
 

@@ -360,6 +360,7 @@ fn the_shortcut_opens_the_page_and_its_rail_icon_does_too(cx: &mut TestAppContex
     );
 }
 
+#[cfg(unix)]
 fn add_program(project: &ProjectId, name: &str, program: &str, every: u16) -> Op {
     let mut op = add(project, name, every);
     if let Op::Automation(AutomationOp::Add {
