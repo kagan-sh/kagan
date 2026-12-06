@@ -61,7 +61,8 @@ const ROW_INSET: f32 = 16.;
 // How long the row under the box says a copy happened.
 const COPIED_FOR: Duration = Duration::from_millis(1200);
 
-// The box's copy gesture: a press in the box, and the word a copy says under it for a moment.
+// The copy gesture: a press in the prompt's text, and the word a copy says under the box for a
+// moment.
 #[derive(Default)]
 struct Copying {
     pressed: bool,
@@ -357,21 +358,38 @@ impl ChatView {
 
     // The release ends the copy wherever it lands: a drag may run past the panel that owns its
     // words, so a release outside it still asks this chat what it was selecting.
-    pub(crate) fn release_text(&mut self, window: &mut Window, cx: &mut App) -> Option<String> {
-        let boxed = std::mem::take(&mut self.copying.pressed);
+    fn release_text(&mut self, window: &mut Window, cx: &mut App) -> Option<String> {
+        let pressed = std::mem::take(&mut self.copying.pressed);
         if TextSelection::has_selection(window, cx) {
             Some(TextSelection::selected_text(window, cx))
-        } else if boxed {
+        } else if pressed {
             Some(self.prompt.read(cx).selected_value().to_string())
         } else {
             None
         }
     }
 
-    pub(crate) fn copied_release(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    // A press in the prompt's text arms the copy: a press on Send or a chip is not a selection.
+    fn pressed_in_box(&mut self) {
+        self.copying.pressed = true;
+    }
+
+    pub(super) fn copied_release(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selection = TextSelection::has_selection(window, cx);
         let Some(text) = self.release_text(window, cx) else {
             return;
         };
+        // The kit took the keyboard to select the words, and a copied page leaves it nowhere, so
+        // the center's box takes it back: the next keystroke and Enter continue the draft. The
+        // text is read first, because focusing can clear the selection, and the move waits for
+        // the release's own handlers so nothing later in the dispatch can take it back. An embed
+        // never takes the window's keyboard.
+        if selection && self.place == embed::Place::Center {
+            cx.defer_in(window, |this, window, cx| {
+                let focus = this.prompt.read(cx).focus_handle(cx);
+                focus.focus(window, cx);
+            });
+        }
         let note = cx.weak_entity();
         let kagan = self.kagan.clone();
         _ = kagan.update(cx, |_, cx| Kagan::copied(text, Some(note), cx));
@@ -379,7 +397,7 @@ impl ChatView {
 
     // One calm word in the row under the box, so a copy never covers the box's own branch line
     // or a destructive action's Undo.
-    pub(crate) fn say_copied(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn say_copied(&mut self, cx: &mut Context<Self>) {
         self.copying.said = Some(cx.spawn(async |this, cx| {
             cx.background_executor().timer(COPIED_FOR).await;
             _ = this.update(cx, |this, cx| {

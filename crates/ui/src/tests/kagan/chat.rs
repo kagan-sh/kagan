@@ -1349,6 +1349,83 @@ fn a_drag_across_the_transcript_copies_its_words_in_reading_order(cx: &mut TestA
     );
 }
 
+// The kit takes the keyboard to select the transcript's words, so the copy hands it back to the
+// draft: the next keystrokes land there instead of being dropped.
+#[gpui_kit::test]
+fn a_transcript_copy_leaves_the_keyboard_in_the_prompt(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![
+            tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::Completed,
+                "Ran command",
+                Some(serde_json::json!({"command": "ls"})),
+                Some("line one\nline two"),
+            ),
+            message("m1", "Use `cargo t` here"),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "and then");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("and then")
+    });
+
+    drag_across_transcript(cx, window);
+
+    wait_until(cx, |cx| {
+        clipboard(cx).is_some_and(|text| text.contains("line two"))
+    });
+    assert_eq!(
+        focused_of(cx, window, "chat-prompt"),
+        Some(true),
+        "the keyboard came back to the draft"
+    );
+    cx.simulate_input(window, " more");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("and then more")
+    });
+}
+
+// Send is not a selection gesture: a press there copies nothing, even with the draft's words
+// selected, because only the prompt's own text arms the copy.
+#[gpui_kit::test]
+fn pressing_send_copies_no_part_of_the_draft(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "copy me");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me")
+    });
+    cx.simulate_keystrokes(window, "shift-home");
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    let send = bounds_of(cx, window, "chat-send");
+    let strip = bounds_of(cx, window, "activity-strip");
+    let start = send.center();
+    let end = point(strip.origin.x + px(20.), strip.origin.y + px(8.));
+    press(cx, window, start, 1, Modifiers::default());
+    drag_to(cx, window, end);
+    release(cx, window, end, 1, Modifiers::default());
+
+    cx.run_until_parked();
+    assert_eq!(
+        clipboard(cx).as_deref(),
+        Some("before"),
+        "Send is not a selection"
+    );
+    assert!(!shows(cx, window, "chat-copied"), "and says nothing");
+}
+
 // The command's lines all come before its output's, even though the two blocks sit in one row:
 // their shared row is what once let the kit sort them at random.
 #[gpui_kit::test]
@@ -1510,6 +1587,10 @@ fn the_transcript_copies_nothing_while_the_switch_is_off(cx: &mut TestAppContext
         "the switch is off"
     );
     assert!(!shows(cx, window, "toast"), "nothing was copied to say");
+    assert!(
+        !shows(cx, window, "chat-copied"),
+        "nothing was copied to say"
+    );
 }
 
 // From a tool's first output line down past the message that follows it, in one held press: the

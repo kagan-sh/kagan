@@ -220,10 +220,6 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
         .border_color(border)
         .rounded(cx.theme().radius)
         .bg(cx.theme().secondary)
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _, _, _| this.copying.pressed = true),
-        )
         // The box's own release copies its selection; a drag that began in the transcript is
         // the transcript's, and it ends its own selection from there.
         .on_mouse_up(
@@ -274,7 +270,12 @@ fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatVi
         .into_any_element()
 }
 
-fn area(view: &ChatView, stopped: bool, hint: &str, cx: &App) -> impl IntoElement {
+fn area(
+    view: &ChatView,
+    stopped: bool,
+    hint: &str,
+    cx: &mut Context<ChatView>,
+) -> impl IntoElement {
     let value = view.prompt.read(cx).value().to_string();
     div().relative().overflow_hidden().pb_2().child(
         div()
@@ -288,6 +289,11 @@ fn area(view: &ChatView, stopped: bool, hint: &str, cx: &App) -> impl IntoElemen
                 focus: Some(view.prompt.read(cx).focus_handle(cx)),
                 hint: Some(hint.into()),
             })
+            // A press on the words arms the copy; a press on Send or a chip is not a selection.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.pressed_in_box()),
+            )
             .child(
                 Textarea::new(&view.prompt)
                     .bordered(false)
