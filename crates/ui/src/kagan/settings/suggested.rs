@@ -1,6 +1,6 @@
 use std::sync::OnceLock;
 
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex};
 use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, div};
 use kg_plugins::PluginHost;
@@ -84,7 +84,7 @@ fn install_control(suggested: &Suggested, state: &Install, cx: &mut Context<Kaga
     let source = suggested.source.clone();
     let button = Button::new(format!("suggested-install-button-{}", suggested.id))
         .small()
-        .outline()
+        .ghost()
         .label("Install")
         .disabled(needs)
         .on_click(cx.listener(move |this, _, _, cx| this.install_source(source.clone(), cx)));

@@ -58,11 +58,11 @@ pub use program::{
 };
 pub use queue::QueuedMessage;
 pub use record::{
-    ASK_TEXT_MAX_CHARS, AgentTool, AskField, Environment, EnvironmentProvider, EnvironmentStatus,
-    Found, GIT_SOURCE, IndexEntry, InteractionOption, Link, Listing, LogCounts, OptionRole,
-    PendingInteraction, Plugin, PluginCommand, PluginLog, Project, ProjectKind, SavedPrompt,
-    Section, Sidebar, Snippet, Thread, ThreadMark, ThreadStatus, Visibility, archive_span,
-    is_git_source, newest_first, order_sidebar_projects, owned_thread_ids,
+    ASK_TEXT_MAX_CHARS, AgentTool, ApprovalDetail, AskField, Environment, EnvironmentProvider,
+    EnvironmentStatus, Found, GIT_SOURCE, IndexEntry, InteractionOption, Link, Listing, LogCounts,
+    OptionRole, PendingInteraction, Plugin, PluginCommand, PluginLog, Project, ProjectKind,
+    SavedPrompt, Section, Sidebar, Snippet, Thread, ThreadMark, ThreadStatus, Visibility,
+    archive_span, is_git_source, newest_first, order_sidebar_projects, owned_thread_ids,
 };
 pub use text::unsafe_char;
 pub use theme::{

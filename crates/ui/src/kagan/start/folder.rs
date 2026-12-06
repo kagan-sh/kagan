@@ -34,7 +34,7 @@ pub(super) fn shown_path(path: &Path) -> String {
 
 // A long path cut at a separator, keeping its last three segments. Home keeps its `~`, so the
 // person can still see that the folder is theirs, and the full path is in the tooltip.
-pub(super) fn short_path(shown: &str) -> String {
+pub(crate) fn short_path(shown: &str) -> String {
     let sep = std::path::MAIN_SEPARATOR;
     let parts: Vec<&str> = shown
         .split(['/', '\\'])

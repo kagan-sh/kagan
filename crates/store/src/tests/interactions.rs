@@ -23,6 +23,7 @@ fn pending_interactions() {
             },
         ],
         fields: None,
+        detail: None,
         created_at: Timestamp(3),
     };
     store.put_pending_interaction(&interaction).unwrap();

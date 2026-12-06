@@ -2,7 +2,10 @@ use async_channel::{Receiver, Sender};
 use gpui_kit::{App, AsyncApp, Task};
 
 use crate::host::database::Result;
-use kg_domain::{InteractionOption, OpError, OpResult, OptionRole, PendingInteractionId, ThreadId};
+use kg_domain::{
+    ApprovalDetail, InteractionOption, OpError, OpResult, OptionRole, PendingInteractionId,
+    ThreadId,
+};
 
 use crate::Requester;
 
@@ -67,7 +70,7 @@ impl Workspace {
         options: Vec<InteractionOption>,
         cx: &mut App,
     ) -> Task<Result<String>> {
-        Self::raise_question(thread_id, title, options, false, None, cx)
+        Self::raise_question(thread_id, title, None, options, false, None, cx)
     }
     /// Raises a question a plugin cannot answer, on the thread or standalone. Install, a
     /// provider change, and thread delete use this. [`Self::answer`] still answers it for a
@@ -79,6 +82,18 @@ impl Workspace {
         options: Vec<InteractionOption>,
         cx: &mut App,
     ) -> Task<Result<String>> {
+        Self::ask_for_person_detail(thread_id, requester, title, None, options, cx)
+    }
+
+    /// The same, with the parts an approval card draws under its question.
+    pub fn ask_for_person_detail(
+        thread_id: Option<&ThreadId>,
+        requester: Option<Requester>,
+        title: String,
+        detail: Option<ApprovalDetail>,
+        options: Vec<InteractionOption>,
+        cx: &mut App,
+    ) -> Task<Result<String>> {
         if Self::global(cx).read(cx).is_preview() {
             return Task::ready(Err(OpError::Invalid(NO_ONE_HERE.into())));
         }
@@ -86,13 +101,16 @@ impl Workspace {
             requester.waiting_for(&title);
         }
         match thread_id {
-            Some(thread_id) => Self::raise_question(thread_id, title, options, true, requester, cx),
-            None => Self::standalone(title, options, requester, cx),
+            Some(thread_id) => {
+                Self::raise_question(thread_id, title, detail, options, true, requester, cx)
+            }
+            None => Self::standalone(title, detail, options, requester, cx),
         }
     }
     fn raise_question(
         thread_id: &ThreadId,
         title: String,
+        detail: Option<ApprovalDetail>,
         options: Vec<InteractionOption>,
         for_a_person: bool,
         requester: Option<Requester>,
@@ -121,8 +139,13 @@ impl Workspace {
                 approval: None,
                 ask: None,
             };
-            let raised =
-                crate::thread::raise(&this, &thread, title, options, None, waiting, cx).await?;
+            let asked = crate::thread::Asked {
+                title,
+                detail,
+                options,
+                fields: None,
+            };
+            let raised = crate::thread::raise(&this, &thread, asked, waiting, cx).await?;
             let Some(answer) = Requester::unless_gone(requester.as_ref(), answered.recv()).await
             else {
                 crate::thread::withdraw(&this, raised, cx).await?;

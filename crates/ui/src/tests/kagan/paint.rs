@@ -499,3 +499,67 @@ fn a_thread_keeps_its_screen_when_the_window_closes_and_reopens(cx: &mut TestApp
         grid_text(cx, &reopened).contains("keep-out")
     });
 }
+
+/// Whether a quad of `color` fills the middle of the named element, in window pixels.
+pub(in crate::tests) fn filled_with(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    name: &str,
+    color: gpui_kit::Hsla,
+) -> bool {
+    cx.update_window(window, |_, window, _| {
+        let bounds = crate::ui_registry::find(window, &ElementId::Name(name.into()))
+            .expect("an element")
+            .bounds;
+        let scale = window.scale_factor();
+        let (left, top) = (
+            f32::from(bounds.origin.x) * scale,
+            f32::from(bounds.origin.y) * scale,
+        );
+        let (right, bottom) = (
+            left + f32::from(bounds.size.width) * scale,
+            top + f32::from(bounds.size.height) * scale,
+        );
+        window.painted_quads().iter().any(|quad| {
+            let middle = quad.bounds.center();
+            let (x, y) = (middle.x.as_f32(), middle.y.as_f32());
+            let inside = |l: f32, t: f32, r: f32, b: f32| x > l && x < r && y > t && y < b;
+            quad.background == color.into()
+                && (inside(left, top, right, bottom)
+                    || inside(left * scale, top * scale, right * scale, bottom * scale))
+        })
+    })
+    .unwrap()
+}
+
+/// Whether a quad inside the named element draws its border in `color`, in window pixels.
+pub(in crate::tests) fn ringed_with(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    name: &str,
+    color: gpui_kit::Hsla,
+) -> bool {
+    cx.update_window(window, |_, window, _| {
+        let bounds = crate::ui_registry::find(window, &ElementId::Name(name.into()))
+            .expect("an element")
+            .bounds;
+        let scale = window.scale_factor();
+        let (left, top) = (
+            f32::from(bounds.origin.x) * scale,
+            f32::from(bounds.origin.y) * scale,
+        );
+        let (right, bottom) = (
+            left + f32::from(bounds.size.width) * scale,
+            top + f32::from(bounds.size.height) * scale,
+        );
+        window.painted_quads().iter().any(|quad| {
+            let middle = quad.bounds.center();
+            let (x, y) = (middle.x.as_f32(), middle.y.as_f32());
+            let inside = |l: f32, t: f32, r: f32, b: f32| x > l && x < r && y > t && y < b;
+            quad.border_color == color
+                && (inside(left, top, right, bottom)
+                    || inside(left * scale, top * scale, right * scale, bottom * scale))
+        })
+    })
+    .unwrap()
+}

@@ -480,6 +480,41 @@ impl Kagan {
     }
 
     pub(super) fn render_welcome(&self, cx: &mut Context<Self>) -> AnyElement {
+        let guide = super::setup_guide::panel(self, cx);
+        let actions = guide.is_none().then(|| {
+            h_flex()
+                .gap_2()
+                .child(control(
+                    "new-personal-thread",
+                    Facts::button("New Personal thread"),
+                    Button::new("new-personal-thread-button")
+                        .primary()
+                        .label("New Personal thread")
+                        .child(welcome_keycap(
+                            "welcome-new-keycap",
+                            &NewThread,
+                            cx.theme().primary_foreground,
+                            cx,
+                        ))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.new_personal_thread(window, cx);
+                        })),
+                ))
+                .child(control(
+                    "welcome-add-project",
+                    Facts::button("Add project…"),
+                    Button::new("welcome-add-project-button")
+                        .ghost()
+                        .label("Add project…")
+                        .child(welcome_keycap(
+                            "welcome-add-keycap",
+                            &AddProject,
+                            cx.theme().muted_foreground,
+                            cx,
+                        ))
+                        .on_click(dispatch(AddProject)),
+                ))
+        });
         v_flex()
             .flex_1()
             .items_center()
@@ -504,41 +539,8 @@ impl Kagan {
                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                     .child("Run your agent in a thread"),
             )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(control(
-                        "new-personal-thread",
-                        Facts::button("New Personal thread"),
-                        Button::new("new-personal-thread-button")
-                            .primary()
-                            .label("New Personal thread")
-                            .child(welcome_keycap(
-                                "welcome-new-keycap",
-                                &NewThread,
-                                cx.theme().primary_foreground,
-                                cx,
-                            ))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.new_personal_thread(window, cx);
-                            })),
-                    ))
-                    .child(control(
-                        "welcome-add-project",
-                        Facts::button("Add project…"),
-                        Button::new("welcome-add-project-button")
-                            .outline()
-                            .label("Add project…")
-                            .child(welcome_keycap(
-                                "welcome-add-keycap",
-                                &AddProject,
-                                cx.theme().muted_foreground,
-                                cx,
-                            ))
-                            .on_click(dispatch(AddProject)),
-                    )),
-            )
-            .children(super::setup_guide::panel(self, cx))
+            .children(actions)
+            .children(guide)
             .into_any_element()
     }
 

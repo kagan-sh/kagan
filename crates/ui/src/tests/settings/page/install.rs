@@ -104,14 +104,17 @@ fn an_index_added_in_settings_finds_a_plugin_and_install_asks_for_approval(
             .cloned()
             .unwrap()
     });
+    assert_eq!(approval.title, "Install Echo 1.0.0 (dev.test.echo)?");
+    let detail = approval.detail.as_ref().expect("the card's parts");
     assert!(
-        approval
-            .title
-            .starts_with("Install Echo 1.0.0 (dev.test.echo)?\nFrom the folder ")
-            && approval.title.contains(", listed by index team at "),
-        "{}",
-        approval.title
+        detail
+            .source
+            .as_deref()
+            .is_some_and(|source| source.contains(", listed by index team at ")),
+        "{:?}",
+        detail.source
     );
+    assert!(detail.path.is_some());
     let accepted =
         cx.update(|cx| Workspace::answer_standalone(approval.id.clone(), "approve".into(), cx));
     cx.foreground_executor().block_test(accepted).unwrap();

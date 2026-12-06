@@ -444,6 +444,7 @@ fn interactions_result() {
                 role: None,
             }],
             fields: None,
+            detail: None,
             created_at: Timestamp(5),
         }]),
         &json!({ "interactions": [{

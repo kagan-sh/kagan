@@ -1,11 +1,11 @@
 use super::chord;
 use gpui_kit::TestAppContext;
 use kg_core::Workspace;
-use kg_domain::{InteractionOption, Op, OpError, OpResult, UI_PERSON_ONLY, UiOp};
+use kg_domain::{ApprovalDetail, InteractionOption, Op, OpError, OpResult, UI_PERSON_ONLY, UiOp};
 
 use crate::kagan::AddProject;
 
-use super::{click, focused_of, open, run_shell, thread_record, wait_until};
+use super::{click, focused_of, hint_of, open, run_shell, thread_record, value_of, wait_until};
 
 #[gpui_kit::test]
 fn add_project_opens_the_picker_and_lists_the_folder(cx: &mut TestAppContext) {
@@ -200,6 +200,81 @@ pub(in crate::tests) fn approvals_waiting(cx: &mut TestAppContext) -> usize {
 pub(in crate::tests) fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult, OpError> {
     let task = cx.update(|cx| Workspace::dispatch(Op::Ui(op), cx));
     cx.foreground_executor().block_test(task)
+}
+
+// The card's four parts: its title, where it comes from with the folder cut from its start and
+// whole in the tooltip, what it may do, and the caution.
+#[gpui_kit::test]
+fn an_approval_card_shows_its_parts_and_cancels(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let options = vec![
+        InteractionOption {
+            id: InteractionOption::DECLINE.into(),
+            label: "Cancel".into(),
+            role: Some(kg_domain::OptionRole::Safe),
+        },
+        InteractionOption {
+            id: InteractionOption::APPROVE.into(),
+            label: "Install".into(),
+            role: None,
+        },
+    ];
+    let detail = ApprovalDetail {
+        source: Some("From a folder on this computer.".into()),
+        path: Some("/private/tmp/kagan-demo/demo".into()),
+        powers: vec!["writes to your clipboard".into()],
+        caution: Some("No index you added lives at github.com/acme.".into()),
+    };
+    let asked = cx.update(|cx| {
+        Workspace::ask_for_person_detail(
+            None,
+            None,
+            "Install demo 0.1.0?".into(),
+            Some(detail),
+            options,
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let id = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .approvals()
+            .next()
+            .expect("approval waiting")
+            .id
+            .0
+            .clone()
+    });
+    assert_eq!(
+        value_of(cx, window, &format!("question-title-{id}")).as_deref(),
+        Some("Install demo 0.1.0?")
+    );
+    assert_eq!(
+        value_of(cx, window, &format!("approval-source-{id}")).as_deref(),
+        Some("From a folder on this computer.")
+    );
+    assert_eq!(
+        value_of(cx, window, &format!("approval-path-{id}")).as_deref(),
+        Some("…/tmp/kagan-demo/demo")
+    );
+    assert_eq!(
+        hint_of(cx, window, &format!("approval-path-{id}")).as_deref(),
+        Some("/private/tmp/kagan-demo/demo")
+    );
+    assert_eq!(
+        value_of(cx, window, &format!("approval-power-0-{id}")).as_deref(),
+        Some("writes to your clipboard")
+    );
+    assert_eq!(
+        value_of(cx, window, &format!("approval-caution-{id}")).as_deref(),
+        Some("No index you added lives at github.com/acme.")
+    );
+    click(cx, window, &format!("answer-{id}-decline"));
+    assert_eq!(
+        cx.foreground_executor().block_test(asked).unwrap(),
+        "decline"
+    );
 }
 
 #[gpui_kit::test]

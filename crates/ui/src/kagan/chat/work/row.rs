@@ -15,13 +15,14 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, FocusHandle, Font, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, TextRun, Window, div, px,
+    AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
 };
 
 use super::pick;
 use crate::kagan::chat::kind::cut;
+use crate::kagan::controls::text_width;
 
 // The row's own geometry: its 16-point leading slot, the 8-point gaps between its parts and the
 // 8-point inset at its right. A title's cut needs what its own row has left.
@@ -143,32 +144,6 @@ fn room(face: &Face, width: f32, window: &mut Window, cx: &App) -> f32 {
         }
     }
     spare
-}
-
-fn text_width(
-    text: &str,
-    family: &SharedString,
-    size: f32,
-    weight: FontWeight,
-    window: &mut Window,
-) -> f32 {
-    let run = TextRun {
-        len: text.len(),
-        font: Font {
-            family: family.clone(),
-            weight,
-            ..Default::default()
-        },
-        color: Hsla::default(),
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    window
-        .text_system()
-        .shape_line(SharedString::from(text), px(size), &[run], None)
-        .width()
-        .as_f32()
 }
 
 #[derive(Clone, Copy)]

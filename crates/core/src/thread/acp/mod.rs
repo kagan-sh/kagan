@@ -339,7 +339,13 @@ async fn permission(
         approval: None,
         ask: None,
     };
-    let raised = crate::thread::raise(this, &thread, title, options, None, waiting, cx).await;
+    let asked = crate::thread::Asked {
+        title,
+        detail: None,
+        options,
+        fields: None,
+    };
+    let raised = crate::thread::raise(this, &thread, asked, waiting, cx).await;
     let approval = match raised {
         Ok(raised) => {
             let asked = raised.id.clone();

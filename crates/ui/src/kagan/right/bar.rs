@@ -4,8 +4,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, SurfaceOp};
@@ -14,7 +14,7 @@ use crate::theme::{SpaceStep, radius_md, space};
 
 use super::tabs::{self, CloseTab};
 use super::{ActivatePanelHeader, BUILT_IN, Fill, Tab, plugin_body};
-use crate::kagan::controls::{control, menu_popup};
+use crate::kagan::controls::{control, menu_popup, text_width};
 use crate::kagan::surface::{Slot, body_id, fills};
 use crate::kagan::{Kagan, tab_stop};
 use crate::ui_observe::UiObserveExt as _;
@@ -69,27 +69,35 @@ pub(super) fn tab_bar(
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
-    let mut tabs: Vec<(Tab, AnyElement)> = Vec::new();
+    let mut tabs: Vec<(Tab, AnyElement, f32)> = Vec::new();
     for (tab, title) in BUILT_IN {
         if tab.available(kagan, cx) {
-            let drawn = built_in_tab(&tab, title, selected, window, cx);
-            tabs.push((tab, drawn));
+            let width = tab_width(title, &tab, window, cx);
+            tabs.push((
+                tab.clone(),
+                built_in_tab(&tab, title, selected, window, cx),
+                width,
+            ));
         }
     }
     for slot in &kagan.right.slots {
-        tabs.push((Tab::Plugin(slot.id.clone()), plugin_tab(slot, selected, cx)));
+        let width = tab_width(&slot.title, &Tab::Plugin(slot.id.clone()), window, cx);
+        tabs.push((
+            Tab::Plugin(slot.id.clone()),
+            plugin_tab(slot, selected, cx),
+            width,
+        ));
     }
     if kagan.thread_visible(cx) {
-        tabs.extend(kagan.right_tabs(selected, cx));
+        for (tab, title, drawn) in kagan.right_tabs(selected, cx) {
+            let width = tab_width(&title, &tab, window, cx);
+            tabs.push((tab, drawn, width));
+        }
     }
-    // The tabs do not all fit at the default width, so the one in force is kept in view.
-    let at = selected.and_then(|selected| tabs.iter().position(|(tab, _)| tab == selected));
-    if let Some(at) = at
-        && kagan.right.tab_shown.as_ref() != selected
-    {
-        kagan.right.tab_scroll.scroll_to_item(at);
-        kagan.right.tab_shown = selected.cloned();
-    }
+    // A tab that does not fit goes whole into the `»` list; the row never shows half a label.
+    let widths: Vec<f32> = tabs.iter().map(|(_, _, width)| *width).collect();
+    let chosen = selected.and_then(|selected| tabs.iter().position(|(tab, _, _)| tab == selected));
+    let drawn = run(&widths, room(kagan, window, cx), chosen, cx);
     h_flex()
         .id("right-tab-bar")
         .ui_container()
@@ -108,15 +116,82 @@ pub(super) fn tab_bar(
                 .role(Role::TabList)
                 .min_w_0()
                 .flex_1()
-                .overflow_x_scroll()
-                .track_scroll(&kagan.right.tab_scroll)
+                .overflow_hidden()
                 .gap(px(space(SpaceStep::Xs, cx)))
-                .children(tabs.into_iter().map(|(_, tab)| tab)),
+                .children(
+                    tabs.into_iter()
+                        .skip(drawn.start)
+                        .take(drawn.len())
+                        .map(|(_, tab, _)| tab),
+                ),
         )
         .child(overflow_button(kagan, cx))
         .child(plus_button(kagan, cx))
         .when(kagan.panes.right, |bar| bar.child(full_button(kagan, cx)))
         .into_any_element()
+}
+
+// A small labelled button is 8 points either side of its label, and a close is a 20-point icon.
+const TAB_PAD: f32 = 16.;
+const TAB_CLOSE: f32 = 20.;
+// A few points of slack per tab, so a measured label never paints past its share.
+const TAB_SLACK: f32 = 4.;
+// The `»`, `+` and full-screen buttons are 24-point icon buttons.
+const BAR_BUTTON: f32 = 24.;
+// The rail at the left edge is 48 points wide (docs/look.md).
+const RAIL: f32 = 48.;
+
+fn tab_width(title: &str, tab: &Tab, window: &mut Window, cx: &App) -> f32 {
+    let family = cx.theme().font_family.clone();
+    let size = crate::theme::type_small(cx);
+    let label = text_width(title, &family, size, FontWeight::NORMAL, window);
+    label + TAB_PAD + if tab.closes() { TAB_CLOSE } else { 0. } + TAB_SLACK
+}
+
+// The room the tabs have: the pane less its side padding, the `»` and `+` buttons, the full-screen
+// button while the column is drawn, and the 8-point gap before each.
+fn room(kagan: &Kagan, window: &mut Window, cx: &App) -> f32 {
+    let pane = if kagan.right.fill == Fill::Window && kagan.panes.right {
+        f32::from(window.viewport_size().width) - RAIL
+    } else {
+        f32::from(kagan.layout.right_width)
+    };
+    let buttons = if kagan.panes.right { 3. } else { 2. };
+    pane - space(SpaceStep::Sm, cx) * 3. - buttons * (BAR_BUTTON + space(SpaceStep::Sm, cx))
+}
+
+// The run of whole tabs the row draws. The chosen tab is always in it, and the tabs before and
+// after it that do not fit stay in the `»` list.
+fn run(widths: &[f32], room: f32, chosen: Option<usize>, cx: &App) -> std::ops::Range<usize> {
+    let gap = space(SpaceStep::Xs, cx);
+    let span = |start: usize, end: usize| {
+        widths[start..=end]
+            .iter()
+            .enumerate()
+            .map(|(step, width)| if step == 0 { *width } else { *width + gap })
+            .sum::<f32>()
+    };
+    let mut start = 0;
+    if let Some(chosen) = chosen {
+        while start < chosen && span(start, chosen) > room {
+            start += 1;
+        }
+    }
+    let mut end = start;
+    let mut used = 0.;
+    while end < widths.len() {
+        let next = if end == start {
+            widths[end]
+        } else {
+            used + gap + widths[end]
+        };
+        if next > room {
+            break;
+        }
+        used = next;
+        end += 1;
+    }
+    start..end.max(start + usize::from(start < widths.len()))
 }
 
 fn full_button(kagan: &Kagan, cx: &mut Context<Kagan>) -> impl IntoElement {

@@ -63,21 +63,28 @@ fn has_keys(
     .unwrap()
 }
 
+// A tab that does not fit is not drawn at all; it moves whole into the `»` list.
 #[gpui_kit::test]
-fn the_selected_tab_is_kept_in_view_at_the_default_width(cx: &mut TestAppContext) {
+fn a_tab_that_does_not_fit_moves_whole_into_the_all_tabs_menu(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     let (kagan, _) = shown(cx, window);
+    add(cx, window, "right-add-browser");
     add(cx, window, "right-add-terminal");
     wait_for_output(cx, &kagan, |cx| present(cx, window, "right-tab-terminal-1"));
     add(cx, window, "right-add-terminal");
     wait_for_output(cx, &kagan, |cx| present(cx, window, "right-tab-terminal-2"));
-    wait_until(cx, |cx| in_view(cx, window, "right-tab-terminal-2"));
 
-    click(cx, window, "right-sidebar-toggle");
-    wait_until(cx, |cx| !shows(cx, window, "right-tabs"));
-    click(cx, window, "right-sidebar-toggle");
-    wait_until(cx, |cx| shows(cx, window, "right-tabs"));
-    wait_until(cx, |cx| in_view(cx, window, "right-tab-terminal-2"));
+    assert!(
+        in_view(cx, window, "right-tab-terminal-2"),
+        "the chosen tab is drawn whole, never as a cut label"
+    );
+    assert!(
+        !present(cx, window, "right-tab-terminal-1"),
+        "a tab the row cannot hold is not drawn at all"
+    );
+    click(cx, window, "right-tab-all");
+    assert!(present(cx, window, "right-tab-all-terminal-1"));
+    assert!(present(cx, window, "right-tab-all-changes"));
 }
 
 fn in_view(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> bool {
@@ -108,7 +115,8 @@ fn the_plus_opens_a_right_terminal_that_takes_the_keys(cx: &mut TestAppContext) 
     cx.simulate_input(window, "printf 'ex%s\\n' tra\n");
     wait_for_output(cx, &kagan, |cx| tab_text(cx, &kagan, 1).contains("extra"));
 
-    click(cx, window, "changes-header");
+    click(cx, window, "right-tab-all");
+    click(cx, window, "right-tab-all-changes");
     assert_eq!(tabs(cx, &kagan).1, None);
     assert!(shows(cx, window, "center"));
 }
@@ -131,6 +139,8 @@ fn keys_step_through_terminals_and_closing_one_keeps_the_keyboard_right(cx: &mut
     cx.dispatch_action(window, CloseTerminal);
     wait_until(cx, |cx| tabs(cx, &kagan) == (vec![1], None));
     assert_eq!(focused_of(cx, window, "right-tab-add"), Some(true));
+    cx.dispatch_action(window, NextTerminal);
+    wait_until(cx, |cx| tabs(cx, &kagan).1 == Some(1));
 
     click(cx, window, "right-tab-close-terminal-1");
     wait_until(cx, |cx| tabs(cx, &kagan) == (vec![], None));
@@ -159,7 +169,12 @@ fn a_terminal_opened_with_kg_shows_as_a_right_tab_without_taking_the_view(cx: &m
     });
     cx.foreground_executor().block_test(task).unwrap();
     wait_until(cx, |cx| tabs(cx, &kagan) == (vec![1], None));
-    assert!(present(cx, window, "right-tab-terminal-1"));
+    assert!(
+        !present(cx, window, "right-tab-terminal-1"),
+        "a tab the row cannot hold is not drawn"
+    );
+    click(cx, window, "right-tab-all");
+    assert!(present(cx, window, "right-tab-all-terminal-1"));
 }
 
 #[gpui_kit::test]
@@ -234,9 +249,11 @@ fn the_page_shows_only_while_the_browser_tab_is_drawn(cx: &mut TestAppContext) {
     };
     add(cx, window, "right-add-browser");
     assert!(drawn(cx));
-    click(cx, window, "changes-header");
+    click(cx, window, "right-tab-all");
+    click(cx, window, "right-tab-all-changes");
     assert!(!drawn(cx));
-    click(cx, window, "right-tab-browser");
+    click(cx, window, "right-tab-all");
+    click(cx, window, "right-tab-all-browser");
     assert!(drawn(cx));
     click(cx, window, "right-sidebar-toggle");
     assert!(!drawn(cx));
@@ -286,10 +303,6 @@ fn every_tab_is_reachable_through_the_all_tabs_menu(cx: &mut TestAppContext) {
     wait_for_output(cx, &kagan, |cx| present(cx, window, "right-tab-terminal-1"));
     add(cx, window, "right-add-terminal");
     wait_for_output(cx, &kagan, |cx| present(cx, window, "right-tab-terminal-2"));
-    // Back to the first tab: the row scrolls to it, and the last one is past the edge again.
-    click(cx, window, "changes-header");
-    wait_until(cx, |cx| !in_view(cx, window, "right-tab-terminal-2"));
-
     click(cx, window, "right-tab-all");
     let titles = [
         ("changes", "Changes"),
@@ -308,6 +321,10 @@ fn every_tab_is_reachable_through_the_all_tabs_menu(cx: &mut TestAppContext) {
         );
     }
     click(cx, window, "right-tab-all-terminal-2");
-    wait_until(cx, |cx| in_view(cx, window, "right-tab-terminal-2"));
-    assert_eq!(selected_of(cx, window, "right-tab-terminal-2"), Some(true));
+    wait_until(cx, |cx| tabs(cx, &kagan).1 == Some(2));
+    assert!(
+        present(cx, window, "right-tab-terminal-2"),
+        "the chosen tab is always drawn"
+    );
+    assert!(!present(cx, window, "changes"));
 }
