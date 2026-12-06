@@ -85,8 +85,6 @@ fn env_allowed(key: &OsStr) -> bool {
             | "LANG"
             | "TERM"
             | "PATH"
-            | "KG_DATA_DIR"
-            | "KG_SOCKET"
     ) || key.starts_with("XDG_")
         || key.starts_with("GH_")
 }
@@ -171,29 +169,98 @@ async fn pipes(
     }))
 }
 
+// A granted program runs in the plugin's own folder or in a folder kagan lists, never in a folder
+// the plugin made up: the program has the person's files, so its starting point is kagan's choice.
+fn allowed_folder(cx: &gpui_kit::App, cwd: &Path, root: &Path) -> Result<PathBuf, String> {
+    let wanted = std::fs::canonicalize(cwd).map_err(|error| {
+        format!(
+            "cannot use {} as the working folder: {error}",
+            cwd.display()
+        )
+    })?;
+    let main = std::fs::canonicalize(root)
+        .map_err(|error| format!("cannot read {}: {error}", root.display()))?;
+    if wanted == main {
+        return Ok(wanted);
+    }
+    let workspace = kg_core::Workspace::global(cx);
+    let listed = workspace
+        .read(cx)
+        .folders(cx)
+        .into_iter()
+        .any(|folder| std::fs::canonicalize(folder).is_ok_and(|folder| folder == wanted));
+    if listed {
+        Ok(wanted)
+    } else {
+        Err(format!(
+            "{} is not the plugin's folder or a project folder, so a granted program may not run there",
+            cwd.display()
+        ))
+    }
+}
+
+struct Call {
+    program: PathBuf,
+    args: Vec<String>,
+    cwd: PathBuf,
+    inherit: bool,
+    input: Option<String>,
+    timeout: Duration,
+}
+
+// What the plugin asked to run, checked against its grant: a program it may run, in a folder
+// kagan allows, with the environment and time its grant names.
+fn call(
+    arguments: &HostArguments,
+    granted: &[crate::manifest::Program],
+    root: &Path,
+) -> Result<Call, HostError> {
+    let program = arguments.string(0)?;
+    let entry = granted
+        .iter()
+        .find(|entry| entry.program == program)
+        .ok_or_else(|| HostError::new(format!("program {program} is not granted for run")))?;
+    if entry.program.eq_ignore_ascii_case("kg") || entry.program.eq_ignore_ascii_case("kg.exe") {
+        return Err(HostError::new(
+            "kg cannot be granted to a plugin: use the host's own calls",
+        ));
+    }
+    let args: Vec<String> =
+        serde_json::from_value(from_host(arguments.value(1)?)).map_err(error)?;
+    let options: RunOptions = parse(arguments)?;
+    let wanted = options.cwd.unwrap_or_else(|| root.to_owned());
+    let cwd = with_app(|cx| allowed_folder(cx, &wanted, root))
+        .and_then(|folder| folder.map_err(HostError::new))?;
+    let timeout = options
+        .timeout_ms
+        .map_or_else(
+            || Ok(Duration::from_mins(1)),
+            |ms| Duration::try_from_secs_f64(ms / 1000.0),
+        )
+        .map_err(error)?;
+    Ok(Call {
+        program: PathBuf::from(program),
+        args,
+        cwd,
+        inherit: matches!(entry.env, Some(Env::Inherit)),
+        input: options.stdin,
+        timeout,
+    })
+}
+
 fn run(module: HostModule, owner: &Entity<Processes>, grant: &Grant, root: &Path) -> HostModule {
     let run_owner = owner.clone();
     let run = grant.powers.run.clone();
     let run_root = root.to_owned();
     module.async_function("run", move |arguments| {
-        let program = arguments.string(0)?;
-        let entry = run
-            .iter()
-            .find(|entry| entry.program == program)
-            .ok_or_else(|| HostError::new(format!("program {program} is not granted for run")))?;
-        let inherit = matches!(entry.env, Some(Env::Inherit));
-        let args: Vec<String> =
-            serde_json::from_value(from_host(arguments.value(1)?)).map_err(error)?;
-        let options: RunOptions = parse(arguments)?;
-        let program = PathBuf::from(program);
-        let cwd = options.cwd.unwrap_or_else(|| run_root.clone());
-        let timeout = options
-            .timeout_ms
-            .map_or_else(
-                || Ok(Duration::from_mins(1)),
-                |ms| Duration::try_from_secs_f64(ms / 1000.0),
-            )
-            .map_err(error)?;
+        let Call {
+            program,
+            args,
+            cwd,
+            inherit,
+            input,
+            timeout,
+        } = call(arguments, &run, &run_root)?;
         let (kill, killed) = async_channel::bounded(1);
         let (finish, exited) = async_channel::bounded::<()>(1);
         let task = with_app(|cx| {
@@ -229,12 +296,9 @@ fn run(module: HostModule, owner: &Entity<Processes>, grant: &Grant, root: &Path
                     process.kill();
                     Ok(status)
                 };
-                let output = async {
-                    Ok(to_host(
-                        pipes(stdin, stdout, stderr, status, options.stdin).await?,
-                    ))
-                }
-                .fuse();
+                let output =
+                    async { Ok(to_host(pipes(stdin, stdout, stderr, status, input).await?)) }
+                        .fuse();
                 let timer = timer_executor.timer(timeout).fuse();
                 let cancelled = killed.recv().fuse();
                 futures::pin_mut!(output, timer, cancelled);
@@ -288,6 +352,27 @@ pub(crate) fn module(owner: &Entity<Processes>, grant: &Grant, root: &Path) -> H
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plugin_program_gets_no_host_socket_or_data_folder() {
+        for name in ["KG_DATA_DIR", "KG_SOCKET"] {
+            assert!(!env_allowed(std::ffi::OsStr::new(name)), "{name}");
+        }
+        let vars = [
+            (OsString::from("KG_DATA_DIR"), OsString::from("/data")),
+            (OsString::from("HOME"), OsString::from("/home")),
+        ];
+        assert_eq!(
+            filtered_env(vars.iter().cloned(), false),
+            [(OsString::from("HOME"), OsString::from("/home"))],
+            "the allowlist keeps HOME and drops the host's own names"
+        );
+        assert_eq!(
+            filtered_env(vars.iter().cloned(), true).len(),
+            2,
+            "env: inherit keeps the full environment"
+        );
+    }
 
     #[test]
     fn only_absolute_folders_go_on_the_path() {
