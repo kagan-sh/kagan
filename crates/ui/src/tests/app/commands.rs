@@ -325,6 +325,25 @@ fn a_command_that_needs_a_thread_is_greyed_with_the_reason(cx: &mut TestAppConte
     assert!(shows(cx, window, "command-list"));
 }
 
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_chat_only_command_is_greyed_in_a_terminal_thread(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    query(cx, window, &kagan, "send chat");
+    assert_eq!(
+        disabled_of(cx, window, "command-SendChat"),
+        Some(true),
+        "Send chat is enabled where it cannot run"
+    );
+    assert_eq!(
+        hint_of(cx, window, "command-SendChat").as_deref(),
+        Some("Open a chat first.")
+    );
+}
+
 #[gpui_kit::test]
 fn a_saved_prompt_command_says_how_to_reach_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
@@ -473,6 +492,27 @@ fn the_shortcut_sheet_lists_every_key_and_closes(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "shortcut-sheet"));
 }
 
+// Escape closes the sheet from outside its card too: F6 moves the keyboard to another section
+// while the sheet stays drawn, and the close key must not depend on the card holding the keyboard.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn escape_closes_the_shortcut_sheet_after_the_keyboard_leaves_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("ShortcutSheet"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "shortcut-sheet"));
+    press_key(cx, window, "f6");
+    assert!(shows(cx, window, "shortcut-sheet"));
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, "shortcut-sheet"),
+        "Escape left the sheet open after F6"
+    );
+}
+
 #[gpui_kit::test]
 fn the_welcome_screen_prints_the_command_list_and_sheet_keys(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -580,6 +620,22 @@ fn thread_search_finds_a_title_and_terminal_text_without_escape_codes(cx: &mut T
     let snippet = value_of(cx, window, &row).unwrap();
     assert!(snippet.contains("REDTEXT-done"), "{snippet}");
     assert!(!snippet.contains('\u{1b}'), "{snippet:?}");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn thread_search_with_no_query_lists_the_threads(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    dispatch(cx, Op::Window(WindowOp::SearchThreads));
+    wait_until(cx, |cx| shows(cx, window, &format!("found-{}", id.0)));
+    assert!(
+        !shows(cx, window, "command-threads-empty"),
+        "an empty query said no thread matches"
+    );
+    // Typing still searches: the empty list is the recent one, not a filter that never runs.
+    query(cx, window, &kagan, "zzz-no-such-thread");
+    wait_until(cx, |cx| shows(cx, window, "command-threads-empty"));
 }
 
 #[cfg(unix)]

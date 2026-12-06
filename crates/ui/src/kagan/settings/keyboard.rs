@@ -254,7 +254,7 @@ fn shortcut_row(
             .filter(|refused| matches!(&refused.why, Why::Taken(by) if *by == action))
             .map(|refused| format!("{} also wants this key.", label(labels, &refused.action))),
     );
-    if !shortcut.keys.is_empty() {
+    if !shortcut.keys.is_empty() && shortcut.fixed.is_none() {
         notes.extend(shortcut.shadowed.iter().map(|other| {
             format!(
                 "{} is also {}. The deeper surface wins.",

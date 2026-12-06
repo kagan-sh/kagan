@@ -31,6 +31,8 @@ impl ShortcutScope {
 pub enum ShortcutWhen {
     Always,
     Thread,
+    /// A chat thread, where a terminal has no prompt box.
+    Chat,
     NewThread,
     Review,
     /// The saved prompts list.
@@ -137,8 +139,8 @@ pub const SHORTCUTS: &[Shortcut] = &[
     bind("ActualSize", "kagan::ActualSize", "secondary-0", "Actual terminal text size", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind("NewThread", "kagan::NewThread", "secondary-n", "New thread", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("StopThread", "kagan::StopThread", "primary-.", "Stop thread", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
-    bind("CancelTurn", "kagan::CancelTurn", "escape", "Cancel the agent's reply", (ShortcutScope::Chat, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
-    bind("SendChat", "kagan::SendChat", "primary-enter", "Send chat", (ShortcutScope::Chat, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
+    bind("CancelTurn", "kagan::CancelTurn", "escape", "Cancel the agent's reply", (ShortcutScope::Chat, ShortcutWhen::Chat, CommandGroup::Threads, ShortcutGroup::Thread)),
+    bind("SendChat", "kagan::SendChat", "primary-enter", "Send chat", (ShortcutScope::Chat, ShortcutWhen::Chat, CommandGroup::Threads, ShortcutGroup::Thread)),
     bind("ArchiveThread", "kagan::ArchiveThread", "secondary-shift-backspace", "Archive thread", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
     bind("TogglePinned", "kagan::TogglePinned", "secondary-shift-d", "Pin or unpin thread", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
     bind("NextThread", "kagan::NextThread", "ctrl-tab", "Next thread", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),

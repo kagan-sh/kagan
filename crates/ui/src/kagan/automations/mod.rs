@@ -481,7 +481,7 @@ impl Page {
                                     ))
                                     .type_small(cx)
                                     .text_color(muted)
-                                    .child("No automations yet. New automation starts one on a time you choose.")
+                                    .child("No automations yet. New automation starts one at a time you choose.")
                                     .into_any_element()
                             } else {
                                 v_flex()
@@ -495,6 +495,7 @@ impl Page {
             .child(
                 div()
                     .id("automations-scrollbar")
+                    .ui_container()
                     .absolute()
                     .top_0()
                     .bottom_0()
