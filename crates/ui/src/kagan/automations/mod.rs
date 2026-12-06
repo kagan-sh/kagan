@@ -445,11 +445,74 @@ impl Page {
             )
             .into_any_element()
     }
+
+    // The scrolling column: the form above the list, with the cue that more is below.
+    fn body(
+        &self,
+        form: Option<AnyElement>,
+        rows: Vec<gpui_kit::AnyElement>,
+        cx: &mut Context<Page>,
+    ) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        div()
+            .relative()
+            .w_full()
+            .flex_1()
+            .min_h_0()
+            .child(
+                div()
+                    .id("automations-scroll")
+                    .ui_container()
+                    .size_full()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .gap(px(space(SpaceStep::Xl, cx)))
+                            .children(form)
+                            .child(if self.rows.is_empty() {
+                                div()
+                                    .id("automations-empty")
+                                    .ui_observe_as(Facts::label(
+                                        "Automations empty",
+                                        "No automations yet.",
+                                    ))
+                                    .type_small(cx)
+                                    .text_color(muted)
+                                    .child("No automations yet. New automation starts one on a time you choose.")
+                                    .into_any_element()
+                            } else {
+                                v_flex()
+                                    .w_full()
+                                    .gap(px(space(SpaceStep::Sm, cx)))
+                                    .children(rows)
+                                    .into_any_element()
+                            }),
+                    ),
+            )
+            .child(
+                div()
+                    .id("automations-scrollbar")
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right(-Scrollbar::width())
+                    .w(Scrollbar::width())
+                    .child(
+                        Scrollbar::vertical(&self.scroll)
+                            .id("automations-scrollbar-bar")
+                            .mode(ScrollbarMode::Always)
+                            .viewport_from_layout(),
+                    ),
+            )
+            .into_any_element()
+    }
 }
 
 impl Render for Page {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
         let form = self
             .form
             .as_ref()
@@ -486,61 +549,7 @@ impl Render for Page {
                     .ui_observe_as(Facts::label("Automation note", note.clone()))
                     .child(note)
             }))
-            .child(
-                div()
-                    .relative()
-                    .w_full()
-                    .flex_1()
-                    .min_h_0()
-                    .child(
-                        div()
-                            .id("automations-scroll")
-                            .ui_container()
-                            .size_full()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.scroll)
-                            .child(
-                                v_flex()
-                                    .w_full()
-                                    .gap(px(space(SpaceStep::Xl, cx)))
-                                    .children(form)
-                                    .child(if self.rows.is_empty() {
-                                        div()
-                                            .id("automations-empty")
-                                            .ui_observe_as(Facts::label(
-                                                "Automations empty",
-                                                "No automations yet.",
-                                            ))
-                                            .type_small(cx)
-                                            .text_color(muted)
-                                            .child("No automations yet. New automation starts one on a time you choose.")
-                                            .into_any_element()
-                                    } else {
-                                        v_flex()
-                                            .w_full()
-                                            .gap(px(space(SpaceStep::Sm, cx)))
-                                            .children(rows)
-                                            .into_any_element()
-                                    }),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("automations-scrollbar")
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .right(-Scrollbar::width())
-                            .w(Scrollbar::width())
-                            .child(
-                                Scrollbar::vertical(&self.scroll)
-                                    .id("automations-scrollbar-bar")
-                                    .mode(ScrollbarMode::Always)
-                                    .viewport_from_layout(),
-                            ),
-                    ),
-            )
+            .child(self.body(form, rows, cx))
             .children(self.form.as_ref().map(|_| {
                 h_flex()
                     .id("automation-actions")
