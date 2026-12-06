@@ -67,9 +67,6 @@ pub(super) fn prepare(
         .map_or(0, |since| since.as_millis());
     for (index, attachment) in attachments.into_iter().enumerate() {
         // A mention rides with the words as its own block, never as a copied file.
-        if matches!(attachment, Attachment::Mention { .. }) {
-            continue;
-        }
         let (name, bytes) = match &attachment {
             Attachment::Mention { .. } => continue,
             Attachment::Image {

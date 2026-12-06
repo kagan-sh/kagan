@@ -109,24 +109,36 @@ fn the_commit_button_fills_with_the_theme_action() {
     for mode in [ThemeMode::Light, ThemeMode::Dark] {
         let p = palette(&night, mode);
         let config = config(&night, mode, &Families::default());
-        let fill = p.accent.hex();
-        let label = p.bg.hex();
-        assert_eq!(config.colors.button_primary.as_deref(), Some(fill.as_str()));
+        let fill = p.action.unwrap_or(p.ink);
+        let label = p.bg;
+        assert_eq!(
+            config.colors.button_primary.as_deref(),
+            Some(fill.hex().as_str())
+        );
         assert_eq!(
             config.colors.button_primary_foreground.as_deref(),
-            Some(label.as_str())
+            Some(label.hex().as_str())
+        );
+        let ratio = contrast(label, fill);
+        assert!(
+            ratio >= 4.5,
+            "{mode:?}: the commit label on its fill is {ratio:.2}:1"
         );
     }
-    let fjord = config(&fjord(), ThemeMode::Dark, &Families::default());
+    let fjord = fjord();
+    let config = config(&fjord, ThemeMode::Dark, &Families::default());
     assert_eq!(
-        fjord.colors.button_primary.as_deref(),
+        config.colors.button_primary.as_deref(),
         Some("#e5e9f0"),
         "fjord keeps its ink commit button"
     );
     assert_eq!(
-        fjord.colors.button_primary_foreground.as_deref(),
+        config.colors.button_primary_foreground.as_deref(),
         Some("#22262f")
     );
+    let p = palette(&fjord, ThemeMode::Dark);
+    let ratio = contrast(p.bg, p.action.unwrap_or(p.ink));
+    assert!(ratio >= 4.5, "fjord's commit label on ink is {ratio:.2}:1");
 }
 
 #[test]

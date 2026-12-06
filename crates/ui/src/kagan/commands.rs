@@ -16,7 +16,7 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Styled as _, Task,
     WeakEntity, Window, actions, div, px,
 };
-use kg_domain::{Found, Op, PluginOp, SHORTCUTS, SettingsOp, ShortcutWhen, WindowOp};
+use kg_domain::{Found, Link, Op, PluginOp, SHORTCUTS, SettingsOp, ShortcutWhen, WindowOp};
 use kg_plugins::{CommandWhen, RunCommand};
 
 use super::{Kagan, Shown};
@@ -206,10 +206,14 @@ impl Kagan {
         if mode == Mode::Saved {
             self.search_saved("", window, cx);
         }
+        if mode == Mode::Threads {
+            // The palette opens on the recent threads, not on "No threads match.".
+            self.find_threads("", window, cx);
+        }
         cx.notify();
     }
 
-    fn close_commands(
+    pub(super) fn close_commands(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -446,18 +450,31 @@ pub(super) fn key_item(
         })
 }
 
+// Why a command cannot run in the window as it is now, said on its row.
+fn why_off(when: ShortcutWhen, kagan: &Kagan, cx: &App) -> Option<&'static str> {
+    match when {
+        ShortcutWhen::Review if kagan.screen.review().is_none() => Some("Open a review first."),
+        ShortcutWhen::NewThread if !matches!(kagan.screen.shown(), Shown::Start(_)) => {
+            Some("Open New thread first.")
+        }
+        ShortcutWhen::Thread if kagan.shown_thread(cx).is_none() => Some("Open a thread first."),
+        ShortcutWhen::Chat
+            if !kagan.shown_thread(cx).is_some_and(|id| {
+                kagan
+                    .record(&id, cx)
+                    .is_some_and(|thread| thread.link == Link::Acp)
+            }) =>
+        {
+            Some("Open a chat first.")
+        }
+        ShortcutWhen::SavedPrompts => Some("Open Saved prompts first."),
+        _ => None,
+    }
+}
+
 fn entries(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<(String, Vec<Entry>)> {
     let thread = kagan.shown_thread(cx).is_some();
     let project = kagan.shown_project(cx).is_some();
-    let review = kagan.screen.review().is_some();
-    let start = matches!(kagan.screen.shown(), Shown::Start(_));
-    let off = |when| match when {
-        ShortcutWhen::Review if !review => Some("Open a review first."),
-        ShortcutWhen::NewThread if !start => Some("Open New thread first."),
-        ShortcutWhen::Thread if !thread => Some("Open a thread first."),
-        ShortcutWhen::SavedPrompts => Some("Open Saved prompts first."),
-        _ => None,
-    };
     let mut groups: Vec<(String, Vec<Entry>)> = GROUPS
         .iter()
         .map(|group| ((*group).to_owned(), Vec::new()))
@@ -465,14 +482,14 @@ fn entries(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<(String, Vec<Entry>)> 
     let mut add = |group: &str,
                    id: &str,
                    label: &str,
-                   when: ShortcutWhen,
+                   off: Option<&'static str>,
                    run: Run,
                    chord: Option<String>| {
         if let Some((_, entries)) = groups.iter_mut().find(|(title, _)| title == group) {
             entries.push(Entry {
                 id: id.to_owned(),
                 label: label.to_owned(),
-                off: off(when),
+                off,
                 run,
                 plugin: None,
                 chord,
@@ -490,19 +507,26 @@ fn entries(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<(String, Vec<Entry>)> 
             shortcut.command_group.title(),
             shortcut.name,
             shortcut.label,
-            shortcut.when,
+            why_off(shortcut.when, kagan, cx),
             Run::Action(action.into()),
             Some(chord),
         );
     }
     for (group, id, label, when, action) in menu_keys() {
-        add(group, id, label, when, Run::Action(action), None);
+        add(
+            group,
+            id,
+            label,
+            why_off(when, kagan, cx),
+            Run::Action(action),
+            None,
+        );
     }
     add(
         "Plugins",
         "ManagePlugins",
         "Manage plugins",
-        ShortcutWhen::Always,
+        None,
         Run::Op(Rc::new(Op::Settings(SettingsOp::Plugins))),
         None,
     );
@@ -510,7 +534,7 @@ fn entries(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<(String, Vec<Entry>)> 
         "Plugins",
         "NewPlugin",
         "New plugin…",
-        ShortcutWhen::Always,
+        None,
         Run::Op(Rc::new(Op::Plugin(PluginOp::Start))),
         None,
     );

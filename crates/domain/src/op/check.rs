@@ -21,7 +21,7 @@ use crate::{
 ///
 /// Returns an error when a thread id is not a plain identifier (at most 128 ASCII letters,
 /// digits, `_`, or `-`), when a surface id is empty or holds a control character, when a search
-/// is empty, longer than [`SEARCH_TEXT_MAX`], or names a limit outside [`SEARCH_LIMIT`], when a
+/// is longer than [`SEARCH_TEXT_MAX`] or names a limit outside [`SEARCH_LIMIT`], when a
 /// resize is outside [`TERMINAL_COLS`] and [`TERMINAL_ROWS`], when input or a report is longer
 /// than [`TEXT_MAX`], when a steer or an edit of a queued message holds no text or a text over
 /// [`TEXT_MAX`], when a run names one of the agent's options twice, when a prompt carries more
@@ -278,7 +278,6 @@ fn image_bytes(data: &str) -> u64 {
 
 fn search(op: &ThreadOp) -> Result<(), String> {
     match op {
-        ThreadOp::Search { text, .. } if text.trim().is_empty() => Err("search needs text".into()),
         ThreadOp::Search { text, .. } if text.chars().count() > SEARCH_TEXT_MAX => Err(format!(
             "search text is longer than {SEARCH_TEXT_MAX} characters"
         )),
