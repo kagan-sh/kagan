@@ -8,7 +8,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    AnyElement, App, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
     Window, div, px,
 };
@@ -19,7 +19,6 @@ use kg_domain::{
 };
 
 use super::Kagan;
-use super::ask_form::{self, Draft};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -71,28 +70,11 @@ impl Question {
 
 pub(super) fn card(
     question: Question,
-    draft: Option<&Draft>,
-    entity: &Entity<Kagan>,
     kagan: &WeakEntity<Kagan>,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
-    let form = question.asked.as_ref().and_then(|asked| {
-        if asked.is_permission() {
-            return None;
-        }
-        let draft = draft?;
-        Some(ask_form::fields(asked, draft, entity, window, cx).into_any_element())
-    });
-    body(
-        question,
-        form,
-        None,
-        Some(kagan),
-        &failed(kagan),
-        window,
-        cx,
-    )
+    body(question, None, &failed(kagan), window, cx)
 }
 
 pub(super) fn permission_card(
@@ -104,37 +86,8 @@ pub(super) fn permission_card(
 ) -> impl IntoElement {
     body(
         Question::in_the_transcript(asked),
-        None,
         detail,
-        None,
         failed,
-        window,
-        cx,
-    )
-}
-
-pub(super) fn form_card(
-    asked: &PendingInteraction,
-    draft: &Draft,
-    entity: &Entity<Kagan>,
-    kagan: &WeakEntity<Kagan>,
-    window: &mut Window,
-    cx: &mut App,
-) -> impl IntoElement {
-    let form = asked
-        .fields
-        .as_ref()
-        .is_some_and(|fields| !fields.is_empty())
-        .then(|| ask_form::fields(asked, draft, entity, window, cx).into_any_element());
-    body(
-        Question {
-            numbered: true,
-            ..Question::thread(asked)
-        },
-        form,
-        None,
-        Some(kagan),
-        &failed(kagan),
         window,
         cx,
     )
@@ -142,7 +95,7 @@ pub(super) fn form_card(
 
 pub(super) type Failed = Rc<dyn Fn(&mut App, String)>;
 
-fn failed(kagan: &WeakEntity<Kagan>) -> Failed {
+pub(super) fn failed(kagan: &WeakEntity<Kagan>) -> Failed {
     let kagan = kagan.clone();
     Rc::new(move |cx, text| {
         _ = kagan.update(cx, |kagan, cx| {
@@ -196,9 +149,7 @@ impl Question {
 
 fn body(
     question: Question,
-    form: Option<AnyElement>,
     detail: Option<AnyElement>,
-    kagan: Option<&WeakEntity<Kagan>>,
     failed: &Failed,
     window: &mut Window,
     cx: &mut App,
@@ -213,7 +164,7 @@ fn body(
         window,
         cx,
     );
-    let buttons = answer_buttons(&question, &options, &handles, kagan, &failed, window, cx);
+    let buttons = answer_buttons(&question, &options, &handles, &failed, window, cx);
     v_flex()
         .id(ElementId::Name(
             format!("question-{}{}", question.region, question.id.0).into(),
@@ -237,7 +188,6 @@ fn body(
         )
         .children(detail)
         .children(parts)
-        .children(form)
         .child(h_flex().gap(px(space(SpaceStep::Sm, cx))).children(buttons))
 }
 
@@ -246,7 +196,6 @@ fn answer_buttons(
     question: &Question,
     options: &[InteractionOption],
     handles: &[FocusHandle],
-    kagan: Option<&WeakEntity<Kagan>>,
     failed: &Failed,
     window: &mut Window,
     cx: &mut App,
@@ -256,25 +205,16 @@ fn answer_buttons(
     for (at, option) in options.iter().enumerate() {
         let focus = handles[at].clone();
         let numbers = handles.to_vec();
-        let answer_now: Rc<dyn Fn(&mut App)> = match (
-            question.asked.clone(),
-            question.thread.clone(),
-            kagan.cloned(),
-        ) {
-            (Some(asked), Some(thread), Some(kagan)) if asked.fields.is_some() => {
-                ask_form::answer_callback(thread, asked, option.id.clone(), kagan)
-            }
-            _ => {
-                let (thread, id, choice) = (
-                    question.thread.clone(),
-                    question.id.clone(),
-                    option.id.clone(),
-                );
-                let failed = Rc::clone(failed);
-                Rc::new(move |cx| {
-                    answer(thread.clone(), id.clone(), choice.clone(), cx, &failed);
-                })
-            }
+        let answer_now: Rc<dyn Fn(&mut App)> = {
+            let (thread, id, choice) = (
+                question.thread.clone(),
+                question.id.clone(),
+                option.id.clone(),
+            );
+            let failed = Rc::clone(failed);
+            Rc::new(move |cx| {
+                answer(thread.clone(), id.clone(), choice.clone(), cx, &failed);
+            })
         };
         let (on_key, on_click) = (answer_now.clone(), answer_now);
         let focused = focus.is_focused(window);
@@ -365,24 +305,6 @@ pub(super) fn number_focuses(
             )
         })
         .collect()
-}
-
-pub(super) fn pick_number(
-    keystroke: &gpui_kit::Keystroke,
-    picker: &FocusHandle,
-    handles: &[FocusHandle],
-    window: &mut Window,
-    cx: &mut App,
-) {
-    if !picker.is_focused(window) {
-        return;
-    }
-    if let Some(at) = number(keystroke)
-        && let Some(handle) = handles.get(at)
-    {
-        window.focus(handle, cx);
-        cx.stop_propagation();
-    }
 }
 
 // An approval's four parts under its title: where it comes from, the folder it points at, what

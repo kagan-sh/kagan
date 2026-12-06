@@ -188,6 +188,12 @@ pub enum Op {
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum OpResult {
     Text(String),
+    /// A question's answer: the chosen option id, and the words it stands for (the label, or the
+    /// text typed under Other). `cancel` is a question the person dismissed.
+    Answered {
+        option: String,
+        text: String,
+    },
     /// Serialized as `text` so `kg thread wait --json` keeps the key it printed before.
     #[serde(rename(serialize = "text", deserialize = "wait"))]
     Wait(WaitOutcome),

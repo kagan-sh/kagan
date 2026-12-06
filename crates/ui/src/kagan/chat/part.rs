@@ -270,6 +270,19 @@ impl Transcript {
                     kind: RowKind::Notice(text.clone()),
                 }))
             }
+            EventKind::Answered {
+                title,
+                option,
+                text,
+                ..
+            } => {
+                let answer = if text.is_empty() { option } else { text };
+                self.close_run(event.at);
+                Fold::Dirty(self.push(Row {
+                    id: event.seq,
+                    kind: RowKind::Notice(format!("Answered {title} — {answer}")),
+                }))
+            }
             _ => Fold::Ignored,
         };
         if let Fold::Dirty(from) = fold {

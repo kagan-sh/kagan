@@ -145,14 +145,18 @@ fn ask(cx: &mut TestAppContext, id: &ThreadId) {
                 kg_domain::InteractionOption {
                     id: "approve".into(),
                     label: "Allow".into(),
+                    description: None,
                     role: Some(kg_domain::OptionRole::Primary),
                 },
                 kg_domain::InteractionOption {
                     id: "decline".into(),
                     label: "Deny".into(),
+                    description: None,
                     role: None,
                 },
             ],
+            describe: Vec::new(),
+            other: false,
             fields: Some(Vec::new()),
         }),
     )

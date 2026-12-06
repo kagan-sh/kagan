@@ -117,12 +117,15 @@ pub enum EventKind {
         text: String,
     },
     /// The person answered a pending interaction. `option` is the choice; `title` is the request.
-    /// `fields` holds values from an ask form when the question declared them (decision 144).
+    /// `fields` holds values from an ask form when the question declared them (decision 144), and
+    /// `text` the words shown for the choice: the option's label, or the text typed under Other.
     Answered {
         title: String,
         option: String,
         #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
         fields: std::collections::BTreeMap<String, serde_json::Value>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        text: String,
     },
     /// An edit, delete, or move tool named this path.
     #[serde(rename = "file.changed")]

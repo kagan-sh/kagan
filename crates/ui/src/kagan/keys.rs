@@ -23,6 +23,7 @@ fn contextual_bindings() -> Vec<KeyBinding> {
         .into_iter()
         .chain(tree_bindings())
         // The list keeps the keyboard until Escape: Tab must not walk out and leave it open.
+        .chain(super::ask_card::bindings())
         .chain([
             KeyBinding::new("tab", NoAction, Some("CommandList")),
             KeyBinding::new("shift-tab", NoAction, Some("CommandList")),
@@ -146,11 +147,6 @@ fn screen_bindings() -> Vec<KeyBinding> {
             Some(super::start::START_CONTEXT),
         ),
         KeyBinding::new("enter", NoAction, Some(super::start::CONTROLS_CONTEXT)),
-        KeyBinding::new(
-            "escape",
-            super::ask_form::DismissAskPopup,
-            Some(super::ask_form::CONTEXT),
-        ),
         KeyBinding::new(
             if cfg!(target_os = "macos") {
                 "cmd-a"

@@ -7,9 +7,9 @@ use crate::Workspace;
 use super::{Fixture, ask_op, ask_options, op};
 #[cfg(unix)]
 use super::{
-    assert_quit_leaves_the_turn, begin_wait, busy_and_unread, finish_quit, finish_wait, pending,
-    row_end_after_its_event, script, set_row_status, settle, sleeping, wait_for_waiting,
-    wait_until_busy, waiting_count,
+    answer_ask, assert_quit_leaves_the_turn, begin_ask, begin_wait, busy_and_unread, finish_quit,
+    finish_wait, open_ask, pending, row_end_after_its_event, script, set_row_status, settle,
+    sleeping, wait_for_waiting, wait_until_busy, waiting_count,
 };
 #[cfg(unix)]
 use super::{
@@ -32,11 +32,13 @@ async fn a_natural_exit_cancels_the_questions_and_clears_busy(cx: &mut TestAppCo
         InteractionOption {
             id: "approve".into(),
             label: "Approve".into(),
+            description: None,
             role: None,
         },
         InteractionOption {
             id: "decline".into(),
             label: "Decline".into(),
+            description: None,
             role: None,
         },
     ];
@@ -552,6 +554,7 @@ async fn ask_with_a_blank_title_or_one_option_stores_nothing(cx: &mut TestAppCon
             vec![InteractionOption {
                 id: "yes".into(),
                 label: "Yes".into(),
+                description: None,
                 role: None,
             }],
         ),
@@ -565,25 +568,22 @@ async fn ask_with_a_blank_title_or_one_option_stores_nothing(cx: &mut TestAppCon
 
 #[gpui_kit::test]
 #[cfg(unix)]
-async fn ask_returns_the_open_question_until_the_person_answers(cx: &mut TestAppContext) {
+async fn ask_returns_the_answer_and_refuses_a_second_ask(cx: &mut TestAppContext) {
     let (fixture, id) = sleeping(cx).await;
-    let OpResult::Text(first) = op(ask_op(id.clone(), "Ship it?", ask_options()), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("ask");
-    };
-    assert!(first.starts_with("interaction_"), "{first}");
-    let OpResult::Text(second) = op(ask_op(id.clone(), "Again?", ask_options()), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("second ask");
-    };
-    assert_eq!(second, first);
+    let ask =
+        cx.update(|cx| Workspace::dispatch(ask_op(id.clone(), "Ship it?", ask_options()), cx));
+    for _ in 0..400 {
+        cx.run_until_parked();
+        let open = pending(&id, cx).await;
+        if open.len() == 1 {
+            break;
+        }
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(1));
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
     let open = pending(&id, cx).await;
     assert_eq!(open.len(), 1);
-    assert_eq!(open[0].id.0, first);
     assert_eq!(open[0].title, "Ship it?");
     assert_eq!(
         open[0]
@@ -595,10 +595,22 @@ async fn ask_returns_the_open_question_until_the_person_answers(cx: &mut TestApp
     );
     assert!(cx.read(|cx| fixture.workspace.read(cx).needs_a_person(&open[0].id)));
 
-    cx.update(|cx| Workspace::answer(&id, PendingInteractionId(first.clone()), "yes".into(), cx))
+    let second = op(ask_op(id.clone(), "Again?", ask_options()), cx)
+        .await
+        .unwrap_err();
+    assert!(
+        second.to_string().contains("a question is already open"),
+        "{second}"
+    );
+
+    cx.update(|cx| Workspace::answer(&id, open[0].id.clone(), "yes".into(), cx))
         .await
         .unwrap();
     assert!(pending(&id, cx).await.is_empty());
+    let OpResult::Answered { option, text } = ask.await.unwrap() else {
+        panic!("asked");
+    };
+    assert_eq!((option.as_str(), text.as_str()), ("yes", "Yes"));
     let OpResult::Event(Some(event)) = op(
         Op::Thread(ThreadOp::WaitEvent {
             id: id.clone(),
@@ -618,6 +630,7 @@ async fn ask_returns_the_open_question_until_the_person_answers(cx: &mut TestApp
             title: "Ship it?".into(),
             option: "yes".into(),
             fields: std::collections::BTreeMap::new(),
+            text: "Yes".into(),
         }
     );
 }
@@ -680,16 +693,10 @@ async fn a_program_that_sets_no_spinner_title_is_never_busy(cx: &mut TestAppCont
 #[gpui_kit::test]
 async fn an_unknown_answer_option_leaves_the_question_open(cx: &mut TestAppContext) {
     let (fixture, id) = sleeping(cx).await;
-    let OpResult::Text(first) = op(ask_op(id.clone(), "Ship it?", ask_options()), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("ask");
-    };
+    let ask = begin_ask(&id, "Ship it?", None, false, cx);
+    let open = open_ask(&id, cx).await;
     let error = cx
-        .update(|cx| {
-            Workspace::answer(&id, PendingInteractionId(first.clone()), "maybe".into(), cx)
-        })
+        .update(|cx| Workspace::answer(&id, open.id.clone(), "maybe".into(), cx))
         .await
         .unwrap_err();
     assert!(
@@ -697,9 +704,15 @@ async fn an_unknown_answer_option_leaves_the_question_open(cx: &mut TestAppConte
         "{error}"
     );
     assert_eq!(pending(&id, cx).await.len(), 1);
-    assert!(fixture.workspace.read_with(cx, |workspace, _| {
-        workspace.needs_a_person(&PendingInteractionId(first))
-    }));
+    assert!(
+        fixture
+            .workspace
+            .read_with(cx, |workspace, _| { workspace.needs_a_person(&open.id) })
+    );
+    cx.update(|cx| Workspace::answer(&id, open.id.clone(), "yes".into(), cx))
+        .await
+        .unwrap();
+    answer_ask(ask, "yes", "Yes").await;
 }
 
 #[cfg(unix)]
@@ -717,20 +730,17 @@ async fn a_plugin_question_is_not_one_for_a_person(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn answering_the_same_question_twice_is_not_found(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
-    let OpResult::Text(first) = op(ask_op(id.clone(), "Ship it?", ask_options()), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("ask");
-    };
-    cx.update(|cx| Workspace::answer(&id, PendingInteractionId(first.clone()), "yes".into(), cx))
+    let ask = begin_ask(&id, "Ship it?", None, false, cx);
+    let open = open_ask(&id, cx).await;
+    cx.update(|cx| Workspace::answer(&id, open.id.clone(), "yes".into(), cx))
         .await
         .unwrap();
     let error = cx
-        .update(|cx| Workspace::answer(&id, PendingInteractionId(first), "no".into(), cx))
+        .update(|cx| Workspace::answer(&id, open.id, "no".into(), cx))
         .await
         .unwrap_err();
     assert!(matches!(error, OpError::NotFound(_)), "{error}");
+    answer_ask(ask, "yes", "Yes").await;
 }
 
 #[cfg(unix)]

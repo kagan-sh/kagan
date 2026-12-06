@@ -76,6 +76,9 @@ class Kagan:
             HOME=str(root / "home"),
         )
         self.app: subprocess.Popen[bytes] | None = None
+        # Clients that wait for the person, such as `kg thread ask`, so a seed can start one and
+        # a task can answer it without holding the run.
+        self.waiting: list[subprocess.Popen[bytes]] = []
 
     def run(self, *args: str, check: bool = True) -> str:
         result = subprocess.run(
@@ -87,6 +90,17 @@ class Kagan:
         if check and result.returncode != 0:
             raise TaskFailed(f"kg {' '.join(args)}: {result.stderr.strip() or result.stdout.strip()}")
         return result.stdout
+
+    def spawn(self, *args: str) -> None:
+        self.waiting.append(
+            subprocess.Popen(
+                [str(self.binary), *args],
+                env=self.env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        )
 
     def start(self) -> None:
         self.data.mkdir(parents=True)
@@ -112,6 +126,14 @@ class Kagan:
         self.wait(lambda snap: snap.one("sidebar-new-thread") is not None, "the window")
 
     def stop(self) -> None:
+        for process in self.waiting:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+        self.waiting.clear()
         if self.app is None:
             return
         self.run("window quit", check=False)
@@ -259,7 +281,9 @@ def seed(app: Kagan) -> dict[str, str]:
     with (folder / "src" / "main.rs").open("a") as main:
         main.write("\n// retry policy\n")
 
-    app.run(
+    # The ask waits for its answer, so it runs beside the seed; the needs-you task answers it
+    # through the card with keys only.
+    app.spawn(
         "thread",
         "ask",
         ids["ask"],
@@ -320,12 +344,16 @@ class Harness:
             what or f"{element_id} focused",
         )
 
-    def answer_focused(self, snap: Snapshot) -> bool:
-        return any('answer-' in element["id"] for element in snap.focused())
+    def ask_drawn(self, snap: Snapshot) -> bool:
+        return any(
+            element["id"].startswith('Name("ask-card-') for element in snap.elements
+        )
 
-    def dismiss(self) -> None:
-        if self.app.snapshot().visible("ask-popup"):
-            self.app.key("escape")
+    def ask_picked(self, snap: Snapshot) -> bool:
+        return any(
+            element["id"].startswith('Name("ask-option-') and element.get("selected") is True
+            for element in snap.elements
+        )
 
     def needs_you(self) -> None:
         self.dismiss()
@@ -333,32 +361,23 @@ class Harness:
         self.app.wait(
             lambda snap: snap.selected_thread() == "Fix token refresh race", "the needs-you thread"
         )
-        if self.answer_focused(self.app.snapshot()):
-            snap = self.app.snapshot()
-        elif any(element["id"] == 'Name("ask-popup")' for element in self.app.snapshot().focused()):
-            # The open question already holds the keyboard; Tab walks its answers.
-            for _ in range(4):
-                self.app.key("tab", tab=True)
-                if self.answer_focused(self.app.snapshot()):
-                    break
-            snap = self.app.snapshot()
-        else:
-            self.focus("terminal")
-            self.app.key("f6")
-            self.focus("needs-you-header")
-            # The Questions body sits before its header in the Tab order; stop at the first stop
-            # that is an answer, because a waiting question's popup is another stop on the way.
-            for _ in range(3):
-                self.app.key("shift-tab", tab=True)
-                if self.answer_focused(self.app.snapshot()):
-                    break
-            snap = self.app.wait(self.answer_focused, "an answer button")
-        labels = [element["label"] for element in snap.focused() if element.get("label")]
-        if not any(label in ("Reuse the rotation", "Issue a new one") for label in labels):
-            raise TaskFailed(f"the answer button is not named: {labels}")
+        self.app.wait(self.ask_drawn, "the question's card")
+        # The question is the ask card in Questions: the section key reaches the panel's tab,
+        # and the card follows it in the Tab order.
+        self.app.key("f6")
+        self.tab_to(
+            lambda element: element["id"].startswith(
+                ('Name("ask-card-', 'Name("ask-header-row-')
+            ),
+            "the question's card",
+        )
+        # A digit picks its row without a pointer. The question stays open: kg ui may not answer
+        # a person-only question, so the harness proves the pick and the shot, not the submit.
+        self.app.key("1")
+        self.app.wait(self.ask_picked, "the picked option")
         self.shot("needs-you")
-        # Leave the question in Questions and the keyboard out of its popup.
-        self.dismiss()
+        if not self.app.snapshot().focused():
+            raise TaskFailed("picking an option left focused=-")
 
     def tab_cycle(self) -> None:
         self.app.key("cmd-shift-l")
@@ -371,7 +390,6 @@ class Harness:
             self.app.key("shift-tab", tab=True)
 
     def new_thread(self) -> None:
-        self.dismiss()
         # The app opens on the form when it has no thread yet; close it before Cmd+N.
         for _ in range(3):
             if self.app.snapshot().one("start-title") is None:
@@ -509,7 +527,6 @@ class Harness:
         raise TaskFailed(f"the right panel never reached {element_id}")
 
     def changes_review(self) -> None:
-        self.dismiss()
         self.select("Review PR: retry policy")
         self.right_tab("changes-header")
         self.app.wait(
@@ -556,7 +573,6 @@ class Harness:
             time.sleep(0.2)
 
     def sidebars(self) -> None:
-        self.dismiss()
         for chord, element_id in (
             ("cmd-b", "left-sidebar-toggle"),
             ("cmd-\\", "right-sidebar-toggle"),

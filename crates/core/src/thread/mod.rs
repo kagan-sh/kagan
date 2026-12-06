@@ -23,7 +23,7 @@ pub(crate) use extra::Extras;
 pub(crate) use finish::StopReason;
 pub(crate) use halt::{retire, stop};
 pub(crate) use interaction::Raised;
-pub(crate) use interaction::{Asked, answer, clear_pending, raise, withdraw};
+pub(crate) use interaction::{Ask, Question, answer, cancel, clear_pending, raise, withdraw};
 pub(crate) use options::choose as choose_options;
 pub(crate) use read::{wait, wait_event};
 pub(crate) use run::resolve_acp;
@@ -209,8 +209,20 @@ pub(crate) async fn dispatch_thread(
             id,
             title,
             options,
+            describe,
+            other,
             fields,
-        } => interaction::ask(this, id, title, options, fields, cx).await,
+        } => {
+            let ask = Ask {
+                id,
+                title,
+                options,
+                describe,
+                other,
+                fields,
+            };
+            interaction::ask(this, ask, requester, cx).await
+        }
         ThreadOp::MarkRead { id } => mark_read(this, database, id, cx).await,
         ThreadOp::SetMetadata {
             id,

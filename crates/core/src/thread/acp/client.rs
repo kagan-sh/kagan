@@ -86,7 +86,7 @@ pub(super) enum AcpEvent {
     Permission {
         tool: kg_domain::ToolCall,
         options: Vec<kg_domain::InteractionOption>,
-        answer: async_channel::Sender<String>,
+        answer: async_channel::Sender<crate::workspace::Reply>,
     },
     TurnDone {
         outcome: TurnOutcome,
@@ -452,7 +452,7 @@ async fn serve(
 enum Step {
     Update(Result<Box<SessionMessage>, agent_client_protocol::Error>),
     Command(AcpCommand),
-    Answer(Result<String, async_channel::RecvError>),
+    Answer(Result<crate::workspace::Reply, async_channel::RecvError>),
     Closed,
 }
 

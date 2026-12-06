@@ -35,7 +35,7 @@ mod state;
 pub(crate) use clock::{changed, closed, database, id, missing, now, time};
 pub(crate) use data::open_data;
 pub use plugins::Permit;
-pub(crate) use questions::{Waiting, approve};
+pub(crate) use questions::{Reply, Waiting, approve};
 
 use recovery::interrupted;
 
@@ -80,6 +80,11 @@ pub(crate) enum Request {
     AnswerStandalone {
         interaction_id: PendingInteractionId,
         option_id: String,
+    },
+    /// The person dismissed a question: its row goes and the asker is told it was cancelled.
+    CancelQuestion {
+        thread_id: ThreadId,
+        interaction_id: PendingInteractionId,
     },
     Sweep,
     /// The first sweep after open: finish removals the previous process left.
@@ -367,6 +372,10 @@ impl Workspace {
                     workspace.answer_approval(&interaction_id, option_id, cx)
                 })
                 .map_err(closed)?,
+            Request::CancelQuestion {
+                thread_id,
+                interaction_id,
+            } => crate::thread::cancel(this, thread_id, interaction_id, cx).await,
             Request::Sweep => Self::sweep(this, cx).await,
             Request::Leftovers => Self::leftovers(this, cx).await,
             Request::RemovalDone {

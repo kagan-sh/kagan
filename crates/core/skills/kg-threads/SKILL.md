@@ -13,7 +13,7 @@ A helper, reviewer, or parallel worker is another kagan thread. Task, Agent, and
 
 Keep the work here when it is one task, the person is talking to you, or you are running a command in this folder. Do not start a thread to hold a note, to retry the same edit, or to ask something you can ask here.
 
-`kg thread ask <id> <title> --option <id=label> --option <id=label>` raises a question for the person with at least two options; it needs both positionals, so in a thread pass `$KG_THREAD_ID` as `<id>`. The answer arrives as `answered`.
+`kg thread ask <id> <title> --option <id=label> --option <id=label>` asks the person a question and waits for their answer; it needs both positionals, so in a thread pass `$KG_THREAD_ID` as `<id>`, and `--describe` adds a line under an option. It returns the chosen option's text, what they typed under Other, or `cancelled`.
 
 ## Start one
 

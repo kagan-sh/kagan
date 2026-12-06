@@ -10,6 +10,7 @@ use gpui_kit::{
 use kg_core::Workspace;
 use kg_domain::PendingInteraction;
 
+use crate::kagan::ask_form;
 use crate::kagan::attention;
 use crate::kagan::chat::ChatView;
 use crate::kagan::chat::kind;
@@ -35,8 +36,27 @@ impl ChatView {
         Some((first, 1 + waiting.count()))
     }
 
+    /// The question this thread waits on, with its draft and whether the card is collapsed.
+    pub(super) fn question(&self, cx: &App) -> Option<(PendingInteraction, ask_form::Draft, bool)> {
+        let attention = attention::global(cx);
+        let asked = attention
+            .read(cx)
+            .questions
+            .iter()
+            .find(|asked| asked.thread_id == self.thread && !asked.is_permission())?
+            .clone();
+        let asks = ask_form::global(cx);
+        let asks = asks.read(cx);
+        let draft = asks.drafts.get(&asked.id)?.clone();
+        let collapsed = asks.collapsed.contains(&asked.id);
+        Some((asked, draft, collapsed))
+    }
+
     pub(super) fn question_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.asked(cx).is_none() && std::mem::take(&mut self.asking) {
+        if self.asked(cx).is_none()
+            && self.question(cx).is_none()
+            && std::mem::take(&mut self.asking)
+        {
             // An embed never takes the keyboard: the person may be typing in another chat.
             if self.place != super::Place::Center {
                 return;

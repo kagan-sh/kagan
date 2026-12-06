@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use gpui_kit::TestAppContext;
+use kg_core::Workspace;
 use kg_domain::{
     InteractionOption, Op, OpResult, PreferenceOp, ProjectId, SettingsOp, ThreadId, ThreadOp,
 };
@@ -32,26 +33,33 @@ fn above(
 
 fn ask(cx: &mut TestAppContext, id: &ThreadId) {
     later(cx);
-    run_op(
-        cx,
-        Op::Thread(ThreadOp::Ask {
-            id: id.clone(),
-            title: "Still there?".into(),
-            options: vec![
-                InteractionOption {
-                    id: "yes".into(),
-                    label: "Yes".into(),
-                    role: None,
-                },
-                InteractionOption {
-                    id: "no".into(),
-                    label: "No".into(),
-                    role: None,
-                },
-            ],
-            fields: None,
-        }),
-    );
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: id.clone(),
+                title: "Still there?".into(),
+                options: vec![
+                    InteractionOption {
+                        id: "yes".into(),
+                        label: "Yes".into(),
+                        description: None,
+                        role: None,
+                    },
+                    InteractionOption {
+                        id: "no".into(),
+                        label: "No".into(),
+                        description: None,
+                        role: None,
+                    },
+                ],
+                describe: Vec::new(),
+                other: false,
+                fields: None,
+            }),
+            cx,
+        )
+    })
+    .detach();
     cx.run_until_parked();
 }
 

@@ -222,14 +222,18 @@ fn ask_op() {
                 InteractionOption {
                     id: "yes".into(),
                     label: "Yes".into(),
+                    description: None,
                     role: None,
                 },
                 InteractionOption {
                     id: "no".into(),
                     label: "No".into(),
+                    description: None,
                     role: None,
                 },
             ],
+            describe: Vec::new(),
+            other: false,
             fields: None,
         }),
         &json!({ "thread": { "ask": {
@@ -442,10 +446,12 @@ fn interactions_result() {
             options: vec![InteractionOption {
                 id: "allow-once".into(),
                 label: "Allow once".into(),
+                description: None,
                 role: None,
             }],
             fields: None,
             detail: None,
+            other: false,
             created_at: Timestamp(5),
         }]),
         &json!({ "interactions": [{
@@ -897,6 +903,7 @@ fn event_type_names_match_the_wire_tag() {
             title: String::new(),
             option: String::new(),
             fields: std::collections::BTreeMap::new(),
+            text: String::new(),
         },
         EventKind::FileChanged {
             path: String::new(),

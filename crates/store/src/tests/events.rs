@@ -295,6 +295,9 @@ fn old_experiment_rows_and_the_predict_setting_still_load() {
             title: "Allow?".into(),
             option: "allow".into(),
             fields: std::collections::BTreeMap::new(),
+            // A row written before `text` existed keeps no words; the transcript falls back to
+            // the option id rather than inventing a label.
+            text: String::new(),
         }
     );
 }

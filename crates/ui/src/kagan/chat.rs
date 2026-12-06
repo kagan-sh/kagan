@@ -431,7 +431,9 @@ impl ChatView {
         // A turn held on a permission is not working: the card is the one thing to do.
         self.working =
             self.answering(cx) && self.asked(cx).is_none() && !self.transcript.live_last();
-        let desired = self.transcript.rows.len() + usize::from(self.working);
+        let desired = self.transcript.rows.len()
+            + usize::from(self.working)
+            + usize::from(self.awaiting(cx).is_some());
         let current = self.scroller.read(cx).item_count();
         if desired > current {
             _ = self
@@ -769,6 +771,17 @@ impl ChatView {
 }
 
 impl ChatView {
+    // The question this thread waits on, as the one quiet line the transcript keeps for it.
+    fn awaiting(&self, cx: &App) -> Option<SharedString> {
+        let attention = attention::global(cx);
+        let asked = attention
+            .read(cx)
+            .questions
+            .iter()
+            .find(|asked| asked.thread_id == self.thread && !asked.is_permission())?;
+        Some(format!("Waiting for answer {}", asked.title).into())
+    }
+
     fn transcript(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let weak = cx.weak_entity();
         let scroller = self.scroller.clone();
@@ -881,20 +894,36 @@ fn row_at(
     cx: &mut App,
 ) -> AnyElement {
     // The list's own 8 px closes the transcript, so the last row carries no gap of its own.
-    let (row, tail) = weak
-        .read_with(cx, |this, _| {
+    let (row, rows, working, waiting) = weak
+        .read_with(cx, |this, cx| {
             (
                 this.transcript.rows.get(index).cloned(),
-                index + 1 == this.transcript.rows.len() + usize::from(this.working),
+                this.transcript.rows.len(),
+                this.working,
+                this.awaiting(cx),
             )
         })
-        .unwrap_or((None, true));
+        .unwrap_or((None, 0, false, None));
+    let tail = index + 1 == rows + usize::from(working) + usize::from(waiting.is_some());
     let gap = if tail { 0. } else { 8. };
     let Some(row) = row else {
-        return column()
-            .pb(px(gap))
-            .child(working_row(cx))
-            .into_any_element();
+        let child = if index == rows && working {
+            working_row(cx)
+        } else {
+            waiting.map_or_else(
+                || div().into_any_element(),
+                |waiting| {
+                    div()
+                        .id("chat-waiting")
+                        .ui_observe_as(Facts::label(waiting.clone(), waiting.clone()))
+                        .type_small(cx)
+                        .text_color(cx.theme().muted_foreground)
+                        .child(waiting)
+                        .into_any_element()
+                },
+            )
+        };
+        return column().pb(px(gap)).child(child).into_any_element();
     };
     let open = weak
         .read_with(cx, |this, cx| this.is_open(index, cx))

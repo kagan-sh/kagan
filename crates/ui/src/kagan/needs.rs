@@ -26,8 +26,7 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         self.sync_ask_drafts(window, cx);
-        let entity = cx.entity();
-        let weak = entity.downgrade();
+        let weak = cx.weak_entity();
         let approvals: Vec<Approval> = Workspace::global(cx)
             .read(cx)
             .approvals()
@@ -40,20 +39,13 @@ impl Kagan {
                 held += 1;
             } else {
                 cards.push(
-                    question::card(
-                        question::Question::standalone(approval),
-                        None,
-                        &entity,
-                        &weak,
-                        window,
-                        cx,
-                    )
-                    .into_any_element(),
+                    question::card(question::Question::standalone(approval), &weak, window, cx)
+                        .into_any_element(),
                 );
             }
         }
         let questions = self.questions.read(cx).questions.clone();
-        let popup = self.popup_ask(cx).map(|asked| asked.id.clone());
+        let popup = self.docked_ask(cx).map(|asked| asked.id.clone());
         for asked in &questions {
             if self.holds(&asked.id) {
                 held += 1;
@@ -66,7 +58,23 @@ impl Kagan {
             let thread = self
                 .record(&asked.thread_id, cx)
                 .map_or_else(String::new, |thread| thread.title.clone());
-            let draft = self.asks.drafts.get(&asked.id).cloned();
+            let card = if asked.is_permission() {
+                question::card(question::Question::thread(asked), &weak, window, cx)
+                    .into_any_element()
+            } else {
+                let (draft, collapsed) = {
+                    let asks = super::ask_form::global(cx);
+                    let asks = asks.read(cx);
+                    (
+                        asks.drafts.get(&asked.id).cloned(),
+                        asks.collapsed.contains(&asked.id),
+                    )
+                };
+                let Some(draft) = draft else {
+                    continue;
+                };
+                super::ask_card::card(asked, &draft, collapsed, &weak, window, cx)
+            };
             cards.push(
                 v_flex()
                     .gap_1()
@@ -76,14 +84,7 @@ impl Kagan {
                             .text_color(cx.theme().muted_foreground)
                             .child(thread),
                     )
-                    .child(question::card(
-                        question::Question::thread(asked),
-                        draft.as_ref(),
-                        &entity,
-                        &weak,
-                        window,
-                        cx,
-                    ))
+                    .child(card)
                     .into_any_element(),
             );
         }

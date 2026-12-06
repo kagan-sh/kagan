@@ -45,11 +45,13 @@ pub(in crate::runtime::ops) fn options(verb: &str, destructive: bool) -> Vec<Int
         InteractionOption {
             id: InteractionOption::DECLINE.into(),
             label: "Cancel".into(),
+            description: None,
             role: Some(OptionRole::Safe),
         },
         InteractionOption {
             id: InteractionOption::APPROVE.into(),
             label: verb.into(),
+            description: None,
             role: if destructive {
                 Some(OptionRole::Destructive)
             } else {

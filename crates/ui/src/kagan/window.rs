@@ -44,6 +44,7 @@ pub(crate) fn show(cx: &mut App) -> gpui_kit::Result<()> {
 
 pub(crate) fn watch_waiting(cx: &mut App) {
     attention::init(cx);
+    super::ask_form::init(cx);
     #[cfg(target_os = "macos")]
     dock::watch(cx);
     notify::init(cx);

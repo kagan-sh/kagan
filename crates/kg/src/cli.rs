@@ -169,6 +169,15 @@ fn print(result: &OpResult, json: bool) -> Result<(), OpError> {
                 return Ok(());
             }
             OpResult::Text(text) => return print_text(text),
+            OpResult::Answered { option, text } => {
+                let line = if option == kg_domain::InteractionOption::CANCEL {
+                    "cancelled".to_owned()
+                } else {
+                    text.clone()
+                };
+                out::line(line)?;
+                return Ok(());
+            }
             OpResult::PluginPreview(preview) => return crate::preview::started(preview),
             OpResult::PluginPreviews(previews) => return crate::preview::listed(previews),
             OpResult::Logs { text, .. } => return print_logs(text),

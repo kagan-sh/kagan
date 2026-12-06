@@ -5,6 +5,58 @@ use crate::store::Migration;
 use crate::{Error, Store};
 
 #[test]
+fn the_released_schema_upgrades_and_keeps_a_pending_interaction() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kagan.sqlite3");
+    let adds_other = |migration: &Migration<'_>| match migration {
+        Migration::Sql(sql) => sql.contains("ADD COLUMN other"),
+        Migration::Guarded { column, .. } => *column == "other",
+        Migration::Step(_) => false,
+    };
+    let released: Vec<_> = crate::store::MIGRATIONS
+        .iter()
+        .copied()
+        .filter(|migration| !adds_other(migration))
+        .collect();
+    let mut conn = rusqlite::Connection::open(&path).unwrap();
+    crate::migrate(&mut conn, released).unwrap();
+    conn.execute(
+        "INSERT INTO projects (id, kind, name, path) VALUES ('prj_1', 'standard', 'kagan', '/code/kagan')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO threads (id, project_id, title, provider, status, visibility, pinned, latest_attention_at, created_at, updated_at) VALUES ('thr_1', 'prj_1', 't', 'claude-code', 'idle', 'visible', 0, 1, 1, 1)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO pending_interactions (id, thread_id, title, options, created_at) VALUES ('pi_1', 'thr_1', 'Ship it?', '[]', 2)",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+
+    let store = Store::open(&path).unwrap();
+    assert_eq!(
+        store.schema_version().unwrap(),
+        i64::try_from(crate::store::MIGRATIONS.len()).unwrap()
+    );
+    let open = store.pending_interactions(&id("thr_1")).unwrap();
+    assert_eq!(open.len(), 1, "the question survived the upgrade");
+    assert!(
+        !open[0].other,
+        "a question from before the Other row does not offer it"
+    );
+    let asked = kg_domain::PendingInteraction {
+        other: true,
+        ..open[0].clone()
+    };
+    store.put_pending_interaction(&asked).unwrap();
+    assert!(store.pending_interactions(&id("thr_1")).unwrap()[0].other);
+}
+
+#[test]
 fn conflicting_schema_five_keeps_threads_and_accepts_new_ones() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kagan.sqlite3");

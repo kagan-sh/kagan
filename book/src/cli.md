@@ -399,7 +399,7 @@ Commands:
   events        A thread's events
   wait-event    Wait for an event
   wait          Wait until a reply ends, the program ends, or the time is up
-  ask           Raise a question for the person. The answer arrives as `answered`
+  ask           Ask the person a question and wait for their answer. The answer is the chosen option's text, or the text typed under Other; a cancelled question answers `cancel`
   start-again   Run a stopped or recovered thread's program again, in its folder. Opening kagan does this for a thread that was still running
   tools         Agent tools offered to the thread, with plugin instructions
   files         The thread folder's files, as paths relative to it: what git tracks, and what it does not ignore
@@ -1244,7 +1244,7 @@ Options:
 ## `kg thread ask`
 
 ```text
-Raise a question for the person. The answer arrives as `answered`
+Ask the person a question and wait for their answer. The answer is the chosen option's text, or the text typed under Other; a cancelled question answers `cancel`
 
 Usage: kg thread ask [OPTIONS] <ID> <TITLE>
 
@@ -1258,6 +1258,12 @@ Arguments:
 Options:
       --option <ID=LABEL>
           An option, as id=label. Repeat for at least two
+
+      --describe <ID=TEXT>
+          One line under an option, as id=text. Repeat for any option
+
+      --other
+          Offer an Other row that answers with the text the person types
 
   -h, --help
           Print help

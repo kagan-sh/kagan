@@ -365,7 +365,7 @@ async fn permission(
     id: &ThreadId,
     mut call: kg_domain::ToolCall,
     options: Vec<kg_domain::InteractionOption>,
-    answer: async_channel::Sender<String>,
+    answer: async_channel::Sender<crate::workspace::Reply>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let thread = crate::thread::thread(this, id, cx)?;
@@ -378,13 +378,13 @@ async fn permission(
         answer,
         for_a_person: true,
         approval: None,
-        ask: None,
     };
-    let asked = crate::thread::Asked {
+    let asked = crate::thread::Question {
         title,
         detail: None,
         options,
         fields: None,
+        other: false,
     };
     let raised = crate::thread::raise(this, &thread, asked, waiting, cx).await;
     let approval = match raised {

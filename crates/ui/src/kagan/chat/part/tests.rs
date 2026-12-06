@@ -480,6 +480,24 @@ fn a_failure_that_ends_the_turn_stays_open() {
 }
 
 #[test]
+fn an_answer_is_one_quiet_line_with_the_question_and_the_answer() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(
+        1,
+        EventKind::Answered {
+            title: "Which way?".into(),
+            option: "left".into(),
+            fields: std::collections::BTreeMap::new(),
+            text: "Go left".into(),
+        },
+    ));
+    let RowKind::Notice(text) = &transcript.rows[0].kind else {
+        panic!("an answer draws a notice");
+    };
+    assert_eq!(text, "Answered Which way? — Go left");
+}
+
+#[test]
 fn a_failed_turn_stays_open_while_it_is_the_last_row() {
     let mut transcript = Transcript::default();
     transcript.absorb(&event(1, EventKind::TurnStarted));

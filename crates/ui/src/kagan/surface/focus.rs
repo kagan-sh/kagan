@@ -27,7 +27,7 @@ impl Kagan {
     }
 
     pub(crate) fn focus_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(popup) = self.asks.popup.clone()
+        if let Some(popup) = super::super::ask_form::global(cx).read(cx).popup.clone()
             && self.terminal_thread(cx).is_some()
         {
             window.focus(&popup, cx);

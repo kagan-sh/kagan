@@ -796,7 +796,6 @@ pub(super) fn overlay(id: &'static str, cx: &App, children: Vec<AnyElement>) -> 
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().popover)
-        .shadow_md()
         .px(px(space(SpaceStep::Sm, cx)))
         .pt(px(space(SpaceStep::Sm, cx)))
         .pb(px(space(SpaceStep::Sm, cx)))

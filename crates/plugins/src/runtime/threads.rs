@@ -280,10 +280,15 @@ fn ask_person(args: &HostArguments) -> Result<Op, HostError> {
         Some(value) if from_host(value) == Value::Null => Vec::new(),
         Some(_) => argument::<Vec<AskField>>(args, 3)?,
     };
+    let other = args
+        .get(4)
+        .is_some_and(|value| from_host(value) == Value::Bool(true));
     Ok(thread(ThreadOp::Ask {
         id: id(args)?,
         title: args.string(1)?.to_owned(),
         options,
+        describe: Vec::new(),
+        other,
         fields: Some(fields),
     }))
 }

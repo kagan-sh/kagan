@@ -864,6 +864,7 @@ fn show_approval(
         options,
         fields: None,
         detail: None,
+        other: false,
         created_at: Timestamp(1),
     };
     let id = seed_thread_in(
@@ -914,11 +915,13 @@ fn permission_options() -> Vec<InteractionOption> {
         InteractionOption {
             id: "reject-once".into(),
             label: "Deny".into(),
+            description: None,
             role: Some(OptionRole::Destructive),
         },
         InteractionOption {
             id: "allow-once".into(),
             label: "Allow once".into(),
+            description: None,
             role: Some(OptionRole::Primary),
         },
     ]
@@ -1099,11 +1102,13 @@ fn the_approval_card_lists_the_reject_first_and_the_filled_option_last(cx: &mut 
         InteractionOption {
             id: "allow-once".into(),
             label: "Allow once".into(),
+            description: None,
             role: Some(OptionRole::Primary),
         },
         InteractionOption {
             id: "allow-always".into(),
             label: "Always allow".into(),
+            description: None,
             role: None,
         },
         options.remove(0),
@@ -1781,18 +1786,22 @@ fn a_chats_permission_does_not_open_the_questions_pane(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
-fn a_chats_question_with_fields_opens_the_questions_pane(cx: &mut TestAppContext) {
+fn a_chats_question_replaces_the_prompt_box_and_the_pane_keeps_out_of_its_way(
+    cx: &mut TestAppContext,
+) {
     let (_kagan, window, data) = open(cx);
     set_preference(cx, "main.right-sidebar", serde_json::json!(false));
     let id = seed_thread(data.path(), Vec::new());
     reveal(cx, window, &id);
     wait_until(cx, |cx| !shows(cx, window, "right-tab-bar"));
-    let asked = cx.update(|cx| {
+    let _asked = cx.update(|cx| {
         kg_core::Workspace::dispatch(
             kg_domain::Op::Thread(kg_domain::ThreadOp::Ask {
                 id: id.clone(),
                 title: "Ship it?".into(),
                 options: permission_options(),
+                describe: Vec::new(),
+                other: false,
                 fields: Some(vec![kg_domain::AskField::Boolean {
                     id: "beta".into(),
                     label: "Include it?".into(),
@@ -1802,22 +1811,58 @@ fn a_chats_question_with_fields_opens_the_questions_pane(cx: &mut TestAppContext
             cx,
         )
     });
-    cx.foreground_executor().block_test(asked).unwrap();
     cx.run_until_parked();
     let asked = pending(cx, &id)
         .first()
         .expect("the question waits")
         .id
         .clone();
-    // A question with fields has no card in the box's place, so the pane is where it is answered.
-    wait_until(cx, |cx| shows(cx, window, &format!("question-{}", asked.0)));
+    // The card takes the prompt box's place, so the pane leaves it alone.
+    wait_until(cx, |cx| shows(cx, window, &format!("ask-card-{}", asked.0)));
     assert!(
-        shows(cx, window, "chat-prompt"),
-        "the box stays for a question"
+        !shows(cx, window, "chat-prompt"),
+        "the card replaces the box while it waits"
     );
+    assert!(shows(cx, window, &format!("ask-question-{}", asked.0)));
+    assert!(!shows(cx, window, &format!("question-{}", asked.0)));
+}
+
+#[gpui_kit::test]
+fn a_question_closes_the_list_left_open_over_the_box(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-picker-overlay"));
+    let id = ThreadId("thr_chat".into());
+    let _asked = cx.update(|cx| {
+        kg_core::Workspace::dispatch(
+            kg_domain::Op::Thread(kg_domain::ThreadOp::Ask {
+                id: id.clone(),
+                title: "Pick a path".into(),
+                options: permission_options(),
+                describe: Vec::new(),
+                other: false,
+                fields: None,
+            }),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let asked = pending(cx, &id)
+        .first()
+        .expect("the question waits")
+        .id
+        .clone();
+    wait_until(cx, |cx| shows(cx, window, &format!("ask-card-{}", asked.0)));
     assert!(
-        !shows(cx, window, &format!("chat-approval-{}", asked.0)),
-        "a question with fields draws no card"
+        !shows(cx, window, "chat-picker-overlay"),
+        "the list stayed open under the question"
     );
 }
 
@@ -3412,10 +3457,12 @@ fn an_open_question_takes_the_chip_with_the_box(cx: &mut TestAppContext) {
             options: vec![InteractionOption {
                 id: "allow".into(),
                 label: "Allow once".into(),
+                description: None,
                 role: Some(OptionRole::Primary),
             }],
             fields: None,
             detail: None,
+            other: false,
             created_at: Timestamp(3),
         })
         .unwrap();
@@ -4306,6 +4353,7 @@ fn a_permission_takes_an_open_popover_with_the_box(cx: &mut TestAppContext) {
             options: permission_options(),
             fields: None,
             detail: None,
+            other: false,
             created_at: Timestamp(3),
         })
         .unwrap();
@@ -4751,16 +4799,19 @@ fn always_options() -> Vec<InteractionOption> {
         InteractionOption {
             id: "reject-once".into(),
             label: "Deny".into(),
+            description: None,
             role: Some(OptionRole::Destructive),
         },
         InteractionOption {
             id: "allow-always".into(),
             label: "Always allow".into(),
+            description: None,
             role: None,
         },
         InteractionOption {
             id: "allow-once".into(),
             label: "Allow once".into(),
+            description: None,
             role: Some(OptionRole::Primary),
         },
     ]
@@ -6213,6 +6264,7 @@ fn a_question_card_closes_the_list_it_takes_the_place_of(cx: &mut TestAppContext
         options: permission_options(),
         fields: None,
         detail: None,
+        other: false,
         created_at: Timestamp(2),
     };
     kg_store::Store::open(data.path().join("kagan.sqlite3"))

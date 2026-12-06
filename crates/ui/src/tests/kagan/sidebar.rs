@@ -218,7 +218,7 @@ fn hiding_the_panels_while_a_header_has_the_keyboard_gives_it_back_to_the_termin
 
 #[gpui_kit::test]
 fn the_section_key_reaches_the_panels_while_a_question_waits(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+    let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     let _asking = cx.update(|cx| {
@@ -230,22 +230,30 @@ fn the_section_key_reaches_the_panels_while_a_question_waits(cx: &mut TestAppCon
                     InteractionOption {
                         id: "yes".into(),
                         label: "Yes".into(),
+                        description: None,
                         role: None,
                     },
                     InteractionOption {
                         id: "no".into(),
                         label: "No".into(),
+                        description: None,
                         role: None,
                     },
                 ],
+                describe: Vec::new(),
+                other: false,
                 fields: None,
             }),
             cx,
         )
     });
-    wait_until(cx, |cx| focused_of(cx, window, "ask-popup") == Some(true));
+    wait_until(cx, |cx| !pending(cx, &id).is_empty());
+    let question = pending(cx, &id).into_iter().next().expect("question");
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{}", question.id.0))
+    });
 
-    // The walk lands on the sidebar first, counts the popup as the centre, then reaches the panels.
+    // The walk lands on the sidebar first, then the terminal at the centre, then the panels.
     cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     cx.run_until_parked();
     assert_eq!(
@@ -254,21 +262,18 @@ fn the_section_key_reaches_the_panels_while_a_question_waits(cx: &mut TestAppCon
     );
     cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     cx.run_until_parked();
-    assert_eq!(focused_of(cx, window, "ask-popup"), Some(true));
-    // The digits move the keyboard inside the popup, which is still the centre.
-    let question = pending(cx, &id).into_iter().next().expect("question");
-    press_key(cx, window, "2");
-    cx.run_until_parked();
-    assert_eq!(
-        focused_of(cx, window, &format!("answer-{}-no", question.id.0)),
-        Some(true)
-    );
+    let terminal = cx
+        .update_window(window, |_, window, cx| {
+            screen_read::terminal_focused(kagan.read(cx), window, cx)
+        })
+        .unwrap();
+    assert!(terminal, "the centre step is the terminal");
     cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     cx.run_until_parked();
     assert_eq!(
         focused_of(cx, window, "needs-you-header"),
         Some(true),
-        "the popup is the centre step, so the panels follow it"
+        "the panels follow the centre"
     );
     cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     cx.run_until_parked();

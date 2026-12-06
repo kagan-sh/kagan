@@ -317,6 +317,7 @@ pub(super) fn options(options: &[PermissionOption]) -> Vec<InteractionOption> {
         .map(|option| InteractionOption {
             id: option.option_id.to_string(),
             label: option.name.clone(),
+            description: None,
             role: match option.kind {
                 PermissionOptionKind::AllowOnce => Some(OptionRole::Primary),
                 // Always allow is a grant the agent remembers, and the card must not open on it.

@@ -286,14 +286,18 @@ fn a_question_posts_at_asks(cx: &mut TestAppContext) {
                     kg_domain::InteractionOption {
                         id: "yes".into(),
                         label: "Yes".into(),
+                        description: None,
                         role: None,
                     },
                     kg_domain::InteractionOption {
                         id: "no".into(),
                         label: "No".into(),
+                        description: None,
                         role: None,
                     },
                 ],
+                describe: Vec::new(),
+                other: false,
                 fields: None,
             }),
             cx,

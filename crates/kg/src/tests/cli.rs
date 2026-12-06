@@ -24,6 +24,33 @@ pub(super) fn parse(args: &[&str]) -> Op {
 }
 
 #[test]
+fn an_ask_parses_other_and_option_descriptions() {
+    let op = parse(&[
+        "thread",
+        "ask",
+        "t",
+        "Which way?",
+        "--option",
+        "a=Left",
+        "--describe",
+        "a=Go left",
+        "--other",
+    ]);
+    let Op::Thread(ThreadOp::Ask {
+        other,
+        describe,
+        options,
+        ..
+    }) = op
+    else {
+        panic!("an ask parses");
+    };
+    assert!(other, "the flag reaches the op");
+    assert_eq!(describe, vec![("a".to_owned(), "Go left".to_owned())]);
+    assert_eq!(options[0].description, None);
+}
+
+#[test]
 fn kg_update_checks_and_reads_status_but_cannot_install() {
     assert_eq!(
         parse(&["update", "check"]),

@@ -8,11 +8,12 @@ use crate::column::{Json, Text};
 impl super::Store {
     pub fn put_pending_interaction(&self, interaction: &PendingInteraction) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO pending_interactions (id, thread_id, title, options, fields, detail, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            "INSERT INTO pending_interactions (id, thread_id, title, options, fields, detail, other, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT(id) DO UPDATE SET thread_id = excluded.thread_id,
                 title = excluded.title, options = excluded.options,
                 fields = excluded.fields, detail = excluded.detail,
+                other = excluded.other,
                 created_at = excluded.created_at",
             params![
                 Text(&interaction.id),
@@ -21,6 +22,7 @@ impl super::Store {
                 Json(&interaction.options),
                 interaction.fields.as_ref().map(Json),
                 interaction.detail.as_ref().map(Json),
+                interaction.other,
                 interaction.created_at.0,
             ],
         )?;
@@ -30,7 +32,7 @@ impl super::Store {
     /// Oldest first.
     pub fn pending_interactions(&self, thread_id: &ThreadId) -> Result<Vec<PendingInteraction>> {
         let mut statement = self.conn.prepare(
-            "SELECT id, thread_id, title, options, fields, detail, created_at
+            "SELECT id, thread_id, title, options, fields, detail, other, created_at
              FROM pending_interactions
              WHERE thread_id = ?1 ORDER BY created_at, rowid",
         )?;
@@ -47,6 +49,7 @@ impl super::Store {
                     detail: row
                         .get::<_, Option<Json<kg_domain::ApprovalDetail>>>("detail")?
                         .map(|json| json.0),
+                    other: row.get("other")?,
                     created_at: Timestamp(row.get("created_at")?),
                 })
             })?

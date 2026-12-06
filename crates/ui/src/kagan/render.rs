@@ -1,4 +1,3 @@
-use super::ask_form;
 use super::{
     AddProject, CONTEXT, ChatView, CloseActivityLog, DismissLeftOverlay, DismissRightOverlay,
     Kagan, NewTheme, OpenThemes, Shown, commands, settings, web_panel,
@@ -152,6 +151,7 @@ impl Kagan {
 
 impl Render for Kagan {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_ask_drafts(window, cx);
         let main = self.center_body(window, cx);
         self.fit_to_window(window, cx);
         // The grid must know a resize before its cards lay out; the setter notifies only on a change.
@@ -296,7 +296,7 @@ impl Kagan {
                         .child(self.left_side(window, cx)),
                 )
             })
-            .child(self.center_column(main, window, cx))
+            .child(self.center_column(main, cx))
             .when(self.panes.right, |columns| {
                 columns.child(
                     resizable_panel()
@@ -336,10 +336,8 @@ impl Kagan {
     pub(super) fn center_column(
         &mut self,
         main: AnyElement,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> ResizablePanel {
-        let popup = ask_form::popup(self, window, cx);
         resizable_panel()
             .size_range(px(layout::CENTER_MIN)..px(f32::MAX))
             .child(
@@ -371,7 +369,6 @@ impl Kagan {
                     )
                     .child(main)
                     .children(overlays::render(self, cx))
-                    .children(popup)
                     .when_some(self.toast.clone(), |main, toast| {
                         main.child(Self::render_toast(&toast, cx))
                     }),

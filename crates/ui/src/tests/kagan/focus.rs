@@ -301,14 +301,18 @@ fn the_attention_key_on_the_thread_that_needs_you_says_so(cx: &mut TestAppContex
                     InteractionOption {
                         id: "yes".into(),
                         label: "Yes".into(),
+                        description: None,
                         role: None,
                     },
                     InteractionOption {
                         id: "no".into(),
                         label: "No".into(),
+                        description: None,
                         role: None,
                     },
                 ],
+                describe: Vec::new(),
+                other: false,
                 fields: None,
             }),
             cx,

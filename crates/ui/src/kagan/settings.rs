@@ -419,20 +419,12 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
         .approvals()
         .cloned()
         .collect();
-    let entity = cx.entity();
-    let weak = entity.downgrade();
+    let weak = cx.weak_entity();
     let cards: Vec<AnyElement> = approvals
         .iter()
         .map(|approval| {
-            question::card(
-                question::Question::standalone(approval),
-                None,
-                &entity,
-                &weak,
-                window,
-                cx,
-            )
-            .into_any_element()
+            question::card(question::Question::standalone(approval), &weak, window, cx)
+                .into_any_element()
         })
         .collect();
     // Questions is the first child only while a question waits; a new approval scrolls to the top.

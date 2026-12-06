@@ -229,7 +229,6 @@ fn thread_serialized(op: &ThreadOp) -> bool {
         | ThreadOp::SetPinned { .. }
         | ThreadOp::Notify { .. }
         | ThreadOp::Rename { .. }
-        | ThreadOp::Ask { .. }
         | ThreadOp::MarkRead { .. }
         | ThreadOp::SetMetadata { .. }
         | ThreadOp::StartAgain { .. }
@@ -257,6 +256,7 @@ fn thread_serialized(op: &ThreadOp) -> bool {
         | ThreadOp::Interactions { .. }
         | ThreadOp::WaitEvent { .. }
         | ThreadOp::Wait { .. }
+        | ThreadOp::Ask { .. }
         | ThreadOp::Search { .. }
         | ThreadOp::Terminal(TerminalOp::List { .. })
         | ThreadOp::Details { .. }

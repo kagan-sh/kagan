@@ -1527,16 +1527,19 @@ async fn acp_approval_allow_once_answers_the_agent(cx: &mut TestAppContext) {
             InteractionOption {
                 id: "reject-once".into(),
                 label: "Deny".into(),
+                description: None,
                 role: Some(OptionRole::Destructive),
             },
             InteractionOption {
                 id: "allow-once".into(),
                 label: "Allow once".into(),
+                description: None,
                 role: Some(OptionRole::Primary),
             },
             InteractionOption {
                 id: "allow-always".into(),
                 label: "Always allow".into(),
+                description: None,
                 role: None,
             },
         ],
@@ -1632,21 +1635,37 @@ async fn acp_cancel_withdraws_the_agent_approval_and_leaves_the_threads_question
     let option = |id: &str| InteractionOption {
         id: id.into(),
         label: id.into(),
+        description: None,
         role: None,
     };
-    let OpResult::Text(asked_by_agent) = op(
-        Op::Thread(ThreadOp::Ask {
-            id: id.clone(),
-            title: "Which way?".into(),
-            options: vec![option("left"), option("right")],
-            fields: None,
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("ask")
-    };
+    let ask = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: id.clone(),
+                title: "Which way?".into(),
+                options: vec![option("left"), option("right")],
+                describe: Vec::new(),
+                other: false,
+                fields: None,
+            }),
+            cx,
+        )
+    });
+    for _ in 0..400 {
+        cx.run_until_parked();
+        if super::pending(&id, cx).await.len() == 2 {
+            break;
+        }
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(1));
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let asked_by_agent = super::pending(&id, cx)
+        .await
+        .into_iter()
+        .map(|pending| pending.id.0)
+        .find(|id| id != &approval.id.0)
+        .expect("the question the agent asked");
     assert_eq!(
         super::pending(&id, cx).await.len(),
         2,
@@ -1670,6 +1689,10 @@ async fn acp_cancel_withdraws_the_agent_approval_and_leaves_the_threads_question
         .await
         .unwrap();
     assert!(super::pending(&id, cx).await.is_empty());
+    let OpResult::Answered { option, text } = ask.await.unwrap() else {
+        panic!("asked");
+    };
+    assert_eq!((option.as_str(), text.as_str()), ("left", "left"));
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 

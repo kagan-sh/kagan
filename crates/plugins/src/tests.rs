@@ -766,11 +766,17 @@ export default class Plugin extends View {
           ["spawnProvider", () => spawn(null, { provider: "claude-code" })],
           ["settings", async () => settings()],
           ["ask", async () => {
-            const interaction = await threads.ask(id, "Ship it?", [
-              { id: "yes", label: "Yes" },
-              { id: "no", label: "No" },
-            ]);
-            return { interaction };
+            const answer = await threads.ask(
+              id,
+              "Ship it?",
+              [
+                { id: "yes", label: "Yes", description: "Take it" },
+                { id: "no", label: "No" },
+              ],
+              undefined,
+              true,
+            );
+            return { answer };
           }],
           ["stop", () => threads.stop(id)],
           ["archive", () => threads.archive(id)],

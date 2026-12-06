@@ -117,6 +117,7 @@ async fn a_thread_ask_in_a_preview_is_refused_at_once(cx: &mut TestAppContext) {
     let option = |id: &str| InteractionOption {
         id: id.into(),
         label: id.into(),
+        description: None,
         role: None,
     };
     let asked = cx.update(|cx| {
@@ -125,6 +126,8 @@ async fn a_thread_ask_in_a_preview_is_refused_at_once(cx: &mut TestAppContext) {
                 id: ThreadId("thr_preview".into()),
                 title: "Which way?".into(),
                 options: vec![option("left"), option("right")],
+                describe: Vec::new(),
+                other: false,
                 fields: None,
             }),
             cx,

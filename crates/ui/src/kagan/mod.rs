@@ -5,6 +5,7 @@ mod activity;
 #[cfg(test)]
 pub(crate) use activity::Part as ActivityPart;
 mod archived;
+mod ask_card;
 mod ask_form;
 pub(crate) mod attention;
 pub(crate) mod browser;
@@ -220,7 +221,6 @@ pub(crate) struct Kagan {
     _theme_notice: Subscription,
     setup_replay: bool,
     agent_scan: Option<Task<()>>,
-    asks: ask_form::AskState,
     toast: Option<Toast>,
     toast_epoch: u64,
     activity: activity::Strip,

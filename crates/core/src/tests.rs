@@ -357,10 +357,12 @@ fn plant_old_turn(db: &Path, id: &ThreadId) {
             options: vec![InteractionOption {
                 id: "allow".into(),
                 label: "Allow".into(),
+                description: None,
                 role: None,
             }],
             fields: None,
             detail: None,
+            other: false,
             created_at: Timestamp(1),
         })
         .unwrap();
@@ -797,11 +799,13 @@ fn ask_options() -> Vec<InteractionOption> {
         InteractionOption {
             id: "yes".into(),
             label: "Yes".into(),
+            description: None,
             role: None,
         },
         InteractionOption {
             id: "no".into(),
             label: "No".into(),
+            description: None,
             role: None,
         },
     ]
@@ -812,8 +816,64 @@ fn ask_op(id: ThreadId, title: &str, options: Vec<InteractionOption>) -> Op {
         id,
         title: title.into(),
         options,
+        describe: Vec::new(),
+        other: false,
         fields: None,
     })
+}
+
+#[cfg(unix)]
+fn begin_ask(
+    id: &ThreadId,
+    title: &str,
+    fields: Option<Vec<AskField>>,
+    other: bool,
+    cx: &mut TestAppContext,
+) -> gpui_kit::Task<Result<OpResult>> {
+    let id = id.clone();
+    let title = title.to_owned();
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id,
+                title,
+                options: ask_options(),
+                describe: Vec::new(),
+                other,
+                fields,
+            }),
+            cx,
+        )
+    })
+}
+
+#[cfg(unix)]
+async fn open_ask(id: &ThreadId, cx: &mut TestAppContext) -> PendingInteraction {
+    for _ in 0..400 {
+        cx.run_until_parked();
+        if let Some(open) = pending(id, cx).await.into_iter().next() {
+            return open;
+        }
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(1));
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    panic!("the ask never opened")
+}
+
+#[cfg(unix)]
+async fn answer_ask(
+    ask: gpui_kit::Task<Result<OpResult>>,
+    expected_option: &str,
+    expected_text: &str,
+) {
+    let OpResult::Answered { option, text } = ask.await.unwrap() else {
+        panic!("asked");
+    };
+    assert_eq!(
+        (option.as_str(), text.as_str()),
+        (expected_option, expected_text)
+    );
 }
 
 async fn pending(id: &ThreadId, cx: &mut TestAppContext) -> Vec<PendingInteraction> {
@@ -843,6 +903,133 @@ async fn sleeping(cx: &mut TestAppContext) -> (Fixture, ThreadId) {
 
 #[gpui_kit::test]
 #[cfg(unix)]
+async fn an_ask_that_offers_other_stores_it(cx: &mut TestAppContext) {
+    let (_fixture, id) = sleeping(cx).await;
+    let before = thread(&id, cx).await.latest_attention_at;
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(5));
+    let ask = begin_ask(&id, "Ship it?", None, true, cx);
+    let open = open_ask(&id, cx).await;
+    assert!(open.other, "the Other row is stored with the question");
+    assert_eq!(
+        thread(&id, cx).await.latest_attention_at,
+        open.created_at,
+        "an open question marks the thread as needing the person"
+    );
+    cx.update(|cx| Workspace::cancel_question(&id, open.id, cx))
+        .await
+        .unwrap();
+    answer_ask(ask, "cancel", "").await;
+    assert_eq!(
+        thread(&id, cx).await.latest_attention_at,
+        before,
+        "a dismissed question stops marking the thread"
+    );
+    assert!(pending(&id, cx).await.is_empty());
+}
+
+#[gpui_kit::test]
+#[cfg(unix)]
+async fn an_other_answer_returns_the_text_that_was_typed(cx: &mut TestAppContext) {
+    let (_fixture, id) = sleeping(cx).await;
+    let ask = begin_ask(&id, "Ship it?", None, true, cx);
+    let open = open_ask(&id, cx).await;
+    let mut values = BTreeMap::new();
+    values.insert("other".into(), json!("Something else entirely"));
+    cx.update(|cx| Workspace::answer_fields(&id, open.id.clone(), "other".into(), values, cx))
+        .await
+        .unwrap();
+    answer_ask(ask, "other", "Something else entirely").await;
+}
+
+#[gpui_kit::test]
+#[cfg(unix)]
+async fn an_ask_refuses_an_option_named_other(cx: &mut TestAppContext) {
+    let (_fixture, id) = sleeping(cx).await;
+    let error = op(
+        Op::Thread(ThreadOp::Ask {
+            id,
+            title: "Pick a path".into(),
+            options: vec![
+                InteractionOption {
+                    id: "other".into(),
+                    label: "The literal other option".into(),
+                    description: None,
+                    role: None,
+                },
+                InteractionOption {
+                    id: "right".into(),
+                    label: "Right".into(),
+                    description: None,
+                    role: None,
+                },
+            ],
+            describe: Vec::new(),
+            other: true,
+            fields: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("reserved for the Other row"),
+        "{error}"
+    );
+}
+
+#[gpui_kit::test]
+#[cfg(unix)]
+async fn a_cancel_for_another_thread_is_refused(cx: &mut TestAppContext) {
+    let (fixture, id) = sleeping(cx).await;
+    let OpResult::Thread(second) = op(fixture.run(r#"/bin/sh -c "sleep 30""#), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("thread")
+    };
+    let ask = begin_ask(&id, "Ship it?", None, false, cx);
+    let open = open_ask(&id, cx).await;
+    let error = cx
+        .update(|cx| Workspace::cancel_question(&second.id, open.id.clone(), cx))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("not on thread"), "{error}");
+    assert_eq!(
+        pending(&id, cx).await.len(),
+        1,
+        "a cancel from another thread leaves the question open"
+    );
+    cx.update(|cx| Workspace::answer(&id, open.id.clone(), "yes".into(), cx))
+        .await
+        .unwrap();
+    answer_ask(ask, "yes", "Yes").await;
+}
+
+#[gpui_kit::test]
+#[cfg(unix)]
+async fn an_answered_permission_leaves_no_answered_line(cx: &mut TestAppContext) {
+    let (_fixture, id) = sleeping(cx).await;
+    let asked = cx.update(|cx| {
+        Workspace::ask_for_person(Some(&id), None, "Run it?".into(), ask_options(), cx)
+    });
+    let open = open_ask(&id, cx).await;
+    cx.update(|cx| Workspace::answer(&id, open.id.clone(), "yes".into(), cx))
+        .await
+        .unwrap();
+    assert_eq!(asked.await.unwrap(), "yes");
+    let answered = kinds_of(&id, cx)
+        .await
+        .into_iter()
+        .any(|kind| matches!(kind, EventKind::Answered { .. }));
+    assert!(
+        !answered,
+        "an approval is answered on its card; it adds no transcript line"
+    );
+}
+
+#[gpui_kit::test]
+#[cfg(unix)]
 async fn ask_with_fields_stores_them_and_answered_carries_values(cx: &mut TestAppContext) {
     let (fixture, id) = sleeping(cx).await;
     let fields = vec![
@@ -858,38 +1045,20 @@ async fn ask_with_fields_stores_them_and_answered_carries_values(cx: &mut TestAp
             default: Some(true),
         },
     ];
-    let OpResult::Text(interaction) = op(
-        Op::Thread(ThreadOp::Ask {
-            id: id.clone(),
-            title: "Ship it?".into(),
-            options: ask_options(),
-            fields: Some(fields.clone()),
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("ask");
-    };
-    let open = pending(&id, cx).await;
-    assert_eq!(open.len(), 1);
-    assert_eq!(open[0].fields, Some(fields));
-    assert!(cx.read(|cx| fixture.workspace.read(cx).needs_a_person(&open[0].id)));
+    let ask = begin_ask(&id, "Ship it?", Some(fields.clone()), false, cx);
+    let open = open_ask(&id, cx).await;
+    assert_eq!(open.fields, Some(fields));
+    assert!(cx.read(|cx| fixture.workspace.read(cx).needs_a_person(&open.id)));
     let mut values = std::collections::BTreeMap::new();
     values.insert("name".into(), serde_json::json!("Grace"));
     values.insert("notify".into(), serde_json::json!(false));
     cx.update(|cx| {
-        Workspace::answer_fields(
-            &id,
-            PendingInteractionId(interaction.clone()),
-            "yes".into(),
-            values.clone(),
-            cx,
-        )
+        Workspace::answer_fields(&id, open.id.clone(), "yes".into(), values.clone(), cx)
     })
     .await
     .unwrap();
     assert!(pending(&id, cx).await.is_empty());
+    answer_ask(ask, "yes", "Yes").await;
     let OpResult::Event(Some(event)) = op(
         Op::Thread(ThreadOp::WaitEvent {
             id: id.clone(),
@@ -909,6 +1078,7 @@ async fn ask_with_fields_stores_them_and_answered_carries_values(cx: &mut TestAp
             title: "Ship it?".into(),
             option: "yes".into(),
             fields: values,
+            text: "Yes".into(),
         }
     );
 }
@@ -922,6 +1092,8 @@ async fn ask_rejects_duplicate_select_choice_ids(cx: &mut TestAppContext) {
             id: id.clone(),
             title: "Pick".into(),
             options: ask_options(),
+            describe: Vec::new(),
+            other: false,
             fields: Some(vec![kg_domain::AskField::Select {
                 id: "mode".into(),
                 label: "Mode".into(),
@@ -929,11 +1101,13 @@ async fn ask_rejects_duplicate_select_choice_ids(cx: &mut TestAppContext) {
                     InteractionOption {
                         id: "a".into(),
                         label: "A".into(),
+                        description: None,
                         role: None,
                     },
                     InteractionOption {
                         id: "a".into(),
                         label: "Also A".into(),
+                        description: None,
                         role: None,
                     },
                 ],
@@ -958,6 +1132,8 @@ async fn ask_refused(id: &ThreadId, fields: Vec<AskField>, cx: &mut TestAppConte
             id: id.clone(),
             title: "Ship it?".into(),
             options: ask_options(),
+            describe: Vec::new(),
+            other: false,
             fields: Some(fields),
         }),
         cx,
@@ -1033,6 +1209,7 @@ async fn ask_refuses_repeated_field_ids_text_over_its_caps_and_a_default_outside
                 vec![InteractionOption {
                     id: "fast".into(),
                     label: "Fast".into(),
+                    description: None,
                     role: None,
                 }],
                 Some("slow"),
@@ -1062,6 +1239,7 @@ async fn ask_refuses_more_fields_or_choices_than_the_caps_and_takes_a_full_form(
         .map(|n| InteractionOption {
             id: format!("c{n:02}"),
             label: "Choice".into(),
+            description: None,
             role: None,
         })
         .collect();
@@ -1075,46 +1253,48 @@ async fn ask_refuses_more_fields_or_choices_than_the_caps_and_takes_a_full_form(
         .map(|n| InteractionOption {
             id: format!("c{n:02}"),
             label: "Choice".into(),
+            description: None,
             role: None,
         })
         .collect();
-    op(
-        Op::Thread(ThreadOp::Ask {
-            id,
-            title: "Ship it?".into(),
-            options: ask_options(),
-            fields: Some([fields, vec![select_field(choices, None)]].concat()),
-        }),
+    let ask = begin_ask(
+        &id,
+        "Ship it?",
+        Some([fields, vec![select_field(choices, None)]].concat()),
+        false,
         cx,
-    )
-    .await
-    .unwrap();
+    );
+    let open = open_ask(&id, cx).await;
+    let mut values = std::collections::BTreeMap::new();
+    values.insert("mode".into(), serde_json::Value::Null);
+    for n in 0..31 {
+        values.insert(format!("f{n:02}"), serde_json::json!("x"));
+    }
+    cx.update(|cx| Workspace::answer_fields(&id, open.id, "yes".into(), values, cx))
+        .await
+        .unwrap();
+    answer_ask(ask, "yes", "Yes").await;
 }
 
 #[gpui_kit::test]
 #[cfg(unix)]
 async fn ask_answer_refuses_a_missing_unknown_or_wrong_kind_field(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
-    let OpResult::Text(interaction) = op(
-        Op::Thread(ThreadOp::Ask {
-            id: id.clone(),
-            title: "Ship it?".into(),
-            options: ask_options(),
-            fields: Some(vec![
-                text_field("name", "Name"),
-                AskField::Boolean {
-                    id: "notify".into(),
-                    label: "Notify".into(),
-                    default: None,
-                },
-            ]),
-        }),
+    let ask = begin_ask(
+        &id,
+        "Ship it?",
+        Some(vec![
+            text_field("name", "Name"),
+            AskField::Boolean {
+                id: "notify".into(),
+                label: "Notify".into(),
+                default: None,
+            },
+        ]),
+        false,
         cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("ask");
-    };
+    );
+    let open = open_ask(&id, cx).await;
     let cases = [
         (
             std::collections::BTreeMap::from([("notify".to_owned(), json!(true))]),
@@ -1138,55 +1318,42 @@ async fn ask_answer_refuses_a_missing_unknown_or_wrong_kind_field(cx: &mut TestA
     ];
     for (values, expected) in cases {
         let error = cx
-            .update(|cx| {
-                Workspace::answer_fields(
-                    &id,
-                    PendingInteractionId(interaction.clone()),
-                    "yes".into(),
-                    values,
-                    cx,
-                )
-            })
+            .update(|cx| Workspace::answer_fields(&id, open.id.clone(), "yes".into(), values, cx))
             .await
             .unwrap_err();
         assert!(error.to_string().contains(expected), "{error}");
     }
     assert_eq!(pending(&id, cx).await.len(), 1, "the question stays");
+    let values = std::collections::BTreeMap::from([
+        ("name".to_owned(), json!("Ada")),
+        ("notify".to_owned(), json!(true)),
+    ]);
+    cx.update(|cx| Workspace::answer_fields(&id, open.id, "yes".into(), values, cx))
+        .await
+        .unwrap();
+    answer_ask(ask, "yes", "Yes").await;
 }
 
 #[gpui_kit::test]
 #[cfg(unix)]
 async fn ask_answer_requires_a_whole_number(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
-    let OpResult::Text(interaction) = op(
-        Op::Thread(ThreadOp::Ask {
-            id: id.clone(),
-            title: "Ship it?".into(),
-            options: ask_options(),
-            fields: Some(vec![kg_domain::AskField::Number {
-                id: "retries".into(),
-                label: "Retries".into(),
-                default: Some(1),
-            }]),
-        }),
+    let ask = begin_ask(
+        &id,
+        "Ship it?",
+        Some(vec![kg_domain::AskField::Number {
+            id: "retries".into(),
+            label: "Retries".into(),
+            default: Some(1),
+        }]),
+        false,
         cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("ask");
-    };
+    );
+    let open = open_ask(&id, cx).await;
     let mut values = std::collections::BTreeMap::new();
     values.insert("retries".into(), serde_json::json!(1.5));
     let error = cx
-        .update(|cx| {
-            Workspace::answer_fields(
-                &id,
-                PendingInteractionId(interaction),
-                "yes".into(),
-                values,
-                cx,
-            )
-        })
+        .update(|cx| Workspace::answer_fields(&id, open.id.clone(), "yes".into(), values, cx))
         .await
         .unwrap_err();
     assert!(
@@ -1195,6 +1362,11 @@ async fn ask_answer_requires_a_whole_number(cx: &mut TestAppContext) {
             .contains("ask answer field retries has the wrong kind of value"),
         "{error}"
     );
+    let values = std::collections::BTreeMap::from([("retries".to_owned(), json!(2))]);
+    cx.update(|cx| Workspace::answer_fields(&id, open.id, "yes".into(), values, cx))
+        .await
+        .unwrap();
+    answer_ask(ask, "yes", "Yes").await;
 }
 
 #[gpui_kit::test]
@@ -1209,31 +1381,12 @@ async fn a_required_select_refuses_none_and_takes_a_choice(cx: &mut TestAppConte
         "choices": [{ "id": "fast", "label": "Fast" }]
     }]))
     .unwrap();
-    let OpResult::Text(interaction) = op(
-        Op::Thread(ThreadOp::Ask {
-            id: id.clone(),
-            title: "Ship it?".into(),
-            options: ask_options(),
-            fields: Some(fields),
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("ask");
-    };
+    let ask = begin_ask(&id, "Ship it?", Some(fields), false, cx);
+    let open = open_ask(&id, cx).await;
     let mut values = std::collections::BTreeMap::new();
     values.insert("mode".into(), serde_json::Value::Null);
     let error = cx
-        .update(|cx| {
-            Workspace::answer_fields(
-                &id,
-                PendingInteractionId(interaction.clone()),
-                "yes".into(),
-                values,
-                cx,
-            )
-        })
+        .update(|cx| Workspace::answer_fields(&id, open.id.clone(), "yes".into(), values, cx))
         .await
         .unwrap_err();
     assert!(
@@ -1244,59 +1397,43 @@ async fn a_required_select_refuses_none_and_takes_a_choice(cx: &mut TestAppConte
     );
     let mut values = std::collections::BTreeMap::new();
     values.insert("mode".into(), json!("fast"));
-    cx.update(|cx| {
-        Workspace::answer_fields(
-            &id,
-            PendingInteractionId(interaction),
-            "yes".into(),
-            values,
-            cx,
-        )
-    })
-    .await
-    .unwrap();
+    cx.update(|cx| Workspace::answer_fields(&id, open.id, "yes".into(), values, cx))
+        .await
+        .unwrap();
+    answer_ask(ask, "yes", "Yes").await;
 }
 
 #[gpui_kit::test]
 #[cfg(unix)]
 async fn ask_answer_accepts_none_for_a_select(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
-    let OpResult::Text(interaction) = op(
-        Op::Thread(ThreadOp::Ask {
-            id: id.clone(),
-            title: "Ship it?".into(),
-            options: ask_options(),
-            fields: Some(vec![kg_domain::AskField::Select {
-                id: "mode".into(),
-                label: "Mode".into(),
-                choices: vec![InteractionOption {
-                    id: "fast".into(),
-                    label: "Fast".into(),
-                    role: None,
-                }],
-                default: None,
-                required: false,
-            }]),
-        }),
+    let ask = begin_ask(
+        &id,
+        "Ship it?",
+        Some(vec![kg_domain::AskField::Select {
+            id: "mode".into(),
+            label: "Mode".into(),
+            choices: vec![InteractionOption {
+                id: "fast".into(),
+                label: "Fast".into(),
+                description: None,
+                role: None,
+            }],
+            default: None,
+            required: false,
+        }]),
+        false,
         cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("ask");
-    };
+    );
+    let open = open_ask(&id, cx).await;
     let mut values = std::collections::BTreeMap::new();
     values.insert("mode".into(), serde_json::Value::Null);
     cx.update(|cx| {
-        Workspace::answer_fields(
-            &id,
-            PendingInteractionId(interaction),
-            "yes".into(),
-            values.clone(),
-            cx,
-        )
+        Workspace::answer_fields(&id, open.id.clone(), "yes".into(), values.clone(), cx)
     })
     .await
     .unwrap();
+    answer_ask(ask, "yes", "Yes").await;
     let OpResult::Event(Some(event)) = op(
         Op::Thread(ThreadOp::WaitEvent {
             id: id.clone(),
@@ -1316,6 +1453,7 @@ async fn ask_answer_accepts_none_for_a_select(cx: &mut TestAppContext) {
             title: "Ship it?".into(),
             option: "yes".into(),
             fields: values,
+            text: "Yes".into(),
         }
     );
 }

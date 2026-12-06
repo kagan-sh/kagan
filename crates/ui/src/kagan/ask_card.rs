@@ -1,0 +1,662 @@
+use std::rc::Rc;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::Disableable as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::Input;
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, ElementId, FocusHandle, Focusable as _, InteractiveElement as _, IntoElement,
+    KeyBinding, KeyDownEvent, ParentElement as _, Role, StatefulInteractiveElement as _,
+    Styled as _, WeakEntity, Window, actions, div, px,
+};
+use kg_core::Workspace;
+use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId};
+
+use super::Kagan;
+use super::ask_form::{self, Draft};
+use crate::theme::{SpaceStep, TypeScale as _, control_height, space};
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
+
+const PICK: &str = "Pick an option, or type your own.";
+const TYPE: &str = "Type an answer, or pick an option.";
+const OTHER: &str = "Other…";
+
+pub(super) const CONTEXT: &str = "AskCard";
+pub(super) const HEADER: &str = "AskHeader";
+
+actions!(kagan, [CollapseAsk, ToggleAsk]);
+
+pub(super) fn bindings() -> Vec<KeyBinding> {
+    let mut keys = Vec::new();
+    for context in [CONTEXT, HEADER] {
+        keys.push(KeyBinding::new("escape", CollapseAsk, Some(context)));
+    }
+    keys.push(KeyBinding::new("enter", ToggleAsk, Some(HEADER)));
+    keys.push(KeyBinding::new("space", ToggleAsk, Some(HEADER)));
+    keys
+}
+
+pub(super) fn body_id(id: &str) -> String {
+    format!("ask-body-{id}")
+}
+
+#[derive(Clone)]
+struct Parts {
+    id: String,
+    ask: PendingInteractionId,
+    body: FocusHandle,
+    header: FocusHandle,
+    cancel: FocusHandle,
+    submit: FocusHandle,
+    other: Option<FocusHandle>,
+}
+
+impl Parts {
+    fn new(asked: &PendingInteraction, draft: &Draft, window: &mut Window, cx: &mut App) -> Self {
+        let id = asked.id.0.clone();
+        let stop = |key: String, window: &mut Window, cx: &mut App| {
+            crate::kagan::tab_stop(window, cx, ElementId::Name(key.into()))
+        };
+        Self {
+            body: stop(format!("ask-body-{id}"), window, cx),
+            header: stop(format!("ask-header-{id}"), window, cx),
+            cancel: stop(format!("ask-cancel-{id}"), window, cx),
+            submit: stop(format!("ask-submit-{id}"), window, cx),
+            other: draft
+                .other
+                .as_ref()
+                .map(|input| input.focus_handle(cx).tab_stop(true)),
+            ask: asked.id.clone(),
+            id,
+        }
+    }
+}
+
+struct Moves {
+    submit: Rc<dyn Fn(&mut App)>,
+    cancel: Rc<dyn Fn(&mut App)>,
+}
+
+type Flip = Rc<dyn Fn(&mut Window, &mut App)>;
+
+struct Spot<'a> {
+    ask: &'a str,
+    body: &'a FocusHandle,
+}
+
+struct Line<'a> {
+    id: &'a str,
+    label: &'a str,
+    description: Option<&'a str>,
+}
+
+// The docked card: a question, its options, an Other row, and the two actions. It takes the
+// prompt box's place, as a permission does, so the person answers instead of typing over it.
+pub(super) fn card(
+    asked: &PendingInteraction,
+    draft: &Draft,
+    collapsed: bool,
+    kagan: &WeakEntity<Kagan>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let parts = Parts::new(asked, draft, window, cx);
+    let picked = draft.choice.clone();
+    let ready = ready_to_send(draft, cx);
+    let reason = if picked.is_none() {
+        Some(PICK)
+    } else if !ready {
+        Some(TYPE)
+    } else {
+        None
+    };
+    let rows = rows(asked, draft, &parts.body, cx);
+    let extra = (asked
+        .fields
+        .as_ref()
+        .is_some_and(|fields| !fields.is_empty()))
+    .then(|| ask_form::fields(asked, draft, window, cx).into_any_element());
+    let moves = Moves {
+        submit: {
+            let asked = asked.clone();
+            Rc::new(move |cx: &mut App| send(&asked, cx))
+        },
+        cancel: {
+            let asked = asked.clone();
+            let failed = super::question::failed(kagan);
+            Rc::new(move |cx: &mut App| dismiss(&asked, &failed, cx))
+        },
+    };
+    let flip: Flip = {
+        let parts = parts.clone();
+        Rc::new(move |window: &mut Window, cx: &mut App| {
+            if toggle(&parts.ask, cx) {
+                window.focus(&parts.body, cx);
+            }
+        })
+    };
+    let keys = keyboard(asked, &parts);
+    v_flex()
+        .id(ElementId::Name(format!("ask-card-{}", parts.id).into()))
+        .track_focus(&parts.body)
+        .tab_stop(true)
+        .key_context(CONTEXT)
+        .capture_key_down(keys)
+        .on_action({
+            let parts = parts.clone();
+            move |_: &CollapseAsk, window, cx| {
+                if collapse(&parts.ask, cx) {
+                    window.focus(&parts.header, cx);
+                }
+            }
+        })
+        .on_action({
+            let parts = parts.clone();
+            move |_: &ToggleAsk, window, cx| {
+                if toggle(&parts.ask, cx) {
+                    window.focus(&parts.body, cx);
+                }
+            }
+        })
+        .w_full()
+        .rounded(px(crate::theme::radius_lg(cx)))
+        .border_1()
+        .border_color(if parts.body.is_focused(window) {
+            cx.theme().ring
+        } else {
+            cx.theme().border
+        })
+        .bg(cx.theme().secondary)
+        .child(head(collapsed, &parts, &flip, cx))
+        .when(!collapsed, |card| {
+            card.child(body(asked, &parts, reason, rows, extra, moves, cx))
+        })
+        .ui_observe_as(Facts {
+            focus: Some(parts.body.clone()),
+            ..Facts::label("Question", asked.title.clone())
+        })
+        .into_any_element()
+}
+
+fn head(collapsed: bool, parts: &Parts, flip: &Flip, cx: &App) -> AnyElement {
+    let flip = flip.clone();
+    h_flex()
+        .id(ElementId::Name(
+            format!("ask-header-row-{}", parts.id).into(),
+        ))
+        .h(px(control_height(cx)))
+        .px(px(space(SpaceStep::Md, cx)))
+        .gap_2()
+        .items_center()
+        .track_focus(&parts.header)
+        .tab_stop(true)
+        .key_context(HEADER)
+        .rounded(px(crate::theme::radius_lg(cx)))
+        .focus_visible(|row| row.border_1().border_color(cx.theme().ring))
+        .on_click({
+            let flip = flip.clone();
+            move |_, window, cx| flip(window, cx)
+        })
+        .ui_observe_as(Facts {
+            selected: Some(!collapsed),
+            focus: Some(parts.header.clone()),
+            ..Facts::button("Question")
+        })
+        .child(
+            div()
+                .size(px(6.))
+                .rounded_full()
+                .bg(crate::theme::Tone::Needs.color(cx)),
+        )
+        .child(
+            div()
+                .type_small(cx)
+                .text_color(cx.theme().foreground)
+                .child("Question"),
+        )
+        .child(div().flex_1())
+        .child(
+            Icon::new(if collapsed {
+                IconName::ChevronDown
+            } else {
+                IconName::ChevronUp
+            })
+            .xsmall()
+            .text_color(cx.theme().muted_foreground),
+        )
+        .into_any_element()
+}
+
+fn body(
+    asked: &PendingInteraction,
+    parts: &Parts,
+    reason: Option<&'static str>,
+    rows: Vec<AnyElement>,
+    extra: Option<AnyElement>,
+    moves: Moves,
+    cx: &App,
+) -> AnyElement {
+    v_flex()
+        .id(ElementId::Name(format!("ask-body-{}", parts.id).into()))
+        .ui_container()
+        .border_t_1()
+        .border_color(cx.theme().border)
+        .child(
+            v_flex()
+                .id(ElementId::Name(format!("ask-scroll-{}", parts.id).into()))
+                .max_h(px(320.))
+                .overflow_y_scrollbar()
+                .px(px(space(SpaceStep::Md, cx)))
+                .gap_1()
+                .child(question(asked, cx))
+                .children(rows)
+                .children(extra),
+        )
+        .child(
+            v_flex()
+                .px(px(space(SpaceStep::Md, cx)))
+                .pb(px(space(SpaceStep::Md, cx)))
+                .gap_1()
+                .children(reason.map(|reason| why(asked, reason, cx)))
+                .child(
+                    h_flex()
+                        .pt(px(space(SpaceStep::Sm, cx)))
+                        .gap_2()
+                        .items_center()
+                        .child(action(
+                            format!("ask-cancel-{}", parts.id),
+                            "Cancel",
+                            &parts.cancel,
+                            Kind::Secondary,
+                            None,
+                            moves.cancel,
+                        ))
+                        .child(div().flex_1())
+                        .child(action(
+                            format!("ask-submit-{}", parts.id),
+                            "Submit answer",
+                            &parts.submit,
+                            Kind::Primary,
+                            reason,
+                            moves.submit,
+                        )),
+                ),
+        )
+        .into_any_element()
+}
+
+fn question(asked: &PendingInteraction, cx: &App) -> AnyElement {
+    div()
+        .id(ElementId::Name(
+            format!("ask-question-{}", asked.id.0).into(),
+        ))
+        .ui_observe_as(Facts::label("Question", asked.title.clone()))
+        .py(px(space(SpaceStep::Sm, cx)))
+        .w_full()
+        .min_w_0()
+        .text_size(px(crate::theme::type_body(cx)))
+        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+        .text_color(cx.theme().foreground)
+        .child(asked.title.clone())
+        .into_any_element()
+}
+
+fn rows(
+    asked: &PendingInteraction,
+    draft: &Draft,
+    body: &FocusHandle,
+    cx: &mut App,
+) -> Vec<AnyElement> {
+    let spot = Spot {
+        ask: &asked.id.0,
+        body,
+    };
+    let mut rows: Vec<AnyElement> = asked
+        .options
+        .iter()
+        .enumerate()
+        .map(|(at, option)| {
+            row(
+                &spot,
+                draft.choice.as_deref() == Some(option.id.as_str()),
+                &Line {
+                    id: &option.id,
+                    label: &option.label,
+                    description: option.description.as_deref(),
+                },
+                at + 1,
+                cx,
+            )
+        })
+        .collect();
+    if asked.other {
+        rows.push(row(
+            &spot,
+            draft.choice.as_deref() == Some(InteractionOption::OTHER),
+            &Line {
+                id: InteractionOption::OTHER,
+                label: OTHER,
+                description: None,
+            },
+            asked.options.len() + 1,
+            cx,
+        ));
+        if draft.choice.as_deref() == Some(InteractionOption::OTHER) {
+            rows.push(other_field(asked, draft, cx));
+        }
+    }
+    rows
+}
+
+fn row(spot: &Spot, chosen: bool, line: &Line, number: usize, cx: &mut App) -> AnyElement {
+    let pick = {
+        let ask = spot.ask.to_owned();
+        let id = line.id.to_owned();
+        let body = spot.body.clone();
+        Rc::new(move |window: &mut Window, cx: &mut App| {
+            choose(&PendingInteractionId(ask.clone()), &id, &body, window, cx);
+        })
+    };
+    let ask = spot.ask;
+    let id = line.id;
+    h_flex()
+        .id(ElementId::Name(format!("ask-option-{ask}-{id}").into()))
+        .w_full()
+        .min_w_0()
+        .items_start()
+        .gap_2()
+        .px(px(space(SpaceStep::Sm, cx)))
+        .py(px(space(SpaceStep::Xs, cx)))
+        .rounded(cx.theme().radius)
+        .hover(|row| row.bg(cx.theme().list_hover))
+        .on_click(move |_, window, cx| pick(window, cx))
+        .ui_observe_as(Facts {
+            role: Role::RadioButton,
+            selected: Some(chosen),
+            ..Facts::button(line.label.to_owned())
+        })
+        .child(
+            div()
+                .size(px(14.))
+                .mt(px(2.))
+                .rounded_full()
+                .border_1()
+                .border_color(if chosen {
+                    crate::theme::brand_color(cx)
+                } else {
+                    cx.theme().muted_foreground
+                })
+                .when(chosen, |dot| {
+                    dot.child(
+                        div()
+                            .m(px(3.))
+                            .size(px(6.))
+                            .rounded_full()
+                            .bg(crate::theme::brand_color(cx)),
+                    )
+                }),
+        )
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .text_size(px(crate::theme::type_body(cx)))
+                        .text_color(cx.theme().foreground)
+                        .child(line.label.to_owned()),
+                )
+                .children(line.description.map(|description| {
+                    div()
+                        .id(ElementId::Name(
+                            format!("ask-option-detail-{ask}-{id}").into(),
+                        ))
+                        .ui_observe_as(Facts::label("Description", description.to_owned()))
+                        .w_full()
+                        .min_w_0()
+                        .type_small(cx)
+                        .text_color(cx.theme().muted_foreground)
+                        .child(description.to_owned())
+                })),
+        )
+        .child(
+            div()
+                .pt(px(2.))
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child(number.to_string()),
+        )
+        .into_any_element()
+}
+
+fn other_field(asked: &PendingInteraction, draft: &Draft, cx: &mut App) -> AnyElement {
+    let Some(input) = draft.other.as_ref() else {
+        return div().into_any_element();
+    };
+    let focus = input.focus_handle(cx).tab_stop(true);
+    div()
+        .id(ElementId::Name(
+            format!("ask-other-field-{}", asked.id.0).into(),
+        ))
+        .ui_container()
+        .w_full()
+        .pl(px(space(SpaceStep::Xl, cx)))
+        .pr(px(space(SpaceStep::Sm, cx)))
+        .pb(px(space(SpaceStep::Sm, cx)))
+        .child(
+            div()
+                .id(ElementId::Name(format!("ask-other-{}", asked.id.0).into()))
+                .track_focus(&focus)
+                .ui_observe_as(Facts::input("Other", input, cx))
+                .child(
+                    Input::new(input)
+                        .text_size(px(crate::theme::type_body(cx)))
+                        .into_any_element(),
+                ),
+        )
+        .into_any_element()
+}
+
+fn why(asked: &PendingInteraction, reason: &str, cx: &App) -> AnyElement {
+    div()
+        .id(ElementId::Name(format!("ask-why-{}", asked.id.0).into()))
+        .ui_observe_as(Facts::label("Why", reason.to_owned()))
+        .type_caption(cx)
+        .text_color(cx.theme().muted_foreground)
+        .child(reason.to_owned())
+        .into_any_element()
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Primary,
+    Secondary,
+}
+
+fn ready_to_send(draft: &Draft, cx: &App) -> bool {
+    draft.choice.as_ref().is_some_and(|choice| {
+        choice != InteractionOption::OTHER || !ask_form::other_text(draft, cx).trim().is_empty()
+    })
+}
+
+fn action(
+    id: String,
+    label: &str,
+    focus: &FocusHandle,
+    kind: Kind,
+    reason: Option<&str>,
+    on_click: Rc<dyn Fn(&mut App)>,
+) -> AnyElement {
+    let mut button = Button::new(ElementId::Name(format!("{id}-button").into()))
+        .small()
+        .label(label.to_owned())
+        .track_focus(focus)
+        .disabled(reason.is_some())
+        .on_click(move |_, _, cx| on_click(cx));
+    button = match kind {
+        Kind::Primary => button.primary(),
+        Kind::Secondary => button.ghost(),
+    };
+    if let Some(reason) = reason {
+        button = button.tooltip(reason.to_owned());
+    }
+    super::controls::reported(
+        id,
+        Facts {
+            disabled: reason.is_some(),
+            focus: Some(focus.clone()),
+            ..Facts::button(label.to_owned())
+        },
+        button,
+    )
+    .into_any_element()
+}
+
+fn keyboard(
+    asked: &PendingInteraction,
+    parts: &Parts,
+) -> impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static + use<> {
+    let choices: Vec<String> = asked
+        .options
+        .iter()
+        .map(|option| option.id.clone())
+        .chain(asked.other.then(|| InteractionOption::OTHER.to_owned()))
+        .collect();
+    let asked = asked.clone();
+    let body = parts.body.clone();
+    let cancel = parts.cancel.clone();
+    let submit = parts.submit.clone();
+    let other = parts.other.clone();
+    move |event: &KeyDownEvent, window: &mut Window, cx: &mut App| {
+        let key = event.keystroke.key.as_str();
+        let modifiers = event.keystroke.modifiers;
+        let plain = !(modifiers.platform || modifiers.alt || modifiers.control || modifiers.shift);
+        if other.as_ref().is_some_and(|focus| focus.is_focused(window)) {
+            // The field takes the typing; Enter is its submit, because it holds one line.
+            if plain && key == "enter" {
+                send(&asked, cx);
+            }
+            return;
+        }
+        if cancel.is_focused(window) || submit.is_focused(window) {
+            return;
+        }
+        if !plain {
+            return;
+        }
+        match key {
+            "escape" => {}
+            "enter" => send(&asked, cx),
+            "up" | "down" => {
+                let current = picked(&asked.id, cx);
+                let at = current.and_then(|choice| choices.iter().position(|id| id == &choice));
+                let next = match (key, at) {
+                    ("up", None) => choices.len().checked_sub(1),
+                    ("up", Some(0)) => None,
+                    ("up", Some(at)) => Some(at - 1),
+                    ("down", None) => (!choices.is_empty()).then_some(0),
+                    ("down", Some(at)) => (at + 1 < choices.len()).then_some(at + 1),
+                    _ => None,
+                };
+                if let Some(next) = next
+                    && let Some(choice) = choices.get(next)
+                {
+                    choose(&asked.id, choice, &body, window, cx);
+                }
+            }
+            digit => {
+                if let Ok(number) = digit.parse::<usize>()
+                    && (1..=choices.len()).contains(&number)
+                    && let Some(choice) = choices.get(number - 1)
+                {
+                    choose(&asked.id, choice, &body, window, cx);
+                }
+            }
+        }
+    }
+}
+
+fn picked(id: &PendingInteractionId, cx: &App) -> Option<String> {
+    ask_form::global(cx).read(cx).drafts.get(id)?.choice.clone()
+}
+
+fn choose(
+    id: &PendingInteractionId,
+    choice: &str,
+    body: &FocusHandle,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let asks = ask_form::global(cx);
+    let target = asks.update(cx, |asks, cx| {
+        let draft = asks.drafts.get_mut(id)?;
+        draft.clear_errors();
+        draft.choice = Some(choice.to_owned());
+        let focus = if choice == InteractionOption::OTHER {
+            draft
+                .other
+                .as_ref()
+                .map(|input| input.focus_handle(cx).tab_stop(true))
+        } else {
+            None
+        };
+        cx.notify();
+        focus
+    });
+    let target = target.unwrap_or_else(|| body.clone());
+    window.defer(cx, move |window, cx| window.focus(&target, cx));
+}
+
+fn collapse(id: &PendingInteractionId, cx: &mut App) -> bool {
+    ask_form::global(cx).update(cx, |asks, cx| {
+        let collapsed = asks.collapsed.insert(id.clone());
+        if collapsed {
+            cx.notify();
+        }
+        collapsed
+    })
+}
+
+fn toggle(id: &PendingInteractionId, cx: &mut App) -> bool {
+    ask_form::global(cx).update(cx, |asks, cx| {
+        let open = if asks.collapsed.remove(id) {
+            true
+        } else {
+            asks.collapsed.insert(id.clone());
+            false
+        };
+        cx.notify();
+        open
+    })
+}
+
+fn send(asked: &PendingInteraction, cx: &mut App) {
+    let draft = ask_form::global(cx).read(cx).drafts.get(&asked.id).cloned();
+    let Some(draft) = draft else {
+        return;
+    };
+    let Some(choice) = draft.choice.clone() else {
+        return;
+    };
+    if !ready_to_send(&draft, cx) {
+        return;
+    }
+    ask_form::answer_with_fields(&asked.thread_id, asked, choice, &draft, cx);
+}
+
+fn dismiss(asked: &PendingInteraction, failed: &super::question::Failed, cx: &mut App) {
+    let cancelled = Workspace::cancel_question(&asked.thread_id, asked.id.clone(), cx);
+    let failed = Rc::clone(failed);
+    cx.spawn(async move |cx| {
+        if let Err(error) = cancelled.await {
+            cx.update(|cx| failed(cx, format!("Could not cancel: {error}")));
+        }
+    })
+    .detach();
+}

@@ -246,7 +246,7 @@ fn the_example_overlay_draws_and_its_setting_hides_it(cx: &mut TestAppContext) {
 }
 
 pub(in crate::tests) fn ask(cx: &mut TestAppContext, id: &ThreadId) {
-    let asked = cx.update(|cx| {
+    let _asked = cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Ask {
                 id: id.clone(),
@@ -255,15 +255,18 @@ pub(in crate::tests) fn ask(cx: &mut TestAppContext, id: &ThreadId) {
                     .map(|option| kg_domain::InteractionOption {
                         id: option.into(),
                         label: option.into(),
+                        description: None,
                         role: None,
                     })
                     .into(),
+                describe: Vec::new(),
+                other: false,
                 fields: None,
             }),
             cx,
         )
     });
-    cx.foreground_executor().block_test(asked).unwrap();
+    cx.run_until_parked();
 }
 
 #[gpui_kit::test]

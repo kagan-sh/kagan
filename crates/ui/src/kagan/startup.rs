@@ -88,7 +88,6 @@ impl Kagan {
             _theme_notice: Self::theme_notice(cx),
             setup_replay: false,
             agent_scan: None,
-            asks: super::ask_form::AskState::default(),
             toast: None,
             toast_epoch: 0,
             activity: activity::Strip::new(cx),
@@ -137,7 +136,7 @@ impl Kagan {
                 // The keyboard starts on the row, a named control, not in a program: a reader has
                 // an anchor, and a stray keystroke cannot reach a shell. Enter opens the thread.
                 // The row exists only after the sidebar has drawn, so the frame places it.
-                if self.asks.popup.is_none() {
+                if super::ask_form::global(cx).read(cx).popup.is_none() {
                     self.focus_row_on_paint = Some(row);
                 }
             }

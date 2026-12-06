@@ -319,7 +319,8 @@ pub enum ThreadOp {
         #[arg(long)]
         timeout_ms: u64,
     },
-    /// Raise a question for the person. The answer arrives as `answered`
+    /// Ask the person a question and wait for their answer. The answer is the chosen option's
+    /// text, or the text typed under Other; a cancelled question answers `cancel`
     Ask {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
@@ -327,6 +328,12 @@ pub enum ThreadOp {
         /// An option, as id=label. Repeat for at least two
         #[arg(long = "option", value_name = "ID=LABEL", value_parser = parse_option)]
         options: Vec<InteractionOption>,
+        /// One line under an option, as id=text. Repeat for any option
+        #[arg(long = "describe", value_name = "ID=TEXT", value_parser = parse_detail)]
+        describe: Vec<(String, String)>,
+        /// Offer an Other row that answers with the text the person types
+        #[arg(long)]
+        other: bool,
         /// Host-drawn form fields (JSON). Omitted or empty still marks a plugin ask for a popup.
         #[arg(skip)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -546,8 +553,17 @@ fn parse_option(raw: &str) -> Result<InteractionOption, &'static str> {
     Ok(InteractionOption {
         id: id.to_owned(),
         label: label.to_owned(),
+        description: None,
         role: None,
     })
+}
+
+fn parse_detail(raw: &str) -> Result<(String, String), &'static str> {
+    let (id, text) = raw.split_once('=').ok_or("a description is id=text")?;
+    if id.is_empty() || text.is_empty() {
+        return Err("a description is id=text");
+    }
+    Ok((id.to_owned(), text.to_owned()))
 }
 
 fn parse_choice(raw: &str) -> Result<OptionChoice, &'static str> {
@@ -573,6 +589,7 @@ mod tests {
             Ok(InteractionOption {
                 id: "allow".into(),
                 label: "Allow once".into(),
+                description: None,
                 role: None,
             })
         );

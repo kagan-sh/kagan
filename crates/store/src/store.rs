@@ -248,6 +248,11 @@ CREATE TABLE queued_messages (
         table: "pending_interactions",
         column: "detail",
     },
+    Migration::Guarded {
+        sql: "ALTER TABLE pending_interactions ADD COLUMN other INTEGER NOT NULL DEFAULT 0;",
+        table: "pending_interactions",
+        column: "other",
+    },
 ];
 
 pub struct Store {

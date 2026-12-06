@@ -412,7 +412,7 @@ fn a_sidebar_plugin_draws_only_the_list_and_the_host_keeps_questions(cx: &mut Te
     assert!(shows(cx, window, "kagan-menu"));
     assert!(!shows(cx, window, &format!("thread-{}", thread.0)));
 
-    let _asking = cx.update(|cx| {
+    let asking = cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Ask {
                 id: thread.clone(),
@@ -421,22 +421,30 @@ fn a_sidebar_plugin_draws_only_the_list_and_the_host_keeps_questions(cx: &mut Te
                     InteractionOption {
                         id: "yes".into(),
                         label: "Yes".into(),
+                        description: None,
                         role: None,
                     },
                     InteractionOption {
                         id: "no".into(),
                         label: "No".into(),
+                        description: None,
                         role: None,
                     },
                 ],
+                describe: Vec::new(),
+                other: false,
                 fields: None,
             }),
             cx,
         )
     });
+    asking.detach();
     wait_until(cx, |cx| !pending(cx, &thread).is_empty());
     let question = pending(cx, &thread).remove(0);
-    let card = format!("question-{}", question.id.0);
+    let card = format!("ask-card-{}", question.id.0);
+    if shows(cx, window, "needs-you-header") {
+        click(cx, window, "needs-you-header");
+    }
     wait_until(cx, |cx| shows(cx, window, &card));
     let list = bounds(cx, window, "replaced-threads");
     assert_eq!(label(cx, window, "rail-waiting"), "1 waiting");
@@ -447,7 +455,9 @@ fn a_sidebar_plugin_draws_only_the_list_and_the_host_keeps_questions(cx: &mut Te
         "the host's question {real:?} sits inside the plugin's list {list:?}"
     );
     assert!(list.intersects(&bounds(cx, window, "fake-approval")));
-    click(cx, window, &format!("answer-{}-yes", question.id.0));
+    click(cx, window, &format!("ask-option-{}-yes", question.id.0));
+    cx.run_until_parked();
+    click(cx, window, &format!("ask-submit-{}", question.id.0));
     wait_until(cx, |cx| pending(cx, &thread).is_empty());
 }
 
@@ -684,7 +694,7 @@ fn back_to_built_in(cx: &mut TestAppContext, slot: Slot, because: &str) {
 }
 
 fn ask(cx: &mut TestAppContext, thread: &ThreadId) -> kg_domain::PendingInteraction {
-    let _asking = cx.update(|cx| {
+    let asking = cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Ask {
                 id: thread.clone(),
@@ -693,19 +703,24 @@ fn ask(cx: &mut TestAppContext, thread: &ThreadId) -> kg_domain::PendingInteract
                     InteractionOption {
                         id: "yes".into(),
                         label: "Yes".into(),
+                        description: None,
                         role: None,
                     },
                     InteractionOption {
                         id: "no".into(),
                         label: "No".into(),
+                        description: None,
                         role: None,
                     },
                 ],
+                describe: Vec::new(),
+                other: false,
                 fields: None,
             }),
             cx,
         )
     });
+    asking.detach();
     wait_until(cx, |cx| !pending(cx, thread).is_empty());
     pending(cx, thread).remove(0)
 }
@@ -752,9 +767,15 @@ fn a_cover_cannot_take_clicks_outside_its_frame(cx: &mut TestAppContext) {
     choose(cx, Slot::Threads, SWAP);
     wait_until(cx, |cx| shows(cx, window, "swap-list"));
     let question = ask(cx, &thread);
-    let answer = format!("answer-{}-yes", question.id.0);
-    wait_until(cx, |cx| shows(cx, window, &answer));
-    click(cx, window, &answer);
+    if shows(cx, window, "needs-you-header") {
+        click(cx, window, "needs-you-header");
+    }
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{}", question.id.0))
+    });
+    click(cx, window, &format!("ask-option-{}-yes", question.id.0));
+    cx.run_until_parked();
+    click(cx, window, &format!("ask-submit-{}", question.id.0));
     wait_until(cx, |cx| pending(cx, &thread).is_empty());
     assert_eq!(label(cx, window, "swap-list"), "Swap list 0");
 }

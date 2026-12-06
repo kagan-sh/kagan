@@ -158,21 +158,29 @@ pub(super) fn composer(
     let cards = super::above::stack(view, window, cx);
     let queued = super::queue::rows(view, cx);
     let asked = view.asked(cx);
+    let question = view.question(cx);
     // The popover belongs to the chip it covers; when the box or the chip goes, it goes with them.
     // The menu owned the keyboard, so the draft takes it back after this frame, as Esc does.
-    if (asked.is_some() || !shown.chip()) && view.option_menu.is_some() {
+    if (asked.is_some() || question.is_some() || !shown.chip()) && view.option_menu.is_some() {
         view.option_menu = None;
         let focus = view.prompt.read(cx).focus_handle(cx);
         window.defer(cx, move |window, cx| window.focus(&focus, cx));
     }
-    let place = match asked {
-        Some((asked, total)) => {
+    let place = match (asked, question) {
+        (Some((asked, total)), _) => {
             view.asking = true;
             // The card is the one thing to do, so a list left open over the box goes with it.
             view.picker = None;
             asked_card(view, asked, total, window, cx)
         }
-        None => boxed(view, &shown, &hint, window, cx),
+        (None, Some((asked, draft, collapsed))) => {
+            view.asking = true;
+            // One panel at a time: the question closes the lists and the menu over the box.
+            view.picker = None;
+            view.composer_menu = None;
+            crate::kagan::ask_card::card(&asked, &draft, collapsed, &view.kagan, window, cx)
+        }
+        _ => boxed(view, &shown, &hint, window, cx),
     };
     let picker = super::picker::card(view, &cx.weak_entity(), cx);
     // The box reads its column at paint. A restored draft or a sidebar that moved rewraps the
