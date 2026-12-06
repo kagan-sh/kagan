@@ -243,18 +243,18 @@ fn a_click_on_the_selected_card_starts_nothing_and_enter_starts_it(cx: &mut Test
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn a_double_click_selects_again_and_enter_starts_the_card_it_moved_to(cx: &mut TestAppContext) {
+fn a_double_click_on_another_card_selects_it_and_enter_starts_it(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex", "gemini"]);
-    start_in_plain_folder(cx, window, data.path());
-    click(cx, window, "program-codex");
-    click(cx, window, "program-codex");
-    assert_eq!(label(cx, window, "program-codex"), "Codex, selected");
+    let project = start_in_plain_folder(cx, window, data.path());
+    click(cx, window, "program-gemini");
+    click(cx, window, "program-gemini");
+    assert_eq!(label(cx, window, "program-gemini"), "Gemini CLI, selected");
+    assert!(threads_in(cx, &project).is_empty());
     assert!(
         shown(cx, &kagan).is_none(),
-        "a double click selects the card again and starts nothing"
+        "a double click on a card selects it again and starts nothing"
     );
-    click(cx, window, "program-gemini");
     cx.simulate_keystrokes(window, "enter");
     wait_until(cx, |cx| shown(cx, &kagan).is_some());
     let started = shown(cx, &kagan).unwrap();
