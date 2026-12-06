@@ -13,8 +13,8 @@ target 35000
 # Cost: the compact ThreadStatus adds 24 product lines on top of main (84175, after #154), in crates/ui/src/components: the shared method helpers and the compact call. The ceiling is set to the branch count, and decision 276 records it.
 # Cost: product Rust went from main's 84147 to 91967 (+7820). Decision 279 records it.
 # Cost: product Rust went from main's 92019 to 92570 (+551): the new-thread form's one column and control height, the chat's transcript rail and rhythm, its one-line box, the block indicator, one chip per option group and the searchable overlay. Decision 289 records it, and decision 290 records the chat polish's share.
-ceiling 102031
-# Cost: product Rust went from the merged 102008 to 102031 (+23): the toast's measured control band and its placement frame, the two named review bars, and the hold read each frame. Decision 329 records it.
+ceiling 102030
+# Cost: product Rust went from the merged 102008 to 102030 (+22): the toast's measured control band and its placement frame, the two named review bars, and the hold read each frame. Decision 329 records it.
 # Cost: product Rust went from main's 92019 to 92570 (+551), of which the chat polish is the one-rail body wrapper and the row rhythm, the box's one-line start and six-line clamp, the block indicator, the chips per group and the searchable overlay. Decision 290 records it.
 allow_expect 10
 crates/plugins/src/runtime/ui_host.rs 630
