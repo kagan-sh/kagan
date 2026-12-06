@@ -399,7 +399,6 @@ Commands:
   events        A thread's events
   wait-event    Wait for an event
   wait          Wait until a reply ends, the program ends, or the time is up
-  inbox         What this thread's children recorded and this thread has not read yet, oldest first
   ask           Raise a question for the person. The answer arrives as `answered`
   start-again   Run a stopped or recovered thread's program again, in its folder. Opening kagan does this for a thread that was still running
   tools         Agent tools offered to the thread, with plugin instructions
@@ -1237,25 +1236,6 @@ Arguments:
 Options:
       --timeout-ms <TIMEOUT_MS>
           How long to wait, in milliseconds
-
-  -h, --help
-          Print help
-```
-
-## `kg thread inbox`
-
-```text
-What this thread's children recorded and this thread has not read yet, oldest first
-
-Usage: kg thread inbox [OPTIONS] <ID>
-
-Arguments:
-  <ID>
-          [env: KG_THREAD_ID=]
-
-Options:
-      --wait-ms <WAIT_MS>
-          Block up to this many milliseconds for at least one outcome
 
   -h, --help
           Print help

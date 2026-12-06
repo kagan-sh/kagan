@@ -768,35 +768,6 @@ fn drive(task: &gpui_kit::Task<Result<OpResult>>, cx: &mut TestAppContext) {
     }
 }
 
-fn begin_inbox(
-    id: &ThreadId,
-    wait_ms: Option<u64>,
-    cx: &mut TestAppContext,
-) -> gpui_kit::Task<Result<OpResult>> {
-    let id = id.clone();
-    cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Inbox { id, wait_ms }), cx))
-}
-
-async fn inbox(id: &ThreadId, cx: &mut TestAppContext) -> Vec<kg_domain::ChildOutcome> {
-    let result = op(
-        Op::Thread(ThreadOp::Inbox {
-            id: id.clone(),
-            wait_ms: None,
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    outcomes_of(&result)
-}
-
-fn outcomes_of(result: &OpResult) -> Vec<kg_domain::ChildOutcome> {
-    let OpResult::Outcomes(outcomes) = result else {
-        panic!("an inbox returned {result:?}");
-    };
-    outcomes.clone()
-}
-
 #[cfg(unix)]
 async fn settle(id: &ThreadId, timeout_ms: u64, cx: &mut TestAppContext) -> WaitOutcome {
     outcome(
