@@ -243,6 +243,26 @@ fn a_click_on_the_selected_card_starts_nothing_and_enter_starts_it(cx: &mut Test
 
 #[cfg(unix)]
 #[gpui_kit::test]
+fn a_double_click_selects_again_and_enter_starts_the_card_it_moved_to(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["codex", "gemini"]);
+    start_in_plain_folder(cx, window, data.path());
+    click(cx, window, "program-codex");
+    click(cx, window, "program-codex");
+    assert_eq!(label(cx, window, "program-codex"), "Codex, selected");
+    assert!(
+        shown(cx, &kagan).is_none(),
+        "a double click selects the card again and starts nothing"
+    );
+    click(cx, window, "program-gemini");
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+    let started = shown(cx, &kagan).unwrap();
+    assert_eq!(thread_record(cx, &started).provider, "gemini");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
 fn space_selects_the_card_and_closes_the_custom_command(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex"]);

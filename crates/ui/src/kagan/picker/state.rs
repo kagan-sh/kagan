@@ -155,7 +155,7 @@ impl Picker {
     }
 
     pub(super) fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.grid.clone(), cx);
+        window.focus(&self.grid, cx);
         self.set_mode(Mode::Catalog, cx);
         self.cards.search.cursor = index;
         cx.notify();

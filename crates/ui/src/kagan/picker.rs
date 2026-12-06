@@ -25,8 +25,6 @@ pub(crate) fn bindings() -> [gpui_kit::KeyBinding; 7] {
         KeyBinding::new("left", SelectLeft, Some(CONTEXT)),
         KeyBinding::new("right", SelectRight, Some(CONTEXT)),
         KeyBinding::new("enter", Confirm { secondary: false }, Some(GRID_CONTEXT)),
-        // Space selects a card, so the two keys a list usually takes both leave the thread for
-        // Start.
         KeyBinding::new("space", crate::kagan::SelectCard, Some(GRID_CONTEXT)),
         KeyBinding::new(
             "enter",
