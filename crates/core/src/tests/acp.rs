@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::{
     Fixture, alive, ask_options, assert_quit_leaves_the_turn, drive, events, finish_quit, gone,
-    kinds_of, op, thread, wait_for_status,
+    kinds_of, op, outcome, thread, wait_for_status,
 };
 use crate::Workspace;
 use crate::workspace::recovery::resume_threads;
@@ -2243,6 +2243,16 @@ async fn two_children_that_end_together_reach_a_chat_parent_once(cx: &mut TestAp
     assert!(said[0].starts_with("[kagan] Child \""), "{}", said[0]);
     assert!(said[0].contains(&first.to_string()), "{}", said[0]);
     assert!(said[0].contains(&second.to_string()), "{}", said[0]);
+    let paragraphs: Vec<&str> = said[0].split("\n\n").collect();
+    assert_eq!(
+        paragraphs.len(),
+        2,
+        "each child is its own paragraph, not one fused block: {:?}",
+        said[0]
+    );
+    for paragraph in paragraphs {
+        assert!(paragraph.starts_with("[kagan] Child \""), "{:?}", said[0]);
+    }
     for id in [first, second, parent] {
         op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
     }
@@ -2351,6 +2361,52 @@ async fn a_chat_parent_is_told_a_child_end_once(cx: &mut TestAppContext) {
     seconds(cx, 3);
     let said = kagan_said(&kinds_of(&parent, cx).await);
     assert_eq!(said.len(), 1, "the end landed twice: {said:?}");
+    op(Op::Thread(ThreadOp::Stop { id: child }), cx)
+        .await
+        .unwrap();
+    op(Op::Thread(ThreadOp::Stop { id: parent }), cx)
+        .await
+        .unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_not_busy_wait_keeps_a_chat_parents_message(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let parent_agent = Agent::new(&["ses_push_parent_not_busy"], &[]);
+    let parent = started(&fixture, &parent_agent, cx).await;
+    let agent = Agent::new(&["ses_push_not_busy"], &[turn(&["one"], "end_turn")]);
+    let child = under(&fixture, &agent, &parent, false, cx).await;
+    // A longer window keeps the message held while the wait below settles, the way a person still
+    // choosing something keeps it from landing at once.
+    fixture.workspace.update(cx, |workspace, cx| {
+        workspace.run_mut(&parent).held_until =
+            Some(cx.background_executor().now() + std::time::Duration::from_secs(30));
+    });
+    send(&child, "hi", cx).await;
+    wait_for(&child, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let waited = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Wait {
+                id: child.clone(),
+                timeout_ms: 10_000,
+            }),
+            cx,
+        )
+    });
+    drive(&waited, cx);
+    assert_eq!(
+        outcome(&waited.await.unwrap()),
+        WaitOutcome::NotBusy,
+        "the child is active and idle, so the wait reports no end"
+    );
+    seconds(cx, 3);
+    assert!(
+        kagan_said(&kinds_of(&parent, cx).await).is_empty(),
+        "the message is still held for the longer window"
+    );
+    seconds(cx, 30);
+    let said = kagan_said(&kinds_of(&parent, cx).await);
+    assert_eq!(said.len(), 1, "the not-busy wait dropped it: {said:?}");
     op(Op::Thread(ThreadOp::Stop { id: child }), cx)
         .await
         .unwrap();

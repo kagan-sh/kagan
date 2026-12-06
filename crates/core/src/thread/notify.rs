@@ -43,7 +43,6 @@ pub(crate) fn asked(
     workspace: &mut Workspace,
     id: &ThreadId,
     title: &str,
-    _at: kg_domain::Timestamp,
     cx: &mut Context<Workspace>,
 ) {
     tell(workspace, id, &Report::Asked(title.to_owned()), cx);
@@ -167,13 +166,17 @@ fn named(child: &ThreadId, title: &str) -> String {
     }
 }
 
-// The parent a child reports to, unless the child was asked to stay quiet.
-fn parent_of(workspace: &Workspace, child: &ThreadId, cx: &Context<Workspace>) -> Option<ThreadId> {
-    let record = workspace.threads.get(child)?.read(cx).record.clone();
+// The parent a child reports to and the child's title, unless it was asked to stay quiet.
+fn parent_of(
+    workspace: &Workspace,
+    child: &ThreadId,
+    cx: &Context<Workspace>,
+) -> Option<(ThreadId, String)> {
+    let record = &workspace.threads.get(child)?.read(cx).record;
     if record.quiet {
         return None;
     }
-    record.parent_thread_id
+    Some((record.parent_thread_id.clone()?, record.title.clone()))
 }
 
 fn link_of(workspace: &Workspace, id: &ThreadId, cx: &Context<Workspace>) -> Option<Link> {
@@ -183,14 +186,7 @@ fn link_of(workspace: &Workspace, id: &ThreadId, cx: &Context<Workspace>) -> Opt
 // A terminal parent is typed a line, because its program cannot read a message; a chat parent is
 // sent one, the way `kg thread send` sends a prompt.
 fn tell(workspace: &mut Workspace, child: &ThreadId, report: &Report, cx: &mut Context<Workspace>) {
-    let Some(parent) = parent_of(workspace, child, cx) else {
-        return;
-    };
-    let Some(title) = workspace
-        .threads
-        .get(child)
-        .map(|thread| thread.read(cx).record.title.clone())
-    else {
+    let Some((parent, title)) = parent_of(workspace, child, cx) else {
         return;
     };
     match link_of(workspace, &parent, cx) {
@@ -251,7 +247,7 @@ fn push(
         .unwrap_or(now + SETTLE);
     run.held_until = Some(until);
     run.notes.insert(child.clone(), line);
-    schedule_chat(workspace, parent, cx);
+    schedule(workspace, parent, cx);
 }
 
 fn hold(workspace: &mut Workspace, id: &ThreadId, until: Instant) {
@@ -259,31 +255,34 @@ fn hold(workspace: &mut Workspace, id: &ThreadId, until: Instant) {
     run.held_until = Some(run.held_until.map_or(until, |held| held.max(until)));
 }
 
+// Delivers the held lines once the settle window has passed and the parent can take them: a chat
+// parent's message queues rather than steering, and a terminal parent is typed only while it runs
+// and is not mid-draft. Each chat line is its own paragraph, so the transcript does not fuse them.
 fn schedule(workspace: &mut Workspace, parent: &ThreadId, cx: &mut Context<Workspace>) {
-    match link_of(workspace, parent, cx) {
-        Some(Link::Acp) => schedule_chat(workspace, parent, cx),
-        _ => schedule_terminal(workspace, parent, cx),
-    }
-}
-
-// Types the queued lines into the parent as one message once it is idle and the person is not typing.
-fn schedule_terminal(workspace: &mut Workspace, parent: &ThreadId, cx: &mut Context<Workspace>) {
+    let chat = matches!(link_of(workspace, parent, cx), Some(Link::Acp));
     let Some(run) = workspace.runs.get_mut(parent) else {
         return;
     };
     if run.notes.is_empty() {
         return;
     }
-    if !matches!(run.shown, Some(Shown::Running(_))) {
-        run.notes.clear();
-        return;
-    }
-    let busy = workspace.threads.get(parent).is_some_and(|thread| {
-        let thread = thread.read(cx);
-        thread.busy || thread.turn.open()
-    });
-    if busy {
-        return;
+    if chat {
+        if run.acp.is_none() {
+            run.notes.clear();
+            return;
+        }
+    } else {
+        if !matches!(run.shown, Some(Shown::Running(_))) {
+            run.notes.clear();
+            return;
+        }
+        let busy = workspace.threads.get(parent).is_some_and(|thread| {
+            let thread = thread.read(cx);
+            thread.busy || thread.turn.open()
+        });
+        if busy {
+            return;
+        }
     }
     let now = cx.background_executor().now();
     if let Some(until) = run.held_until
@@ -298,55 +297,16 @@ fn schedule_terminal(workspace: &mut Workspace, parent: &ThreadId, cx: &mut Cont
         .detach();
         return;
     }
+    let separator = if chat { "\n\n" } else { " " };
     let text = std::mem::take(&mut run.notes)
         .into_values()
         .collect::<Vec<_>>()
-        .join(" ");
+        .join(separator);
     run.held_until = Some(now + SETTLE);
     let parent = parent.clone();
     cx.spawn(async move |this, cx| {
         if let Err(error) = crate::thread::type_text(&this, &parent, &text, cx).await {
             eprintln!("kg: could not tell a parent about its child: {error}");
-        }
-    })
-    .detach();
-}
-
-// Sends the chat parent's held lines as one message after the settle window; a message that lands
-// while its turn runs waits in its queue, so a reply the parent is writing is never cut off.
-fn schedule_chat(workspace: &mut Workspace, parent: &ThreadId, cx: &mut Context<Workspace>) {
-    let Some(run) = workspace.runs.get_mut(parent) else {
-        return;
-    };
-    if run.notes.is_empty() {
-        return;
-    }
-    if run.acp.is_none() {
-        run.notes.clear();
-        return;
-    }
-    let now = cx.background_executor().now();
-    if let Some(until) = run.held_until
-        && until > now
-    {
-        let wait = until - now;
-        let parent = parent.clone();
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(wait).await;
-            _ = this.update(cx, |workspace, cx| schedule_chat(workspace, &parent, cx));
-        })
-        .detach();
-        return;
-    }
-    let text = std::mem::take(&mut run.notes)
-        .into_values()
-        .collect::<Vec<_>>()
-        .join("\n");
-    run.held_until = Some(now + SETTLE);
-    let parent = parent.clone();
-    cx.spawn(async move |this, cx| {
-        if let Err(error) = crate::thread::type_text(&this, &parent, &text, cx).await {
-            eprintln!("kg: could not tell a chat parent about its child: {error}");
         }
     })
     .detach();
