@@ -74,11 +74,7 @@ pub(super) fn message_view(
         .gap_2()
         .items_center()
         .rounded(px(crate::theme::radius_sm(cx)))
-        .bg(if user {
-            cx.theme().secondary
-        } else {
-            cx.theme().background
-        })
+        .bg(cx.theme().secondary)
         .invisible()
         .group_hover("chat-message", gpui_kit::Styled::visible)
         .child(
