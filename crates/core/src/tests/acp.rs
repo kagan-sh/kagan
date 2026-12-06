@@ -2339,7 +2339,7 @@ async fn a_stop_and_a_quiet_child_send_a_chat_parent_nothing(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-async fn a_chat_parent_is_told_a_childs_end_once(cx: &mut TestAppContext) {
+async fn a_chat_parent_is_told_a_child_end_once(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let parent_agent = Agent::new(&["ses_push_parent_once"], &[]);
     let parent = started(&fixture, &parent_agent, cx).await;
