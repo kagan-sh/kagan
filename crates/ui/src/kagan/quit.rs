@@ -1,19 +1,11 @@
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use gpui_kit::base::actions::{Cancel, Confirm};
-use gpui_kit::component::button::Button;
-use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _};
-use gpui_kit::{
-    App, AppContext as _, FocusHandle, Global, InteractiveElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div,
-};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
+use gpui_kit::{App, AppContext as _, Global};
 
+use super::controls::confirm_footer;
 use super::show;
-use crate::theme::TypeScale as _;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
 
 struct QuitPrompt;
 impl Global for QuitPrompt {}
@@ -92,7 +84,14 @@ fn present(cx: &mut App) {
                 .confirm()
                 .title("Quit kagan?")
                 .description(description)
-                .footer(quit_footer(&quit, cx))
+                .footer(confirm_footer(
+                    "quit",
+                    "Quit",
+                    &quit,
+                    cx.theme().danger,
+                    cx.theme().danger_foreground,
+                    cx,
+                ))
                 .on_ok(|_, _, cx| {
                     accept(cx);
                     true
@@ -107,45 +106,6 @@ fn present(cx: &mut App) {
     if opened.is_err() {
         decline(cx);
     }
-}
-
-fn quit_footer(focus: &FocusHandle, cx: &App) -> DialogFooter {
-    let quit = div()
-        .id("quit-confirm")
-        .ui_observe_as(Facts {
-            focus: Some(focus.clone()),
-            ..Facts::button("Quit")
-        })
-        .track_focus(focus)
-        .tab_stop(true)
-        .h_6()
-        .min_w(gpui_kit::px(80.))
-        .px_2()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(cx.theme().radius)
-        .bg(cx.theme().danger)
-        .text_color(cx.theme().danger_foreground)
-        .type_body(cx)
-        .focus(|quit| quit.border_1().border_color(cx.theme().ring))
-        .child("Quit")
-        .on_click(|_, window, cx| {
-            window.dispatch_action(Box::new(Confirm { secondary: false }), cx);
-        });
-    let cancel = div()
-        .id("quit-cancel")
-        .ui_observe_as(Facts::button("Cancel"))
-        .child(
-            Button::new("button-quit-cancel")
-                .small()
-                .outline()
-                .label("Cancel")
-                .on_click(|_, window, cx| {
-                    window.dispatch_action(Box::new(Cancel), cx);
-                }),
-        );
-    DialogFooter::new().child(cancel).child(quit)
 }
 
 pub(crate) fn finish(cx: &mut App) {
