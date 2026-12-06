@@ -6,12 +6,12 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
     div, px,
 };
-use kg_domain::{Automation, EnvironmentSpec, ThreadStatus, Timestamp as At, program_label};
+use kg_domain::{Automation, FAILED_RUNS_LIMIT, ThreadStatus, Timestamp as At, program_label};
 
 use super::Page;
 use crate::kagan::controls::control;
 use crate::kagan::window::open_thread;
-use crate::theme::{SpaceStep, TypeScale as _, space};
+use crate::theme::{SpaceStep, Tone, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -22,7 +22,7 @@ pub(super) fn automation_row(
     cx: &mut Context<Page>,
 ) -> AnyElement {
     let muted = cx.theme().muted_foreground;
-    let result = last_result(automation, cx);
+    let (result, failed) = last_line(automation, cx);
     let next = next_run(automation);
     let mut row = v_flex()
         .w_full()
@@ -65,7 +65,11 @@ pub(super) fn automation_row(
                             format!("automation-last-{}", automation.id).into(),
                         ))
                         .type_small(cx)
-                        .text_color(muted)
+                        .text_color(if failed {
+                            Tone::Failed.color(cx)
+                        } else {
+                            muted
+                        })
                         .ui_observe_as(Facts::label("Last run", result.clone()))
                         .child(result),
                 ),
@@ -196,18 +200,8 @@ fn meta(page: &Page, automation: &Automation) -> String {
         page.project_name(&automation.project_id),
         automation.time.describe(),
         program_label(&automation.program),
-        folder(&automation.environment)
+        super::environment_label(&automation.environment)
     )
-}
-
-fn folder(environment: &EnvironmentSpec) -> String {
-    match environment {
-        EnvironmentSpec::ProjectDefault => "Project folder".into(),
-        EnvironmentSpec::Personal => "Personal folder".into(),
-        EnvironmentSpec::Reuse { .. } => "An existing folder".into(),
-        EnvironmentSpec::Worktree { .. } => "New worktree".into(),
-        EnvironmentSpec::ProjectOn { .. } => "Project folder on a branch".into(),
-    }
 }
 
 fn snippet(automation: &Automation) -> String {
@@ -235,7 +229,27 @@ fn next_run(automation: &Automation) -> String {
     }
 }
 
-// How the last run's thread ended.
+// Why the last start failed, or how its run's thread ended.
+fn last_line(automation: &Automation, cx: &Context<Page>) -> (String, bool) {
+    let mut notes = Vec::new();
+    if automation.failing {
+        let streak = format!("{FAILED_RUNS_LIMIT} runs failed in a row");
+        notes.push(if automation.paused {
+            format!("Paused: {streak}")
+        } else {
+            streak
+        });
+    }
+    if let Some(error) = &automation.last_error {
+        notes.push(format!("Last start failed: {error}"));
+    }
+    if notes.is_empty() {
+        (last_result(automation, cx), false)
+    } else {
+        (notes.join(" · "), true)
+    }
+}
+
 fn last_result(automation: &Automation, cx: &Context<Page>) -> String {
     let threads = kg_core::Workspace::global(cx).read(cx).sidebar(cx).threads;
     automation

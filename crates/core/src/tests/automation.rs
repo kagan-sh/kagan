@@ -643,3 +643,19 @@ async fn a_chat_automation_sets_the_agents_options_before_it_sends_its_text(
     assert_eq!(sent["params"]["value"], "opus", "{sent}");
     assert_eq!(super::thread(&id, cx).await.link, Link::Acp);
 }
+
+#[gpui_kit::test]
+async fn opening_a_page_for_a_missing_project_is_refused(cx: &mut TestAppContext) {
+    let _fixture = Fixture::new(cx).await;
+    let result = op(
+        Op::Automation(AutomationOp::Open {
+            project_id: Some(ProjectId("prj_missing".into())),
+        }),
+        cx,
+    )
+    .await;
+    assert!(
+        matches!(result, Err(OpError::NotFound(_))),
+        "a stale project must not open another one's page: {result:?}"
+    );
+}

@@ -373,8 +373,11 @@ pub(super) fn threads_home(
             .text_color(Tone::Needs.color(cx))
             .child(count.to_string())
     });
-    let current =
-        shows.tool.is_none() && !shows.in_settings && !shows.pages.skills && shows.page.is_none();
+    let current = shows.tool.is_none()
+        && !shows.in_settings
+        && !shows.pages.skills
+        && !shows.pages.automations
+        && shows.page.is_none();
     let focus = crate::kagan::tab_stop(window, cx, "threads-home-focus");
     sidebar.remember_row("threads-home", focus.clone());
     div()

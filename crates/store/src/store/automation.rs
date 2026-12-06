@@ -208,10 +208,14 @@ impl super::Store {
                 .all(|status| status.0 == ThreadStatus::Error))
     }
 
+    // The page draws the last ten runs and the last result, so a long-lived automation never
+    // reads its whole history on every status change.
     fn runs(&self, id: &AutomationId) -> Result<Vec<AutomationRun>> {
         let mut statement = self.conn.prepare(
-            "SELECT thread_id, started_at, manual FROM automation_runs
-             WHERE automation_id = ?1 ORDER BY started_at, thread_id",
+            "SELECT thread_id, started_at, manual FROM (
+                 SELECT thread_id, started_at, manual FROM automation_runs
+                 WHERE automation_id = ?1 ORDER BY started_at DESC, thread_id DESC LIMIT 10
+             ) ORDER BY started_at, thread_id",
         )?;
         let runs = statement
             .query_map([Text(id)], |row| {

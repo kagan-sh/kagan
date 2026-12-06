@@ -79,7 +79,9 @@ pub(super) fn choice_trigger(
         Button::new(ElementId::Name(format!("button-{id}").into()))
             .small()
             .outline()
+            .h(px(CONTROL_HEIGHT))
             .label(shown)
+            .dropdown_caret(true)
             .dropdown_menu(menu),
     )
     .into_any_element()

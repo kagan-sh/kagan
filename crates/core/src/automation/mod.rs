@@ -123,6 +123,14 @@ pub(crate) async fn run(
             OpResult::Automations(rows)
         }
         AutomationOp::Open { project_id } => {
+            // A page for a named project would silently fall back to another one.
+            if let Some(project_id) = &project_id {
+                let lookup = project_id.clone();
+                database
+                    .call(move |store| store.project(&lookup))
+                    .await?
+                    .ok_or_else(|| missing("project", project_id))?;
+            }
             this.update(cx, |_, cx| {
                 cx.emit(crate::WorkspaceEvent::Automations(project_id));
                 cx.notify();

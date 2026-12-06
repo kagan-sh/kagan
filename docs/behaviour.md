@@ -283,7 +283,7 @@ An automation is a named text, a program line, a time, and a folder, that starts
 ### `List`
 
 - **Allowed when**: always [book:cli]. One project when a project is set.
-- **Shows**: each automation, its environment and options, and its runs, oldest first. Each run has its thread, its start time and whether it was manual [decision 344]. The window's row shows the project, the time, the program, the folder, the start of the text, the next run or that it is paused or done, and how the last run ended: running, waiting, done, stopping or failed. Opening it lists the last ten runs with their result and opens each run's thread. An automation whose last three runs in a row ended in an error says so on its row: `3 runs failed in a row`, or `Paused: 3 runs failed in a row` once it has paused [decision 257].
+- **Shows**: each automation, its environment and options, and its last ten runs, oldest first. Each run has its thread, its start time and whether it was manual [decision 344]. The window's row shows the project, the time, the program, the folder, the start of the text, the next run or that it is paused or done, and how the last run ended: running, waiting, done, stopping or failed. Opening it lists the last ten runs with their result and opens each run's thread. An automation whose last three runs in a row ended in an error says so on its row: `3 runs failed in a row`, or `Paused: 3 runs failed in a row` once it has paused [decision 257].
 
 ### `Open`
 
@@ -925,7 +925,7 @@ The macOS menu bar. These shortcuts are not keymap overrides. Quit asks when a p
 ### `SettingsOp::Project`
 
 - **Allowed when**: the id is a live project [op/] [decision 221].
-- **Changes**: shows that project's page, with its environment variables, its default program, its agent rules, and its automations, opening the window if it is closed [decision 221] [decision 236]. Escape or Close leaves the page [decision 221]. The sidebar's "Project settings…" menu item sends this op. `section automations` also scrolls the page to its Automations section, and the project menu's "Automations…" item sends it that way [decision 260]. The automations list shows each one and the thread each run started, and can add, pause, resume, and delete [decision 236].
+- **Changes**: shows that project's page, with its environment variables, its default program and its agent rules, opening the window if it is closed [decision 221] [decision 236]. Escape or Close leaves the page [decision 221]. The sidebar's "Project settings…" menu item sends this op. The project's menu also has `Automations…`, which sends `AutomationOp::Open` with the project and opens the automations page with a new automation for it [decision 344]. There is no section argument and the page no longer shows automations.
 - **Refused when**: a missing id — `not-found` [op/].
 
 ### `Hide`, `HideOthers`, `ShowAll`

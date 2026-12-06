@@ -216,3 +216,29 @@ fn a_failed_start_is_kept_until_a_run_starts() {
             .is_none()
     );
 }
+
+#[test]
+fn an_automation_reads_only_its_last_ten_runs() {
+    let store = store();
+    let automation = saved(AutomationTime::Every { minutes: 15 });
+    store.insert_automation(&automation).unwrap();
+    for minute in 1..=12 {
+        store
+            .record_automation_run(
+                &automation.id,
+                &ThreadId(format!("thr_{minute}")),
+                Timestamp(minute),
+                Some(Timestamp(minute + 1)),
+                RunKind::Scheduled,
+            )
+            .unwrap();
+    }
+    let loaded = store.automation(&automation.id).unwrap().unwrap();
+    assert_eq!(loaded.runs.len(), 10, "a long history is read to ten");
+    assert_eq!(
+        loaded.runs[0].at,
+        Timestamp(3),
+        "the ten newest, oldest first"
+    );
+    assert_eq!(loaded.runs[9].at, Timestamp(12), "the newest stays last");
+}

@@ -4,9 +4,10 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, Styled as _, Window, div, px,
+    AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, Role, SharedString, Styled as _, Window, div, px,
 };
+use kg_core::Workspace;
 use kg_domain::{
     Automation, AutomationId, AutomationOp, EnvironmentId, EnvironmentSpec, Link, Op, Project,
     ProjectId, ProjectKind, acp_command,
@@ -39,6 +40,9 @@ pub(super) struct Form {
     options: Entity<InputState>,
     when: Entity<InputState>,
     kind: Kind,
+    // The kind and the text the form opened with, so an edit that leaves them alone keeps the
+    // stored time, including a one-time instant.
+    seeded: (Kind, String),
     link: Link,
     project: ProjectId,
     folder: Folder,
@@ -61,6 +65,8 @@ pub(super) enum Folder {
     Worktree,
     Personal,
     Thread(EnvironmentId),
+    // A stored folder an edit keeps verbatim until the person picks another one.
+    Kept(EnvironmentSpec),
 }
 
 impl Form {
@@ -131,6 +137,7 @@ impl Form {
             options: field("model=opus, effort=high", "", window, cx),
             when: field("09:00", "09:00", window, cx),
             kind: Kind::Daily,
+            seeded: (Kind::Daily, "09:00".to_owned()),
             link,
             project: project.id.clone(),
             folder,
@@ -145,7 +152,8 @@ impl Form {
         window: &mut Window,
         cx: &mut Context<Page>,
     ) -> Self {
-        let (kind, when) = time_choice(&automation.time);
+        let now = Workspace::global(cx).read(cx).clock_now(cx);
+        let (kind, when) = time_choice(&automation.time, now);
         let options = automation
             .options
             .iter()
@@ -153,10 +161,14 @@ impl Form {
             .collect::<Vec<_>>()
             .join(", ");
         let folder = match &automation.environment {
-            EnvironmentSpec::Worktree { .. } => Folder::Worktree,
+            EnvironmentSpec::ProjectDefault => Folder::Project,
             EnvironmentSpec::Personal => Folder::Personal,
             EnvironmentSpec::Reuse { environment_id } => Folder::Thread(environment_id.clone()),
-            EnvironmentSpec::ProjectDefault | EnvironmentSpec::ProjectOn { .. } => Folder::Project,
+            EnvironmentSpec::Worktree {
+                base_branch: None,
+                branch: None,
+            } => Folder::Worktree,
+            other => Folder::Kept(other.clone()),
         };
         let mut form = Self::draft(
             project,
@@ -173,6 +185,7 @@ impl Form {
         form.editing = Some(automation.id.clone());
         form.kind = kind;
         form.folder = folder;
+        form.seeded = (kind, when.clone());
         form.when
             .update(cx, |state, cx| state.set_value(when, window, cx));
         form.options
@@ -200,20 +213,29 @@ impl Form {
         let name = self.name.read(cx).value().trim().to_owned();
         let body = self.text.read(cx).value().to_string();
         let program = self.program.read(cx).value().trim().to_owned();
-        let options = parse_options(self.options.read(cx).value().as_ref())?;
+        // A terminal program takes its flags in the line, and the options field is not drawn.
+        let options = if acp_command(&program).is_some() {
+            parse_options(self.options.read(cx).value().as_ref())?
+        } else {
+            Vec::new()
+        };
         let when = self.when.read(cx).value().trim().to_owned();
         let (mut every, mut daily, mut weekdays, mut cron, mut in_minutes) =
             (None, None, None, None, None);
-        match self.kind {
-            Kind::Every => every = Some(minutes(&when)?),
-            Kind::Once => in_minutes = Some(minutes(&when)?),
-            Kind::Daily => daily = Some(clock(&when)?),
-            Kind::Weekdays => weekdays = Some(clock(&when)?),
-            Kind::Cron => {
-                if when.is_empty() {
-                    return Err("a cron time needs an expression".into());
+        let untouched =
+            self.editing.is_some() && self.kind == self.seeded.0 && when == self.seeded.1;
+        if !untouched {
+            match self.kind {
+                Kind::Every => every = Some(minutes(&when)?),
+                Kind::Once => in_minutes = Some(minutes(&when)?),
+                Kind::Daily => daily = Some(clock(&when)?),
+                Kind::Weekdays => weekdays = Some(clock(&when)?),
+                Kind::Cron => {
+                    if when.is_empty() {
+                        return Err("a cron time needs an expression".into());
+                    }
+                    cron = Some(when);
                 }
-                cron = Some(when);
             }
         }
         let environment = match &self.folder {
@@ -226,6 +248,7 @@ impl Form {
             Folder::Thread(id) => EnvironmentSpec::Reuse {
                 environment_id: id.clone(),
             },
+            Folder::Kept(spec) => spec.clone(),
         };
         let link = if acp_command(&program).is_some() {
             self.link
@@ -301,30 +324,35 @@ impl Form {
                     )),
             )
             .children(self.fields(projects, programs, cx))
-            .child(
-                h_flex()
-                    .w_full()
-                    .justify_end()
-                    .gap(px(space(SpaceStep::Sm, cx)))
-                    .child(control(
-                        "automation-cancel",
-                        Facts::button("Cancel"),
-                        Button::new("button-automation-cancel")
-                            .small()
-                            .ghost()
-                            .label("Cancel")
-                            .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
-                    ))
-                    .child(control(
-                        "automation-save",
-                        Facts::button("Save"),
-                        Button::new("button-automation-save")
-                            .small()
-                            .outline()
-                            .label("Save")
-                            .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
-                    )),
-            )
+            .into_any_element()
+    }
+
+    // The form's one commit pair, pinned to the page's foot so it stays in view while the fields
+    // above it scroll.
+    pub(super) fn actions(&self, cx: &mut Context<Page>) -> AnyElement {
+        h_flex()
+            .w_full()
+            .max_w(px(720.))
+            .justify_end()
+            .gap(px(space(SpaceStep::Sm, cx)))
+            .child(control(
+                "automation-cancel",
+                Facts::button("Cancel"),
+                Button::new("button-automation-cancel")
+                    .small()
+                    .ghost()
+                    .label("Cancel")
+                    .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
+            ))
+            .child(control(
+                "automation-save",
+                Facts::button("Save"),
+                Button::new("button-automation-save")
+                    .small()
+                    .outline()
+                    .label("Save")
+                    .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
+            ))
             .into_any_element()
     }
 
@@ -349,6 +377,7 @@ impl Form {
             Folder::Worktree => "New worktree",
             Folder::Personal => "Personal folder",
             Folder::Thread(_) => "This thread's folder",
+            Folder::Kept(spec) => super::environment_label(spec),
         };
         let kind = match self.kind {
             Kind::Every => "Every N minutes",
@@ -407,14 +436,19 @@ impl Form {
                 folder_menu(cx, self.folder.clone(), self.thread.clone(), project_kind),
             ))
             .into_any_element();
-        let project_control = section("Project", cx)
-            .child(choice_trigger(
-                "automation-project",
-                project_name(projects, &self.project),
-                project_menu(cx, projects, self.project.clone()),
-            ))
-            .into_any_element();
-        rows.push(pair(folder_control, project_control, cx));
+        // An edit keeps the automation's project, so the menu would have nothing to change.
+        if self.editing.is_some() {
+            rows.push(folder_control);
+        } else {
+            let project_control = section("Project", cx)
+                .child(choice_trigger(
+                    "automation-project",
+                    project_name(projects, &self.project),
+                    project_menu(cx, projects, self.project.clone()),
+                ))
+                .into_any_element();
+            rows.push(pair(folder_control, project_control, cx));
+        }
         rows
     }
 }

@@ -1,5 +1,6 @@
 //! IDs, records, statuses, the `Op` the CLI and window share, and the theme file format. No GPUI.
 
+mod cron;
 mod diff;
 mod event;
 mod id;
@@ -17,6 +18,7 @@ mod theme;
 mod update;
 mod usage;
 
+pub use cron::Cron;
 pub use diff::{
     BaseBranch, DiffCommit, DiffFile, DiffFileView, DiffHunk, DiffLine, DiffLineKind, DiffList,
     DiffNote, DiffSide, DiffStatus, GitDetails, ThreadDetails, format_notes,
@@ -50,8 +52,8 @@ pub use op::{
     SurfaceItem, SurfaceOp, SurfacePlacement, TERMINAL_COLS, TERMINAL_ROWS, TEXT_MAX, TerminalOp,
     ThemeOp, ThemeSettings, ThreadOp, TurnOp, UI_PERSON_ONLY, UI_SCREENSHOT_UNAVAILABLE,
     UI_UNAVAILABLE, UiBounds, UiElement, UiOp, UiSnapshot, UpdateTarget, WaitOutcome, WindowOp,
-    branch_slug, check, conflict, default_chord, expand_secondary, invalid_json, overlaps,
-    valid_branch, valid_theme_choice, valid_theme_id,
+    branch_slug, check, conflict, default_chord, expand_secondary, invalid_json, link_valid,
+    overlaps, valid_branch, valid_theme_choice, valid_theme_id,
 };
 pub use preview::{PreviewCut, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp};
 pub use program::{

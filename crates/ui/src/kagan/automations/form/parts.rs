@@ -3,8 +3,8 @@
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::{Context, Window};
 use kg_domain::{
-    AutomationTime, Clock, EnvironmentId, Link, OptionChoice, Project, ProjectId, ProjectKind,
-    acp_command, program_label,
+    AutomationTime, Clock, EnvironmentId, INTERVAL_MAX, Link, OptionChoice, Project, ProjectId,
+    ProjectKind, Timestamp, acp_command, program_label,
 };
 
 use super::super::Page;
@@ -216,7 +216,7 @@ pub(super) fn program_options(programs: &[String]) -> String {
         .join(", ")
 }
 
-pub(super) fn time_choice(time: &AutomationTime) -> (Kind, String) {
+pub(super) fn time_choice(time: &AutomationTime, now: Timestamp) -> (Kind, String) {
     match time {
         AutomationTime::Every { minutes } => (Kind::Every, minutes.to_string()),
         AutomationTime::Daily { hour, minute } => (
@@ -236,6 +236,14 @@ pub(super) fn time_choice(time: &AutomationTime) -> (Kind, String) {
             .to_string(),
         ),
         AutomationTime::Cron { expression } => (Kind::Cron, expression.clone()),
-        AutomationTime::Once { .. } => (Kind::Once, 60.to_string()),
+        AutomationTime::Once { at } => {
+            // How long is left, so leaving the field alone keeps the stored instant exactly.
+            let left = (at.0 - now.0).max(0);
+            let minutes = (left + 59_999) / 60_000;
+            (
+                Kind::Once,
+                minutes.clamp(1, i64::from(INTERVAL_MAX)).to_string(),
+            )
+        }
     }
 }

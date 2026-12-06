@@ -4,7 +4,6 @@ mod form;
 mod row;
 
 use gpui_kit::component::button::Button;
-use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, FocusHandle, InteractiveElement as _, IntoElement,
@@ -13,13 +12,13 @@ use gpui_kit::{
 };
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{
-    Automation, AutomationId, AutomationOp, EnvironmentId, Link, Op, OpResult, Program, ProgramOp,
-    Project, ProjectId, ProjectOp,
+    Automation, AutomationId, AutomationOp, EnvironmentId, EnvironmentSpec, Link, Op, OpResult,
+    Program, ProgramOp, Project, ProjectId, ProjectOp,
 };
 
 use super::Kagan;
 use super::screen::{Center, FocusReturn};
-use crate::kagan::controls::control;
+use crate::kagan::controls::{control, reported};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -50,6 +49,7 @@ pub(in crate::kagan) struct Page {
     expanded: Option<AutomationId>,
     note: Option<SharedString>,
     focus: FocusHandle,
+    close_focus: FocusHandle,
     scroll: gpui_kit::ScrollHandle,
     load: Option<Task<()>>,
     change: Option<Task<()>>,
@@ -73,6 +73,7 @@ impl Page {
             expanded: None,
             note: None,
             focus: cx.focus_handle(),
+            close_focus: cx.focus_handle().tab_stop(true),
             scroll: gpui_kit::ScrollHandle::new(),
             load: None,
             change: None,
@@ -91,14 +92,14 @@ impl Page {
     }
 
     pub(in crate::kagan) fn focus(&self) -> FocusHandle {
-        self.focus.clone()
+        self.close_focus.clone()
     }
 
-    // The first field when the form is open, so typing reaches it; the page otherwise.
+    // The first field when the form is open, so typing reaches it; Close otherwise.
     fn focus_here(&self, cx: &gpui_kit::App) -> FocusHandle {
         self.form
             .as_ref()
-            .map_or_else(|| self.focus.clone(), |form| form.focus(cx))
+            .map_or_else(|| self.close_focus.clone(), |form| form.focus(cx))
     }
 
     fn open_draft(&mut self, draft: Draft, window: &mut Window, cx: &mut Context<Self>) {
@@ -180,7 +181,7 @@ impl Page {
     pub(super) fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.form = None;
         self.note = None;
-        window.focus(&self.focus, cx);
+        window.focus(&self.close_focus, cx);
         cx.notify();
     }
 
@@ -204,7 +205,7 @@ impl Page {
                     Ok(_) => {
                         this.form = None;
                         this.note = None;
-                        window.focus(&this.focus, cx);
+                        window.focus(&this.close_focus, cx);
                         this.reload(cx);
                     }
                     Err(error) => this.note = Some(error.to_string().into()),
@@ -301,7 +302,7 @@ impl Page {
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.form.take().is_some() {
             self.note = None;
-            window.focus(&self.focus, cx);
+            window.focus(&self.close_focus, cx);
             cx.notify();
             return;
         }
@@ -319,10 +320,21 @@ fn projects(cx: &gpui_kit::App) -> Vec<Project> {
     Workspace::global(cx).read(cx).sidebar(cx).projects
 }
 
-// The page's one title line and the two things a person does from it.
-fn header(cx: &mut Context<Page>) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
-    h_flex()
+fn environment_label(environment: &EnvironmentSpec) -> &'static str {
+    match environment {
+        EnvironmentSpec::ProjectDefault => "Project folder",
+        EnvironmentSpec::Personal => "Personal folder",
+        EnvironmentSpec::Reuse { .. } => "An existing folder",
+        EnvironmentSpec::Worktree { .. } => "New worktree",
+        EnvironmentSpec::ProjectOn { .. } => "Project folder on a branch",
+    }
+}
+
+impl Page {
+    // The page's one title line and the two things a person does from it.
+    fn header(&self, cx: &mut Context<Page>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        h_flex()
             .w_full()
             .justify_between()
             .items_center()
@@ -353,19 +365,29 @@ fn header(cx: &mut Context<Page>) -> AnyElement {
                                 this.new_form(window, cx);
                             })),
                     ))
-                    .child(control(
+                    .child(reported(
                         "automations-close",
-                        Facts::button("Close"),
-                        Button::new("button-automations-close")
-                            .small()
-                            .ghost()
-                            .label("Close")
+                        Facts {
+                            focus: Some(self.close_focus.clone()),
+                            ..Facts::button("Close")
+                        },
+                        div()
+                            .id("automations-close-control")
+                            .tab_stop(true)
+                            .track_focus(&self.close_focus)
+                            .px(px(space(SpaceStep::Sm, cx)))
+                            .py(px(space(SpaceStep::Xs, cx)))
+                            .rounded(cx.theme().radius)
+                            .type_body(cx)
+                            .focus(|close| close.border_1().border_color(cx.theme().ring))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.close(window, cx);
-                            })),
+                            }))
+                            .child("Close"),
                     )),
             )
             .into_any_element()
+    }
 }
 
 impl Render for Page {
@@ -392,7 +414,7 @@ impl Render for Page {
             .min_h_0()
             .p(px(space(SpaceStep::Xl, cx)))
             .gap(px(space(SpaceStep::Xl, cx)))
-            .child(header(cx))
+            .child(self.header(cx))
             .children(note.map(|note| {
                 div()
                     .id("automation-note")
@@ -433,6 +455,17 @@ impl Render for Page {
                             }),
                     ),
             )
+            .children(self.form.as_ref().map(|form| {
+                h_flex()
+                    .id("automation-actions")
+                    .ui_container()
+                    .flex_shrink_0()
+                    .w_full()
+                    .pt(px(space(SpaceStep::Sm, cx)))
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .child(form.actions(cx))
+            }))
     }
 }
 
