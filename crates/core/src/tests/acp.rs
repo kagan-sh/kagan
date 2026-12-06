@@ -2290,6 +2290,67 @@ async fn a_run_sets_the_agents_option_before_its_first_message(cx: &mut TestAppC
         .unwrap();
 }
 
+// opencode announces its own catalog first and the configured providers' one after it, so a run
+// must wait for the value rather than refuse it against the first list.
+#[gpui_kit::test]
+async fn a_run_waits_for_a_value_the_second_catalog_offers(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_run_late_catalog"], &[]);
+    agent.answering(
+        "new",
+        &json!({"configOptions": [{
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "type": "select",
+            "currentValue": "sonnet",
+            "options": [{"value": "sonnet", "name": "Sonnet 5.5"}],
+        }]}),
+    );
+    std::fs::write(
+        agent.path("late-options.json"),
+        json!({
+            "sessionUpdate": "config_option_update",
+            "configOptions": [{
+                "id": "model",
+                "name": "Model",
+                "category": "model",
+                "type": "select",
+                "currentValue": "sonnet",
+                "options": [
+                    {"value": "sonnet", "name": "Sonnet 5.5"},
+                    {"value": "opus", "name": "Opus 5.5"},
+                ],
+            }],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
+        panic!("a run")
+    };
+    run.options = vec![OptionChoice {
+        id: "model".into(),
+        value: "opus".into(),
+    }];
+    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    drive(&started, cx);
+    let OpResult::Thread(thread) = started.await.unwrap() else {
+        panic!("thread")
+    };
+    let sent = read_json(&agent.path("set-config-option"), cx);
+    assert_eq!(sent["params"]["value"], "opus", "{sent}");
+    assert!(
+        options_of(&kinds_of(&thread.id, cx).await)
+            .iter()
+            .any(|option| option.id == "model" && option.value == "opus"),
+        "the run did not settle on opus"
+    );
+    op(Op::Thread(ThreadOp::Stop { id: thread.id }), cx)
+        .await
+        .unwrap();
+}
+
 #[gpui_kit::test]
 async fn a_run_with_a_value_the_agent_never_offered_fails_and_names_them(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
@@ -3506,6 +3567,7 @@ fn fake_agent() {
                 let _ = std::fs::write(dir.join("new"), &line);
                 if let Some(named) = new_session(&dir, &mut out, &id, &modes) {
                     session = named;
+                    late_catalog(&dir, &session, &mut out);
                 }
             }
             "session/load" => {
@@ -3698,6 +3760,18 @@ fn replay_updates(dir: &Path) -> Vec<Value> {
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .collect()
+}
+
+// A second catalog after the session starts, so a test can prove a run waits for one.
+fn late_catalog(dir: &Path, session: &str, out: &mut std::io::Stdout) {
+    let Ok(text) = std::fs::read_to_string(dir.join("late-options.json")) else {
+        return;
+    };
+    let Ok(update) = serde_json::from_str::<Value>(&text) else {
+        return;
+    };
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    write(out, &notice(session, &update));
 }
 
 fn notice(session: &str, update: &Value) -> Value {

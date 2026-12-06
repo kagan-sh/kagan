@@ -315,6 +315,10 @@ fn created_with(notices: Vec<String>) -> Vec<EventKind> {
 // answers is already failed by its own 30 s deadline; this is the backstop for everything after it.
 const OPTIONS_WAIT: Duration = Duration::from_secs(35);
 
+// An agent may announce its own catalog first and the configured providers' one after it, as
+// opencode does, so a value missing from the first list gets this long to arrive.
+const OPTION_GRACE: Duration = Duration::from_secs(5);
+
 // Sets the options a run asked for, once the agent has said which it offers, so the first prompt
 // cannot race the choice. An option or value the agent does not offer ends the run here, with the
 // agent's own list in the error.
@@ -324,10 +328,25 @@ pub(crate) async fn choose(
     wanted: &[OptionChoice],
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    let offered = match offered(this, id, cx).await {
+    let mut offered = match offered(this, id, cx).await {
         Ok(offered) => offered,
         Err(error) => return failed(this, id, error, cx).await,
     };
+    if !every_wanted(&offered, wanted) {
+        offered = match wait_for(
+            this,
+            id,
+            cx,
+            |options| every_wanted(options, wanted),
+            OPTION_GRACE,
+        )
+        .await
+        {
+            Ok(Some(later)) => later,
+            Ok(None) => super::acp::last_options(this, id, cx).await?,
+            Err(error) => return failed(this, id, error, cx).await,
+        };
+    }
     for choice in wanted {
         let Some(option) = offered.iter().find(|option| option.id == choice.id) else {
             let ids = offered
@@ -371,9 +390,13 @@ pub(crate) async fn choose(
     if changed.is_empty() {
         return Ok(());
     }
-    let settled = wait_for(this, id, cx, |options: &[ThreadOption]| {
-        all_set(options, &changed)
-    })
+    let settled = wait_for(
+        this,
+        id,
+        cx,
+        |options: &[ThreadOption]| all_set(options, &changed),
+        OPTIONS_WAIT,
+    )
     .await?;
     if settled.is_some() {
         return Ok(());
@@ -396,14 +419,28 @@ fn all_set(options: &[ThreadOption], changed: &[OptionChoice]) -> bool {
     })
 }
 
+fn every_wanted(options: &[ThreadOption], wanted: &[OptionChoice]) -> bool {
+    wanted.iter().all(|choice| {
+        options
+            .iter()
+            .any(|option| option.id == choice.id && option.offers(&choice.value))
+    })
+}
+
 async fn offered(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     cx: &mut AsyncApp,
 ) -> Result<Vec<ThreadOption>> {
-    wait_for(this, id, cx, |options: &[ThreadOption]| !options.is_empty())
-        .await?
-        .ok_or_else(|| OpError::Failed("the agent offered no options".into()))
+    wait_for(
+        this,
+        id,
+        cx,
+        |options: &[ThreadOption]| !options.is_empty(),
+        OPTIONS_WAIT,
+    )
+    .await?
+    .ok_or_else(|| OpError::Failed("the agent offered no options".into()))
 }
 
 async fn wait_for(
@@ -411,6 +448,7 @@ async fn wait_for(
     id: &ThreadId,
     cx: &mut AsyncApp,
     wanted: impl Fn(&[ThreadOption]) -> bool,
+    within: Duration,
 ) -> Result<Option<Vec<ThreadOption>>> {
     enum Seen {
         Options(Vec<ThreadOption>),
@@ -446,7 +484,7 @@ async fn wait_for(
     if wanted(&logged) {
         return Ok(Some(logged));
     }
-    let deadline = cx.background_executor().timer(OPTIONS_WAIT);
+    let deadline = cx.background_executor().timer(within);
     futures::pin_mut!(deadline);
     loop {
         let next = received.recv();

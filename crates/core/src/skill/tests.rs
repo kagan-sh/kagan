@@ -305,3 +305,82 @@ fn a_loaded_skill_without_a_path_has_no_files() {
     let loaded = loaded("kg-cli", None, vec![PathBuf::from("reference.md")]);
     assert!(loaded.paths().is_empty());
 }
+
+/// Every `kg …` written in a bundled skill is a command the CLI has, so a rename cannot leave a
+/// skill telling agents to run something that no longer exists.
+#[test]
+fn every_kg_command_named_in_a_bundled_skill_exists() {
+    use clap::Subcommand as _;
+    let mut root = kg_domain::Op::augment_subcommands(clap::Command::new("kg"));
+    root.build();
+    let mut failures = Vec::new();
+    for (_, files) in super::BUNDLED {
+        for (path, text) in *files {
+            for span in code_spans(text) {
+                if let Some(rest) = span.strip_prefix("kg ")
+                    && let Err(unknown) = resolve(&root, rest)
+                {
+                    failures.push(format!("{path}: kg {rest} ({unknown})"));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+fn code_spans(text: &str) -> Vec<&str> {
+    let mut spans = Vec::new();
+    let mut fence = false;
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            fence = !fence;
+            continue;
+        }
+        if fence {
+            spans.push(line.trim());
+        } else {
+            for (index, part) in line.split('`').skip(1).enumerate() {
+                if index % 2 == 0 {
+                    spans.push(part);
+                }
+            }
+        }
+    }
+    spans
+}
+
+/// True when `word` is one of the fixed values the command's own arguments accept, such as a
+/// `kg guide` chapter.
+fn is_a_value(command: &clap::Command, word: &str) -> bool {
+    command.get_arguments().any(|arg| {
+        arg.get_possible_values()
+            .iter()
+            .any(|value| value.get_name() == word)
+    })
+}
+
+fn resolve(root: &clap::Command, rest: &str) -> Result<(), String> {
+    let mut command = root;
+    let mut at_root = true;
+    let mut path = String::from("kg");
+    for word in rest.split_whitespace() {
+        let plain = !word.starts_with('-')
+            && word
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-');
+        if !plain || (at_root && matches!(word, "mcp" | "help")) {
+            return Ok(());
+        }
+        match command.find_subcommand(word) {
+            Some(next) => {
+                path.push(' ');
+                path.push_str(word);
+                command = next;
+                at_root = false;
+            }
+            None if is_a_value(command, word) => return Ok(()),
+            None => return Err(format!("`{path} {word}` is not a command")),
+        }
+    }
+    Ok(())
+}
