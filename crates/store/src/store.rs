@@ -245,7 +245,6 @@ CREATE TABLE queued_messages (
     Migration::Sql(
         "ALTER TABLE queued_messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]';",
     ),
-    Migration::Step(rebuild_automations),
     Migration::Guarded {
         sql: "ALTER TABLE pending_interactions ADD COLUMN detail TEXT;",
         table: "pending_interactions",
@@ -256,12 +255,18 @@ CREATE TABLE queued_messages (
         table: "pending_interactions",
         column: "other",
     },
+    Migration::Step(rebuild_automations),
 ];
 
 // An automation now holds a time, an environment and agent options, so the table is rebuilt once
 // and its old minutes and time columns go with the old shape. The runs are copied to a table with
 // no foreign key first, so dropping the old automations table cannot cascade them away.
 fn rebuild_automations(conn: &Connection) -> Result<()> {
+    // Migrations apply by position, so a build that ran this Step at an earlier index can open
+    // with a lower user_version and run it again; the rebuilt table already has its time.
+    if crate::has_column(conn, "automations", "time")? {
+        return Ok(());
+    }
     conn.execute_batch(
         "CREATE TABLE automations_new (
              id TEXT PRIMARY KEY,

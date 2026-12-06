@@ -4,22 +4,27 @@ use super::{id, store, thread};
 use crate::store::Migration;
 use crate::{Error, Store};
 
+// The migrations the release branch shipped before the ask card: the prefix before the Other
+// column. Migrations apply by position, so a released database is a prefix, not a filtered list.
+fn released() -> Vec<Migration<'static>> {
+    let other = crate::store::MIGRATIONS
+        .iter()
+        .position(|migration| {
+            matches!(
+                migration,
+                Migration::Guarded { column, .. } if *column == "other"
+            )
+        })
+        .expect("the Other column migration");
+    crate::store::MIGRATIONS[..other].to_vec()
+}
+
 #[test]
 fn the_released_schema_upgrades_and_keeps_a_pending_interaction() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kagan.sqlite3");
-    let adds_other = |migration: &Migration<'_>| match migration {
-        Migration::Sql(sql) => sql.contains("ADD COLUMN other"),
-        Migration::Guarded { column, .. } => *column == "other",
-        Migration::Step(_) => false,
-    };
-    let released: Vec<_> = crate::store::MIGRATIONS
-        .iter()
-        .copied()
-        .filter(|migration| !adds_other(migration))
-        .collect();
     let mut conn = rusqlite::Connection::open(&path).unwrap();
-    crate::migrate(&mut conn, released).unwrap();
+    crate::migrate(&mut conn, released()).unwrap();
     conn.execute(
         "INSERT INTO projects (id, kind, name, path) VALUES ('prj_1', 'standard', 'kagan', '/code/kagan')",
         [],
@@ -486,4 +491,73 @@ fn an_old_automation_gains_its_time_environment_and_run_kind() {
         }
     );
     assert!(once.paused);
+}
+
+// A database the release branch made has twenty migrations and the automations table from before
+// the rebuild. The rebuild Step now sits after them, so opening that database reaches it instead
+// of skipping it by user_version.
+#[test]
+fn a_release_database_gains_the_automations_rebuild() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kagan.sqlite3");
+    let mut conn = rusqlite::Connection::open(&path).unwrap();
+    crate::migrate(&mut conn, released()).unwrap();
+    conn.execute(
+        "INSERT INTO projects (id, kind, name, path) VALUES ('prj_1', 'standard', 'kagan', '/code/kagan')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO automations (id, project_id, name, body, program, minutes, paused, next_at)
+         VALUES ('auto_every', 'prj_1', 'Every', 'ping', 'claude', 30, 0, 7)",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+
+    let store = Store::open(&path).unwrap();
+    assert_eq!(
+        store.schema_version().unwrap(),
+        i64::try_from(crate::store::MIGRATIONS.len()).unwrap()
+    );
+    let every = store
+        .automation(&kg_domain::AutomationId("auto_every".into()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(every.time, kg_domain::AutomationTime::Every { minutes: 30 });
+}
+
+// The automations lane ran the rebuild at an earlier index, so its database has the new table at
+// user_version 20. The Step now runs after that version and must find the table already rebuilt.
+#[test]
+fn a_database_with_a_rebuilt_automations_table_is_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kagan.sqlite3");
+    let mut conn = rusqlite::Connection::open(&path).unwrap();
+    crate::migrate(&mut conn, crate::store::MIGRATIONS.iter().copied()).unwrap();
+    conn.execute(
+        "INSERT INTO projects (id, kind, name, path) VALUES ('prj_1', 'standard', 'kagan', '/code/kagan')",
+        [],
+    )
+    .unwrap();
+    let time = serde_json::to_string(&kg_domain::AutomationTime::Every { minutes: 30 }).unwrap();
+    conn.execute(
+        "INSERT INTO automations (id, project_id, name, body, program, time, paused, next_at)
+         VALUES ('auto_every', 'prj_1', 'Every', 'ping', 'claude', ?1, 0, 7)",
+        [time],
+    )
+    .unwrap();
+    conn.pragma_update(None, "user_version", 20).unwrap();
+    drop(conn);
+
+    let store = Store::open(&path).unwrap();
+    assert_eq!(
+        store.schema_version().unwrap(),
+        i64::try_from(crate::store::MIGRATIONS.len()).unwrap()
+    );
+    let every = store
+        .automation(&kg_domain::AutomationId("auto_every".into()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(every.time, kg_domain::AutomationTime::Every { minutes: 30 });
 }
