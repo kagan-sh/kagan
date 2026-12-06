@@ -44,7 +44,7 @@ A thread whose link is `acp` draws a chat instead of a terminal: its transcript 
 
 - `kg thread send <id> <text>` types the text and presses Enter, up to 1 MiB, and writes a user message. On a chat thread it is the prompt. While the agent replies it waits in the thread's queue and the reply says so; that is not a failure, so do not resend it.
 - `kg thread paste <id> --file <path>` sends text to a terminal without pressing Enter, and `-` reads stdin. A chat thread has no terminal, so paste is refused there.
-- For a long prompt or one with backticks, write a file and paste from it: inside double quotes the shell runs `$(...)` before `kg` sees the text.
+- A terminal thread takes a long prompt, or one with backticks, from a file: `kg thread paste --file`; inside double quotes the shell runs `$(...)` before `kg` sees the text.
 
 ## Read it back
 

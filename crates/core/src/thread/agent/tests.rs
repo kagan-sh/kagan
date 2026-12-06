@@ -31,6 +31,15 @@ fn note_with_appends_plugin_text() {
 }
 
 #[test]
+fn the_note_offers_paste_only_to_a_terminal_child() {
+    let plain = note_with("thr_1", "", "");
+    assert!(
+        plain.contains("a terminal child takes `kg thread paste --file`"),
+        "{plain}"
+    );
+}
+
+#[test]
 fn cursor_rule_names_the_variable_and_not_a_thread_id() {
     let rule = cursor_rule("Call me Ada.", "Plugin extra.");
     assert!(rule.starts_with("---\nalwaysApply: true\n---\n"));
