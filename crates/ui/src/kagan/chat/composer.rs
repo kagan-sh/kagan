@@ -159,12 +159,20 @@ pub(super) fn composer(
     let queued = super::queue::rows(view, cx);
     let asked = view.asked(cx);
     let question = view.question(cx);
-    // The popover belongs to the chip it covers; when the box or the chip goes, it goes with them.
-    // The menu owned the keyboard, so the draft takes it back after this frame, as Esc does.
-    if (asked.is_some() || question.is_some() || !shown.chip()) && view.option_menu.is_some() {
-        view.option_menu = None;
-        let focus = view.prompt.read(cx).focus_handle(cx);
-        window.defer(cx, move |window, cx| window.focus(&focus, cx));
+    // The popover belongs to the control it covers: the model card and the mode card go when
+    // that control goes, and a question's card takes the box, so every menu over it goes too.
+    // The draft takes the keyboard back unless the question's card owns it.
+    if asked.is_some() || question.is_some() || !shown.chip() {
+        let model = view.option_menu.take().is_some();
+        let mode = view
+            .composer_menu
+            .take_if(|menu| matches!(menu, super::ComposerMenu::Mode(_)))
+            .is_some();
+        let attach = question.is_some() && view.composer_menu.take().is_some();
+        if (model || mode || attach) && question.is_none() {
+            let focus = view.prompt.read(cx).focus_handle(cx);
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        }
     }
     let place = match (asked, question) {
         (Some((asked, total)), _) => {
@@ -175,9 +183,8 @@ pub(super) fn composer(
         }
         (None, Some((asked, draft, collapsed))) => {
             view.asking = true;
-            // One panel at a time: the question closes the lists and the menu over the box.
+            // One panel at a time: the question closes the lists over the box.
             view.picker = None;
-            view.composer_menu = None;
             crate::kagan::ask_card::card(&asked, &draft, collapsed, &view.kagan, window, cx)
         }
         _ => boxed(view, &shown, &hint, window, cx),

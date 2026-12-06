@@ -193,7 +193,6 @@ fn attach_menu(
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().popover)
-        .shadow_md()
         .on_action(move |_: &PickComposerRow, window, cx| {
             cx.stop_propagation();
             pick_attachments(&action_weak, window, cx);

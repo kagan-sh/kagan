@@ -141,6 +141,7 @@ fn sentence(report: &Report) -> String {
 // The message a chat parent reads in its own conversation, marked as kagan's rather than the
 // person's.
 fn chat_line(child: &ThreadId, title: &str, report: &Report) -> String {
+    let title = plain(title).unwrap_or_else(|| child.to_string());
     let what = match report {
         Report::Asked(title) => format!("asks: {title}"),
         other => sentence(other),
@@ -148,22 +149,23 @@ fn chat_line(child: &ThreadId, title: &str, report: &Report) -> String {
     format!("[kagan] Child \"{title}\" {what}. Read more: kg thread events {child}")
 }
 
-// The line is typed into a parent's program, so only plain words of a title get through: letters,
-// digits, spaces and `-_.`, then at most 40 characters. The id always follows, for `kg thread`.
+// A parent's program is typed a line, and a chat parent reads Markdown, so only plain words of a
+// title get through: letters, digits, spaces and `-_.`, then at most 40 characters.
 const TITLE_CHARS_MAX: usize = 40;
 
-fn named(child: &ThreadId, title: &str) -> String {
-    let plain: String = title
+fn plain(title: &str) -> Option<String> {
+    let kept: String = title
         .chars()
         .filter(|ch| ch.is_alphanumeric() || matches!(ch, ' ' | '-' | '_' | '.'))
         .collect();
-    let words = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = kept.split_whitespace().collect::<Vec<_>>().join(" ");
     let short: String = words.chars().take(TITLE_CHARS_MAX).collect();
-    if short.is_empty() {
-        child.to_string()
-    } else {
-        format!("{short} ({child})")
-    }
+    let short = short.trim_end();
+    (!short.is_empty()).then(|| short.to_owned())
+}
+
+fn named(child: &ThreadId, title: &str) -> String {
+    plain(title).map_or_else(|| child.to_string(), |short| format!("{short} ({child})"))
 }
 
 // The parent a child reports to and the child's title, unless it was asked to stay quiet.

@@ -131,6 +131,15 @@ fn prepare(ask: Ask) -> Result<Prepared> {
             "ask needs at least two options, each with an id and a label".into(),
         ));
     }
+    if options
+        .iter()
+        .any(|option| option.id == kg_domain::InteractionOption::CANCEL)
+    {
+        return Err(OpError::Invalid(format!(
+            "ask option id {} is reserved for the card's Cancel",
+            kg_domain::InteractionOption::CANCEL
+        )));
+    }
     if other
         && options
             .iter()

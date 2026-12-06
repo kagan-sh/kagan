@@ -521,6 +521,7 @@ fn build_skill_starts_a_personal_thread_with_the_creator_skill(cx: &mut TestAppC
     let text = grid_text(cx, &kagan);
     assert!(text.contains("kg-skill-creator"));
     assert!(text.contains("kg skill new <name>"));
+    assert!(!text.contains("--project"));
     assert!(!text.contains("SUBMITTED:"));
 }
 

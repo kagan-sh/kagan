@@ -5,7 +5,7 @@ use gpui_kit::component::command::{Command, CommandGroup, CommandItem};
 use gpui_kit::component::{ActiveTheme as _, IndexPath, h_flex, v_flex};
 use gpui_kit::{
     Context, ElementId, InteractiveElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, div,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
 };
 use kg_core::Workspace;
 use kg_domain::{Found, Op, OpResult, SEARCH_DEFAULT, ThreadOp};
@@ -53,19 +53,17 @@ impl Kagan {
         .detach();
     }
 
-    fn find_threads(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn find_threads(
+        &mut self,
+        query: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(list) = self.commands.as_mut() else {
             return;
         };
         list.found.clear();
         list.failed = None;
-        if query.trim().is_empty() {
-            list.search = Task::ready(());
-            list.state
-                .update(cx, |state, cx| state.set_loading(false, window, cx));
-            cx.notify();
-            return;
-        }
         list.state
             .update(cx, |state, cx| state.set_loading(true, window, cx));
         let task = Workspace::dispatch(

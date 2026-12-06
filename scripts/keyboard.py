@@ -438,9 +438,9 @@ class Harness:
         self.app.key("ctrl-shift-tab")
         before = self.app.snapshot().selected_thread()
         self.app.key("ctrl-tab")
-        after = self.app.wait(
+        self.app.wait(
             lambda snap: snap.selected_thread() not in (None, before), "the next thread"
-        ).selected_thread()
+        )
         self.app.key("ctrl-shift-tab")
         self.app.wait(lambda snap: snap.selected_thread() == before, "the previous thread")
         rows = self.thread_rows()
@@ -450,8 +450,6 @@ class Harness:
         self.app.wait(lambda snap: snap.selected_thread() == rows[0], f"thread 1 {rows[0]!r}")
         self.app.key("cmd-3")
         self.app.wait(lambda snap: snap.selected_thread() == rows[2], f"thread 3 {rows[2]!r}")
-        if after is None:
-            raise TaskFailed("next thread selected nothing")
 
     def search(self) -> None:
         self.select("Table virtualization bug")
@@ -542,11 +540,19 @@ class Harness:
         self.tab_to(lambda element: element["id"].startswith('Name("change-'), "a changed file")
         self.app.key("enter")
         self.focus("review-keys")
-        time.sleep(0.6)
         self.app.key("down")
-        time.sleep(0.2)
-        self.app.key("c")
-        self.focus("review-comment-input")
+        # A slow frame can eat the key that opens the comment box; pressing it again is safe,
+        # because it does nothing once the box holds the keyboard.
+        deadline = time.monotonic() + 8
+        while True:
+            self.app.key("c")
+            if any(
+                element["id"] == 'Name("review-comment-input")'
+                for element in self.app.snapshot().focused()
+            ):
+                break
+            if time.monotonic() > deadline:
+                raise TaskFailed("c never opened the review's comment box")
         self.app.type("Keyboard harness comment")
         self.app.key("enter")
         self.focus("review-keys")
@@ -693,20 +699,25 @@ def main() -> int:
     root = Path(tempfile.mkdtemp(prefix="kagan-keyboard-"))
     print(f"keyboard: {root}")
     app = Kagan(binary, root)
+    kept = args.keep
     try:
         app.start()
         failures = run(app, tasks, args.shots)
         if failures:
+            kept = True
             print(f"keyboard: {failures} task(s) need a key that is not there", file=sys.stderr)
             print(f"keyboard: log {app.log}", file=sys.stderr)
             return 1
         print("keyboard: ok")
         return 0
+    except BaseException:
+        kept = True
+        raise
     finally:
-        if args.keep:
+        app.stop()
+        if kept:
             print(f"keyboard: kept {root}")
         else:
-            app.stop()
             shutil.rmtree(root, ignore_errors=True)
 
 
