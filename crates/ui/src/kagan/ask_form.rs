@@ -40,7 +40,7 @@ pub(super) struct Draft {
 pub(super) struct Asks {
     pub(super) drafts: BTreeMap<PendingInteractionId, Draft>,
     pub(super) collapsed: BTreeSet<PendingInteractionId>,
-    pub(super) popup: Option<FocusHandle>,
+    pub(super) card: Option<FocusHandle>,
     pub(super) shown: Option<PendingInteractionId>,
 }
 
@@ -83,7 +83,7 @@ impl Kagan {
         let terminal = matches!(self.screen.current(), Center::Work(Shown::Thread(_)));
         let asks = global(cx);
         let was = asks.read(cx).shown.clone();
-        let had_popup = asks.read(cx).popup.is_some();
+        let had_card = asks.read(cx).card.is_some();
         asks.update(cx, |asks, cx| {
             asks.drafts.retain(|id, _| live.contains_key(id));
             asks.collapsed.retain(|id| live.contains_key(id));
@@ -99,27 +99,27 @@ impl Kagan {
             asks.shown = shown_ask;
             match open {
                 Some(id) => {
-                    if asks.popup.is_none() {
+                    if asks.card.is_none() {
                         let focus = crate::kagan::tab_stop(
                             window,
                             cx,
                             ElementId::Name(super::ask_card::body_id(&id).into()),
                         );
-                        asks.popup = Some(focus.clone());
+                        asks.card = Some(focus.clone());
                         cx.defer_in(window, move |_, window, cx| {
                             window.focus(&focus, cx);
                         });
                     }
                 }
-                None => asks.popup = None,
+                None => asks.card = None,
             }
         });
         if thread.is_none() {
             return;
         }
         let closed = global(cx).read(cx).shown.is_none();
-        let popup_closed = had_popup && global(cx).read(cx).popup.is_none();
-        if (terminal && was.is_some() && closed) || popup_closed {
+        let card_closed = had_card && global(cx).read(cx).card.is_none();
+        if (terminal && was.is_some() && closed) || card_closed {
             self.focus_work(window, cx);
         }
     }

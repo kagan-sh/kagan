@@ -175,9 +175,9 @@ impl Kagan {
     fn center_holds_focus(&self, window: &Window, cx: &App) -> bool {
         if super::ask_form::global(cx)
             .read(cx)
-            .popup
+            .card
             .as_ref()
-            .is_some_and(|popup| popup.contains_focused(window, cx))
+            .is_some_and(|card| card.contains_focused(window, cx))
         {
             return true;
         }

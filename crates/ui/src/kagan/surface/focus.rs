@@ -27,10 +27,10 @@ impl Kagan {
     }
 
     pub(crate) fn focus_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(popup) = super::super::ask_form::global(cx).read(cx).popup.clone()
+        if let Some(card) = super::super::ask_form::global(cx).read(cx).card.clone()
             && self.terminal_thread(cx).is_some()
         {
-            window.focus(&popup, cx);
+            window.focus(&card, cx);
             return;
         }
         match self.screen.shown() {
