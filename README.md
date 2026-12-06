@@ -6,9 +6,9 @@
 <p align="center">An IDE you extend by asking.</p>
 
 <p align="center">
-  <img src="https://img.shields.io/github/downloads/kagan-sh/kagan/total?style=flat-square&labelColor=191d23&color=f0905f" alt="Downloads" />
-  <img src="https://img.shields.io/github/v/release/kagan-sh/kagan?style=flat-square&labelColor=191d23&color=f0905f" alt="Latest release" />
-  <img src="https://img.shields.io/github/license/kagan-sh/kagan?style=flat-square&labelColor=191d23&color=f0905f" alt="Apache 2.0" />
+  <img src="https://img.shields.io/github/downloads/kagan-sh/kagan/total?style=flat-square&labelColor=191d23&color=f2a171" alt="Downloads" />
+  <img src="https://img.shields.io/github/v/release/kagan-sh/kagan?style=flat-square&labelColor=191d23&color=f2a171" alt="Latest release" />
+  <img src="https://img.shields.io/github/license/kagan-sh/kagan?style=flat-square&labelColor=191d23&color=f2a171" alt="Apache 2.0" />
 </p>
 
 <p align="center">
