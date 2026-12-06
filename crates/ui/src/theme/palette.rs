@@ -22,6 +22,7 @@ struct Swatch {
     failed: u32,
     hover: Option<u32>,
     added: Option<u32>,
+    action: Option<u32>,
     working: u32,
     terminal: Option<TerminalColors>,
 }
@@ -37,6 +38,7 @@ impl Swatch {
             line: Color::new(self.line),
             accent: Color::new(self.accent),
             primary_foreground: Color::new(self.bg),
+            action: self.action.map(Color::new),
             working: Color::new(self.working),
             needs: Color::new(self.needs),
             failed: Color::new(self.failed),
@@ -87,6 +89,7 @@ pub(super) fn fjord() -> ThemeFile {
             failed: 0xa6_2f3c,
             hover: Some(0xdd_e3eb),
             added: Some(0x3c_6a2c),
+            action: None,
             working: 0x28_5f73,
             terminal: Some(FJORD),
         }
@@ -103,6 +106,7 @@ pub(super) fn fjord() -> ThemeFile {
             failed: 0xec_959c,
             hover: Some(0x27_2c36),
             added: Some(0xa8_c98e),
+            action: None,
             working: 0x8f_c7d6,
             terminal: Some(FJORD),
         }
@@ -124,6 +128,10 @@ pub(super) fn builtins() -> Vec<CatalogEntry> {
             include_bytes!("../../../../docs/themes/ember.json"),
         ),
         builtin("grey", include_bytes!("../../../../docs/themes/grey.json")),
+        builtin(
+            "night",
+            include_bytes!("../../../../docs/themes/night.json"),
+        ),
     ]
 }
 
@@ -136,5 +144,5 @@ pub(super) fn builtin(id: &str, bytes: &[u8]) -> CatalogEntry {
 }
 
 pub(super) fn reserved(id: &str) -> bool {
-    matches!(id, "fjord" | "ember" | "grey")
+    matches!(id, "fjord" | "ember" | "grey" | "night")
 }

@@ -18,7 +18,7 @@ use crate::ui_registry::Facts;
 const CONTEXT: &str = "About";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const COMMIT: Option<&str> = option_env!("KG_COMMIT");
-const TAGLINE: &str = "A desktop app for coding with agents.";
+const TAGLINE: &str = "An agentic IDE for coding agents.";
 const FOOTER: &str = "© 2026 Altynbek Orumbayev (MakerX). Apache-2.0 License.";
 pub(crate) const REPO: &str = "https://github.com/kagan-sh/kagan";
 pub(crate) const BOOK: &str = "https://docs.kagan.sh/";
