@@ -389,8 +389,8 @@ fn row(
         .rounded(radius)
         .cursor_pointer()
         .when(selected, |row| {
-            row.bg(cx.theme().accent)
-                .text_color(cx.theme().accent_foreground)
+            row.bg(cx.theme().secondary)
+                .text_color(cx.theme().foreground)
         })
         .when(!selected, |row| row.hover(|row| row.bg(hover)))
         .border_1()

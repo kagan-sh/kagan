@@ -146,7 +146,7 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
     let rows = [
         (
             "Pick an agent",
-            "Install Claude Code or Codex, then choose it when you start a thread.",
+            "Install an agent such as Claude Code, Codex, Gemini or Copilot, or run any command.",
             "Choose agent",
         ),
         (

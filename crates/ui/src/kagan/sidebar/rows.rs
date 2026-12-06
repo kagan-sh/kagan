@@ -360,7 +360,7 @@ pub(super) fn row_face(
                 .when(!project, gpui_kit::component::StyledExt::font_medium)
         })
         .when(row.open && !row.selected && !project, |line| {
-            line.font_medium().text_color(crate::theme::brand_color(cx))
+            line.font_medium().text_color(cx.theme().foreground)
         })
         .when(!row.selected && !project, |line| {
             line.hover(|line| line.bg(cx.theme().list_hover))

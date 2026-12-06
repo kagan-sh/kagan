@@ -44,7 +44,7 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
     appearance.rows.push(terminal_size(kagan));
     let mut out = vec![
         within(
-            agents(kagan, agent, notify, confirm_archive),
+            agents(kagan, agent, notify, confirm_archive, cx),
             Category::General,
         ),
         within(branch_group(kagan, cx), Category::General),
