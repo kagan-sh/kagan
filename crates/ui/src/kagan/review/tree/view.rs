@@ -167,6 +167,8 @@ impl Kagan {
             .border_color(cx.theme().border)
             .child(
                 h_flex()
+                    .id("review-tree-bar")
+                    .ui_container()
                     .h_9()
                     .flex_none()
                     .px_2()

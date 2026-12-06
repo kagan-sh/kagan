@@ -3,9 +3,7 @@ use std::time::Duration;
 use super::Kagan;
 use super::controls;
 use super::screen::Center;
-use crate::theme::{
-    SpaceStep, TypeScale as _, control_height, space, type_body, type_small, type_title,
-};
+use crate::theme::{SpaceStep, TypeScale as _, space};
 
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -70,6 +68,9 @@ pub(super) struct Toasts {
     back: Option<FocusHandle>,
     focused: bool,
     visible: bool,
+    // The top the last frame drew the stack at. The band it comes from is measured after that
+    // frame paints, so a moved band asks for one more frame.
+    top: Option<f32>,
     watch: Vec<Subscription>,
 }
 
@@ -82,6 +83,7 @@ impl Toasts {
             back: None,
             focused: false,
             visible: false,
+            top: None,
             watch: Vec::new(),
         }
     }
@@ -200,17 +202,28 @@ impl Kagan {
     }
 
     // The screen the toast would cover holds a control: the stack waits, and its clock stops.
-    fn set_toasts_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
-        if self.toasts.visible == visible {
-            return;
-        }
-        self.toasts.visible = visible;
-        if visible {
-            self.arm_shown(cx);
-        } else {
-            for toast in &mut self.toasts.shown {
-                toast.timer = toast.timer.wrapping_add(1);
+    pub(super) fn set_toasts_visible(
+        &mut self,
+        visible: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Read from the stack every frame: an inactive window withholds the focus-out event, so a
+        // hold left to the listener alone would keep every later toast from ever being armed.
+        let focused = self.toasts.focus.contains_focused(window, cx);
+        let released = self.toasts.focused && !focused;
+        self.toasts.focused = focused;
+        if self.toasts.visible != visible {
+            self.toasts.visible = visible;
+            if visible {
+                self.arm_shown(cx);
+            } else {
+                for toast in &mut self.toasts.shown {
+                    toast.timer = toast.timer.wrapping_add(1);
+                }
             }
+        } else if released && visible {
+            self.arm_shown(cx);
         }
     }
 
@@ -255,55 +268,64 @@ impl Kagan {
         }
     }
 
-    // Every center screen owns its top band, so the stack starts under it: a page's Close and
-    // file filter, Archived's Close and search field, and Skills' toolbar stay clear.
-    fn toast_top(&self, cx: &App) -> f32 {
+    // The bottom of the screen's top band, as the frame that last painted measured it. A header
+    // that wraps (Skills at a narrow center) or gains a row (a review's file bar) moves the stack
+    // with it instead of being mirrored by a formula here.
+    fn band_bottom(&self, window: &Window) -> Option<f32> {
+        let band: &[&str] = match self.screen.current() {
+            Center::Work(_) => return None,
+            Center::Settings => &["settings-close"],
+            Center::Archived(_) => &["archived-close", "archived-search"],
+            Center::Review(_) => &[
+                "review-close",
+                "review-file-bar",
+                "review-tree-bar",
+                "review-search",
+            ],
+            Center::Page(_) => &["surface-close"],
+            Center::Project(_) => &["project-settings-close"],
+            Center::Skills(_) => &["skills-new", "skills-search", "skills-ask"],
+        };
+        band.iter()
+            .filter_map(|name| crate::ui_registry::bounds(window, name))
+            .map(|edge| edge.bottom().as_f32())
+            .reduce(f32::max)
+    }
+
+    fn toast_top(&self, window: &Window, cx: &App) -> f32 {
         let gap = space(SpaceStep::Sm, cx);
-        let body = line(type_body(cx));
-        let small = line(type_small(cx));
-        let title = line(type_title(cx));
-        // A text button: the body's line and the padding the header's buttons carry.
-        let text_row = 2. * space(SpaceStep::Xs, cx) + body;
-        // A small input: the control's height and the space around its text.
-        let input = control_height(cx) + space(SpaceStep::Sm, cx);
-        match self.screen.current() {
-            Center::Work(_) => space(SpaceStep::Lg, cx),
-            Center::Settings => space(SpaceStep::Xl, cx) + text_row + gap,
-            Center::Archived(_) => {
-                space(SpaceStep::Sm, cx)
-                    + control_height(cx)
-                    + space(SpaceStep::Lg, cx)
-                    + input
-                    + space(SpaceStep::Sm, cx)
-                    + gap
-            }
-            // The header is one h_11 row.
-            Center::Review(_) => 44. + gap,
-            Center::Page(_) => 2. * space(SpaceStep::Sm, cx) + text_row.max(title) + gap,
-            Center::Project(_) => space(SpaceStep::Xl, cx) + title + small + gap,
-            Center::Skills(_) => {
-                space(SpaceStep::Lg, cx)
-                    + small
-                    + space(SpaceStep::Xs, cx)
-                    + body
-                    + space(SpaceStep::Md, cx)
-                    + input
-                    + gap
-            }
+        let (Some(center), Some(band)) = (
+            crate::ui_registry::bounds(window, "center"),
+            self.band_bottom(window),
+        ) else {
+            // A thread draws no band, so the stack starts at the center's top inset.
+            return space(SpaceStep::Lg, cx);
+        };
+        (band - center.origin.y.as_f32()).max(0.) + gap
+    }
+
+    // The band a toast lands under is measured after the frame that draws it, so a moved band asks
+    // for the next frame rather than leaving the stack where the old one put it.
+    pub(super) fn place_toasts(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if !self.toasts.visible || self.toasts.shown.is_empty() {
+            return;
+        }
+        let top = self.toast_top(window, cx);
+        if self.toasts.top != Some(top) {
+            self.toasts.top = Some(top);
+            cx.notify();
         }
     }
 
     pub(super) fn render_toasts(
-        &mut self,
-        visible: bool,
-        window: &mut Window,
+        &self,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        self.set_toasts_visible(visible, cx);
-        if !visible || self.toasts.shown.is_empty() {
+        if !self.toasts.visible || self.toasts.shown.is_empty() {
             return None;
         }
-        let top = self.toast_top(cx);
+        let top = self.toasts.top.unwrap_or_else(|| space(SpaceStep::Lg, cx));
         let ring =
             self.toasts.focus.contains_focused(window, cx) && window.last_input_was_keyboard();
         let toasts = self.toasts.shown.clone();
@@ -326,7 +348,7 @@ impl Kagan {
                 .on_action(cx.listener(Self::dismiss_toast))
                 .children(cards)
                 .ui_report_as(Facts {
-                    role: gpui_kit::Role::Unknown,
+                    role: gpui_kit::Role::Group,
                     focus: Some(focus),
                     ..Facts::button("Toasts")
                 })
@@ -436,11 +458,6 @@ impl Kagan {
         )
         .into_any_element()
     }
-}
-
-// GPUI lays text out at its size times the golden ratio, rounded to whole points.
-fn line(size: f32) -> f32 {
-    (size * std::f32::consts::GOLDEN_RATIO).round()
 }
 
 fn toast_id(base: &str, newest: bool, id: u64) -> SharedString {

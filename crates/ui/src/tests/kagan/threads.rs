@@ -14,8 +14,8 @@ use crate::kagan::{ArchiveThread, FocusLatestToast, TogglePinned};
 
 use super::{
     bounds_of, click, disabled, focused_name, focused_of, highlighted_at, hover_to, label, open,
-    open_with_plugins, point_at, press_key, quad_at_row, role_of, row_top, run_program, run_shell,
-    set_preference, shell, shows, thread_record, value_of, wait_until,
+    open_with_plugins, point_at, press_key, quad_at_row, repo_thread, role_of, row_top,
+    run_program, run_shell, set_preference, shell, shows, thread_record, value_of, wait_until,
 };
 
 #[gpui_kit::test]
@@ -878,6 +878,28 @@ fn the_keyboard_focuses_the_latest_toast_and_escape_gives_it_back(cx: &mut TestA
     );
 }
 
+// An inactive window withholds the focus-out event, so the stack reads its hold each frame: a
+// toast shown after the keyboard leaves still expires.
+#[gpui_kit::test]
+fn a_toast_expires_after_the_keyboard_leaves_the_stack(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    cx.dispatch_action(window, FocusLatestToast);
+    wait_until(cx, |cx| focused_of(cx, window, "toast-stack") == Some(true));
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "toast"));
+    show_a_plain_toast(cx, window);
+    cx.executor().advance_clock(Duration::from_secs(6));
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, "toast"),
+        "the hold left with the keyboard"
+    );
+}
+
 // Archived draws Close and its search field in the corner the stack uses, so the stack starts
 // under them.
 #[gpui_kit::test]
@@ -898,6 +920,74 @@ fn a_toast_stays_off_the_archived_pages_close_and_search(cx: &mut TestAppContext
         !toast.intersects(&bounds_of(cx, window, "archived-search")),
         "the toast is over the search field: {toast:?}"
     );
+}
+
+// Skills wraps its hint above the toolbar in the corner the stack uses, so the stack starts under
+// the toolbar at the narrow center a shown thread leaves.
+#[gpui_kit::test]
+fn a_toast_stays_off_the_skills_toolbar(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    cx.simulate_window_resize(window, size(px(1120.), px(720.)));
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.show_skills(window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    show_a_plain_toast(cx, window);
+    let toast = bounds_of(cx, window, "toast");
+    assert!(
+        bounds_of(cx, window, "center").size.width.as_f32() < 520.,
+        "the narrow center: {}",
+        bounds_of(cx, window, "center").size.width
+    );
+    for control in [
+        "skills-search",
+        "skills-filter",
+        "skills-sort",
+        "skills-new",
+    ] {
+        assert!(
+            !toast.intersects(&bounds_of(cx, window, control)),
+            "the toast {toast:?} is over {control} {:?}",
+            bounds_of(cx, window, control)
+        );
+    }
+}
+
+// A review draws its header, then the file bar and the file list's bar in the same corner.
+#[gpui_kit::test]
+fn a_toast_stays_off_the_reviews_file_bar(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    cx.simulate_window_resize(window, size(px(1120.), px(720.)));
+    repo_thread(cx, window, data.path());
+    wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
+    click(cx, window, "change-notes.txt");
+    wait_until(cx, |cx| shows(cx, window, "review"));
+    show_a_plain_toast(cx, window);
+    let toast = bounds_of(cx, window, "toast");
+    for control in [
+        "review-close",
+        "review-file-bar",
+        "review-tree-bar",
+        "review-filter",
+        "review-find",
+        "review-prev-file",
+        "review-next-file",
+    ] {
+        assert!(
+            !toast.intersects(&bounds_of(cx, window, control)),
+            "the toast {toast:?} is over {control} {:?}",
+            bounds_of(cx, window, control)
+        );
+    }
+}
+
+// A key with nothing to act on says why, and that is a plain toast on any screen.
+fn show_a_plain_toast(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) {
+    cx.simulate_keystrokes(window, &chord("NextThreadNeedingYou"));
+    wait_until(cx, |cx| shows(cx, window, "toast"));
 }
 
 // A toast holding one of the archive titles, in the order they stack: newest first.
