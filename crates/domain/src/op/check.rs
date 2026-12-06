@@ -4,14 +4,13 @@ use super::automation::valid;
 use super::browser::browser_check;
 use super::env::{shell_name, variable_name, variable_value};
 use super::instructions::InstructionsOp;
-use super::saved_prompt::TITLE_MAX;
 use super::{
     DiffOp, EnvOp, EnvironmentOp, Op, PluginOp, PluginPreviewOp, PreviewOp, ProgramOp, ProjectOp,
     SEARCH_LIMIT, SEARCH_TEXT_MAX, SavedPromptOp, SectionOp, SurfaceOp, TERMINAL_COLS,
     TERMINAL_ROWS, TEXT_MAX, TerminalOp, ThreadOp, TurnOp, WindowOp,
 };
 use crate::{
-    ACP_COMMANDS, ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment, Link, acp_command,
+    ACP_COMMANDS, ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment, Link, TITLE_MAX, acp_command,
     saved_name, split_program, unsafe_char,
 };
 
