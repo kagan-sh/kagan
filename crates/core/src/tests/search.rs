@@ -122,12 +122,14 @@ async fn search_reads_kept_lines_without_escape_codes(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-async fn search_refuses_no_text_and_a_limit_out_of_range(cx: &mut TestAppContext) {
+async fn search_refuses_a_limit_out_of_range_and_lists_the_threads_for_no_text(
+    cx: &mut TestAppContext,
+) {
     let fixture = seeded(cx).await;
-    for (text, limit) in [("  ", None), ("deploy", Some(0)), ("deploy", Some(201))] {
+    for limit in [Some(0), Some(201)] {
         let result = op(
             Op::Thread(ThreadOp::Search {
-                text: text.into(),
+                text: "deploy".into(),
                 limit,
                 archived: false,
             }),
@@ -136,6 +138,17 @@ async fn search_refuses_no_text_and_a_limit_out_of_range(cx: &mut TestAppContext
         .await;
         assert!(matches!(result, Err(OpError::Invalid(_))), "{result:?}");
     }
+    // No text is not a refusal: it lists the visible threads, newest first, with no snippet.
+    let all = search("", true, cx).await;
+    let mut ids: Vec<_> = all.iter().map(|found| found.thread_id.0.clone()).collect();
+    ids.sort();
+    assert_eq!(ids, ["thr_archived", "thr_printed", "thr_titled"]);
+    assert!(all.iter().all(|found| found.snippet.is_none()), "{all:?}");
+    assert!(
+        all.last().is_some_and(|found| found.archived),
+        "the archived thread comes after the live ones"
+    );
+    assert_eq!(search("", false, cx).await.len(), 2, "archived stays out");
     let found = match op(
         Op::Thread(ThreadOp::Search {
             text: "e".into(),

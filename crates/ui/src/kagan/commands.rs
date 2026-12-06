@@ -16,7 +16,7 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Styled as _, Task,
     WeakEntity, Window, actions, div, px,
 };
-use kg_domain::{Found, Op, PluginOp, SHORTCUTS, SettingsOp, ShortcutWhen, WindowOp};
+use kg_domain::{Found, Link, Op, PluginOp, SHORTCUTS, SettingsOp, ShortcutWhen, WindowOp};
 use kg_plugins::{CommandWhen, RunCommand};
 
 use super::{Kagan, Shown};
@@ -206,10 +206,14 @@ impl Kagan {
         if mode == Mode::Saved {
             self.search_saved("", window, cx);
         }
+        if mode == Mode::Threads {
+            // The palette opens on the recent threads, not on "No threads match.".
+            self.find_threads("", window, cx);
+        }
         cx.notify();
     }
 
-    fn close_commands(
+    pub(super) fn close_commands(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -448,6 +452,11 @@ pub(super) fn key_item(
 
 fn entries(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<(String, Vec<Entry>)> {
     let thread = kagan.shown_thread(cx).is_some();
+    let chat = kagan.shown_thread(cx).is_some_and(|id| {
+        kagan
+            .record(&id, cx)
+            .is_some_and(|thread| thread.link == Link::Acp)
+    });
     let project = kagan.shown_project(cx).is_some();
     let review = kagan.screen.review().is_some();
     let start = matches!(kagan.screen.shown(), Shown::Start(_));
@@ -455,6 +464,7 @@ fn entries(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<(String, Vec<Entry>)> 
         ShortcutWhen::Review if !review => Some("Open a review first."),
         ShortcutWhen::NewThread if !start => Some("Open New thread first."),
         ShortcutWhen::Thread if !thread => Some("Open a thread first."),
+        ShortcutWhen::Chat if !chat => Some("Open a chat first."),
         ShortcutWhen::SavedPrompts => Some("Open Saved prompts first."),
         _ => None,
     };
