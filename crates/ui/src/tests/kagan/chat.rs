@@ -1281,6 +1281,55 @@ fn a_draft_waits_for_its_thread_across_a_switch(cx: &mut TestAppContext) {
     });
 }
 
+#[gpui_kit::test]
+fn deleting_a_thread_forgets_its_draft_and_keeps_another_threads(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let first = seed_running_thread(data.path(), Vec::new());
+    let second = seed_sibling(data.path(), "thr_elsewhere");
+    reveal(cx, window, &first);
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "keep me");
+    click(cx, window, &format!("thread-{}", second.0));
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "still here");
+    click(cx, window, &format!("thread-{}", first.0));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("keep me")
+    });
+
+    let deleting = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Delete {
+                id: first.clone(),
+                approval_thread_id: Some(first.clone()),
+            }),
+            cx,
+        )
+    });
+    wait_until(cx, |cx| !pending(cx, &first).is_empty());
+    let asked = pending(cx, &first).remove(0);
+    let answered = cx.update(|cx| Workspace::answer(&first, asked.id, "approve".into(), cx));
+    cx.foreground_executor().block_test(answered).unwrap();
+    cx.foreground_executor()
+        .block_test(deleting)
+        .expect("delete");
+    wait_until(cx, |cx| !shows(cx, window, &format!("thread-{}", first.0)));
+
+    assert_eq!(
+        cx.update(|cx| crate::kagan::chat::draft::text_of(&first, cx)),
+        None,
+        "a deleted thread's draft goes with it"
+    );
+    assert_eq!(
+        cx.update(|cx| crate::kagan::chat::draft::text_of(&second, cx))
+            .as_deref(),
+        Some("still here"),
+        "another thread keeps its draft"
+    );
+    let _ = kagan;
+}
+
 // The draft's own words, selected by a drag and let go: the clipboard takes them and one calm
 // word says so, while the switch stays on.
 #[gpui_kit::test]

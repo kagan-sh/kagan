@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use gpui_kit::{App, Global};
 use kg_domain::{Attachment, ThreadId};
@@ -57,4 +57,17 @@ pub(super) fn text(thread: &ThreadId, text: String, cx: &mut App) {
     if draft.empty() {
         drafts.0.remove(thread);
     }
+}
+
+// A deleted thread's draft and its file payload wait for no one, so the map drops those ids on
+// the refresh that drops the threads. An archived thread is still a thread, and keeps its draft.
+pub(crate) fn retain(known: &BTreeSet<ThreadId>, cx: &mut App) {
+    cx.default_global::<Drafts>()
+        .0
+        .retain(|thread, _| known.contains(thread));
+}
+
+#[cfg(test)]
+pub(crate) fn text_of(thread: &ThreadId, cx: &App) -> Option<String> {
+    of(thread, cx).map(|draft| draft.text)
 }
