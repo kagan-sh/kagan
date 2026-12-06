@@ -1001,7 +1001,7 @@ Finds a newer kagan on the GitHub releases page (decision 113). Installing is no
 - A plugin's thread record omits the program line. Its `agent` is only the command name of a known agent with a bundled mark, and `agentMark` that mark's path, else both are null [decision 275]. A thread it starts names the program in `spawn` [docs:plugin-api].
 - Built-in thread commands include `stop` and `archive` [docs:architecture].
 - Every `kg` command takes `--json`. A failure prints `{ "error": { "kind", "message" } }` and exits non-zero. The kinds are `not-found`, `invalid`, and `failed` [docs:self-extend] [book:cli].
-- A command word its group does not have names the command that does, when a plain verb stands in for one: `kg thread show` and `kg environment list` each print `did you mean …` before the usage line [decision 328]. A word with no such stand-in is still only refused.
+- A command word its group does not have names the command that does, when a plain verb stands in for one: `kg thread show` and `kg environment list` each print `did you mean …` after the usage block [decision 328]. A word with no such stand-in is still only refused.
 - Dropping the caller's task does not cancel an operation that was accepted [docs:architecture].
 - An attachment embeds up to 8 MiB. A larger file stays a link [decision 16].
 - A phone client is specified and is not part of the process that ships. The plugin loopback port is removed [decision 37].
