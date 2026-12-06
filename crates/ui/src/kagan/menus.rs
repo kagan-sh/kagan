@@ -70,7 +70,10 @@ fn perform(op: WindowOp, cx: &mut App) {
         | WindowOp::Thread { .. }
         | WindowOp::NextThreadNeedingYou
         | WindowOp::PreviousThreadNeedingYou => super::navigation::perform(op, cx),
-        WindowOp::CommandList | WindowOp::SearchThreads | WindowOp::SavedPrompts => {
+        WindowOp::CommandList
+        | WindowOp::ShortcutSheet
+        | WindowOp::SearchThreads
+        | WindowOp::SavedPrompts => {
             super::commands::perform(op, cx);
         }
         WindowOp::NextTerminal

@@ -440,6 +440,63 @@ fn the_command_list_lists_itself_and_prints_its_key(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_shortcut_sheet_lists_every_key_and_closes(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    cx.simulate_keystrokes(window, &chord("ShortcutSheet"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "shortcut-sheet"));
+    assert_eq!(
+        value_of(cx, window, "sheet-NewThread"),
+        Some(keys(&chord("NewThread")))
+    );
+    for (text, name) in [
+        ("cancel the agent", "CancelTurn"),
+        ("next thread needing", "NextThreadNeedingYou"),
+    ] {
+        query(cx, window, &kagan, text);
+        assert_eq!(
+            value_of(cx, window, &format!("sheet-{name}")),
+            Some(keys(&chord(name))),
+            "{name} shows its key"
+        );
+    }
+    query(cx, window, &kagan, "save diagnostics");
+    assert!(
+        !shows(cx, window, "sheet-SaveDiagnostics"),
+        "a command with no key is not a key"
+    );
+    query(cx, window, &kagan, &keys(&chord("NextThreadNeedingYou")));
+    assert!(shows(cx, window, "sheet-NextThreadNeedingYou"));
+    assert!(!shows(cx, window, "sheet-OpenCommandList"));
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "shortcut-sheet"));
+}
+
+#[gpui_kit::test]
+fn the_welcome_screen_prints_the_command_list_and_sheet_keys(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let hints = format!(
+        "Command list {} · All keys {}",
+        keys(&chord("OpenCommandList")),
+        keys(&chord("ShortcutSheet"))
+    );
+    assert_eq!(value_of(cx, window, "welcome-keys"), Some(hints));
+    dispatch(
+        cx,
+        Op::Keymap(KeymapOp::Set {
+            action: "OpenCommandList".into(),
+            key: "f3".into(),
+            reset: false,
+            replace: false,
+        }),
+    );
+    cx.run_until_parked();
+    let hints = value_of(cx, window, "welcome-keys").unwrap();
+    assert!(hints.contains("F3"), "{hints}");
+}
+
+#[gpui_kit::test]
 fn a_shortcut_in_another_context_still_shows_its_key(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::CommandList));
@@ -472,6 +529,23 @@ fn a_plugin_command_shows_under_its_plugin_with_its_key(cx: &mut TestAppContext)
     assert_eq!(
         value_of(cx, window, "command-dev.kagan.navigator-probe"),
         Some(String::new())
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_greyed_plugin_command_still_shows_its_key(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    query(cx, window, &kagan, "show");
+    assert_eq!(
+        disabled_of(cx, window, "command-dev.kagan.navigator-show"),
+        Some(true)
+    );
+    assert_eq!(
+        value_of(cx, window, "command-dev.kagan.navigator-show"),
+        Some(keys("secondary-alt-y")),
+        "the reason it cannot run does not hide its key"
     );
 }
 

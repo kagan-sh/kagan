@@ -25,6 +25,7 @@ use crate::ui_registry::Facts;
 
 pub(crate) mod saved;
 mod search;
+mod sheet;
 
 #[cfg(test)]
 #[cfg(unix)]
@@ -34,6 +35,7 @@ actions!(
     kagan,
     [
         OpenCommandList,
+        ShortcutSheet,
         SearchThreads,
         OpenSavedPrompts,
         StarSavedPrompt,
@@ -52,6 +54,7 @@ enum Mode {
     Commands,
     Threads,
     Saved,
+    Sheet,
 }
 
 pub(super) struct CommandList {
@@ -85,6 +88,7 @@ pub(super) fn perform(op: WindowOp, cx: &mut App) {
     let mode = match op {
         WindowOp::SearchThreads => Mode::Threads,
         WindowOp::SavedPrompts => Mode::Saved,
+        WindowOp::ShortcutSheet => Mode::Sheet,
         _ => Mode::Commands,
     };
     if super::show(cx).is_err() {
@@ -95,6 +99,10 @@ pub(super) fn perform(op: WindowOp, cx: &mut App) {
 
 pub(super) fn open_list(_: &OpenCommandList, _: &mut Window, cx: &mut App) {
     super::window::dispatch(WindowOp::CommandList, cx);
+}
+
+pub(super) fn open_sheet(_: &ShortcutSheet, _: &mut Window, cx: &mut App) {
+    super::window::dispatch(WindowOp::ShortcutSheet, cx);
 }
 
 pub(super) fn search_threads(_: &SearchThreads, _: &mut Window, cx: &mut App) {
@@ -128,6 +136,28 @@ pub(super) fn rail_button(window: &mut Window, cx: &mut App) -> impl IntoElement
     )
 }
 
+// The two keys the welcome buttons do not already print, looked up from the live bindings.
+pub(super) fn welcome_hints(cx: &App) -> AnyElement {
+    let hints: Vec<String> = [
+        ("Command list", &OpenCommandList as &dyn Action),
+        ("All keys", &ShortcutSheet as &dyn Action),
+    ]
+    .into_iter()
+    .filter_map(|(label, action)| {
+        let keys = super::controls::bound_keys(action, cx);
+        (!keys.is_empty()).then(|| format!("{label} {keys}"))
+    })
+    .collect();
+    let text = hints.join(" · ");
+    h_flex()
+        .id("welcome-keys")
+        .ui_observe_as(Facts::label("Welcome keys", text.clone()))
+        .type_small(cx)
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
+        .into_any_element()
+}
+
 impl Kagan {
     fn open_commands(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
         let list = match self.commands.take() {
@@ -154,6 +184,10 @@ impl Kagan {
             },
         };
         list.state.update(cx, |state, cx| state.focus(window, cx));
+        if mode == Mode::Sheet {
+            list.state
+                .update(cx, |state, cx| state.set_selected_index(None, window, cx));
+        }
         self.commands = Some(list);
         if mode == Mode::Saved {
             self.search_saved("", window, cx);
@@ -196,10 +230,12 @@ pub(super) fn layer(
 ) -> Option<AnyElement> {
     let list = kagan.commands.as_ref()?;
     let this = cx.entity().downgrade();
+    let sheet = list.mode == Mode::Sheet;
     let command = match list.mode {
         Mode::Commands => commands(kagan, list, this, window, cx),
         Mode::Threads => search::threads(list, this),
         Mode::Saved => saved::view(list, &this),
+        Mode::Sheet => sheet::view(list, this, cx),
     };
     Some(
         div()
@@ -211,7 +247,11 @@ pub(super) fn layer(
             .pt(px(TOP))
             .child(
                 div()
-                    .id("command-list")
+                    .id(if sheet {
+                        "shortcut-sheet"
+                    } else {
+                        "command-list"
+                    })
                     .ui_container()
                     .key_context("CommandList")
                     .occlude()
@@ -275,9 +315,9 @@ fn commands(
             .into_iter()
             .fold(Command::new(&list.state), |command, (title, entries)| {
                 let items = entries.into_iter().map(|entry| {
-                    let keys = match (&entry.chord, &entry.run, entry.off) {
-                        (Some(chord), _, _) => strokes(chord),
-                        (None, Run::Action(action), None) => window
+                    let keys = match (&entry.chord, &entry.run) {
+                        (Some(chord), _) => strokes(chord),
+                        (None, Run::Action(action)) => window
                             .highest_precedence_binding_for_action_in(action.as_ref(), &back)
                             .map_or_default(|binding| {
                                 binding
@@ -319,7 +359,7 @@ fn commands(
         })
 }
 
-fn strokes(chord: &str) -> Vec<gpui_kit::Keystroke> {
+pub(super) fn strokes(chord: &str) -> Vec<gpui_kit::Keystroke> {
     chord
         .split_whitespace()
         .filter_map(|key| kg_core::parse_key(key).ok())
@@ -334,15 +374,35 @@ fn command_item(entry: Entry, keys: Vec<gpui_kit::Keystroke>) -> CommandItem {
         plugin,
         ..
     } = entry;
+    key_item(
+        "command",
+        &id,
+        &label,
+        keys,
+        off,
+        plugin.map(SharedString::from).into_iter().collect(),
+    )
+}
+
+/// One label and its keys, which the command list and the shortcut sheet both draw.
+pub(super) fn key_item(
+    prefix: &str,
+    id: &str,
+    label: &str,
+    keys: Vec<gpui_kit::Keystroke>,
+    off: Option<&'static str>,
+    keywords: Vec<SharedString>,
+) -> CommandItem {
     let text = crate::kagan::controls::keys_text(&keys);
+    let (prefix, id, label) = (prefix.to_owned(), id.to_owned(), label.to_owned());
     CommandItem::new()
         .label(label.clone())
-        .keywords(plugin)
+        .keywords(keywords)
         .disabled(off.is_some())
         .child(move |_, cx| {
             let muted = cx.theme().muted_foreground;
             h_flex()
-                .id(ElementId::Name(format!("command-{id}").into()))
+                .id(ElementId::Name(format!("{prefix}-{id}").into()))
                 .ui_observe_as(Facts {
                     value: Some(text.clone().into()),
                     disabled: off.is_some(),
@@ -441,19 +501,27 @@ fn entries(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<(String, Vec<Entry>)> 
         None,
     );
     for (plugin, name, commands) in super::settings::plugin_commands(cx) {
+        let refused = crate::plugins::refused(cx);
         let entries = commands
             .into_iter()
-            .map(|command| Entry {
-                id: format!("{}-{}", plugin.0, command.id),
-                label: command.title.clone(),
-                off: match command.when {
-                    CommandWhen::Thread if !thread => Some("Open a thread first."),
-                    CommandWhen::Project if !project => Some("Choose a project first."),
-                    _ => None,
-                },
-                run: Run::Action(Rc::new(RunCommand::new(plugin.clone(), command.id.clone()))),
-                plugin: Some(name.clone()),
-                chord: None,
+            .map(|command| {
+                let action = command.action();
+                let key = command
+                    .key
+                    .clone()
+                    .filter(|_| !refused.iter().any(|refused| refused.action == action));
+                Entry {
+                    id: format!("{}-{}", plugin.0, command.id),
+                    label: command.title.clone(),
+                    off: match command.when {
+                        CommandWhen::Thread if !thread => Some("Open a thread first."),
+                        CommandWhen::Project if !project => Some("Choose a project first."),
+                        _ => None,
+                    },
+                    run: Run::Action(Rc::new(RunCommand::new(plugin.clone(), command.id.clone()))),
+                    plugin: Some(name.clone()),
+                    chord: key,
+                }
             })
             .collect();
         groups.push((name, entries));

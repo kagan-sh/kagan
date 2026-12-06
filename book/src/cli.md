@@ -2955,6 +2955,7 @@ Commands:
   toggle-review-wrap           Toggle wrapping in the open diff review
   toggle-activity-log          Show or hide the activity log at the bottom of the window
   command-list                 Open the command list
+  shortcut-sheet               Show every shortcut with its key, read-only
   search-threads               Open the command list on thread search
   saved-prompts                Open the command list on saved prompts
   next-terminal                Move the keyboard to the shown thread's next terminal
@@ -3174,6 +3175,18 @@ Options:
 Open the command list
 
 Usage: kg window command-list
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg window shortcut-sheet`
+
+```text
+Show every shortcut with its key, read-only
+
+Usage: kg window shortcut-sheet
 
 Options:
   -h, --help

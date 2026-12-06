@@ -12,6 +12,8 @@ pub(super) struct Row {
     pub(super) id: SharedString,
     pub(super) title: SharedString,
     pub(super) note: SharedString,
+    /// Words the search matches besides the title and note, such as a shortcut's keys.
+    pub(super) keywords: SharedString,
     pub(super) note_content: Option<AnyElement>,
     pub(super) control: AnyElement,
     pub(super) wide: bool,
@@ -34,6 +36,7 @@ pub(super) fn row(id: &str, title: &str, note: &str, control: AnyElement) -> Row
         id: SharedString::from(format!("setting-row-{id}")),
         title: title.to_owned().into(),
         note: note.to_owned().into(),
+        keywords: SharedString::default(),
         note_content: None,
         control,
         wide: false,

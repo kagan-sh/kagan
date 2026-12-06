@@ -1,0 +1,114 @@
+use gpui_kit::component::StyledExt as _;
+use gpui_kit::component::command::{Command, CommandGroup, CommandItem};
+use gpui_kit::component::{ActiveTheme as _, IndexPath, h_flex, v_flex};
+use gpui_kit::{
+    Context, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, WeakEntity,
+    div, px,
+};
+use kg_core::Workspace;
+use kg_domain::{FIXED_KEYS, KeyPlatform, SHORTCUTS, ShortcutGroup};
+
+use super::{CommandList, key_item, strokes};
+use crate::kagan::Kagan;
+use crate::kagan::controls::search_words;
+use crate::kagan::keys::chord_for;
+use crate::theme::{SpaceStep, TypeScale as _, space};
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
+
+const GROUPS: [(ShortcutGroup, &str); 5] = [
+    (ShortcutGroup::Window, "Window"),
+    (ShortcutGroup::Thread, "Thread"),
+    (ShortcutGroup::NewThread, "New thread"),
+    (ShortcutGroup::Review, "Review"),
+    (ShortcutGroup::SavedPrompts, "Saved prompts"),
+];
+
+pub(super) fn view(
+    list: &CommandList,
+    this: WeakEntity<Kagan>,
+    cx: &mut Context<Kagan>,
+) -> Command {
+    let keymap = Workspace::global(cx).read(cx).keymap().clone();
+    let platform = KeyPlatform::host();
+    let groups: Vec<(&str, Vec<_>)> = GROUPS
+        .into_iter()
+        .filter_map(|(group, title)| {
+            let mut items: Vec<_> = SHORTCUTS
+                .iter()
+                .filter(|shortcut| shortcut.settings_group == group)
+                .filter_map(|shortcut| {
+                    let chord = chord_for(shortcut.name, &keymap, platform);
+                    item(shortcut.name, shortcut.label, &chord)
+                })
+                .collect();
+            if group == ShortcutGroup::Window {
+                items.extend(FIXED_KEYS.iter().filter_map(|key| {
+                    let chord = key.chord(platform);
+                    item(key.name, key.name, chord)
+                }));
+            }
+            (!items.is_empty()).then_some((title, items))
+        })
+        .collect();
+    let command = groups
+        .into_iter()
+        .fold(Command::new(&list.state), |command, (title, items)| {
+            command.group(CommandGroup::new().label(title).items(items))
+        });
+    let closing = this;
+    command
+        .placeholder("Type a name or a key")
+        .header(|_, _, cx| {
+            v_flex()
+                .id("shortcut-sheet-head")
+                .ui_container()
+                .px(px(space(SpaceStep::Lg, cx)))
+                .pt(px(space(SpaceStep::Lg, cx)))
+                .gap(px(2.))
+                .child(div().type_title(cx).font_semibold().child("Shortcut sheet"))
+                .child(
+                    div()
+                        .type_small(cx)
+                        .text_color(cx.theme().muted_foreground)
+                        .child("Every key that has one, grouped by where it applies."),
+                )
+        })
+        .empty(|_, _, cx| {
+            div()
+                .id("shortcut-sheet-empty")
+                .ui_container()
+                .p(px(space(SpaceStep::Sm, cx)))
+                .type_body(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child("No key matches.")
+        })
+        .footer(|_, _, cx| {
+            h_flex()
+                .id("shortcut-sheet-foot")
+                .ui_observe_as(Facts::label("Shortcut sheet footer", "Escape closes"))
+                .justify_end()
+                .p(px(space(SpaceStep::Sm, cx)))
+                .child(
+                    div()
+                        .type_small(cx)
+                        .text_color(cx.theme().muted_foreground)
+                        .child("Escape closes"),
+                )
+        })
+        .on_confirm(move |_: IndexPath, window, cx| {
+            _ = closing.update(cx, |this, cx| this.close_commands(window, cx));
+        })
+}
+
+fn item(id: &str, label: &str, chord: &str) -> Option<CommandItem> {
+    if chord.is_empty() {
+        return None;
+    }
+    let keys = strokes(chord);
+    let keywords = vec![
+        SharedString::from(chord.to_owned()),
+        search_words(&keys).into(),
+    ];
+    Some(key_item("sheet", id, label, keys, None, keywords))
+}

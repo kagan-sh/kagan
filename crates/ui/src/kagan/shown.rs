@@ -562,6 +562,7 @@ impl Kagan {
                             .on_click(dispatch(AddProject)),
                     )),
             )
+            .child(super::commands::welcome_hints(cx))
             .children(super::setup_guide::panel(self, cx))
             .into_any_element()
     }

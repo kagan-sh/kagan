@@ -110,7 +110,7 @@ pub(super) fn entries(kagan: &Kagan, groups: &[Group], cx: &App) -> Vec<Entry> {
             .position(|item| item.key == group.key)
             .unwrap_or(0);
         for row in &group.rows {
-            let hit = [&row.title, &row.note]
+            let hit = [&row.title, &row.note, &row.keywords]
                 .iter()
                 .any(|text| text.to_lowercase().contains(&query));
             let title = if row.title.is_empty() {

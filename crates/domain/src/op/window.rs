@@ -41,6 +41,8 @@ pub enum WindowOp {
     ToggleActivityLog,
     /// Open the command list
     CommandList,
+    /// Show every shortcut with its key, read-only
+    ShortcutSheet,
     /// Open the command list on thread search
     SearchThreads,
     /// Open the command list on saved prompts

@@ -13,8 +13,9 @@ target 35000
 # Cost: the compact ThreadStatus adds 24 product lines on top of main (84175, after #154), in crates/ui/src/components: the shared method helpers and the compact call. The ceiling is set to the branch count, and decision 276 records it.
 # Cost: product Rust went from main's 84147 to 91967 (+7820). Decision 279 records it.
 # Cost: product Rust went from main's 92019 to 92570 (+551): the new-thread form's one column and control height, the chat's transcript rail and rhythm, its one-line box, the block indicator, one chip per option group and the searchable overlay. Decision 289 records it, and decision 290 records the chat polish's share.
-ceiling 103548
+ceiling 103774
 # Cost: product Rust went from main's 95857 to 95868 (+11): the fixed window keys the checker reads and the plugin's narrow keymap input. Decision 330 records it.
+# Cost: the keyboard lane 6 adds 226 product lines on top of the merged 103548 (103774): the shortcut sheet with its read-only mode, the welcome hint drawn from the live bindings, the key spellings Settings search matches, a plugin command's key on a greyed row, and the tests that hold them. `crates/ui/src/kagan/commands.rs` is listed at 602 and `crates/ui/src/kagan/shown.rs` at 602. Decision 344 records it.
 # Cost: product Rust went from main's 92019 to 92570 (+551), of which the chat polish is the one-rail body wrapper and the row rhythm, the box's one-line start and six-line clamp, the block indicator, the chips per group and the searchable overlay. Decision 290 records it.
 allow_expect 11
 crates/plugins/src/runtime/ui_host.rs 630
@@ -26,7 +27,8 @@ crates/ui/src/kagan/chat/part.rs 837
 crates/ui/src/kagan/chat/attach.rs 867
 crates/ui/src/kagan/chat/mode.rs 709
 crates/ui/src/kagan/threads.rs 617
-crates/ui/src/kagan/shown.rs 601
+crates/ui/src/kagan/shown.rs 602
+crates/ui/src/kagan/commands.rs 602
 crates/ui/src/kagan/chat/option_menu.rs 824
 crates/ui/src/kagan/chat/composer.rs 718
 # Cost: product Rust went from main's 92570 to 93081 (+511): the full-QA round's 18 screen fixes and the plugin log's own module. Decision 291 records it.

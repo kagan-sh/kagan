@@ -188,6 +188,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     bind_mac("UseBuiltInReview", "kagan::UseBuiltInReview", "ctrl-shift-k v", "secondary-alt-v", "Use built-in review", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
     bind_mac("UseBuiltInChat", "kagan::UseBuiltInChat", "ctrl-shift-k n", "secondary-alt-n", "Use built-in chat", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
     bind("OpenCommandList", "kagan::OpenCommandList", "secondary-shift-p", "Command list", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
+    bind("ShortcutSheet", "kagan::ShortcutSheet", "secondary-/", "Shortcut sheet", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("SearchThreads", "kagan::SearchThreads", "secondary-shift-f", "Search threads…", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("OpenSavedPrompts", "kagan::OpenSavedPrompts", "secondary-shift-i", "Saved prompts", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("NewTerminal", "kagan::NewTerminal", "secondary-t", "New terminal", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
