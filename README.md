@@ -47,15 +47,7 @@ For macOS 11 or later:
 
 The releases page also has a Windows installer, and a `.deb` and an AppImage for x86_64 and aarch64. [Windows and Linux](book/src/start.md).
 
-From Homebrew:
-
-```bash
-brew tap kagan-sh/tap
-brew trust --tap kagan-sh/tap
-brew install --cask kagan-sh/tap/kagan
-```
-
-Homebrew 7 loads a cask from a tap outside `homebrew/cask` only after you trust that tap, so the first two commands allow this one. The third installs `kagan.app` in `/Applications` and adds `kg` to your `PATH`.
+From Homebrew: the three commands at the top of this page install `kagan.app` in `/Applications` and add `kg` to your `PATH`. Homebrew 7 loads a cask from a tap outside `homebrew/cask` only after you trust that tap, which is the middle command.
 
 Build from source:
 
