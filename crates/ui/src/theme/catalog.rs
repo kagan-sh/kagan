@@ -4,8 +4,8 @@ use std::time::Duration;
 use gpui_kit::SharedString;
 use gpui_kit::component::ThemeMode;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, EventEmitter, Global, Hsla, Subscription, Task, Window,
-    px,
+    App, AppContext as _, Context, Entity, EventEmitter, FontFallbacks, Global, Hsla, Subscription,
+    Task, Window, px,
 };
 use kg_domain::{
     Appearance, Look, Op, OpError, OpResult, Palette, PreferenceOp, Space, ThemeFile, ThemeOp,
@@ -44,6 +44,8 @@ pub(crate) struct ThemeState {
     pub(crate) monospace_fonts: Vec<String>,
     /// Every family the platform reports, including symbol faces, for the icons a shell prints.
     all_fonts: Vec<String>,
+    /// The fallbacks for those icons, built when the fonts or the preferences load, not per frame.
+    icon_fonts: Option<FontFallbacks>,
     font_prefs: FontPrefs,
     // The card's id and theme while a card previews; the saved theme is `applied`.
     preview: Option<(String, ThemeFile)>,
@@ -177,6 +179,7 @@ impl ThemeState {
             installed_fonts: Vec::new(),
             monospace_fonts: Vec::new(),
             all_fonts: Vec::new(),
+            icon_fonts: None,
             font_prefs: FontPrefs::default(),
             preview: None,
             focus_preview: false,
@@ -230,6 +233,7 @@ impl ThemeState {
                             .collect(),
                     );
                     this.all_fonts = names;
+                    this.update_icon_fonts();
                     this.paint(cx);
                 }
             });
@@ -260,11 +264,14 @@ impl ThemeState {
         }
     }
 
-    /// The installed families that draw glyphs the monospace face lacks, such as the icons a
-    /// shell prints. The family patched from the monospace face comes first, so its glyphs keep
-    /// that face's cell width.
-    pub(crate) fn icon_fonts(&self) -> Vec<String> {
-        icon_fonts(&self.all_fonts, &self.families().mono)
+    /// The fallbacks that draw glyphs the monospace face lacks, such as the icons a shell prints.
+    pub(crate) fn icon_fonts(&self) -> Option<&FontFallbacks> {
+        self.icon_fonts.as_ref()
+    }
+
+    fn update_icon_fonts(&mut self) {
+        let icons = icon_fonts(&self.all_fonts, &self.families().mono);
+        self.icon_fonts = (!icons.is_empty()).then(|| FontFallbacks::from_fonts(icons));
     }
 
     fn load_settings(&mut self, cx: &mut Context<Self>) {
@@ -293,6 +300,9 @@ impl ThemeState {
                     if this.density != density || fonts_changed {
                         this.density = density;
                         this.font_prefs = fonts;
+                        if fonts_changed {
+                            this.update_icon_fonts();
+                        }
                         this.paint(cx);
                     }
                     this.refresh(settings, cx);
@@ -407,6 +417,7 @@ impl ThemeState {
         self.all_fonts = fonts.clone();
         self.monospace_fonts = fonts.clone();
         self.installed_fonts = fonts;
+        self.update_icon_fonts();
     }
 
     // Shows a card's theme without saving it.
@@ -489,7 +500,9 @@ fn text_of(result: Result<OpResult, OpError>) -> String {
     }
 }
 
-/// The installed families that draw the shell's icons, the one patched from `mono` first.
+/// The installed families that draw the shell's icons, in order: the family patched from `mono`,
+/// its Mono variant before the proportional one, then every other Mono patch, then the rest, each
+/// by name.
 fn icon_fonts(installed: &[String], mono: &str) -> Vec<String> {
     let mono = bare(mono);
     let mut fonts: Vec<String> = installed
