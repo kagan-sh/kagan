@@ -3,19 +3,19 @@
   kagan
 </h3>
 
-<p align="center">The agentic IDE you extend by asking.</p>
+<p align="center">An IDE you extend by asking.</p>
 
 <p align="center">
-  <img src="https://img.shields.io/github/downloads/kagan-sh/kagan/total" alt="Downloads" />
-  <img src="https://img.shields.io/github/v/release/kagan-sh/kagan" alt="Latest release" />
-  <img src="https://img.shields.io/github/license/kagan-sh/kagan" alt="Apache 2.0" />
+  <img src="https://img.shields.io/github/downloads/kagan-sh/kagan/total?style=flat-square&labelColor=191d23&color=b4490d" alt="Downloads" />
+  <img src="https://img.shields.io/github/v/release/kagan-sh/kagan?style=flat-square&labelColor=191d23&color=b4490d" alt="Latest release" />
+  <img src="https://img.shields.io/github/license/kagan-sh/kagan?style=flat-square&labelColor=191d23&color=b4490d" alt="Apache 2.0" />
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> · <a href="https://docs.kagan.sh/">Guide</a> · <a href="https://docs.kagan.sh/plugins.html">Plugins</a>
+  <a href="#install">Install</a> · <a href="https://docs.kagan.sh/">Docs</a> · <a href="https://docs.kagan.sh/plugins.html">Plugins</a>
 </p>
 
-kagan runs Claude Code, Codex, Gemini CLI, OpenCode, Cursor Agent, GitHub Copilot CLI and 9 more agent programs. Each thread gets its own git worktree.
+An agentic IDE for Claude Code, Codex, or any agent. Your agent writes the plugins. You approve them.
 
 <p align="center">
   <img src="assets/readme/window.svg" alt="The kagan window. A chat thread fixes a test in its own worktree. Then New plugin asks an agent for a kanban board, kagan shows what the plugin can do, and after Install a Kanban tool is on the rail." width="1000" />
@@ -23,7 +23,9 @@ kagan runs Claude Code, Codex, Gemini CLI, OpenCode, Cursor Agent, GitHub Copilo
 
 A thread runs one program, in a terminal or as a chat. For a git repository, the thread works in its own worktree, so your project folder does not change. The program runs with your permissions.
 
-Your agent writes the plugins. You approve them: a plugin does nothing until you see what it can do and press Install. An agent cannot press Install, and it cannot delete a thread. Free and open source. No account. No telemetry.
+Works with 15 agent programs, including Gemini CLI, OpenCode, Cursor Agent and GitHub Copilot CLI.
+
+A plugin does nothing until you see what it can do and press Install. An agent cannot press Install, and it cannot delete a thread. Free and open source. No account. No telemetry.
 
 ## Install
 
