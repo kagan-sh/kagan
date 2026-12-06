@@ -1,4 +1,4 @@
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read as _, Write};
 
 use kg_domain::{Op, OpError, OpResult, ThreadId, ThreadOp};
 use serde::Deserialize;
@@ -7,6 +7,9 @@ use serde_json::{Value, json};
 const MODERN: &[&str] = &["2026-07-28"];
 const LEGACY: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
+// One request is one JSON line. A tool's arguments are capped at 8 KiB, so a megabyte is already
+// generous; a longer line is answered and its rest discarded, so a client cannot grow the app.
+pub(crate) const LINE_MAX: u64 = 1 << 20;
 
 #[derive(Deserialize)]
 struct Request {
@@ -35,24 +38,37 @@ impl Error {
 // Speaks both MCP eras: the `initialize` handshake and per-request `_meta` (2026-07-28).
 pub(crate) fn run(
     thread: &ThreadId,
-    input: impl BufRead,
+    mut input: impl BufRead,
     mut output: impl Write,
     mut call: impl FnMut(Op) -> Result<OpResult, OpError>,
 ) -> io::Result<()> {
-    for line in input.lines() {
-        let line = line?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        let (id, reply) = match serde_json::from_str::<Request>(&line) {
-            Ok(request) => {
-                let Some(id) = request.id else { continue };
-                (
-                    id,
-                    handle(thread, &request.method, &request.params, &mut call),
-                )
+    loop {
+        let Some(line) = request_line(&mut input)? else {
+            break;
+        };
+        let (id, reply) = match line {
+            Line::TooLong => (
+                Value::Null,
+                Err(Error::new(
+                    -32600,
+                    format!("a request line may be at most {} MiB", LINE_MAX >> 20),
+                )),
+            ),
+            Line::Text(line) => {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                match serde_json::from_str::<Request>(&line) {
+                    Ok(request) => {
+                        let Some(id) = request.id else { continue };
+                        (
+                            id,
+                            handle(thread, &request.method, &request.params, &mut call),
+                        )
+                    }
+                    Err(error) => (Value::Null, Err(Error::new(-32700, error.to_string()))),
+                }
             }
-            Err(error) => (Value::Null, Err(Error::new(-32700, error.to_string()))),
         };
         let message = match reply {
             Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
@@ -69,6 +85,46 @@ pub(crate) fn run(
         output.flush()?;
     }
     Ok(())
+}
+
+enum Line {
+    Text(String),
+    TooLong,
+}
+
+fn request_line(input: &mut impl BufRead) -> io::Result<Option<Line>> {
+    let mut bytes = Vec::new();
+    if input
+        .by_ref()
+        .take(LINE_MAX + 1)
+        .read_until(b'\n', &mut bytes)?
+        == 0
+    {
+        return Ok(None);
+    }
+    if bytes.len() as u64 > LINE_MAX && !bytes.ends_with(b"\n") {
+        discard_line(input)?;
+        return Ok(Some(Line::TooLong));
+    }
+    if bytes.ends_with(b"\n") {
+        bytes.pop();
+        if bytes.ends_with(b"\r") {
+            bytes.pop();
+        }
+    }
+    String::from_utf8(bytes)
+        .map(|line| Some(Line::Text(line)))
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+fn discard_line(input: &mut impl BufRead) -> io::Result<()> {
+    loop {
+        let mut chunk = Vec::new();
+        let read = input.by_ref().take(8192).read_until(b'\n', &mut chunk)?;
+        if read == 0 || chunk.ends_with(b"\n") {
+            return Ok(());
+        }
+    }
 }
 
 fn handle(

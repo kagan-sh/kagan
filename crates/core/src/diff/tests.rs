@@ -1,4 +1,6 @@
-use super::{Cache, MAX_ENTRIES, cached};
+use kg_domain::DiffFileView;
+
+use super::{Cache, MAX_BYTES, MAX_ENTRIES, cached};
 
 #[test]
 fn the_cache_holds_a_bounded_number_of_scopes() {
@@ -23,4 +25,17 @@ fn a_cache_keeps_its_scopes_until_it_is_full() {
     assert_eq!(cache.len(), MAX_ENTRIES);
     cached(&cache, "scope-new", "left", "right", |_| ());
     assert_eq!(cache.len(), 1);
+}
+
+#[test]
+fn a_cache_past_its_byte_budget_starts_over() {
+    let cache = Cache::new();
+    cached(&cache, "scope", "left", "right", |entry| {
+        let view = DiffFileView {
+            file: Some("x".repeat(MAX_BYTES + 1)),
+            ..DiffFileView::empty("wide.txt")
+        };
+        entry.files.insert("wide.txt".into(), view);
+    });
+    assert_eq!(cache.len(), 0, "a view past the budget is not kept");
 }
