@@ -28,6 +28,13 @@ const UNDO: Duration = Duration::from_secs(10);
 const ACTION: Duration = Duration::from_secs(8);
 const SETTLE: Duration = Duration::from_millis(140);
 
+// A thread draws no band; an overlay screen's band is only known after its frame paints.
+enum Band {
+    Thread,
+    Unmeasured,
+    Measured(f32),
+}
+
 #[derive(Clone)]
 pub(super) struct Toast {
     pub(super) message: SharedString,
@@ -68,8 +75,8 @@ pub(super) struct Toasts {
     back: Option<FocusHandle>,
     focused: bool,
     visible: bool,
-    // The top the last frame drew the stack at. The band it comes from is measured after that
-    // frame paints, so a moved band asks for one more frame.
+    // None while the current screen's band has not painted: the stack waits for the frame that
+    // measures it instead of reusing the previous screen's top.
     top: Option<f32>,
     watch: Vec<Subscription>,
 }
@@ -268,51 +275,56 @@ impl Kagan {
         }
     }
 
-    // The bottom of the screen's top band, as the frame that last painted measured it. A header
-    // that wraps (Skills at a narrow center) or gains a row (a review's file bar) moves the stack
-    // with it instead of being mirrored by a formula here.
-    fn band_bottom(&self, window: &Window) -> Option<f32> {
-        let band: &[&str] = match self.screen.current() {
-            Center::Work(_) => return None,
-            Center::Settings => &["settings-close"],
-            Center::Archived(_) => &["archived-close", "archived-search"],
-            Center::Review(_) => &[
+    // Where the stack starts on this screen, from the band the frame that last painted measured. A
+    // header that wraps (Skills at a narrow center) or gains a row (a review's file bar) moves the
+    // stack with it instead of being mirrored by a formula here.
+    fn band(&self, window: &Window) -> Band {
+        let names: Option<&[&str]> = match self.screen.current() {
+            Center::Work(_) => None,
+            Center::Settings => Some(&["settings-close"]),
+            Center::Archived(_) => Some(&["archived-close", "archived-search"]),
+            Center::Review(_) => Some(&[
                 "review-close",
                 "review-file-bar",
                 "review-tree-bar",
                 "review-search",
-            ],
-            Center::Page(_) => &["surface-close"],
-            Center::Project(_) => &["project-settings-close"],
-            Center::Skills(_) => &["skills-new", "skills-search", "skills-ask"],
+            ]),
+            Center::Page(_) => Some(&["surface-close"]),
+            Center::Project(_) => Some(&["project-settings-close"]),
+            Center::Skills(_) => Some(&["skills-new", "skills-search", "skills-ask"]),
         };
-        band.iter()
+        let Some(names) = names else {
+            return Band::Thread;
+        };
+        names
+            .iter()
             .filter_map(|name| crate::ui_registry::bounds(window, name))
             .map(|edge| edge.bottom().as_f32())
             .reduce(f32::max)
+            .map_or(Band::Unmeasured, Band::Measured)
     }
 
-    fn toast_top(&self, window: &Window, cx: &App) -> f32 {
-        let gap = space(SpaceStep::Sm, cx);
-        let (Some(center), Some(band)) = (
-            crate::ui_registry::bounds(window, "center"),
-            self.band_bottom(window),
-        ) else {
-            // A thread draws no band, so the stack starts at the center's top inset.
-            return space(SpaceStep::Lg, cx);
-        };
-        (band - center.origin.y.as_f32()).max(0.) + gap
+    fn toast_top(&self, window: &Window, cx: &App) -> Option<f32> {
+        match self.band(window) {
+            Band::Thread => Some(space(SpaceStep::Lg, cx)),
+            Band::Unmeasured => None,
+            Band::Measured(bottom) => {
+                let center = crate::ui_registry::bounds(window, "center")?;
+                Some((bottom - center.origin.y.as_f32()).max(0.) + space(SpaceStep::Sm, cx))
+            }
+        }
     }
 
     // The band a toast lands under is measured after the frame that draws it, so a moved band asks
-    // for the next frame rather than leaving the stack where the old one put it.
+    // for the next frame rather than leaving the stack where the old one put it. An unmeasured band
+    // draws no card, so a screen switch never puts one over the new screen's controls.
     pub(super) fn place_toasts(&mut self, window: &Window, cx: &mut Context<Self>) {
         if !self.toasts.visible || self.toasts.shown.is_empty() {
             return;
         }
         let top = self.toast_top(window, cx);
-        if self.toasts.top != Some(top) {
-            self.toasts.top = Some(top);
+        if self.toasts.top != top {
+            self.toasts.top = top;
             cx.notify();
         }
     }
@@ -325,7 +337,7 @@ impl Kagan {
         if !self.toasts.visible || self.toasts.shown.is_empty() {
             return None;
         }
-        let top = self.toasts.top.unwrap_or_else(|| space(SpaceStep::Lg, cx));
+        let top = self.toasts.top?;
         let ring =
             self.toasts.focus.contains_focused(window, cx) && window.last_input_was_keyboard();
         let toasts = self.toasts.shown.clone();

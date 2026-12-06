@@ -920,6 +920,47 @@ fn a_toast_stays_off_the_archived_pages_close_and_search(cx: &mut TestAppContext
         !toast.intersects(&bounds_of(cx, window, "archived-search")),
         "the toast is over the search field: {toast:?}"
     );
+    assert_below_the_band(cx, window, &toast, &["archived-close", "archived-search"]);
+}
+
+// A toast that settled before a screen switch is not left at the old screen's top: the frame the
+// click draws has no measured band yet, so it draws no card, and the next frame places it.
+#[gpui_kit::test]
+fn a_settled_toast_follows_the_archived_band(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    // The click's own frame, before the archived list's load repaints: the band is still unmeasured.
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::click(window, &ElementId::Name("archived".into()), cx)
+            .expect("an archived row");
+    })
+    .unwrap();
+    assert!(shows(cx, window, "archived-search"), "the page opened");
+    if let Some(toast) = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_registry::bounds(window, "toast")
+        })
+        .unwrap()
+    {
+        let close = bounds_of(cx, window, "archived-close");
+        let search = bounds_of(cx, window, "archived-search");
+        assert!(
+            !toast.intersects(&close) && !toast.intersects(&search),
+            "no card waits on the switch frame's controls: {toast:?}"
+        );
+    }
+    cx.run_until_parked();
+    let toast = bounds_of(cx, window, "toast");
+    let search = bounds_of(cx, window, "archived-search");
+    assert!(
+        toast.origin.y.as_f32() >= (search.origin.y + search.size.height).as_f32(),
+        "the stack starts under the band: {toast:?}"
+    );
 }
 
 // Skills wraps its hint above the toolbar in the corner the stack uses, so the stack starts under
@@ -954,6 +995,17 @@ fn a_toast_stays_off_the_skills_toolbar(cx: &mut TestAppContext) {
             bounds_of(cx, window, control)
         );
     }
+    assert_below_the_band(
+        cx,
+        window,
+        &toast,
+        &[
+            "skills-search",
+            "skills-filter",
+            "skills-sort",
+            "skills-new",
+        ],
+    );
 }
 
 // A review draws its header, then the file bar and the file list's bar in the same corner.
@@ -982,6 +1034,31 @@ fn a_toast_stays_off_the_reviews_file_bar(cx: &mut TestAppContext) {
             bounds_of(cx, window, control)
         );
     }
+    assert_below_the_band(
+        cx,
+        window,
+        &toast,
+        &["review-close", "review-file-bar", "review-tree-bar"],
+    );
+}
+
+// A placement that clears each control at zero can still be above the band; the stack starts
+// under its lowest control.
+fn assert_below_the_band(
+    cx: &mut TestAppContext,
+    window: gpui_kit::AnyWindowHandle,
+    toast: &gpui_kit::Bounds<gpui_kit::Pixels>,
+    band: &[&str],
+) {
+    let lowest = band
+        .iter()
+        .map(|name| bounds_of(cx, window, name))
+        .map(|bounds| (bounds.origin.y + bounds.size.height).as_f32())
+        .fold(0., f32::max);
+    assert!(
+        toast.origin.y.as_f32() >= lowest,
+        "the stack starts under the band: {toast:?} lowest {lowest}"
+    );
 }
 
 // A key with nothing to act on says why, and that is a plain toast on any screen.
