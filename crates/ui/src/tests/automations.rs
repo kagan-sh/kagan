@@ -142,6 +142,10 @@ fn the_page_lists_three_automations_with_their_next_run_and_last_result(cx: &mut
     }
     cx.run_until_parked();
     open_page(cx, None);
+    assert!(
+        present(cx, window, "automations-scrollbar"),
+        "kg ui cannot see the page's scrollbar"
+    );
     let saved = rows(cx);
     assert_eq!(saved.len(), 3);
     for automation in &saved {
