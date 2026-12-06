@@ -69,7 +69,7 @@ pub use record::{
     SavedPrompt, Section, Sidebar, Snippet, Thread, ThreadMark, ThreadStatus, Visibility,
     archive_span, is_git_source, newest_first, order_sidebar_projects, owned_thread_ids,
 };
-pub use text::unsafe_char;
+pub use text::{TITLE_MAX, unsafe_char};
 pub use theme::{
     Color, Highlight, Look, MAX_THEME_BYTES, Palette, Radius, Space, TerminalColors, ThemeFile,
     ThemeFileError, TypeSizes,

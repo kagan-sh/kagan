@@ -162,9 +162,9 @@ A thread is one program running in one environment, with a status (`pending`, `i
 ### `Rename`
 
 - **Allowed when**: the thread exists, including one that is archived [book:cli].
-- **Changes**: a rename in the window stores the trimmed title, with bidi marks and control characters removed [book:cli] [decision 248]. A rename from the socket stores it once; a later one leaves the locked title as it is [record.rs]. The program, the environment, and the branch stay. It writes no event.
+- **Changes**: a rename in the window stores the trimmed title, with bidi marks and control characters removed [book:cli] [decision 248]. A title may be at most 200 characters, the same cap a saved prompt has; a new thread's title has it too. A rename from the socket stores it once; a later one leaves the locked title as it is [record.rs]. The program, the environment, and the branch stay. It writes no event.
 - **Shows**: the thread, with that title, when the title changed [book:cli].
-- **Refused when**: a blank title — `invalid` [op/]. A locked title renamed from the socket — `invalid`, and the title stays [record.rs]. A missing thread — `not-found` [op/].
+- **Refused when**: a blank title — `invalid` [op/]. A title over 200 characters — `invalid`, naming the cap. A locked title renamed from the socket — `invalid`, and the title stays [record.rs]. A missing thread — `not-found` [op/].
 
 ### `MarkRead`
 

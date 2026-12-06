@@ -5,8 +5,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::{SavedPromptId, ThreadId};
 
-pub(crate) const TITLE_MAX: usize = 200;
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Subcommand)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum SavedPromptOp {

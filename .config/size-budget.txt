@@ -85,3 +85,4 @@ crates/core/src/thread/acp/mod.rs 772
 # Cost: the termicons polish builds the icon list once and proves it in CI: 12 product lines on top of the merged 108333 (108345). Decision 363 records it.
 # Cost: product Rust went from main's 108299 to 108365 (+66): the data folder and its database are created and tightened to this user only. Decision 365 records it.
 # Cost: product Rust went from main's 108299 to 108306 (+7): a drain leaves the queue alone while a turn runs.
+# Cost: product Rust went from main's 108299 to 108305 (+6): a thread title is capped at the saved prompt's 200 characters.
