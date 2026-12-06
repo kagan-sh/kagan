@@ -53,6 +53,20 @@ fn off_macos_the_default_chord_stays_off_the_program_keys() {
         "ctrl-j".into(),
     );
     assert_eq!(chord_for("NewThread", &saved, KeyPlatform::Linux), "ctrl-j");
+    saved.set(
+        "NewThread".into(),
+        kg_domain::KeyContext::Window,
+        "secondary-j".into(),
+    );
+    assert_eq!(
+        chord_for("NewThread", &saved, KeyPlatform::Linux),
+        "ctrl-shift-j",
+        "a saved secondary chord is Ctrl+Shift off macOS"
+    );
+    assert_eq!(
+        chord_for("NewThread", &saved, KeyPlatform::Mac),
+        "secondary-j"
+    );
 }
 
 #[gpui_kit::test]
@@ -93,7 +107,7 @@ fn a_saved_shortcut_replaces_the_default(cx: &mut TestAppContext) {
         Workspace::dispatch(
             Op::Keymap(KeymapOp::Set {
                 action: "NewThread".into(),
-                key: "secondary-j".into(),
+                key: "alt-j".into(),
                 reset: false,
                 replace: false,
             }),
@@ -109,7 +123,7 @@ fn a_saved_shortcut_replaces_the_default(cx: &mut TestAppContext) {
         cx.update(|cx| screen_read::start_project(kagan.read(cx))),
         None
     );
-    cx.simulate_keystrokes(window, "secondary-j");
+    cx.simulate_keystrokes(window, "alt-j");
     cx.run_until_parked();
     assert_eq!(
         cx.update(|cx| screen_read::start_project(kagan.read(cx))),

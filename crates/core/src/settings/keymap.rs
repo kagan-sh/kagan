@@ -10,7 +10,7 @@ use kg_domain::{
 
 use crate::host::database::{Database, Result};
 use crate::settings::function_key;
-use crate::settings::keys::{PROGRAM_KEY, for_window, os, parse_for};
+use crate::settings::keys::{PROGRAM_KEY, for_window, os, parse_chord};
 use crate::workspace::closed;
 use crate::{PluginRequest, Workspace};
 
@@ -409,7 +409,8 @@ pub(crate) fn chord_at(key: &str, first: bool, context: KeyContext) -> Result<St
     if key.trim().is_empty() {
         return Err(OpError::Invalid("key cannot be empty".into()));
     }
-    let parsed = crate::parse_key(key).map_err(|error| OpError::Invalid(error.to_string()))?;
+    let parsed = parse_chord(key, KeyPlatform::host())
+        .map_err(|error| OpError::Invalid(error.to_string()))?;
     let name = parsed.key.as_str();
     let letter_or_mark = name.chars().count() == 1
         && name
@@ -531,7 +532,7 @@ fn keys_for(chord: &str, platform: KeyPlatform) -> Option<Vec<String>> {
     chord
         .split_whitespace()
         .map(|key| {
-            parse_for(key, platform)
+            parse_chord(key, platform)
                 .ok()
                 .map(|key| key.unparse(os(platform)))
         })

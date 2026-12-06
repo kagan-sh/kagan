@@ -5,6 +5,14 @@ use serde_json::json;
 use super::{Fixture, op};
 use crate::Workspace;
 
+// A chord as the save path keeps it on this machine: `secondary` and `primary` expand first,
+// then the key is spelled the way this host does.
+fn host_chord(chord: &str) -> String {
+    crate::parse_key(&expand_secondary(chord, KeyPlatform::host()))
+        .expect("the chord parses")
+        .unparse(crate::host_os())
+}
+
 #[gpui_kit::test]
 async fn preference_set_stores_a_boolean(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
@@ -173,12 +181,7 @@ async fn a_shortcut_is_saved_in_the_keymap_file(cx: &mut TestAppContext) {
     assert_eq!(saved.version, KEYMAP_VERSION);
     assert_eq!(
         saved.binding("NewThread"),
-        Some(
-            crate::parse_key("secondary-j")
-                .unwrap()
-                .unparse(crate::host_os())
-                .as_str()
-        )
+        Some(host_chord("secondary-j").as_str())
     );
 }
 
@@ -667,7 +670,8 @@ async fn import_refuses_a_collision_unless_forced(cx: &mut TestAppContext) {
     .await
     .unwrap_err();
     assert!(
-        matches!(refused, OpError::Conflict(ref line) if line.starts_with("cmd-b:")),
+        matches!(refused, OpError::Conflict(ref line)
+            if line.starts_with(&format!("{}:", host_chord("secondary-b")))),
         "{refused}"
     );
     op(
@@ -744,9 +748,7 @@ async fn a_saved_shortcut_is_kept_and_announced(cx: &mut TestAppContext) {
             .binding("NewThread")
             .map(str::to_owned)
     });
-    let expected = crate::parse_key("secondary-j")
-        .expect("secondary-j parses")
-        .unparse(crate::host_os());
+    let expected = host_chord("secondary-j");
     assert_eq!(saved.as_deref(), Some(expected.as_str()));
 }
 
@@ -979,6 +981,11 @@ fn a_saved_chord_that_takes_another_default_is_a_collision() {
     overrides.set("NewThread".into(), KeyContext::Window, "secondary-b".into());
     let found = crate::settings::collisions(&overrides, KeyPlatform::Mac);
     assert_eq!(found, ["cmd-b: NewThread and ToggleSidebar"]);
+    assert_eq!(
+        crate::settings::collisions(&overrides, KeyPlatform::Linux),
+        ["ctrl-shift-b: NewThread and ToggleSidebar"],
+        "secondary-b is Ctrl+Shift+B off macOS, where ToggleSidebar also is"
+    );
 }
 
 #[test]
