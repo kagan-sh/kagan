@@ -50,7 +50,13 @@ pub(crate) fn boxed(thread: &ThreadId, cx: &App) -> Option<Entity<ChatView>> {
 pub(crate) fn shown_threads(center: Option<&ThreadId>, cx: &App) -> Vec<ThreadId> {
     let mut threads: Vec<ThreadId> = center.cloned().into_iter().collect();
     if let Some(embeds) = cx.try_global::<Embeds>() {
-        threads.extend(embeds.chats.iter().map(|(id, _)| id.clone()));
+        threads.extend(
+            embeds
+                .chats
+                .iter()
+                .filter(|(_, chat)| chat.upgrade().is_some())
+                .map(|(id, _)| id.clone()),
+        );
     }
     threads
 }

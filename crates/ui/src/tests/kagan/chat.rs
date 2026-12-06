@@ -2481,6 +2481,38 @@ fn a_load_that_fails_still_draws_the_events_after_it(cx: &mut TestAppContext) {
     });
 }
 
+// A chat the person closed is not on screen, so a question for its thread must not be hidden by
+// the pane's "drawn in a chat" rule.
+#[gpui_kit::test]
+fn a_closed_embedded_chat_is_not_a_shown_thread(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let thread = ThreadId("thr_embed_closed".into());
+    let chat = cx
+        .update_window(window, |_, window, cx| {
+            cx.new(|cx| {
+                crate::kagan::chat::ChatView::new(
+                    thread.clone(),
+                    kagan.downgrade(),
+                    crate::kagan::chat::Place::Embedded,
+                    window,
+                    cx,
+                )
+            })
+        })
+        .unwrap();
+    assert!(
+        cx.update(|cx| crate::kagan::chat::shown_threads(None, cx))
+            .contains(&thread),
+        "the open chat was not a shown thread"
+    );
+    drop(chat);
+    assert!(
+        !cx.update(|cx| crate::kagan::chat::shown_threads(None, cx))
+            .contains(&thread),
+        "a closed chat still reads as on screen"
+    );
+}
+
 #[gpui_kit::test]
 fn a_rewritten_draft_undoes_with_the_normal_key(cx: &mut TestAppContext) {
     let (kagan, _window, _data) = open(cx);
