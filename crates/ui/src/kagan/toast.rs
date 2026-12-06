@@ -348,7 +348,7 @@ impl Kagan {
                 "{}-control",
                 name("toast-dismiss")
             )))
-            .xsmall()
+            .small()
             .ghost()
             .icon(IconName::Close)
             .accessibility_label("Dismiss")
