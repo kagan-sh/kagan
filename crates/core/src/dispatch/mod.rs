@@ -6,8 +6,8 @@ pub(crate) mod ui;
 
 use gpui_kit::{AsyncApp, WeakEntity};
 use kg_domain::{
-    AutomationOp, EnvOp, EnvironmentOp, KeymapOp, NotifyOp, Op, OpError, OpResult, PreferenceOp,
-    ProgramOp, ProjectOp, SettingsOp, Sidebar, TerminalOp, ThemeOp, ThreadOp,
+    AutomationOp, EnvOp, EnvironmentOp, KeymapOp, NotifyOp, Op, OpError, OpResult, PluginKeymap,
+    PreferenceOp, ProgramOp, ProjectOp, SettingsOp, Sidebar, TerminalOp, ThemeOp, ThreadOp,
     order_sidebar_projects,
 };
 
@@ -250,7 +250,6 @@ fn thread_serialized(op: &ThreadOp) -> bool {
         | ThreadOp::Interactions { .. }
         | ThreadOp::WaitEvent { .. }
         | ThreadOp::Wait { .. }
-        | ThreadOp::Inbox { .. }
         | ThreadOp::Search { .. }
         | ThreadOp::Terminal(TerminalOp::List { .. })
         | ThreadOp::Details { .. }
@@ -289,7 +288,7 @@ pub(crate) fn serialized(op: &Op) -> bool {
             | EnvironmentOp::Setup { .. },
         )
         | Op::Theme(ThemeOp::Get | ThemeOp::New { .. } | ThemeOp::Folder)
-        | Op::Keymap(KeymapOp::Get)
+        | Op::Keymap(KeymapOp::Get | KeymapOp::Check { .. } | KeymapOp::Export { path: None })
         | Op::Preference(PreferenceOp::Get { .. })
         | Op::Instructions(kg_domain::InstructionsOp::Get { .. })
         | Op::Plugin(_)
@@ -314,7 +313,13 @@ pub(crate) fn serialized(op: &Op) -> bool {
             | EnvironmentOp::Remove { .. },
         )
         | Op::Theme(ThemeOp::Set { .. })
-        | Op::Keymap(KeymapOp::Set { .. } | KeymapOp::Remove { .. })
+        | Op::Keymap(
+            KeymapOp::Set { .. }
+            | KeymapOp::Remove { .. }
+            | KeymapOp::Export { path: Some(_) }
+            | KeymapOp::Import { .. }
+            | KeymapOp::Reset { .. },
+        )
         | Op::Preference(PreferenceOp::Set { .. })
         | Op::Instructions(
             kg_domain::InstructionsOp::Set { .. } | kg_domain::InstructionsOp::Clear { .. },
@@ -356,8 +361,11 @@ pub(crate) async fn forward(
         ))),
         (None, PluginRequest::Instruct { .. }) => Ok(OpResult::Output(Some(String::new()))),
         (None, PluginRequest::Logs) => Ok(OpResult::PluginLogs(Vec::new())),
-        (None, PluginRequest::Keymap(KeymapOp::Get)) => {
+        (None, PluginRequest::Keymap(PluginKeymap::Get)) => {
             Ok(OpResult::Setting(serde_json::json!({})))
+        }
+        (None, PluginRequest::Keymap(PluginKeymap::Conflict { .. })) => {
+            Ok(OpResult::Text(String::new()))
         }
         (None, PluginRequest::Plugin(..) | PluginRequest::Keymap(_)) => {
             Err(OpError::Invalid("plugin host is not available".into()))

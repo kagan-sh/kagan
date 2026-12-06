@@ -83,12 +83,9 @@ A unit of agent output inside a turn, such as a message, a tool call or a delega
 **Parent thread**:
 The thread a thread is nested under in the sidebar. It changes nothing about lifetime.
 
-**Inbox**:
-The child outcomes a parent thread has not read yet. `kg thread inbox` reads and clears them, and `--wait-ms` blocks for the first one, so one call covers every child.
-
-**Child outcome**:
-One thing a child thread recorded for its parent: its turn ended (`done`), it asked the person (`asked`), it or its turn failed (`failed`, with the agent's error), or its program exited (`exited`). It is not a turn's `turn.ended`, which has no `asked`, and not a `notice`, which the agent writes for the person.
-_Avoid_: Report, signal, notification
+**Child message**:
+A short `[kagan]` message kagan sends into a chat parent's own conversation when a child's turn ends, it asks the person, it fails, or its program exits; children that end within two seconds come as one message. A terminal parent is typed a line instead.
+_Avoid_: Inbox, outcome, report, notification
 
 **Lifecycle owner**:
 A thread that another thread lives and dies with: archiving or deleting the owner does the same to its dependents. Set only at creation.
@@ -166,7 +163,7 @@ A plugin's timer. Kagan runs one of its jobs every so many minutes while kagan i
 _Avoid_: cron job, cron, background job, service
 
 **Automation**:
-A named text, a program line, and a time, that starts a thread in one project. The time is every N minutes, every day or every weekday at a local clock time, a five-field cron expression, or once at a time. Each run starts a thread in a chosen environment, with the program line and the agent options it names, and sends the text once the program is running. The history lists each thread a run started. A paused automation does not start another thread. A thread it already started is left alone. It does not run while kagan is quit [decision 236] [decision 328].
+A named text, a program line, and a time, that starts a thread in one project. The time is every N minutes, every day or every weekday at a local clock time, a five-field cron expression, or once at a time. Each run starts a thread in a chosen environment, with the program line and the agent options it names, and sends the text once the program is running. The history lists each thread a run started. A paused automation does not start another thread. A thread it already started is left alone. It does not run while kagan is quit [decision 236] [decision 344].
 _Avoid_: schedule, background job
 
 **Skill**:

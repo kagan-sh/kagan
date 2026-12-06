@@ -164,12 +164,6 @@ class Snapshot:
     def focused_ids(self) -> list[str]:
         return [element["id"] for element in self.focused()]
 
-    def focused_label(self) -> str | None:
-        for element in self.focused():
-            if element.get("label"):
-                return element["label"]
-        return None
-
     def labels(self, role: str) -> list[str]:
         return [
             element["label"]
@@ -293,7 +287,7 @@ class Harness:
     def select(self, label: str) -> None:
         if self.app.snapshot().selected_thread() == label:
             return
-        self.app.key("cmd-alt-f")
+        self.app.key("cmd-shift-f")
         self.app.wait(lambda snap: snap.one("command-list") is not None, "the thread search")
         self.app.type(label)
         self.app.wait(lambda snap: label in snap.found(), f"a result for {label!r}")
@@ -335,7 +329,7 @@ class Harness:
 
     def needs_you(self) -> None:
         self.dismiss()
-        self.app.key("cmd-alt-j")
+        self.app.key("cmd-shift-j")
         self.app.wait(
             lambda snap: snap.selected_thread() == "Fix token refresh race", "the needs-you thread"
         )
@@ -352,12 +346,16 @@ class Harness:
             self.focus("terminal")
             self.app.key("f6")
             self.focus("needs-you-header")
-            # The Questions body sits before its header in the Tab order.
-            self.app.key("shift-tab", tab=True)
-            self.app.key("shift-tab", tab=True)
+            # The Questions body sits before its header in the Tab order; stop at the first stop
+            # that is an answer, because a waiting question's popup is another stop on the way.
+            for _ in range(3):
+                self.app.key("shift-tab", tab=True)
+                if self.answer_focused(self.app.snapshot()):
+                    break
             snap = self.app.wait(self.answer_focused, "an answer button")
-        if snap.focused_label() not in ("Reuse the rotation", "Issue a new one"):
-            raise TaskFailed(f"the answer button is not named: {snap.focused_label()}")
+        labels = [element["label"] for element in snap.focused() if element.get("label")]
+        if not any(label in ("Reuse the rotation", "Issue a new one") for label in labels):
+            raise TaskFailed(f"the answer button is not named: {labels}")
         self.shot("needs-you")
         # Leave the question in Questions and the keyboard out of its popup.
         self.dismiss()
@@ -415,13 +413,13 @@ class Harness:
 
     def threads(self) -> None:
         self.select("Table virtualization bug")
-        self.app.key("cmd-shift-[")
+        self.app.key("ctrl-shift-tab")
         before = self.app.snapshot().selected_thread()
-        self.app.key("cmd-shift-]")
+        self.app.key("ctrl-tab")
         after = self.app.wait(
             lambda snap: snap.selected_thread() not in (None, before), "the next thread"
         ).selected_thread()
-        self.app.key("cmd-shift-[")
+        self.app.key("ctrl-shift-tab")
         self.app.wait(lambda snap: snap.selected_thread() == before, "the previous thread")
         rows = self.thread_rows()
         if len(rows) < 3:
@@ -435,7 +433,7 @@ class Harness:
 
     def search(self) -> None:
         self.select("Table virtualization bug")
-        self.app.key("cmd-alt-f")
+        self.app.key("cmd-shift-f")
         self.app.type("Terraform")
         self.app.key("enter")
         self.app.wait(
@@ -443,7 +441,7 @@ class Harness:
             "the searched thread",
         )
         # Arrows move through the results, and Enter opens the one under the cursor.
-        self.app.key("cmd-alt-f")
+        self.app.key("cmd-shift-f")
         self.app.wait(lambda snap: snap.one("command-list") is not None, "the thread search")
         self.app.type("vi")
         found = self.app.wait(lambda snap: len(snap.found()) >= 2, "two search results").found()
@@ -562,7 +560,7 @@ class Harness:
         for chord, element_id in (
             ("cmd-b", "left-sidebar-toggle"),
             ("cmd-\\", "right-sidebar-toggle"),
-            ("cmd-shift-e", "activity-toggle"),
+            ("cmd-shift-y", "activity-toggle"),
         ):
             before = self.app.snapshot().value(element_id)
             self.app.key(chord)
@@ -590,7 +588,7 @@ class Harness:
         self.app.key("tab", tab=True)
 
     def probe_command_list(self) -> None:
-        self.app.key("cmd-shift-a")
+        self.app.key("cmd-shift-p")
         self.app.wait(lambda snap: snap.one("command-list") is not None, "the command list")
         try:
             self.app.key("tab", tab=True)

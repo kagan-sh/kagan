@@ -1,12 +1,10 @@
 //! IDs, records, statuses, the `Op` the CLI and window share, and the theme file format. No GPUI.
 
-mod cron;
 mod diff;
 mod event;
 mod id;
 mod notify;
 mod op;
-mod outcome;
 pub mod prefs;
 mod preview;
 mod program;
@@ -19,7 +17,6 @@ mod theme;
 mod update;
 mod usage;
 
-pub use cron::Cron;
 pub use diff::{
     BaseBranch, DiffCommit, DiffFile, DiffFileView, DiffHunk, DiffLine, DiffLineKind, DiffList,
     DiffNote, DiffSide, DiffStatus, GitDetails, ThreadDetails, format_notes,
@@ -42,9 +39,10 @@ pub use op::{
     Appearance, Automation, AutomationOp, AutomationRun, AutomationTime, BranchList,
     BrowserControl, BrowserOp, BrowserSnapshot, BrowserView, Clock, CommandGroup, ConfigOp,
     DiagnosticsOp, DiffOp, DiffQuery, DiffScope, DropSide, EnvOp, EnvironmentOp, EnvironmentSpec,
-    ExtraTerminal, FAILED_RUNS_LIMIT, FOLDER_IN_USE, GuideChapter, INSTRUCTIONS_MAX, INTERVAL_MAX,
-    IndexOp, InstructionsOp, KeyPlatform, Keymap, KeymapAction, KeymapOp, Metadata, NotifyOp, Op,
-    OpError, OpResult, OptionChoice, Order, OutdatedPlugin, PinnedSetup, PluginOp, PluginPreview,
+    ExtraTerminal, FAILED_RUNS_LIMIT, FIXED_KEYS, FOLDER_IN_USE, FixedKey, GuideChapter,
+    INSTRUCTIONS_MAX, INTERVAL_MAX, IndexOp, InstructionsOp, KEYMAP_VERSION, KeyContext,
+    KeyPlatform, Keymap, KeymapAction, KeymapOp, Metadata, NotifyOp, Op, OpError, OpResult,
+    OptionChoice, Order, OutdatedPlugin, PinnedSetup, PluginKeymap, PluginOp, PluginPreview,
     PluginPreviewOp, PreferenceOp, ProgramOp, ProjectBranch, ProjectOp, RailAction, Run, RunKind,
     SCREEN_MAX_BYTES, SEARCH_DEFAULT, SEARCH_LIMIT, SEARCH_TEXT_MAX, SHORTCUTS, SavedPromptOp,
     SectionOp, SelectMode, SettingsOp, SetupFile, Shortcut, ShortcutGroup, ShortcutScope,
@@ -52,10 +50,9 @@ pub use op::{
     SurfaceItem, SurfaceOp, SurfacePlacement, TERMINAL_COLS, TERMINAL_ROWS, TEXT_MAX, TerminalOp,
     ThemeOp, ThemeSettings, ThreadOp, TurnOp, UI_PERSON_ONLY, UI_SCREENSHOT_UNAVAILABLE,
     UI_UNAVAILABLE, UiBounds, UiElement, UiOp, UiSnapshot, UpdateTarget, WaitOutcome, WindowOp,
-    branch_slug, check, default_chord, expand_secondary, invalid_json, link_valid, valid_branch,
-    valid_theme_choice, valid_theme_id,
+    branch_slug, check, conflict, default_chord, expand_secondary, invalid_json, overlaps,
+    valid_branch, valid_theme_choice, valid_theme_id,
 };
-pub use outcome::{ChildOutcome, ChildOutcomeKind};
 pub use preview::{PreviewCut, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp};
 pub use program::{
     ACP_COMMANDS, AGENT_MARKS, KNOWN_PROGRAMS, LISTED_WHEN_MISSING, PROGRAM_INSTALL_FOLDERS,

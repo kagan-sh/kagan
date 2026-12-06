@@ -1,5 +1,5 @@
-//! The keys a plugin may bind. The window's own keys and `kg keymap` share these checks, so a
-//! plugin never saves a key the window would refuse.
+//! The keys a plugin may bind. A plugin save uses the same overlap rule as a built-in save, so a
+//! plugin never saves a key the window refuses; `kg keymap check` reads the built-in table only.
 
 use std::rc::Rc;
 
@@ -27,32 +27,27 @@ pub fn window_keys(cx: &App) -> Vec<Taken> {
             let name = kg_domain::SHORTCUTS
                 .iter()
                 .find(|shortcut| shortcut.action == action)
-                .map_or(action, |shortcut| shortcut.name);
-            (sequence(binding), name.to_owned())
+                .map(|shortcut| shortcut.name)
+                .or_else(|| {
+                    kg_domain::FIXED_KEYS
+                        .iter()
+                        .find(|key| key.action == action)
+                        .map(|key| key.name)
+                });
+            (sequence(binding), name.unwrap_or(action).to_owned())
         })
         .collect()
 }
 
-/// What the first taken sequence that `keys` overlaps is taken by, if any.
-#[must_use]
-pub fn conflict(taken: &[Taken], keys: &[String]) -> Option<String> {
-    taken
-        .iter()
-        .find(|(taken, _)| overlaps(taken, keys))
-        .map(|(_, by)| by.clone())
-}
-
-/// Whether two key sequences can both press: one starts with the other, so pressing the shorter one
-/// would take the first key of the longer one.
-#[must_use]
-pub fn overlaps(left: &[String], right: &[String]) -> bool {
-    left.starts_with(right) || right.starts_with(left)
-}
-
-/// The keys of a key text such as `secondary-n x`, one keystroke each, as text.
+/// The keys of a key text such as `secondary-n x`, one keystroke each, as this host spells them.
 #[must_use]
 pub fn text_sequence(key: &str) -> Vec<String> {
-    key.split_whitespace().map(str::to_owned).collect()
+    key.split_whitespace()
+        .map(|key| {
+            kg_core::parse_key(key)
+                .map_or_else(|_| key.to_owned(), |key| key.unparse(kg_core::host_os()))
+        })
+        .collect()
 }
 
 /// The keys a binding presses, in order, as text.

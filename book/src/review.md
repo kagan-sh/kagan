@@ -35,7 +35,7 @@ A relative path stays inside the thread's folder. Switching threads closes the t
 | V | Mark the file as viewed |
 | Cmd+F | Find in diff |
 | Alt+Z | Wrap lines |
-| Cmd+G, Cmd+Alt+G | Next match, previous match in a review search |
+| Cmd+G, Cmd+Shift+G | Next match, previous match in a review search |
 | Escape | Return to the terminal |
 
 [Keyboard shortcuts](keys.md) lists the window keys.

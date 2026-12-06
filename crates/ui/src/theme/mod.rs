@@ -183,7 +183,9 @@ pub(crate) use catalog::{
 };
 #[cfg(test)]
 use colors::config;
-pub(crate) use colors::{Tone, added, brand_color, cursor_color, terminal_color};
+pub(crate) use colors::{
+    Tone, added, brand_color, cursor_color, quiet_ink, terminal_color, terminal_selection,
+};
 #[cfg(test)]
 use gpui_kit::component::ThemeMode;
 #[cfg(test)]

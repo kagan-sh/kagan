@@ -39,6 +39,10 @@ pub(super) struct Sidebar {
     pub(super) headers: std::collections::BTreeMap<String, gpui_kit::FocusHandle>,
 }
 
+pub(super) fn header_focus(id: &str) -> String {
+    format!("{id}-header-focus")
+}
+
 impl Sidebar {
     pub(super) fn new(cx: &mut gpui_kit::App) -> Self {
         Self {
@@ -57,10 +61,16 @@ impl Sidebar {
             headers: std::collections::BTreeMap::new(),
         }
     }
-}
 
-pub(super) fn header_focus(id: &str) -> String {
-    format!("{id}-header-focus")
+    pub(super) fn tab_focus(&self, tab: &Tab) -> Option<&gpui_kit::FocusHandle> {
+        self.headers.get(tab.id().as_ref())
+    }
+
+    pub(super) fn header_holds_focus(&self, window: &Window, cx: &App) -> bool {
+        self.headers
+            .values()
+            .any(|focus| focus.contains_focused(window, cx))
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Action)]

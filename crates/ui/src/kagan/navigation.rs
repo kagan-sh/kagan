@@ -10,6 +10,7 @@ actions!(
         NextThread,
         PreviousThread,
         NextThreadNeedingYou,
+        PreviousThreadNeedingYou,
         Thread1,
         Thread2,
         Thread3,
@@ -26,6 +27,7 @@ pub(super) fn bind(cx: &mut App) {
     window::bind::<NextThread>(cx, WindowOp::NextThread);
     window::bind::<PreviousThread>(cx, WindowOp::PreviousThread);
     window::bind::<NextThreadNeedingYou>(cx, WindowOp::NextThreadNeedingYou);
+    window::bind::<PreviousThreadNeedingYou>(cx, WindowOp::PreviousThreadNeedingYou);
     window::bind::<Thread1>(cx, WindowOp::Thread { index: 1 });
     window::bind::<Thread2>(cx, WindowOp::Thread { index: 2 });
     window::bind::<Thread3>(cx, WindowOp::Thread { index: 3 });
@@ -200,28 +202,44 @@ impl Kagan {
                 }))
                 .cloned(),
             WindowOp::Thread { index } => rows.get(usize::from(index).saturating_sub(1)).cloned(),
-            WindowOp::NextThreadNeedingYou => self
-                .listed(cx)
-                .filter(|thread| Some(&thread.id) != shown.as_ref())
-                .filter(|thread| self.questions.read(cx).needs_you(thread))
-                .min_by_key(|thread| (thread.latest_attention_at, &thread.id))
-                .map(|thread| thread.id.clone()),
+            WindowOp::NextThreadNeedingYou => self.attention_thread(true, shown.as_ref(), cx),
+            WindowOp::PreviousThreadNeedingYou => self.attention_thread(false, shown.as_ref(), cx),
             _ => return,
         };
         if let Some(id) = id {
             self.select(id, window, cx);
             cx.notify();
         } else if op == WindowOp::NextThreadNeedingYou {
-            if self
-                .listed(cx)
-                .any(|thread| self.questions.read(cx).needs_you(thread))
-            {
-                self.say("This thread is the one that needs you.", cx);
-            } else {
-                self.say("No thread needs you.", cx);
-            }
+            self.say("No thread needs you.", cx);
         } else {
             self.say("There is no thread to open.", cx);
         }
+    }
+
+    // A pair that cycles through the threads needing you in attention order, the shown one included,
+    // so the key never has nowhere to go on the only thread that needs you.
+    fn attention_thread(
+        &self,
+        forward: bool,
+        shown: Option<&kg_domain::ThreadId>,
+        cx: &App,
+    ) -> Option<kg_domain::ThreadId> {
+        let questions = self.questions.read(cx);
+        let mut threads: Vec<_> = self
+            .listed(cx)
+            .filter(|thread| questions.needs_you(thread))
+            .collect();
+        threads.sort_by(|left, right| {
+            (left.latest_attention_at, &left.id).cmp(&(right.latest_attention_at, &right.id))
+        });
+        let at = shown.and_then(|id| threads.iter().position(|thread| &thread.id == id));
+        let len = threads.len();
+        let index = match (forward, at) {
+            (true, Some(index)) => (index + 1) % len,
+            (true, None) => 0,
+            (false, Some(index)) => (index + len - 1) % len,
+            (false, None) => len.saturating_sub(1),
+        };
+        threads.get(index).map(|thread| thread.id.clone())
     }
 }

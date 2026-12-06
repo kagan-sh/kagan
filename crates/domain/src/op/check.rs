@@ -389,7 +389,6 @@ fn thread_ids(op: &ThreadOp) -> Vec<&ThreadId> {
         | ThreadOp::Events { id, .. }
         | ThreadOp::WaitEvent { id, .. }
         | ThreadOp::Wait { id, .. }
-        | ThreadOp::Inbox { id, .. }
         | ThreadOp::Ask { id, .. }
         | ThreadOp::StartAgain { id, .. }
         | ThreadOp::Tools { id, .. }

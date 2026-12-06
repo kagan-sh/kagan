@@ -7,7 +7,6 @@ mod extra;
 mod files;
 pub(crate) mod finish;
 mod halt;
-mod inbox;
 mod interaction;
 pub(crate) mod notify;
 pub(crate) mod queue;
@@ -22,7 +21,6 @@ pub(crate) use agent::note_with;
 pub(crate) use extra::Extras;
 pub(crate) use finish::StopReason;
 pub(crate) use halt::{retire, stop};
-pub(crate) use inbox::read as inbox;
 pub(crate) use interaction::Raised;
 pub(crate) use interaction::{answer, clear_pending, raise, withdraw};
 pub(crate) use read::{wait, wait_event};
@@ -48,7 +46,7 @@ use crate::{Requester, Thread, Workspace};
 
 use archive::{archive, delete, unarchive};
 
-// The thread reads that wait for something to happen: an event, a turn's end, or the inbox.
+// The thread reads that wait for something to happen: an event, or a turn's end.
 pub(crate) fn blocking(
     workspace: &Entity<Workspace>,
     op: ThreadOp,
@@ -62,7 +60,6 @@ pub(crate) fn blocking(
             timeout_ms,
         } => wait_event(workspace, id, &kind, after_seq, timeout_ms, cx),
         ThreadOp::Wait { id, timeout_ms } => wait(workspace, id, timeout_ms, cx),
-        ThreadOp::Inbox { id, wait_ms } => inbox(workspace, id, wait_ms, cx),
         _ => Task::ready(Err(OpError::Invalid("this operation does not wait".into()))),
     }
 }
@@ -164,7 +161,6 @@ pub(crate) async fn dispatch_thread(
         ThreadOp::Run(_)
         | ThreadOp::Wait { .. }
         | ThreadOp::WaitEvent { .. }
-        | ThreadOp::Inbox { .. }
         | ThreadOp::Search { .. } => Err(OpError::Invalid(
             "this operation must use Workspace::dispatch".into(),
         )),

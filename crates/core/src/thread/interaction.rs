@@ -54,7 +54,7 @@ pub(crate) async fn raise(
         attention_before,
     };
     this.update(cx, |workspace, cx| {
-        super::notify::asked(workspace, &thread_id, &asked_title, created_at, cx);
+        super::notify::asked(workspace, &thread_id, &asked_title, cx);
         if waiting.for_a_person {
             cx.emit(crate::WorkspaceEvent::Notice(
                 thread_id.clone(),

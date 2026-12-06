@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::theme::TypeScale as _;
+use gpui_kit::base::TextSelection;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
@@ -9,14 +10,15 @@ use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, ScrollHandle,
-    SharedString, StyleRefinement, Styled as _, Subscription, Window, actions, div, px,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Render,
+    ScrollHandle, SharedString, StyleRefinement, Styled as _, Subscription, Window, actions, div,
+    px,
 };
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{Event, EventKind, Op, ThreadId, ThreadOp, program_label};
 
 use crate::kagan::attention;
-use crate::kagan::{CancelTurn, Kagan, Shown, screen};
+use crate::kagan::{CancelTurn, Kagan, SendChat, Shown, screen};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -54,6 +56,18 @@ pub(crate) const CONTEXT: &str = "Chat";
 // close the card instead.
 actions!(chat, [PickComposerRow]);
 
+// The theme's selection orders its runs by document order, not by the order a frame painted them,
+// so every run of a row takes its place from the row's first event, its block in the row, and its
+// part in that block. A command and its output are two blocks, so each keeps its own lines whole.
+pub(super) fn order(row: u64, place: u32, part: u32) -> u64 {
+    (row.saturating_mul(2).saturating_add(u64::from(place)))
+        .saturating_mul(u64::from(PARTS))
+        .saturating_add(u64::from(part.min(PARTS - 1)))
+}
+
+// A block can hold a heredoc, so its lines get more room than a row's two blocks need.
+const PARTS: u32 = 1 << 20;
+
 // The inset each transcript row carries, so the kit's bar at the panel's edge never sits on a word.
 const ROW_INSET: f32 = 16.;
 
@@ -71,6 +85,17 @@ impl ComposerMenu {
     pub(super) fn is_mode(&self, id: &str) -> bool {
         matches!(self, Self::Mode(open) if open == id)
     }
+}
+
+// How long the row under the box says a copy happened.
+const COPIED_FOR: Duration = Duration::from_millis(1200);
+
+// The copy gesture: a press in the prompt's text, and the word a copy says under the box for a
+// moment.
+#[derive(Default)]
+struct Copying {
+    pressed: bool,
+    said: Option<gpui_kit::Task<()>>,
 }
 
 // The waiting message the person is rewriting, with its own box and the Enter that saves it.
@@ -126,6 +151,7 @@ pub(crate) struct ChatView {
     // The composer's column width at the last paint, so a card open over a column that moved asks
     // for the frame that redraws it at the new width.
     column: Option<f32>,
+    copying: Copying,
     notice: Option<SharedString>,
     sending: Option<gpui_kit::Task<()>>,
     cards: above::Cards,
@@ -289,6 +315,7 @@ impl ChatView {
             track_height: None,
             ticks: Ticks::default(),
             column: None,
+            copying: Copying::default(),
             notice: None,
             sending: None,
             cards: above::Cards::default(),
@@ -452,6 +479,58 @@ impl ChatView {
 
     fn say(&mut self, text: String, cx: &mut Context<Self>) {
         self.notice = Some(text.into());
+        cx.notify();
+    }
+
+    // The release ends the copy wherever it lands: a drag may run past the panel that owns its
+    // words, so a release outside it still asks this chat what it was selecting.
+    fn release_text(&mut self, window: &mut Window, cx: &mut App) -> Option<String> {
+        let pressed = std::mem::take(&mut self.copying.pressed);
+        if TextSelection::has_selection(window, cx) {
+            Some(TextSelection::selected_text(window, cx))
+        } else if pressed {
+            Some(self.prompt.read(cx).selected_value().to_string())
+        } else {
+            None
+        }
+    }
+
+    // A press in the prompt's text arms the copy: a press on Send or a chip is not a selection.
+    fn pressed_in_box(&mut self) {
+        self.copying.pressed = true;
+    }
+
+    pub(super) fn copied_release(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selection = TextSelection::has_selection(window, cx);
+        let Some(text) = self.release_text(window, cx) else {
+            return;
+        };
+        // The kit took the keyboard to select the words, and a copied page leaves it nowhere, so
+        // the center's box takes it back: the next keystroke and Enter continue the draft. The
+        // text is read first, because focusing can clear the selection, and the move waits for
+        // the release's own handlers so nothing later in the dispatch can take it back. An embed
+        // never takes the window's keyboard.
+        if selection && self.place == embed::Place::Center {
+            cx.defer_in(window, |this, window, cx| {
+                let focus = this.prompt.read(cx).focus_handle(cx);
+                focus.focus(window, cx);
+            });
+        }
+        let note = cx.weak_entity();
+        let kagan = self.kagan.clone();
+        _ = kagan.update(cx, |_, cx| Kagan::copied(text, Some(note), cx));
+    }
+
+    // One calm word in the row under the box, so a copy never covers the box's own branch line
+    // or a destructive action's Undo.
+    pub(super) fn say_copied(&mut self, cx: &mut Context<Self>) {
+        self.copying.said = Some(cx.spawn(async |this, cx| {
+            cx.background_executor().timer(COPIED_FOR).await;
+            _ = this.update(cx, |this, cx| {
+                this.copying.said = None;
+                cx.notify();
+            });
+        }));
         cx.notify();
     }
 
@@ -661,6 +740,7 @@ impl ChatView {
             .min_h_0()
             .key_context(CONTEXT)
             .on_action(cx.listener(|this, _: &CancelTurn, window, cx| this.cancel_turn(window, cx)))
+            .on_action(cx.listener(|this, _: &SendChat, window, cx| this.steer_draft(window, cx)))
             .when_some(title, |root, title| {
                 root.child(
                     div()
@@ -705,6 +785,16 @@ impl ChatView {
             .relative()
             .flex_1()
             .min_h_0()
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| this.copied_release(window, cx)),
+            )
+            // A release past the transcript's edge lands on a control that may swallow the
+            // bubble, so the capture phase ends the selection here.
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| this.copied_release(window, cx)),
+            )
             .child(
                 v_flex()
                     .flex_1()

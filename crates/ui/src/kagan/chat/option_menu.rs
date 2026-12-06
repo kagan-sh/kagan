@@ -507,7 +507,6 @@ pub(super) fn card(
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().popover)
-        .shadow_md()
         .child(card)
         .into_any_element()
 }

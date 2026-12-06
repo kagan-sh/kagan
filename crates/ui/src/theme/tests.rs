@@ -37,7 +37,7 @@ fn catalog_file(id: &str) -> ThemeFile {
 fn the_built_in_themes_all_load() {
     let catalog = builtins();
     let ids: Vec<&str> = catalog.iter().map(|entry| entry.id.as_str()).collect();
-    assert_eq!(ids, ["fjord", "ember", "grey"]);
+    assert_eq!(ids, ["fjord", "ember", "grey", "night"]);
     for entry in &catalog {
         assert!(
             entry.file.is_ok(),
@@ -55,6 +55,105 @@ fn fjord_keeps_its_dark_terminal_in_both_modes() {
     assert_eq!(light.bg, Color::new(0x1a_1d24));
     assert_eq!(light.fg, Color::new(0xe5_e9f0));
     assert_eq!(light, palette(&fjord, ThemeMode::Dark).terminal());
+}
+
+fn relative_luminance(color: Color) -> f64 {
+    let channel = |shift: u32| {
+        let value = f64::from((color.rgb() >> shift) & 0xff) / 255.;
+        if value <= 0.039_28 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+}
+
+fn contrast(a: Color, b: Color) -> f64 {
+    let (a, b) = (relative_luminance(a), relative_luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+#[test]
+fn the_night_theme_ships_and_is_reserved() {
+    assert!(super::palette::reserved("night"));
+    let night = catalog_file("night");
+    assert_eq!(night.name, "Night Engraving");
+}
+
+#[test]
+fn night_text_tokens_measure_at_least_4_5_to_1() {
+    let night = catalog_file("night");
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        let p = palette(&night, mode);
+        for (name, token) in [
+            ("ink", p.ink),
+            ("muted", p.muted),
+            ("accent", p.accent),
+            ("needs", p.needs),
+            ("failed", p.failed),
+            ("added()", p.added()),
+            ("working", p.working),
+        ] {
+            for (ground, bg) in [("bg", p.bg), ("surface", p.surface), ("raised", p.raised)] {
+                let ratio = contrast(token, bg);
+                assert!(ratio >= 4.5, "{mode:?} {name} on {ground} is {ratio:.2}:1");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_commit_button_fills_with_the_theme_action() {
+    let night = catalog_file("night");
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        let p = palette(&night, mode);
+        let config = config(&night, mode, &Families::default());
+        let fill = p.accent.hex();
+        let label = p.bg.hex();
+        assert_eq!(config.colors.button_primary.as_deref(), Some(fill.as_str()));
+        assert_eq!(
+            config.colors.button_primary_foreground.as_deref(),
+            Some(label.as_str())
+        );
+    }
+    let fjord = config(&fjord(), ThemeMode::Dark, &Families::default());
+    assert_eq!(
+        fjord.colors.button_primary.as_deref(),
+        Some("#e5e9f0"),
+        "fjord keeps its ink commit button"
+    );
+    assert_eq!(
+        fjord.colors.button_primary_foreground.as_deref(),
+        Some("#22262f")
+    );
+}
+
+#[test]
+fn the_on_switch_keeps_the_ink_fill() {
+    let night = catalog_file("night");
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        let p = palette(&night, mode);
+        let config = config(&night, mode, &Families::default());
+        let ink = p.ink.hex();
+        assert_eq!(config.colors.primary.as_deref(), Some(ink.as_str()));
+    }
+}
+
+#[test]
+fn the_night_terminal_stays_dark_in_both_modes() {
+    let night = catalog_file("night");
+    let light = palette(&night, ThemeMode::Light).terminal();
+    let dark = palette(&night, ThemeMode::Dark).terminal();
+    assert_eq!(light, dark);
+    assert_eq!(dark.bg, Color::new(0x0d_141f));
+    assert_eq!(dark.fg, Color::new(0xe5_e9f0));
+    let mut seen = Vec::new();
+    for name in NAMES {
+        let color = terminal::ansi(&dark, name);
+        assert!(!seen.contains(&color), "{name:?} repeats a color");
+        seen.push(color);
+    }
 }
 
 #[test]
@@ -113,8 +212,83 @@ fn a_default_look_projects_the_numbers_the_window_had_before() {
     assert_eq!(config.mono_font_size, Some(12.));
     assert_eq!(config.radius, Some(8));
     assert_eq!(config.radius_lg, Some(12));
-    assert_eq!(config.colors.selection.as_deref(), Some("#d8dee7"));
+    assert_eq!(config.colors.selection.as_deref(), Some("#9a4116"));
     assert_eq!(config.colors.input.as_deref(), Some("#d3d9e2"));
+}
+
+// The kit paints a selection at 30% alpha. A selection that matches the fill under it is not a
+// highlight: the draft's selection used to draw in `raised` over the box's own `raised`.
+#[test]
+fn a_selection_differs_from_the_fills_it_is_drawn_on() {
+    fn rgb(hex: &str) -> [f32; 3] {
+        let hex = hex.trim_start_matches('#');
+        let byte = |at: usize| f32::from(u8::from_str_radix(&hex[at..at + 2], 16).unwrap());
+        [byte(0), byte(2), byte(4)]
+    }
+    fn wash(selection: &str, under: &str) -> f32 {
+        let (selection, under) = (rgb(selection), rgb(under));
+        (0..3)
+            .map(|channel| (selection[channel] - under[channel]).abs() * 0.3)
+            .sum()
+    }
+    fn over(selection: [f32; 3], under: [f32; 3], alpha: f32) -> [f32; 3] {
+        [0, 1, 2].map(|channel| selection[channel] * alpha + under[channel] * (1. - alpha))
+    }
+    fn luminance(color: [f32; 3]) -> f32 {
+        let linear = |value: f32| {
+            let value = value / 255.;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        linear(color[0]) * 0.2126 + linear(color[1]) * 0.7152 + linear(color[2]) * 0.0722
+    }
+    fn contrast(one: [f32; 3], other: [f32; 3]) -> f32 {
+        let (one, other) = (luminance(one), luminance(other));
+        (one.max(other) + 0.05) / (one.min(other) + 0.05)
+    }
+    let file = fjord();
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        let colors = config(&file, mode, &Families::default()).colors;
+        let selection = colors.selection.as_deref().unwrap();
+        for beneath in [colors.secondary.as_deref(), colors.background.as_deref()] {
+            let beneath = beneath.unwrap();
+            assert!(
+                wash(selection, beneath) >= 24.,
+                "{mode:?}: {selection} over {beneath} changes too little"
+            );
+        }
+        let background = rgb(colors.background.as_deref().unwrap());
+        let washed = over(rgb(selection), background, 0.3);
+        let [_, red, green, blue] = super::colors::quiet_ink_of(palette(&file, mode))
+            .rgb()
+            .to_be_bytes();
+        let quiet = [f32::from(red), f32::from(green), f32::from(blue)];
+        assert!(
+            contrast(quiet, washed) >= 4.5,
+            "{mode:?}: quiet ink on the selection reads too low"
+        );
+    }
+}
+
+// A terminal block fills with the terminal's own dark color in both modes, so a selection there
+// wears the terminal's foreground rather than the accent, which turns brown and barely moves it.
+#[test]
+fn a_terminal_selection_changes_the_terminal_fill() {
+    let tone: gpui_kit::Rgba = super::colors::terminal_selection_of(&FJORD).into();
+    let [_, red, green, blue] = FJORD.bg.rgb().to_be_bytes();
+    let fill = [f32::from(red), f32::from(green), f32::from(blue)];
+    let wash: f32 = [tone.r, tone.g, tone.b]
+        .iter()
+        .zip(fill)
+        .map(|(channel, beneath)| (channel * 255. - beneath).abs() * tone.a)
+        .sum();
+    assert!(
+        wash >= 96.,
+        "the terminal's foreground changes its fill by {wash}"
+    );
 }
 
 #[test]

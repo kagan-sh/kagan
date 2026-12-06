@@ -59,6 +59,9 @@ pub struct Palette {
     pub line: Color,
     pub accent: Color,
     pub primary_foreground: Color,
+    /// The one commit button's fill. A theme without it uses `ink`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<Color>,
     pub working: Color,
     pub needs: Color,
     pub failed: Color,
@@ -88,10 +91,11 @@ impl Palette {
         self.added.unwrap_or(self.working)
     }
 
-    /// Selected text. A theme without `selection` uses `raised`.
+    /// Selected text. A theme without `selection` uses `accent`: the kit draws a selection at 30%
+    /// alpha, where `raised` over the `raised` fill of a box shows nothing.
     #[must_use]
     pub fn selection(&self) -> Color {
-        self.selection.unwrap_or(self.raised)
+        self.selection.unwrap_or(self.accent)
     }
 
     /// Fields and other inputs. A theme without `input` uses `line`.

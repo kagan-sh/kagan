@@ -1,4 +1,4 @@
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -11,7 +11,7 @@ use serde_json::json;
 use super::Kagan;
 use super::pages::set_flag;
 use super::row::{Group, Row, group, row, save, switch};
-use crate::kagan::controls::control;
+use crate::kagan::controls::{chosen, control};
 use crate::theme::radius_md;
 use crate::ui_registry::Facts;
 
@@ -71,7 +71,7 @@ pub(super) fn branch_group(kagan: &Kagan, cx: &App) -> Group {
     group("branches", "Branches", vec![prefix])
 }
 
-pub(super) fn general(agent: bool, notify: NotifyLevel, confirm_archive: bool) -> Group {
+pub(super) fn general(agent: bool, notify: NotifyLevel, confirm_archive: bool, cx: &App) -> Group {
     group(
         "agents",
         "Agents",
@@ -89,7 +89,7 @@ pub(super) fn general(agent: bool, notify: NotifyLevel, confirm_archive: bool) -
                     },
                 ),
             ),
-            notify_row(notify),
+            notify_row(notify, cx),
             row(
                 "confirm-archive",
                 "Ask before archiving",
@@ -107,7 +107,7 @@ pub(super) fn general(agent: bool, notify: NotifyLevel, confirm_archive: bool) -
     )
 }
 
-pub(super) fn notify_row(level: NotifyLevel) -> Row {
+pub(super) fn notify_row(level: NotifyLevel, cx: &App) -> Row {
     let choices = [
         (NotifyLevel::All, "all", "All"),
         (NotifyLevel::Asks, "asks", "Only when it asks me"),
@@ -129,7 +129,7 @@ pub(super) fn notify_row(level: NotifyLevel) -> Row {
                     );
                 });
             let button = if choice == level {
-                button.primary()
+                chosen(button, cx)
             } else {
                 button.outline()
             };
@@ -160,8 +160,9 @@ pub(super) fn agents(
     agent: bool,
     notify: NotifyLevel,
     confirm_archive: bool,
+    cx: &App,
 ) -> Group {
-    let mut group = general(agent, notify, confirm_archive);
+    let mut group = general(agent, notify, confirm_archive, cx);
     let mut rules = row(
         "agent-rules",
         "Agent rules",
@@ -199,7 +200,7 @@ pub(super) fn copy_on_select_row(on: bool) -> Row {
     row(
         "copy-on-select",
         "Copy on select",
-        "Selecting terminal text copies it.",
+        "Selecting text copies it, in a terminal and in a chat.",
         switch("copy-on-select", "Copy on select", on, |on, _, cx| {
             set_flag(kg_domain::prefs::TERMINAL_COPY_ON_SELECT, on, cx);
         }),

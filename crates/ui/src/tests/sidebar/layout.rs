@@ -630,6 +630,20 @@ fn widening_the_left_overlay_keeps_the_focused_row(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_right_overlay_gives_the_keyboard_to_its_add_tab_when_the_shown_tab_has_no_header(
+    cx: &mut TestAppContext,
+) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_window_resize(window, size(px(800.), px(720.)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, &chord("NewTerminal"));
+    wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
+    assert_eq!(focused_of(cx, window, "right-tab-add"), Some(true));
+}
+
+#[gpui_kit::test]
 fn widening_the_right_overlay_keeps_the_focused_header(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let _asked =

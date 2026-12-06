@@ -546,7 +546,12 @@ impl Kagan {
                         Button::new("new-personal-thread-button")
                             .primary()
                             .label("New Personal thread")
-                            .child(welcome_keycap("welcome-new-keycap", &NewThread, cx))
+                            .child(welcome_keycap(
+                                "welcome-new-keycap",
+                                &NewThread,
+                                cx.theme().primary_foreground,
+                                cx,
+                            ))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.new_personal_thread(window, cx);
                             })),
@@ -557,7 +562,12 @@ impl Kagan {
                         Button::new("welcome-add-project-button")
                             .outline()
                             .label("Add project…")
-                            .child(welcome_keycap("welcome-add-keycap", &AddProject, cx))
+                            .child(welcome_keycap(
+                                "welcome-add-keycap",
+                                &AddProject,
+                                cx.theme().muted_foreground,
+                                cx,
+                            ))
                             .on_click(dispatch(AddProject)),
                     )),
             )
@@ -575,18 +585,26 @@ impl Kagan {
             .gap_3()
             .type_body(cx)
             .text_color(cx.theme().muted_foreground)
-            .child(crate::brand::mark(crate::theme::brand_color(cx), 40.))
+            .child(crate::brand::mark(
+                cx.theme().muted_foreground.opacity(WELCOME_MARK_FADE),
+                40.,
+            ))
             .child(text)
             .into_any_element()
     }
 }
 
-fn welcome_keycap(id: &'static str, action: &dyn Action, cx: &App) -> impl IntoElement {
+fn welcome_keycap(
+    id: &'static str,
+    action: &dyn Action,
+    color: gpui_kit::Hsla,
+    cx: &App,
+) -> impl IntoElement {
     let text = bound_keys(action, cx);
     div()
         .id(id)
         .ui_container()
         .aria_label(SharedString::from(text.clone()))
-        .text_color(cx.theme().muted_foreground)
+        .text_color(color)
         .child(text)
 }

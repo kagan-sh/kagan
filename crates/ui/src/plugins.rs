@@ -1,6 +1,6 @@
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, KeyBinding, Subscription};
-use kg_domain::PluginId;
-use kg_plugins::keys::{conflict, sequence, window_keys};
+use kg_domain::{PluginId, conflict};
+use kg_plugins::keys::{sequence, window_keys};
 use kg_plugins::{CommandWhen, PluginHost, RunCommand};
 
 use crate::kagan::CONTEXT;

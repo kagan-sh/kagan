@@ -319,15 +319,6 @@ pub enum ThreadOp {
         #[arg(long)]
         timeout_ms: u64,
     },
-    /// What this thread's children recorded and this thread has not read yet, oldest first
-    Inbox {
-        #[arg(env = "KG_THREAD_ID")]
-        id: ThreadId,
-        /// Block up to this many milliseconds for at least one outcome
-        #[arg(long)]
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        wait_ms: Option<u64>,
-    },
     /// Raise a question for the person. The answer arrives as `answered`
     Ask {
         #[arg(env = "KG_THREAD_ID")]
