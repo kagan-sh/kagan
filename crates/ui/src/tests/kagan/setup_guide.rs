@@ -56,6 +56,13 @@ fn the_guide_offers_the_one_filled_action_and_the_welcome_buttons_wait(cx: &mut 
         filled_with(cx, window, &format!("setup-guide-step-{next}"), fill),
         "step {next} is the guide's one filled action"
     );
+    let later = (next + 1..=4).find(|step| shows(cx, window, &format!("setup-guide-step-{step}")));
+    if let Some(later) = later {
+        assert!(
+            !filled_with(cx, window, &format!("setup-guide-step-{later}"), fill),
+            "step {later} is not a second filled action"
+        );
+    }
 
     click(cx, window, "setup-guide-dismiss");
     cx.run_until_parked();

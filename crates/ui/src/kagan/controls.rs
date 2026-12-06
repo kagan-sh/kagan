@@ -349,24 +349,10 @@ pub(super) fn text_width(
 
 // A chosen choice among a short fixed set draws the "Run as" segment look, never the action fill,
 // so a choice cannot be mistaken for the one commit button.
-pub(super) fn chosen_variant() -> ButtonVariant {
-    ButtonVariant::Secondary
-}
-
 pub(super) fn chosen(button: Button, cx: &App) -> Button {
     button
-        .with_variant(chosen_variant())
+        .with_variant(ButtonVariant::Secondary)
         .border_1()
         .border_color(cx.theme().border)
         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{ButtonVariant, chosen_variant};
-
-    #[test]
-    fn a_chosen_short_set_takes_the_raised_look_not_the_action() {
-        assert_eq!(chosen_variant(), ButtonVariant::Secondary);
-    }
 }

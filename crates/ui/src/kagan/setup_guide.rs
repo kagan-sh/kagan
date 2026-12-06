@@ -171,8 +171,10 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
         let hint = index == 0 && agent_missing;
         let state = if done {
             Step::Done
+        } else if next {
+            Step::Next
         } else {
-            Step::Action { filled: next }
+            Step::Later
         };
         next = next && done;
         body = body.child(step(index, title, note, action, state, hint, cx));
@@ -225,7 +227,8 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
 #[derive(Clone, Copy)]
 enum Step {
     Done,
-    Action { filled: bool },
+    Next,
+    Later,
 }
 
 fn step(
@@ -238,7 +241,7 @@ fn step(
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
     let done = matches!(state, Step::Done);
-    let filled = matches!(state, Step::Action { filled: true });
+    let filled = matches!(state, Step::Next);
     let muted = cx.theme().muted_foreground;
     let mark = if done {
         Icon::new(IconName::Check)
