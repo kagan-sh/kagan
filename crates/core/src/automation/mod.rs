@@ -122,22 +122,7 @@ pub(crate) async fn run(
                 .await?;
             OpResult::Automations(rows)
         }
-        AutomationOp::Open { project_id } => {
-            // A page for a named project would silently fall back to another one.
-            if let Some(project_id) = &project_id {
-                let lookup = project_id.clone();
-                database
-                    .call(move |store| store.project(&lookup))
-                    .await?
-                    .ok_or_else(|| missing("project", project_id))?;
-            }
-            this.update(cx, |_, cx| {
-                cx.emit(crate::WorkspaceEvent::Automations(project_id));
-                cx.notify();
-            })
-            .map_err(workspace::closed)?;
-            OpResult::Done
-        }
+        AutomationOp::Open { project_id } => open(this, &database, project_id, cx).await?,
     };
     if changes {
         Workspace::refresh(this, cx).await?;
@@ -183,6 +168,28 @@ impl Change {
             || self.cron.is_some()
             || self.in_minutes.is_some()
     }
+}
+
+// A page for a named project would silently fall back to another one, so the id is checked here.
+async fn open(
+    this: &WeakEntity<Workspace>,
+    database: &Database,
+    project_id: Option<ProjectId>,
+    cx: &mut AsyncApp,
+) -> Result<OpResult> {
+    if let Some(project_id) = &project_id {
+        let lookup = project_id.clone();
+        database
+            .call(move |store| store.project(&lookup))
+            .await?
+            .ok_or_else(|| missing("project", project_id))?;
+    }
+    this.update(cx, |_, cx| {
+        cx.emit(crate::WorkspaceEvent::Automations(project_id));
+        cx.notify();
+    })
+    .map_err(workspace::closed)?;
+    Ok(OpResult::Done)
 }
 
 async fn delete(

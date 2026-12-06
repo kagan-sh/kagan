@@ -455,7 +455,7 @@ impl Render for Page {
                             }),
                     ),
             )
-            .children(self.form.as_ref().map(|form| {
+            .children(self.form.as_ref().map(|_| {
                 h_flex()
                     .id("automation-actions")
                     .ui_container()
@@ -464,7 +464,7 @@ impl Render for Page {
                     .pt(px(space(SpaceStep::Sm, cx)))
                     .border_t_1()
                     .border_color(cx.theme().border)
-                    .child(form.actions(cx))
+                    .child(Form::actions(cx))
             }))
     }
 }

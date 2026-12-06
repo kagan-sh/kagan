@@ -287,9 +287,10 @@ An automation is a named text, a program line, a time, and a folder, that starts
 
 ### `Open`
 
-- **Allowed when**: always [book:cli]. The page opens with a new automation form for the project when one is named and the window is shown, opening the window if it is closed [decision 344].
+- **Allowed when**: always, and the project named, if any, exists [book:cli]. The page opens with a new automation form for the project when one is named and the window is shown, opening the window if it is closed [decision 344].
 - **Changes**: nothing but the page.
 - **Shows**: the automations page [decision 344].
+- **Refused when**: a missing project — `not-found` [op/].
 
 ### Due run (no operation)
 

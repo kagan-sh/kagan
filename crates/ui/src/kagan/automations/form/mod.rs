@@ -329,7 +329,7 @@ impl Form {
 
     // The form's one commit pair, pinned to the page's foot so it stays in view while the fields
     // above it scroll.
-    pub(super) fn actions(&self, cx: &mut Context<Page>) -> AnyElement {
+    pub(super) fn actions(cx: &mut Context<Page>) -> AnyElement {
         h_flex()
             .w_full()
             .max_w(px(720.))

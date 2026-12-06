@@ -19,7 +19,7 @@ use gpui_kit::{
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
     div, px,
 };
-use kg_domain::{Op, ThemeOp};
+use kg_domain::{AutomationOp, Op, ThemeOp};
 
 impl Kagan {
     // The sidebar lists its rows while building the columns, so the row's handle is there now.
@@ -152,6 +152,10 @@ impl Kagan {
 }
 
 impl Render for Kagan {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the window's one element tree with its whole key list"
+    )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let main = self.center_body(window, cx);
         self.fit_to_window(window, cx);
@@ -221,7 +225,7 @@ impl Render for Kagan {
             }))
             .on_action(cx.listener(|_, _: &super::OpenAutomations, _, cx| {
                 super::dispatch::logged(
-                    kg_domain::Op::Automation(kg_domain::AutomationOp::Open { project_id: None }),
+                    Op::Automation(AutomationOp::Open { project_id: None }),
                     cx,
                 );
             }))
