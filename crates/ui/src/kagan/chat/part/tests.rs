@@ -595,34 +595,40 @@ fn a_turn_that_ends_is_the_same_group_and_keeps_the_persons_choice() {
 }
 
 #[test]
-fn a_message_stays_outside_the_group_and_the_work_after_it_joins_it_again() {
+fn a_message_closes_the_group_above_it_and_the_work_after_opens_one_below() {
     let mut transcript = Transcript::default();
     transcript.absorb(&event(1, EventKind::TurnStarted));
     transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
     transcript.absorb(&said(3, Role::Agent, "one moment"));
     transcript.absorb(&tool(4, ToolKind::Execute, ToolStatus::Completed));
-    assert_eq!(transcript.rows.len(), 2, "group, message");
-    assert!(
-        matches!(transcript.rows[1].kind, RowKind::Message { .. }),
-        "the agent's message stays in view"
-    );
-    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
-        panic!("the turn's group");
+    assert_eq!(transcript.rows.len(), 3, "group, message, group");
+    let RowKind::Turn(first) = &transcript.rows[0].kind else {
+        panic!("the run before the message");
     };
     assert_eq!(
-        turn.members.len(),
-        2,
-        "the work after the message is a step of the same group"
+        first.state,
+        GroupState::RunEnded,
+        "the message ends the run above it"
     );
+    assert_eq!(first.members.len(), 1);
     assert_eq!(
-        turn.state,
-        GroupState::Open,
-        "the group works again after the message"
+        first.to,
+        Timestamp(3000),
+        "the run ends at the message, not at the work after it"
     );
+    assert!(
+        matches!(transcript.rows[1].kind, RowKind::Message { .. }),
+        "the agent's message stays in view, in time order"
+    );
+    let RowKind::Turn(second) = &transcript.rows[2].kind else {
+        panic!("the run after the message");
+    };
+    assert_eq!(second.state, GroupState::Open, "the new run is live");
+    assert_eq!(second.members.len(), 1);
     assert_eq!(
-        turn.to,
+        second.from,
         Timestamp(4000),
-        "the group spans the work after the message"
+        "a group after a message starts at its own first step"
     );
     transcript.absorb(&event(
         5,
@@ -631,13 +637,122 @@ fn a_message_stays_outside_the_group_and_the_work_after_it_joins_it_again() {
             error: None,
         },
     ));
-    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
-        panic!("the second group");
+    let RowKind::Turn(first) = &transcript.rows[0].kind else {
+        panic!("the run before the message");
     };
     assert_eq!(
-        turn.state,
-        GroupState::Ended(TurnOutcome::Completed),
-        "the turn's group closes with it"
+        first.state,
+        GroupState::RunEnded,
+        "the turn's end settles only its last group"
+    );
+    let RowKind::Turn(second) = &transcript.rows[2].kind else {
+        panic!("the run after the message");
+    };
+    assert_eq!(second.state, GroupState::Ended(TurnOutcome::Completed));
+    assert_eq!(
+        second.to,
+        Timestamp(5000),
+        "the last run ends with the turn"
+    );
+}
+
+#[test]
+fn a_persons_message_closes_the_group_above_it_like_the_agents() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
+    transcript.absorb(&said(3, Role::User, "wait, one more thing"));
+    transcript.absorb(&tool(4, ToolKind::Execute, ToolStatus::Completed));
+    assert_eq!(transcript.rows.len(), 3, "group, message, group");
+    let RowKind::Turn(first) = &transcript.rows[0].kind else {
+        panic!("the run before the person's message");
+    };
+    assert_eq!(first.state, GroupState::RunEnded);
+    assert_eq!(
+        first.to,
+        Timestamp(3000),
+        "the run ends at the person's message, not at the work after it"
+    );
+    let RowKind::Message { role, .. } = &transcript.rows[1].kind else {
+        panic!("the person's message stays in view, in time order");
+    };
+    assert_eq!(*role, Role::User);
+    let RowKind::Turn(second) = &transcript.rows[2].kind else {
+        panic!("the run after the person's message");
+    };
+    assert_eq!(second.state, GroupState::Open, "the new run is live");
+    assert_eq!(second.from, Timestamp(4000));
+}
+
+// The `Working…` line shows only while nothing live is the last row, so one busy mark is the most
+// the transcript ever shows. A step after a message opens a group below it and takes that line away.
+#[test]
+fn the_working_line_and_a_live_group_never_show_together() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
+    transcript.absorb(&said(3, Role::Agent, "one moment"));
+    assert!(
+        !transcript.live_last(),
+        "right after a message nothing live is last, so the line is the one mark"
+    );
+    assert!(
+        !transcript.rows.iter().any(|row| matches!(
+            &row.kind,
+            RowKind::Turn(turn) if turn.state == GroupState::Open
+        )),
+        "the message left no live group behind it"
+    );
+    transcript.absorb(&tool(4, ToolKind::Execute, ToolStatus::Completed));
+    assert!(
+        transcript.live_last(),
+        "the new run is last and takes the line away"
+    );
+    let open: Vec<usize> = transcript
+        .rows
+        .iter()
+        .enumerate()
+        .filter(
+            |(_, row)| matches!(&row.kind, RowKind::Turn(turn) if turn.state == GroupState::Open),
+        )
+        .map(|(index, _)| index)
+        .collect();
+    assert_eq!(
+        open,
+        [transcript.rows.len() - 1],
+        "one live group, and it is the last row"
+    );
+}
+
+#[test]
+fn a_turn_end_settles_only_its_last_group() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
+    transcript.absorb(&said(3, Role::Agent, "one moment"));
+    transcript.absorb(&tool(4, ToolKind::Execute, ToolStatus::Completed));
+    transcript.absorb(&event(
+        5,
+        EventKind::TurnEnded {
+            outcome: TurnOutcome::Completed,
+            error: None,
+        },
+    ));
+    let states: Vec<GroupState> = transcript
+        .rows
+        .iter()
+        .filter_map(|row| match &row.kind {
+            RowKind::Turn(turn) => Some(turn.state),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        states,
+        [
+            GroupState::RunEnded,
+            GroupState::Ended(TurnOutcome::Completed)
+        ],
+        "the earlier run keeps its run's end, and the last takes the turn's"
     );
 }
 
@@ -871,6 +986,63 @@ fn a_reload_of_the_stored_events_draws_the_same_rows() {
         panic!("the turn's one group");
     };
     assert_eq!(turn.members.len(), 2, "one thought step per id");
+}
+
+// The live stream writes a message in chunks; the log writes one stream's run as one event. The
+// rows must come out the same: a message closes the group above it, and the work after opens one.
+#[test]
+fn a_reload_draws_the_groups_a_live_turn_drew() {
+    let live = vec![
+        event(1, EventKind::TurnStarted),
+        tool(2, ToolKind::Execute, ToolStatus::Completed),
+        said_as(3, "msg_a", "one"),
+        said_as(4, "msg_a", " moment"),
+        tool(5, ToolKind::Execute, ToolStatus::Completed),
+        event(
+            6,
+            EventKind::TurnEnded {
+                outcome: TurnOutcome::Completed,
+                error: None,
+            },
+        ),
+    ];
+    let stored = stored(&live);
+    assert_eq!(
+        stored.len(),
+        5,
+        "the log wrote the message's chunks as one event"
+    );
+    let outline = |events: &[Event]| {
+        let mut transcript = Transcript::default();
+        for event in events {
+            transcript.absorb(event);
+        }
+        transcript
+            .rows
+            .iter()
+            .map(|row| {
+                let state = match &row.kind {
+                    RowKind::Turn(turn) => Some(turn.state),
+                    _ => None,
+                };
+                (row.id, state)
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        outline(&live),
+        outline(&stored),
+        "a reload draws the same rows as the live stream"
+    );
+    assert_eq!(
+        outline(&stored),
+        [
+            (2, Some(GroupState::RunEnded)),
+            (3, None),
+            (5, Some(GroupState::Ended(TurnOutcome::Completed))),
+        ],
+        "the run above the message ended, and the one below took the turn's end"
+    );
 }
 
 // The core's `joined` merges only a run of one stream's chunks, so this is what the log holds.
@@ -1205,33 +1377,28 @@ fn thought_as(seq: u64, id: &str, text: &str) -> Event {
     )
 }
 
-// A message ends the run of work before it, and more of a step already in the fold is that work
-// going on: the group says `Working` again rather than `Worked for` while its own step streams.
+// A message ends the run of work before it, and a chunk of a step already in that group joins the
+// step where it started: it never reopens the run or moves the group below the message.
 #[test]
-fn work_in_an_ended_run_takes_the_group_back_to_working() {
+fn work_in_an_ended_run_stays_in_the_group_it_started_in() {
     let mut transcript = Transcript::default();
     transcript.absorb(&event(1, EventKind::TurnStarted));
     transcript.absorb(&thought_as(2, "msg_b", " first"));
     transcript.absorb(&said_as(3, "msg_a", "one moment"));
-    let gone = |transcript: &Transcript| match &transcript.rows[0].kind {
-        RowKind::Turn(turn) => turn.state,
-        _ => panic!("the turn's group"),
-    };
-    assert_eq!(
-        gone(&transcript),
-        GroupState::RunEnded,
-        "the message ends it"
-    );
     transcript.absorb(&thought_as(4, "msg_b", " second"));
-    assert_eq!(
-        gone(&transcript),
-        GroupState::Open,
-        "a chunk of a step already in the fold is work landing in it"
-    );
     let RowKind::Turn(turn) = &transcript.rows[0].kind else {
         panic!("the turn's group");
     };
-    assert_eq!(turn.to, Timestamp(4000), "the group's span moves with it");
+    assert_eq!(
+        turn.state,
+        GroupState::RunEnded,
+        "a chunk of a step already in the group is not a new run"
+    );
+    assert_eq!(
+        turn.to,
+        Timestamp(3000),
+        "the group keeps the message's time"
+    );
     let RowKind::Thought(step) = &turn.members[0].kind else {
         panic!("the thought step");
     };
@@ -1242,11 +1409,19 @@ fn work_in_an_ended_run_takes_the_group_back_to_working() {
     transcript.absorb(&thought(2, " first"));
     transcript.absorb(&said_as(3, "msg_a", "one moment"));
     transcript.absorb(&thought(4, " second"));
+    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
+        panic!("the turn's group");
+    };
     assert_eq!(
-        gone(&transcript),
-        GroupState::Open,
-        "a no-id thought joining the step in hand is that work too"
+        turn.state,
+        GroupState::RunEnded,
+        "a no-id thought joining the step in hand is no new run either"
     );
+    assert_eq!(turn.to, Timestamp(3000));
+    let RowKind::Thought(step) = &turn.members[0].kind else {
+        panic!("the thought step");
+    };
+    assert_eq!(step.text, " first second");
 }
 
 #[test]
@@ -1270,27 +1445,63 @@ fn a_thought_without_an_id_joins_the_step_in_hand() {
 }
 
 #[test]
-fn a_message_ends_the_run_before_it_while_its_group_sits_above_another() {
+fn a_message_ends_the_run_of_the_group_above_it() {
     let mut transcript = Transcript::default();
     transcript.absorb(&event(1, EventKind::TurnStarted));
     transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
     transcript.absorb(&said_as(3, "msg_a", "one moment"));
     transcript.absorb(&tool(4, ToolKind::Execute, ToolStatus::Completed));
     transcript.absorb(&said_as(5, "msg_b", "and another"));
-    assert_eq!(transcript.rows.len(), 3, "group, and two messages");
-    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
-        panic!("the turn's group");
+    assert_eq!(transcript.rows.len(), 4, "group, message, group, message");
+    for (index, to) in [(0, 3000), (2, 5000)] {
+        let RowKind::Turn(turn) = &transcript.rows[index].kind else {
+            panic!("the run at {index}");
+        };
+        assert_eq!(
+            turn.state,
+            GroupState::RunEnded,
+            "each message ends the run above it"
+        );
+        assert_eq!(
+            turn.to,
+            Timestamp(to),
+            "the run at {index} ends at its own message"
+        );
+    }
+}
+
+#[test]
+fn a_chunk_after_a_message_never_reopens_or_moves_the_group() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&thought_as(2, "msg_b", " one"));
+    transcript.absorb(&said_as(3, "msg_a", "hi"));
+    transcript.absorb(&tool(4, ToolKind::Execute, ToolStatus::Completed));
+    transcript.absorb(&thought_as(5, "msg_b", " two"));
+    transcript.absorb(&said_as(6, "msg_a", " there"));
+    assert_eq!(transcript.rows.len(), 3, "group, message, group");
+    let RowKind::Turn(first) = &transcript.rows[0].kind else {
+        panic!("the run before the message");
     };
     assert_eq!(
-        turn.state,
+        first.state,
         GroupState::RunEnded,
-        "a message ends the run of work it follows, wherever the group sits"
+        "the chunk joins the step without reopening its run"
     );
-    assert_eq!(
-        turn.to,
-        Timestamp(5000),
-        "the run ends where the second message starts"
-    );
+    assert_eq!(first.to, Timestamp(3000), "the group keeps its end");
+    let RowKind::Thought(step) = &first.members[0].kind else {
+        panic!("the thought step");
+    };
+    assert_eq!(step.text, " one two", "the chunk stays where it started");
+    let RowKind::Message { text, .. } = &transcript.rows[1].kind else {
+        panic!("the message");
+    };
+    assert_eq!(text, "hi there", "the message's chunk joins its own row");
+    let RowKind::Turn(second) = &transcript.rows[2].kind else {
+        panic!("the run after the message");
+    };
+    assert_eq!(second.state, GroupState::Open, "the newer run is untouched");
+    assert_eq!(second.members.len(), 1);
 }
 
 #[test]
