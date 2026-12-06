@@ -108,6 +108,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     bind("OpenSettings", "kagan::OpenSettings", "secondary-,", "Settings", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
     bind("OpenUsage", "kagan::OpenUsage", "secondary-alt-u", "Provider usage", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind("OpenSkills", "kagan::OpenSkills", "secondary-alt-k", "Skills", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
+    bind("OpenAutomations", "kagan::OpenAutomations", "secondary-alt-a", "Automations", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind("UseProjectFolder", "kagan::UseProjectFolder", "secondary-alt-p", "Project folder", (ShortcutScope::Window, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
     bind("UseWorktreeFolder", "kagan::UseWorktreeFolder", "secondary-alt-w", "New worktree", (ShortcutScope::Window, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
     bind("RetryBranches", "kagan::RetryBranches", "secondary-alt-r", "Retry branches", (ShortcutScope::Window, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),

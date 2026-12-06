@@ -81,6 +81,15 @@ pub(super) enum Event {
     NewPlugin,
     Settings,
     Archived,
+    Automations,
+}
+
+/// The window's own pages, each drawn in the center.
+#[derive(Default)]
+pub(super) struct Pages {
+    pub(super) archived: bool,
+    pub(super) skills: bool,
+    pub(super) automations: bool,
 }
 
 // What the window shows, read for each frame, so the sidebar keeps no copy of it.
@@ -89,8 +98,7 @@ pub(super) struct Shows {
     pub(super) page: Option<(PluginId, String)>,
     pub(super) project: Option<ProjectId>,
     pub(super) tool: Option<PluginId>,
-    pub(super) archived: bool,
-    pub(super) skills: bool,
+    pub(super) pages: Pages,
     pub(super) in_settings: bool,
     pub(super) waiting: Option<usize>,
 }

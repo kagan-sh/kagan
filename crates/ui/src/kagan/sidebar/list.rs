@@ -197,7 +197,7 @@ struct Scope<'a> {
 pub(super) fn sidebar_rows(sidebar: &Sidebar, shows: &Shows, cx: &App) -> Vec<Row> {
     let listing = &sidebar.listing;
     let suffixes = parent_suffixes(&listing.projects);
-    let on_screen = if shows.page.is_some() || shows.archived {
+    let on_screen = if shows.page.is_some() || shows.pages.archived {
         None
     } else {
         shows.thread.clone()
@@ -321,7 +321,7 @@ fn mark_descendants(
 }
 
 fn project_selected(sidebar: &Sidebar, shows: &Shows, id: &ProjectId) -> bool {
-    if shows.page.is_some() || shows.archived || shows.thread.is_some() {
+    if shows.page.is_some() || shows.pages.archived || shows.thread.is_some() {
         return false;
     }
     sidebar.chosen() == Some(id)

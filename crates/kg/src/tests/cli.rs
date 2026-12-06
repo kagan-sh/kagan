@@ -3,8 +3,8 @@ use std::path::PathBuf;
 
 use kg_domain::{
     AutomationId, AutomationOp, ConfigOp, DiffOp, DiffQuery, DiffScope, EnvironmentSpec, Metadata,
-    Op, OpError, OpResult, PluginId, PluginOp, ProgramOp, ProjectId, ProjectSection, SavedPromptId,
-    SavedPromptOp, SectionId, SectionOp, SettingsOp, SkillOp, TerminalOp, ThreadId, ThreadOp,
+    Op, OpError, OpResult, PluginId, PluginOp, ProgramOp, ProjectId, SavedPromptId, SavedPromptOp,
+    SectionId, SectionOp, SettingsOp, SkillOp, TerminalOp, ThreadId, ThreadOp,
 };
 use serde_json::{Value, json};
 
@@ -648,7 +648,7 @@ fn cli_automations_parse_next_to_thread() {
             "prj_1",
             "--program",
             "claude",
-            "--minutes",
+            "--every",
             "15"
         ]),
         Op::Automation(AutomationOp::Add {
@@ -656,8 +656,14 @@ fn cli_automations_parse_next_to_thread() {
             body: "ping".into(),
             project_id: project,
             program: "claude".into(),
-            minutes: Some(15),
+            link: kg_domain::Link::Terminal,
+            every: Some(15),
+            daily: None,
+            weekdays: None,
+            cron: None,
             in_minutes: None,
+            environment: kg_domain::EnvironmentSpec::ProjectDefault,
+            options: Vec::new(),
         })
     );
     assert_eq!(
@@ -694,8 +700,14 @@ fn cli_automations_parse_next_to_thread() {
             body: "ping".into(),
             project_id: ProjectId("prj_1".into()),
             program: "codex".into(),
-            minutes: None,
+            link: kg_domain::Link::Terminal,
+            every: None,
+            daily: None,
+            weekdays: None,
+            cron: None,
             in_minutes: Some(5),
+            environment: kg_domain::EnvironmentSpec::ProjectDefault,
+            options: Vec::new(),
         })
     );
     // One unit for a one-time run: minutes from now, as the window has it.
@@ -1031,12 +1043,11 @@ fn cli_saved_prompt_edit_takes_the_id_then_the_title_and_text() {
 }
 
 #[test]
-fn cli_settings_project_can_open_its_automations() {
+fn cli_settings_project_opens_a_project_page() {
     assert_eq!(
-        parse(&["settings", "project", "prj_1", "--section", "automations"]),
+        parse(&["settings", "project", "prj_1"]),
         Op::Settings(SettingsOp::Project {
             id: ProjectId("prj_1".into()),
-            section: Some(ProjectSection::Automations),
         })
     );
 }

@@ -11,7 +11,7 @@ use gpui_kit::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     WeakEntity, div, px,
 };
-use kg_domain::{Op, Project, ProjectId, ProjectKind, ProjectSection, SettingsOp, ThreadId};
+use kg_domain::{AutomationOp, Op, Project, ProjectId, ProjectKind, SettingsOp, ThreadId};
 
 use super::rows::icon_command;
 use crate::kagan::{ArchiveThread, ThreadActions};
@@ -209,12 +209,7 @@ pub(super) fn thread_controls(
     Some(controls.into_any_element())
 }
 
-fn project_page_item(
-    project: &ProjectId,
-    id: &'static str,
-    label: &'static str,
-    section: Option<ProjectSection>,
-) -> PopupMenuItem {
+fn project_page_item(project: &ProjectId, id: &'static str, label: &'static str) -> PopupMenuItem {
     let project = project.clone();
     PopupMenuItem::element(move |_, _| {
         div()
@@ -229,7 +224,27 @@ fn project_page_item(
         crate::kagan::dispatch::logged(
             Op::Settings(SettingsOp::Project {
                 id: project.clone(),
-                section,
+            }),
+            cx,
+        );
+    })
+}
+
+fn project_automations_item(project: &ProjectId) -> PopupMenuItem {
+    let project = project.clone();
+    PopupMenuItem::element(move |_, _| {
+        div()
+            .id("project-automations-menu")
+            .ui_observe_as(Facts {
+                role: Role::MenuItem,
+                ..Facts::button("Automations…")
+            })
+            .child("Automations…")
+    })
+    .on_click(move |_, _, cx| {
+        crate::kagan::dispatch::logged(
+            Op::Automation(AutomationOp::Open {
+                project_id: Some(project.clone()),
             }),
             cx,
         );
@@ -241,13 +256,8 @@ pub(super) fn project_menu(
     project: ProjectId,
     view: WeakEntity<Sidebar>,
 ) -> PopupMenu {
-    let settings = project_page_item(&project, "project-settings", "Project settings…", None);
-    let automations = project_page_item(
-        &project,
-        "project-automations-menu",
-        "Automations…",
-        Some(ProjectSection::Automations),
-    );
+    let settings = project_page_item(&project, "project-settings", "Project settings…");
+    let automations = project_automations_item(&project);
     let rules_view = view.clone();
     let rules_project = project.clone();
     menu.item(settings)

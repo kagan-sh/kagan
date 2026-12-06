@@ -3,7 +3,9 @@ pub(crate) mod tests;
 use gpui_kit::{App, Context, Entity, WeakFocusHandle, Window};
 
 use super::settings;
-use super::{Kagan, Shown, archived, changes::Changes, layout::Panes, review, skills, surface};
+use super::{
+    Kagan, Shown, archived, automations, changes::Changes, layout::Panes, review, skills, surface,
+};
 use kg_domain::ThreadId;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,6 +34,7 @@ pub(super) enum Center {
     Archived(archived::List),
     Skills(skills::Open),
     Project(Entity<settings::project::Page>),
+    Automations(Entity<automations::Page>),
 }
 
 struct Pending {

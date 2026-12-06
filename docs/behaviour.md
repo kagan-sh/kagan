@@ -251,14 +251,28 @@ A thread is one program running in one environment, with a status (`pending`, `i
 
 ## Automation
 
-An automation is a named text, a program line, and a time, that starts a thread in one project [CONTEXT] [decision 236]. The time is an interval of 1 to 1440 whole minutes, or one time to run once. It does not run while kagan is quit. The project page lists each automation and the thread each run started [decision 236].
+An automation is a named text, a program line, a time, and a folder, that starts a thread in one project [CONTEXT] [decision 236] [decision 328]. The time is every N whole minutes (1 to 1440), every day or every weekday at a local clock time, a five-point cron expression in local time, or once at a time. Each run starts a thread with the program line and the agent options it names, then sends the text once the program is running. A chat run (`--link acp`) sets the options before the first message, as `kg thread run` does. The automations page lists every automation with its project, time, program, folder, next run and last result; it can pause, resume, run now, edit, delete, and open each run's thread. It does not run while kagan is quit.
 
 ### `Add`
 
-- **Allowed when**: the project exists, the program line parses, and the time is either whole minutes between runs, from 1 to 1440, or one run that many whole minutes from now, from 1 to 1440 [op/] [decision 236] [decision 260].
-- **Changes**: saves the automation on that project. An interval is first due one interval after it is saved. A one-time automation is due that many minutes after it is saved [decision 260]. A run that does not start keeps its reason as `lastError` on the automation, and its row says `Last start failed: <reason>`, until a run starts. The thread runs in the project folder [decision 236]. A due interval whose last three runs in a row all ended in an error does not start a thread: it pauses instead, and the activity log gets one line, `Automation “X” paused: 3 runs failed in a row` [decision 257].
+- **Allowed when**: the project exists, the name and text are not empty, the program line parses, exactly one time flag is given, the time is valid, a cron expression parses, and options are either empty or on a chat thread whose program speaks ACP [op/] [decision 328].
+- **Changes**: saves the automation on that project. An interval is first due one interval after it is saved; a daily or weekday time is first due at its next clock time; a cron expression at its next matching minute; a one-time run is due that many whole minutes from now [decision 260]. A run in a project folder uses `project-default`; a new worktree, a personal folder, a checkout or an existing environment is stored as the environment it names. A run that does not start keeps its reason as `lastError` on the automation, and its row says `Last start failed: <reason>`, until a run starts. A due interval whose last three runs in a row all ended in an error does not start a thread: it pauses instead, and the activity log gets one line, `Automation “X” paused: 3 runs failed in a row` [decision 257].
 - **Shows**: the automation [book:cli].
-- **Refused when**: an empty name, a name with a control or bidi character (a bidi override or isolate, which reverses the text drawn after it), a name over 120 characters, empty text, text over 1 MiB, an empty program, an unfinished quote, minutes outside 1 to 1440, one-time minutes outside 1 to 1440, both an interval and a time, or neither — `invalid` [op/]. A missing project — `not-found` [op/].
+- **Refused when**: an empty name, a name with a control or bidi character (a bidi override or isolate, which reverses the text drawn after it), a name over 120 characters, empty text, text over 1 MiB, an empty program, an unfinished quote, a time flag that is missing or given twice, minutes outside 1 to 1440, a clock time outside 00:00 to 23:59, a cron expression that does not parse, an option that is not `id=value`, options on a terminal thread, or a chat thread whose program does not speak ACP — `invalid` [op/]. A missing project — `not-found` [op/].
+
+### `Update`
+
+- **Allowed when**: the automation exists, and every field the request names passes the same checks as `Add`, with the stored link, program and options checked after the change [op/] [decision 328].
+- **Changes**: replaces the name, text, program, link, options or folder it names, and leaves the others. Naming a time replaces the time and moves the next run to it; it does not start a run at once. A changed time keeps a paused automation paused. It clears a failed start's reason [decision 328].
+- **Shows**: the automation [book:cli].
+- **Refused when**: a missing automation — `not-found` [op/]. Any check `Add` refuses — `invalid` [op/].
+
+### `Run`
+
+- **Allowed when**: the automation exists and no thread its last run started is still running [decision 328].
+- **Changes**: starts a thread now, with the same program, folder and options, and sends the text. The run is kept as a manual run and the next run does not move. It does not fire while another run of the same automation is running [decision 328].
+- **Shows**: the automation, with the run in its history once the thread is saved [decision 328].
+- **Refused when**: a missing automation — `not-found` [op/]. A last run still running — `invalid` [decision 328].
 
 ### `Pause`, `Resume`
 
@@ -276,12 +290,18 @@ An automation is a named text, a program line, and a time, that starts a thread 
 ### `List`
 
 - **Allowed when**: always [book:cli]. One project when a project is set.
-- **Shows**: each automation, and the thread each run started, oldest first. An interval that has not run yet has no thread [decision 236]. The window's row shows the program, the start of the text, when the next run is due or that it is paused or done, the run count, and opens the last run; it does not list every run's title. An automation whose last three runs in a row ended in an error says so on its row: `3 runs failed in a row`, or `Paused: 3 runs failed in a row` once it has paused [decision 257].
+- **Shows**: each automation, its environment and options, and its runs, oldest first. Each run has its thread, its start time and whether it was manual [decision 328]. The window's row shows the project, the time, the program, the folder, the start of the text, the next run or that it is paused or done, and how the last run ended: running, waiting, done, stopping or failed. Opening it lists the last ten runs with their result and opens each run's thread. An automation whose last three runs in a row ended in an error says so on its row: `3 runs failed in a row`, or `Paused: 3 runs failed in a row` once it has paused [decision 257].
+
+### `Open`
+
+- **Allowed when**: always [book:cli]. The page opens with a new automation form for the project when one is named and the window is shown, opening the window if it is closed [decision 328].
+- **Changes**: nothing but the page.
+- **Shows**: the automations page [decision 328].
 
 ### Due run (no operation)
 
 - **Allowed when**: kagan is open, the automation is not paused, its time is due, and no thread it started still has a running program [decision 236].
-- **Changes**: starts a thread in that project with that program line, then sends the body through the same path as `ThreadOp::Send` once the program has started. Runs of one automation do not overlap. A thread already running is left alone. After a start, the next interval is one interval from that start, so time spent quit does not start a run for every missed interval. A one-time automation does not start another thread after one has been started. A run that does not start, or fails before its thread is saved, waits one more interval, or one minute for a one-time automation, and then tries again. A store read error is reported, and the next tick tries again. Opening kagan starts one run that became due while it was quit [decision 236].
+- **Changes**: starts a thread in the automation's environment with its program line and options, then sends the body through the same path as `ThreadOp::Send` once the program has started. For a chat run, the options are set before the first message. Runs of one automation do not overlap. A thread already running is left alone. After a start, the next run is the next time after that start, so time spent quit does not start a run for every missed interval. A one-time automation does not start another thread after one has been started. A run that does not start, or fails before its thread is saved, waits for its next time, or one minute for a one-time automation, and then tries again. A store read error is reported, and the next tick tries again. Opening kagan starts one run that became due while it was quit [decision 236].
 - **Shows**: the thread on the automation, once a run has started [decision 236].
 
 ## Diagnostics

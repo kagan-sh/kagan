@@ -78,7 +78,8 @@ fn drawn_over(kagan: &Kagan, cx: &App) -> bool {
         | Center::Settings
         | Center::Archived(_)
         | Center::Skills(..)
-        | Center::Project(..) => false,
+        | Center::Project(..)
+        | Center::Automations(..) => false,
     };
     let shown = kagan.shown_thread(cx);
     let waiting = Workspace::global(cx).read(cx).approvals().next().is_some()

@@ -11,9 +11,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, actions, div, px,
 };
 use kg_core::Workspace;
-use kg_domain::{Op, OpResult, Program, ProgramOp, ProjectId, ProjectOp, ProjectSection};
-
-use super::automations::List;
+use kg_domain::{Op, OpResult, Program, ProgramOp, ProjectId, ProjectOp};
 
 use super::group_block;
 use super::row::{Group, Row, group, row};
@@ -44,7 +42,6 @@ pub(in crate::kagan) struct Page {
     close_focus: FocusHandle,
     variables: Entity<Variables>,
     rules: Entity<RulesEditor>,
-    automations: Entity<List>,
     scroll: ScrollHandle,
     kagan: WeakEntity<Kagan>,
     note: Option<SharedString>,
@@ -63,7 +60,6 @@ impl Page {
         let scope = project.clone();
         let variables = cx.new(|cx| Variables::new(Some(scope.clone()), window, cx));
         let rules = cx.new(|cx| RulesEditor::new(Some(scope), window, cx));
-        let automations = cx.new(|cx| List::new(project.clone(), window, cx));
         let mut page = Self {
             project,
             name: SharedString::default(),
@@ -74,7 +70,6 @@ impl Page {
             close_focus: cx.focus_handle().tab_stop(true),
             variables,
             rules,
-            automations,
             scroll: ScrollHandle::new(),
             kagan,
             note: None,
@@ -200,17 +195,6 @@ impl Page {
         )
     }
 
-    // The scroll position is clamped to the page's end when it is drawn, so a large offset lands at
-    // the bottom, where Automations is, without waiting for the page's height.
-    pub(crate) fn reveal(&self, section: ProjectSection) {
-        match section {
-            ProjectSection::Automations => {
-                self.scroll
-                    .set_offset(gpui_kit::point(px(0.), px(-1_000_000.)));
-            }
-        }
-    }
-
     fn groups(&self, cx: &mut Context<Self>) -> Vec<Group> {
         let variables = row(
             "project-variables",
@@ -225,13 +209,6 @@ impl Page {
             self.rules.clone().into_any_element(),
         );
         rules.wide = true;
-        let mut automations = row(
-            "project-automations",
-            "Automations",
-            "A named text, a program, and a time. While kagan is open, a due one starts a thread and sends the text.",
-            self.automations.clone().into_any_element(),
-        );
-        automations.wide = true;
         vec![
             Group {
                 headed: true,
@@ -252,10 +229,6 @@ impl Page {
             Group {
                 headed: true,
                 ..group("project-rules", "Agent rules", vec![rules])
-            },
-            Group {
-                headed: true,
-                ..group("project-automations", "Automations", vec![automations])
             },
         ]
     }

@@ -18,7 +18,7 @@ Commands:
   skill         Find, read and create skills
   open          Open a window
   thread        Threads
-  automation    A named text, a program line, and a time, that starts a thread
+  automation    A named text, a program line, and a time, that starts a thread in a chosen folder
   project       Projects
   program       Programs a new thread can run, as the new-thread picker lists them
   environment   Environments
@@ -1396,16 +1396,19 @@ Options:
 ## `kg automation`
 
 ```text
-A named text, a program line, and a time, that starts a thread
+A named text, a program line, and a time, that starts a thread in a chosen folder
 
 Usage: kg automation [OPTIONS] <COMMAND>
 
 Commands:
   add     Save an automation on a project
+  update  Change an automation. A field left out keeps its value
+  run     Start a thread now. The next run does not move
   pause   Pause an automation. A thread it already started keeps running
   resume  Let a paused automation start threads again
   delete  Remove an automation. A thread it already started keeps running
   list    List automations, and the thread each run started
+  open    Show the automations page, opening the window if it is closed, with a new automation for this project
   help    Print this message or the help of the given subcommand(s)
 
 Options:
@@ -1421,7 +1424,7 @@ Options:
 ```text
 Save an automation on a project
 
-Usage: kg automation add [OPTIONS] --project-id <PROJECT_ID> --program <PROGRAM> <NAME> <BODY>
+Usage: kg automation add [OPTIONS] --project-id <PROJECT_ID> --program <PROGRAM> <--every <EVERY>|--daily <DAILY>|--weekdays <WEEKDAYS>|--cron <CRON>|--in <IN_MINUTES>> <NAME> <BODY>
 
 Arguments:
   <NAME>
@@ -1437,12 +1440,107 @@ Options:
       --program <PROGRAM>
           The program line, such as `claude` or `codex`
 
-      --minutes <MINUTES>
+      --every <EVERY>
           Whole minutes between runs, from 1 to 1440
+
+      --daily <DAILY>
+          Every day at this local clock time, such as 09:00
+
+      --weekdays <WEEKDAYS>
+          Monday to Friday at this local clock time
+
+      --cron <CRON>
+          A five-field cron expression, in local time
 
       --in <IN_MINUTES>
           Run once, this many minutes from now, from 1 to 1440
 
+      --environment <ENVIRONMENT>
+          The folder each run starts in: project-default, personal, worktree[:<base>[:<branch>]], project-on:checkout:<branch>, or reuse:<environment-id>
+          
+          [default: project-default]
+
+      --link <LINK>
+          What runs the program: a terminal, or a chat program's own ACP connection
+
+          Possible values:
+          - terminal: A pty: the program draws its own screen
+          - acp:      The agent protocol on the program's stdin and stdout; the center shows the transcript
+          
+          [default: terminal]
+
+      --option <ID=VALUE>
+          One of the agent's own options to set before its first message, as id=value such as `model=...`; repeat for each. Needs --link acp
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+## `kg automation update`
+
+```text
+Change an automation. A field left out keeps its value
+
+Usage: kg automation update [OPTIONS] <ID>
+
+Arguments:
+  <ID>
+          
+
+Options:
+      --name <NAME>
+          The name it gets
+
+      --text <TEXT>
+          The text to send once the program is running
+
+      --program <PROGRAM>
+          The program line it runs
+
+      --every <EVERY>
+          Whole minutes between runs, from 1 to 1440
+
+      --daily <DAILY>
+          Every day at this local clock time, such as 09:00
+
+      --weekdays <WEEKDAYS>
+          Monday to Friday at this local clock time
+
+      --cron <CRON>
+          A five-field cron expression, in local time
+
+      --in <IN_MINUTES>
+          Run once, this many minutes from now, from 1 to 1440
+
+      --environment <ENVIRONMENT>
+          The folder each run starts in: project-default, personal, worktree[:<base>[:<branch>]], project-on:checkout:<branch>, or reuse:<environment-id>
+
+      --link <LINK>
+          What runs the program: a terminal, or a chat program's own ACP connection
+
+          Possible values:
+          - terminal: A pty: the program draws its own screen
+          - acp:      The agent protocol on the program's stdin and stdout; the center shows the transcript
+
+      --option <ID=VALUE>
+          Replace the agent options with these, as id=value; repeat for each. No option clears them
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+## `kg automation run`
+
+```text
+Start a thread now. The next run does not move
+
+Usage: kg automation run <ID>
+
+Arguments:
+  <ID>
+          
+
+Options:
   -h, --help
           Print help
 ```
@@ -1501,6 +1599,21 @@ Options:
 List automations, and the thread each run started
 
 Usage: kg automation list [OPTIONS]
+
+Options:
+      --project-id <PROJECT_ID>
+          [env: KG_PROJECT_ID=]
+
+  -h, --help
+          Print help
+```
+
+## `kg automation open`
+
+```text
+Show the automations page, opening the window if it is closed, with a new automation for this project
+
+Usage: kg automation open [OPTIONS]
 
 Options:
       --project-id <PROJECT_ID>
@@ -2894,7 +3007,7 @@ Usage: kg settings [OPTIONS] <COMMAND>
 Commands:
   open     Show the settings page, opening the window if it is closed
   plugins  Show the plugin management section
-  project  Show a project's page: its environment variables, default program, agent rules, and automations
+  project  Show a project's page: its environment variables, default program, and agent rules
   help     Print this message or the help of the given subcommand(s)
 
 Options:
@@ -2932,20 +3045,15 @@ Options:
 ## `kg settings project`
 
 ```text
-Show a project's page: its environment variables, default program, agent rules, and automations
+Show a project's page: its environment variables, default program, and agent rules
 
-Usage: kg settings project [OPTIONS] <ID>
+Usage: kg settings project <ID>
 
 Arguments:
   <ID>
           
 
 Options:
-      --section <SECTION>
-          Scroll the page to this section once it is open
-          
-          [possible values: automations]
-
   -h, --help
           Print help
 ```

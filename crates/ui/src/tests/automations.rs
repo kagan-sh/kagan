@@ -1,0 +1,276 @@
+use gpui_kit::TestAppContext;
+use kg_core::Workspace;
+use kg_domain::{
+    Automation, AutomationOp, AutomationTime, EnvironmentSpec, Link, Op, OpResult, ProjectId,
+    ProjectOp,
+};
+
+use crate::tests::kagan::{
+    chord, click, label, open, present, run_shell, thread_record, value_of, wait_until,
+};
+
+fn program() -> &'static str {
+    if cfg!(windows) { "cmd.exe" } else { "/bin/sh" }
+}
+
+fn add(project: &ProjectId, name: &str, every: u16) -> Op {
+    Op::Automation(AutomationOp::Add {
+        name: name.into(),
+        body: "ping".into(),
+        project_id: project.clone(),
+        program: program().into(),
+        link: Link::Terminal,
+        every: Some(every),
+        daily: None,
+        weekdays: None,
+        cron: None,
+        in_minutes: None,
+        environment: EnvironmentSpec::ProjectDefault,
+        options: Vec::new(),
+    })
+}
+
+fn rows(cx: &mut TestAppContext) -> Vec<Automation> {
+    let task = cx.update(|cx| {
+        Workspace::dispatch(Op::Automation(AutomationOp::List { project_id: None }), cx)
+    });
+    match cx.foreground_executor().block_test(task).unwrap() {
+        OpResult::Automations(rows) => rows,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn open_page(cx: &mut TestAppContext, project: Option<ProjectId>) {
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Automation(AutomationOp::Open {
+                project_id: project,
+            }),
+            cx,
+        )
+    })
+    .detach();
+    cx.run_until_parked();
+    cx.run_until_parked();
+}
+
+fn type_into(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle, id: &str, text: &str) {
+    click(cx, window, id);
+    cx.simulate_input(window, text);
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn the_page_lists_three_automations_with_their_next_run_and_last_result(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    let project = ProjectId("prj_kagan".into());
+    for (name, every) in [("Morning", 15), ("Lunch", 30), ("Evening", 60)] {
+        cx.update(|cx| Workspace::dispatch(add(&project, name, every), cx))
+            .detach();
+    }
+    cx.run_until_parked();
+    open_page(cx, None);
+    let saved = rows(cx);
+    assert_eq!(saved.len(), 3);
+    for automation in &saved {
+        let id = format!("automation-{}", automation.id);
+        assert_eq!(label(cx, window, &id), automation.name);
+        assert!(
+            value_of(cx, window, &format!("automation-next-{}", automation.id))
+                .unwrap_or_default()
+                .starts_with("Next"),
+            "the next run is named"
+        );
+        assert_eq!(
+            value_of(cx, window, &format!("automation-last-{}", automation.id)).as_deref(),
+            Some("No run yet")
+        );
+    }
+    assert!(present(cx, window, "automation-new"));
+}
+
+#[gpui_kit::test]
+fn the_form_saves_a_daily_automation_in_the_chosen_folder(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    open_page(cx, Some(ProjectId("prj_kagan".into())));
+    assert!(present(cx, window, "automation-name"), "the form opens");
+    type_into(cx, window, "automation-name", "Morning");
+    type_into(cx, window, "automation-text", "ping");
+    type_into(cx, window, "automation-program", program());
+    click(cx, window, "automation-save");
+    wait_until(cx, |cx| rows(cx).len() == 1);
+    let row = rows(cx).remove(0);
+    assert_eq!(row.name, "Morning");
+    assert_eq!(row.body, "ping");
+    assert_eq!(row.program, program());
+    assert_eq!(row.time, AutomationTime::Daily { hour: 9, minute: 0 });
+    assert_eq!(row.environment, EnvironmentSpec::ProjectDefault);
+    assert!(!present(cx, window, "automation-name"), "the form closes");
+    assert_eq!(
+        label(cx, window, &format!("automation-{}", row.id)),
+        "Morning"
+    );
+}
+
+#[gpui_kit::test]
+fn a_save_without_a_name_says_so_and_keeps_the_form(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    open_page(cx, Some(ProjectId("prj_kagan".into())));
+    click(cx, window, "automation-save");
+    cx.run_until_parked();
+    let note = value_of(cx, window, "automation-note").unwrap_or_default();
+    assert!(note.contains("needs a name"), "{note}");
+    assert!(present(cx, window, "automation-name"));
+    assert!(rows(cx).is_empty());
+}
+
+#[gpui_kit::test]
+fn escape_closes_the_form_and_then_the_page(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    open_page(cx, Some(ProjectId("prj_kagan".into())));
+    assert!(present(cx, window, "automation-name"));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    assert!(!present(cx, window, "automation-name"), "the form closes");
+    assert!(present(cx, window, "automations-close"), "the page stays");
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    assert!(!present(cx, window, "automations-close"), "the page closes");
+}
+
+#[gpui_kit::test]
+fn run_now_records_a_run_and_open_reaches_its_thread(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    click(cx, window, &format!("automation-run-{id}"));
+    wait_until(cx, |cx| !rows(cx)[0].runs.is_empty());
+    let run = rows(cx)[0].runs[0].clone();
+    assert!(run.manual);
+    click(cx, window, &format!("automation-history-{id}"));
+    cx.run_until_parked();
+    click(cx, window, &format!("automation-open-{}", run.thread_id));
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)) == Some(run.thread_id.clone())
+    });
+}
+
+#[gpui_kit::test]
+fn the_thread_menu_starts_a_new_automation_from_that_threads_setup(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let thread = thread_record(cx, &id);
+    cx.simulate_keystrokes(window, &chord("ThreadActions"));
+    cx.run_until_parked();
+    click(cx, window, "thread-new-automation");
+    cx.run_until_parked();
+    assert_eq!(
+        value_of(cx, window, "automation-name").as_deref(),
+        Some(thread.title.as_str())
+    );
+    assert_eq!(
+        value_of(cx, window, "automation-program").as_deref(),
+        Some(thread.provider.as_str())
+    );
+    assert_eq!(
+        value_of(cx, window, "automation-folder").as_deref(),
+        Some("This thread's folder")
+    );
+}
+
+#[gpui_kit::test]
+fn the_project_default_program_fills_the_program_field(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Project(ProjectOp::SetProgram {
+                id: ProjectId("prj_kagan".into()),
+                program: Some(program().into()),
+            }),
+            cx,
+        )
+    })
+    .detach();
+    cx.run_until_parked();
+    open_page(cx, Some(ProjectId("prj_kagan".into())));
+    assert_eq!(
+        value_of(cx, window, "automation-program").as_deref(),
+        Some(program())
+    );
+}
+
+// The window cannot be resized offscreen without OS input, so narrow is a test: every control the
+// page and its form draw stays inside the narrowest window the app allows.
+#[gpui_kit::test]
+fn the_page_and_its_form_fit_the_narrowest_window(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(528.), gpui_kit::px(720.)),
+    );
+    cx.run_until_parked();
+    open_page(cx, Some(ProjectId("prj_kagan".into())));
+    for id in [
+        "automation-name",
+        "automation-text",
+        "automation-program",
+        "automation-when",
+        "automation-folder",
+        "automation-project",
+        "automation-save",
+        "automation-cancel",
+    ] {
+        let bounds = crate::tests::kagan::bounds_of(cx, window, id);
+        assert!(
+            bounds.right() <= gpui_kit::px(528.5),
+            "{id} leaves the window at 528: {bounds:?}"
+        );
+    }
+    click(cx, window, "automation-cancel");
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 90), cx))
+        .detach();
+    cx.run_until_parked();
+    let id = rows(cx)[0].id.clone();
+    for control in ["run", "pause", "history", "edit", "delete"] {
+        let bounds =
+            crate::tests::kagan::bounds_of(cx, window, &format!("automation-{control}-{id}"));
+        assert!(
+            bounds.right() <= gpui_kit::px(528.5),
+            "{control} leaves the window at 528: {bounds:?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn the_shortcut_opens_the_page_and_its_rail_icon_does_too(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, &chord("OpenAutomations"));
+    cx.run_until_parked();
+    assert!(
+        present(cx, window, "automations-close"),
+        "the shortcut opened the page"
+    );
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    assert!(
+        !present(cx, window, "automations-close"),
+        "Escape closed the page"
+    );
+    click(cx, window, "automations-rail");
+    cx.run_until_parked();
+    assert!(
+        present(cx, window, "automations-close"),
+        "the rail icon opened the page"
+    );
+}

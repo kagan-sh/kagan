@@ -43,14 +43,14 @@ fn spawning() -> Value {
     json!({ "chunks": [], "stopReason": "end_turn", "sleep": true })
 }
 
-struct Agent {
+pub(super) struct Agent {
     dir: tempfile::TempDir,
     program: PathBuf,
     previous: Option<std::ffi::OsString>,
 }
 
 impl Agent {
-    fn new(sessions: &[&str], turns: &[Value]) -> Self {
+    pub(super) fn new(sessions: &[&str], turns: &[Value]) -> Self {
         Self::named("opencode", sessions, turns, None)
     }
 
@@ -128,7 +128,7 @@ impl Agent {
         }
     }
 
-    fn program(&self) -> String {
+    pub(super) fn program(&self) -> String {
         format!(
             "\"{}\" -q --exact tests::acp::fake_agent --nocapture",
             self.program.display()
@@ -139,12 +139,12 @@ impl Agent {
         self.dir.path()
     }
 
-    fn path(&self, name: &str) -> PathBuf {
+    pub(super) fn path(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
     }
 
     // What the agent answers `session/new` or `session/load` with, besides the session id.
-    fn answering(&self, which: &str, answer: &Value) {
+    pub(super) fn answering(&self, which: &str, answer: &Value) {
         std::fs::write(
             self.path(&format!("answer-{which}.json")),
             answer.to_string(),
@@ -214,7 +214,7 @@ async fn wait_for(
 
 // The fake agent writes a file with `fs::write`, which truncates before it writes, so a read that
 // starts on `exists()` can see an empty file. Wait until the file holds a JSON value instead.
-fn read_json(path: &Path, cx: &mut TestAppContext) -> Value {
+pub(super) fn read_json(path: &Path, cx: &mut TestAppContext) -> Value {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
         cx.run_until_parked();
@@ -2336,7 +2336,7 @@ async fn a_run_with_a_value_the_agent_never_offered_fails_and_names_them(cx: &mu
 }
 
 // The options a run may set, for a fake agent: one model, two values.
-fn model_choice(current: &str) -> Value {
+pub(super) fn model_choice(current: &str) -> Value {
     json!({
         "configOptions": [{
             "id": "model",

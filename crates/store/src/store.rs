@@ -4,6 +4,8 @@ use std::path::Path;
 
 use rusqlite::{Connection, OpenFlags};
 
+use kg_domain::AutomationTime;
+
 mod automation;
 mod environment;
 mod event;
@@ -243,7 +245,89 @@ CREATE TABLE queued_messages (
     Migration::Sql(
         "ALTER TABLE queued_messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]';",
     ),
+    Migration::Step(rebuild_automations),
 ];
+
+// An automation now holds a time, an environment and agent options, so the table is rebuilt once
+// and its old minutes and time columns go with the old shape. The runs are copied to a table with
+// no foreign key first, so dropping the old automations table cannot cascade them away.
+fn rebuild_automations(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE automations_new (
+             id TEXT PRIMARY KEY,
+             project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+             name TEXT NOT NULL,
+             body TEXT NOT NULL,
+             program TEXT NOT NULL,
+             link TEXT NOT NULL DEFAULT 'terminal',
+             options TEXT NOT NULL DEFAULT '[]',
+             environment TEXT NOT NULL DEFAULT '{\"kind\":\"project-default\"}',
+             time TEXT NOT NULL,
+             paused INTEGER NOT NULL,
+             next_at INTEGER,
+             last_error TEXT,
+             streak_from INTEGER NOT NULL DEFAULT 0
+         );
+         CREATE TABLE automation_runs_copy (
+             automation_id TEXT NOT NULL,
+             thread_id TEXT NOT NULL,
+             started_at INTEGER NOT NULL
+         );
+         INSERT INTO automation_runs_copy SELECT automation_id, thread_id, started_at
+             FROM automation_runs;",
+    )?;
+    let mut rows = conn.prepare("SELECT id, minutes, at FROM automations")?;
+    let old = rows
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>("id")?,
+                row.get::<_, Option<u16>>("minutes")?,
+                row.get::<_, Option<i64>>("at")?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    for (id, minutes, at) in old {
+        let time = match (minutes, at) {
+            (Some(minutes), _) => AutomationTime::Every { minutes },
+            (None, Some(at)) => AutomationTime::Once {
+                at: kg_domain::Timestamp(at),
+            },
+            (None, None) => {
+                return Err(Error::Conflict(format!(
+                    "automation {id} has no time to carry over"
+                )));
+            }
+        };
+        conn.execute(
+            "INSERT INTO automations_new
+             (id, project_id, name, body, program, time, paused, next_at, last_error, streak_from)
+             SELECT id, project_id, name, body, program, ?2, paused, next_at, last_error,
+                    streak_from
+             FROM automations WHERE id = ?1",
+            rusqlite::params![
+                id,
+                serde_json::to_string(&time).map_err(|error| Error::Conflict(error.to_string()))?
+            ],
+        )?;
+    }
+    conn.execute_batch(
+        "DROP TABLE automation_runs;
+         DROP TABLE automations;
+         ALTER TABLE automations_new RENAME TO automations;
+         CREATE INDEX automations_project ON automations(project_id);
+         CREATE TABLE automation_runs (
+             automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+             thread_id TEXT NOT NULL,
+             started_at INTEGER NOT NULL,
+             manual INTEGER NOT NULL DEFAULT 0,
+             PRIMARY KEY (automation_id, thread_id)
+         );
+         INSERT INTO automation_runs (automation_id, thread_id, started_at)
+             SELECT automation_id, thread_id, started_at FROM automation_runs_copy;
+         DROP TABLE automation_runs_copy;",
+    )?;
+    Ok(())
+}
 
 pub struct Store {
     pub(crate) conn: Connection,

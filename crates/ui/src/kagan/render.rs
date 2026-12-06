@@ -86,7 +86,8 @@ impl Kagan {
                 screen::Center::Work(_)
                 | screen::Center::Archived(_)
                 | screen::Center::Skills(..)
-                | screen::Center::Project(..) => {}
+                | screen::Center::Project(..)
+                | screen::Center::Automations(..) => {}
             }
         }
         ids
@@ -160,6 +161,12 @@ impl Render for Kagan {
             .on_action(cx.listener(Self::toggle_settings))
             .on_action(cx.listener(|_, _: &super::OpenSkills, _, cx| {
                 super::dispatch::logged(kg_domain::Op::Skill(kg_domain::SkillOp::Open), cx);
+            }))
+            .on_action(cx.listener(|_, _: &super::OpenAutomations, _, cx| {
+                super::dispatch::logged(
+                    kg_domain::Op::Automation(kg_domain::AutomationOp::Open { project_id: None }),
+                    cx,
+                );
             }))
             .on_action(cx.listener(|this, _: &super::OpenUsage, _, cx| {
                 let usage = this.sidebar.read(cx).usage.clone();
@@ -329,6 +336,7 @@ impl Kagan {
             screen::Center::Archived(_) => archived::list(self, window, cx).into_any_element(),
             screen::Center::Skills(open) => open.page.clone().into_any_element(),
             screen::Center::Project(page) => page.clone().into_any_element(),
+            screen::Center::Automations(page) => page.clone().into_any_element(),
             screen::Center::Work(Shown::Thread(view)) => {
                 self.render_thread(view, cx).into_any_element()
             }

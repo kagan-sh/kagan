@@ -67,6 +67,7 @@ impl Kagan {
             Event::RowPick(id, pick) => self.thread_pick(id, *pick, window, cx),
             Event::RowMenuClosed => self.close_thread_actions(window, cx),
             Event::Archived => self.show_archived(window, cx),
+            Event::Automations => self.show_automations(None, window, cx),
         }
     }
 
@@ -110,8 +111,11 @@ impl Kagan {
                 _ => None,
             },
             tool: self.slots.tool.as_ref().map(|slot| slot.plugin.clone()),
-            archived: self.shows_archived(),
-            skills: self.shows_skills(),
+            pages: super::sidebar::Pages {
+                archived: self.shows_archived(),
+                skills: self.shows_skills(),
+                automations: matches!(self.screen.current(), Center::Automations(_)),
+            },
             in_settings: self.in_settings(),
             waiting: self
                 .slots

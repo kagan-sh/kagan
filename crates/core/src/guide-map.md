@@ -12,7 +12,7 @@ open: `kg open`.
 
 thread: `kg thread get`, `kg thread list`, `kg thread run`, `kg thread stop`, `kg thread cancel`, `kg thread option`, `kg thread input`, `kg thread resize`, `kg thread screen`, `kg thread scroll`, `kg thread select`, `kg thread copy`, `kg thread report`, `kg thread paste`, `kg thread send`, `kg thread queue`, `kg thread unqueue`, `kg thread edit-queued`, `kg thread steer`, `kg thread terminal new`, `kg thread terminal list`, `kg thread terminal close`, `kg thread details`, `kg thread links`, `kg thread archive`, `kg thread unarchive`, `kg thread delete`, `kg thread set-pinned`, `kg thread notify`, `kg thread rename`, `kg thread mark-read`, `kg thread metadata`, `kg thread set-metadata`, `kg thread events`, `kg thread wait-event`, `kg thread wait`, `kg thread inbox`, `kg thread ask`, `kg thread start-again`, `kg thread tools`, `kg thread files`, `kg thread call-tool`, `kg thread interactions`, `kg thread search`.
 
-automation: `kg automation add`, `kg automation pause`, `kg automation resume`, `kg automation delete`, `kg automation list`.
+automation: `kg automation add`, `kg automation update`, `kg automation run`, `kg automation pause`, `kg automation resume`, `kg automation delete`, `kg automation list`, `kg automation open`. The kg-automations skill has the time flags and examples.
 
 project: `kg project list`, `kg project get`, `kg project add`, `kg project remove`, `kg project reorder`, `kg project set-program`.
 

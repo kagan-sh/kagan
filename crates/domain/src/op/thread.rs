@@ -559,7 +559,7 @@ fn parse_option(raw: &str) -> Result<InteractionOption, &'static str> {
     })
 }
 
-fn parse_choice(raw: &str) -> Result<OptionChoice, &'static str> {
+pub(super) fn parse_choice(raw: &str) -> Result<OptionChoice, &'static str> {
     let (id, value) = raw.split_once('=').ok_or("an option is id=value")?;
     let (id, value) = (id.trim(), value.trim());
     if id.is_empty() || value.is_empty() {

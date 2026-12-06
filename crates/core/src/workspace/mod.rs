@@ -177,8 +177,10 @@ pub enum WorkspaceEvent {
     Open,
     Skills,
     Settings,
-    ProjectSettings(kg_domain::ProjectId, Option<kg_domain::ProjectSection>),
+    ProjectSettings(kg_domain::ProjectId),
     SettingsPlugins,
+    /// Show the automations page, with a new automation for this project when one is named
+    Automations(Option<kg_domain::ProjectId>),
     NewPlugin,
     NewSkill,
     Window(kg_domain::WindowOp),
