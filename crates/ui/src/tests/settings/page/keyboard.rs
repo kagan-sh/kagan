@@ -338,6 +338,56 @@ fn a_fixed_system_key_is_refused_without_a_replace_button(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+fn a_saved_fixed_key_is_not_bound_and_its_row_says_why(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let quit = FIXED_KEYS
+        .iter()
+        .find(|key| key.name == "Quit kagan")
+        .expect("Quit is a fixed key");
+    let chord = quit.chord(KeyPlatform::host());
+    std::fs::write(
+        data.path().join("keymap.json"),
+        serde_json::json!({
+            "version": 1,
+            "bindings": { "saved-prompts": { "NewSavedPrompt": chord } }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    cx.update(|cx| kg_core::Workspace::global(cx).update(cx, kg_core::Workspace::reload_keymap));
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-keyboard");
+    click(cx, window, "shortcut-NewSavedPrompt");
+    let note = label(cx, window, "setting-row-NewSavedPrompt-note");
+    assert!(
+        note.contains("belongs to Quit kagan, a fixed system key"),
+        "{note:?}"
+    );
+    let key = aria_label(cx, window, "shortcut-NewSavedPrompt");
+    assert_eq!(
+        key.as_deref(),
+        Some(bound_keycap(cx, "NewSavedPrompt").as_str())
+    );
+    assert_ne!(
+        key.as_deref(),
+        Some(super::keycap(chord).as_str()),
+        "the saved fixed key is bound anyway"
+    );
+    // A save the same fixed key refuses says it once, not on top of the row's own note.
+    click(cx, window, "shortcut-NewSavedPrompt-key");
+    cx.simulate_keystrokes(window, chord);
+    cx.executor().advance_clock(Duration::from_millis(1100));
+    cx.run_until_parked();
+    assert_eq!(
+        label(cx, window, "setting-row-NewSavedPrompt-note"),
+        format!(
+            "{} belongs to Quit kagan, a fixed system key.",
+            super::keycap(chord)
+        )
+    );
+}
+
+#[gpui_kit::test]
 fn a_saved_prompt_key_cannot_take_a_fixed_key(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     click(cx, window, "settings-gear");

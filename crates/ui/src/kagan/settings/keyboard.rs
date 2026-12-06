@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 use kg_core::Workspace;
 use kg_domain::{
-    FIXED_KEYS, KeymapAction, KeymapOp, Op, OpError, PluginId, SHORTCUTS, ShortcutGroup,
+    FIXED_KEYS, Keymap, KeymapAction, KeymapOp, Op, OpError, PluginId, SHORTCUTS, ShortcutGroup,
 };
 use kg_plugins::{CommandContribution, KeySource, PluginHost};
 
@@ -51,6 +51,8 @@ struct Shortcut {
     keys: Vec<Keystroke>,
     /// The person saved a key or removed one; Reset puts the default back.
     overridden: bool,
+    /// The fixed key that owns the saved chord, so the row says why that chord is not used.
+    fixed: Option<String>,
     /// Other shortcuts whose keys overlap this one in a context that can also be active.
     shadowed: Vec<String>,
 }
@@ -87,6 +89,7 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
                 kg_domain::KeyPlatform::host(),
             )),
             overridden: keymap.binding(shortcut.name).is_some(),
+            fixed: fixed_note(shortcut.name, &keymap),
             shadowed: warnings
                 .iter()
                 .filter(|(left, right)| left == shortcut.name || right == shortcut.name)
@@ -132,6 +135,7 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
                     title: command.title.clone(),
                     keys,
                     overridden: command.source == KeySource::Saved,
+                    fixed: None,
                     shadowed: Vec::new(),
                 };
                 shortcut_row(kagan, &shortcut, &refused, &labels, window, cx)
@@ -198,6 +202,20 @@ fn label(labels: &Labels, action: &str) -> String {
         .unwrap_or_else(|| action.to_owned())
 }
 
+/// The saved chord the window does not bind, because a fixed key keeps its key in every context.
+fn fixed_note(action: &str, keymap: &Keymap) -> Option<String> {
+    let platform = kg_domain::KeyPlatform::host();
+    let owner = kg_core::fixed_owner(keymap.binding(action)?, platform)?;
+    let chord = FIXED_KEYS
+        .iter()
+        .find(|key| key.name == owner)
+        .map_or("", |key| key.chord(platform));
+    Some(format!(
+        "{} belongs to {owner}, a fixed system key.",
+        crate::kagan::controls::keys_text(&parse(chord))
+    ))
+}
+
 fn shortcut_row(
     kagan: &Kagan,
     shortcut: &Shortcut,
@@ -227,6 +245,9 @@ fn shortcut_row(
         .filter(|(fault, _)| *fault == action)
         .map(|(_, fault)| fault.clone());
     notes.extend(fault.clone());
+    if fault.is_none() {
+        notes.extend(shortcut.fixed.clone());
+    }
     notes.extend(
         refused
             .iter()
@@ -250,7 +271,10 @@ fn shortcut_row(
         .is_some_and(|(recording, _)| *recording == action);
     let control = controls(kagan, shortcut, &action, recording, window, cx);
     let mut row = row(&shortcut.id, &shortcut.title, &notes.join(" "), control);
-    if fault.is_some() || refused.iter().any(|refused| refused.action == action) {
+    if fault.is_some()
+        || shortcut.fixed.is_some()
+        || refused.iter().any(|refused| refused.action == action)
+    {
         row.note_content = Some(
             div()
                 .text_color(cx.theme().danger)
@@ -546,7 +570,7 @@ impl Kagan {
                             Ok(KeymapAction::Plugin { .. })
                         ) {
                             format!(
-                                "{} is a plugin command. Reset its key on its row first.",
+                                "{} is a plugin command. Change or remove its key on its row first.",
                                 label(&labels(cx), &owner)
                             )
                         } else {

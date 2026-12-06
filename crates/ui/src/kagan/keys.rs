@@ -50,12 +50,14 @@ fn terminal_bindings() -> Vec<KeyBinding> {
 
 pub(crate) fn chord_for(action: &str, keymap: &Keymap, platform: KeyPlatform) -> String {
     // An empty saved chord is a shortcut the person took the key off. A saved chord that does not
-    // parse would panic when bound, so it counts as no override.
+    // parse would panic when bound, and one a fixed key owns can never run, so both count as no
+    // override; Settings says so on the row.
     if let Some(saved) = keymap.binding(action).filter(|saved| {
         saved.is_empty()
-            || saved
+            || (saved
                 .split_whitespace()
                 .all(|key| kg_core::parse_key(key).is_ok())
+                && kg_core::fixed_owner(saved, platform).is_none())
     }) {
         return saved.to_owned();
     }

@@ -32,9 +32,10 @@ it into your data folder as `keymap.json` to import it.
 Settings → Keyboard groups a row by where it applies. A window key can fire while a panel is open; a
 panel key wins while that panel has the keyboard. A key another action already holds in the same
 context is refused, and **Replace** gives it to the action you just bound. A fixed system key such as
-**Quit** or the context-menu key keeps its key in every context, so no row can take it, and a plugin
-command's key is reset on that command's own row. Two actions in contexts that can be open at once
-may share a key; both rows say which surface wins. Escape cancels a chord you are recording.
+**Quit** or the context-menu key keeps its key in every context, so no row can take it; a saved key it
+owns is not bound, and its row says so. A plugin command's key is changed or removed on that
+command's own row. Two actions in contexts that can be open at once may share a key; both rows say
+which surface wins. Escape cancels a chord you are recording.
 
 A key is one chord or two, such as `secondary-k secondary-n`. The recorder waits one second for a
 second key. A window or new-thread shortcut must use Cmd, Alt, Ctrl+Shift, or an F key; a chat or
@@ -50,7 +51,7 @@ Up and Down go to the program.
 ## Check the keymap
 
 `kg keymap check` prints every pair of built-in shortcuts whose keys overlap in the same context, and
-every saved key a fixed system key owns, with both names, and exits non-zero when it finds one. It
+every key a fixed system key owns, with both names, and exits non-zero when it finds one. It
 does not warn about keys in different contexts: Settings does, on both rows, for contexts that can
 be open at once. `kg keymap check --platform windows` checks the Windows keys on any machine.
 

@@ -464,7 +464,16 @@ pub(crate) fn keymap_conflict(
         .filter(|(_, name, other)| name != action && context == *other)
         .map(|(keys, name, _)| (keys, name))
         .collect();
-    kg_domain::conflict(&taken, &entered).or_else(|| fixed_conflict(&entered, platform))
+    // A fixed key is checked first: a saved binding that masks it must not hide the owner that
+    // actually keeps the key.
+    fixed_conflict(&entered, platform).or_else(|| kg_domain::conflict(&taken, &entered))
+}
+
+/// The fixed key that owns `chord`, if one does: a fixed key keeps its key in every context, so a
+/// saved chord it starts with can never run.
+#[must_use]
+pub fn fixed_owner(chord: &str, platform: KeyPlatform) -> Option<String> {
+    fixed_conflict(&keys_for(chord, platform)?, platform)
 }
 
 /// A fixed key belongs to the OS or the window in every context, so a deeper surface can never

@@ -329,6 +329,69 @@ async fn a_fixed_system_key_cannot_be_taken_with_replace(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
+async fn a_saved_binding_cannot_hide_the_fixed_key_it_masks(cx: &mut TestAppContext) {
+    let quit = FIXED_KEYS
+        .iter()
+        .find(|key| key.name == "Quit kagan")
+        .expect("Quit is a fixed key");
+    let chord = quit.chord(KeyPlatform::host()).to_owned();
+    let seeded = chord.clone();
+    let _fixture = Fixture::seeded(cx, move |store| {
+        store
+            .set_setting(
+                "keymap",
+                &json!({
+                    "version": 1,
+                    "bindings": { "window": { "OpenCommandList": seeded } }
+                }),
+            )
+            .unwrap();
+    })
+    .await;
+    let error = op(
+        Op::Keymap(KeymapOp::Set {
+            action: "ToggleSidebar".into(),
+            key: chord,
+            reset: false,
+            replace: true,
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(error, OpError::Invalid(ref message) if message.contains("fixed system key")),
+        "{error}"
+    );
+    let saved = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .keymap()
+            .binding("ToggleSidebar")
+            .map(str::to_owned)
+    });
+    assert_eq!(saved, None, "the fixed key was written anyway");
+}
+
+#[test]
+fn a_saved_chord_a_fixed_key_owns_is_named() {
+    assert_eq!(
+        crate::settings::fixed_owner("cmd-q", KeyPlatform::Mac).as_deref(),
+        Some("Quit kagan")
+    );
+    assert_eq!(
+        crate::settings::fixed_owner("ctrl-shift-q", KeyPlatform::Linux).as_deref(),
+        Some("Quit kagan")
+    );
+    assert_eq!(
+        crate::settings::fixed_owner("cmd-q cmd-n", KeyPlatform::Mac).as_deref(),
+        Some("Quit kagan"),
+        "a fixed key is the first key of the chord"
+    );
+    assert_eq!(crate::settings::fixed_owner("f10", KeyPlatform::Mac), None);
+}
+
+#[gpui_kit::test]
 async fn a_saved_prompt_key_cannot_take_a_fixed_key(cx: &mut TestAppContext) {
     let fixture = Fixture::seeded(cx, |store| {
         store

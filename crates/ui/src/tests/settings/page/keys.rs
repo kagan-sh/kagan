@@ -208,7 +208,10 @@ fn a_plugin_command_binds_in_settings_and_its_key_runs_it(cx: &mut TestAppContex
     wait_until(cx, |cx| nav_note(cx, window, "probe").is_some());
     assert_eq!(
         nav_note(cx, window, "probe"),
-        Some("Show in Navigator is a plugin command. Reset its key on its row first.".to_owned())
+        Some(
+            "Show in Navigator is a plugin command. Change or remove its key on its row first."
+                .to_owned()
+        )
     );
     assert!(
         !present(cx, window, &format!("{}-replace", nav("probe"))),
