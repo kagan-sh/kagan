@@ -72,6 +72,15 @@ pub(super) enum GroupState {
     Ended(TurnOutcome),
 }
 
+impl TurnRow {
+    // A closed run keeps its end, so only a chunk of an open run stretches the span.
+    fn touch(&mut self, at: Timestamp) {
+        if self.state == GroupState::Open {
+            self.to = at;
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct ThoughtRow {
     pub(super) text: String,
@@ -523,9 +532,7 @@ impl Transcript {
         }
         seen.text.push_str(text);
         seen.to = at;
-        if turn.state == GroupState::Open {
-            turn.to = at;
-        }
+        turn.touch(at);
         Some(top)
     }
 
@@ -599,9 +606,7 @@ impl Transcript {
                     seen.text.push_str(text);
                     seen.to = at;
                 }
-                if turn.state == GroupState::Open {
-                    turn.to = at;
-                }
+                turn.touch(at);
             }
             // The key names the kind the stream opened, so a stream can only find its own row.
             _ => unreachable!("a stream joins only a row of its own kind"),
@@ -626,9 +631,7 @@ impl Transcript {
                 match (index, &mut row.kind) {
                     // A step that has just finished may fold with its neighbours in its group.
                     (Some(index), RowKind::Turn(turn)) => {
-                        if turn.state == GroupState::Open {
-                            turn.to = at;
-                        }
+                        turn.touch(at);
                         bundle(&mut turn.members, index);
                         true
                     }

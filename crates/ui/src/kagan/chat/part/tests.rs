@@ -656,6 +656,34 @@ fn a_message_closes_the_group_above_it_and_the_work_after_opens_one_below() {
     );
 }
 
+#[test]
+fn a_persons_message_closes_the_group_above_it_like_the_agents() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
+    transcript.absorb(&said(3, Role::User, "wait, one more thing"));
+    transcript.absorb(&tool(4, ToolKind::Execute, ToolStatus::Completed));
+    assert_eq!(transcript.rows.len(), 3, "group, message, group");
+    let RowKind::Turn(first) = &transcript.rows[0].kind else {
+        panic!("the run before the person's message");
+    };
+    assert_eq!(first.state, GroupState::RunEnded);
+    assert_eq!(
+        first.to,
+        Timestamp(3000),
+        "the run ends at the person's message, not at the work after it"
+    );
+    let RowKind::Message { role, .. } = &transcript.rows[1].kind else {
+        panic!("the person's message stays in view, in time order");
+    };
+    assert_eq!(*role, Role::User);
+    let RowKind::Turn(second) = &transcript.rows[2].kind else {
+        panic!("the run after the person's message");
+    };
+    assert_eq!(second.state, GroupState::Open, "the new run is live");
+    assert_eq!(second.from, Timestamp(4000));
+}
+
 // The `Working…` line shows only while nothing live is the last row, so one busy mark is the most
 // the transcript ever shows. A step after a message opens a group below it and takes that line away.
 #[test]
