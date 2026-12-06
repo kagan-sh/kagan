@@ -236,6 +236,11 @@ fn asked_card(
     )
 }
 
+// The box is one unit: the text, files, hint, stop line, notice and bar draw in one place.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the box draws its text, files, hint, stop line, notice and bar together"
+)]
 fn boxed(
     view: &mut ChatView,
     shown: &Shown,
