@@ -263,6 +263,8 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The shortcut asks for a thread's form, not for the plugin the ask is about.
+        self.start.clear_ask();
         let project = self
             .sidebar
             .read(cx)

@@ -77,6 +77,23 @@ fn the_new_thread_shortcut_asks_for_a_program(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn new_thread_closes_the_plugin_ask(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "plugins-add");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    cx.simulate_keystrokes(window, &chord("NewThread"));
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, "plugin-ask"),
+        "the ask stayed where it was"
+    );
+    assert!(
+        shows(cx, window, "start-title"),
+        "the New thread form did not open"
+    );
+}
+
+#[gpui_kit::test]
 fn new_thread_asks_for_a_program_and_starts_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     cx.dispatch_action(window, NewThread);
