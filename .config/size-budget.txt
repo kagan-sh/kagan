@@ -84,3 +84,4 @@ crates/core/src/thread/acp/mod.rs 772
 # Cost: product Rust went from main's 108241 to 108333 (+92): the terminal's Nerd Font fallbacks, chosen from the installed families, and the tests that hold the icon's font and its one-cell width. `crates/ui/src/theme/catalog.rs` is listed at 737. Decision 363 records it.
 # Cost: the termicons polish builds the icon list once and proves it in CI: 12 product lines on top of the merged 108333 (108345). Decision 363 records it.
 # Cost: product Rust went from main's 108299 to 108365 (+66): the data folder and its database are created and tightened to this user only. Decision 365 records it.
+# Cost: product Rust went from main's 108299 to 108306 (+7): a drain leaves the queue alone while a turn runs.
