@@ -29,7 +29,7 @@ A theme's `look` values are the Default density. The Density preference (`compac
 
 ## Theme files
 
-`fjord` is the default: Ember Fjord, a cool Nord-like graphite with one ember accent. `kg theme set` selects an id and a mode: `light`, `dark`, or `system`, which follows the operating system's light or dark mode and changes live with it. `system` is the default. Three themes ship with the app: `fjord`, `ember` and `grey`. Ember and grey are the files in [docs/themes](themes/).
+`fjord` is the default: Ember Fjord, a cool Nord-like graphite with one ember accent. `kg theme set` selects an id and a mode: `light`, `dark`, or `system`, which follows the operating system's light or dark mode and changes live with it. `system` is the default. Four themes ship with the app: `fjord`, `ember`, `grey` and `night`. Ember, grey and night are the files in [docs/themes](themes/).
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
@@ -41,6 +41,7 @@ A theme's `look` values are the Default density. The Density preference (`compac
 | `muted` | `#535c6c` | `#a7afbf` | metadata |
 | `line` | `#d3d9e2` | `#353b48` | borders |
 | `accent` | `#9a4116` | `#f0905f` | the brand: the app icon |
+| `action` | optional | optional | the one commit button's fill. Without it, `ink`; its label is `bg` |
 | `needs` | `#80570a` | `#ebc874` | "needs you" amber, told apart from `accent` |
 | `failed` | `#a62f3c` | `#ec959c` | failed |
 | `added` | `#3c6a2c` | `#a8c98e` | optional. Without it, `working` |
@@ -48,9 +49,11 @@ A theme's `look` values are the Default density. The Density preference (`compac
 | `selection` | `#9a4116` | `#f0905f` | optional. Selected text. Without it, `accent` |
 | `input` | `#d3d9e2` | `#353b48` | optional. Field and input borders. Without it, `line` |
 
+The kit's `accent` role is the `raised` swatch; a view that wants the brand asks for `brand_color`.
+
 The terminal has its own set, in an optional `terminal` object on each mode. It holds `bg`, `fg`, `cursor`, and the 16 ANSI colors by name: `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, and the same eight as `bright…`. The terminal box is painted with `bg`, and the cursor with `cursor`. Ember Fjord gives the same set in both modes, and the table below shows its values.
 
-A theme without a `terminal` object keeps the xterm colors, with the window's `bg` as the terminal background and `ink` as the text and cursor color. A theme file requires `working`. Only `hover`, `added`, `selection`, `input`, `look`, `terminal` and `highlight` may be omitted.
+A theme without a `terminal` object keeps the xterm colors, with the window's `bg` as the terminal background and `ink` as the text and cursor color. A theme file requires `working`. Only `hover`, `added`, `action`, `selection`, `input`, `look`, `terminal` and `highlight` may be omitted.
 
 **Density and type.** An optional top-level `look` object sets the spacing, radii, text sizes and row heights of the host and the plugin web panels, in whole pixels. It is the same in light and dark. Every field is optional; a file without `look` keeps the numbers below, so an older theme paints exactly as before. An unknown field inside `look` is refused like any other unknown field. A value outside its range is refused with the field named: `space` 0 to 64, `radius` 0 to 32, `type` 8 to 48, and `row` and `control` 16 to 64.
 
@@ -128,11 +131,31 @@ All 16 names have different colors on fjord. A test checks it.
 
 These ratios describe the fjord palette. The window does not report them, and it does not repair colors.
 
-Use `<dataDir>/themes/<id>.json`. `KG_DATA_DIR` overrides the data directory, and an empty one counts as unset; otherwise it is `$HOME/.kagan`, or `%USERPROFILE%\.kagan` when `HOME` is unset or empty. IDs are nonempty lowercase ASCII letters, digits and dashes. `fjord`, `ember` and `grey` are reserved. Paths, dots and traversal are rejected by the operation boundary. A plugin theme is a file inside the plugin, declared in its manifest, with the id `<plugin id>/<theme id>` ([plugin-api.md](plugin-api.md)).
+Night Engraving (`night`) is the landing's plate: Linen `#ece9e1` on Night Navy `#121a28` in dark, Print Ink `#191d23` on Stone Paper `#f4f1e8` in light, with the coral `#e07a4c` and rust `#a1400c` ember on the one commit button. Its steps sit in the same warm hue:
+
+| Token | Light | Dark |
+|---|---|---|
+| `bg` | `#f4f1e8` | `#121a28` |
+| `surface` | `#ebe7dc` | `#0d141f` |
+| `raised` | `#e0dbcf` | `#1e2839` |
+| `hover` | `#e6e2d7` | `#17202e` |
+| `ink` | `#191d23` | `#ece9e1` |
+| `muted` | `#59616b` | `#a3adb5` |
+| `line` | `#d5cfc1` | `#2b3647` |
+| `accent` | `#a1400c` | `#e07a4c` |
+| `action` | `#a1400c` | `#e07a4c` |
+| `needs` | `#7c5a10` | `#ecc46e` |
+| `failed` | `#a62f3c` | `#ec959c` |
+| `added` | `#3c6a2c` | `#a8c98e` |
+| `working` | `#285f73` | `#8fc7d6` |
+
+Every text token on it measures at least 4.5:1 on its window, surface and raised ground; decision 313 lists each ratio. Night Engraving's terminal stays dark in both modes, on `#0d141f`, with Ember Fjord's text and ANSI colors.
+
+Use `<dataDir>/themes/<id>.json`. `KG_DATA_DIR` overrides the data directory, and an empty one counts as unset; otherwise it is `$HOME/.kagan`, or `%USERPROFILE%\.kagan` when `HOME` is unset or empty. IDs are nonempty lowercase ASCII letters, digits and dashes. `fjord`, `ember`, `grey` and `night` are reserved. Paths, dots and traversal are rejected by the operation boundary. A plugin theme is a file inside the plugin, declared in its manifest, with the id `<plugin id>/<theme id>` ([plugin-api.md](plugin-api.md)).
 
 Copy [ocean.json](themes/ocean.json) as a starting point, or run `kg theme new <id> [--from <theme>]`, or press New theme… in Settings → Appearance. The file contains a `name`, a complete `light` palette and a complete `dark` palette, and may set `look`.
 
-A theme file is a regular file of at most 64 KiB, and its `name` is one line of at most 64 characters. Both palettes are required, and so is every token except `hover`, `added`, `selection`, `input`, `terminal` and `highlight`. Colors must be opaque `#RRGGBB`; unknown fields, missing fields, invalid colors and blank names are errors. This format projects onto the pinned GPUI Kit `ThemeConfigColors` roles. It is not CSS or a GPUI Kit theme file. The window paints no literal colors of its own.
+A theme file is a regular file of at most 64 KiB, and its `name` is one line of at most 64 characters. Both palettes are required, and so is every token except `hover`, `added`, `action`, `selection`, `input`, `terminal` and `highlight`. Colors must be opaque `#RRGGBB`; unknown fields, missing fields, invalid colors and blank names are errors. This format projects onto the pinned GPUI Kit `ThemeConfigColors` roles. It is not CSS or a GPUI Kit theme file. The window paints no literal colors of its own.
 
 An optional `highlight` object gives the review and the Editor their syntax colors. `light` and `dark` each hold one theme in [Zed's syntax format](https://zed.dev/docs/extensions/languages#syntax-highlighting): a `name`, an optional `appearance` (`light` or `dark`), and a `style` with `syntax` and the status colors (`error`, `warning`, `created`, `modified` and so on). Each syntax name (`keyword`, `string`, `comment`, …) takes a `color`, a `font_style` (`normal`, `italic` or `underline`) and a `font_weight` (100 to 900 in steps of 100). Colors are `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`. `kagan` keeps the object as it is and hands it to GPUI Kit's `HighlightTheme`, so a theme file does not need to name every token. A theme without `highlight`, or with only one of the two modes, keeps the GPUI Kit default syntax for the missing mode. A bad value is refused with its field named, the way a bad palette is.
 

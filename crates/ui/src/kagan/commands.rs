@@ -211,7 +211,8 @@ pub(super) fn layer(
                     .h_auto()
                     .bg(cx.theme().popover)
                     .rounded(cx.theme().radius_lg)
-                    .shadow_lg()
+                    .border_1()
+                    .border_color(cx.theme().border)
                     .when(list.mode == Mode::Saved, |this| {
                         this.key_context(saved::CONTEXT)
                             .on_action(cx.listener(|this, _: &StarSavedPrompt, window, cx| {

@@ -44,7 +44,7 @@ fn about_opens_its_own_window_with_the_name_version_and_footer(cx: &mut TestAppC
     );
     assert_eq!(
         label(cx, about, "about-tagline"),
-        "A desktop app for coding with agents."
+        "An agentic IDE for coding agents."
     );
     assert_eq!(
         label(cx, about, "about-footer"),

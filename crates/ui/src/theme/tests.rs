@@ -37,7 +37,7 @@ fn catalog_file(id: &str) -> ThemeFile {
 fn the_built_in_themes_all_load() {
     let catalog = builtins();
     let ids: Vec<&str> = catalog.iter().map(|entry| entry.id.as_str()).collect();
-    assert_eq!(ids, ["fjord", "ember", "grey"]);
+    assert_eq!(ids, ["fjord", "ember", "grey", "night"]);
     for entry in &catalog {
         assert!(
             entry.file.is_ok(),
@@ -55,6 +55,105 @@ fn fjord_keeps_its_dark_terminal_in_both_modes() {
     assert_eq!(light.bg, Color::new(0x1a_1d24));
     assert_eq!(light.fg, Color::new(0xe5_e9f0));
     assert_eq!(light, palette(&fjord, ThemeMode::Dark).terminal());
+}
+
+fn relative_luminance(color: Color) -> f64 {
+    let channel = |shift: u32| {
+        let value = f64::from((color.rgb() >> shift) & 0xff) / 255.;
+        if value <= 0.039_28 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+}
+
+fn contrast(a: Color, b: Color) -> f64 {
+    let (a, b) = (relative_luminance(a), relative_luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+#[test]
+fn the_night_theme_ships_and_is_reserved() {
+    assert!(super::palette::reserved("night"));
+    let night = catalog_file("night");
+    assert_eq!(night.name, "Night Engraving");
+}
+
+#[test]
+fn night_text_tokens_measure_at_least_4_5_to_1() {
+    let night = catalog_file("night");
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        let p = palette(&night, mode);
+        for (name, token) in [
+            ("ink", p.ink),
+            ("muted", p.muted),
+            ("accent", p.accent),
+            ("needs", p.needs),
+            ("failed", p.failed),
+            ("added()", p.added()),
+            ("working", p.working),
+        ] {
+            for (ground, bg) in [("bg", p.bg), ("surface", p.surface), ("raised", p.raised)] {
+                let ratio = contrast(token, bg);
+                assert!(ratio >= 4.5, "{mode:?} {name} on {ground} is {ratio:.2}:1");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_commit_button_fills_with_the_theme_action() {
+    let night = catalog_file("night");
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        let p = palette(&night, mode);
+        let config = config(&night, mode, &Families::default());
+        let fill = p.accent.hex();
+        let label = p.bg.hex();
+        assert_eq!(config.colors.button_primary.as_deref(), Some(fill.as_str()));
+        assert_eq!(
+            config.colors.button_primary_foreground.as_deref(),
+            Some(label.as_str())
+        );
+    }
+    let fjord = config(&fjord(), ThemeMode::Dark, &Families::default());
+    assert_eq!(
+        fjord.colors.button_primary.as_deref(),
+        Some("#e5e9f0"),
+        "fjord keeps its ink commit button"
+    );
+    assert_eq!(
+        fjord.colors.button_primary_foreground.as_deref(),
+        Some("#22262f")
+    );
+}
+
+#[test]
+fn the_on_switch_keeps_the_ink_fill() {
+    let night = catalog_file("night");
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        let p = palette(&night, mode);
+        let config = config(&night, mode, &Families::default());
+        let ink = p.ink.hex();
+        assert_eq!(config.colors.primary.as_deref(), Some(ink.as_str()));
+    }
+}
+
+#[test]
+fn the_night_terminal_stays_dark_in_both_modes() {
+    let night = catalog_file("night");
+    let light = palette(&night, ThemeMode::Light).terminal();
+    let dark = palette(&night, ThemeMode::Dark).terminal();
+    assert_eq!(light, dark);
+    assert_eq!(dark.bg, Color::new(0x0d_141f));
+    assert_eq!(dark.fg, Color::new(0xe5_e9f0));
+    let mut seen = Vec::new();
+    for name in NAMES {
+        let color = terminal::ansi(&dark, name);
+        assert!(!seen.contains(&color), "{name:?} repeats a color");
+        seen.push(color);
+    }
 }
 
 #[test]

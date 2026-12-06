@@ -248,6 +248,10 @@ pub(super) fn config(file: &ThemeFile, mode: ThemeMode, families: &Families) -> 
     project!(p.bg => switch_thumb);
     project!(p.ink => primary, primary_hover, primary_active);
     project!(p.bg => primary_foreground);
+    // The one commit button per screen takes the theme's action fill; the `primary` ink stays
+    // the switch's fill (decision 298).
+    project!(p.action.unwrap_or(p.ink) => button_primary, button_primary_hover, button_primary_active);
+    project!(p.bg => button_primary_foreground);
     project!(p.ink => ring, caret, link, link_hover, link_active, drag_border, drop_target,
         progress_bar, sidebar_primary, slider_bar, slider_thumb, info, info_hover, info_active);
     project!(p.primary_foreground => sidebar_primary_foreground, info_foreground);
