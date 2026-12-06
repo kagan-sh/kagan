@@ -15,9 +15,9 @@ use crate::tests::settings::page::saved;
 
 use super::{
     bounds_of, click, disabled, focused_name, focused_of, highlighted_at, hover_to, label, open,
-    open_with_plugins, point_at, press_key, quad_at_row, repo_thread, role_of, row_top,
-    run_program, run_shell, selected_of, set_preference, shell, shows, thread_record, value_of,
-    wait_until,
+    open_with_plugins, point_at, press_key, quad_at_row, repo_thread, ringed_with, role_of,
+    row_top, run_program, run_shell, selected_of, set_preference, shell, shows, thread_record,
+    value_of, wait_until,
 };
 
 #[gpui_kit::test]
@@ -785,6 +785,31 @@ fn the_archive_prompt_takes_the_keyboard_and_gives_it_back(cx: &mut TestAppConte
         "the keyboard returns where it was"
     );
     assert!(thread_record(cx, &owner).archived_at.is_none());
+}
+
+// The dialog opens on Archive, so its ring must stand off the fill it is drawn on.
+#[gpui_kit::test]
+fn the_archive_button_rings_its_fill_in_the_label_colour(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let _owner = parent_with_child(cx, window);
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| dialog_open(cx, window));
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archive-confirm") == Some(true)
+    });
+    let (fill, ring) = cx.update(|cx| (cx.theme().primary, cx.theme().primary_foreground));
+    cx.executor().advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx))
+        .unwrap();
+    assert!(
+        ringed_with(cx, window, "archive-confirm", ring),
+        "the ring is the label's colour, which the theme keeps legible on the fill"
+    );
+    assert!(
+        !ringed_with(cx, window, "archive-confirm", fill),
+        "a ring in the fill's own colour leaves no visible focus"
+    );
 }
 
 #[gpui_kit::test]

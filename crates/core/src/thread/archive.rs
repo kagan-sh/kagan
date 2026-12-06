@@ -50,16 +50,11 @@ fn set_archived(
     this.update(cx, |workspace, cx| {
         for event in events {
             if let Some(thread) = workspace.threads.get(&event.thread_id) {
-                thread.update(cx, |thread, cx| {
+                let project_id = thread.update(cx, |thread, cx| {
                     thread.record.archived_at = at;
                     cx.notify();
+                    thread.record.project_id.clone()
                 });
-            }
-            let project_id = workspace
-                .threads
-                .get(&event.thread_id)
-                .map(|thread| thread.read(cx).record.project_id.clone());
-            if let Some(project_id) = project_id {
                 cx.emit(WorkspaceEvent::Event {
                     event: Box::new(event),
                     project_id,

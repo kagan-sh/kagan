@@ -41,7 +41,6 @@ pub(super) fn confirm_archive(
         let id = id.clone();
         let read = read.clone();
         dialog
-            .confirm()
             .title(format!("Archive “{title}”?"))
             .description(shown.clone())
             .footer(archive_footer(&footer_focus, cx))
@@ -85,7 +84,12 @@ fn archive_footer(focus: &FocusHandle, cx: &App) -> DialogFooter {
         .bg(cx.theme().primary)
         .text_color(cx.theme().primary_foreground)
         .type_body(cx)
-        .focus(|archive| archive.border_1().border_color(cx.theme().ring))
+        // The ring token is the fill, so the label's colour is the line that shows on it.
+        .focus(|archive| {
+            archive
+                .border_1()
+                .border_color(cx.theme().primary_foreground)
+        })
         .child("Archive")
         .on_click(|_, window, cx| {
             window.dispatch_action(Box::new(Confirm { secondary: false }), cx);
@@ -143,6 +147,8 @@ impl gpui_kit::Render for ArchivePrompt {
                     .track_focus(&self.focus)
                     .tab_stop(true)
                     .focus(|row| row.border_1().border_color(cx.theme().ring))
+                    .rounded(cx.theme().radius)
+                    .px_1()
                     .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                         if matches!(event.keystroke.key.as_str(), "enter" | "space") {
                             this.dont_ask = !this.dont_ask;
