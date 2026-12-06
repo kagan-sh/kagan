@@ -96,10 +96,21 @@ fn perform(op: WindowOp, cx: &mut App) {
         WindowOp::ToggleActivityLog => window::with_front(cx, |this, _, cx| this.toggle_log(cx)),
         WindowOp::ToggleReviewWrap => window::with_front(cx, |this, _, cx| {
             if this.screen.review().is_some() {
-                this.layout.review_wrap = !this.layout.review_wrap;
+                this.layout.review.wrap = !this.layout.review.wrap;
                 super::layout::save(
                     &super::layout::key(kg_domain::prefs::REVIEW_WRAP),
-                    this.layout.review_wrap,
+                    this.layout.review.wrap,
+                    cx,
+                );
+                cx.notify();
+            }
+        }),
+        WindowOp::ToggleReviewSplit => window::with_front(cx, |this, _, cx| {
+            if this.screen.review().is_some() {
+                this.layout.review.split = !this.layout.review.split;
+                super::layout::save(
+                    &super::layout::key(kg_domain::prefs::REVIEW_SPLIT),
+                    this.layout.review.split,
                     cx,
                 );
                 cx.notify();

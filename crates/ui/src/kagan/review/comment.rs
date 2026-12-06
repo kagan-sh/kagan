@@ -44,6 +44,17 @@ impl Drafts {
     pub(in crate::kagan) fn count(&self, thread: &ThreadId) -> usize {
         self.0.get(thread).map_or(0, |notes| notes.saved.len())
     }
+
+    #[cfg(test)]
+    pub(in crate::kagan) fn sides(&self, thread: &ThreadId) -> Vec<(DiffSide, u32)> {
+        self.0.get(thread).map_or_default(|notes| {
+            notes
+                .saved
+                .iter()
+                .map(|note| (note.side, note.end))
+                .collect()
+        })
+    }
     pub(in crate::kagan) fn active(
         &self,
         thread: &ThreadId,
@@ -210,7 +221,7 @@ impl Kagan {
             .relative()
             .left(-review.scroll.offset().x)
             .w(review.scroll.bounds().size.width)
-            .pl(super::page::GUTTER)
+            .pl(super::lines::GUTTER)
             .gap_1();
         let mut list = v_flex();
         for (index, note) in notes.saved.iter().enumerate().filter(|(_, note)| {

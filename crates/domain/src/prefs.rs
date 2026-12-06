@@ -39,6 +39,7 @@ pub const LEFT_WIDTH: &str = "left-width";
 pub const RIGHT_SIDEBAR: &str = "right-sidebar";
 pub const RIGHT_WIDTH: &str = "right-width";
 pub const REVIEW_WRAP: &str = "review-wrap";
+pub const REVIEW_SPLIT: &str = "review-split";
 /// The widths, in pixels, a window's sidebars may be saved at (right max: decision 278).
 pub const LEFT_WIDTH_RANGE: (f32, f32) = (200., 420.);
 pub const RIGHT_WIDTH_RANGE: (f32, f32) = (240., 3840.);

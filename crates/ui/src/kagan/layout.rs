@@ -40,7 +40,13 @@ pub(super) struct Layout {
     pub(super) right_open: bool,
     pub(super) left_width: Pixels,
     pub(super) right_width: Pixels,
-    pub(super) review_wrap: bool,
+    pub(super) review: ReviewLayout,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct ReviewLayout {
+    pub(super) wrap: bool,
+    pub(super) split: bool,
 }
 
 impl Default for Layout {
@@ -50,7 +56,10 @@ impl Default for Layout {
             right_open: true,
             left_width: px(LEFT_DEFAULT),
             right_width: px(right::WIDTH),
-            review_wrap: false,
+            review: ReviewLayout {
+                wrap: false,
+                split: false,
+            },
         }
     }
 }

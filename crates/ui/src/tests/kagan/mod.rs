@@ -29,6 +29,7 @@ mod plugins;
 mod remove;
 mod review;
 mod review_comments;
+mod review_split;
 mod review_wrap;
 mod setup;
 mod setup_guide;
