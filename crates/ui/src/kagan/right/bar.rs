@@ -139,7 +139,7 @@ const TAB_CLOSE: f32 = 20.;
 const TAB_SLACK: f32 = 4.;
 // The `»`, `+` and full-screen buttons are 24-point icon buttons.
 const BAR_BUTTON: f32 = 24.;
-// The rail at the left edge is 48 points wide (docs/look.md).
+// The rail at the left edge is 48 points wide.
 const RAIL: f32 = 48.;
 
 fn tab_width(title: &str, tab: &Tab, window: &mut Window, cx: &App) -> f32 {
@@ -150,8 +150,13 @@ fn tab_width(title: &str, tab: &Tab, window: &mut Window, cx: &App) -> f32 {
     label + TAB_PAD + if tab.closes() { TAB_CLOSE } else { 0. } + TAB_SLACK
 }
 
-// The room the tabs have: the width the panel is drawn at, less its side padding, the `»` and `+`
-// buttons, the full-screen button while the column is drawn, and the 8-point gap before each.
+// The points the tabs get: the panel's drawn width, less the bar's 8-point side padding and each
+// button with the 8-point gap before it.
+fn tab_room(pane: f32, buttons: u8, gap: f32) -> f32 {
+    pane - gap * 2. - f32::from(buttons) * (BAR_BUTTON + gap)
+}
+
+// The room the tabs have, taken from the width the panel is drawn at.
 fn room(kagan: &Kagan, window: &mut Window, cx: &App) -> f32 {
     let pane = if kagan.screen.drawn(screen::Side::Right) && !kagan.panes.right {
         super::WIDTH
@@ -160,8 +165,8 @@ fn room(kagan: &Kagan, window: &mut Window, cx: &App) -> f32 {
     } else {
         f32::from(kagan.right_fit(kagan.panes.left))
     };
-    let buttons = if kagan.panes.right { 3. } else { 2. };
-    pane - space(SpaceStep::Sm, cx) * 3. - buttons * (BAR_BUTTON + space(SpaceStep::Sm, cx))
+    let buttons = if kagan.panes.right { 3 } else { 2 };
+    tab_room(pane, buttons, space(SpaceStep::Sm, cx))
 }
 
 // The run of whole tabs the row draws. The chosen tab is always in it, and the tabs before and
@@ -377,4 +382,17 @@ fn plus_button(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
             ))
         })
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tab_room;
+
+    // A 320-point panel draws 208 points of tabs: 16 of side padding, three 24-point buttons and
+    // the 8-point gap before each.
+    #[test]
+    fn the_tabs_get_the_panel_less_its_padding_buttons_and_gaps() {
+        assert!((tab_room(320., 3, 8.) - 208.).abs() < 0.01);
+        assert!((tab_room(320., 2, 8.) - 240.).abs() < 0.01);
+    }
 }
