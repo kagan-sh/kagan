@@ -73,8 +73,7 @@ fn build_plugin_says_what_to_type_and_starts_nothing(cx: &mut TestAppContext) {
     click(cx, window, "plugins-add");
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     assert!(!shows(cx, window, "plugin-ask-note"));
-    // The fresh ask reads its project again, so Start waits for the same program and setup.
-    set_program(cx, window, &kagan, "kagan-test-agent");
+    // The fresh ask reads its project again, so Start is off until its setup is read.
     start_is_on(cx, window);
     // Typing clears the note too.
     click(cx, window, "start");
