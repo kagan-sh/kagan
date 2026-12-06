@@ -202,7 +202,7 @@ fn review_comments_are_pasted_without_submitting(cx: &mut TestAppContext) {
         if cfg!(target_os = "macos") {
             "cmd-enter"
         } else {
-            "ctrl-shift-enter"
+            "ctrl-enter"
         },
     );
     cx.executor().advance_clock(POLL);

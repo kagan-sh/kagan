@@ -277,7 +277,10 @@ impl Kagan {
             .map(|item| format!("{}: {}", item.title, item.text))
             .collect();
         let log = strip_log(self.activity.tail(), cx);
-        let summary_row = self.strip_summary(summary, plugins, &hidden, working, cx);
+        let pending = window
+            .pending_input_keystrokes()
+            .map_or_default(<[gpui_kit::Keystroke]>::to_vec);
+        let summary_row = self.strip_summary(summary, plugins, &hidden, working, &pending, cx);
         let height = px(if open {
             HEIGHT + f32::from(ROWS) * ROW
         } else {

@@ -1,15 +1,16 @@
 use super::chord;
 use crate::kagan::screen_read;
 
-use gpui_kit::TestAppContext;
+use gpui_kit::{AppContext as _, TestAppContext};
 use kg_core::Workspace;
-use kg_domain::{Op, ProgramOp, ProjectId, ProjectOp};
+use kg_domain::{InteractionOption, Op, ProgramOp, ProjectId, ProjectOp, ThreadOp};
 
 use crate::kagan::{ArchiveThread, TogglePinned, ToggleSidebar};
 
 use super::terminal::shell;
 use super::{
-    click, focused_of, open, press_key, run_shell, selected_of, shows, thread_record, wait_until,
+    click, focused_of, open, pending, press_key, run_shell, selected_of, shows, thread_record,
+    wait_until,
 };
 
 #[gpui_kit::test]
@@ -158,4 +159,163 @@ fn an_archived_thread_that_stays_open_says_it_is_archived_not_an_error(cx: &mut 
     wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
     wait_until(cx, |cx| shows(cx, window, "changes-archived"));
     assert!(!shows(cx, window, "changes-error"));
+}
+
+#[gpui_kit::test]
+fn the_section_key_walks_the_sidebar_the_terminal_and_the_panels(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.run_until_parked();
+    let row = format!("thread-{}", id.0);
+    let terminal = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            screen_read::terminal_focused(kagan.read(cx), window, cx)
+        })
+        .unwrap()
+    };
+
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, &row), Some(true));
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    assert!(terminal(cx), "the second press reaches the terminal");
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "changes-header"), Some(true));
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, &row), Some(true));
+}
+
+#[gpui_kit::test]
+fn hiding_the_panels_while_a_header_has_the_keyboard_gives_it_back_to_the_terminal(
+    cx: &mut TestAppContext,
+) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.run_until_parked();
+    for _ in 0..3 {
+        cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    }
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "changes-header"), Some(true));
+    cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
+    cx.run_until_parked();
+    assert!(!cx.update(|cx| kagan.read(cx).right_open()));
+    let terminal = cx
+        .update_window(window, |_, window, cx| {
+            screen_read::terminal_focused(kagan.read(cx), window, cx)
+        })
+        .unwrap();
+    assert!(
+        terminal,
+        "hiding the panels hands the keyboard to the terminal"
+    );
+}
+
+#[gpui_kit::test]
+fn the_section_key_reaches_the_panels_while_a_question_waits(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let _asking = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: id.clone(),
+                title: "Ship it?".into(),
+                options: vec![
+                    InteractionOption {
+                        id: "yes".into(),
+                        label: "Yes".into(),
+                        role: None,
+                    },
+                    InteractionOption {
+                        id: "no".into(),
+                        label: "No".into(),
+                        role: None,
+                    },
+                ],
+                fields: None,
+            }),
+            cx,
+        )
+    });
+    wait_until(cx, |cx| focused_of(cx, window, "ask-popup") == Some(true));
+
+    // The walk lands on the sidebar first, counts the popup as the centre, then reaches the panels.
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    assert_eq!(
+        focused_of(cx, window, &format!("thread-{}", id.0)),
+        Some(true)
+    );
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "ask-popup"), Some(true));
+    // The digits move the keyboard inside the popup, which is still the centre.
+    let question = pending(cx, &id).into_iter().next().expect("question");
+    press_key(cx, window, "2");
+    cx.run_until_parked();
+    assert_eq!(
+        focused_of(cx, window, &format!("answer-{}-no", question.id.0)),
+        Some(true)
+    );
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    assert_eq!(
+        focused_of(cx, window, "needs-you-header"),
+        Some(true),
+        "the popup is the centre step, so the panels follow it"
+    );
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    assert_eq!(
+        focused_of(cx, window, &format!("thread-{}", id.0)),
+        Some(true)
+    );
+}
+
+#[gpui_kit::test]
+fn the_terminal_key_returns_to_the_program_from_the_sidebar_and_from_settings(
+    cx: &mut TestAppContext,
+) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, &chord("FocusTerminal"));
+    cx.run_until_parked();
+    let terminal = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            screen_read::terminal_focused(kagan.read(cx), window, cx)
+        })
+        .unwrap()
+    };
+    assert!(terminal(cx));
+
+    cx.simulate_keystrokes(window, &chord("OpenSettings"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "settings-page"));
+    cx.simulate_keystrokes(window, &chord("FocusTerminal"));
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "settings-page"));
+    assert!(terminal(cx));
+}
+
+#[gpui_kit::test]
+fn f2_renames_the_shown_thread(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| shows(cx, window, "thread-title"));
+    cx.simulate_keystrokes(window, &chord("RenameThread"));
+    wait_until(cx, |cx| shows(cx, window, "thread-title-input"));
+    assert_eq!(focused_of(cx, window, "thread-title-input"), Some(true));
+    cx.simulate_input(window, "Renamed");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| thread_record(cx, &id).title == "Renamed");
 }

@@ -4680,6 +4680,25 @@ fn a_running_turn_reads_as_one_live_row(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_terminal_key_takes_the_chat_back_from_the_sidebar(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, Vec::new());
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    assert_ne!(
+        focused_of(cx, window, "chat-prompt"),
+        Some(true),
+        "the sidebar has the keyboard"
+    );
+    cx.simulate_keystrokes(window, &chord("FocusTerminal"));
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "chat-prompt"), Some(true));
+    assert!(
+        !shows(cx, window, "note"),
+        "a chat is the centre, not an error"
+    );
+}
+
+#[gpui_kit::test]
 fn the_secondary_enter_steers_the_draft_into_the_queue_first(cx: &mut TestAppContext) {
     let (kagan, window, _data, id) = answering_chat(cx);
     let chat = cx

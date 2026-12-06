@@ -1,11 +1,11 @@
 use gpui_kit::{
     Action, App, Global, KeyBinding, KeyBindingContextPredicate, NoAction, Subscription,
 };
-use kg_core::Workspace;
+use kg_core::{Workspace, keymap_file};
 use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope};
 
 use super::{
-    Bigger, CONTEXT, CloseCustomCommand, DismissLeftOverlay, DismissRightOverlay, settings, sidebar,
+    CONTEXT, CloseCustomCommand, DismissLeftOverlay, DismissRightOverlay, settings, sidebar,
 };
 use crate::terminal;
 
@@ -22,7 +22,6 @@ fn contextual_bindings() -> Vec<KeyBinding> {
     terminal_bindings()
         .into_iter()
         .chain(tree_bindings())
-        .chain(super::commands::saved::bindings())
         // The list keeps the keyboard until Escape: Tab must not walk out and leave it open.
         .chain([
             KeyBinding::new("tab", NoAction, Some("CommandList")),
@@ -61,11 +60,15 @@ fn terminal_bindings() -> Vec<KeyBinding> {
 
 pub(crate) fn chord_for(action: &str, keymap: &Keymap, platform: KeyPlatform) -> String {
     // An empty saved chord is a shortcut the person took the key off. A saved chord that does not
-    // parse would panic when bound, so it counts as no override.
-    if let Some(saved) = keymap
-        .binding(action)
-        .filter(|saved| saved.is_empty() || kg_core::parse_key(saved).is_ok())
-    {
+    // parse would panic when bound, and one a fixed key owns can never run, so both count as no
+    // override; Settings says so on the row.
+    if let Some(saved) = keymap.binding(action).filter(|saved| {
+        saved.is_empty()
+            || (saved
+                .split_whitespace()
+                .all(|key| kg_core::parse_key(key).is_ok())
+                && kg_core::fixed_owner(saved, platform).is_none())
+    }) {
         return saved.to_owned();
     }
     kg_domain::default_chord(action, platform).unwrap_or_default()
@@ -81,6 +84,8 @@ fn chord_bindings(keymap: &Keymap, cx: &App) -> Vec<KeyBinding> {
                 ShortcutScope::Chat => &[super::chat::CONTEXT],
                 ShortcutScope::Review => &[super::review::CONTEXT],
                 ShortcutScope::ReviewSend => &[NAV_CONTEXT, "Review > Input"],
+                ShortcutScope::Start => &[super::start::START_CONTEXT],
+                ShortcutScope::SavedPrompts => &[super::commands::saved::CONTEXT],
             };
             contexts.iter().filter_map(move |context| {
                 if chord.is_empty() {
@@ -109,7 +114,6 @@ pub(crate) fn is_chord(action: &dyn Action) -> bool {
 
 fn screen_bindings() -> Vec<KeyBinding> {
     vec![
-        KeyBinding::new("cmd-+", Bigger, Some(CONTEXT)),
         KeyBinding::new(
             "escape",
             DismissRightOverlay,
@@ -293,6 +297,37 @@ pub(crate) fn install_keys(cx: &mut App) {
         super::menus::refresh(cx);
     });
     cx.set_global(ChordWatch { _watch: watch });
+    watch_keymap(cx);
+}
+
+// The keymap file is the store, so an edit outside the window lands without a restart. The file is
+// written by rename, so a reader never sees half of one.
+fn watch_keymap(cx: &mut App) {
+    let workspace = Workspace::global(cx);
+    let path = keymap_file(workspace.read(cx).data_dir());
+    let workspace = workspace.downgrade();
+    let mut last = file_stamp(&path);
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(2))
+                .await;
+            let now = file_stamp(&path);
+            if now == last {
+                continue;
+            }
+            last = now;
+            if workspace.update(cx, Workspace::reload_keymap).is_err() {
+                return;
+            }
+        }
+    })
+    .detach();
+}
+
+fn file_stamp(path: &std::path::Path) -> Option<(std::time::SystemTime, u64)> {
+    let metadata = std::fs::metadata(path).ok()?;
+    Some((metadata.modified().ok()?, metadata.len()))
 }
 
 // A binding for a key known only at run time, read the way this host spells it. GPUI's

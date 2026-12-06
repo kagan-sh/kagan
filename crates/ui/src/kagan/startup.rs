@@ -22,6 +22,11 @@ impl Kagan {
         let subscriptions = listen(&workspace, &picker, &columns, window, cx);
         let sidebar = cx.new(|cx| sidebar::Sidebar::new(workspace.read(cx).sidebar(cx), cx));
         let sidebar_watch = watch_sidebar(&sidebar, window, cx);
+        // A chord's first key draws in the activity strip, so a render is needed before and after.
+        let pending_weak = cx.entity().downgrade();
+        let pending_watch = cx.intercept_keystrokes(move |_, _, cx| {
+            _ = pending_weak.update(cx, |_, cx| cx.notify());
+        });
         let mut this = Self {
             start: start::StartState::default(),
             screen: screen::Screen::new(),
@@ -88,10 +93,12 @@ impl Kagan {
             toast_epoch: 0,
             activity: activity::Strip::new(cx),
             _update_watch: activity::watch(cx),
+            _pending_watch: pending_watch,
             _release: cx.on_release(release_window),
             _poll: changes::poll_open_changes(cx),
             commands: None,
             focus_row_on_paint: None,
+            focus_walk: None,
         };
         this.started(window, cx);
         this

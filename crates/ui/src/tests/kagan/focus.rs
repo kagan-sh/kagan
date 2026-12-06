@@ -6,7 +6,7 @@ use kg_domain::ThreadId;
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
     chord, click, focused_name, focused_of, label, open, open_empty, role_of, run_shell,
-    set_preference, setup, shows, thread_record, visible_of, wait_for_mark, wait_until,
+    set_preference, setup, shown, shows, thread_record, visible_of, wait_for_mark, wait_until,
 };
 
 fn open_with_a_thread(cx: &mut TestAppContext) -> (Entity<Kagan>, ThreadId) {
@@ -284,7 +284,7 @@ fn the_attention_key_on_the_thread_that_needs_you_says_so(cx: &mut TestAppContex
     use kg_core::Workspace;
     use kg_domain::{InteractionOption, Op, ThreadOp};
 
-    let (_kagan, window, _data) = open(cx);
+    let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     let other = run_shell(cx);
     let mark = format!("thread-mark-{}", id.0);
@@ -318,12 +318,12 @@ fn the_attention_key_on_the_thread_that_needs_you_says_so(cx: &mut TestAppContex
     click(cx, window, &format!("thread-{}", id.0));
     assert_eq!(label(cx, window, &mark), "needs you");
 
+    // The shown thread is in the attention pair's cycle, so the key lands on it again rather
+    // than claiming nothing needs you.
     cx.simulate_keystrokes(window, &chord("NextThreadNeedingYou"));
     cx.run_until_parked();
-    assert_eq!(
-        label(cx, window, "toast-message"),
-        "This thread is the one that needs you."
-    );
+    assert_eq!(shown(cx, &kagan), Some(id.clone()));
+    assert_ne!(label(cx, window, "toast-message"), "No thread needs you.");
 }
 
 #[gpui_kit::test]

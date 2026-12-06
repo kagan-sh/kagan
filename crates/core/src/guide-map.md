@@ -34,11 +34,11 @@ theme: `kg theme get`, `kg theme set`, `kg theme new`, `kg theme folder`.
 
 settings: `kg settings open`, `kg settings plugins`, `kg settings project`.
 
-window: `kg window about`, `kg window hide`, `kg window hide-others`, `kg window show-all`, `kg window quit`, `kg window minimize`, `kg window zoom`, `kg window close`, `kg window next-thread`, `kg window previous-thread`, `kg window thread`, `kg window next-thread-needing-you`, `kg window toggle-review-wrap`, `kg window toggle-activity-log`, `kg window command-list`, `kg window search-threads`, `kg window saved-prompts`, `kg window next-terminal`, `kg window previous-terminal`, `kg window open-local-link`, `kg window focus-next-section`, `kg window focus-previous-section`.
+window: `kg window about`, `kg window hide`, `kg window hide-others`, `kg window show-all`, `kg window quit`, `kg window minimize`, `kg window zoom`, `kg window close`, `kg window next-thread`, `kg window previous-thread`, `kg window thread`, `kg window next-thread-needing-you`, `kg window toggle-review-wrap`, `kg window toggle-activity-log`, `kg window command-list`, `kg window search-threads`, `kg window saved-prompts`, `kg window next-terminal`, `kg window previous-terminal`, `kg window open-local-link`, `kg window focus-next-section`, `kg window focus-previous-section`, `kg window previous-thread-needing-you`, `kg window focus-terminal`.
 
 surface: `kg surface list`, `kg surface threads`, `kg surface open`, `kg surface close`.
 
-keymap: `kg keymap get`, `kg keymap set`, `kg keymap remove`.
+keymap: `kg keymap get`, `kg keymap check`, `kg keymap set`, `kg keymap remove`, `kg keymap export`, `kg keymap import`, `kg keymap reset`.
 
 preference: `kg preference get`, `kg preference set`.
 notify: `kg notify test`.

@@ -2938,29 +2938,31 @@ The application menu and the window
 Usage: kg window [OPTIONS] <COMMAND>
 
 Commands:
-  about                    Show the application name and version
-  hide                     Hide kagan
-  hide-others              Hide the other applications
-  show-all                 Show the applications hidden by Hide Others
-  quit                     Quit. Programs still running end
-  minimize                 Minimize the window
-  zoom                     Zoom the window
-  close                    Close the window. Programs keep running
-  next-thread              Open the next visible thread and focus its terminal
-  previous-thread          Open the previous visible thread and focus its terminal
-  thread                   Open the Nth visible thread and focus its terminal
-  next-thread-needing-you  Open the oldest unread thread or question and focus its terminal
-  toggle-review-wrap       Toggle wrapping in the open diff review
-  toggle-activity-log      Show or hide the activity log at the bottom of the window
-  command-list             Open the command list
-  search-threads           Open the command list on thread search
-  saved-prompts            Open the command list on saved prompts
-  next-terminal            Move the keyboard to the shown thread's next terminal
-  previous-terminal        Move the keyboard to the shown thread's previous terminal
-  open-local-link          Open the newest local link the shown thread printed, such as `localhost:3000`, in the system browser
-  focus-next-section       Move the keyboard to the next section: the sidebar, the center, then the right panels
-  focus-previous-section   Move the keyboard to the previous section
-  help                     Print this message or the help of the given subcommand(s)
+  about                        Show the application name and version
+  hide                         Hide kagan
+  hide-others                  Hide the other applications
+  show-all                     Show the applications hidden by Hide Others
+  quit                         Quit. Programs still running end
+  minimize                     Minimize the window
+  zoom                         Zoom the window
+  close                        Close the window. Programs keep running
+  next-thread                  Open the next visible thread and focus its terminal
+  previous-thread              Open the previous visible thread and focus its terminal
+  thread                       Open the Nth visible thread and focus its terminal
+  next-thread-needing-you      Open the next thread needing you and focus its terminal
+  previous-thread-needing-you  Open the previous thread needing you and focus its terminal
+  focus-terminal               Focus the shown thread's terminal
+  toggle-review-wrap           Toggle wrapping in the open diff review
+  toggle-activity-log          Show or hide the activity log at the bottom of the window
+  command-list                 Open the command list
+  search-threads               Open the command list on thread search
+  saved-prompts                Open the command list on saved prompts
+  next-terminal                Move the keyboard to the shown thread's next terminal
+  previous-terminal            Move the keyboard to the shown thread's previous terminal
+  open-local-link              Open the newest local link the shown thread printed, such as `localhost:3000`, in the system browser
+  focus-next-section           Move the keyboard to the next section: the sidebar, the center, then the right panels
+  focus-previous-section       Move the keyboard to the previous section
+  help                         Print this message or the help of the given subcommand(s)
 
 Options:
       --json
@@ -3109,9 +3111,33 @@ Options:
 ## `kg window next-thread-needing-you`
 
 ```text
-Open the oldest unread thread or question and focus its terminal
+Open the next thread needing you and focus its terminal
 
 Usage: kg window next-thread-needing-you
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg window previous-thread-needing-you`
+
+```text
+Open the previous thread needing you and focus its terminal
+
+Usage: kg window previous-thread-needing-you
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg window focus-terminal`
+
+```text
+Focus the shown thread's terminal
+
+Usage: kg window focus-terminal
 
 Options:
   -h, --help
@@ -3330,9 +3356,13 @@ Keyboard shortcuts: built-in ones and plugin commands
 Usage: kg keymap [OPTIONS] <COMMAND>
 
 Commands:
-  get     Saved shortcut overrides, and the key of each enabled plugin's commands
+  get     Saved shortcut overrides in each context, and the key of each enabled plugin's commands
+  export  Write the keymap file to this path, or print it
+  import  Replace every saved shortcut from a keymap file, after showing what changes
+  check   Report every pair of built-in and fixed shortcuts whose keys overlap, and exit non-zero when one does
   set     Rebind a shortcut, or reset it
   remove  Leave a shortcut with no key, until it is set or reset
+  reset   Drop every saved shortcut, or one context's
   help    Print this message or the help of the given subcommand(s)
 
 Options:
@@ -3346,11 +3376,63 @@ Options:
 ## `kg keymap get`
 
 ```text
-Saved shortcut overrides, and the key of each enabled plugin's commands
+Saved shortcut overrides in each context, and the key of each enabled plugin's commands
 
 Usage: kg keymap get
 
 Options:
+  -h, --help
+          Print help
+```
+
+## `kg keymap export`
+
+```text
+Write the keymap file to this path, or print it
+
+Usage: kg keymap export [PATH]
+
+Arguments:
+  [PATH]
+          File to write; omit to print the keymap
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg keymap import`
+
+```text
+Replace every saved shortcut from a keymap file, after showing what changes
+
+Usage: kg keymap import [OPTIONS] [FILE]
+
+Arguments:
+  [FILE]
+          File to read, or `-` for stdin
+
+Options:
+      --force
+          Save even when the file takes a key another shortcut holds
+
+  -h, --help
+          Print help
+```
+
+## `kg keymap check`
+
+```text
+Report every pair of built-in and fixed shortcuts whose keys overlap, and exit non-zero when one does
+
+Usage: kg keymap check [OPTIONS]
+
+Options:
+      --platform <PLATFORM>
+          Machine whose keys to check; defaults to this one
+          
+          [possible values: mac, windows, linux]
+
   -h, --help
           Print help
 ```
@@ -3373,6 +3455,9 @@ Options:
       --reset
           Drop the saved chord and use the default key
 
+      --replace
+          Give the key to this action even when another shortcut holds it
+
   -h, --help
           Print help
 ```
@@ -3391,6 +3476,35 @@ Arguments:
 Options:
   -h, --help
           Print help
+```
+
+## `kg keymap reset`
+
+```text
+Drop every saved shortcut, or one context's
+
+Usage: kg keymap reset [CONTEXT]
+
+Arguments:
+  [CONTEXT]
+          Context to clear, such as `review`; omit for every context
+
+          Possible values:
+          - window
+          - terminal:      Reserved: the terminal program owns these keys
+          - review
+          - review-tree
+          - chat
+          - sidebar
+          - settings
+          - picker
+          - start
+          - pages
+          - saved-prompts
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ## `kg preference`

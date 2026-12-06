@@ -1,72 +1,172 @@
 # Keyboard shortcuts
 
-On Linux and Windows, Cmd in this book means Ctrl+Shift. Cmd+N is Ctrl+Shift+N.
+The tables here are generated from the shortcut table that Settings → Keyboard and the command list
+read, so the three cannot disagree; change a key in Settings → Keyboard, or with `kg keymap set`.
+The notes around the tables are written by hand.
 
-Quit (Cmd+Q) and Close (Cmd+W) are only on macOS. On Linux and Windows, Ctrl+Shift+C copies terminal text and Ctrl+Shift+V pastes it. Ctrl alone always goes to the terminal program. On macOS, Alt is the Option key.
+On Linux and Windows most Cmd chords become Ctrl+Shift, the focused surfaces take plain Ctrl, and an
+action that would need a third modifier is a two-key chord. The table says the key each platform
+binds. Alt is the Option key on macOS. A row that says **Not set** has no default key: run it from
+the command list, or bind one in Settings → Keyboard.
+
+Quit is Cmd+Q on macOS and Ctrl+Shift+Q on Linux and Windows; Close is Cmd+W on macOS and the
+system's Alt+F4 elsewhere. Hide, Hide Others and Minimize are macOS menu keys, and Zoom has no
+chord; the command list runs all six. Cmd+click (Ctrl+click on Linux and Windows) opens the link
+under the pointer. On Linux and Windows, Ctrl+Shift+C copies terminal text and Ctrl+Shift+V pastes
+it, and Ctrl alone goes to the terminal program except the few chords the window takes on purpose.
 
 ## Window keys
 
-| Key | Action |
-| --- | --- |
-| Cmd+N | New thread |
-| Cmd+. | Stop thread |
-| Cmd+Shift+S | Start again |
-| Cmd+Shift+R | Restore thread |
-| Cmd+Shift+M | Thread actions |
-| Cmd+Shift+O | Add project |
-| Cmd+Shift+Backspace | Archive thread |
-| Cmd+Shift+P | Pin or unpin thread |
-| Cmd+1 to Cmd+9 | Go to thread 1 to 9 |
-| Cmd+Shift+] and Cmd+Shift+[ | Next thread, previous thread |
-| Cmd+Alt+P | Project folder on the New thread screen |
-| Cmd+Alt+W | New worktree on the New thread screen |
-| Cmd+Alt+R | Retry branches on the New thread screen |
-| Cmd+Alt+L | Retry programs on the New thread screen |
-| Cmd+Alt+C | Custom command on the New thread screen |
-| Cmd+T | New terminal in the thread's folder |
-| Cmd+Alt+] and Cmd+Alt+[ | Move to the next terminal, the previous terminal |
-| Cmd+Shift+W | Close the shown extra terminal |
-| Cmd+Alt+O | Open the newest local link, such as localhost:3000 |
-| Cmd+click (Ctrl+click on Linux and Windows) | Open the link under the pointer |
-| Cmd+Alt+J | Next thread that needs you |
-| Cmd+Shift+L | Move the keyboard focus to the left sidebar |
-| F6 and Shift+F6 | Move the keyboard focus to the next section, the previous section (sidebar, center, right panels) |
-| Cmd+B and Cmd+Backslash | Show or hide the left or right sidebar |
-| Cmd+Shift+E | Show or hide the activity log at the bottom of the window |
-| Cmd+Shift+A | Command list |
-| Cmd+Alt+F | Search threads |
-| Cmd+Shift+I | Saved prompts |
-| Cmd+Enter | Send review |
-| Cmd+F | Find in diff |
-| Alt+] and Alt+[ | Next change, previous change |
-| Alt+Z | Wrap lines |
-| Cmd+G and Cmd+Alt+G | Next match, previous match in a review search |
-| Cmd+, | Settings |
-| Cmd+= and Cmd+- | Bigger or smaller terminal text |
-| Cmd+0 | Actual terminal text size |
-| Cmd+Alt+B | Use the built-in thread list |
-| Cmd+Alt+V | Use the built-in review |
+| macOS | Windows and Linux | Action | Where |
+| --- | --- | --- | --- |
+| Cmd+= | Ctrl+Shift+Up | Bigger terminal text | The window |
+| Cmd+- | Ctrl+Shift+Down | Smaller terminal text | The window |
+| Cmd+0 | Ctrl+Shift+0 | Actual terminal text size | The window |
+| Cmd+N | Ctrl+Shift+N | New thread | The window |
+| Ctrl+Tab | Ctrl+Tab | Next thread | The window |
+| Ctrl+Shift+Tab | Ctrl+Shift+Tab | Previous thread | The window |
+| Cmd+Shift+J | Ctrl+Shift+J | Next thread needing you | The window |
+| Cmd+Shift+K | Ctrl+Shift+H | Previous thread needing you | The window |
+| Cmd+1 | Ctrl+1 | Thread 1 | The window |
+| Cmd+2 | Ctrl+2 | Thread 2 | The window |
+| Cmd+3 | Ctrl+3 | Thread 3 | The window |
+| Cmd+4 | Ctrl+4 | Thread 4 | The window |
+| Cmd+5 | Ctrl+5 | Thread 5 | The window |
+| Cmd+6 | Ctrl+6 | Thread 6 | The window |
+| Cmd+7 | Ctrl+7 | Thread 7 | The window |
+| Cmd+8 | Ctrl+8 | Thread 8 | The window |
+| Cmd+9 | Ctrl+9 | Thread 9 | The window |
+| Cmd+, | Ctrl+, | Settings | The window |
+| Cmd+Alt+U | Ctrl+Shift+K, U | Provider usage | The window |
+| Cmd+Alt+K | Ctrl+Shift+K, K | Skills | The window |
+| Cmd+B | Ctrl+Shift+B | Show or hide left sidebar | The window |
+| Cmd+\ | Ctrl+Shift+\ | Show or hide right sidebar | The window |
+| Cmd+Shift+Y | Ctrl+Shift+Y | Show or hide activity log | The window |
+| Cmd+Shift+A | Ctrl+Shift+A | Add project | The window |
+| Cmd+Shift+L | Ctrl+Shift+L | Focus or cycle sections | The window |
+| F6 | F6 | Focus next section | The window |
+| Shift+F6 | Shift+F6 | Focus previous section | The window |
+| Ctrl+` | Ctrl+` | Focus terminal | The window |
+| Cmd+Alt+B | Ctrl+Shift+K, B | Use built-in sidebar | The window |
+| Cmd+Alt+V | Ctrl+Shift+K, V | Use built-in review | The window |
+| Cmd+Alt+N | Ctrl+Shift+K, N | Use built-in chat | The window |
+| Cmd+Shift+P | Ctrl+Shift+P | Command list | The window |
+| Cmd+Shift+F | Ctrl+Shift+F | Search threads… | The window |
+| Cmd+Shift+I | Ctrl+Shift+I | Saved prompts | The window |
+| Cmd+T | Ctrl+Shift+T | New terminal | The window |
+| Cmd+Shift+W | Ctrl+Shift+W | Close terminal | The window |
+| Cmd+Shift+] | Ctrl+Page Down | Next terminal | The window |
+| Cmd+Shift+[ | Ctrl+Page Up | Previous terminal | The window |
+| Cmd+Alt+O | Ctrl+Shift+K, O | Open local link | The window |
+| Not set | Not set | About kagan | The window |
+| Not set | Not set | Show all | The window |
+| Not set | Not set | Check for updates | The window |
+| Not set | Not set | New theme… | The window |
+| Not set | Not set | Open themes folder | The window |
 
-In the saved prompts list, Cmd+D stars the selected row, Cmd+Alt+Backspace deletes it, Cmd+Alt+N starts a new one, and Cmd+Alt+S saves a draft. Escape drops a draft before it closes the list. Ctrl+Shift replaces Cmd off macOS.
+## Thread keys
 
-In the left sidebar, Up and Down move between rows. Enter or Space opens a thread. A new thread starts on its Title field, so Tab names it before choosing a program. In the terminal, Up and Down go to the program, and Tab belongs to it; F6 is the way out. In Settings, the section list takes the keyboard, Up and Down move in it, Enter opens a section, and Tab stays on the page. On the New thread screen, Escape returns to the thread that was on screen. F6 never leaves nothing focused: it passes over a section with no control, and on the New thread screen the center it reaches is the Title field.
+| macOS | Windows and Linux | Action | Where |
+| --- | --- | --- | --- |
+| Cmd+. | Ctrl+. | Stop thread | The window |
+| Escape | Escape | Cancel the agent's reply | A chat |
+| Cmd+Enter | Ctrl+Enter | Send chat | A chat |
+| Cmd+Shift+Backspace | Ctrl+Shift+Backspace | Archive thread | The window |
+| Cmd+Shift+D | Ctrl+Shift+D | Pin or unpin thread | The window |
+| Cmd+Shift+M | Ctrl+Shift+M | Thread actions | The window |
+| Cmd+Shift+S | Ctrl+Shift+S | Start again | The window |
+| Cmd+Shift+R | Ctrl+Shift+R | Restore thread | The window |
+| F2 | F2 | Rename thread… | The window |
+| Not set | Not set | Save diagnostics | The window |
 
-[Review changes](review.md#review-keys) lists the review keys.
+## New thread keys
+
+| macOS | Windows and Linux | Action | Where |
+| --- | --- | --- | --- |
+| Cmd+Alt+P | Ctrl+Shift+K, P | Project folder | The new-thread form |
+| Cmd+Alt+W | Ctrl+Shift+K, W | New worktree | The new-thread form |
+| Cmd+Alt+R | Ctrl+Shift+K, R | Retry branches | The new-thread form |
+| Cmd+Alt+L | Ctrl+Shift+K, L | Retry programs | The new-thread form |
+| Cmd+Alt+C | Ctrl+Shift+K, C | Custom command | The new-thread form |
+| Cmd+D | Ctrl+Shift+K, D | Pin saved program | The new-thread form |
+| Cmd+Alt+E | Ctrl+Shift+K, E | Rename saved program | The new-thread form |
+| Cmd+Alt+Backspace | Ctrl+Shift+K, Backspace | Delete saved program | The new-thread form |
+| Cmd+Alt+S | Ctrl+Shift+K, S | Save program | The new-thread form |
+
+## Review keys
+
+| macOS | Windows and Linux | Action | Where |
+| --- | --- | --- | --- |
+| Cmd+Enter | Ctrl+Enter | Send review | A review |
+| Alt+] | F8 | Next change | A review |
+| Alt+[ | Shift+F8 | Previous change | A review |
+| Cmd+F | Ctrl+F | Find in diff | A review |
+| Alt+Z | Alt+Z | Wrap lines | A review |
+| Cmd+G | Ctrl+G | Next match | A review |
+| Cmd+Shift+G | Ctrl+Shift+G | Previous match | A review |
+
+## Saved prompt keys
+
+| macOS | Windows and Linux | Action | Where |
+| --- | --- | --- | --- |
+| Cmd+D | Ctrl+Shift+K, D | Star saved prompt | The saved prompts list |
+| Cmd+Alt+N | Ctrl+Shift+K, N | New saved prompt | The saved prompts list |
+| Cmd+Alt+Backspace | Ctrl+Shift+K, Backspace | Delete saved prompt | The saved prompts list |
+| Cmd+Alt+S | Ctrl+Shift+K, S | Save saved prompt draft | The saved prompts list |
+
+Every saved built-in key lives in `<dataDir>/keymap.json`, one map per context, so the window, a
+review, a chat, the new-thread form and the saved prompts list can each use the same key. A plugin
+command's key is stored with its plugin instead. kagan reads the file again when it changes, so an
+edit lands without a restart. The file starts at [`keymap.example.json`](keymap.example.json): copy
+it into your data folder as `keymap.json` to import it.
+
+Settings → Keyboard groups a row by where it applies. A window key can fire while a panel is open; a
+panel key wins while that panel has the keyboard. A key another action already holds in the same
+context is refused, and **Replace** gives it to the action you just bound. A fixed system key such as
+**Quit** or the context-menu key keeps its key in every context, so no row can take it; a saved key it
+owns is not bound, and its row says so. A plugin command's key is changed or removed on that
+command's own row. Two actions in contexts that can be open at once may share a key; both rows say
+which surface wins. Escape cancels a chord you are recording.
+
+A key is one chord or two, such as `secondary-k secondary-n`. The recorder waits one second for a
+second key. A window or new-thread shortcut must use Cmd, Alt, Ctrl+Shift, or an F key; a chat or
+review shortcut may use a named key such as Escape. The terminal needs the plain keys, so the bare
+Control chords kagan accepts are Ctrl+Tab, Ctrl+backtick, Ctrl+Page Up, Ctrl+Page Down and, off
+macOS, Ctrl+1 through Ctrl+9, Ctrl+comma and Ctrl+full stop.
+
+In the left sidebar, Up and Down move between rows. Enter or Space opens a thread. In the terminal,
+Up and Down go to the program.
+
+[Review changes](review.md#review-keys) lists the letters and arrows a review uses inside its body.
+
+## Check the keymap
+
+`kg keymap check` prints every pair of built-in shortcuts whose keys overlap in the same context, and
+every key a fixed system key owns, with both names, and exits non-zero when it finds one. It
+does not warn about keys in different contexts: Settings does, on both rows, for contexts that can
+be open at once. `kg keymap check --platform windows` checks the Windows keys on any machine.
 
 ## Change a key
 
 1. Open Settings → Keyboard.
 2. Click **Change** or **Bind**.
-3. Press the new key.
-
-A key must use Cmd, Alt, Ctrl+Shift, or an F key. The terminal needs the plain keys. kagan does not save a key that belongs to a different command.
+3. Press the new key, or a key and then the second one.
 
 ```bash
 kg keymap get
-kg keymap set <id>:<command> <key>
-kg keymap remove <id>:<command>
+kg keymap set <shortcut> <key>
+kg keymap set <shortcut> <key> --replace
+kg keymap reset
+kg keymap reset review
+kg keymap export
+kg keymap export ~/keys.json
+kg keymap import ~/keys.json
 ```
 
-To take the key off a built-in shortcut, remove it in Settings → Keyboard, or run `kg keymap remove <shortcut>`. `kg keymap set <shortcut> "" --reset` puts its default key back.
+To take the key off a built-in shortcut, remove it in Settings → Keyboard, or run
+`kg keymap remove <shortcut>`. `kg keymap set <shortcut> "" --reset` puts its default key back.
+`kg keymap reset` drops every saved key; `kg keymap reset <context>` drops one context's.
+`kg keymap import` prints what changes and refuses a key another shortcut holds, unless `--force`.
+Settings → Keyboard has **Export…**, **Import…**, **Reset all** and **Reset this context**.
 
 Settings → Keyboard lists plugin commands under the plugin name.

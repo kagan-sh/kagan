@@ -16,7 +16,7 @@ use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{Event, EventKind, Op, ThreadId, ThreadOp, program_label};
 
 use crate::kagan::attention;
-use crate::kagan::{CancelTurn, Kagan, Shown, screen};
+use crate::kagan::{CancelTurn, Kagan, SendChat, Shown, screen};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -661,6 +661,7 @@ impl ChatView {
             .min_h_0()
             .key_context(CONTEXT)
             .on_action(cx.listener(|this, _: &CancelTurn, window, cx| this.cancel_turn(window, cx)))
+            .on_action(cx.listener(|this, _: &SendChat, window, cx| this.steer_draft(window, cx)))
             .when_some(title, |root, title| {
                 root.child(
                     div()

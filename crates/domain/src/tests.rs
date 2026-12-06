@@ -1108,21 +1108,181 @@ fn every_platform_keeps_the_same_effective_bindings() {
             "secondary-shift-backspace",
             "ctrl-shift-backspace",
         ),
+        ("NextThreadNeedingYou", "secondary-shift-j", "ctrl-shift-j"),
         (
-            "NextThreadNeedingYou",
-            "secondary-alt-j",
-            "ctrl-shift-alt-j",
+            "PreviousThreadNeedingYou",
+            "secondary-shift-k",
+            "ctrl-shift-h",
         ),
-        ("NextHunk", "alt-]", "alt-]"),
+        ("NextThread", "ctrl-tab", "ctrl-tab"),
+        ("PreviousThread", "ctrl-shift-tab", "ctrl-shift-tab"),
+        ("NextTerminal", "secondary-shift-]", "ctrl-pagedown"),
+        ("PreviousTerminal", "secondary-shift-[", "ctrl-pageup"),
+        ("OpenCommandList", "secondary-shift-p", "ctrl-shift-p"),
+        ("TogglePinned", "secondary-shift-d", "ctrl-shift-d"),
+        ("SearchThreads", "secondary-shift-f", "ctrl-shift-f"),
+        ("ToggleActivityLog", "secondary-shift-y", "ctrl-shift-y"),
+        ("AddProject", "secondary-shift-a", "ctrl-shift-a"),
+        ("PrevMatch", "secondary-shift-g", "ctrl-shift-g"),
+        ("RenameThread", "f2", "f2"),
+        ("FocusTerminal", "ctrl-`", "ctrl-`"),
+        ("SendChat", "secondary-enter", "ctrl-enter"),
+        ("SendReview", "secondary-enter", "ctrl-enter"),
+        ("NextHunk", "alt-]", "f8"),
+        ("PrevHunk", "alt-[", "shift-f8"),
+        ("OpenSkills", "secondary-alt-k", "ctrl-shift-k k"),
+        ("OpenSettings", "secondary-,", "ctrl-,"),
+        ("StopThread", "secondary-.", "ctrl-."),
+        ("Thread3", "secondary-3", "ctrl-3"),
+        ("Bigger", "secondary-=", "ctrl-shift-up"),
+        ("Smaller", "secondary--", "ctrl-shift-down"),
     ] {
         assert_eq!(chord(name, KeyPlatform::Mac), mac, "{name}");
         assert_eq!(chord(name, KeyPlatform::Windows), other, "{name}");
     }
 }
 
+// The modifier words a chord starts with, in order, so a test can judge one keystroke.
+fn modifiers_of(key: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut rest = key;
+    while let Some((head, tail)) = rest.split_once('-')
+        && matches!(
+            head,
+            "primary" | "secondary" | "ctrl" | "shift" | "alt" | "cmd"
+        )
+    {
+        found.push(head);
+        rest = tail;
+    }
+    found
+}
+
+fn key_of(chord: &str) -> &str {
+    let modifiers = modifiers_of(chord);
+    let mut rest = chord;
+    for _ in &modifiers {
+        rest = rest.split_once('-').map_or(rest, |(_, tail)| tail);
+    }
+    rest
+}
+
+#[test]
+fn no_default_off_macos_needs_three_modifiers() {
+    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
+    for platform in [KeyPlatform::Windows, KeyPlatform::Linux] {
+        let built_in = SHORTCUTS
+            .iter()
+            .filter_map(|shortcut| Some((shortcut.name, default_chord(shortcut.name, platform)?)));
+        let fixed = FIXED_KEYS
+            .iter()
+            .map(|key| (key.name, key.chord(platform).to_owned()));
+        for (name, chord) in built_in.chain(fixed) {
+            for key in chord.split_whitespace() {
+                let modifiers = modifiers_of(key);
+                assert!(
+                    !(modifiers.contains(&"ctrl")
+                        && modifiers.contains(&"shift")
+                        && modifiers.contains(&"alt")),
+                    "{name} needs three modifiers on {platform:?}: {chord}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn no_default_off_macos_is_a_windows_or_super_chord() {
+    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
+    for platform in [KeyPlatform::Windows, KeyPlatform::Linux] {
+        let built_in = SHORTCUTS
+            .iter()
+            .filter_map(|shortcut| Some((shortcut.name, default_chord(shortcut.name, platform)?)));
+        let fixed = FIXED_KEYS
+            .iter()
+            .map(|key| (key.name, key.chord(platform).to_owned()));
+        for (name, chord) in built_in.chain(fixed) {
+            for key in chord.split_whitespace() {
+                assert!(
+                    !modifiers_of(key).contains(&"cmd"),
+                    "{name} is a platform key on {platform:?}: {chord}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn no_default_off_macos_needs_layout_dependent_punctuation() {
+    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
+    for platform in [KeyPlatform::Windows, KeyPlatform::Linux] {
+        let built_in = SHORTCUTS
+            .iter()
+            .filter_map(|shortcut| Some((shortcut.name, default_chord(shortcut.name, platform)?)));
+        let fixed = FIXED_KEYS
+            .iter()
+            .map(|key| (key.name, key.chord(platform).to_owned()));
+        for (name, chord) in built_in.chain(fixed) {
+            for key in chord.split_whitespace() {
+                let key = key_of(key);
+                assert!(
+                    !matches!(key, "[" | "]" | "="),
+                    "{name} needs a layout key on {platform:?}: {chord}"
+                );
+                // The right sidebar keeps the backslash: it is macOS's own chord, and the F6 /
+                // section keys reach the panel where a layout needs AltGr to type it.
+                assert!(
+                    key != "\\" || name == "ToggleRightSidebar",
+                    "{name} takes the backslash on {platform:?}: {chord}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_bare_control_window_keys_are_the_ones_a_terminal_ignores() {
+    use crate::{KeyPlatform, SHORTCUTS, ShortcutScope, default_chord};
+    let mut bare: Vec<String> = SHORTCUTS
+        .iter()
+        .filter(|shortcut| shortcut.scope == ShortcutScope::Window)
+        .filter_map(|shortcut| default_chord(shortcut.name, KeyPlatform::Linux))
+        .filter_map(|chord| chord.split_whitespace().next().map(str::to_owned))
+        .filter(|key| {
+            let modifiers = modifiers_of(key);
+            modifiers.contains(&"ctrl")
+                && !modifiers.contains(&"shift")
+                && !modifiers.contains(&"alt")
+        })
+        .collect();
+    bare.sort_unstable();
+    bare.dedup();
+    assert_eq!(
+        bare,
+        [
+            "ctrl-,",
+            "ctrl-.",
+            "ctrl-1",
+            "ctrl-2",
+            "ctrl-3",
+            "ctrl-4",
+            "ctrl-5",
+            "ctrl-6",
+            "ctrl-7",
+            "ctrl-8",
+            "ctrl-9",
+            "ctrl-`",
+            "ctrl-pagedown",
+            "ctrl-pageup",
+            "ctrl-tab"
+        ],
+        "a window default takes a key the terminal program may read"
+    );
+}
+
 #[test]
 fn no_two_default_shortcuts_share_a_key_on_any_platform() {
-    use crate::{KeyPlatform, SHORTCUTS, default_chord};
+    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
     fn keys(chord: &str) -> (Vec<&str>, &str) {
         let mut modifiers = Vec::new();
         let mut rest = chord;
@@ -1139,17 +1299,32 @@ fn no_two_default_shortcuts_share_a_key_on_any_platform() {
     for platform in [KeyPlatform::Mac, KeyPlatform::Windows, KeyPlatform::Linux] {
         let chords: Vec<_> = SHORTCUTS
             .iter()
-            .map(|shortcut| {
-                (
-                    shortcut.name,
-                    default_chord(shortcut.name, platform).expect("a built-in shortcut"),
-                )
+            .filter_map(|shortcut| {
+                let chord = default_chord(shortcut.name, platform)?;
+                (!chord.is_empty()).then_some((shortcut.name, chord, shortcut.scope))
             })
+            .chain(FIXED_KEYS.iter().filter_map(|key| {
+                let chord = key.chord(platform);
+                (!chord.is_empty()).then_some((
+                    key.name,
+                    chord.to_owned(),
+                    crate::ShortcutScope::Window,
+                ))
+            }))
             .collect();
-        let mut seen = std::collections::HashMap::new();
         let duplicate = chords
             .iter()
-            .find_map(|(name, chord)| seen.insert(keys(chord), name).map(|other| (other, name)));
+            .enumerate()
+            .find_map(|(at, (name, chord, scope))| {
+                chords[at + 1..]
+                    .iter()
+                    .find_map(|(other, other_chord, other_scope)| {
+                        (name != other
+                            && scope.context() == other_scope.context()
+                            && keys(chord) == keys(other_chord))
+                        .then_some(((*name, *scope), (*other, *other_scope)))
+                    })
+            });
         assert!(
             duplicate.is_none(),
             "duplicate shortcut on {platform:?}: {duplicate:?}"

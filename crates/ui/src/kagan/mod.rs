@@ -118,6 +118,7 @@ actions!(
         NewThread,
         StopThread,
         CancelTurn,
+        SendChat,
         ArchiveThread,
         TogglePinned,
         StartAgain,
@@ -224,9 +225,29 @@ pub(crate) struct Kagan {
     toast_epoch: u64,
     activity: activity::Strip,
     _update_watch: Subscription,
+    _pending_watch: Subscription,
     _release: Subscription,
     _poll: Task<()>,
     commands: Option<commands::CommandList>,
     // The first frame focuses this named row, once the sidebar or rail has drawn it.
     focus_row_on_paint: Option<String>,
+    focus_walk: Option<FocusWalk>,
+}
+
+// The three sections the section key walks, left to right.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FocusWalk {
+    Sidebar,
+    Terminal,
+    Panels,
+}
+
+impl FocusWalk {
+    fn next(self) -> Self {
+        match self {
+            Self::Sidebar => Self::Terminal,
+            Self::Terminal => Self::Panels,
+            Self::Panels => Self::Sidebar,
+        }
+    }
 }

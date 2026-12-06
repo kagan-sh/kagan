@@ -77,6 +77,8 @@ struct Entry {
     run: Run,
     off: Option<&'static str>,
     plugin: Option<String>,
+    /// The chord the table binds, so a row shows its key even from another context.
+    chord: Option<String>,
 }
 
 pub(super) fn perform(op: WindowOp, cx: &mut App) {
@@ -260,6 +262,8 @@ fn commands(
 ) -> Command {
     let groups = entries(kagan, cx);
     let back = list.back.clone().unwrap_or_else(|| kagan.focus.clone());
+    let keymap = kg_core::Workspace::global(cx).read(cx).keymap().clone();
+    let open = super::keys::chord_for("OpenCommandList", &keymap, kg_domain::KeyPlatform::host());
     let runs: Rc<Vec<Vec<Run>>> = Rc::new(
         groups
             .iter()
@@ -271,8 +275,9 @@ fn commands(
             .into_iter()
             .fold(Command::new(&list.state), |command, (title, entries)| {
                 let items = entries.into_iter().map(|entry| {
-                    let keys = match (&entry.run, entry.off) {
-                        (Run::Action(action), None) => window
+                    let keys = match (&entry.chord, &entry.run, entry.off) {
+                        (Some(chord), _, _) => strokes(chord),
+                        (None, Run::Action(action), None) => window
                             .highest_precedence_binding_for_action_in(action.as_ref(), &back)
                             .map_or_default(|binding| {
                                 binding
@@ -287,8 +292,21 @@ fn commands(
                 });
                 command.group(CommandGroup::new().label(title).items(items))
             });
+    let footer_key = strokes(&open).into_iter().next();
+    let footer = super::controls::keys_text(footer_key.iter());
     command
         .placeholder("Type a command")
+        .footer(move |_, _, cx| {
+            let muted = cx.theme().muted_foreground;
+            h_flex()
+                .id("command-list-footer")
+                .ui_observe_as(Facts::label("Command list key", footer.clone()))
+                .justify_end()
+                .gap(px(6.))
+                .p(px(8.))
+                .child(div().type_small(cx).text_color(muted).child("This list"))
+                .children(footer_key.clone().map(Kbd::new))
+        })
         .on_confirm(move |index: IndexPath, window, cx| {
             let Some(run) = runs
                 .get(index.section)
@@ -299,6 +317,13 @@ fn commands(
             };
             _ = this.update(cx, |this, cx| this.run_entry(run, window, cx));
         })
+}
+
+fn strokes(chord: &str) -> Vec<gpui_kit::Keystroke> {
+    chord
+        .split_whitespace()
+        .filter_map(|key| kg_core::parse_key(key).ok())
+        .collect()
 }
 
 fn command_item(entry: Entry, keys: Vec<gpui_kit::Keystroke>) -> CommandItem {
@@ -356,13 +381,19 @@ fn entries(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<(String, Vec<Entry>)> 
         ShortcutWhen::Review if !review => Some("Open a review first."),
         ShortcutWhen::NewThread if !start => Some("Open New thread first."),
         ShortcutWhen::Thread if !thread => Some("Open a thread first."),
+        ShortcutWhen::SavedPrompts => Some("Open Saved prompts first."),
         _ => None,
     };
     let mut groups: Vec<(String, Vec<Entry>)> = GROUPS
         .iter()
         .map(|group| ((*group).to_owned(), Vec::new()))
         .collect();
-    let mut add = |group: &str, id: &str, label: &str, when: ShortcutWhen, run: Run| {
+    let mut add = |group: &str,
+                   id: &str,
+                   label: &str,
+                   when: ShortcutWhen,
+                   run: Run,
+                   chord: Option<String>| {
         if let Some((_, entries)) = groups.iter_mut().find(|(title, _)| title == group) {
             entries.push(Entry {
                 id: id.to_owned(),
@@ -370,26 +401,28 @@ fn entries(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<(String, Vec<Entry>)> 
                 off: off(when),
                 run,
                 plugin: None,
+                chord,
             });
         }
     };
-    for shortcut in SHORTCUTS
-        .iter()
-        .filter(|shortcut| shortcut.name != "OpenCommandList")
-    {
+    let keymap = kg_core::Workspace::global(cx).read(cx).keymap().clone();
+    let platform = kg_domain::KeyPlatform::host();
+    for shortcut in SHORTCUTS {
         let Ok(action) = cx.build_action(shortcut.action, None) else {
             continue;
         };
+        let chord = super::keys::chord_for(shortcut.name, &keymap, platform);
         add(
             shortcut.command_group.title(),
             shortcut.name,
             shortcut.label,
             shortcut.when,
             Run::Action(action.into()),
+            Some(chord),
         );
     }
-    for (group, id, label, when, action) in keyless() {
-        add(group, id, label, when, Run::Action(action));
+    for (group, id, label, when, action) in menu_keys() {
+        add(group, id, label, when, Run::Action(action), None);
     }
     add(
         "Plugins",
@@ -397,6 +430,7 @@ fn entries(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<(String, Vec<Entry>)> 
         "Manage plugins",
         ShortcutWhen::Always,
         Run::Op(Rc::new(Op::Settings(SettingsOp::Plugins))),
+        None,
     );
     add(
         "Plugins",
@@ -404,6 +438,7 @@ fn entries(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<(String, Vec<Entry>)> 
         "New plugin…",
         ShortcutWhen::Always,
         Run::Op(Rc::new(Op::Plugin(PluginOp::Start))),
+        None,
     );
     for (plugin, name, commands) in super::settings::plugin_commands(cx) {
         let entries = commands
@@ -418,6 +453,7 @@ fn entries(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<(String, Vec<Entry>)> 
                 },
                 run: Run::Action(Rc::new(RunCommand::new(plugin.clone(), command.id.clone()))),
                 plugin: Some(name.clone()),
+                chord: None,
             })
             .collect();
         groups.push((name, entries));
@@ -443,29 +479,10 @@ type Keyless = (
     Rc<dyn Action>,
 );
 
-fn keyless() -> [Keyless; 13] {
+/// The macOS menu actions. They have no row in `SHORTCUTS`, so the command list is where a person
+/// reaches them without one.
+fn menu_keys() -> [Keyless; 6] {
     [
-        (
-            "Threads",
-            "RenameThread",
-            "Rename thread…",
-            ShortcutWhen::Thread,
-            Rc::new(super::RenameThread),
-        ),
-        (
-            "Threads",
-            "SaveDiagnostics",
-            "Save diagnostics",
-            ShortcutWhen::Thread,
-            Rc::new(super::SaveDiagnostics),
-        ),
-        (
-            "Window",
-            "About",
-            "About kagan",
-            ShortcutWhen::Always,
-            Rc::new(super::menus::About),
-        ),
         (
             "Window",
             "Minimize",
@@ -496,13 +513,6 @@ fn keyless() -> [Keyless; 13] {
         ),
         (
             "Window",
-            "ShowAll",
-            "Show all",
-            ShortcutWhen::Always,
-            Rc::new(super::menus::ShowAll),
-        ),
-        (
-            "Window",
             "Close",
             "Close window",
             ShortcutWhen::Always,
@@ -514,27 +524,6 @@ fn keyless() -> [Keyless; 13] {
             "Quit kagan",
             ShortcutWhen::Always,
             Rc::new(super::menus::Quit),
-        ),
-        (
-            "Settings",
-            "CheckForUpdates",
-            "Check for updates",
-            ShortcutWhen::Always,
-            Rc::new(super::update::CheckForUpdates),
-        ),
-        (
-            "Settings",
-            "NewTheme",
-            "New theme…",
-            ShortcutWhen::Always,
-            Rc::new(super::NewTheme),
-        ),
-        (
-            "Settings",
-            "OpenThemes",
-            "Open themes folder",
-            ShortcutWhen::Always,
-            Rc::new(super::OpenThemes),
         ),
     ]
 }

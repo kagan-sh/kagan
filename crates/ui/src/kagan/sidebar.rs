@@ -205,9 +205,14 @@ impl Sidebar {
         &self.focus
     }
 
-    // The rail is the left section too, so F6 leaves it for the center rather than the list.
+    /// Whether the keyboard is anywhere in this list: its own focus, the rail, or one of its rows.
     pub(super) fn holds_focus(&self, window: &Window, cx: &App) -> bool {
-        self.focus.contains_focused(window, cx) || self.rail_focus.contains_focused(window, cx)
+        self.focus.contains_focused(window, cx)
+            || self.rail_focus.contains_focused(window, cx)
+            || self
+                .row_focus
+                .values()
+                .any(|focus| focus.contains_focused(window, cx))
     }
 
     pub(super) fn row_focus(&self, id: &str) -> Option<&FocusHandle> {

@@ -15,6 +15,8 @@ use kg_domain::{ThreadId, ThreadOp, ThreadStatus};
 use crate::kagan::Kagan;
 use crate::kagan::{ArchiveThread, StopThread, chord_for};
 
+use super::present;
+use super::value_of;
 #[cfg(unix)]
 use super::{
     cell_point, host_dimensions, press, release, run_program, selection, shown_row, thread_status,
@@ -34,15 +36,54 @@ fn off_macos_the_default_chord_stays_off_the_program_keys() {
     );
     assert_eq!(
         chord_for("StopThread", &keymap, KeyPlatform::Windows),
-        "ctrl-shift-."
+        "ctrl-."
     );
     assert_eq!(
         chord_for("ArchiveThread", &keymap, KeyPlatform::Linux),
         "ctrl-shift-backspace"
     );
+    assert_eq!(
+        chord_for("OpenSkills", &keymap, KeyPlatform::Linux),
+        "ctrl-shift-k k"
+    );
     let mut saved = Keymap::default();
-    saved.set("NewThread".into(), "ctrl-j".into());
+    saved.set(
+        "NewThread".into(),
+        kg_domain::KeyContext::Window,
+        "ctrl-j".into(),
+    );
     assert_eq!(chord_for("NewThread", &saved, KeyPlatform::Linux), "ctrl-j");
+}
+
+#[gpui_kit::test]
+fn a_waiting_chord_shows_its_first_key_in_the_strip(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let set = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Keymap(KeymapOp::Set {
+                action: "NewThread".into(),
+                key: "secondary-k secondary-n".into(),
+                reset: false,
+                replace: false,
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(set).unwrap();
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "cmd-k");
+    cx.run_until_parked();
+    assert!(present(cx, window, "activity-pending"), "no pending key");
+    assert_eq!(
+        value_of(cx, window, "activity-pending").as_deref(),
+        Some("⌘K…")
+    );
+    cx.simulate_keystrokes(window, "cmd-n");
+    cx.run_until_parked();
+    assert!(
+        !present(cx, window, "activity-pending"),
+        "the pending key stayed"
+    );
 }
 
 #[gpui_kit::test]
@@ -54,6 +95,7 @@ fn a_saved_shortcut_replaces_the_default(cx: &mut TestAppContext) {
                 action: "NewThread".into(),
                 key: "secondary-j".into(),
                 reset: false,
+                replace: false,
             }),
             cx,
         )
@@ -124,6 +166,36 @@ fn ctrl_keys_reach_the_program_and_are_not_window_shortcuts(cx: &mut TestAppCont
 
     cx.simulate_keystrokes(window, "ctrl-c");
     wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("^C"));
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_window_chord_fires_while_the_terminal_has_the_keys(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let first = run_shell(cx);
+    let second = run_shell(cx);
+    click(cx, window, &format!("thread-{}", first.0));
+    assert!(
+        cx.update_window(window, |_, window, cx| {
+            screen_read::terminal_focused(kagan.read(cx), window, cx)
+        })
+        .unwrap()
+    );
+
+    cx.simulate_keystrokes(window, &chord("NextThread"));
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)) == Some(second.clone())
+    });
+    // `thread_shortcuts_follow_visible_order_and_focus_the_terminal` presses the number row with
+    // the terminal holding the keys; this test takes the other bare Control families.
+
+    cx.simulate_keystrokes(window, &chord("OpenSettings"));
+    wait_until(cx, |cx| shows(cx, window, "settings-page"));
+    cx.simulate_keystrokes(window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "settings-page"));
+
+    cx.simulate_keystrokes(window, &chord("StopThread"));
+    wait_until(cx, |cx| !shows(cx, window, "stop"));
 }
 
 #[gpui_kit::test]

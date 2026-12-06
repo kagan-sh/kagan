@@ -1,6 +1,12 @@
 use crate::theme::TypeScale as _;
 use std::collections::BTreeSet;
 
+// What takes the keyboard when the right panels open over the center.
+pub(super) enum OverlayFocus {
+    Answer(String),
+    Panel,
+}
+
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
@@ -150,20 +156,14 @@ impl Kagan {
         }
     }
 
-    pub(super) fn overlay_focus(&self, cx: &App) -> String {
+    pub(super) fn overlay_focus(&self, cx: &App) -> OverlayFocus {
         self.waiting(cx)
             .filter(|(id, _, _)| !self.holds(id))
             .find_map(|(id, options, permission)| {
                 question::opening_option(options, permission)
-                    .map(|option| question::answer_focus(&id.0, &option.id))
+                    .map(|option| OverlayFocus::Answer(question::answer_focus(&id.0, &option.id)))
             })
-            .unwrap_or_else(|| {
-                if self.waiting_count(cx) == 0 && self.thread_visible(cx) {
-                    super::right::header_focus("changes")
-                } else {
-                    super::right::header_focus("needs-you")
-                }
-            })
+            .unwrap_or(OverlayFocus::Panel)
     }
 
     fn waiting<'a>(

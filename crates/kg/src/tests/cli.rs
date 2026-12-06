@@ -1049,6 +1049,7 @@ fn keymap_reset_needs_no_key_but_setting_a_chord_does() {
             action: "NewThread".into(),
             key: String::new(),
             reset: true,
+            replace: false,
         })
     );
 }
@@ -1057,6 +1058,53 @@ fn keymap_reset_needs_no_key_but_setting_a_chord_does() {
 fn setting_a_chord_needs_a_key_unless_reset() {
     assert!(Cli::try_parse_from(["kg", "keymap", "set", "NewThread"]).is_err());
     assert!(Cli::try_parse_from(["kg", "keymap", "set", "NewThread", "--reset"]).is_ok());
+}
+
+#[test]
+fn keymap_export_import_and_reset_parse() {
+    use kg_domain::{KeyContext, KeymapOp};
+    assert_eq!(
+        parse(&["keymap", "export"]),
+        Op::Keymap(KeymapOp::Export { path: None })
+    );
+    assert_eq!(
+        parse(&["keymap", "export", "keys.json"]),
+        Op::Keymap(KeymapOp::Export {
+            path: Some("keys.json".into())
+        })
+    );
+    assert_eq!(
+        parse(&["keymap", "import", "keys.json", "--force"]),
+        Op::Keymap(KeymapOp::Import {
+            file: Some("keys.json".into()),
+            force: true
+        })
+    );
+    assert_eq!(
+        parse(&["keymap", "reset"]),
+        Op::Keymap(KeymapOp::Reset { context: None })
+    );
+    assert_eq!(
+        parse(&["keymap", "reset", "review"]),
+        Op::Keymap(KeymapOp::Reset {
+            context: Some(KeyContext::Review)
+        })
+    );
+}
+
+#[test]
+fn keymap_check_takes_a_machine() {
+    use kg_domain::{KeyPlatform, KeymapOp};
+    assert_eq!(
+        parse(&["keymap", "check"]),
+        Op::Keymap(KeymapOp::Check { platform: None })
+    );
+    assert_eq!(
+        parse(&["keymap", "check", "--platform", "windows"]),
+        Op::Keymap(KeymapOp::Check {
+            platform: Some(KeyPlatform::Windows),
+        })
+    );
 }
 
 #[test]
