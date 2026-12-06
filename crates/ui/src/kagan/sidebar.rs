@@ -483,6 +483,8 @@ mod marks;
 mod rail;
 mod rows;
 
+pub(in crate::kagan) use marks::parent_suffixes;
+
 use list::{sidebar_rows, thread_scroll_index};
 
 pub(super) use list::list;

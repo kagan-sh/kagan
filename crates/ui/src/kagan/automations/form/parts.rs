@@ -95,7 +95,7 @@ pub(super) fn folder_menu(
         .filter(|(folder, _)| *folder != Folder::Worktree || kind != ProjectKind::Personal)
         .filter(|(folder, _)| *folder != Folder::Personal || kind == ProjectKind::Personal)
         .chain(thread.clone());
-        choices.fold(menu, |menu, (folder, label)| {
+        choices.fold(menu.scrollable(true), |menu, (folder, label)| {
             let page = page.clone();
             menu.item(
                 choice_item(
@@ -126,23 +126,24 @@ pub(super) fn project_menu(
     move |menu, _, _| {
         let projects = projects.clone();
         projects
-            .into_iter()
+            .iter()
             .fold(menu.scrollable(true), |menu, project| {
                 let page = page.clone();
+                let id = project.id.clone();
+                let chosen = id.clone();
+                let selected = id == current;
+                let label = project_name(&projects, &id);
                 menu.item(
-                    choice_item(
-                        format!("automation-project-{}", project.name),
-                        project.name,
-                        project.id == current,
-                    )
-                    .on_click(move |_, _, cx| {
-                        _ = page.update(cx, |page, cx| {
-                            if let Some(form) = &mut page.form {
-                                form.project = project.id.clone();
-                            }
-                            cx.notify();
-                        });
-                    }),
+                    choice_item(format!("automation-project-{id}"), label, selected).on_click(
+                        move |_, _, cx| {
+                            _ = page.update(cx, |page, cx| {
+                                if let Some(form) = &mut page.form {
+                                    form.project = chosen.clone();
+                                }
+                                cx.notify();
+                            });
+                        },
+                    ),
                 )
             })
     }
@@ -201,19 +202,26 @@ pub(super) fn when_label(kind: Kind) -> &'static str {
 }
 
 pub(in crate::kagan) fn project_name(projects: &[Project], id: &ProjectId) -> String {
-    projects
-        .iter()
-        .find(|project| &project.id == id)
-        .map_or_else(|| id.0.clone(), |project| project.name.clone())
+    let Some(project) = projects.iter().find(|project| &project.id == id) else {
+        return id.0.clone();
+    };
+    match crate::kagan::sidebar::parent_suffixes(projects).remove(id) {
+        Some(suffix) => format!("{} · {suffix}", project.name),
+        None => project.name.clone(),
+    }
 }
 
 pub(super) fn program_options(programs: &[String]) -> String {
-    programs
+    let shown = programs
         .iter()
         .take(3)
         .map(|program| program_label(program))
         .collect::<Vec<_>>()
-        .join(", ")
+        .join(", ");
+    match programs.len().saturating_sub(3) {
+        0 => shown,
+        more => format!("{shown} and {more} more"),
+    }
 }
 
 pub(super) fn time_choice(time: &AutomationTime, now: Timestamp) -> (Kind, String) {
@@ -245,5 +253,17 @@ pub(super) fn time_choice(time: &AutomationTime, now: Timestamp) -> (Kind, Strin
                 minutes.clamp(1, i64::from(INTERVAL_MAX)).to_string(),
             )
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::program_options;
+
+    #[test]
+    fn the_installed_line_names_the_programs_it_hides() {
+        let programs = ["a", "b", "c", "d", "e"].map(str::to_owned);
+        assert_eq!(program_options(&programs), "a, b, c and 2 more");
+        assert_eq!(program_options(&programs[..2]), "a, b");
     }
 }

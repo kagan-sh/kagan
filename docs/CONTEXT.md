@@ -163,7 +163,7 @@ A plugin's timer. Kagan runs one of its jobs every so many minutes while kagan i
 _Avoid_: cron job, cron, background job, service
 
 **Automation**:
-A named text, a program line, and a time, that starts a thread in one project. The time is every N minutes, every day or every weekday at a local clock time, a five-field cron expression, or once at a time. Each run starts a thread in a chosen environment, with the program line and the agent options it names, and sends the text once the program is running. The history lists each thread a run started. A paused automation does not start another thread. A thread it already started is left alone. It does not run while kagan is quit [decision 236] [decision 344].
+A named text, a program line, and a time, that starts a thread in one project. The time is every N minutes, every day or every weekday at a local clock time, a five-field cron expression, or once at a time. Each run starts a thread in a chosen environment, with the program line and the agent options it names, and sends the text once the program is running. The history lists the last ten threads a run started. A paused automation does not start another thread. A thread it already started is left alone. It does not run while kagan is quit [decision 236] [decision 344].
 _Avoid_: schedule, background job
 
 **Skill**:

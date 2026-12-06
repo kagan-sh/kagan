@@ -8,12 +8,28 @@ use kg_domain::{
 };
 
 use crate::tests::kagan::{
-    chord, click, focused_of, label, open, present, run_shell, selected_of, thread_record,
-    value_of, wait_until,
+    bounds_of, chord, click, focused_name, focused_of, label, open, present, run_shell,
+    selected_of, thread_record, value_of, visible_of, wait_until,
 };
 
 fn program() -> &'static str {
     if cfg!(windows) { "cmd.exe" } else { "/bin/sh" }
+}
+
+fn add_project(cx: &mut TestAppContext, path: &std::path::Path) -> ProjectId {
+    std::fs::create_dir_all(path).unwrap();
+    let task = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Project(ProjectOp::Add {
+                path: path.to_path_buf(),
+            }),
+            cx,
+        )
+    });
+    match cx.foreground_executor().block_test(task).unwrap() {
+        OpResult::Project(project) => project.id,
+        other => panic!("{other:?}"),
+    }
 }
 
 fn add(project: &ProjectId, name: &str, every: u16) -> Op {
@@ -538,4 +554,123 @@ fn three_failed_runs_say_so_on_the_row(cx: &mut TestAppContext) {
     let id = rows(cx)[0].id.clone();
     let shown = value_of(cx, window, &format!("automation-last-{id}")).unwrap_or_default();
     assert!(shown.contains("3 runs failed in a row"), "{shown}");
+}
+
+#[gpui_kit::test]
+fn the_project_menu_names_each_folder_when_projects_share_a_name(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    cx.run_until_parked();
+    let first = add_project(cx, &data.path().join("a").join("proj"));
+    let second = add_project(cx, &data.path().join("b").join("proj"));
+    cx.run_until_parked();
+    open_page(cx, None);
+    click(cx, window, "automation-new");
+    click(cx, window, "automation-project");
+    assert_eq!(
+        label(cx, window, &format!("automation-project-{first}")),
+        "proj · a"
+    );
+    assert_eq!(
+        label(cx, window, &format!("automation-project-{second}")),
+        "proj · b"
+    );
+    click(cx, window, &format!("automation-project-{second}"));
+    cx.run_until_parked();
+    assert_eq!(
+        value_of(cx, window, "automation-project").as_deref(),
+        Some("proj · b")
+    );
+    type_into(cx, window, "automation-name", "Same name");
+    type_into(cx, window, "automation-text", "ping");
+    type_into(cx, window, "automation-program", program());
+    click(cx, window, "automation-save");
+    wait_until(cx, |cx| rows(cx).len() == 1);
+    assert_eq!(
+        rows(cx)[0].project_id,
+        second,
+        "the second folder was saved"
+    );
+}
+
+// The window cannot be resized offscreen without OS input, so this holds the review's 1120×720
+// state in the test context: every field a Tab reaches is in view, and the Folder menu fits.
+#[gpui_kit::test]
+fn tabbing_through_the_form_keeps_each_field_and_the_folder_menu_in_view(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(1120.), gpui_kit::px(720.)),
+    );
+    cx.run_until_parked();
+    let project = add_project(cx, &data.path().join("site"));
+    cx.run_until_parked();
+    open_page(cx, Some(project));
+    let fields = [
+        "automation-name",
+        "automation-text",
+        "automation-program",
+        "automation-when-kind",
+        "automation-when",
+        "automation-folder",
+        "automation-project",
+    ];
+    let mut seen: Vec<String> = Vec::new();
+    let mut saw_menu = false;
+    for _ in 0..10 {
+        let focused = focused_name(cx, window);
+        if let Some(name) = &focused
+            && fields.contains(&name.as_str())
+        {
+            assert_eq!(
+                visible_of(cx, window, name),
+                Some(true),
+                "{name} is in view when the keyboard reaches it"
+            );
+            if !seen.contains(name) {
+                seen.push(name.clone());
+            }
+        }
+        if focused.as_deref() == Some("automation-folder") {
+            cx.simulate_keystrokes(window, "enter");
+            cx.run_until_parked();
+            let last = bounds_of(cx, window, "automation-folder-New worktree");
+            assert!(
+                last.origin.y >= gpui_kit::px(0.) && last.bottom() <= gpui_kit::px(720.5),
+                "the Folder menu's last choice is inside the window: {last:?}"
+            );
+            cx.simulate_keystrokes(window, "escape");
+            cx.run_until_parked();
+            saw_menu = true;
+        }
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    for field in fields {
+        assert!(seen.iter().any(|seen| seen == field), "{field} was reached");
+    }
+    assert!(saw_menu, "the Folder menu opened from the keyboard");
+}
+
+#[gpui_kit::test]
+fn a_bad_time_says_so_and_gives_the_time_field_the_keyboard(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    open_page(cx, Some(ProjectId("prj_kagan".into())));
+    type_into(cx, window, "automation-name", "Morning");
+    type_into(cx, window, "automation-text", "ping");
+    replace_into(cx, window, "automation-when", "99:99");
+    // A button press keeps the keyboard where it was, so move it away from the time field first.
+    type_into(cx, window, "automation-name", "Mornings");
+    assert_eq!(focused_of(cx, window, "automation-name"), Some(true));
+    click(cx, window, "automation-save");
+    cx.run_until_parked();
+    let note = value_of(cx, window, "automation-note").unwrap_or_default();
+    assert!(note.contains("00:00 to 23:59"), "{note}");
+    assert_eq!(
+        focused_of(cx, window, "automation-when"),
+        Some(true),
+        "the field the sentence names has the keyboard"
+    );
+    assert!(present(cx, window, "automation-name"), "the form stays");
+    assert!(rows(cx).is_empty());
 }

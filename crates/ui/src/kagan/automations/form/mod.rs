@@ -2,10 +2,12 @@
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
+use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Role, SharedString, Styled as _, Window, div, px,
+    AnyElement, AppContext as _, Context, ElementId, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, Styled as _,
+    Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{
@@ -14,7 +16,7 @@ use kg_domain::{
 };
 
 use super::Page;
-use crate::kagan::controls::{CONTROL_HEIGHT, choice_trigger, control};
+use crate::kagan::controls::{CONTROL_HEIGHT, control};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -44,10 +46,42 @@ pub(super) struct Form {
     // stored time, including a one-time instant.
     seeded: (Kind, String),
     link: Link,
+    link_focus: FocusHandle,
+    kind_focus: FocusHandle,
+    folder_focus: FocusHandle,
+    project_focus: FocusHandle,
     project: ProjectId,
     folder: Folder,
     // The folder of the thread this draft came from, offered as one more choice.
     thread: Option<EnvironmentId>,
+}
+
+/// A field the form refuses, so Save can put the keyboard where the sentence points.
+#[derive(Clone, Copy)]
+pub(super) enum InvalidField {
+    Options,
+    When,
+}
+
+pub(super) struct Invalid {
+    pub field: InvalidField,
+    pub note: String,
+}
+
+impl Invalid {
+    fn options(note: String) -> Self {
+        Self {
+            field: InvalidField::Options,
+            note,
+        }
+    }
+
+    fn when(note: String) -> Self {
+        Self {
+            field: InvalidField::When,
+            note,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -139,6 +173,10 @@ impl Form {
             kind: Kind::Daily,
             seeded: (Kind::Daily, "09:00".to_owned()),
             link,
+            link_focus: cx.focus_handle(),
+            kind_focus: cx.focus_handle(),
+            folder_focus: cx.focus_handle(),
+            project_focus: cx.focus_handle(),
             project: project.id.clone(),
             folder,
             thread,
@@ -208,14 +246,41 @@ impl Form {
         self.name.read(cx).focus_handle(cx)
     }
 
-    // The op this form asks for, or the sentence that says what is missing.
-    pub(super) fn op(&self, cx: &gpui_kit::App) -> Result<Op, String> {
+    pub(super) fn field_focus(&self, field: InvalidField, cx: &gpui_kit::App) -> FocusHandle {
+        match field {
+            InvalidField::Options => self.options.read(cx).focus_handle(cx),
+            InvalidField::When => self.when.read(cx).focus_handle(cx),
+        }
+    }
+
+    // The page scrolls the field the keyboard just reached into view.
+    pub(super) fn focused_id(&self, window: &Window, cx: &gpui_kit::App) -> Option<&'static str> {
+        let focused = window.focused(cx)?;
+        let fields = [
+            ("automation-name", self.name.read(cx).focus_handle(cx)),
+            ("automation-text", self.text.read(cx).focus_handle(cx)),
+            ("automation-program", self.program.read(cx).focus_handle(cx)),
+            ("automation-options", self.options.read(cx).focus_handle(cx)),
+            ("automation-when", self.when.read(cx).focus_handle(cx)),
+            ("automation-link", self.link_focus.clone()),
+            ("automation-when-kind", self.kind_focus.clone()),
+            ("automation-folder", self.folder_focus.clone()),
+            ("automation-project", self.project_focus.clone()),
+        ];
+        fields
+            .into_iter()
+            .find(|(_, handle)| *handle == focused || handle.contains(&focused, window))
+            .map(|(id, _)| id)
+    }
+
+    // The op this form asks for, or the field and sentence that say what is missing.
+    pub(super) fn op(&self, cx: &gpui_kit::App) -> Result<Op, Invalid> {
         let name = self.name.read(cx).value().trim().to_owned();
         let body = self.text.read(cx).value().to_string();
         let program = self.program.read(cx).value().trim().to_owned();
         // A terminal program takes its flags in the line, and the options field is not drawn.
         let options = if acp_command(&program).is_some() {
-            parse_options(self.options.read(cx).value().as_ref())?
+            parse_options(self.options.read(cx).value().as_ref()).map_err(Invalid::options)?
         } else {
             Vec::new()
         };
@@ -226,13 +291,13 @@ impl Form {
             self.editing.is_some() && self.kind == self.seeded.0 && when == self.seeded.1;
         if !untouched {
             match self.kind {
-                Kind::Every => every = Some(minutes(&when)?),
-                Kind::Once => in_minutes = Some(minutes(&when)?),
-                Kind::Daily => daily = Some(clock(&when)?),
-                Kind::Weekdays => weekdays = Some(clock(&when)?),
+                Kind::Every => every = Some(minutes(&when).map_err(Invalid::when)?),
+                Kind::Once => in_minutes = Some(minutes(&when).map_err(Invalid::when)?),
+                Kind::Daily => daily = Some(clock(&when).map_err(Invalid::when)?),
+                Kind::Weekdays => weekdays = Some(clock(&when).map_err(Invalid::when)?),
                 Kind::Cron => {
                     if when.is_empty() {
-                        return Err("a cron time needs an expression".into());
+                        return Err(Invalid::when("a cron time needs an expression".into()));
                     }
                     cron = Some(when);
                 }
@@ -349,7 +414,7 @@ impl Form {
                 Facts::button("Save"),
                 Button::new("button-automation-save")
                     .small()
-                    .outline()
+                    .primary()
                     .label("Save")
                     .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
             ))
@@ -409,9 +474,10 @@ impl Form {
             );
         }
         let run_as = section("Run as", cx)
-            .child(choice_trigger(
+            .child(field_choice(
                 "automation-link",
                 link.to_owned(),
+                &self.link_focus,
                 link_menu(cx, self.link),
             ))
             .into_any_element();
@@ -420,9 +486,10 @@ impl Form {
             rows.push(pair(run_as, options, cx));
         }
         let kind_control = section("Runs", cx)
-            .child(choice_trigger(
+            .child(field_choice(
                 "automation-when-kind",
                 kind.to_owned(),
+                &self.kind_focus,
                 kind_menu(cx, self.kind),
             ))
             .into_any_element();
@@ -430,9 +497,10 @@ impl Form {
             field("automation-when", when_label(self.kind), &self.when, cx).into_any_element();
         rows.push(pair(kind_control, when, cx));
         let folder_control = section("Folder", cx)
-            .child(choice_trigger(
+            .child(field_choice(
                 "automation-folder",
                 folder.to_owned(),
+                &self.folder_focus,
                 folder_menu(cx, self.folder.clone(), self.thread.clone(), project_kind),
             ))
             .into_any_element();
@@ -441,9 +509,10 @@ impl Form {
             rows.push(folder_control);
         } else {
             let project_control = section("Project", cx)
-                .child(choice_trigger(
+                .child(field_choice(
                     "automation-project",
                     project_name(projects, &self.project),
+                    &self.project_focus,
                     project_menu(cx, projects, self.project.clone()),
                 ))
                 .into_any_element();
@@ -451,6 +520,37 @@ impl Form {
         }
         rows
     }
+}
+
+// A choice the form can focus and the page can scroll into view: the button keeps its own
+// Tab stop, and the wrapper reports the focus so `focused_id` can name the field.
+fn field_choice(
+    id: &'static str,
+    shown: String,
+    focus: &FocusHandle,
+    menu: impl Fn(
+        gpui_kit::component::menu::PopupMenu,
+        &mut Window,
+        &mut Context<gpui_kit::component::menu::PopupMenu>,
+    ) -> gpui_kit::component::menu::PopupMenu
+    + 'static,
+) -> AnyElement {
+    control(
+        id,
+        Facts {
+            value: Some(shown.clone().into()),
+            focus: Some(focus.clone()),
+            ..Facts::button(shown.clone())
+        },
+        Button::new(ElementId::Name(format!("button-{id}").into()))
+            .small()
+            .outline()
+            .h(px(CONTROL_HEIGHT))
+            .label(shown)
+            .dropdown_caret(true)
+            .dropdown_menu(menu),
+    )
+    .into_any_element()
 }
 
 // Two fields side by side, so the form's fields and its Save fit one window.

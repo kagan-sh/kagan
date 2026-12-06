@@ -305,7 +305,7 @@ pub enum AutomationOp {
     Resume { id: AutomationId },
     /// Remove an automation. A thread it already started keeps running
     Delete { id: AutomationId },
-    /// List automations, and the thread each run started
+    /// List automations, and the last ten threads their runs started
     List {
         #[arg(long, env = "KG_PROJECT_ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]

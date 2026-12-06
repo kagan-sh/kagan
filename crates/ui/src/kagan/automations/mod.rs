@@ -4,6 +4,7 @@ mod form;
 mod row;
 
 use gpui_kit::component::button::Button;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, FocusHandle, InteractiveElement as _, IntoElement,
@@ -21,15 +22,19 @@ use super::screen::{Center, FocusReturn};
 use crate::kagan::controls::{control, reported};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
+use crate::ui_registry::{Facts, bounds};
 use form::Form;
 
-actions!(automations, [Close]);
+actions!(automations, [Close, NextField, PreviousField]);
 
 const CONTEXT: &str = "AutomationsPage";
 
 pub(in crate::kagan) fn bindings() -> Vec<KeyBinding> {
-    vec![KeyBinding::new("escape", Close, Some(CONTEXT))]
+    vec![
+        KeyBinding::new("escape", Close, Some(CONTEXT)),
+        KeyBinding::new("tab", NextField, Some(CONTEXT)),
+        KeyBinding::new("shift-tab", PreviousField, Some(CONTEXT)),
+    ]
 }
 
 /// What the page opens with: a new automation for a project, optionally from a thread's setup.
@@ -185,14 +190,66 @@ impl Page {
         cx.notify();
     }
 
+    fn focus_and_reveal(
+        &mut self,
+        focus: &FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.focus(focus, cx);
+        self.reveal_focused(window, cx);
+    }
+
+    fn next_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus_next(cx);
+        self.reveal_focused(window, cx);
+    }
+
+    fn previous_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus_prev(cx);
+        self.reveal_focused(window, cx);
+    }
+
+    // The form's fields scroll under the pinned bar, so a Tab stop below the fold moves the
+    // column just enough to show the field and its label.
+    fn reveal_focused(&self, window: &Window, cx: &gpui_kit::App) {
+        let Some(id) = self
+            .form
+            .as_ref()
+            .and_then(|form| form.focused_id(window, cx))
+        else {
+            return;
+        };
+        let Some(field) = bounds(window, id) else {
+            return;
+        };
+        let viewport = self.scroll.bounds();
+        if viewport.size.height <= px(0.) {
+            return;
+        }
+        let margin = px(space(SpaceStep::Xl, cx));
+        let current = self.scroll.offset();
+        let y = if field.bottom() + margin > viewport.bottom() {
+            current.y - (field.bottom() + margin - viewport.bottom())
+        } else if field.top() - margin < viewport.top() {
+            current.y + (viewport.top() - (field.top() - margin))
+        } else {
+            return;
+        };
+        self.scroll.set_offset(gpui_kit::point(current.x, y));
+    }
+
     pub(super) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(form) = self.form.as_ref() else {
             return;
         };
         let op = match form.op(cx) {
             Ok(op) => op,
-            Err(note) => {
+            Err(invalid) => {
+                let focus = form.field_focus(invalid.field, cx);
+                let note = invalid.note;
                 self.note = Some(note.into());
+                self.focus_and_reveal(&focus, window, cx);
                 cx.notify();
                 return;
             }
@@ -410,6 +467,12 @@ impl Render for Page {
             .key_context(CONTEXT)
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &Close, window, cx| this.close(window, cx)))
+            .on_action(cx.listener(|this, _: &NextField, window, cx| {
+                this.next_field(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PreviousField, window, cx| {
+                this.previous_field(window, cx);
+            }))
             .size_full()
             .min_h_0()
             .p(px(space(SpaceStep::Xl, cx)))
@@ -425,34 +488,57 @@ impl Render for Page {
             }))
             .child(
                 div()
-                    .id("automations-scroll")
+                    .relative()
+                    .w_full()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
                     .child(
-                        v_flex()
-                            .w_full()
-                            .gap(px(space(SpaceStep::Xl, cx)))
-                            .children(form)
-                            .child(if self.rows.is_empty() {
-                                div()
-                                    .id("automations-empty")
-                                    .ui_observe_as(Facts::label(
-                                        "Automations empty",
-                                        "No automations yet.",
-                                    ))
-                                    .type_small(cx)
-                                    .text_color(muted)
-                                    .child("No automations yet. New automation starts one on a time you choose.")
-                                    .into_any_element()
-                            } else {
+                        div()
+                            .id("automations-scroll")
+                            .ui_container()
+                            .size_full()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .child(
                                 v_flex()
                                     .w_full()
-                                    .gap(px(space(SpaceStep::Sm, cx)))
-                                    .children(rows)
-                                    .into_any_element()
-                            }),
+                                    .gap(px(space(SpaceStep::Xl, cx)))
+                                    .children(form)
+                                    .child(if self.rows.is_empty() {
+                                        div()
+                                            .id("automations-empty")
+                                            .ui_observe_as(Facts::label(
+                                                "Automations empty",
+                                                "No automations yet.",
+                                            ))
+                                            .type_small(cx)
+                                            .text_color(muted)
+                                            .child("No automations yet. New automation starts one on a time you choose.")
+                                            .into_any_element()
+                                    } else {
+                                        v_flex()
+                                            .w_full()
+                                            .gap(px(space(SpaceStep::Sm, cx)))
+                                            .children(rows)
+                                            .into_any_element()
+                                    }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("automations-scrollbar")
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .right(-Scrollbar::width())
+                            .w(Scrollbar::width())
+                            .child(
+                                Scrollbar::vertical(&self.scroll)
+                                    .id("automations-scrollbar-bar")
+                                    .mode(ScrollbarMode::Always)
+                                    .viewport_from_layout(),
+                            ),
                     ),
             )
             .children(self.form.as_ref().map(|_| {

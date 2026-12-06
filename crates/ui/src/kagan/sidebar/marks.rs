@@ -405,7 +405,7 @@ pub(super) fn thread_marks(id: &ThreadId, tone: Tone, cx: &mut App) -> AnyElemen
 }
 
 // When no suffix tells same-named projects apart, the group gets none.
-pub(super) fn parent_suffixes(projects: &[Project]) -> BTreeMap<ProjectId, String> {
+pub(in crate::kagan) fn parent_suffixes(projects: &[Project]) -> BTreeMap<ProjectId, String> {
     let mut groups: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     for (index, project) in projects.iter().enumerate() {
         groups.entry(project.name.as_str()).or_default().push(index);

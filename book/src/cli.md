@@ -1387,7 +1387,7 @@ Commands:
   pause   Pause an automation. A thread it already started keeps running
   resume  Let a paused automation start threads again
   delete  Remove an automation. A thread it already started keeps running
-  list    List automations, and the thread each run started
+  list    List automations, and the last ten threads their runs started
   open    Show the automations page, opening the window if it is closed, with a new automation for this project
   help    Print this message or the help of the given subcommand(s)
 
@@ -1576,7 +1576,7 @@ Options:
 ## `kg automation list`
 
 ```text
-List automations, and the thread each run started
+List automations, and the last ten threads their runs started
 
 Usage: kg automation list [OPTIONS]
 

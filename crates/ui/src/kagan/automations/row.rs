@@ -1,10 +1,11 @@
 //! One automation's row: what it is, when it runs next, how its last run ended, and its history.
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
-    div, px,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use kg_domain::{Automation, FAILED_RUNS_LIMIT, ThreadStatus, Timestamp as At, program_label};
 
@@ -50,6 +51,7 @@ pub(super) fn automation_row(
                         .id(gpui_kit::ElementId::Name(
                             format!("automation-next-{}", automation.id).into(),
                         ))
+                        .flex_shrink_0()
                         .type_small(cx)
                         .text_color(if automation.paused {
                             muted
@@ -64,13 +66,22 @@ pub(super) fn automation_row(
                         .id(gpui_kit::ElementId::Name(
                             format!("automation-last-{}", automation.id).into(),
                         ))
+                        .flex_1()
+                        .min_w_0()
                         .type_small(cx)
                         .text_color(if failed {
                             Tone::Failed.color(cx)
                         } else {
                             muted
                         })
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
                         .ui_observe_as(Facts::label("Last run", result.clone()))
+                        .tooltip({
+                            let result = result.clone();
+                            move |window, cx| Tooltip::new(result.clone()).build(window, cx)
+                        })
                         .child(result),
                 ),
         );
