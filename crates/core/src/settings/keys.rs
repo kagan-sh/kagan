@@ -9,7 +9,7 @@ pub fn host_os() -> OperatingSystem {
 
 /// A machine's input conventions, as GPUI names them.
 #[must_use]
-pub(crate) fn os(platform: KeyPlatform) -> OperatingSystem {
+pub fn os(platform: KeyPlatform) -> OperatingSystem {
     match platform {
         KeyPlatform::Mac => OperatingSystem::Mac,
         KeyPlatform::Windows => OperatingSystem::Windows,
@@ -36,15 +36,13 @@ pub(crate) fn parse_for(
     Keystroke::parse_with_os(key, os(platform))
 }
 
-/// Parses one key of a chord kagan writes, such as a keymap file or `kg keymap set`: `secondary`
-/// becomes Ctrl+Shift off macOS and `primary` becomes Ctrl there, as a default chord does.
+/// Parses one key of a chord kagan writes, such as a keymap file, `kg keymap set` or a plugin's
+/// manifest: `secondary` becomes Ctrl+Shift off macOS and `primary` becomes Ctrl there, as a
+/// default chord does.
 ///
 /// # Errors
 /// When `key` is not a keystroke.
-pub(crate) fn parse_chord(
-    key: &str,
-    platform: KeyPlatform,
-) -> Result<Keystroke, InvalidKeystrokeError> {
+pub fn parse_chord(key: &str, platform: KeyPlatform) -> Result<Keystroke, InvalidKeystrokeError> {
     parse_for(&expand_secondary(key, platform), platform)
 }
 

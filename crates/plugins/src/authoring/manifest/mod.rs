@@ -249,7 +249,7 @@ pub(crate) fn read(root: &Path, data_dir: &Path) -> Result<Manifest, OpError> {
         .iter_mut()
         .filter_map(|command| command.key.as_mut())
     {
-        *key = crate::commands::checked_key(key)
+        *key = crate::commands::checked_key(key, kg_domain::KeyPlatform::host())
             .map_err(|error| invalid(Error::CommandKey(error.to_string())))?;
     }
     manifest.check(root, data_dir).map_err(invalid)?;

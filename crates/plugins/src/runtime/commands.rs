@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use gpui_kit::{App, AsyncApp, Entity, Task};
 use kg_core::Workspace;
-use kg_domain::{KeymapAction, OpResult, PluginId, PluginKeymap, ProjectId, ThreadId};
+use kg_domain::{KeyPlatform, KeymapAction, OpResult, PluginId, PluginKeymap, ProjectId, ThreadId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -183,14 +183,14 @@ impl PluginHost {
     }
 }
 
-pub(crate) fn checked_key(key: &str) -> Result<String> {
+pub(crate) fn checked_key(key: &str, platform: KeyPlatform) -> Result<String> {
     if key.trim().is_empty() {
         return Err(kg_domain::OpError::Invalid("key cannot be empty".into()));
     }
     key.split_whitespace()
         .map(|key| {
-            kg_core::parse_key(key)
-                .map(|key| key.unparse(kg_core::host_os()))
+            kg_core::parse_chord(key, platform)
+                .map(|key| key.unparse(kg_core::os(platform)))
                 .map_err(|error| kg_domain::OpError::Invalid(error.to_string()))
         })
         .collect::<Result<Vec<_>>>()
@@ -203,13 +203,14 @@ pub(crate) async fn keymap(
     op: PluginKeymap,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
+    let platform = KeyPlatform::host();
     if let PluginKeymap::Conflict { keys } = &op {
         let owner = host.read_with(cx, |host, _| {
             host.commands()
                 .into_iter()
                 .find(|command| {
                     command.key.as_deref().is_some_and(|key| {
-                        kg_domain::overlaps(&crate::keys::text_sequence(key), keys)
+                        kg_domain::overlaps(&crate::keys::text_sequence(key, platform), keys)
                     })
                 })
                 .map_or_else(String::new, |command| command.action())
@@ -269,7 +270,7 @@ pub(crate) async fn keymap(
             }
             Saved::Key(key) => {
                 // The window refuses a key that overlaps one of its own, so a plugin key may not either.
-                let entered = crate::keys::text_sequence(&key);
+                let entered = crate::keys::text_sequence(&key, platform);
                 let taken =
                     kg_domain::conflict(&crate::keys::window_keys(cx), &entered).or_else(|| {
                         commands
@@ -279,7 +280,7 @@ pub(crate) async fn keymap(
                                 item.key.as_deref().is_some_and(|other| {
                                     kg_domain::overlaps(
                                         &entered,
-                                        &crate::keys::text_sequence(other),
+                                        &crate::keys::text_sequence(other, platform),
                                     )
                                 })
                             })

@@ -22,7 +22,7 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108218 (+12090) with the combine fix round: one pane predicate for a question's chat, the idempotent and appended automations rebuild, and the four tests that hold them.
 # Cost: the chord-rule fix adds 14 product lines on top of the merged 108218 (108232): one helper that reads a chord's `secondary` and `primary` for the machine, and its use in the save path, the collision check and the window's binding. Decision 361 records it.
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
-ceiling 108238
+ceiling 108241
 allow_expect 12
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 642

@@ -69,6 +69,22 @@ fn off_macos_the_default_chord_stays_off_the_program_keys() {
     );
 }
 
+#[test]
+fn a_plugin_key_reads_secondary_and_primary_as_a_shortcut_does() {
+    assert_eq!(
+        kg_plugins::keys::text_sequence("secondary-alt-z z", KeyPlatform::Linux),
+        ["ctrl-alt-shift-z", "z"]
+    );
+    assert_eq!(
+        kg_plugins::keys::text_sequence("primary-alt-z", KeyPlatform::Windows),
+        ["ctrl-alt-z"]
+    );
+    assert_eq!(
+        kg_plugins::keys::text_sequence("primary-alt-z", KeyPlatform::Mac),
+        ["alt-cmd-z"]
+    );
+}
+
 #[gpui_kit::test]
 fn a_waiting_chord_shows_its_first_key_in_the_strip(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
