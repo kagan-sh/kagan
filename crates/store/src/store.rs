@@ -383,11 +383,6 @@ fn private_database(path: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(unix))]
-fn private_database(_: &Path) -> Result<()> {
-    Ok(())
-}
-
 #[cfg(unix)]
 fn beside(path: &Path, suffix: &str) -> std::path::PathBuf {
     let mut name = path.as_os_str().to_owned();
@@ -438,6 +433,7 @@ impl Store {
         if path.exists() {
             refuse_unknown(path)?;
         }
+        #[cfg(unix)]
         private_database(path)?;
         let mut conn = Connection::open(path)?;
         conn.pragma_update_and_check(None, "journal_mode", "wal", |_| Ok(()))?;
