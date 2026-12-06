@@ -184,7 +184,7 @@ fn a_custom_command_typed_in_its_fields_runs_as_one_program(cx: &mut TestAppCont
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn a_row_click_starts_that_program_and_closes_the_custom_command(cx: &mut TestAppContext) {
+fn a_card_click_selects_it_and_closes_the_custom_command(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["aider"]);
     start_in_plain_folder(cx, window, data.path());
@@ -192,9 +192,71 @@ fn a_row_click_starts_that_program_and_closes_the_custom_command(cx: &mut TestAp
     wait_until(cx, |cx| shows(cx, window, "custom-program"));
     cx.simulate_input(window, "/does/not/exist");
     click(cx, window, "program-aider");
+    wait_until(cx, |cx| !shows(cx, window, "custom-program"));
+    assert_eq!(label(cx, window, "program-aider"), "Aider, selected");
+    assert_eq!(command(cx, &kagan), Ok("aider".to_owned()));
+    assert!(
+        shown(cx, &kagan).is_none(),
+        "one click selects the card and starts nothing"
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_click_selects_a_card_and_start_starts_that_one(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["codex", "gemini"]);
+    let project = start_in_plain_folder(cx, window, data.path());
+    assert_eq!(selected_of(cx, window, "program-codex"), Some(true));
+    click(cx, window, "program-gemini");
+    assert_eq!(selected_of(cx, window, "program-gemini"), Some(true));
+    assert_eq!(selected_of(cx, window, "program-codex"), Some(false));
+    assert_eq!(command(cx, &kagan), Ok("gemini".to_owned()));
+    assert!(
+        shown(cx, &kagan).is_none(),
+        "the click moves the selection and starts nothing"
+    );
+    assert!(threads_in(cx, &project).is_empty());
+    click(cx, window, "start");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+    let started = shown(cx, &kagan).unwrap();
+    assert_eq!(thread_record(cx, &started).provider, "gemini");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_click_on_the_selected_card_starts_nothing_and_enter_starts_it(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["aider"]);
+    let project = start_in_plain_folder(cx, window, data.path());
+    click(cx, window, "program-aider");
+    assert!(
+        shown(cx, &kagan).is_none(),
+        "a click on the selected card starts nothing"
+    );
+    assert!(threads_in(cx, &project).is_empty());
+    cx.simulate_keystrokes(window, "enter");
     wait_until(cx, |cx| shown(cx, &kagan).is_some());
     let started = shown(cx, &kagan).unwrap();
     assert_eq!(thread_record(cx, &started).provider, "aider");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn space_selects_the_card_and_closes_the_custom_command(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["codex"]);
+    start_in_plain_folder(cx, window, data.path());
+    click(cx, window, "custom-command-toggle");
+    wait_until(cx, |cx| shows(cx, window, "custom-program"));
+    focus_grid(cx, window, &kagan);
+    cx.simulate_keystrokes(window, "space");
+    wait_until(cx, |cx| !shows(cx, window, "custom-program"));
+    assert_eq!(label(cx, window, "program-codex"), "Codex, selected");
+    assert!(
+        shown(cx, &kagan).is_none(),
+        "Space selects the card and starts nothing"
+    );
 }
 
 #[cfg(unix)]

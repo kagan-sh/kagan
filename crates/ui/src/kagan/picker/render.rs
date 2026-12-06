@@ -162,7 +162,7 @@ impl RenderOnce for ProgramCard {
                         )
                     })
                     .on_click(move |_, window, cx| {
-                        _ = picker.update(cx, |this, cx| this.pick(index, window, cx));
+                        _ = picker.update(cx, |this, cx| this.select(index, window, cx));
                     })
                     .child(CardBody {
                         program: self.program,
@@ -314,6 +314,8 @@ impl Picker {
         let mut grid = div()
             .id("program-list")
             .key_context(GRID_CONTEXT)
+            // A selected card is the keyboard's place: Enter starts it, the arrows move it.
+            .track_focus(&self.grid)
             .ui_observe_as(Facts {
                 role: Role::ListBox,
                 focus: Some(self.grid.clone()),
@@ -391,6 +393,12 @@ impl Render for Picker {
                     cx.emit(super::Close);
                 }
             }))
+            .on_action(
+                cx.listener(|this, _: &crate::kagan::SelectCard, window, cx| {
+                    let row = this.cards.search.cursor;
+                    this.select(row, window, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &SelectUp, _, cx| {
                 this.move_by(-(this.cards.columns.cast_signed()), cx);
             }))

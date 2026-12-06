@@ -144,8 +144,8 @@ impl Picker {
         }));
     }
 
-    // Enter, a card's click and the search's Enter start the selected program. The custom card
-    // opens its fields instead, which the key and the click do themselves.
+    // Enter and the search's Enter start the selected program. A card's click selects it instead,
+    // so one click never starts a thread the person has not looked over.
     pub(super) fn confirm(&mut self, cx: &mut Context<Self>) {
         self.set_mode(Mode::Catalog, cx);
         if self.command(cx).is_ok() {
@@ -154,10 +154,11 @@ impl Picker {
         cx.notify();
     }
 
-    pub(super) fn pick(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.grid.clone(), cx);
+        self.set_mode(Mode::Catalog, cx);
         self.cards.search.cursor = index;
-        self.confirm(cx);
+        cx.notify();
     }
 
     fn search_changed(&mut self, cx: &mut Context<Self>) {
