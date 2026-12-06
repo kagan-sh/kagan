@@ -354,6 +354,11 @@ impl Kagan {
         let Shown::Start(project) = self.screen.shown() else {
             return;
         };
+        // The script has no answer yet: the default is Run.
+        if let Some((project, hash)) = self.setup_pending() {
+            self.choose_setup(project, hash, true, window, cx);
+            return;
+        }
         if self.start.ask.is_some() {
             self.build_plugin(window, cx);
             return;
@@ -373,6 +378,11 @@ impl Kagan {
 
     // Escape first closes an open branch menu, and leaves the screen only when none was open.
     pub(super) fn escape_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A setup script with no answer yet: Escape says Skip and starts without it.
+        if let Some((project, hash)) = self.setup_pending() {
+            self.choose_setup(project, hash, false, window, cx);
+            return;
+        }
         if self.close_branch_menu(window, cx) {
             cx.notify();
             return;

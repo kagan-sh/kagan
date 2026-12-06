@@ -95,8 +95,23 @@ pub enum SetupFile {
 pub struct PinnedSetup {
     pub commit: String,
     pub mode: Option<SetupFile>,
+    /// The first lines, for the collapsed line on the start screen.
     pub text: String,
     pub truncated: bool,
+    /// The whole script, so the person can read what they approve.
+    pub body: String,
+    /// The script's content hash, which a consent names.
+    pub hash: Option<String>,
+    /// The answer the window stored for this hash, when there is one.
+    pub consent: Option<SetupConsent>,
+}
+
+/// The window's answer for one repository's setup script: run it for this content, or skip it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupConsent {
+    pub hash: String,
+    pub run: bool,
 }
 
 /// A branch to check out in the project folder, or the base of a branch to create there.

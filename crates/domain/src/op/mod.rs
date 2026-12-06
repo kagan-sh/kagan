@@ -53,7 +53,7 @@ pub use diff::{DiffOp, DiffQuery, DiffScope};
 pub use env::EnvOp;
 pub use environment::{
     BranchList, EnvironmentOp, EnvironmentSpec, FOLDER_IN_USE, PinnedSetup, ProjectBranch,
-    SetupFile,
+    SetupConsent, SetupFile,
 };
 pub use guide::GuideChapter;
 pub use index::IndexOp;

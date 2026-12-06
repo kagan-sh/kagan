@@ -17,6 +17,9 @@ const SETUP: &str = ".kagan/setup";
 const SHOWN_LINES: usize = 40;
 const SHOWN_CHARS: usize = 2_000;
 const SHOWN_LINE: usize = 200;
+// The whole script is shown to the person who approves it; a file past this is cut on screen
+// only, and the one that runs is the file itself.
+const BODY_CHARS: usize = 256 * 1024;
 
 pub(crate) fn pinned_setup(root: &Path, rev: &str) -> Option<PinnedSetup> {
     let object = format!("{rev}^{{commit}}");
@@ -29,19 +32,23 @@ pub(crate) fn pinned_setup(root: &Path, rev: &str) -> Option<PinnedSetup> {
     }
     let file = listed(root, &commit, SETUP).ok().flatten();
     let mode = file.as_ref().and_then(|file| setup_file(&file.mode));
-    let (text, truncated) = match (mode, file) {
+    let (text, truncated, body, hash) = match (mode, file) {
         (Some(SetupFile::Script), Some(file)) => {
             let raw =
                 crate::host::git::git(root, &["cat-file", "blob", &file.blob]).unwrap_or_default();
-            shown_text(&raw)
+            let (text, truncated) = shown_text(&raw);
+            (text, truncated, whole_text(&raw), Some(file.blob))
         }
-        _ => (String::new(), false),
+        _ => (String::new(), false, String::new(), None),
     };
     Some(PinnedSetup {
         commit,
         mode,
         text,
         truncated,
+        body,
+        hash,
+        consent: None,
     })
 }
 
@@ -51,6 +58,14 @@ fn setup_file(mode: &str) -> Option<SetupFile> {
         "100644" | "100755" => Some(SetupFile::Script),
         _ => None,
     }
+}
+
+fn whole_text(raw: &str) -> String {
+    raw.chars().take(BODY_CHARS).collect()
+}
+
+pub(crate) fn consent_key(project: &kg_domain::ProjectId) -> String {
+    format!("setup-consent:{}", project.0)
 }
 
 fn shown_text(raw: &str) -> (String, bool) {
@@ -96,10 +111,15 @@ pub(crate) enum SetupEnd {
 pub(crate) fn become_ready(
     mut environment: Environment,
     variables: &[(OsString, OsString)],
+    consent: Option<&kg_domain::SetupConsent>,
 ) -> SetupEnd {
-    let notices = match confirmed(&environment, variables) {
+    let notices = match confirmed(&environment, variables, consent) {
         Ok(notices) => notices,
         Err(Check::Mismatch) => return SetupEnd::Mismatch(mismatch_message()),
+        Err(Check::Unapproved) => {
+            environment.status = EnvironmentStatus::Error;
+            return SetupEnd::Failed(Box::new((environment, unapproved_message())));
+        }
         Err(Check::Failed(error)) => {
             environment.status = EnvironmentStatus::Error;
             return SetupEnd::Failed(Box::new((environment, error)));
@@ -143,6 +163,7 @@ fn same(expected: &Object, actual: &Object) -> bool {
 
 enum Check {
     Mismatch,
+    Unapproved,
     Failed(OpError),
 }
 
@@ -155,6 +176,7 @@ impl From<OpError> for Check {
 fn confirmed(
     environment: &Environment,
     variables: &[(OsString, OsString)],
+    consent: Option<&kg_domain::SetupConsent>,
 ) -> std::result::Result<Vec<String>, Check> {
     let root = &environment.path;
     let expected = expected_setup(root, environment.base_branch.as_deref())?;
@@ -169,11 +191,25 @@ fn confirmed(
     match expected {
         None => Ok(Vec::new()),
         Some(object) if object.mode == "120000" => Ok(link_notice(SETUP)),
-        Some(_) => {
-            run_script(root, &root.join(SETUP), SETUP, SCRIPT_LIMIT, variables)?;
-            Ok(Vec::new())
-        }
+        Some(object) => match consent.filter(|consent| consent.hash == object.blob) {
+            Some(consent) if consent.run => {
+                run_script(root, &root.join(SETUP), SETUP, SCRIPT_LIMIT, variables)?;
+                Ok(Vec::new())
+            }
+            Some(_) => Ok(vec![skip_notice()]),
+            None => Err(Check::Unapproved),
+        },
     }
+}
+
+fn skip_notice() -> String {
+    format!("{SETUP} was skipped for this version. Run it in the worktree when you want it.")
+}
+
+fn unapproved_message() -> OpError {
+    OpError::Failed(format!(
+        "{SETUP} has not been approved in kagan. Open the project in the window, start a thread, and choose Run for the script; then retry the setup."
+    ))
 }
 
 fn expected_setup(root: &Path, base: Option<&str>) -> std::result::Result<Option<Object>, Check> {

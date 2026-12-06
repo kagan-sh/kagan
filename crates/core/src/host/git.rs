@@ -168,10 +168,19 @@ pub(crate) async fn setup(
         .await?
         .ok_or_else(|| missing("project", &id))?;
     let path = project.path;
-    let setup = cx
+    let mut setup = cx
         .background_executor()
         .spawn(async move { crate::environment::pinned_setup(&path, &rev) })
         .await;
+    if let Some(setup) = &mut setup
+        && let Some(hash) = setup.hash.clone()
+    {
+        let key = crate::environment::consent_key(&id);
+        let stored = database.call(move |store| store.setting(&key)).await?;
+        setup.consent = stored
+            .and_then(|value| serde_json::from_value(value).ok())
+            .filter(|consent: &kg_domain::SetupConsent| consent.hash == hash);
+    }
     Ok(OpResult::Setup(setup))
 }
 

@@ -16,6 +16,79 @@ use super::{GitTrack, events, tracks_upstream, wait_for_status, worktree_count, 
 #[cfg(unix)]
 use super::{error_rows, stop_archive_and_settle};
 
+// The window's answer for the committed script; a test that means to run it says so first.
+async fn consent(fixture: &Fixture, run: bool, cx: &mut TestAppContext) -> String {
+    let read = EnvironmentOp::Setup {
+        project_id: fixture.project.clone(),
+        rev: "HEAD".into(),
+    };
+    let OpResult::Setup(Some(setup)) = op(Op::Environment(read), cx).await.unwrap() else {
+        panic!("the setup script")
+    };
+    let hash = setup.hash.expect("a script hash");
+    let approve = cx.update(|cx| Workspace::approve_setup(fixture.project.clone(), &hash, run, cx));
+    approve.await.unwrap();
+    hash
+}
+
+async fn approve_setup(fixture: &Fixture, cx: &mut TestAppContext) {
+    consent(fixture, true, cx).await;
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn an_unapproved_setup_does_not_run(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    commit_file(&repo, ".kagan/setup", "touch setup-ran\n");
+    let error = op(worktree_run(&fixture, Some("notes"), None), cx)
+        .await
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("has not been approved in kagan"),
+        "{error}"
+    );
+    let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    let kept = store
+        .environments(&fixture.project)
+        .unwrap()
+        .into_iter()
+        .find(|environment| environment.status == EnvironmentStatus::Error)
+        .expect("the kept worktree");
+    assert!(
+        !kept.path.join("setup-ran").exists(),
+        "the script did not run"
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_skipped_setup_starts_without_running_it(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    commit_file(&repo, ".kagan/setup", "touch setup-ran\n");
+    consent(&fixture, false, cx).await;
+    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("thread")
+    };
+    let folder = environment_of(&started.environment_id.clone().unwrap(), cx).await;
+    assert_eq!(folder.status, EnvironmentStatus::Ready);
+    assert!(!folder.path.join("setup-ran").exists());
+    let notices = events(&started.id, cx).await;
+    assert!(
+        notices.iter().any(|event| matches!(
+            &event.kind,
+            EventKind::Notice { text, .. } if text.contains("was skipped")
+        )),
+        "the thread says setup was skipped: {notices:?}"
+    );
+}
+
 #[gpui_kit::test]
 fn a_repo_script_may_run_for_ten_minutes(_cx: &mut TestAppContext) {
     assert_eq!(crate::environment::SCRIPT_LIMIT.as_secs(), 600);
@@ -206,6 +279,7 @@ async fn a_setup_script_that_exits_zero_starts_the_program(cx: &mut TestAppConte
     let repo = repo_dir(&fixture);
     empty_repo(&repo);
     commit_file(&repo, ".kagan/setup", "touch setup-ran\n");
+    approve_setup(&fixture, cx).await;
     let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
         .await
         .unwrap()
@@ -230,6 +304,7 @@ async fn a_failed_setup_keeps_the_worktree_and_retry_starts_it(cx: &mut TestAppC
         ".kagan/setup",
         "if [ -f .kagan/once ]; then exit 0; fi\ntouch .kagan/once\nexit 1\n",
     );
+    approve_setup(&fixture, cx).await;
     let error = op(worktree_run(&fixture, Some("notes"), None), cx)
         .await
         .unwrap_err();
@@ -341,6 +416,7 @@ async fn an_ignored_setup_file_is_removed_with_the_worktree(cx: &mut TestAppCont
     empty_repo(&repo);
     commit_file(&repo, ".gitignore", "marker\n");
     commit_file(&repo, ".kagan/setup", "touch marker\n");
+    approve_setup(&fixture, cx).await;
     let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
         .await
         .unwrap()
@@ -365,6 +441,7 @@ async fn an_untracked_file_names_a_capped_list_and_remove_again_clears_it(cx: &m
         ".kagan/setup",
         "touch block-1 block-2 block-3 block-4 block-5 block-6 block-7\n",
     );
+    approve_setup(&fixture, cx).await;
     let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
         .await
         .unwrap()
@@ -427,6 +504,7 @@ async fn restoring_a_blocked_worktree_clears_the_reason_and_remove_is_refused(
     let repo = repo_dir(&fixture);
     empty_repo(&repo);
     commit_file(&repo, ".kagan/setup", "touch kept-marker\n");
+    approve_setup(&fixture, cx).await;
     let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
         .await
         .unwrap()
@@ -468,6 +546,7 @@ async fn deleting_the_thread_is_refused_until_the_worktree_is_removed(cx: &mut T
     let repo = repo_dir(&fixture);
     empty_repo(&repo);
     commit_file(&repo, ".kagan/setup", "touch kept-marker\n");
+    approve_setup(&fixture, cx).await;
     let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
         .await
         .unwrap()
@@ -511,6 +590,7 @@ async fn a_removal_refusal_is_not_reused_for_the_next_worktree(cx: &mut TestAppC
     let repo = repo_dir(&fixture);
     empty_repo(&repo);
     commit_file(&repo, ".kagan/setup", "touch kept-marker\n");
+    approve_setup(&fixture, cx).await;
     let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
         .await
         .unwrap()
@@ -558,7 +638,7 @@ fn become_ready_clears_a_removal_reason() {
         error: Some("The worktree still has files git would keep.".into()),
     };
     let crate::environment::SetupEnd::Ready(done) =
-        crate::environment::become_ready(environment, &[])
+        crate::environment::become_ready(environment, &[], None)
     else {
         panic!("ready");
     };
@@ -661,6 +741,7 @@ async fn a_deleted_setup_in_the_working_tree_still_runs(cx: &mut TestAppContext)
     empty_repo(&repo);
     commit_file(&repo, ".kagan/setup", "touch setup-ran\n");
     std::fs::remove_file(repo.join(".kagan/setup")).unwrap();
+    approve_setup(&fixture, cx).await;
     let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
         .await
         .unwrap()
@@ -685,6 +766,7 @@ async fn an_uncommitted_setup_symlink_does_not_replace_the_committed_script(
     let target = fixture.dir.path().join("other-setup.sh");
     std::fs::write(&target, "touch linked-ran\n").unwrap();
     std::os::unix::fs::symlink(&target, repo.join(".kagan/setup")).unwrap();
+    approve_setup(&fixture, cx).await;
     let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
         .await
         .unwrap()
@@ -806,6 +888,7 @@ async fn a_failing_setup_that_mentions_removal_keeps_its_worktree(cx: &mut TestA
         ".kagan/setup",
         "echo 'The worktree was removed.' >&2\nexit 1\n",
     );
+    approve_setup(&fixture, cx).await;
     let error = op(worktree_run(&fixture, Some("notes"), None), cx)
         .await
         .unwrap_err();
@@ -1314,6 +1397,7 @@ async fn a_setup_script_gets_the_global_then_the_project_variables(cx: &mut Test
     set_variable(&fixture, "TEST_SAME", false, "global-same", cx).await;
     set_variable(&fixture, "TEST_SAME", true, "project-same", cx).await;
     set_variable(&fixture, "TEST_PROJECT", true, "project-value", cx).await;
+    approve_setup(&fixture, cx).await;
     let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
         .await
         .unwrap()
