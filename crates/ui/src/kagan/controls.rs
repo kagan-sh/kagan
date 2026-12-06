@@ -1,4 +1,4 @@
-use gpui_kit::component::button::{Button, Toggle};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _, Toggle};
 use gpui_kit::component::h_flex;
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -317,4 +317,20 @@ pub(super) fn answer<A: Action, E: InteractiveElement>(
 ) -> E {
     let id = id.clone();
     row.on_action(cx.listener(move |this, _: &A, _, cx| run(this, &id, cx)))
+}
+
+// A chosen choice among a short fixed set, such as a radio segment, keeps the ink fill, so the
+// theme's action stays the one commit button.
+pub(super) fn chosen(button: Button, cx: &App) -> Button {
+    let ink = cx.theme().primary;
+    let label = cx.theme().primary_foreground;
+    button
+        .custom(
+            ButtonCustomVariant::new(cx)
+                .foreground(label)
+                .hover(ink)
+                .active(ink),
+        )
+        .bg(ink)
+        .text_color(label)
 }

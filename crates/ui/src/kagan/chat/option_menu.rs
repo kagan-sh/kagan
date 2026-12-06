@@ -167,7 +167,6 @@ pub(super) fn card(
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().popover)
-        .shadow_md()
         .px(px(space(SpaceStep::Sm, cx)))
         .pb(px(space(SpaceStep::Sm, cx)))
         .child(input)

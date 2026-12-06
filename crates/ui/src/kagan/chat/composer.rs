@@ -194,7 +194,7 @@ fn asked_card(
 
 fn boxed(view: &mut ChatView, shown: &Shown, hint: &str, cx: &mut Context<ChatView>) -> AnyElement {
     let border = if shown.focused {
-        cx.theme().accent
+        cx.theme().ring
     } else {
         cx.theme().input
     };

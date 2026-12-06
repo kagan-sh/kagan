@@ -59,6 +59,9 @@ pub struct Palette {
     pub line: Color,
     pub accent: Color,
     pub primary_foreground: Color,
+    /// The one commit button's fill. A theme without it uses `ink`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<Color>,
     pub working: Color,
     pub needs: Color,
     pub failed: Color,

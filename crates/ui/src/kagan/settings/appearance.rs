@@ -1,7 +1,7 @@
 use crate::theme::TypeScale as _;
 
 use gpui_kit::component::ThemeMode;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
@@ -15,7 +15,7 @@ use serde_json::json;
 
 use super::row::{Group, Row, group, row, save};
 use super::{ActivateItem, ITEM, Kagan};
-use crate::kagan::controls::control;
+use crate::kagan::controls::{chosen, control};
 use crate::theme::{CatalogEntry, Density, Source, ThemeState, swatches};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -329,7 +329,7 @@ pub(super) fn density_row(cx: &App) -> Row {
                 );
             });
         let button = if density == in_use {
-            button.primary()
+            chosen(button, cx)
         } else {
             button.outline()
         };
@@ -367,7 +367,7 @@ pub(super) fn mode_group(cx: &mut App) -> Group {
                 save(Op::Theme(ThemeOp::Set { theme, mode }), cx);
             });
         let button = if mode == in_use {
-            button.primary()
+            chosen(button, cx)
         } else {
             button.outline()
         };
