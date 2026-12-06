@@ -537,6 +537,31 @@ fn a_mistyped_built_in_gets_a_hint_and_a_plugin_command_does_not() {
 }
 
 #[test]
+fn a_guessed_verb_names_the_command_that_exists() {
+    for (argv, expected) in [
+        (
+            &["kg", "thread", "show", "thr_1"][..],
+            Some("did you mean `kg thread get`?"),
+        ),
+        (
+            &["kg", "environment", "list"][..],
+            Some("did you mean `kg environment get`?"),
+        ),
+        (
+            &["kg", "diff", "get", "thr_1"][..],
+            Some("did you mean `kg diff show`?"),
+        ),
+        (&["kg", "thread", "zzz"][..], None),
+    ] {
+        let Err(error) = Cli::try_parse_from(argv) else {
+            panic!("{argv:?} parsed");
+        };
+        let words = argv.iter().map(ToString::to_string).collect::<Vec<_>>();
+        assert_eq!(crate::hint(&error, &words).as_deref(), expected, "{argv:?}");
+    }
+}
+
+#[test]
 fn cli_talks_to_a_threads_terminal() {
     let id = ThreadId("thr_1".into());
     assert_eq!(
