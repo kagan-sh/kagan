@@ -81,7 +81,6 @@ fn present(cx: &mut App) {
         window.open_alert_dialog(cx, move |dialog, _, cx| {
             let description = description.clone();
             dialog
-                .confirm()
                 .title("Quit kagan?")
                 .description(description)
                 .footer(confirm_footer(

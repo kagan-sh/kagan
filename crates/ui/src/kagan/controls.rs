@@ -424,8 +424,8 @@ pub(super) fn chosen(button: Button, cx: &App) -> Button {
         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
 }
 
-// The footer a confirm dialog opens on: the filled commit holds the keyboard, so its ring is the
-// label's colour, which the theme keeps legible on the fill, and Escape or Cancel leave without it.
+// The footer a confirm dialog opens on: the filled commit holds the keyboard, so its focus ring
+// is the label's colour, which the theme keeps legible on that fill.
 pub(super) fn confirm_footer(
     prefix: &'static str,
     label: &'static str,
