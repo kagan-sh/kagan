@@ -2333,7 +2333,7 @@ async fn a_chat_parent_hears_its_child_ask_with_the_title(cx: &mut TestAppContex
 
 // A notice lands in a chat parent's Markdown, so a title reaches it as plain words, cut at 40.
 #[gpui_kit::test]
-async fn a_chat_parent_hears_a_childs_plain_title(cx: &mut TestAppContext) {
+async fn a_child_title_reaches_a_chat_parent_as_plain_words(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let parent_agent = Agent::new(&["ses_push_plain_parent"], &[]);
     let parent = started(&fixture, &parent_agent, cx).await;
