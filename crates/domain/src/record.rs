@@ -287,7 +287,28 @@ pub struct PendingInteraction {
     /// install, delete, and other person-only approvals.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fields: Option<Vec<AskField>>,
+    /// The card's parts for an approval: where the code comes from, what it may do and the
+    /// caution. Absent for a question, and for an approval that is only its title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<ApprovalDetail>,
     pub created_at: Timestamp,
+}
+
+/// The parts of an approval card under its question. The card draws each on its own line, so the
+/// person reads where a plugin comes from and what it may do before allowing it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalDetail {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// A folder the person can point at. The card cuts it from its start and keeps it whole in
+    /// the tooltip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub powers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caution: Option<String>,
 }
 
 impl PendingInteraction {

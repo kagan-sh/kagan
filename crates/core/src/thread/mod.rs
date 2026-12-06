@@ -23,7 +23,7 @@ pub(crate) use extra::Extras;
 pub(crate) use finish::StopReason;
 pub(crate) use halt::{retire, stop};
 pub(crate) use interaction::Raised;
-pub(crate) use interaction::{answer, clear_pending, raise, withdraw};
+pub(crate) use interaction::{Asked, answer, clear_pending, raise, withdraw};
 pub(crate) use options::choose as choose_options;
 pub(crate) use read::{wait, wait_event};
 pub(crate) use run::resolve_acp;

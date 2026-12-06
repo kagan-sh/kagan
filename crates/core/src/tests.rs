@@ -360,6 +360,7 @@ fn plant_old_turn(db: &Path, id: &ThreadId) {
                 role: None,
             }],
             fields: None,
+            detail: None,
             created_at: Timestamp(1),
         })
         .unwrap();

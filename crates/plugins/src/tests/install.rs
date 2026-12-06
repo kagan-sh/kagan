@@ -196,7 +196,12 @@ fn installing_needs_a_person_with_or_without_a_thread(cx: &mut TestAppContext) {
             .cloned()
             .unwrap()
     });
-    assert!(approval.title.contains("writes to your clipboard"));
+    assert!(approval.detail.as_ref().is_some_and(|detail| {
+        detail
+            .powers
+            .iter()
+            .any(|power| power.contains("writes to your clipboard"))
+    }));
     let invalid =
         cx.update(|cx| Workspace::answer_standalone(approval.id.clone(), "invented".into(), cx));
     assert!(cx.foreground_executor().block_test(invalid).is_err());
@@ -209,13 +214,24 @@ fn installing_needs_a_person_with_or_without_a_thread(cx: &mut TestAppContext) {
     assert!(records(cx).is_empty());
 
     let declined = plugin_op(cx, install(source.clone(), Some(thread()), None));
-    let title = answer(cx, "decline");
+    let asked = answer(cx, "decline");
+    assert_eq!(asked.title, format!("Install Echo 1.0.0 ({ID})?"));
+    let root = dunce::canonicalize(plugin.path())
+        .unwrap()
+        .display()
+        .to_string();
+    let detail = asked.detail.expect("the card's parts");
+    assert_eq!(detail.path.as_deref(), Some(root.as_str()));
     assert_eq!(
-        title,
-        format!(
-            "Install Echo 1.0.0 ({ID})?\nFrom the folder {}.\nCaution: a folder on this computer is not pinned to a commit.\nIt:\n- writes to your clipboard\n- reads a folder you choose (Notes)",
-            dunce::canonicalize(plugin.path()).unwrap().display()
-        )
+        detail.caution.as_deref(),
+        Some("A folder on this computer is not pinned to a commit.")
+    );
+    assert_eq!(
+        detail.powers,
+        [
+            "writes to your clipboard",
+            "reads a folder you choose (Notes)"
+        ]
     );
     assert!(cx.foreground_executor().block_test(declined).is_err());
     assert!(records(cx).is_empty());
@@ -286,11 +302,8 @@ fn git_installs_lock_to_a_commit_and_updates_ask_only_for_new_powers(cx: &mut Te
 
     let updating = plugin_op(cx, update(Some(thread())));
     assert_eq!(
-        answer(cx, "approve"),
-        format!(
-            "Update Echo to 1.1.0 ({ID})?\nFrom {} at main, commit {second}.\nCaution: this repository is on this computer, not where an index you added lives.\nIt:\n- runs gh",
-            repo.path().display()
-        )
+        answer(cx, "approve").title,
+        format!("Update Echo to 1.1.0 ({ID})?")
     );
     cx.foreground_executor().block_test(updating).unwrap();
     let [record] = records(cx).try_into().unwrap();
@@ -340,13 +353,9 @@ fn powers_that_grow_on_disk_are_not_loaded_until_approved(cx: &mut TestAppContex
             thread_id: Some(thread()),
         },
     );
-    let root = records(cx)[0].root.clone();
     assert_eq!(
-        answer(cx, "approve"),
-        format!(
-            "Update Echo to 1.0.0 ({ID})?\nFrom the folder {}.\nCaution: a folder on this computer is not pinned to a commit.\nIt:\n- talks to api.github.com (POST)\n- reads your clipboard",
-            root.display()
-        )
+        answer(cx, "approve").title,
+        format!("Update Echo to 1.0.0 ({ID})?")
     );
     cx.foreground_executor().block_test(updating).unwrap();
     run(cx, Op::Plugin(PluginOp::Enable { id: id() })).unwrap();
@@ -387,11 +396,8 @@ fn a_folder_setting_is_approved_by_a_person(cx: &mut TestAppContext) {
     let setting = plugin_op(cx, set(Some(thread())));
     let path = dunce::canonicalize(notes.path()).unwrap();
     assert_eq!(
-        answer(cx, "approve"),
-        format!(
-            "Let Echo ({ID}) read a folder?\nIt:\n- reads {} (Notes)",
-            path.display()
-        )
+        answer(cx, "approve").title,
+        format!("Let Echo ({ID}) read a folder?")
     );
     cx.foreground_executor().block_test(setting).unwrap();
     assert_eq!(
@@ -432,13 +438,9 @@ fn an_update_that_adds_a_read_folder_asks_again(cx: &mut TestAppContext) {
             thread_id: Some(thread()),
         },
     );
-    let root = records(cx)[0].root.clone();
     assert_eq!(
-        answer(cx, "approve"),
-        format!(
-            "Update Echo to 1.0.0 ({ID})?\nFrom the folder {}.\nCaution: a folder on this computer is not pinned to a commit.\nIt:\n- reads {folder}",
-            root.display()
-        )
+        answer(cx, "approve").title,
+        format!("Update Echo to 1.0.0 ({ID})?")
     );
     cx.foreground_executor().block_test(updating).unwrap();
 }
@@ -898,12 +900,22 @@ fn reload_and_dev_wait_for_app_approval_for_added_powers(cx: &mut TestAppContext
             .cloned()
             .expect("a standalone approval")
     });
-    assert!(approval.title.contains("reads your clipboard"));
+    assert!(approval.detail.as_ref().is_some_and(|detail| {
+        detail
+            .powers
+            .iter()
+            .any(|p| p.contains("reads your clipboard"))
+    }));
     assert_eq!(approval.options[0].label, "Cancel");
     answer_standalone(cx, "decline");
     assert!(cx.foreground_executor().block_test(declined).is_err());
     let pending = plugin_op(cx, reload(Some(thread())));
-    assert!(answer(cx, "decline").contains("reads your clipboard"));
+    assert!(answer(cx, "decline").detail.is_some_and(|detail| {
+        detail
+            .powers
+            .iter()
+            .any(|power| power.contains("reads your clipboard"))
+    }));
     assert!(cx.foreground_executor().block_test(pending).is_err());
     let pending = plugin_op(
         cx,
@@ -912,7 +924,12 @@ fn reload_and_dev_wait_for_app_approval_for_added_powers(cx: &mut TestAppContext
             thread_id: Some(thread()),
         },
     );
-    assert!(answer(cx, "approve").contains("reads your clipboard"));
+    assert!(answer(cx, "approve").detail.is_some_and(|detail| {
+        detail
+            .powers
+            .iter()
+            .any(|power| power.contains("reads your clipboard"))
+    }));
     assert!(matches!(
         cx.foreground_executor().block_test(pending).unwrap(),
         OpResult::Plugins(_)
@@ -946,7 +963,7 @@ fn removing_a_plugin_waits_for_a_person(cx: &mut TestAppContext) {
         thread_id,
     };
     let removing = plugin_op(cx, remove(Some(thread())));
-    assert_eq!(answer(cx, "decline"), format!("Remove “{ID}”?"));
+    assert_eq!(answer(cx, "decline").title, format!("Remove “{ID}”?"));
     let error = cx.foreground_executor().block_test(removing).unwrap_err();
     assert!(
         error

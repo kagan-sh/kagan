@@ -310,17 +310,19 @@ impl Kagan {
         &self,
         selected: Option<&Tab>,
         cx: &mut Context<Self>,
-    ) -> Vec<(Tab, AnyElement)> {
+    ) -> Vec<(Tab, SharedString, AnyElement)> {
         let browser = self.tabs.browser.then(|| {
             let close: CloseTab = (
                 "right-tab-close-browser".into(),
                 Box::new(Kagan::close_browser),
             );
+            let title = SharedString::from("Browser");
             (
                 Tab::Browser,
+                title.clone(),
                 tab(
                     "right-tab-browser",
-                    "Browser".into(),
+                    title,
                     selected == Some(&Tab::Browser),
                     |this, window, cx| this.show_right_tab(Tab::Browser, window, cx),
                     Some(close),
@@ -329,7 +331,7 @@ impl Kagan {
                 ),
             )
         });
-        let terminals: Vec<(Tab, AnyElement)> = self
+        let terminals: Vec<(Tab, SharedString, AnyElement)> = self
             .tabs
             .numbers()
             .map(|number| {
@@ -339,11 +341,13 @@ impl Kagan {
                     Box::new(move |this, window, cx| this.close_right_terminal(number, window, cx)),
                 );
                 let selected = selected == Some(&Tab::Terminal(number));
+                let title = SharedString::from(format!("Terminal {number}"));
                 (
                     Tab::Terminal(number),
+                    title.clone(),
                     tab(
                         format!("right-tab-{id}"),
-                        format!("Terminal {number}").into(),
+                        title,
                         selected,
                         move |this, window, cx| {
                             this.show_right_tab(Tab::Terminal(number), window, cx);
@@ -360,11 +364,13 @@ impl Kagan {
                 "right-tab-close-preview".into(),
                 Box::new(Kagan::close_preview),
             );
+            let title = SharedString::from("Preview");
             (
                 Tab::Preview,
+                title.clone(),
                 tab(
                     "right-tab-preview",
-                    "Preview".into(),
+                    title,
                     selected == Some(&Tab::Preview),
                     |this, window, cx| this.show_right_tab(Tab::Preview, window, cx),
                     Some(close),

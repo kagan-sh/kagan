@@ -143,8 +143,8 @@ pub(in crate::runtime::ops) async fn remove(
     choose(
         thread_id.as_ref(),
         requester,
-        question.clone(),
-        &question,
+        question,
+        None,
         options("Remove", true),
         cx,
     )
@@ -298,7 +298,7 @@ pub(in crate::runtime::ops) async fn reload(
                 "Reload {} ({})?",
                 fetched.discovered.manifest.name, record.id
             ),
-            Vec::new(),
+            None,
             grant.added(&approved),
             "Approve",
             cx,

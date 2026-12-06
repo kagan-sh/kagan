@@ -13,9 +13,10 @@ use kg_domain::{
 };
 
 use super::{
-    bounds_of, chord, click, click_through_driver, disabled, drag_to, focused_name, focused_of,
-    git, hint_of, hover_to, label, open, pending, press, press_key, release, row_top, run_shell,
-    selected_of, set_preference, shown, shows, shows_within, thread_record, value_of, wait_until,
+    bounds_of, chord, click, click_through_driver, disabled, drag_to, filled_with, focused_name,
+    focused_of, git, hint_of, hover_to, label, open, pending, press, press_key, release,
+    ringed_with, row_top, run_shell, selected_of, set_preference, shown, shows, shows_within,
+    thread_record, value_of, wait_until,
 };
 use crate::tests::sidebar::layout::span;
 
@@ -862,6 +863,7 @@ fn show_approval(
         title: "opencode wants to run a command".into(),
         options,
         fields: None,
+        detail: None,
         created_at: Timestamp(1),
     };
     let id = seed_thread_in(
@@ -3413,6 +3415,7 @@ fn an_open_question_takes_the_chip_with_the_box(cx: &mut TestAppContext) {
                 role: Some(OptionRole::Primary),
             }],
             fields: None,
+            detail: None,
             created_at: Timestamp(3),
         })
         .unwrap();
@@ -4302,6 +4305,7 @@ fn a_permission_takes_an_open_popover_with_the_box(cx: &mut TestAppContext) {
             title: "Bash wants to run the tests".into(),
             options: permission_options(),
             fields: None,
+            detail: None,
             created_at: Timestamp(3),
         })
         .unwrap();
@@ -4539,64 +4543,6 @@ fn a_risky_switch_asks_once_before_it_turns_on(cx: &mut TestAppContext) {
             && text.contains("not running")),
         "the confirmed value is the one the agent is asked for"
     );
-}
-
-/// Whether a quad of `color` fills the middle of the named element, in window pixels.
-fn filled_with(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    name: &str,
-    color: gpui_kit::Hsla,
-) -> bool {
-    cx.update_window(window, |_, window, _| {
-        let bounds = crate::ui_registry::find(window, &ElementId::Name(name.into()))
-            .expect("an element")
-            .bounds;
-        let scale = window.scale_factor();
-        let (left, top) = (
-            f32::from(bounds.origin.x) * scale,
-            f32::from(bounds.origin.y) * scale,
-        );
-        let (right, bottom) = (
-            left + f32::from(bounds.size.width) * scale,
-            top + f32::from(bounds.size.height) * scale,
-        );
-        window.painted_quads().iter().any(|quad| {
-            let middle = quad.bounds.center();
-            let (x, y) = (middle.x.as_f32(), middle.y.as_f32());
-            quad.background == color.into() && x > left && x < right && y > top && y < bottom
-        })
-    })
-    .unwrap()
-}
-
-/// Whether a quad inside the named element draws its border in `color`, in window pixels.
-fn ringed_with(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    name: &str,
-    color: gpui_kit::Hsla,
-) -> bool {
-    cx.update_window(window, |_, window, _| {
-        let bounds = crate::ui_registry::find(window, &ElementId::Name(name.into()))
-            .expect("an element")
-            .bounds;
-        let scale = window.scale_factor();
-        let (left, top) = (
-            f32::from(bounds.origin.x) * scale,
-            f32::from(bounds.origin.y) * scale,
-        );
-        let (right, bottom) = (
-            left + f32::from(bounds.size.width) * scale,
-            top + f32::from(bounds.size.height) * scale,
-        );
-        window.painted_quads().iter().any(|quad| {
-            let middle = quad.bounds.center();
-            let (x, y) = (middle.x.as_f32(), middle.y.as_f32());
-            quad.border_color == color && x > left && x < right && y > top && y < bottom
-        })
-    })
-    .unwrap()
 }
 
 #[gpui_kit::test]
@@ -6266,6 +6212,7 @@ fn a_question_card_closes_the_list_it_takes_the_place_of(cx: &mut TestAppContext
         title: "opencode wants to run a command".into(),
         options: permission_options(),
         fields: None,
+        detail: None,
         created_at: Timestamp(2),
     };
     kg_store::Store::open(data.path().join("kagan.sqlite3"))

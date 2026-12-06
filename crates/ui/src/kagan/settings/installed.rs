@@ -108,7 +108,7 @@ fn install_row(kagan: &Kagan) -> Row {
             Facts::button(label),
             Button::new("button-plugin-install-open")
                 .small()
-                .outline()
+                .ghost()
                 .label(label)
                 .on_click(dispatch(ToggleInstallForm)),
         )

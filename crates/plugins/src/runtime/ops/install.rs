@@ -118,13 +118,13 @@ pub(in crate::runtime::ops) async fn install(
         thread_id.as_ref(),
         requester,
         format!("Install {} {} ({id})?", manifest.name, manifest.version),
-        crate::index::origin(
+        Some(crate::index::origin(
             &source,
             &fetched.root,
             fetched.commit.as_deref(),
             listed.as_ref(),
             indexes.as_deref().unwrap_or_default(),
-        ),
+        )),
         grant.lines(),
         "Install",
         cx,
@@ -316,13 +316,13 @@ pub(in crate::runtime::ops) async fn update(
             thread_id.as_ref(),
             requester,
             format!("Update {} to {} ({id})?", manifest.name, manifest.version),
-            crate::index::origin(
+            Some(crate::index::origin(
                 &record.source,
                 &fetched.root,
                 fetched.commit.as_deref(),
                 None,
                 indexes.as_deref().unwrap_or_default(),
-            ),
+            )),
             grant.added(&approved),
             "Approve",
             cx,

@@ -14,21 +14,28 @@ pub(crate) struct Raised {
     attention_before: Timestamp,
 }
 
+// What a question asks: its title, an approval's parts, its options and any ask fields.
+pub(crate) struct Asked {
+    pub(crate) title: String,
+    pub(crate) detail: Option<kg_domain::ApprovalDetail>,
+    pub(crate) options: Vec<kg_domain::InteractionOption>,
+    pub(crate) fields: Option<Vec<kg_domain::AskField>>,
+}
+
 pub(crate) async fn raise(
     this: &WeakEntity<Workspace>,
     thread: &Entity<Thread>,
-    title: String,
-    options: Vec<kg_domain::InteractionOption>,
-    fields: Option<Vec<kg_domain::AskField>>,
+    asked: Asked,
     mut waiting: Waiting,
     cx: &mut AsyncApp,
 ) -> Result<Raised> {
     let interaction = kg_domain::PendingInteraction {
         id: kg_domain::PendingInteractionId(id("interaction")),
         thread_id: thread.read_with(cx, |thread, _| thread.record.id.clone()),
-        title,
-        options,
-        fields,
+        title: asked.title,
+        options: asked.options,
+        fields: asked.fields,
+        detail: asked.detail,
         created_at: time(this, cx)?,
     };
     let saved = interaction.clone();
@@ -137,7 +144,13 @@ pub(crate) async fn ask(
         approval: None,
         ask: Some(receiver),
     };
-    let interaction = raise(this, &thread, title, options, fields, waiting, cx).await?;
+    let asked = Asked {
+        title,
+        detail: None,
+        options,
+        fields,
+    };
+    let interaction = raise(this, &thread, asked, waiting, cx).await?;
     Ok(OpResult::Text(interaction.id.to_string()))
 }
 

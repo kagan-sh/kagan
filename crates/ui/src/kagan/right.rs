@@ -27,8 +27,6 @@ pub(super) struct Sidebar {
     pub(super) fill: Fill,
     pub(super) panels: Vec<super::surface::Declared>,
     pub(super) toggle_focus: gpui_kit::FocusHandle,
-    pub(super) tab_scroll: gpui_kit::ScrollHandle,
-    pub(super) tab_shown: Option<Tab>,
     pub(super) overflow_menu: Option<(
         gpui_kit::Entity<gpui_kit::component::menu::PopupMenu>,
         gpui_kit::Subscription,
@@ -53,8 +51,6 @@ impl Sidebar {
             fill: Fill::Column,
             panels: Vec::new(),
             toggle_focus: cx.focus_handle().tab_stop(true),
-            tab_scroll: gpui_kit::ScrollHandle::new(),
-            tab_shown: None,
             overflow_menu: None,
             overflow_focus: cx.focus_handle().tab_stop(true),
             panel_focus: cx.focus_handle(),

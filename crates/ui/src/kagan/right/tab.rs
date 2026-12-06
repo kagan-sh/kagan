@@ -29,6 +29,13 @@ impl Tab {
         }
     }
 
+    pub(in crate::kagan) fn closes(&self) -> bool {
+        matches!(
+            self,
+            Self::Browser | Self::Terminal(_) | Self::Preview | Self::Plugin(_)
+        )
+    }
+
     pub(in crate::kagan) fn available(&self, kagan: &Kagan, cx: &App) -> bool {
         match self {
             Self::Questions => kagan.waiting_count(cx) > 0,

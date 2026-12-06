@@ -324,7 +324,7 @@ async fn follow_prompt(id: ThreadId, text: String, cx: &mut AsyncApp) -> bool {
 
 mod branches;
 mod build;
-mod folder;
+pub(crate) mod folder;
 mod menu;
 mod render;
 mod setup;

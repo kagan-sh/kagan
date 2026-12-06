@@ -249,7 +249,8 @@ fn the_switch_and_the_custom_command_input_state_their_values(cx: &mut TestAppCo
     cx.run_until_parked();
     assert_ne!(value(cx), before, "the switch reports its new value");
     click(cx, window, "settings-close");
-
+    // Closing Settings brings the welcome back with its guide; hiding it brings the buttons back.
+    click(cx, window, "setup-guide-dismiss");
     click(cx, window, "new-personal-thread");
     cx.run_until_parked();
     click(cx, window, "custom-command-toggle");

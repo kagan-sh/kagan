@@ -1,7 +1,7 @@
 use async_channel::{Receiver, Sender};
 use futures::future::{Either, select};
 use gpui_kit::{App, Context, Task};
-use kg_domain::{InteractionOption, OpError, OpResult, PendingInteractionId};
+use kg_domain::{ApprovalDetail, InteractionOption, OpError, OpResult, PendingInteractionId};
 
 use crate::workspace::{Request, Waiting};
 use crate::{Workspace, WorkspaceEvent};
@@ -10,6 +10,7 @@ use crate::{Workspace, WorkspaceEvent};
 pub struct Approval {
     pub id: PendingInteractionId,
     pub title: String,
+    pub detail: Option<ApprovalDetail>,
     pub options: Vec<InteractionOption>,
 }
 
@@ -76,6 +77,7 @@ impl Workspace {
 
     pub(crate) fn standalone(
         title: String,
+        detail: Option<ApprovalDetail>,
         options: Vec<InteractionOption>,
         requester: Option<Requester>,
         cx: &mut App,
@@ -96,6 +98,7 @@ impl Workspace {
                     approval: Some(Approval {
                         id: id.clone(),
                         title,
+                        detail,
                         options,
                     }),
                     ask: None,

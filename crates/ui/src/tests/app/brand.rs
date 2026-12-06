@@ -84,6 +84,9 @@ fn the_kagan_menu_works_beside_the_narrow_sidebar(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_start_screen_shows_a_mark_that_takes_no_focus(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
+    // The welcome's one action is the guide's step while it shows; its buttons are the content
+    // once it is hidden, and they stay in view at the smallest window.
+    click(cx, window, "setup-guide-dismiss");
     cx.simulate_window_resize(window, size(px(528.), px(360.)));
     cx.run_until_parked();
     assert!(shows(cx, window, "welcome-mark"));
@@ -104,6 +107,7 @@ fn the_start_screen_shows_a_mark_that_takes_no_focus(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_click_on_another_control_closes_the_kagan_menu_and_keeps_focus_there(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
+    click(cx, window, "setup-guide-dismiss");
     focus_row(cx, window, "kagan-menu");
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();

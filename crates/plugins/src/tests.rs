@@ -277,7 +277,7 @@ fn loaded(cx: &mut TestAppContext) -> bool {
     })
 }
 
-fn answer(cx: &mut TestAppContext, option: &str) -> String {
+fn answer(cx: &mut TestAppContext, option: &str) -> kg_domain::PendingInteraction {
     let Ok(OpResult::Interactions(interactions)) =
         run(cx, Op::Thread(ThreadOp::Interactions { id: thread() }))
     else {
@@ -290,7 +290,7 @@ fn answer(cx: &mut TestAppContext, option: &str) -> String {
         cx.update(|cx| Workspace::answer(&thread(), interaction.id.clone(), option.into(), cx));
     cx.run_until_parked();
     cx.foreground_executor().block_test(answered).unwrap();
-    interaction.title.clone()
+    interaction.clone()
 }
 
 fn answer_standalone(cx: &mut TestAppContext, option: &str) {

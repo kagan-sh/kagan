@@ -1,4 +1,4 @@
-use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _, Toggle};
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _, Toggle};
 use gpui_kit::component::h_flex;
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -6,9 +6,9 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, Anchor, AnyElement, App, ClickEvent, Context, ElementId, Entity, FocusHandle, Hsla,
-    InteractiveElement, IntoElement, Keystroke, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, anchored, deferred, div, px,
+    Action, Anchor, AnyElement, App, ClickEvent, Context, ElementId, Entity, FocusHandle, Font,
+    Hsla, InteractiveElement, IntoElement, Keystroke, ParentElement as _, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, TextRun, Window, anchored, deferred, div, px,
 };
 use kg_domain::{PluginId, Program, ProgramSource};
 
@@ -361,18 +361,40 @@ pub(super) fn answer<A: Action, E: InteractiveElement>(
     row.on_action(cx.listener(move |this, _: &A, _, cx| run(this, &id, cx)))
 }
 
-// A chosen choice among a short fixed set, such as a radio segment, keeps the ink fill, so the
-// theme's action stays the one commit button.
+// The width `text` takes in `family` at `size`, so a row can cut a title, or keep a tab whole,
+// to the room it really has.
+pub(super) fn text_width(
+    text: &str,
+    family: &SharedString,
+    size: f32,
+    weight: gpui_kit::FontWeight,
+    window: &mut Window,
+) -> f32 {
+    let run = TextRun {
+        len: text.len(),
+        font: Font {
+            family: family.clone(),
+            weight,
+            ..Default::default()
+        },
+        color: Hsla::default(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(SharedString::from(text), px(size), &[run], None)
+        .width()
+        .as_f32()
+}
+
+// A chosen choice among a short fixed set draws the "Run as" segment look, never the action fill,
+// so a choice cannot be mistaken for the one commit button.
 pub(super) fn chosen(button: Button, cx: &App) -> Button {
-    let ink = cx.theme().primary;
-    let label = cx.theme().primary_foreground;
     button
-        .custom(
-            ButtonCustomVariant::new(cx)
-                .foreground(label)
-                .hover(ink)
-                .active(ink),
-        )
-        .bg(ink)
-        .text_color(label)
+        .with_variant(ButtonVariant::Secondary)
+        .border_1()
+        .border_color(cx.theme().border)
+        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
 }

@@ -243,6 +243,11 @@ CREATE TABLE queued_messages (
     Migration::Sql(
         "ALTER TABLE queued_messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]';",
     ),
+    Migration::Guarded {
+        sql: "ALTER TABLE pending_interactions ADD COLUMN detail TEXT;",
+        table: "pending_interactions",
+        column: "detail",
+    },
 ];
 
 pub struct Store {

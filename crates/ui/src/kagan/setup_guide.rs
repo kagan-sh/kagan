@@ -166,9 +166,18 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
         ),
     ];
     let mut body = v_flex().gap_2();
+    let mut next = true;
     for (index, ((title, note, action), done)) in rows.into_iter().zip(done).enumerate() {
         let hint = index == 0 && agent_missing;
-        body = body.child(step(index, title, note, action, done, hint, cx));
+        let state = if done {
+            Step::Done
+        } else if next {
+            Step::Next
+        } else {
+            Step::Later
+        };
+        next = next && done;
+        body = body.child(step(index, title, note, action, state, hint, cx));
     }
     Some(
         v_flex()
@@ -215,17 +224,26 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
     )
 }
 
+#[derive(Clone, Copy)]
+enum Step {
+    Done,
+    Next,
+    Later,
+}
+
 fn step(
     index: usize,
     title: &str,
     note: &str,
     action: &str,
-    done: bool,
+    state: Step,
     hint: bool,
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
+    let done = matches!(state, Step::Done);
+    let filled = matches!(state, Step::Next);
     let muted = cx.theme().muted_foreground;
-    let state = if done {
+    let mark = if done {
         Icon::new(IconName::Check)
             .small()
             .text_color(cx.theme().success)
@@ -248,10 +266,12 @@ fn step(
             .into_any_element()
     } else {
         let id = format!("setup-guide-step-{}", index + 1);
-        let button = Button::new(format!("{id}-button"))
-            .small()
-            .outline()
-            .label(action);
+        let button = Button::new(format!("{id}-button")).small().label(action);
+        let button = if filled {
+            button.primary()
+        } else {
+            button.ghost()
+        };
         let button = match index {
             0 => button.on_click(cx.listener(|this, _, window, cx| {
                 this.show_start(ProjectId::personal(), window, cx);
@@ -302,7 +322,7 @@ fn step(
                 .w(gpui_kit::px(20.))
                 .flex()
                 .justify_center()
-                .child(state),
+                .child(mark),
         )
         .child(text)
         .child(trailing)

@@ -4,15 +4,18 @@ use std::rc::Rc;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::kbd::Kbd;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, WeakEntity, Window, div, px,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
+    Window, div, px,
 };
 use kg_core::{Approval, Workspace};
 use kg_domain::{
-    InteractionOption, OptionRole, PendingInteraction, PendingInteractionId, ThreadId,
+    ApprovalDetail, InteractionOption, OptionRole, PendingInteraction, PendingInteractionId,
+    ThreadId,
 };
 
 use super::Kagan;
@@ -24,6 +27,7 @@ pub(super) struct Question {
     thread: Option<ThreadId>,
     id: PendingInteractionId,
     title: String,
+    detail: Option<ApprovalDetail>,
     options: Vec<InteractionOption>,
     asked: Option<PendingInteraction>,
     region: &'static str,
@@ -36,6 +40,7 @@ impl Question {
             thread: Some(asked.thread_id.clone()),
             id: asked.id.clone(),
             title: asked.title.clone(),
+            detail: asked.detail.clone(),
             options: asked.options.clone(),
             asked: Some(asked.clone()),
             region: "",
@@ -48,6 +53,7 @@ impl Question {
             thread: None,
             id: approval.id.clone(),
             title: approval.title.clone(),
+            detail: approval.detail.clone(),
             options: approval.options.clone(),
             asked: None,
             region: "",
@@ -198,6 +204,7 @@ fn body(
     cx: &mut App,
 ) -> impl IntoElement + use<> {
     let failed = Rc::clone(failed);
+    let parts = parts(&question, cx);
     let options = ordered(&question.options, question.asks_permission());
     let handles = number_focuses(
         &format!("{}{}", question.region, question.id.0),
@@ -225,9 +232,11 @@ fn body(
                 ))
                 .ui_observe_as(Facts::label("Question", question.title.clone()))
                 .type_body(cx)
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .child(question.title),
         )
         .children(detail)
+        .children(parts)
         .children(form)
         .child(h_flex().gap(px(space(SpaceStep::Sm, cx))).children(buttons))
 }
@@ -374,6 +383,86 @@ pub(super) fn pick_number(
         window.focus(handle, cx);
         cx.stop_propagation();
     }
+}
+
+// An approval's four parts under its title: where it comes from, the folder it points at, what
+// it may do and the caution. Each is one line the person reads before allowing it.
+fn parts(question: &Question, cx: &App) -> Vec<AnyElement> {
+    let Some(detail) = &question.detail else {
+        return Vec::new();
+    };
+    let id = |part: &str| format!("{part}-{}{}", question.region, question.id.0);
+    let muted = cx.theme().muted_foreground;
+    let mut parts = Vec::new();
+    if let Some(source) = &detail.source {
+        parts.push(
+            div()
+                .id(id("approval-source"))
+                .ui_observe_as(Facts::label("Where it comes from", source.clone()))
+                .type_small(cx)
+                .text_color(muted)
+                .child(source.clone())
+                .into_any_element(),
+        );
+    }
+    if let Some(path) = &detail.path {
+        let shown = super::start::folder::short_path(path);
+        let full = path.clone();
+        let tip = full.clone();
+        parts.push(
+            div()
+                .id(id("approval-path"))
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .ui_observe_as(Facts {
+                    hint: Some(full.clone().into()),
+                    ..Facts::label("Folder", shown.clone())
+                })
+                .type_small(cx)
+                .text_color(muted)
+                .child(shown)
+                .into_any_element(),
+        );
+    }
+    if detail.powers.is_empty() {
+        parts.push(
+            div()
+                .id(id("approval-powers"))
+                .ui_observe_as(Facts::label(
+                    "Powers",
+                    "No extra powers: it cannot run programs or read your other files, but it can read its own files and store data.",
+                ))
+                .type_small(cx)
+                .text_color(muted)
+                .child("No extra powers: it cannot run programs or read your other files, but it can read its own files and store data.")
+                .into_any_element(),
+        );
+    } else {
+        for (index, power) in detail.powers.iter().enumerate() {
+            parts.push(
+                h_flex()
+                    .id(id(&format!("approval-power-{index}")))
+                    .ui_observe_as(Facts::label("Power", power.clone()))
+                    .type_small(cx)
+                    .text_color(muted)
+                    .items_start()
+                    .child(div().w(px(space(SpaceStep::Sm, cx))).child("•"))
+                    .child(div().min_w_0().flex_1().child(power.clone()))
+                    .into_any_element(),
+            );
+        }
+    }
+    if let Some(caution) = &detail.caution {
+        parts.push(
+            div()
+                .id(id("approval-caution"))
+                .ui_observe_as(Facts::label("Caution", caution.clone()))
+                .type_small(cx)
+                .text_color(crate::theme::Tone::Needs.color(cx))
+                .child(caution.clone())
+                .into_any_element(),
+        );
+    }
+    parts
 }
 
 fn ordered(options: &[InteractionOption], permission: bool) -> Vec<InteractionOption> {

@@ -439,12 +439,11 @@ fn a_plugin_without_powers_says_what_it_cannot_do(cx: &mut TestAppContext) {
             .cloned()
             .unwrap()
     });
+    let detail = approval.detail.expect("the card's parts");
     assert!(
-        approval.title.contains(
-            "It asks for no extra powers. It cannot run programs or read your other files."
-        ),
-        "{}",
-        approval.title
+        detail.powers.is_empty(),
+        "no extra powers: {:?}",
+        detail.powers
     );
     answer_standalone(cx, "decline");
     assert!(cx.foreground_executor().block_test(install_task).is_err());

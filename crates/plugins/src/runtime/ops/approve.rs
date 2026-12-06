@@ -2,39 +2,37 @@ use std::path::PathBuf;
 
 use gpui_kit::AsyncApp;
 use kg_core::{Requester, Workspace};
-use kg_domain::{InteractionOption, OpError, OptionRole, ThreadId};
+use kg_domain::{ApprovalDetail, InteractionOption, OpError, OptionRole, ThreadId};
 use serde_json::Value;
 
 use crate::Result;
+use crate::index::Origin;
 use crate::manifest::Setting;
 
-/// `about` says where the code comes from, between the question and the powers.
+/// `origin` says where the code comes from, between the question and the powers.
 pub(in crate::runtime::ops) async fn approve(
     thread_id: Option<&ThreadId>,
     requester: Option<Requester>,
     question: String,
-    about: Vec<String>,
+    origin: Option<Origin>,
     lines: Vec<String>,
     verb: &str,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    let head = std::iter::once(question.clone())
-        .chain(about)
-        .collect::<Vec<_>>()
-        .join("\n");
-    let title = if lines.is_empty() {
-        format!(
-            "{head}\nIt asks for no extra powers. It cannot run programs or read your other files. It can read its own files and store data."
-        )
-    } else {
-        let lines: Vec<String> = lines.iter().map(|line| format!("- {line}")).collect();
-        format!("{head}\nIt:\n{}", lines.join("\n"))
+    let (source, path, caution) = origin.map_or((None, None, None), |origin| {
+        (Some(origin.source), origin.path, origin.caution)
+    });
+    let detail = ApprovalDetail {
+        source,
+        path,
+        powers: lines,
+        caution,
     };
     choose(
         thread_id,
         requester,
-        title,
-        &question,
+        question,
+        Some(detail),
         options(verb, false),
         cx,
     )
@@ -52,7 +50,11 @@ pub(in crate::runtime::ops) fn options(verb: &str, destructive: bool) -> Vec<Int
         InteractionOption {
             id: InteractionOption::APPROVE.into(),
             label: verb.into(),
-            role: destructive.then_some(OptionRole::Destructive),
+            role: if destructive {
+                Some(OptionRole::Destructive)
+            } else {
+                Some(OptionRole::Primary)
+            },
         },
     ]
 }
@@ -68,17 +70,20 @@ pub(in crate::runtime::ops) async fn choose(
     thread_id: Option<&ThreadId>,
     requester: Option<Requester>,
     title: String,
-    question: &str,
+    detail: Option<ApprovalDetail>,
     options: Vec<InteractionOption>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
+    let refusal = format!("declined: {title}");
     let answer = cx
-        .update(|cx| Workspace::ask_for_person(thread_id, requester, title, options, cx))
+        .update(|cx| {
+            Workspace::ask_for_person_detail(thread_id, requester, title, detail, options, cx)
+        })
         .await?;
     if answer == InteractionOption::APPROVE {
         Ok(())
     } else {
-        Err(OpError::Invalid(format!("declined: {question}")))
+        Err(OpError::Invalid(refusal))
     }
 }
 
@@ -98,7 +103,7 @@ pub(in crate::runtime::ops) async fn approve_folder(
         thread_id.as_ref(),
         requester,
         question,
-        Vec::new(),
+        None,
         reads,
         "Approve",
         cx,
