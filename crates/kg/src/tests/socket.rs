@@ -62,9 +62,36 @@ fn socket_dir_is_private_and_stale_socket_is_replaced() {
     };
     socket::serve(listener, |_, _, _| Ok(OpResult::Done));
     assert_eq!(
+        std::fs::symlink_metadata(&sock)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600,
+        "only this user may connect"
+    );
+    assert_eq!(
         Client::connect(name).unwrap().call(&Op::Sidebar),
         Ok(OpResult::Done)
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_socket_folder_under_the_data_folder_must_be_private() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let run = data.join("run");
+    std::fs::create_dir(&run).unwrap();
+    std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let _data = set_env("KG_DATA_DIR", data.as_os_str());
+
+    let error = socket::open(run.join("kg.sock").as_os_str()).unwrap_err();
+
+    assert!(error.to_string().contains("not private"), "{error}");
 }
 
 #[cfg(unix)]

@@ -21,8 +21,9 @@ The socket is the connection between `kg` and the window. You need this when `kg
 - Else on macOS: `~/Library/Application Support/kagan/kg.sock`.
 - Else on Linux: `$XDG_DATA_HOME/kagan/kg.sock`, or `~/.local/share/kagan/kg.sock`.
 - Otherwise on Windows: a named pipe, `kagan-<your user name>`. It is not a file.
-- `KG_SOCKET` names a different socket. It wins over the data folder.
+- `KG_SOCKET` names a different socket. It wins over the data folder. On macOS and Linux the socket file is readable and writable only by you, and a folder you name for it under the data folder must be private to you too.
 - One request is one line of JSON, at most 16 MiB. A longer line is answered `invalid` and the connection is closed [decision 252].
+- kagan answers at most 64 connections at once; a later one is told kagan is busy, and try again. Each connection may have at most 16 requests waiting, so a program that sends without waiting is slowed rather than letting kagan grow.
 
 ## Network
 

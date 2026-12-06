@@ -1,7 +1,11 @@
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
     process::{Command, Stdio},
-    sync::{Arc, mpsc},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -163,6 +167,8 @@ pub(crate) fn open(location: &std::ffi::OsStr) -> io::Result<Option<Listener>> {
 
 #[cfg(unix)]
 fn open_unix(location: &std::ffi::OsStr) -> io::Result<Option<Listener>> {
+    use std::os::unix::fs::PermissionsExt as _;
+
     let path = std::path::Path::new(location);
     if fallback_socket(path) {
         trust_fallback(path)?;
@@ -170,14 +176,34 @@ fn open_unix(location: &std::ffi::OsStr) -> io::Result<Option<Listener>> {
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
     {
-        ensure_directory(parent)?;
+        socket_folder(parent)?;
     }
     let bound = name(location)?;
     if Stream::connect(bound.borrow()).is_ok() {
         return Ok(None);
     }
     reclaim_stale(path)?;
-    bind(bound)
+    let listener = bind(bound)?;
+    if listener.is_some() {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(listener)
+}
+
+// An explicit socket under the data folder must sit in a folder only this user can open. The
+// folder is created when it is missing; an existing one is checked, because a folder another
+// user can list is a folder another user can connect into.
+#[cfg(unix)]
+fn socket_folder(parent: &std::path::Path) -> io::Result<()> {
+    ensure_directory(parent)?;
+    let Some(data) = non_empty(std::env::var_os("KG_DATA_DIR")) else {
+        return Ok(());
+    };
+    let data = std::path::absolute(data)?;
+    if std::path::absolute(parent)?.starts_with(&data) {
+        private_dir(&std::fs::symlink_metadata(parent)?)?;
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -341,6 +367,14 @@ enum Line {
     Done(Box<OpResult>),
 }
 
+/// Connections served at once; a client past this is told the app is busy rather than given a
+/// thread. One person has no use for more, and an agent that opens in a loop stops here.
+const CONNECTIONS: usize = 64;
+
+/// Requests one connection may have waiting for their reply. A full queue stops its reader, so a
+/// flood waits in the client's own pipe instead of growing the app.
+const REQUESTS: usize = 16;
+
 /// `handle` gets each op, a channel that closes when its connection does, and a way to tell the
 /// client that the op waits for the person, with the question.
 pub(crate) fn serve(
@@ -351,12 +385,19 @@ pub(crate) fn serve(
     + 'static,
 ) {
     let handle = Arc::new(handle);
+    let serving = Arc::new(AtomicUsize::new(0));
     thread::spawn(move || {
         for stream in listener.incoming() {
             let handle = handle.clone();
             match stream {
                 Ok(stream) => {
+                    if !admit(&serving) {
+                        let _ = refuse(stream);
+                        continue;
+                    }
+                    let serving = serving.clone();
                     thread::spawn(move || {
+                        let _place = Place(serving);
                         if let Err(error) = answer(stream, &*handle) {
                             eprintln!("kg: connection failed: {error}");
                         }
@@ -366,6 +407,32 @@ pub(crate) fn serve(
             }
         }
     });
+}
+
+// Takes a place when one is free, so a client past the cap is refused instead of served.
+fn admit(serving: &AtomicUsize) -> bool {
+    if serving.fetch_add(1, Ordering::AcqRel) < CONNECTIONS {
+        true
+    } else {
+        serving.fetch_sub(1, Ordering::AcqRel);
+        false
+    }
+}
+
+struct Place(Arc<AtomicUsize>);
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn refuse(mut stream: Stream) -> io::Result<()> {
+    let mut line = serde_json::to_vec(&OpError::Failed(format!(
+        "kagan is handling {CONNECTIONS} connections already; try again"
+    )))?;
+    line.push(b'\n');
+    stream.write_all(&line)
 }
 
 // One request is one JSON line. A longer one is refused and its connection closed, so a client
@@ -409,7 +476,7 @@ fn answer(
     let stream = Arc::new(stream);
     let receive = Arc::clone(&stream);
     let mut send = &*stream;
-    let (lines, incoming) = mpsc::channel();
+    let (lines, incoming) = mpsc::sync_channel(REQUESTS);
     let (present, gone) = async_channel::bounded::<()>(1);
     thread::spawn(move || {
         let _present = present;
@@ -569,4 +636,23 @@ fn start_headless(location: &std::ffi::OsStr) -> io::Result<()> {
         );
     }
     command.spawn().map(drop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AtomicUsize, CONNECTIONS, Ordering, admit};
+
+    #[test]
+    fn a_connection_past_the_cap_is_refused() {
+        let serving = AtomicUsize::new(0);
+        for _ in 0..CONNECTIONS {
+            assert!(admit(&serving));
+        }
+        assert!(!admit(&serving), "the next one waits");
+        assert_eq!(
+            serving.load(Ordering::Relaxed),
+            CONNECTIONS,
+            "a refusal gives its place back"
+        );
+    }
 }
