@@ -18,7 +18,7 @@ impl Page {
         let placeholder = if blank {
             "skill-name"
         } else {
-            "What should the skill do?"
+            "Describe the skill"
         };
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         self.new_watch = Some(
