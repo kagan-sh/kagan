@@ -5216,7 +5216,7 @@ fn edit_rewrites_the_waiting_message_and_cancel_leaves_it(cx: &mut TestAppContex
 
 #[gpui_kit::test]
 fn a_group_a_mid_turn_message_closed_does_not_read_stopped(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(
+    let (kagan, window, _data) = show_running_chat(
         cx,
         vec![
             EventKind::TurnStarted,
@@ -5224,13 +5224,22 @@ fn a_group_a_mid_turn_message_closed_does_not_read_stopped(cx: &mut TestAppConte
             message("m1", "one moment"),
         ],
     );
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("the chat on screen");
+    // A seeded thread never takes the agent's connection, so the test stands in for its turn.
+    cx.update(|cx| chat.update(cx, crate::kagan::chat::ChatView::pretend_answering));
     wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
     assert_eq!(
         label(cx, window, "chat-turn-2"),
         "Worked for 1 s · 1 step",
         "a group a message closed on a running thread is done, not stopped"
     );
-    // The work after the message takes the same group back, so one turn stays one fold.
+    assert!(
+        shows(cx, window, "chat-working"),
+        "nothing live is last, so the line is the transcript's one working mark"
+    );
+    // A message is a boundary: the work after it opens a group below it and is the live last row.
     emit(
         cx,
         Event {
@@ -5241,11 +5250,16 @@ fn a_group_a_mid_turn_message_closed_does_not_read_stopped(cx: &mut TestAppConte
         },
     );
     wait_until(cx, |cx| {
-        label(cx, window, "chat-turn-2") == "Working · 2 steps Running command cargo test one"
+        label(cx, window, "chat-turn-4") == "Working · 1 step Running command cargo test one"
     });
+    assert_eq!(
+        label(cx, window, "chat-turn-2"),
+        "Worked for 1 s · 1 step",
+        "the run above the message keeps its own end"
+    );
     assert!(
-        !shows(cx, window, "chat-turn-4"),
-        "the message never splits the turn's group"
+        !shows(cx, window, "chat-working"),
+        "the live group below the message is the only working mark"
     );
 }
 

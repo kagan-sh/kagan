@@ -23,14 +23,14 @@ target 35000
 # Cost: the chord-rule fix adds 14 product lines on top of the merged 108218 (108232): one helper that reads a chord's `secondary` and `primary` for the machine, and its use in the save path, the collision check and the window's binding. Decision 361 records it.
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 108241
+ceiling 108246
 allow_expect 12
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 642
 crates/ui/src/kagan/chat.rs 962
 crates/domain/src/event.rs 627
 crates/domain/src/op/thread.rs 614
-crates/ui/src/kagan/chat/part.rs 850
+crates/ui/src/kagan/chat/part.rs 855
 crates/ui/src/kagan/chat/attach.rs 867
 crates/ui/src/kagan/chat/mode.rs 709
 crates/ui/src/kagan/threads.rs 617

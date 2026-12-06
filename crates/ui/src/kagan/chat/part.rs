@@ -66,7 +66,8 @@ pub(super) struct TurnRow {
 pub(super) enum GroupState {
     // The turn is open: the group takes its work as it comes, and says `Working`.
     Open,
-    // A message or a notice ended this run of work, and the turn goes on.
+    // A message or a notice ended this run of work, and the turn goes on. Work after it opens a
+    // group of its own, below the message, so the rows stay in time order.
     RunEnded,
     Ended(TurnOutcome),
 }
@@ -510,7 +511,8 @@ impl Transcript {
     }
 
     // A thought chunk that names no message joins the step in hand, as one with an id joins the
-    // row its id opened: one stream of thought chunks stays one step.
+    // row its id opened: one stream of thought chunks stays one step. A chunk is never new work,
+    // so it does not reopen a run a message ended.
     fn join_step(&mut self, text: &str, at: Timestamp) -> Option<usize> {
         let (top, turn) = self.group_mut()?;
         let RowKind::Thought(seen) = &mut Rc::make_mut(turn.members.last_mut()?).kind else {
@@ -521,8 +523,9 @@ impl Transcript {
         }
         seen.text.push_str(text);
         seen.to = at;
-        turn.state = GroupState::Open;
-        turn.to = at;
+        if turn.state == GroupState::Open {
+            turn.to = at;
+        }
         Some(top)
     }
 
@@ -596,8 +599,9 @@ impl Transcript {
                     seen.text.push_str(text);
                     seen.to = at;
                 }
-                turn.state = GroupState::Open;
-                turn.to = at;
+                if turn.state == GroupState::Open {
+                    turn.to = at;
+                }
             }
             // The key names the kind the stream opened, so a stream can only find its own row.
             _ => unreachable!("a stream joins only a row of its own kind"),
@@ -622,7 +626,9 @@ impl Transcript {
                 match (index, &mut row.kind) {
                     // A step that has just finished may fold with its neighbours in its group.
                     (Some(index), RowKind::Turn(turn)) => {
-                        turn.to = at;
+                        if turn.state == GroupState::Open {
+                            turn.to = at;
+                        }
                         bundle(&mut turn.members, index);
                         true
                     }
@@ -651,14 +657,13 @@ impl Transcript {
         Fold::Dirty(bundle(&mut self.rows, index))
     }
 
-    // Puts one step into the turn's group, starting the group when the run of work starts and
-    // taking back a run a message ended: the turn's work stays one group, so a turn that sends a
-    // message while it works still reads as one fold.
+    // Puts one step into the turn's group, starting the group when the turn's run of work starts or
+    // a message ended the group before: a message is a boundary, so the steps after it open a group
+    // below it and the newest work stays the last row.
     fn group_step(&mut self, row: Rc<Row>, at: Timestamp) -> (usize, usize) {
         if let Some((top, turn)) = self.group_mut()
-            && !matches!(turn.state, GroupState::Ended(_))
+            && turn.state == GroupState::Open
         {
-            turn.state = GroupState::Open;
             turn.members.push(row);
             turn.to = at;
             let last = turn.members.len() - 1;
