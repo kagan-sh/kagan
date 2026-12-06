@@ -3,17 +3,19 @@
   kagan
 </h3>
 
-<p align="center">A self-extensible cross platform desktop app for AI assisted software development.</p>
+<p align="center">The agentic IDE you extend by asking.</p>
 
 <p align="center">
-  <img src="assets/readme/window.svg" alt="The kagan window: threads on the left, a terminal in the center, changed files on the right. A plugin tool appears on the rail." width="1000" />
+  <img src="assets/readme/window.svg" alt="The kagan window. A chat thread fixes a test in its own worktree. Then New plugin asks an agent for a kanban board, kagan shows what the plugin can do, and after Install a Kanban tool is on the rail." width="1000" />
 </p>
 
 <p align="center">
   <a href="#install">Install</a> · <a href="https://docs.kagan.sh/">Guide</a> · <a href="https://docs.kagan.sh/plugins.html">Plugins</a>
 </p>
 
-The program operates with your access. A plugin does not operate until you give approval. An agent cannot delete a thread. For a git repository, the thread gets its own worktree. The project folder does not change.
+kagan is an agentic IDE for Claude Code, Codex, or any agent. A thread runs one program, in a terminal or as a chat. For a git repository, the thread gets its own worktree, so the project folder does not change. The program operates with your access.
+
+Your agent writes the plugins. You approve them: a plugin does not operate until you see what it can do and press Install. An agent cannot press Install, and it cannot delete a thread. Free and open source. No account. No telemetry.
 
 ## Install
 
