@@ -19,7 +19,8 @@ target 35000
 # Cost: the toast lane places the stack under the screen's measured band and waits for a new screen's band: 357 product lines on top of the merged 105125 (105482), with `crates/ui/src/kagan/commands.rs` listed at 622. Decisions 352, 353 and 354 record it.
 # Cost: product Rust went from main's 92019 to 92570 (+551), of which the chat polish is the one-rail body wrapper and the row rhythm, the box's one-line start and six-line clamp, the block indicator, the chips per group and the searchable overlay. Decision 290 records it.
 # Cost: product Rust went from the merged 103884 to 104197 (+313) with main (#206): the typed approval detail and its card parts, the welcome guide's one action, the whole-tab row and the calmer controls are 312, and the merged ask card keeps main's four parts beside its numbered answers for one more line.
-ceiling 108199
+# Cost: product Rust went from main's 96128 to 108218 (+12090) with the combine fix round: one pane predicate for a question's chat, the idempotent and appended automations rebuild, and the four tests that hold them.
+ceiling 108218
 allow_expect 12
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 642
