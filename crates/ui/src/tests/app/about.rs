@@ -102,7 +102,7 @@ fn close_closes_about_and_leaves_the_main_window(cx: &mut TestAppContext) {
     let (_kagan, main, _data) = open(cx);
     let about = open_about(cx, main);
 
-    cx.simulate_keystrokes(about, "cmd-w");
+    cx.dispatch_action(about, crate::kagan::menus::Close);
     cx.run_until_parked();
 
     assert_eq!(open_windows(cx), [main]);

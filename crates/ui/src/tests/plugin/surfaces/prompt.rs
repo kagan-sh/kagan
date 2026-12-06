@@ -53,6 +53,9 @@ fn build_plugin_says_what_to_type_and_starts_nothing(cx: &mut TestAppContext) {
     click(cx, window, "plugins-add");
     // A program of the test's own, so Start is on where no agent is installed.
     set_program(cx, window, &kagan, "kagan-test-agent");
+    wait_until(cx, |cx| {
+        crate::tests::kagan::disabled(cx, window, "start") == Some(false)
+    });
     click(cx, window, "plugin-ask");
     wait_until(cx, |cx| focused_of(cx, window, "plugin-ask") == Some(true));
     click(cx, window, "start");

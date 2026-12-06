@@ -93,7 +93,7 @@ fn a_saved_shortcut_replaces_the_default(cx: &mut TestAppContext) {
         Workspace::dispatch(
             Op::Keymap(KeymapOp::Set {
                 action: "NewThread".into(),
-                key: "secondary-j".into(),
+                key: "alt-j".into(),
                 reset: false,
                 replace: false,
             }),
@@ -109,7 +109,7 @@ fn a_saved_shortcut_replaces_the_default(cx: &mut TestAppContext) {
         cx.update(|cx| screen_read::start_project(kagan.read(cx))),
         None
     );
-    cx.simulate_keystrokes(window, "secondary-j");
+    cx.simulate_keystrokes(window, "alt-j");
     cx.run_until_parked();
     assert_eq!(
         cx.update(|cx| screen_read::start_project(kagan.read(cx))),

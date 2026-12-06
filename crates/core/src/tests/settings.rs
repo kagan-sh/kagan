@@ -159,7 +159,7 @@ async fn a_shortcut_is_saved_in_the_keymap_file(cx: &mut TestAppContext) {
     op(
         Op::Keymap(KeymapOp::Set {
             action: "NewThread".into(),
-            key: "secondary-j".into(),
+            key: "alt-j".into(),
             reset: false,
             replace: false,
         }),
@@ -174,7 +174,7 @@ async fn a_shortcut_is_saved_in_the_keymap_file(cx: &mut TestAppContext) {
     assert_eq!(
         saved.binding("NewThread"),
         Some(
-            crate::parse_key("secondary-j")
+            crate::parse_key("alt-j")
                 .unwrap()
                 .unparse(crate::host_os())
                 .as_str()
@@ -531,7 +531,7 @@ async fn a_built_in_takes_a_two_key_chord(cx: &mut TestAppContext) {
     op(
         Op::Keymap(KeymapOp::Set {
             action: "NewThread".into(),
-            key: "secondary-k secondary-n".into(),
+            key: "alt-k alt-n".into(),
             reset: false,
             replace: false,
         }),
@@ -652,9 +652,13 @@ async fn import_replaces_every_override_and_reset_drops_a_context(cx: &mut TestA
 async fn import_refuses_a_collision_unless_forced(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let path = fixture.dir.path().join("clash.json");
+    let key = default_chord("ToggleSidebar", KeyPlatform::host()).expect("ToggleSidebar has a key");
+    let key = crate::parse_key(&key)
+        .expect("the default parses")
+        .unparse(crate::host_os());
     let clashing = json!({
         "version": 1,
-        "bindings": { "window": { "NewThread": "secondary-b" } }
+        "bindings": { "window": { "NewThread": key.clone() } }
     });
     std::fs::write(&path, serde_json::to_string_pretty(&clashing).unwrap()).unwrap();
     let refused = op(
@@ -667,7 +671,7 @@ async fn import_refuses_a_collision_unless_forced(cx: &mut TestAppContext) {
     .await
     .unwrap_err();
     assert!(
-        matches!(refused, OpError::Conflict(ref line) if line.starts_with("cmd-b:")),
+        matches!(refused, OpError::Conflict(ref line) if line.starts_with(&format!("{key}:"))),
         "{refused}"
     );
     op(
@@ -686,7 +690,7 @@ async fn import_refuses_a_collision_unless_forced(cx: &mut TestAppContext) {
             .binding("NewThread")
             .map(str::to_owned)
     });
-    assert_eq!(binding.as_deref(), Some("secondary-b"));
+    assert_eq!(binding.as_deref(), Some(key.as_str()));
 }
 
 #[gpui_kit::test]
@@ -724,7 +728,7 @@ async fn a_saved_shortcut_is_kept_and_announced(cx: &mut TestAppContext) {
     op(
         Op::Keymap(kg_domain::KeymapOp::Set {
             action: "NewThread".into(),
-            key: "secondary-j".into(),
+            key: "alt-j".into(),
             reset: false,
             replace: false,
         }),
@@ -744,8 +748,8 @@ async fn a_saved_shortcut_is_kept_and_announced(cx: &mut TestAppContext) {
             .binding("NewThread")
             .map(str::to_owned)
     });
-    let expected = crate::parse_key("secondary-j")
-        .expect("secondary-j parses")
+    let expected = crate::parse_key("alt-j")
+        .expect("alt-j parses")
         .unparse(crate::host_os());
     assert_eq!(saved.as_deref(), Some(expected.as_str()));
 }
@@ -1124,7 +1128,7 @@ async fn a_built_in_shortcut_can_lose_its_key_and_reset_brings_it_back(cx: &mut 
     op(
         Op::Keymap(KeymapOp::Set {
             action: "NewThread".into(),
-            key: "secondary-j".into(),
+            key: "alt-j".into(),
             reset: false,
             replace: false,
         }),
