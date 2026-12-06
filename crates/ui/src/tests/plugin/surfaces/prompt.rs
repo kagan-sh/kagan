@@ -7,7 +7,7 @@ use kg_core::Workspace;
 use kg_domain::{Op, PluginOp};
 
 use super::{height_of, narrow, run, wide, width_of};
-use crate::tests::kagan::{click, focused_of, label, open, press_key, set_program};
+use crate::tests::kagan::{click, focused_of, label, open, press_key, set_program, shell};
 #[cfg(unix)]
 use crate::tests::kagan::{grid_text, thread_record};
 use crate::tests::kagan::{shows, value_of, wait_until};
@@ -55,7 +55,16 @@ fn new_plugin_opens_the_ask_and_starts_nothing(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn build_plugin_says_what_to_type_and_starts_nothing(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
+    let (kagan, window, data) = open(cx);
+    // A machine with no agent installed, as a CI runner is: with an empty catalog, Start can
+    // only stay on after the second `+` if the ask keeps the program this test names.
+    let bin = data.path().join("no-programs");
+    std::fs::create_dir_all(&bin).unwrap();
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, _| {
+            workspace.use_program_environment(&bin, std::path::Path::new(shell()));
+        });
+    });
     click(cx, window, "plugins-add");
     // A program of the test's own, so Start is on where no agent is installed.
     set_program(cx, window, &kagan, "kagan-test-agent");
