@@ -568,3 +568,41 @@ fn restore_refuses_geometry_and_payload_outside_the_bound() {
     let over = vec![0u8; SNAPSHOT_MAX + 1];
     assert!(crate::Finished::restore(80, 24, &over).is_none());
 }
+
+#[test]
+fn a_wide_screen_keeps_fewer_lines_within_the_cell_budget() {
+    let mut text = String::new();
+    for line in 0..2500 {
+        use std::fmt::Write as _;
+        write!(text, "line {line}\r\n").unwrap();
+    }
+    let mut wide = Screen::new(1000, 4);
+    wide.feed(text.as_bytes());
+    let history = wide.term.grid().history_size();
+    assert!(history <= 2000, "{history} lines of 1000 cells");
+    assert!(history * 1000 <= SCROLLBACK_CELLS);
+
+    let mut narrow = Screen::new(80, 4);
+    narrow.feed(text.as_bytes());
+    assert_eq!(
+        narrow.term.grid().history_size(),
+        2497,
+        "a normal width keeps every line under the line cap"
+    );
+}
+
+#[test]
+fn growing_the_window_trims_the_scrollback_to_the_cell_budget() {
+    let mut text = String::new();
+    for line in 0..2500 {
+        use std::fmt::Write as _;
+        write!(text, "line {line}\r\n").unwrap();
+    }
+    let mut screen = Screen::new(80, 4);
+    screen.feed(text.as_bytes());
+    assert_eq!(screen.term.grid().history_size(), 2497);
+
+    screen.apply(Edit::Resize(1000, 4));
+
+    assert!(screen.term.grid().history_size() <= 2000);
+}

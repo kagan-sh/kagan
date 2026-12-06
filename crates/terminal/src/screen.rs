@@ -18,8 +18,14 @@ pub const MAX_ROWS: u16 = 500;
 /// The whole saved replay: history, the newlines that push it into scrollback, and the visible
 /// redraw. History is dropped first. A visible redraw that does not fit is not stored.
 pub const SNAPSHOT_MAX: usize = 4 * 1024 * 1024;
-// Lines kept above the screen, per program.
+// Lines kept above the screen, per program, and the cells they may hold together: a wide
+// terminal keeps fewer lines, so one thread cannot hold another's worth of memory.
 const SCROLLBACK: usize = 10_000;
+const SCROLLBACK_CELLS: usize = 2_000_000;
+
+fn scrollback(cols: u16) -> usize {
+    SCROLLBACK.min(SCROLLBACK_CELLS / usize::from(cols.max(1)))
+}
 
 /// `replay` is bytes `Screen::feed` already accepts.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,7 +114,7 @@ impl Screen {
     pub(crate) fn new(cols: u16, rows: u16) -> Self {
         let (sender, events) = mpsc::channel();
         let config = Config {
-            scrolling_history: SCROLLBACK,
+            scrolling_history: scrollback(cols),
             ..Config::default()
         };
         Self {
@@ -175,7 +181,11 @@ impl Screen {
 
     pub(crate) fn apply(&mut self, edit: Edit) {
         match edit {
-            Edit::Resize(cols, rows) => self.term.resize(size(cols, rows)),
+            Edit::Resize(cols, rows) => {
+                self.term.resize(size(cols, rows));
+                // Resize puts the configured 10,000 back, so the cell budget is set after it.
+                self.term.grid_mut().update_history(scrollback(cols));
+            }
             Edit::Scroll(lines) => self.term.scroll_display(Scroll::Delta(lines)),
             Edit::Bottom => self.term.scroll_display(Scroll::Bottom),
             Edit::Select {
