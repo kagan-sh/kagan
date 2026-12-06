@@ -169,10 +169,10 @@ fn the_card_names_the_address_ref_and_commit_and_cautions_off_an_index_host_and_
     let from = format!("From https://github.com/acme/p at v1, commit {commit}.");
     let source = "git:https://someone:token@github.com/acme/p@v1";
     let acme = ["git:git@github.com:Acme/index@main".to_owned()];
-    assert_eq!(
-        origin(source, Path::new("/x"), Some(commit), None, &acme),
-        std::slice::from_ref(&from)
-    );
+    let listed = origin(source, Path::new("/x"), Some(commit), None, &acme);
+    assert_eq!(listed.source, from);
+    assert_eq!(listed.path, None);
+    assert_eq!(listed.caution, None);
     assert_eq!(
         origin(
             "git:https://github.com/evil/p@v1",
@@ -180,8 +180,10 @@ fn the_card_names_the_address_ref_and_commit_and_cautions_off_an_index_host_and_
             Some(commit),
             None,
             &acme
-        )[1],
-        "Caution: no index you added lives at github.com/evil."
+        )
+        .caution
+        .as_deref(),
+        Some("No index you added lives at github.com/evil.")
     );
     assert_eq!(
         origin(
@@ -191,17 +193,19 @@ fn the_card_names_the_address_ref_and_commit_and_cautions_off_an_index_host_and_
             None,
             &["git:https://gitlab.com/acme/index@main".into()]
         ),
-        [
-            from,
-            "Caution: no index you added lives at github.com/acme.".into()
-        ]
+        crate::index::Origin {
+            source: from,
+            path: None,
+            caution: Some("No index you added lives at github.com/acme.".into()),
+        }
     );
     assert_eq!(
         origin("/team/echo", Path::new("/team/echo"), None, None, &[]),
-        [
-            "From the folder /team/echo.".to_owned(),
-            "Caution: a folder on this computer is not pinned to a commit.".into()
-        ]
+        crate::index::Origin {
+            source: "From a folder on this computer.".into(),
+            path: Some("/team/echo".into()),
+            caution: Some("A folder on this computer is not pinned to a commit.".into()),
+        }
     );
     let place = |source: &str| source_place(source).map(|(host, owner)| format!("{host}/{owner}"));
     assert_eq!(
@@ -491,12 +495,19 @@ fn install_by_name_reads_the_index_and_still_asks_a_person(cx: &mut TestAppConte
     }));
 
     let declined = plugin_op(cx, install("acme/echo".into(), Some(thread()), None));
+    let asked = answer(cx, "decline");
+    assert_eq!(asked.title, format!("Install Echo 1.0.0 ({ID})?"));
+    let detail = asked.detail.expect("the card's parts");
     assert_eq!(
-        answer(cx, "decline"),
-        format!(
-            "Install Echo 1.0.0 ({ID})?\nFrom {} at main, commit {commit}, listed by index acme at {listed}.\nCaution: this repository is on this computer, not where an index you added lives.\nIt:\n- writes to your clipboard\n- reads a folder you choose (Notes)",
+        detail.source,
+        Some(format!(
+            "From {} at main, commit {commit}, listed by index acme at {listed}.",
             source.trim_start_matches("git:").trim_end_matches("@main")
-        )
+        ))
+    );
+    assert_eq!(
+        detail.caution.as_deref(),
+        Some("This repository is on this computer, not where an index you added lives.")
     );
     assert!(cx.foreground_executor().block_test(declined).is_err());
     assert!(records(cx).is_empty());
@@ -622,11 +633,16 @@ fn share_prints_an_entry_that_pins_the_pushed_commit_and_installs_through_approv
     );
 
     let installing = plugin_op(cx, self::install(source, Some(thread()), Some("echo")));
+    let asked = answer(cx, "approve");
+    assert_eq!(asked.title, format!("Install Echo 1.0.0 ({ID})?"));
+    let detail = asked.detail.expect("the card's parts");
     assert_eq!(
-        answer(cx, "approve"),
-        format!(
-            "Install Echo 1.0.0 ({ID})?\nFrom {url} at {commit}, commit {commit}.\nCaution: this repository is on this computer, not where an index you added lives.\nIt:\n- writes to your clipboard\n- reads a folder you choose (Notes)"
-        )
+        detail.source,
+        Some(format!("From {url} at {commit}, commit {commit}."))
+    );
+    assert_eq!(
+        detail.caution.as_deref(),
+        Some("This repository is on this computer, not where an index you added lives.")
     );
     cx.foreground_executor().block_test(installing).unwrap();
     assert_eq!(records(cx)[0].commit.as_deref(), Some(commit.as_str()));

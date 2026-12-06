@@ -6,6 +6,7 @@ use kg_core::Workspace;
 use kg_domain::{DropSide, InteractionOption, Op, OpError, OpResult, PreferenceOp, ThreadOp, UiOp};
 use serde_json::{Value, json};
 
+use crate::kagan::ToggleRightSidebar;
 use crate::kagan::changes::POLL;
 use crate::tests::kagan::{
     add_project, chord, click, drag_to, focused_of, hover_to, label, open, present, press,
@@ -100,7 +101,12 @@ fn hidden_panels_say_the_shown_thread_has_changes(cx: &mut TestAppContext) {
         value_of(cx, window, "right-sidebar-toggle").as_deref() == Some("hidden, 1 changed")
     });
     assert!(shows(cx, window, "right-sidebar-changes"));
-    click(cx, window, "right-sidebar-toggle");
+    assert_eq!(
+        value_of(cx, window, "right-sidebar-changes").as_deref(),
+        Some("1 changed"),
+        "a count names its meaning"
+    );
+    cx.dispatch_action(window, ToggleRightSidebar);
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
         Some("shown")
@@ -777,7 +783,7 @@ fn a_hidden_sidebar_counts_what_is_waiting_and_refuses_a_synthetic_answer(cx: &m
         .unwrap();
     let count_height = dot.3 - dot.1;
     assert!(
-        count_height > 8. && dot.0 >= button.0 && dot.2 <= button.2,
+        count_height > 8. && dot.2 <= button.0 && dot.3 > button.1 && dot.1 < button.3,
         "count {dot:?} sits beside the toggle {button:?}"
     );
     assert!(!shows(cx, window, "needs-you"));

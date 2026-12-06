@@ -43,6 +43,7 @@ fn only_an_approval_or_a_question_without_fields_asks_permission() {
         title: "Which one?".into(),
         options: vec![option("left", None), option("right", None)],
         fields,
+        detail: None,
         created_at: kg_domain::Timestamp(1),
     };
     assert!(!Question::thread(&asked(Some(Vec::new()))).asks_permission());
@@ -50,6 +51,7 @@ fn only_an_approval_or_a_question_without_fields_asks_permission() {
     let approval = Approval {
         id: PendingInteractionId("pn_2".into()),
         title: "Install this plugin?".into(),
+        detail: None,
         options: vec![option("install", Some(OptionRole::Primary))],
     };
     assert!(Question::standalone(&approval).asks_permission());

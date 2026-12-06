@@ -60,7 +60,7 @@ async fn start(
             "Preview {} {} ({}) in a hidden kagan?",
             manifest.name, manifest.version, manifest.id
         ),
-        Vec::new(),
+        None,
         grant.lines(),
         "Preview",
         cx,

@@ -49,16 +49,23 @@ pub(crate) fn source_place(source: &str) -> Option<(String, String)> {
     Some((host.to_lowercase(), owner.to_lowercase()))
 }
 
-/// What an approval card says about where code comes from: the address, ref and full commit,
-/// the index that listed it, and a caution unless an index the person added lives at the same
-/// host and owner.
+// What an approval card says about where code comes from: the address, ref and full commit,
+// the index that listed it, and a caution unless an index the person added lives at the same
+// host and owner. A folder is a path of its own, so the card can keep its end in view.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Origin {
+    pub(crate) source: String,
+    pub(crate) path: Option<String>,
+    pub(crate) caution: Option<String>,
+}
+
 pub(crate) fn origin(
     source: &str,
     root: &Path,
     commit: Option<&str>,
     listed: Option<&Listing>,
     indexes: &[String],
-) -> Vec<String> {
+) -> Origin {
     let by = listed.map_or(String::new(), |listing| {
         format!(
             ", listed by index {} at {}",
@@ -66,10 +73,11 @@ pub(crate) fn origin(
         )
     });
     let Ok(Source::Git { url, reference }) = Source::parse(source) else {
-        return vec![
-            format!("From the folder {}{by}.", root.display()),
-            "Caution: a folder on this computer is not pinned to a commit.".into(),
-        ];
+        return Origin {
+            source: format!("From a folder on this computer{by}."),
+            path: Some(root.display().to_string()),
+            caution: Some("A folder on this computer is not pinned to a commit.".into()),
+        };
     };
     let from = format!(
         "From {} at {reference}, commit {}{by}.",
@@ -82,15 +90,18 @@ pub(crate) fn origin(
                 .iter()
                 .any(|index| self::source_place(index).as_ref() == Some(&place)) =>
         {
-            return vec![from];
+            None
         }
-        Some((host, owner)) => {
-            format!("Caution: no index you added lives at {host}/{owner}.")
+        Some((host, owner)) => Some(format!("No index you added lives at {host}/{owner}.")),
+        None => {
+            Some("This repository is on this computer, not where an index you added lives.".into())
         }
-        None => "Caution: this repository is on this computer, not where an index you added lives."
-            .into(),
     };
-    vec![from, caution]
+    Origin {
+        source: from,
+        path: None,
+        caution,
+    }
 }
 
 /// `url` without a password, which may be a token. An http or https user name goes too; an ssh

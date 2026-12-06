@@ -69,10 +69,9 @@ impl Kagan {
             focus: Some(self.right.toggle_focus.clone()),
         };
         let row = h_flex()
-            .id("right-sidebar-toggle")
+            .id("right-sidebar-row")
             .gap(px(space(SpaceStep::Xs, cx)))
-            .items_center()
-            .ui_observe_as(facts);
+            .items_center();
         let row = if drawn || waiting == 0 {
             row
         } else {
@@ -91,12 +90,19 @@ impl Kagan {
             row.child(
                 div()
                     .id("right-sidebar-changes")
-                    .ui_container()
+                    .ui_observe_as(Facts::label("Changed files", format!("{changed} changed")))
                     .type_small(cx)
                     .text_color(cx.theme().muted_foreground)
-                    .child(changed.to_string()),
+                    .child(format!("{changed} changed")),
             )
         };
-        row.child(button)
+        // The toggle id stays on the button itself, so a click at its center always presses it,
+        // however wide the changed count makes the row.
+        row.child(
+            div()
+                .id("right-sidebar-toggle")
+                .ui_observe_as(facts)
+                .child(button),
+        )
     }
 }

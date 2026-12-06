@@ -1,5 +1,5 @@
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
@@ -73,7 +73,7 @@ pub(super) fn toggle(open: bool, focus: &FocusHandle, cx: &App) -> impl IntoElem
         .child(
             Button::new("activity-toggle-button")
                 .small()
-                .outline()
+                .ghost()
                 .icon(if open {
                     IconName::PanelBottomOpen
                 } else {

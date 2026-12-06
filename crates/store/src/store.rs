@@ -240,6 +240,11 @@ CREATE TABLE queued_messages (
 ) WITHOUT ROWID;
 ",
     ),
+    Migration::Guarded {
+        sql: "ALTER TABLE pending_interactions ADD COLUMN detail TEXT;",
+        table: "pending_interactions",
+        column: "detail",
+    },
 ];
 
 pub struct Store {

@@ -1,4 +1,6 @@
-use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId, Timestamp};
+use kg_domain::{
+    ApprovalDetail, InteractionOption, PendingInteraction, PendingInteractionId, Timestamp,
+};
 
 use super::{id, store, thread};
 
@@ -23,6 +25,12 @@ fn pending_interactions() {
             },
         ],
         fields: None,
+        detail: Some(ApprovalDetail {
+            source: Some("From the folder you picked.".into()),
+            path: Some("/home/me/plugins/demo".into()),
+            powers: vec!["runs its own code".into(), "reads its own files".into()],
+            caution: Some("It can reach the network.".into()),
+        }),
         created_at: Timestamp(3),
     };
     store.put_pending_interaction(&interaction).unwrap();

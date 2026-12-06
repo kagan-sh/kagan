@@ -411,6 +411,8 @@ fn the_program_form_keeps_a_readable_width_and_reads_top_down(cx: &mut TestAppCo
 #[gpui_kit::test]
 fn an_empty_center_offers_a_personal_thread_and_a_project(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
+    // While the guide shows, its next step is the one action; the two buttons return once hidden.
+    click(cx, window, "setup-guide-dismiss");
     assert!(shows(cx, window, "new-personal-thread"));
     assert!(shows(cx, window, "welcome-add-project"));
     assert_eq!(label(cx, window, "welcome-title"), "");
@@ -424,6 +426,7 @@ fn an_empty_center_offers_a_personal_thread_and_a_project(cx: &mut TestAppContex
 #[gpui_kit::test]
 fn escape_leaves_the_program_picker(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
+    click(cx, window, "setup-guide-dismiss");
     click(cx, window, "new-personal-thread");
     wait_until(cx, |cx| shows(cx, window, "program-search"));
     click(cx, window, "custom-command-toggle");
@@ -759,6 +762,7 @@ fn escape_closes_the_custom_command_and_enter_starts_exactly_one_thread(cx: &mut
 #[gpui_kit::test]
 fn the_welcome_add_project_opens_the_new_projects_start_screen(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
+    click(cx, window, "setup-guide-dismiss");
     assert!(shows(cx, window, "welcome-add-project"));
     let folder = data.path().join("picked");
     std::fs::create_dir(&folder).unwrap();

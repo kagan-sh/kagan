@@ -157,8 +157,8 @@ async fn use_slot(
             choose(
                 thread_id.as_ref(),
                 requester,
-                question.clone(),
-                &question,
+                question,
+                None,
                 options("Approve", false),
                 cx,
             )
