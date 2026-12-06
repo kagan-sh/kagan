@@ -3,7 +3,23 @@
   kagan
 </h3>
 
-<p align="center">The agentic IDE you extend by asking.</p>
+<p align="center">The agentic IDE you extend by asking. Claude Code, Codex, or any agent — each thread in its own git worktree.</p>
+
+<p align="center">
+  <img src="https://img.shields.io/github/downloads/kagan-sh/kagan/total" alt="Downloads" />
+  <img src="https://img.shields.io/github/v/release/kagan-sh/kagan" alt="Latest release" />
+  <img src="https://img.shields.io/github/license/kagan-sh/kagan" alt="Apache 2.0" />
+</p>
+
+<p align="center"><strong>Install on macOS 11+</strong></p>
+
+```bash
+brew tap kagan-sh/tap && brew trust --tap kagan-sh/tap && brew install --cask kagan-sh/tap/kagan
+```
+
+<p align="center">Windows installer, Linux <code>.deb</code>/AppImage, and source builds: <a href="https://github.com/kagan-sh/kagan/releases">Releases</a>.</p>
+
+<p align="center">Works with 15 agent programs: Claude Code, Codex, Gemini CLI, OpenCode, Cursor Agent, Copilot CLI and 9 more.</p>
 
 <p align="center">
   <img src="assets/readme/window.svg" alt="The kagan window. A chat thread fixes a test in its own worktree. Then New plugin asks an agent for a kanban board, kagan shows what the plugin can do, and after Install a Kanban tool is on the rail." width="1000" />
@@ -32,10 +48,12 @@ The releases page also has a Windows installer, and a `.deb` and an AppImage for
 From Homebrew:
 
 ```bash
+brew tap kagan-sh/tap
+brew trust --tap kagan-sh/tap
 brew install --cask kagan-sh/tap/kagan
 ```
 
-This command installs `kagan.app` in `/Applications` and adds `kg` to your `PATH`.
+Homebrew 7 loads a cask from a tap outside `homebrew/cask` only after you trust that tap, so the first two commands allow this one. The third installs `kagan.app` in `/Applications` and adds `kg` to your `PATH`.
 
 Build from source:
 
