@@ -207,6 +207,31 @@ async fn a_theme_set_after_the_migration_stays(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn a_saved_fjord_choice_survives_a_restart(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    op(
+        Op::Theme(ThemeOp::Set {
+            theme: "fjord".into(),
+            mode: Appearance::Dark,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let _fixture = fixture.restart(cx, |_| {}).await;
+    let OpResult::Theme(settings) = op(Op::Theme(ThemeOp::Get), cx).await.unwrap() else {
+        panic!("theme")
+    };
+    assert_eq!(
+        settings,
+        ThemeSettings {
+            theme: "fjord".into(),
+            mode: Appearance::Dark,
+        }
+    );
+}
+
+#[gpui_kit::test]
 async fn a_shortcut_is_saved_in_the_keymap_file(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(

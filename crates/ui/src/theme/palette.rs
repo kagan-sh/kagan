@@ -1,5 +1,5 @@
 use gpui_kit::component::ThemeMode;
-use kg_domain::{Color, Look, Palette, TerminalColors, ThemeFile};
+use kg_domain::{Color, DEFAULT_THEME, Look, Palette, TerminalColors, ThemeFile};
 
 use super::catalog::{CatalogEntry, Source};
 
@@ -114,6 +114,15 @@ pub(super) fn fjord() -> ThemeFile {
         look: Look::default(),
         highlight: None,
     }
+}
+
+/// The default theme's file, or Fjord when the embedded default does not parse.
+pub(super) fn default_theme() -> ThemeFile {
+    builtins()
+        .into_iter()
+        .find(|entry| entry.id == DEFAULT_THEME)
+        .and_then(|entry| entry.file.ok())
+        .unwrap_or_else(fjord)
 }
 
 pub(super) fn builtins() -> Vec<CatalogEntry> {

@@ -80,7 +80,9 @@ pub use surface::{Slot, SlotChoice, SlotChoiceError, SurfaceItem, SurfaceOp, Sur
 pub use terminal::{
     ExtraTerminal, SCREEN_MAX_BYTES, SelectMode, TERMINAL_COLS, TERMINAL_ROWS, TerminalOp,
 };
-pub use theme::{Appearance, ThemeOp, ThemeSettings, valid_theme_choice, valid_theme_id};
+pub use theme::{
+    Appearance, DEFAULT_THEME, ThemeOp, ThemeSettings, valid_theme_choice, valid_theme_id,
+};
 pub use thread::{
     Metadata, OptionChoice, Order, Run, SEARCH_DEFAULT, SEARCH_LIMIT, SEARCH_TEXT_MAX, TEXT_MAX,
     ThreadOp, WaitOutcome, branch_slug, valid_branch,

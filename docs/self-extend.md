@@ -82,6 +82,6 @@ A skill registry or search. The plugin marketplace is decision 3 in [decisions.m
 
 ## Themes
 
-Themes ship with the app: `fjord`, the default. `kg theme get` and `kg theme set` choose a theme id and a mode: `light`, `dark`, or `system` (the default, which follows the operating system). `ember` and `grey` ship with the app too. A custom theme is a JSON file in `<dataDir>/themes`; `kg theme new <id>` writes a copy of the theme in use there, and `kg theme folder` prints the folder. A plugin ships themes as files it declares under `themes` (decision 101). The tokens and the file rules are in [look.md](look.md).
+Themes ship with the app: `night`, the default. `kg theme get` and `kg theme set` choose a theme id and a mode: `light`, `dark`, or `system` (the default, which follows the operating system). `fjord`, `ember` and `grey` ship with the app too. A custom theme is a JSON file in `<dataDir>/themes`; `kg theme new <id>` writes a copy of the theme in use there, and `kg theme folder` prints the folder. A plugin ships themes as files it declares under `themes` (decision 101). The tokens and the file rules are in [look.md](look.md).
 
 Plugin logs use a byte cursor and bounded read batches. The writer keeps `logs.jsonl` and one previous `logs.1.jsonl`, each at most 10 MiB. A cursor beyond the current file returns `reset: true` and starts at 0. A record larger than 10 MiB is rejected.

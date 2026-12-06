@@ -39,7 +39,9 @@ A theme's `look` values are the Default density. The Density preference (`compac
 
 ## Theme files
 
-`fjord` is the default: Ember Fjord, a cool Nord-like graphite with one ember accent. `kg theme set` selects an id and a mode: `light`, `dark`, or `system`, which follows the operating system's light or dark mode and changes live with it. `system` is the default. Four themes ship with the app: `fjord`, `ember`, `grey` and `night`. Ember, grey and night are the files in [docs/themes](themes/).
+`night` is the default: Night Engraving, the landing page's plate, Stone Paper and Print Ink in light, Night Navy and Linen in dark, with the ember on the action [decision 313]. `kg theme set` selects an id and a mode: `light`, `dark`, or `system`, which follows the operating system's light or dark mode and changes live with it. `system` is the default. Four themes ship with the app: `fjord`, `ember`, `grey` and `night`. Ember, grey and night are the files in [docs/themes](themes/); fjord is built in.
+
+Ember Fjord is a cool Nord-like graphite with one ember accent:
 
 | Token | Light | Dark | Use |
 |---|---|---|---|

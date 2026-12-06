@@ -49,6 +49,11 @@ fn the_built_in_themes_all_load() {
 }
 
 #[test]
+fn the_default_theme_is_night_engraving() {
+    assert_eq!(default_theme().name, "Night Engraving");
+}
+
+#[test]
 fn fjord_keeps_its_dark_terminal_in_both_modes() {
     let fjord = fjord();
     let light = palette(&fjord, ThemeMode::Light).terminal();
