@@ -685,13 +685,22 @@ impl Transcript {
         (self.rows.len() - 1, 0)
     }
 
-    pub(super) fn live_last(&self) -> bool {
-        match self.rows.last().map(|row| &row.kind) {
-            Some(RowKind::Thought(thought)) => !thought.text.is_empty(),
-            Some(RowKind::Work(tool)) => tool.live_body(),
-            Some(RowKind::Turn(turn)) => turn.state == GroupState::Open,
-            _ => false,
-        }
+    pub(super) fn shows_work(&self) -> bool {
+        // A message the agent wrote between steps sits under its turn's group, and the open group
+        // above it already says the turn works.
+        let open_group = self.group.is_some_and(|id| {
+            self.rows.iter().rev().any(|row| {
+                row.id == id
+                    && matches!(&row.kind, RowKind::Turn(turn) if turn.state == GroupState::Open)
+            })
+        });
+        open_group
+            || match self.rows.last().map(|row| &row.kind) {
+                Some(RowKind::Thought(thought)) => !thought.text.is_empty(),
+                Some(RowKind::Work(tool)) => tool.live_body(),
+                Some(RowKind::Turn(turn)) => turn.state == GroupState::Open,
+                _ => false,
+            }
     }
 
     pub(super) fn auto_open(&self, index: usize, answering: bool) -> bool {

@@ -430,7 +430,7 @@ impl ChatView {
     fn sync(&mut self, cx: &mut Context<Self>) {
         // A turn held on a permission is not working: the card is the one thing to do.
         self.working =
-            self.answering(cx) && self.asked(cx).is_none() && !self.transcript.live_last();
+            self.answering(cx) && self.asked(cx).is_none() && !self.transcript.shows_work();
         let desired = self.transcript.rows.len()
             + usize::from(self.working)
             + usize::from(self.awaiting(cx).is_some());

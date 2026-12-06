@@ -642,6 +642,27 @@ fn a_message_stays_outside_the_group_and_the_work_after_it_joins_it_again() {
 }
 
 #[test]
+fn an_open_group_above_a_message_is_the_one_working_mark() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
+    transcript.absorb(&said(3, Role::Agent, "one moment"));
+    assert!(
+        !transcript.shows_work(),
+        "a message that ends the run leaves the working line to the chat"
+    );
+    transcript.absorb(&tool(4, ToolKind::Execute, ToolStatus::Completed));
+    assert!(
+        matches!(transcript.rows[1].kind, RowKind::Message { .. }),
+        "the message is still the last row"
+    );
+    assert!(
+        transcript.shows_work(),
+        "the group working again above the message is the one working mark"
+    );
+}
+
+#[test]
 fn a_message_without_an_id_joins_the_last_row_and_never_another_turn() {
     let mut transcript = Transcript::default();
     transcript.absorb(&event(1, EventKind::TurnStarted));
