@@ -1,10 +1,10 @@
 # kagan
 
-kagan is a desktop IDE for AI assisted software development. You run an agent in a real terminal, review the files it changed, and extend the window with plugins when the built-in parts are not enough.
+kagan is the agentic IDE you extend by asking. It works with Claude Code, Codex, or any agent. You run an agent in a terminal or as a chat, review the files it changed, and extend the window with plugins when the built-in parts are not enough.
 
-The window already has threads, a terminal, and the changed files. A plugin adds more of the window: a tool, a page, a command, a skill, or a theme. Nothing from a plugin runs until you approve it.
+The window already has threads, a terminal or a chat, and the changed files. A plugin adds more of the window: a tool, a page, a command, a skill, or a theme. Your agent can write the plugin. Nothing from a plugin runs until you see what it can do and press Install.
 
-![The kagan window. Threads on the left, a terminal in the center, changed files on the right. A plugin tool sits on the rail.](window.svg)
+![The kagan window. A chat thread fixes a test in its own worktree. Then New plugin asks an agent for a kanban board, kagan shows what the plugin can do, and after Install a Kanban tool is on the rail.](window.svg)
 
 ## The window
 
@@ -12,7 +12,7 @@ From left to right:
 
 - **Rail.** Icons for threads, plugin tools, plugin pages, and Settings.
 - **Left sidebar.** Projects and the threads in each project.
-- **Center.** The terminal for the thread you selected. You type to the program here.
+- **Center.** The terminal or the chat for the thread you selected. You type to the program here.
 - **Right sidebar.** Questions, changed files, details, plugin panels, the browser, and extra terminals.
 
 [The window](window.md) describes each part. On a narrow window the sidebars hide; Cmd+B and Cmd+Backslash show them again.
@@ -22,11 +22,11 @@ From left to right:
 1. [Install kagan and start a thread](start.md).
 2. [Review the changes](review.md) and send comments back to the program.
 3. Use the same window from a terminal with [`kg`](cli.md), when you want to.
-4. [Install a plugin](plugins.md), or [build one](build-plugin.md), when you want the IDE to do something it does not ship with.
+4. [Install a plugin](plugins.md), or ask an agent to [build one](build-plugin.md), when you want the IDE to do something it does not ship with.
 
 ## What you will use
 
-- **Threads.** One program in one folder. The program can be Claude Code, Codex, another agent, or a shell. In a git repository the thread gets its own worktree, so the project folder stays as it is. [Threads](threads.md).
+- **Threads.** One program in one folder, in a terminal or as a chat. The program can be Claude Code, Codex, another agent, or a shell. In a git repository the thread gets its own worktree, so the project folder stays as it is. [Threads](threads.md).
 - **Review.** The diff of files the thread changed, with comments you paste back into the terminal. [Review changes](review.md).
 - **Plugins.** The way you extend kagan. Install one, or write a folder of JavaScript. [Plugins](plugins.md), [Build a plugin](build-plugin.md).
 - **Skills.** Instructions an agent can load for one kind of task. [Skills](skills.md).
