@@ -52,5 +52,10 @@ kg-store.workspace = true
 tempfile.workspace = true
 gpui-kit = { workspace = true, features = ["test-support"] }
 
+# The macOS face, to prove an icon a font lacks is drawn by a fallback. The platform cannot be
+# built off the main thread a test runs on, but its text system can.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui-fast-apple = "=0.1.20"
+
 [lints]
 workspace = true

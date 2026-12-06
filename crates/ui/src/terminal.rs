@@ -318,7 +318,7 @@ impl Render for TerminalView {
                 .read(cx)
                 .thread(&self.thread)
                 .is_some_and(|thread| thread.read(cx).running());
-        let font = gpui_kit::font(cx.theme().mono_font_family.clone());
+        let font = crate::theme::mono_font(cx);
         let font_size = px(f32::from(self.font_size));
         div()
             .id("terminal")
