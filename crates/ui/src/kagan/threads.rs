@@ -383,6 +383,7 @@ impl Kagan {
                 }
                 self.begin_rename(&RenameThread, window, cx);
             }
+            ThreadPick::NewAutomation => self.new_automation_from_thread(id, window, cx),
             ThreadPick::SaveDiagnostics => self.save_diagnostics(&SaveDiagnostics, window, cx),
         }
     }

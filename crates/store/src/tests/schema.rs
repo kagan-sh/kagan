@@ -409,3 +409,81 @@ fn a_main_line_version_three_database_reaches_the_latest_schema() {
     store.put_thread(&thread("thr_2", 2)).unwrap();
     assert!(store.thread(&id("thr_2")).unwrap().is_some());
 }
+
+// An automation saved before the page existed has minutes or one time, and no environment. The
+// one migration converts it to the time it now stores and keeps its run.
+#[test]
+fn an_old_automation_gains_its_time_environment_and_run_kind() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kagan.sqlite3");
+    let mut conn = rusqlite::Connection::open(&path).unwrap();
+    let migrations = crate::store::MIGRATIONS;
+    // The schema just before the automations table is rebuilt.
+    let rebuild = migrations
+        .iter()
+        .rposition(|migration| matches!(migration, Migration::Step(_)))
+        .unwrap();
+    crate::migrate(&mut conn, migrations[..rebuild].iter().copied()).unwrap();
+    conn.execute(
+        "INSERT INTO projects (id, kind, name, path) VALUES ('prj_1', 'standard', 'kagan', '/code/kagan')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO automations (id, project_id, name, body, program, minutes, paused, next_at)
+         VALUES ('auto_every', 'prj_1', 'Every', 'ping', 'claude', 30, 0, 7)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO automations (id, project_id, name, body, program, at, paused, next_at)
+         VALUES ('auto_once', 'prj_1', 'Once', 'ping', 'codex', 99, 1, 99)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO threads (id, project_id, title, provider, status, visibility, pinned, latest_attention_at, created_at, updated_at)
+         VALUES ('thr_1', 'prj_1', 'Every', 'claude', 'idle', 'visible', 0, 1, 1, 1)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO automation_runs (automation_id, thread_id, started_at)
+         VALUES ('auto_every', 'thr_1', 5)",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+
+    let store = Store::open(&path).unwrap();
+    let every = store
+        .automation(&kg_domain::AutomationId("auto_every".into()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(every.time, kg_domain::AutomationTime::Every { minutes: 30 });
+    assert_eq!(
+        every.environment,
+        kg_domain::EnvironmentSpec::ProjectDefault
+    );
+    assert!(every.options.is_empty());
+    assert_eq!(
+        every.runs,
+        vec![kg_domain::AutomationRun {
+            thread_id: id("thr_1"),
+            at: kg_domain::Timestamp(5),
+            manual: false,
+        }]
+    );
+    assert_eq!(every.next_at, Some(kg_domain::Timestamp(7)));
+    let once = store
+        .automation(&kg_domain::AutomationId("auto_once".into()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        once.time,
+        kg_domain::AutomationTime::Once {
+            at: kg_domain::Timestamp(99)
+        }
+    );
+    assert!(once.paused);
+}

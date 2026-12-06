@@ -52,9 +52,7 @@ pub(crate) async fn execute(
         Op::Settings(SettingsOp::Plugins) => {
             announce(this, crate::WorkspaceEvent::SettingsPlugins, cx)
         }
-        Op::Settings(SettingsOp::Project { id, section }) => {
-            project_page(this, &database, id, section, cx).await
-        }
+        Op::Settings(SettingsOp::Project { id }) => project_page(this, &database, id, cx).await,
         Op::Window(op) => announce(this, crate::WorkspaceEvent::Window(op), cx),
         Op::Sidebar => database.call(read_sidebar).await,
         Op::Project(op) => project_op(this, &database, op, requester, cx).await,
@@ -185,12 +183,11 @@ async fn project_op(
     }
 }
 
-// The page of a project that exists, at `section` when one is asked for.
+// The page of a project that exists.
 async fn project_page(
     this: &WeakEntity<Workspace>,
     database: &Database,
     id: kg_domain::ProjectId,
-    section: Option<kg_domain::ProjectSection>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let lookup = id.clone();
@@ -198,11 +195,7 @@ async fn project_page(
         .call(move |store| store.project(&lookup))
         .await?
         .ok_or_else(|| missing("project", &id))?;
-    announce(
-        this,
-        crate::WorkspaceEvent::ProjectSettings(id, section),
-        cx,
-    )
+    announce(this, crate::WorkspaceEvent::ProjectSettings(id), cx)
 }
 
 fn announce(

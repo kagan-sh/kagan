@@ -70,16 +70,39 @@ pub(super) fn choice_trigger(
     shown: String,
     menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
 ) -> AnyElement {
+    choice(id, shown, None, menu)
+}
+
+// A choice the caller tracks: the button keeps its own Tab stop, and the wrapper reports the
+// caller's handle, so a page can name the field the keyboard reached.
+pub(super) fn focused_choice_trigger(
+    id: &str,
+    shown: String,
+    focus: &FocusHandle,
+    menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+) -> AnyElement {
+    choice(id, shown, Some(focus), menu)
+}
+
+fn choice(
+    id: &str,
+    shown: String,
+    focus: Option<&FocusHandle>,
+    menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+) -> AnyElement {
     control(
         id.to_owned(),
         Facts {
             value: Some(shown.clone().into()),
+            focus: focus.cloned(),
             ..Facts::button(shown.clone())
         },
         Button::new(ElementId::Name(format!("button-{id}").into()))
             .small()
             .outline()
+            .h(px(CONTROL_HEIGHT))
             .label(shown)
+            .dropdown_caret(true)
             .dropdown_menu(menu),
     )
     .into_any_element()

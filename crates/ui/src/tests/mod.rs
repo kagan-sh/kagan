@@ -1,4 +1,5 @@
 mod app;
+mod automations;
 pub(crate) mod kagan;
 mod plugin;
 mod presentation;

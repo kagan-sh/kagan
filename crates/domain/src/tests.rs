@@ -2209,8 +2209,14 @@ fn an_automation_name_with_a_control_character_says_so() {
             body: "text".into(),
             project_id: crate::ProjectId("prj_1".into()),
             program: "claude".into(),
-            minutes: Some(5),
+            link: crate::Link::Terminal,
+            every: Some(5),
+            daily: None,
+            weekdays: None,
+            cron: None,
             in_minutes: None,
+            environment: crate::EnvironmentSpec::ProjectDefault,
+            options: Vec::new(),
         }))
     };
     assert_eq!(add("nightly"), Ok(()));
@@ -2242,8 +2248,14 @@ fn bidi_overrides_are_refused_in_names_like_control_characters() {
                 body: "body".into(),
                 project_id: ProjectId::personal(),
                 program: "claude".into(),
-                minutes: Some(5),
+                link: crate::Link::Terminal,
+                every: Some(5),
+                daily: None,
+                weekdays: None,
+                cron: None,
                 in_minutes: None,
+                environment: crate::EnvironmentSpec::ProjectDefault,
+                options: Vec::new(),
             }))
             .is_err(),
             "{mark:?}"

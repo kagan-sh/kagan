@@ -271,6 +271,7 @@ fn listen(
                 | WorkspaceEvent::SettingsPlugins
                 | WorkspaceEvent::Skills
                 | WorkspaceEvent::ProjectSettings(..)
+                | WorkspaceEvent::Automations(..)
                 | WorkspaceEvent::NewPlugin
                 | WorkspaceEvent::NewSkill
                 | WorkspaceEvent::Window(_)

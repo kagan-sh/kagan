@@ -296,6 +296,7 @@ impl Kagan {
             Center::Page(_) => Some(&["surface-close"]),
             Center::Project(_) => Some(&["project-settings-close"]),
             Center::Skills(_) => Some(&["skills-new", "skills-search", "skills-ask"]),
+            Center::Automations(_) => Some(&["automation-new", "automations-close"]),
         };
         let Some(names) = names else {
             return Band::Thread;

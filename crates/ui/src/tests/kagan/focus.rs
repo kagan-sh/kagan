@@ -144,7 +144,6 @@ fn f6_reaches_the_project_page_close_from_the_sidebar(cx: &mut TestAppContext) {
         Workspace::dispatch(
             Op::Settings(SettingsOp::Project {
                 id: kg_domain::ProjectId("prj_kagan".into()),
-                section: None,
             }),
             cx,
         )

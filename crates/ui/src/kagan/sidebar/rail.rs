@@ -65,7 +65,8 @@ pub(in crate::kagan) fn rail(
         .items_center()
         .gap(px(6.))
         .child(threads_home(sidebar, shows, window, cx))
-        .child(skills_row(shows.skills, &skills_focus, cx))
+        .child(skills_row(shows.pages.skills, &skills_focus, cx))
+        .child(automations_row(shows.pages.automations, window, cx))
         .children(tools)
         .children(pages)
         .child(manage_row(manage_focus, cx))
@@ -315,6 +316,39 @@ fn skills_row(active: bool, focus: &FocusHandle, cx: &mut Context<Sidebar>) -> i
         )
 }
 
+fn automations_row(
+    active: bool,
+    window: &mut Window,
+    cx: &mut Context<Sidebar>,
+) -> impl IntoElement {
+    let focus = crate::kagan::tab_stop(window, cx, "automations-focus");
+    div()
+        .id("automations-rail")
+        .flex_shrink_0()
+        .key_context("SidebarRow")
+        .track_focus(&focus)
+        .ui_observe_as(Facts {
+            focus: Some(focus.clone()),
+            selected: Some(active),
+            ..Facts::button("Automations")
+        })
+        .on_action(cx.listener(|_, _: &ActivateRow, _, cx| cx.emit(Event::Automations)))
+        .on_action(cx.listener(|_, _: &EnterRow, _, cx| cx.emit(Event::Automations)))
+        .child(
+            Button::new("automations-rail-button")
+                .small()
+                .rounded(px(radius_xs(cx)))
+                .icon(IconName::RefreshCw)
+                .accessibility_label("Automations")
+                .tooltip("Automations")
+                .ghost()
+                .selected(active)
+                .tab_stop(false)
+                .track_focus(&focus)
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::Automations))),
+        )
+}
+
 fn open_skills(cx: &mut gpui_kit::App) {
     crate::kagan::dispatch::logged(kg_domain::Op::Skill(kg_domain::SkillOp::Open), cx);
 }
@@ -339,8 +373,11 @@ pub(super) fn threads_home(
             .text_color(Tone::Needs.color(cx))
             .child(count.to_string())
     });
-    let current =
-        shows.tool.is_none() && !shows.in_settings && !shows.skills && shows.page.is_none();
+    let current = shows.tool.is_none()
+        && !shows.in_settings
+        && !shows.pages.skills
+        && !shows.pages.automations
+        && shows.page.is_none();
     let focus = crate::kagan::tab_stop(window, cx, "threads-home-focus");
     sidebar.remember_row("threads-home", focus.clone());
     div()

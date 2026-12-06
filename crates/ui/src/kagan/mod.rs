@@ -8,6 +8,7 @@ mod archived;
 mod ask_card;
 mod ask_form;
 pub(crate) mod attention;
+mod automations;
 pub(crate) mod browser;
 pub(crate) mod changes;
 pub(crate) mod chat;
@@ -72,8 +73,9 @@ mod window;
 
 pub(crate) use window::shows;
 pub(crate) use window::{
-    front, kagan_windows, show, show_plugin_settings, show_preview, show_project_settings,
-    show_settings, show_skills, start_plugin, start_skill, watch_waiting, with_front,
+    front, kagan_windows, show, show_automations, show_plugin_settings, show_preview,
+    show_project_settings, show_settings, show_skills, start_plugin, start_skill, watch_waiting,
+    with_front,
 };
 
 use std::collections::BTreeSet;
@@ -137,6 +139,7 @@ actions!(
         DismissLeftOverlay,
         OpenSettings,
         OpenSkills,
+        OpenAutomations,
         OpenUsage,
         UseProjectFolder,
         UseWorktreeFolder,

@@ -157,6 +157,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     bind("OpenSettings", "kagan::OpenSettings", "primary-,", "Settings", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
     bind_mac("OpenUsage", "kagan::OpenUsage", "ctrl-shift-k u", "secondary-alt-u", "Provider usage", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind_mac("OpenSkills", "kagan::OpenSkills", "ctrl-shift-k k", "secondary-alt-k", "Skills", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
+    bind_mac("OpenAutomations", "kagan::OpenAutomations", "ctrl-shift-k a", "secondary-alt-a", "Automations", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind_mac("UseProjectFolder", "kagan::UseProjectFolder", "ctrl-shift-k p", "secondary-alt-p", "Project folder", (ShortcutScope::Start, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
     bind_mac("UseWorktreeFolder", "kagan::UseWorktreeFolder", "ctrl-shift-k w", "secondary-alt-w", "New worktree", (ShortcutScope::Start, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),
     bind_mac("RetryBranches", "kagan::RetryBranches", "ctrl-shift-k r", "secondary-alt-r", "Retry branches", (ShortcutScope::Start, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),

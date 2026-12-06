@@ -41,7 +41,10 @@ use crate::{
     Sidebar, Thread, ThreadId,
 };
 
-pub use automation::{Automation, AutomationOp, FAILED_RUNS_LIMIT};
+pub use automation::{
+    Automation, AutomationOp, AutomationRun, AutomationTime, Clock, FAILED_RUNS_LIMIT,
+    INTERVAL_MAX, RunKind, link_valid,
+};
 pub use browser::{BrowserControl, BrowserOp, BrowserSnapshot, BrowserView};
 pub use check::check;
 pub use config::ConfigOp;
@@ -71,7 +74,7 @@ pub use program::ProgramOp;
 pub use project::ProjectOp;
 pub use saved_prompt::SavedPromptOp;
 pub use section::SectionOp;
-pub use settings::{ProjectSection, SettingsOp};
+pub use settings::SettingsOp;
 pub use skill::{Skill, SkillOp, SkillSource, SkillTemplate};
 pub use surface::{Slot, SlotChoice, SlotChoiceError, SurfaceItem, SurfaceOp, SurfacePlacement};
 pub use terminal::{
@@ -111,7 +114,7 @@ pub enum Op {
     /// Threads
     #[command(subcommand)]
     Thread(ThreadOp),
-    /// A named text, a program line, and a time, that starts a thread
+    /// A named text, a program line, and a time, that starts a thread in a chosen folder
     #[command(subcommand)]
     Automation(AutomationOp),
     /// Projects

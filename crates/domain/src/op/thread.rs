@@ -566,7 +566,7 @@ fn parse_detail(raw: &str) -> Result<(String, String), &'static str> {
     Ok((id.to_owned(), text.to_owned()))
 }
 
-fn parse_choice(raw: &str) -> Result<OptionChoice, &'static str> {
+pub(super) fn parse_choice(raw: &str) -> Result<OptionChoice, &'static str> {
     let (id, value) = raw.split_once('=').ok_or("an option is id=value")?;
     let (id, value) = (id.trim(), value.trim());
     if id.is_empty() || value.is_empty() {

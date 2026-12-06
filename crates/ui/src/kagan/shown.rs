@@ -55,6 +55,7 @@ pub(super) enum ThreadPick {
     Notify(ThreadNotify),
     Archive,
     Rename,
+    NewAutomation,
     SaveDiagnostics,
 }
 
@@ -107,11 +108,19 @@ pub(super) fn thread_menu(
                         )
                     })
             });
-        tail(menu).separator().item(item(
-            ThreadPick::SaveDiagnostics,
-            "save-diagnostics",
-            "Save diagnostics",
-        ))
+        tail(menu)
+            .separator()
+            .item(item(
+                ThreadPick::NewAutomation,
+                "thread-new-automation",
+                "New automation…",
+            ))
+            .separator()
+            .item(item(
+                ThreadPick::SaveDiagnostics,
+                "save-diagnostics",
+                "Save diagnostics",
+            ))
     })
 }
 

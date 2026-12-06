@@ -7,14 +7,37 @@ use super::{Fixture, events, op, program};
 use crate::{Requester, Workspace};
 
 fn add(project: &ProjectId, minutes: Option<u16>, in_minutes: Option<u16>) -> Op {
+    timed_add(project, program(), minutes, in_minutes)
+}
+
+fn timed_add(
+    project: &ProjectId,
+    program: &str,
+    every: Option<u16>,
+    in_minutes: Option<u16>,
+) -> Op {
     Op::Automation(AutomationOp::Add {
         name: "Morning".into(),
         body: "ping".into(),
         project_id: project.clone(),
-        program: program().into(),
-        minutes,
+        program: program.into(),
+        link: Link::Terminal,
+        every,
+        daily: None,
+        weekdays: None,
+        cron: None,
         in_minutes,
+        environment: EnvironmentSpec::ProjectDefault,
+        options: Vec::new(),
     })
+}
+
+fn thread_ids(automation: &Automation) -> Vec<ThreadId> {
+    automation
+        .runs
+        .iter()
+        .map(|run| run.thread_id.clone())
+        .collect()
 }
 
 async fn automations(cx: &mut TestAppContext) -> Vec<Automation> {
@@ -82,7 +105,9 @@ async fn drive_until_sent(cx: &mut TestAppContext) -> ThreadId {
         cx.executor().advance_clock(Duration::from_millis(50));
         cx.run_until_parked();
         let rows = automations(cx).await;
-        if let Some(id) = rows.first().and_then(|row| row.threads.first().cloned())
+        if let Some(id) = rows
+            .first()
+            .and_then(|row| row.runs.first().map(|run| run.thread_id.clone()))
             && sent(&id, cx).await
         {
             return id;
@@ -96,7 +121,7 @@ async fn add_refuses_a_missing_time_and_a_missing_project(cx: &mut TestAppContex
     let fixture = Fixture::new(cx).await;
     let neither = op(add(&fixture.project, None, None), cx).await.unwrap_err();
     assert!(
-        matches!(neither, OpError::Invalid(ref message) if message.contains("needs minutes")),
+        matches!(neither, OpError::Invalid(ref message) if message.contains("needs a time")),
         "{neither}"
     );
     let both = op(add(&fixture.project, Some(1), Some(1)), cx)
@@ -131,7 +156,7 @@ async fn a_paused_automation_does_not_start_a_thread(cx: &mut TestAppContext) {
     cx.executor().advance_clock(Duration::from_mins(2));
     cx.run_until_parked();
     assert_eq!(thread_count(cx).await, 0);
-    assert!(automations(cx).await[0].threads.is_empty());
+    assert!(automations(cx).await[0].runs.is_empty());
     assert!(automations(cx).await[0].paused);
 
     op(Op::Automation(AutomationOp::Resume { id: saved.id }), cx)
@@ -139,7 +164,7 @@ async fn a_paused_automation_does_not_start_a_thread(cx: &mut TestAppContext) {
         .unwrap();
     assert!(!automations(cx).await[0].paused);
     let started = drive_until_sent(cx).await;
-    assert_eq!(automations(cx).await[0].threads, vec![started]);
+    assert_eq!(thread_ids(&automations(cx).await[0]), vec![started]);
 }
 
 #[gpui_kit::test]
@@ -157,7 +182,7 @@ async fn a_due_automation_starts_a_thread_and_sends_its_text(cx: &mut TestAppCon
     cx.executor().advance_clock(Duration::from_secs(30));
     let id = drive_until_sent(cx).await;
     assert_eq!(super::thread(&id, cx).await.status, ThreadStatus::Active);
-    assert_eq!(automations(cx).await[0].threads, vec![id]);
+    assert_eq!(thread_ids(&automations(cx).await[0]), vec![id]);
 }
 
 #[gpui_kit::test]
@@ -170,7 +195,7 @@ async fn a_running_thread_is_left_alone_when_the_automation_is_due_again(cx: &mu
     cx.executor().advance_clock(Duration::from_secs(60));
     cx.run_until_parked();
     assert_eq!(thread_count(cx).await, 1);
-    assert_eq!(automations(cx).await[0].threads, vec![id.clone()]);
+    assert_eq!(thread_ids(&automations(cx).await[0]), vec![id.clone()]);
     assert_eq!(super::thread(&id, cx).await.status, ThreadStatus::Active);
 }
 
@@ -182,7 +207,7 @@ async fn one_time_runs_once(cx: &mut TestAppContext) {
     let id = drive_until_sent(cx).await;
     cx.executor().advance_clock(Duration::from_mins(5));
     cx.run_until_parked();
-    assert_eq!(automations(cx).await[0].threads, vec![id]);
+    assert_eq!(thread_ids(&automations(cx).await[0]), vec![id]);
     assert!(automations(cx).await[0].next_at.is_none());
     assert_eq!(thread_count(cx).await, 1);
 }
@@ -217,8 +242,14 @@ async fn a_one_time_automation_that_cannot_start_waits_before_it_retries(cx: &mu
             body: "ping".into(),
             project_id: fixture.project.clone(),
             program: "kg-no-such-program".into(),
-            minutes: None,
+            link: Link::Terminal,
+            every: None,
+            daily: None,
+            weekdays: None,
+            cron: None,
             in_minutes: Some(1),
+            environment: EnvironmentSpec::ProjectDefault,
+            options: Vec::new(),
         }),
         cx,
     )
@@ -233,7 +264,7 @@ async fn a_one_time_automation_that_cannot_start_waits_before_it_retries(cx: &mu
         row.last_error.is_some(),
         "the failure must be kept on the row"
     );
-    assert!(row.threads.is_empty());
+    assert!(row.runs.is_empty());
     assert_eq!(thread_count(cx).await, 0);
     assert!(
         row.next_at
@@ -257,8 +288,14 @@ async fn a_start_that_fails_before_its_thread_is_saved_is_not_a_run(cx: &mut Tes
             body: "ping".into(),
             project_id: fixture.project.clone(),
             program: program().into(),
-            minutes: None,
+            link: Link::Terminal,
+            every: None,
+            daily: None,
+            weekdays: None,
+            cron: None,
             in_minutes: Some(1),
+            environment: EnvironmentSpec::ProjectDefault,
+            options: Vec::new(),
         }),
         cx,
     )
@@ -269,7 +306,7 @@ async fn a_start_that_fails_before_its_thread_is_saved_is_not_a_run(cx: &mut Tes
         .advance_clock(Duration::from_mins(1) + Duration::from_secs(1));
     cx.run_until_parked();
     let row = automations(cx).await.remove(0);
-    assert!(row.threads.is_empty(), "{:?}", row.threads);
+    assert!(row.runs.is_empty(), "{:?}", row.runs);
     assert_eq!(thread_count(cx).await, 0);
     assert!(
         row.next_at
@@ -281,7 +318,7 @@ async fn a_start_that_fails_before_its_thread_is_saved_is_not_a_run(cx: &mut Tes
     raw.execute_batch("DROP TRIGGER no_threads").unwrap();
     cx.executor().advance_clock(Duration::from_mins(2));
     let id = drive_until_sent(cx).await;
-    assert_eq!(automations(cx).await[0].threads, vec![id]);
+    assert_eq!(thread_ids(&automations(cx).await[0]), vec![id]);
 }
 
 #[gpui_kit::test]
@@ -296,7 +333,7 @@ async fn a_store_read_error_does_not_stop_the_automation_loop(cx: &mut TestAppCo
     raw.execute("UPDATE automations SET name = 'Morning'", [])
         .unwrap();
     let id = drive_until_sent(cx).await;
-    assert_eq!(automations(cx).await[0].threads, vec![id]);
+    assert_eq!(thread_ids(&automations(cx).await[0]), vec![id]);
 }
 
 #[gpui_kit::test]
@@ -349,8 +386,11 @@ async fn runs_with_status(
             .into_iter()
             .find(|row| &row.id == automation);
         if let Some(row) = row
-            && row.threads.len() == count
-            && super::thread(&row.threads[count - 1], cx).await.status == status
+            && row.runs.len() == count
+            && super::thread(&row.runs[count - 1].thread_id, cx)
+                .await
+                .status
+                == status
         {
             return true;
         }
@@ -369,8 +409,14 @@ async fn three_failed_runs_in_a_row_pause_the_automation(cx: &mut TestAppContext
             body: "ping".into(),
             project_id: fixture.project.clone(),
             program: "/bin/sh -c 'exit 3'".into(),
-            minutes: Some(1),
+            link: Link::Terminal,
+            every: Some(1),
+            daily: None,
+            weekdays: None,
+            cron: None,
             in_minutes: None,
+            environment: EnvironmentSpec::ProjectDefault,
+            options: Vec::new(),
         }),
         cx,
     )
@@ -412,7 +458,7 @@ async fn three_failed_runs_in_a_row_pause_the_automation(cx: &mut TestAppContext
         "the activity log hears about the pause once"
     );
     assert!(row.failing);
-    assert_eq!(row.threads.len(), 3, "no fourth thread was started");
+    assert_eq!(row.runs.len(), 3, "no fourth thread was started");
     assert_eq!(thread_count(cx).await, 3);
 
     op(
@@ -471,5 +517,145 @@ fn a_failure_reason_is_one_short_line() {
             .chars()
             .count(),
         200
+    );
+}
+
+// A chosen environment is reused: the run lands in the same folder as a thread that already made
+// it, rather than in a new one of the automation's own.
+#[gpui_kit::test]
+async fn a_run_starts_in_the_chosen_environment_and_records_its_thread(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let OpResult::Thread(made) = op(fixture.run(program()), cx).await.unwrap() else {
+        panic!("thread")
+    };
+    let environment = made.environment_id.clone().expect("a folder");
+    let adding = Op::Automation(AutomationOp::Add {
+        name: "Morning".into(),
+        body: "ping".into(),
+        project_id: fixture.project.clone(),
+        program: program().into(),
+        link: Link::Terminal,
+        every: Some(1),
+        daily: None,
+        weekdays: None,
+        cron: None,
+        in_minutes: None,
+        environment: EnvironmentSpec::Reuse {
+            environment_id: environment.clone(),
+        },
+        options: Vec::new(),
+    });
+    op(adding, cx).await.unwrap();
+    cx.executor().advance_clock(Duration::from_secs(61));
+    let id = drive_until_sent(cx).await;
+    let run = super::thread(&id, cx).await;
+    assert_eq!(run.environment_id, Some(environment));
+    assert_eq!(run.provider, program());
+    let row = &automations(cx).await[0];
+    assert_eq!(thread_ids(row), vec![id]);
+    assert!(!row.runs[0].manual);
+}
+
+#[gpui_kit::test]
+async fn run_now_starts_a_manual_run_and_leaves_the_next_run_where_it_was(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let OpResult::Automation(saved) = op(add(&fixture.project, Some(60), None), cx).await.unwrap()
+    else {
+        panic!("add")
+    };
+    let before = saved.next_at;
+    assert!(before.is_some(), "an interval is due one interval from now");
+    op(
+        Op::Automation(AutomationOp::Run {
+            id: saved.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let id = drive_until_sent(cx).await;
+    let row = automations(cx).await.remove(0);
+    assert_eq!(row.next_at, before);
+    assert_eq!(row.runs.len(), 1);
+    assert!(row.runs[0].manual);
+    assert_eq!(row.runs[0].thread_id, id);
+    assert_eq!(super::thread(&id, cx).await.status, ThreadStatus::Active);
+
+    let refused = op(
+        Op::Automation(AutomationOp::Run {
+            id: saved.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(refused, OpError::Invalid(ref message) if message.contains("still going")),
+        "{refused}"
+    );
+    assert_eq!(automations(cx).await[0].runs.len(), 1);
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_chat_automation_sets_the_agents_options_before_it_sends_its_text(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = super::acp::Agent::new(&["ses_automation"], &[]);
+    agent.answering("new", &super::acp::model_choice("sonnet"));
+    let adding = Op::Automation(AutomationOp::Add {
+        name: "Picked".into(),
+        body: "ping".into(),
+        project_id: fixture.project.clone(),
+        program: agent.program(),
+        link: Link::Acp,
+        every: Some(1),
+        daily: None,
+        weekdays: None,
+        cron: None,
+        in_minutes: None,
+        environment: EnvironmentSpec::ProjectDefault,
+        options: vec![OptionChoice {
+            id: "model".into(),
+            value: "opus".into(),
+        }],
+    });
+    op(adding, cx).await.unwrap();
+    cx.executor().advance_clock(Duration::from_secs(61));
+    let mut id = None;
+    for _ in 0..400 {
+        cx.executor().advance_clock(Duration::from_millis(50));
+        cx.run_until_parked();
+        let rows = automations(cx).await;
+        if let Some(run) = rows.first().and_then(|row| row.runs.first()) {
+            id = Some(run.thread_id.clone());
+            if sent(&run.thread_id, cx).await {
+                break;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let id = id.expect("a run");
+    super::wait_for_status(&id, ThreadStatus::Active, cx).await;
+    let sent = super::acp::read_json(&agent.path("set-config-option"), cx);
+    assert_eq!(sent["params"]["configId"], "model", "{sent}");
+    assert_eq!(sent["params"]["value"], "opus", "{sent}");
+    assert_eq!(super::thread(&id, cx).await.link, Link::Acp);
+}
+
+#[gpui_kit::test]
+async fn opening_a_page_for_a_missing_project_is_refused(cx: &mut TestAppContext) {
+    let _fixture = Fixture::new(cx).await;
+    let result = op(
+        Op::Automation(AutomationOp::Open {
+            project_id: Some(ProjectId("prj_missing".into())),
+        }),
+        cx,
+    )
+    .await;
+    assert!(
+        matches!(result, Err(OpError::NotFound(_))),
+        "a stale project must not open another one's page: {result:?}"
     );
 }

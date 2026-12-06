@@ -18,7 +18,7 @@ use gpui_kit::{
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
     div, px,
 };
-use kg_domain::{Op, ThemeOp};
+use kg_domain::{AutomationOp, Op, ThemeOp};
 
 impl Kagan {
     // The sidebar lists its rows while building the columns, so the row's handle is there now.
@@ -138,7 +138,8 @@ impl Kagan {
                 screen::Center::Work(_)
                 | screen::Center::Archived(_)
                 | screen::Center::Skills(..)
-                | screen::Center::Project(..) => {}
+                | screen::Center::Project(..)
+                | screen::Center::Automations(..) => {}
             }
         }
         ids
@@ -146,6 +147,10 @@ impl Kagan {
 }
 
 impl Render for Kagan {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the window's one element tree with its whole key list"
+    )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_ask_drafts(window, cx);
         let main = self.center_body(window, cx);
@@ -214,6 +219,12 @@ impl Render for Kagan {
             .on_action(cx.listener(Self::toggle_settings))
             .on_action(cx.listener(|_, _: &super::OpenSkills, _, cx| {
                 super::dispatch::logged(kg_domain::Op::Skill(kg_domain::SkillOp::Open), cx);
+            }))
+            .on_action(cx.listener(|_, _: &super::OpenAutomations, _, cx| {
+                super::dispatch::logged(
+                    Op::Automation(AutomationOp::Open { project_id: None }),
+                    cx,
+                );
             }))
             .on_action(cx.listener(|this, _: &super::OpenUsage, _, cx| {
                 let usage = this.sidebar.read(cx).usage.clone();
@@ -391,6 +402,7 @@ impl Kagan {
             screen::Center::Archived(_) => archived::list(self, window, cx).into_any_element(),
             screen::Center::Skills(open) => open.page.clone().into_any_element(),
             screen::Center::Project(page) => page.clone().into_any_element(),
+            screen::Center::Automations(page) => page.clone().into_any_element(),
             screen::Center::Work(Shown::Thread(view)) => {
                 self.render_thread(view, cx).into_any_element()
             }
