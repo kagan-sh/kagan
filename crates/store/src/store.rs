@@ -359,6 +359,42 @@ fn repair_thread_columns(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+// Events, screens and attachments live in these files, so they are for this user only. SQLite
+// gives the WAL and shm files the database's mode, and an existing database is tightened here
+// because earlier versions made it with the umask.
+#[cfg(unix)]
+fn private_database(path: &Path) -> Result<()> {
+    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+
+    if path == Path::new(":memory:") {
+        return Ok(());
+    }
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(path)?;
+    for file in [path.to_owned(), beside(path, "-wal"), beside(path, "-shm")] {
+        if file.exists() {
+            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o600))?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn private_database(_: &Path) -> Result<()> {
+    Ok(())
+}
+
+#[cfg(unix)]
+fn beside(path: &Path, suffix: &str) -> std::path::PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    std::path::PathBuf::from(name)
+}
+
 // Reads the SQLite file header, so a file that is not kagan's is refused before SQLite opens it.
 fn refuse_unknown(path: &Path) -> Result<()> {
     let mut header = Vec::with_capacity(100);
@@ -402,6 +438,7 @@ impl Store {
         if path.exists() {
             refuse_unknown(path)?;
         }
+        private_database(path)?;
         let mut conn = Connection::open(path)?;
         conn.pragma_update_and_check(None, "journal_mode", "wal", |_| Ok(()))?;
         conn.pragma_update(None, "foreign_keys", true)?;
