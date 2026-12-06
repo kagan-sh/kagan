@@ -381,7 +381,6 @@ impl Kagan {
                     )
                     .child(main)
                     .children(overlays::render(self, cx))
-                    .children(overlays::render(self, cx))
                     .children(toasts),
             )
     }

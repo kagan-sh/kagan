@@ -29,7 +29,7 @@ crates/domain/src/op/thread.rs 614
 crates/ui/src/kagan/chat/part.rs 850
 crates/ui/src/kagan/chat/attach.rs 867
 crates/ui/src/kagan/chat/mode.rs 709
-crates/ui/src/kagan/threads.rs 618
+crates/ui/src/kagan/threads.rs 617
 crates/ui/src/kagan/ask_card.rs 662
 crates/ui/src/kagan/shown.rs 613
 crates/ui/src/kagan/commands.rs 622
