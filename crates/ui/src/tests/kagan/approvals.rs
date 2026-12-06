@@ -254,9 +254,10 @@ fn an_approval_card_shows_its_parts_and_cancels(cx: &mut TestAppContext) {
         value_of(cx, window, &format!("approval-source-{id}")).as_deref(),
         Some("From a folder on this computer.")
     );
+    let sep = std::path::MAIN_SEPARATOR;
     assert_eq!(
-        value_of(cx, window, &format!("approval-path-{id}")).as_deref(),
-        Some("…/tmp/kagan-demo/demo")
+        value_of(cx, window, &format!("approval-path-{id}")),
+        Some(format!("…{sep}tmp{sep}kagan-demo{sep}demo"))
     );
     assert_eq!(
         hint_of(cx, window, &format!("approval-path-{id}")).as_deref(),
