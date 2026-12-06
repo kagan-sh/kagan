@@ -356,7 +356,11 @@ class Harness:
         )
 
     def needs_you(self) -> None:
-        self.dismiss()
+        # The ask is spawned beside the seed and takes a moment to raise its question.
+        self.app.wait(
+            lambda snap: snap.value(f"thread-{self.ids['ask']}") == "needs you",
+            "the needs-you mark",
+        )
         self.app.key("cmd-shift-j")
         self.app.wait(
             lambda snap: snap.selected_thread() == "Fix token refresh race", "the needs-you thread"
