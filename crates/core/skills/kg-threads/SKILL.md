@@ -60,7 +60,7 @@ A parent hears every child without polling: `kg thread inbox` returns what its c
 
 - `kg thread queue <id>` lists what waits; `kg thread unqueue <id> <n>` drops one by its number; `kg thread edit-queued` changes its text. A queue that is empty has already sent its messages: read them in `events`.
 - `kg thread steer <id> <text>`, or `--message <n>`, cancels the running reply and sends this next. Use it when the plan is wrong; a plain send waits its turn.
-- `kg thread cancel <id>` interrupts the reply and keeps the agent. `kg thread stop <id>` ends the agent now. Stop is not archive, and neither is archive.
+- `kg thread cancel <id>` interrupts the reply and keeps the agent. `kg thread stop <id>` ends the agent now. Stop is not archive, and cancel is not archive either.
 - `kg thread get <id> --json` is the row. `status` is the run state, so an archived thread still reads `idle`: check `archivedAt` before treating one as live.
 - `kg thread list --archived true --json` lists archived rows; `--archived` takes `true` or `false`, and leaving it out lists live ones.
 - `kg thread archive <id>` retires the thread after a short undo grace and keeps its history; `unarchive` brings it back. Archive only the id you were given, and only once its work is done.
