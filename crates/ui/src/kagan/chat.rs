@@ -205,7 +205,6 @@ impl ChatView {
         cx.notify();
     }
 
-    // The sheet and the command list take the keyboard, so the box's card or list goes with them.
     pub(super) fn close_panels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.picker = None;
         self.close_composer_menu(cx);
