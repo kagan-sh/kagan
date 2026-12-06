@@ -84,6 +84,8 @@ jobs:
         run: sh scripts/glossary-check.sh
       - name: Decision numbers
         run: sh scripts/decisions-check.sh
+      - name: Leftover experiments
+        run: sh scripts/leftover-check.sh
       - name: Test env reads
         run: sh scripts/test-env-check.sh
       - name: View colors
