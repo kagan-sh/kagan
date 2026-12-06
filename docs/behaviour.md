@@ -646,7 +646,7 @@ A thread environment's diff reads git and never writes the worktree [book:cli]. 
 ### `Show`
 
 - **Allowed when**: the path is in that scope [book:cli].
-- **Shows**: that file's diff and its new side [book:cli]. Opening it shows the review page in the center: the hunks at once, read-only (decision 60). The page draws the diff inline or side by side, old on the left and new on the right, through `WindowOp::ToggleReviewSplit`, `kg window toggle-review-split`, or Alt+S; the choice is saved as `main.review-split`, and a pane too narrow for two code columns draws inline while keeping it (decision 365).
+- **Shows**: that file's diff and its new side [book:cli]. Opening it shows the review page in the center: the hunks at once, read-only (decision 60). The page draws the diff inline or side by side, old on the left and new on the right, through `WindowOp::ToggleReviewSplit`, `kg window toggle-review-split`, or Alt+S; the choice is saved as `main.review-split`, and a pane too narrow for two code columns draws inline while keeping it (decision 365). A comment belongs to a line's canonical side, the one both layouts draw: a removed line's old side, every other line's new side, and it sits under that side's column (decision 365).
 - **Refused when**: the same git errors as `List` — `failed` [docs:architecture] [op/].
 
 ### `Commits`

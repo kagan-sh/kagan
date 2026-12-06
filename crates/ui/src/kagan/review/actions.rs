@@ -118,7 +118,7 @@ fn split_control(kagan: &Kagan, focus: &FocusHandle, cx: &mut Context<Kagan>) ->
         ("Inline", format!("Inline ({keys})"))
     } else {
         (
-            "Side by side",
+            "Inline",
             format!("Too narrow for side by side, showing inline ({keys})"),
         )
     };

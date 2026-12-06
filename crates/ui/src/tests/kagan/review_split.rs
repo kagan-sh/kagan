@@ -92,6 +92,55 @@ fn a_comment_on_either_side_lands_on_that_side(cx: &mut TestAppContext) {
         cx.update(|cx| review_read::review_note_sides(kagan.read(cx))),
         vec![(DiffSide::Old, 2), (DiffSide::New, 2)]
     );
+
+    wait_until(cx, |cx| shows(cx, window, "review-remove-0"));
+    wait_until(cx, |cx| shows(cx, window, "review-remove-1"));
+    let old = bounds_of(cx, window, "review-remove-0");
+    let new = bounds_of(cx, window, "review-remove-1");
+    let right = bounds_of(cx, window, "comment-New-2").origin.x;
+    assert!(
+        old.origin.x + old.size.width <= new.origin.x,
+        "the old note ends at {} and the new note starts at {}",
+        old.origin.x + old.size.width,
+        new.origin.x
+    );
+    assert!(
+        new.origin.x >= right,
+        "the new note starts at {} under the new column at {right}",
+        new.origin.x
+    );
+}
+
+#[gpui_kit::test]
+fn a_comment_on_an_unchanged_line_stays_drawn_in_both_layouts(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (_thread, repo) = repo_thread(cx, window, data.path());
+    two_changes(cx, window, &repo);
+    cx.simulate_window_resize(window, size(px(2000.), px(900.)));
+    cx.run_until_parked();
+    click(cx, window, "change-notes.txt");
+    wait_until(cx, |cx| shows(cx, window, "comment-New-1"));
+    click(cx, window, "review-split");
+    wait_until(cx, |cx| !tops_differ(cx, window));
+
+    // An unchanged line belongs to its new side, so its old half offers no comment.
+    click(cx, window, "comment-Old-1");
+    assert!(!shows(cx, window, "review-comment-input"));
+
+    click(cx, window, "comment-New-1");
+    wait_until(cx, |cx| shows(cx, window, "review-comment-input"));
+    cx.simulate_input(window, "the line that stays");
+    cx.run_until_parked();
+    click(cx, window, "review-add-comment");
+    assert_eq!(
+        cx.update(|cx| review_read::review_note_sides(kagan.read(cx))),
+        vec![(DiffSide::New, 1)]
+    );
+    wait_until(cx, |cx| shows(cx, window, "review-remove-0"));
+
+    cx.simulate_keystrokes(window, &chord("ToggleSplit"));
+    wait_until(cx, |cx| tops_differ(cx, window));
+    assert!(shows(cx, window, "review-remove-0"));
 }
 
 #[gpui_kit::test]

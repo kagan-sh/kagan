@@ -1,24 +1,34 @@
+use std::ops::Range;
+
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, IntoElement, ParentElement as _, Pixels, Styled as _, div, px,
 };
 use kg_domain::{DiffLine, DiffSide};
 
-use super::lines::{GUTTER, fold_key, line_fade, line_key, line_width};
+use super::lines::{GUTTER, ROW_HEIGHT, fold_key, line_fade, line_key, line_width};
 use super::rows::{ReviewRow, SplitRow, split_rows};
 use crate::kagan::Kagan;
 
 /// The narrowest a code column may be, in the theme's mono columns, before the file draws inline.
 const MIN_COLUMNS: usize = 40;
 const INSET: f32 = 4.;
-const ROW: gpui_kit::Rems = gpui_kit::rems(1.125);
 
-type SideLine<'a> = (
-    DiffSide,
-    u32,
-    &'a DiffLine,
-    Option<&'a std::ops::Range<usize>>,
-);
+// One half of a drawn row: the side it paints, its number on that side, and the line they come from.
+#[derive(Clone, Copy)]
+struct SideLine<'a> {
+    side: DiffSide,
+    number: u32,
+    line: &'a DiffLine,
+    changed: Option<&'a Range<usize>>,
+}
+
+impl SideLine<'_> {
+    /// Only a line's canonical side takes a comment, so a note always has a half in both layouts.
+    fn commentable(self) -> bool {
+        line_key(self.line) == Some((self.side, self.number))
+    }
+}
 
 impl Kagan {
     /// The review's width rule: under 640 points the file and its tree take turns.
@@ -67,24 +77,22 @@ impl Kagan {
             SplitRow::Pair { old, new } => {
                 let column = px(self.review_body_width() / 2.);
                 let marked = self.pair_marked(rows, old, new);
-                v_flex()
+                h_flex()
                     .w_full()
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_stretch()
-                            .child(self.split_half(rows, old, DiffSide::Old, column, marked, cx))
-                            .child(div().w_px().flex_none().bg(cx.theme().border))
-                            .child(self.split_half(rows, new, DiffSide::New, column, marked, cx)),
-                    )
-                    .children(
-                        old.and_then(|at| side_of(rows, at, DiffSide::Old))
-                            .map(|(side, number, _, _)| self.inline_comments(side, number, cx)),
-                    )
-                    .children(
-                        new.and_then(|at| side_of(rows, at, DiffSide::New))
-                            .map(|(side, number, _, _)| self.inline_comments(side, number, cx)),
-                    )
+                    .items_stretch()
+                    .child(self.split_side(
+                        old.and_then(|at| side_of(rows, at, DiffSide::Old)),
+                        column,
+                        marked,
+                        cx,
+                    ))
+                    .child(div().w_px().flex_none().bg(cx.theme().border))
+                    .child(self.split_side(
+                        new.and_then(|at| side_of(rows, at, DiffSide::New)),
+                        column,
+                        marked,
+                        cx,
+                    ))
                     .into_any_element()
             }
         }
@@ -133,52 +141,29 @@ impl Kagan {
             self.screen.review().is_some_and(|review| {
                 review.selecting.is_some() || review.match_row == Some(index)
             }) || self.cursor_on(line);
-        v_flex()
+        let side = |side: DiffSide, number: u32| SideLine {
+            side,
+            number,
+            line,
+            changed: None,
+        };
+        h_flex()
             .w_full()
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_stretch()
-                    .child(self.split_side(
-                        line.old.map(|number| (DiffSide::Old, number, line, None)),
-                        column,
-                        marked,
-                        cx,
-                    ))
-                    .child(div().w_px().flex_none().bg(cx.theme().border))
-                    .child(self.split_side(
-                        line.new.map(|number| (DiffSide::New, number, line, None)),
-                        column,
-                        marked,
-                        cx,
-                    )),
-            )
-            .child(line.old.map_or_else(
-                || div().into_any_element(),
-                |number| self.inline_comments(DiffSide::Old, number, cx),
+            .items_stretch()
+            .child(self.split_side(
+                line.old.map(|number| side(DiffSide::Old, number)),
+                column,
+                marked,
+                cx,
             ))
-            .child(line.new.map_or_else(
-                || div().into_any_element(),
-                |number| self.inline_comments(DiffSide::New, number, cx),
+            .child(div().w_px().flex_none().bg(cx.theme().border))
+            .child(self.split_side(
+                line.new.map(|number| side(DiffSide::New, number)),
+                column,
+                marked,
+                cx,
             ))
             .into_any_element()
-    }
-
-    fn split_half(
-        &self,
-        rows: &[ReviewRow],
-        at: Option<usize>,
-        side: DiffSide,
-        column: Pixels,
-        marked: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.split_side(
-            at.and_then(|at| side_of(rows, at, side)),
-            column,
-            marked,
-            cx,
-        )
     }
 
     fn split_side(
@@ -188,18 +173,37 @@ impl Kagan {
         marked: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some((side, number, line, changed)) = line else {
-            return div().flex_1().min_w_0().h(ROW).into_any_element();
+        let Some(line) = line else {
+            return div().flex_1().min_w_0().h(ROW_HEIGHT).into_any_element();
         };
-        let width = line_width(&line.text, cx);
-        let fade = line_fade(width, column, cx);
-        div()
-            .relative()
+        let fade = if self.layout.review.wrap {
+            None
+        } else {
+            line_fade(line_width(&line.line.text, cx), column, cx)
+        };
+        v_flex()
             .flex_1()
             .min_w_0()
-            .overflow_hidden()
-            .child(self.review_cell(side, number, line, changed, marked, cx))
-            .children(fade)
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(self.review_cell(
+                        line.side,
+                        line.number,
+                        line.line,
+                        line.changed,
+                        marked,
+                        cx,
+                    ))
+                    .children(fade),
+            )
+            .children(
+                line.commentable()
+                    .then(|| self.comments_under(line.side, line.number, cx)),
+            )
             .into_any_element()
     }
 
@@ -244,7 +248,12 @@ fn side_of(rows: &[ReviewRow], index: usize, side: DiffSide) -> Option<SideLine<
         DiffSide::Old => line.old,
         DiffSide::New => line.new,
     }?;
-    Some((side, number, line, changed.as_ref()))
+    Some(SideLine {
+        side,
+        number,
+        line,
+        changed: changed.as_ref(),
+    })
 }
 
 pub(super) fn split_row_of(rows: &[ReviewRow], canonical: usize) -> Option<usize> {

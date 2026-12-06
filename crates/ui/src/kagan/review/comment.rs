@@ -201,9 +201,38 @@ impl Kagan {
         let Some(review) = self.screen.review() else {
             return div().into_any_element();
         };
-        let Some(notes) = self.review_drafts.0.get(&review.thread) else {
+        let Some(notes) = self.notes(side, number, cx) else {
             return div().into_any_element();
         };
+        v_flex()
+            .relative()
+            .left(-review.scroll.offset().x)
+            .w(review.scroll.bounds().size.width)
+            .pl(super::lines::GUTTER)
+            .child(notes)
+            .into_any_element()
+    }
+
+    pub(super) fn comments_under(
+        &self,
+        side: DiffSide,
+        number: u32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(notes) = self.notes(side, number, cx) else {
+            return div().into_any_element();
+        };
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .pl(super::lines::GUTTER)
+            .child(notes)
+            .into_any_element()
+    }
+
+    fn notes(&self, side: DiffSide, number: u32, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let review = self.screen.review()?;
+        let notes = self.review_drafts.0.get(&review.thread)?;
         let matching = |note: &DiffNote| {
             note.scope == review.scope
                 && note.path == review.path
@@ -215,14 +244,8 @@ impl Kagan {
             .and_then(|index| notes.pending.get(index))
             .filter(|draft| matching(&draft.note));
         if draft.is_none() && !notes.saved.iter().any(matching) {
-            return div().into_any_element();
+            return None;
         }
-        let mut panel = v_flex()
-            .relative()
-            .left(-review.scroll.offset().x)
-            .w(review.scroll.bounds().size.width)
-            .pl(super::lines::GUTTER)
-            .gap_1();
         let mut list = v_flex();
         for (index, note) in notes.saved.iter().enumerate().filter(|(_, note)| {
             note.scope == review.scope
@@ -265,7 +288,7 @@ impl Kagan {
                     )),
             );
         }
-        panel = panel.child(
+        let mut panel = v_flex().gap_1().child(
             div()
                 .max_h(COMMENT_ROW * 3.)
                 .ui_container()
@@ -278,7 +301,7 @@ impl Kagan {
         if let Some(draft) = draft {
             panel = panel.child(Self::comment_draft(draft, cx));
         }
-        panel.into_any_element()
+        Some(panel.into_any_element())
     }
 
     fn comment_draft(draft: &Draft, cx: &mut Context<Self>) -> AnyElement {

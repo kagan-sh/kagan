@@ -14,8 +14,10 @@ use super::Kagan;
 use super::rows::ReviewRow;
 
 const LINE_FADE_WIDTH: gpui_kit::Pixels = gpui_kit::px(24.);
-const LINE_FADE_HEIGHT: gpui_kit::Rems = gpui_kit::rems(1.125);
 const GUTTER_TINT: f32 = 0.09;
+
+// One line of code, shared by the inline row and the side-by-side halves.
+pub(super) const ROW_HEIGHT: gpui_kit::Rems = gpui_kit::rems(1.125);
 
 pub(super) const GUTTER: gpui_kit::Pixels = gpui_kit::px(60.);
 
@@ -157,51 +159,59 @@ impl Kagan {
         let background = color.map(|color| color.opacity(0.10));
         let width = line_width(&line.text, cx);
         let wrap = self.layout.review.wrap;
+        // A line has one comment target: its canonical side. The other half of a side-by-side
+        // unchanged row draws its number and takes no comment, so no note can land where only
+        // the two-column view could draw it.
+        let commentable = line_key(line) == Some((side, number));
         let mut row = h_flex()
             .when(!wrap, |row| row.min_w(width))
             .when(wrap, |row| row.w_full().min_w_0())
             .font_family(cx.theme().mono_font_family.clone())
             .group("review-line")
-            .when(!wrap, |row| row.h(gpui_kit::rems(1.125)))
+            .when(!wrap, |row| row.h(ROW_HEIGHT))
             .text_size(px(crate::theme::type_mono(cx)))
-            .line_height(gpui_kit::rems(1.125))
+            .line_height(ROW_HEIGHT)
             .id(ElementId::Name(
                 format!("review-line-{side:?}-{number}").into(),
             ))
-            .on_mouse_down(
-                gpui_kit::MouseButton::Left,
-                cx.listener(move |this, _, _, _| {
-                    if let Some(review) = this.screen.review_mut() {
-                        review.drag = Some((side, number));
-                    }
-                }),
-            )
-            .on_mouse_up(
-                gpui_kit::MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
-                    let start = this
-                        .screen
-                        .review_mut()
-                        .and_then(|review| review.drag.take());
-                    if let Some((anchor_side, anchor)) = start
-                        .filter(|(anchor_side, anchor)| *anchor_side == side && *anchor != number)
-                    {
-                        this.begin_comment(
-                            anchor_side,
-                            anchor.min(number),
-                            anchor.max(number),
-                            window,
-                            cx,
-                        );
-                    }
-                }),
-            )
+            .when(commentable, |row| {
+                row.on_mouse_down(
+                    gpui_kit::MouseButton::Left,
+                    cx.listener(move |this, _, _, _| {
+                        if let Some(review) = this.screen.review_mut() {
+                            review.drag = Some((side, number));
+                        }
+                    }),
+                )
+                .on_mouse_up(
+                    gpui_kit::MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        let start = this
+                            .screen
+                            .review_mut()
+                            .and_then(|review| review.drag.take());
+                        if let Some((anchor_side, anchor)) =
+                            start.filter(|(anchor_side, anchor)| {
+                                *anchor_side == side && *anchor != number
+                            })
+                        {
+                            this.begin_comment(
+                                anchor_side,
+                                anchor.min(number),
+                                anchor.max(number),
+                                window,
+                                cx,
+                            );
+                        }
+                    }),
+                )
+            })
             .when(!wrap, gpui_kit::Styled::whitespace_nowrap)
             .items_start()
             .flex_shrink_0()
             .when_some(background, gpui_kit::Styled::bg)
             .when(marked, |row| row.border_1().border_color(cx.theme().ring));
-        row = row.child(Self::review_gutter(side, number, color, cx));
+        row = row.child(Self::review_gutter(side, number, color, commentable, cx));
         let spans = self.screen.review().map_or(Vec::new(), |review| {
             review.syntax.spans(side, number).to_vec()
         });
@@ -217,13 +227,13 @@ impl Kagan {
         side: kg_domain::DiffSide,
         number: u32,
         color: Option<gpui_kit::Hsla>,
+        commentable: bool,
         cx: &mut Context<Kagan>,
     ) -> AnyElement {
-        h_flex()
+        let mut gutter = h_flex()
             .id(ElementId::Name(format!("comment-{side:?}-{number}").into()))
-            .ui_observe_as(Facts::button("Add comment"))
             .w(GUTTER)
-            .h(gpui_kit::rems(1.125))
+            .h(ROW_HEIGHT)
             .flex_shrink_0()
             .items_center()
             .pr_2()
@@ -234,11 +244,9 @@ impl Kagan {
                     .bg(color.opacity(GUTTER_TINT))
                     .border_l_2()
                     .border_color(color)
-            })
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.begin_comment(side, number, number, window, cx);
-            }))
-            .child(
+            });
+        if commentable {
+            gutter = gutter.child(
                 h_flex()
                     .size_4()
                     .flex_none()
@@ -252,9 +260,21 @@ impl Kagan {
                             .xsmall()
                             .text_color(cx.theme().primary_foreground),
                     ),
-            )
-            .child(div().flex_1().text_right().child(number.to_string()))
-            .into_any_element()
+            );
+        }
+        let gutter = gutter.child(div().flex_1().text_right().child(number.to_string()));
+        if commentable {
+            gutter
+                .ui_observe_as(Facts::button("Add comment"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.begin_comment(side, number, number, window, cx);
+                }))
+                .into_any_element()
+        } else {
+            gutter
+                .ui_observe_as(Facts::label("Line number", number.to_string()))
+                .into_any_element()
+        }
     }
 }
 
@@ -327,7 +347,7 @@ pub(super) fn line_fade(
             .top_0()
             .left(edge - LINE_FADE_WIDTH)
             .w(LINE_FADE_WIDTH)
-            .h(LINE_FADE_HEIGHT)
+            .h(ROW_HEIGHT)
             .bg(gpui_kit::linear_gradient(
                 90.,
                 gpui_kit::linear_color_stop(cx.theme().background.opacity(0.), 0.),
