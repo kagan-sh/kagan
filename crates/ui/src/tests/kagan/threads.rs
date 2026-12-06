@@ -956,11 +956,7 @@ fn a_settled_toast_follows_the_archived_band(cx: &mut TestAppContext) {
     }
     cx.run_until_parked();
     let toast = bounds_of(cx, window, "toast");
-    let search = bounds_of(cx, window, "archived-search");
-    assert!(
-        toast.origin.y.as_f32() >= (search.origin.y + search.size.height).as_f32(),
-        "the stack starts under the band: {toast:?}"
-    );
+    assert_below_the_band(cx, window, &toast, &["archived-close", "archived-search"]);
 }
 
 // Skills wraps its hint above the toolbar in the corner the stack uses, so the stack starts under
@@ -1055,9 +1051,10 @@ fn assert_below_the_band(
         .map(|name| bounds_of(cx, window, name))
         .map(|bounds| (bounds.origin.y + bounds.size.height).as_f32())
         .fold(0., f32::max);
+    let gap = cx.update(|cx| crate::theme::space(crate::theme::SpaceStep::Sm, cx));
     assert!(
-        toast.origin.y.as_f32() >= lowest,
-        "the stack starts under the band: {toast:?} lowest {lowest}"
+        toast.origin.y.as_f32() >= lowest + gap,
+        "the stack starts {gap} under the band: {toast:?} lowest {lowest}"
     );
 }
 
