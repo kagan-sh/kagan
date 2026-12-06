@@ -13,8 +13,8 @@ when the output decides the next command. A nonzero exit is a failure.
 
 Use one when the work should happen later or again without the person: a morning summary, a weekly
 report, a check every few hours. The thread it starts is an ordinary kagan thread, with the same
-program, folder and approvals. Do not use one to wait for something in this thread; use
-`kg thread wait` or the inbox.
+program, folder and approvals. Do not use one to wait for something in this thread: `kg thread
+wait` blocks on it, and a child that ends arrives as a `[kagan]` message in a chat parent.
 
 ## Create one
 
