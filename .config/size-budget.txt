@@ -13,13 +13,13 @@ target 35000
 # Cost: the compact ThreadStatus adds 24 product lines on top of main (84175, after #154), in crates/ui/src/components: the shared method helpers and the compact call. The ceiling is set to the branch count, and decision 276 records it.
 # Cost: product Rust went from main's 84147 to 91967 (+7820). Decision 279 records it.
 # Cost: product Rust went from main's 92019 to 92570 (+551): the new-thread form's one column and control height, the chat's transcript rail and rhythm, its one-line box, the block indicator, one chip per option group and the searchable overlay. Decision 289 records it, and decision 290 records the chat polish's share.
-ceiling 103249
+ceiling 103543
 # Cost: product Rust went from main's 95857 to 95868 (+11): the fixed window keys the checker reads and the plugin's narrow keymap input. Decision 330 records it.
 # Cost: product Rust went from main's 92019 to 92570 (+551), of which the chat polish is the one-rail body wrapper and the row rhythm, the box's one-line start and six-line clamp, the block indicator, the chips per group and the searchable overlay. Decision 290 records it.
 allow_expect 10
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 642
-crates/ui/src/kagan/chat.rs 836
+crates/ui/src/kagan/chat.rs 925
 crates/domain/src/event.rs 624
 crates/domain/src/op/thread.rs 606
 crates/ui/src/kagan/chat/part.rs 837
@@ -28,7 +28,7 @@ crates/ui/src/kagan/chat/mode.rs 709
 crates/ui/src/kagan/threads.rs 617
 crates/ui/src/kagan/shown.rs 601
 crates/ui/src/kagan/chat/option_menu.rs 824
-crates/ui/src/kagan/chat/composer.rs 676
+crates/ui/src/kagan/chat/composer.rs 713
 # Cost: product Rust went from main's 92570 to 93081 (+511): the full-QA round's 18 screen fixes and the plugin log's own module. Decision 291 records it.
 # Cost: product Rust went from main's 92570 to 93151 (+581): review round 1's tab release word, the review's sized focus area with its scrolling cursor, the shared mono column model and Preview's per-line fade. Decision 291 records it.
 # Cost: the chat refine pass went from the merged 95619 to 95679 (+60): a tool row keeps the output line count and the diff body it used to read whole on every frame, from one diff pass. Decision 302 records it.
@@ -59,3 +59,7 @@ crates/core/src/thread/acp/mod.rs 766
 # Cost: product Rust went from main's 95857 to 97405 (+1548): the keyboard lane's third round refuses a fixed key on every surface for Set, Import and check, withholds Replace from a plugin command, puts the damaged-file notice at the top of Keyboard, sizes the context picker small, and keeps a recording's generation across recorders. Decision 337 records this round's 45.
 # Cost: product Rust went from main's 95857 to 97440 (+1583): the keyboard lane's fourth round stops a saved fixed key from binding and from hiding its owner behind a Replace, and says change or remove on a plugin command's row. Decision 338 records this round's 35.
 # Cost: the keyboard lanes add 1659 product lines on top of the merged 101590 (103249): one shortcut table for the book, Settings and the check, the macOS and Windows/Linux chords, the two-key rare chords, the macOS-only menu keys, the keymap JSON and its per-context collisions, a damaged file's defaults and reset, and a fixed key that keeps its own key everywhere. Decisions 330 to 338 record them.
+# Cost: product Rust went from main's 95857 to 95883 (+26): the chat transcript selects across rows, so the chat module names each run's order and copies on release, each block line is a selectable run, and the window mounts the kit's selection layer. Decision 341 records it.
+# Cost: product Rust went from main's 95883 to 96036 (+153): the copy ends where the release lands, a command and its output take separate order slots, the word sits under the box, and terminal blocks and selected metadata take their own selection tones. Decisions 340-342 record it.
+# Cost: product Rust went from main's 95907 to 96110 (+203): the keyboard hand-back to the draft after a copy made from a selection in the center chat, and the box's copy armed by the prompt's own text alone. Decision 343 records it.
+# Cost: the text-selection lane adds 294 product lines on top of the merged 103249 (103543): the run order a transcript selection follows across rows and blocks, the copy on release in the box, the window release that copies a page, and the theme selection colour. Decisions 339 to 343 record them.

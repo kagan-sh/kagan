@@ -1,6 +1,7 @@
 //! The rows that are words alone: a person's or agent's message, and a notice.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::base::SelectableText;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::text::TextView;
@@ -16,7 +17,7 @@ use kg_domain::{Attachment, MentionOf, Role, Timestamp};
 
 use super::work;
 use crate::kagan::controls::control;
-use crate::theme::TypeScale as _;
+use crate::theme::{TypeScale as _, quiet_ink};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -40,10 +41,13 @@ pub(super) fn message_view(
             .type_body(cx)
             .line_height(relative(1.5))
             .text_color(cx.theme().foreground)
-            .child(TextView::markdown(
-                SharedString::from(format!("chat-message-md-{id}")),
-                text.to_owned(),
-            ))
+            .child(
+                TextView::markdown(
+                    SharedString::from(format!("chat-message-md-{id}")),
+                    text.to_owned(),
+                )
+                .selection_order(super::order(id, 0, 0)),
+            )
     });
     let files = file_chips(id, attachments, cx);
     let cards = super::attach::sent(
@@ -185,8 +189,14 @@ pub(super) fn notice_view(id: u64, text: &str, cx: &mut App) -> AnyElement {
         .id(work::named("notice", id))
         .ui_observe_as(Facts::label(text.to_owned(), text.to_owned()))
         .type_small(cx)
-        .text_color(cx.theme().muted_foreground)
-        .child(text.to_owned())
+        .text_color(quiet_ink(cx))
+        .child(
+            SelectableText::new(
+                gpui_kit::ElementId::Name(format!("chat-notice-text-{id}").into()),
+                text.to_owned(),
+            )
+            .document_order(super::order(id, 0, 0)),
+        )
         .into_any_element()
 }
 

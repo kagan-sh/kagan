@@ -7,8 +7,8 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable as _, Icon, Placement, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    MouseButton, ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, PendingInteraction, ThreadOp, ThreadStatus};
@@ -288,6 +288,25 @@ fn boxed(
                 this.take_drop(paths, window, cx);
             }),
         )
+        // The box's own release copies its selection; a drag that began in the transcript is
+        // the transcript's, and it ends its own selection from there.
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|this, _, window, cx| {
+                if this.copying.pressed {
+                    this.copied_release(window, cx);
+                }
+            }),
+        )
+        // A release past the box, over the activity strip, ends its selection in the capture phase.
+        .on_mouse_up_out(
+            MouseButton::Left,
+            cx.listener(|this, _, window, cx| {
+                if this.copying.pressed {
+                    this.copied_release(window, cx);
+                }
+            }),
+        )
         .child(area(view, !shown.turn.running(), hint, cx))
         .children(super::attach::row(view, window, cx))
         .children(command_hint.map(|line| {
@@ -337,7 +356,12 @@ fn boxed(
         .into_any_element()
 }
 
-fn area(view: &ChatView, stopped: bool, hint: &str, cx: &App) -> impl IntoElement {
+fn area(
+    view: &ChatView,
+    stopped: bool,
+    hint: &str,
+    cx: &mut Context<ChatView>,
+) -> impl IntoElement {
     let value = view.prompt.read(cx).value().to_string();
     div().relative().overflow_hidden().pb_2().child(
         div()
@@ -351,6 +375,11 @@ fn area(view: &ChatView, stopped: bool, hint: &str, cx: &App) -> impl IntoElemen
                 focus: Some(view.prompt.read(cx).focus_handle(cx)),
                 hint: Some(hint.into()),
             })
+            // A press on the words arms the copy; a press on Send or a chip is not a selection.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.pressed_in_box()),
+            )
             .child(
                 Textarea::new(&view.prompt)
                     .bordered(false)
@@ -631,7 +660,8 @@ fn end_line(view: &ChatView, cx: &App) -> String {
 fn context_row(view: &ChatView, cx: &App) -> Option<AnyElement> {
     let branch = view.place(cx).and_then(|(_, branch)| branch);
     let usage = view.transcript.usage;
-    if branch.is_none() && usage.is_none() {
+    let copied = view.copying.said.is_some();
+    if branch.is_none() && usage.is_none() && !copied {
         return None;
     }
     Some(
@@ -654,6 +684,13 @@ fn context_row(view: &ChatView, cx: &App) -> Option<AnyElement> {
                     .into_any_element()
             }))
             .child(div().flex_1())
+            .children(copied.then(|| {
+                div()
+                    .id("chat-copied")
+                    .ui_observe_as(Facts::label("Copied", "Copied"))
+                    .child("Copied")
+                    .into_any_element()
+            }))
             .children(usage.map(|(used, size)| usage_gauge(used, size)))
             .into_any_element(),
     )

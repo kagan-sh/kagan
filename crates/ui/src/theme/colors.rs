@@ -136,6 +136,31 @@ pub(crate) fn added(cx: &App) -> Hsla {
     token_color(state.read(cx).palette.added())
 }
 
+// The kit paints a selection at up to 30%, which takes the muted ink under 4.5:1 in both modes;
+// metadata text takes a step toward the ink, so it still reads while the wash is over it.
+pub(crate) fn quiet_ink(cx: &App) -> Hsla {
+    token_color(quiet_ink_of(&ThemeState::global(cx).read(cx).palette))
+}
+
+// 65% muted and 35% ink: the step that keeps the text at 4.5:1 on the kit's 30% selection wash.
+pub(super) fn quiet_ink_of(palette: &kg_domain::Palette) -> Color {
+    let channel = |shift: u32| {
+        let value = |color: Color| (color.rgb() >> shift) & 0xff;
+        (value(palette.muted) * 65 + value(palette.ink) * 35) / 100
+    };
+    Color::new(channel(16) << 16 | channel(8) << 8 | channel(0))
+}
+
+// A terminal fill is dark in both modes, where the accent wash turns brown and barely moves it:
+// a block of terminal colours selects in the terminal's own foreground instead.
+pub(crate) fn terminal_selection(cx: &App) -> Hsla {
+    terminal_selection_of(&ThemeState::global(cx).read(cx).palette.terminal())
+}
+
+pub(super) fn terminal_selection_of(terminal: &kg_domain::TerminalColors) -> Hsla {
+    token_color(terminal.fg).alpha(0.28)
+}
+
 pub(crate) fn terminal_color(color: kg_core::Color, cx: &App) -> Hsla {
     let state = ThemeState::global(cx);
     let terminal = state.read(cx).palette.terminal();

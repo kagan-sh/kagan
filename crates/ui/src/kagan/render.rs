@@ -1,20 +1,23 @@
 use super::ask_form;
 use super::{
-    AddProject, CONTEXT, CloseActivityLog, DismissLeftOverlay, DismissRightOverlay, Kagan,
-    NewTheme, OpenThemes, Shown, commands, settings, web_panel,
+    AddProject, CONTEXT, ChatView, CloseActivityLog, DismissLeftOverlay, DismissRightOverlay,
+    Kagan, NewTheme, OpenThemes, Shown, commands, settings, web_panel,
 };
 use super::{archived, layout, overlays, right, screen, surface};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
+use crate::kagan::toast::Toast;
 use crate::ui_observe::UiObserveExt as _;
+use gpui_kit::base::{TextSelection, TextSelectionLayer};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::h_flex;
 use gpui_kit::component::resizable::{ResizablePanel, h_resizable, resizable_panel};
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, MouseButton, MouseUpEvent,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
+    div, px,
 };
 use kg_domain::{Op, ThemeOp};
 
@@ -44,6 +47,60 @@ impl Kagan {
         web_panel::sync(self, cx);
     }
 
+    // A copy ends at the window's release, not at the edge of the panel that owns the words: a
+    // drag that runs past the transcript or the box still copies, and a page's own words do too.
+    fn copy_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A chat's transcript and box end their own selection, on either side of their edges;
+        // the window's release is what copies a page that has no box of its own.
+        if matches!(self.screen.current(), screen::Center::Work(Shown::Chat(_))) {
+            return;
+        }
+        if TextSelection::has_selection(window, cx) {
+            let text = TextSelection::selected_text(window, cx);
+            Self::copied(text, None, cx);
+        }
+    }
+
+    // Copy on select writes the clipboard once, under the terminal's switch. A chat says the word
+    // by its box; a page with no box of its own keeps the toast, unless an Undo is waiting.
+    pub(super) fn copied(text: String, note: Option<WeakEntity<ChatView>>, cx: &mut Context<Self>) {
+        // A drag that ends past the last word carries the line's newline; copied text is words.
+        let mut text = text;
+        text.truncate(text.trim_end_matches('\n').len());
+        if text.trim().is_empty() {
+            return;
+        }
+        let setting = layout::read::<bool>(kg_domain::prefs::TERMINAL_COPY_ON_SELECT, cx);
+        let kagan = cx.weak_entity();
+        cx.spawn(async move |_, cx| {
+            if !setting.await.ok().flatten().unwrap_or(true) {
+                return;
+            }
+            cx.update(|cx| {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+                match note {
+                    Some(note) => {
+                        _ = note.update(cx, ChatView::say_copied);
+                    }
+                    None => {
+                        _ = kagan.update(cx, |kagan, cx| {
+                            if kagan
+                                .toast
+                                .as_ref()
+                                .is_none_or(|toast| toast.undo.is_empty())
+                            {
+                                kagan.show_toast(Toast::said("Copied".to_owned()), cx);
+                            }
+                        });
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+impl Kagan {
     pub(super) fn shown_plugin_views(&self, cx: &App) -> Vec<gpui_kit::EntityId> {
         let mut ids = Vec::new();
         let full = self.right.fill == right::Fill::Window && self.panes.right;
@@ -187,6 +244,13 @@ impl Render for Kagan {
             .on_action(commands::open_saved_prompts)
             .on_action(|_: &settings::NextItem, window, cx| window.focus_next(cx))
             .on_action(|_: &settings::PreviousItem, window, cx| window.focus_prev(cx))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, window, cx| this.copy_selection(window, cx)),
+            )
+            // The kit's window selection: one layer for the window, painted before the content it
+            // lets the person select.
+            .child(TextSelectionLayer)
             .child(self.title_bar(window, cx))
             .child(window_body(self, columns, window, cx))
             .child(self.activity_strip(window, cx))

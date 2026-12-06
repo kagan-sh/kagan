@@ -3,7 +3,8 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::Undo;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, ClipboardItem, ElementId, Entity, ExternalPaths,
-    FileDropEvent, Focusable as _, Image, ImageFormat, InputEvent as _, TestAppContext,
+    FileDropEvent, Focusable as _, Image, ImageFormat, InputEvent as _, Modifiers, TestAppContext,
+    point, px,
 };
 use kg_domain::{
     Attachment, Event, EventKind, InteractionOption, Link, Op, OptionRole, PendingInteraction,
@@ -1270,6 +1271,401 @@ fn a_draft_waits_for_its_thread_across_a_switch(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-prompt").as_deref() == Some("keep me!")
     });
+}
+
+// The draft's own words, selected by a drag and let go: the clipboard takes them and one calm
+// word says so, while the switch stays on.
+#[gpui_kit::test]
+fn releasing_a_drag_over_the_draft_copies_it_and_says_so(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "copy me");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me")
+    });
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    drag_over_draft(cx, window);
+
+    wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
+    assert!(shows(cx, window, "chat-copied"));
+    assert_eq!(
+        value_of(cx, window, "chat-copied").as_deref(),
+        Some("Copied")
+    );
+    assert!(!shows(cx, window, "toast"), "the row says it, not a toast");
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("copy me"),
+        "the draft survived the release"
+    );
+}
+
+#[gpui_kit::test]
+fn the_copy_on_select_switch_off_leaves_the_clipboard_alone(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "copy me");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me")
+    });
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    set_preference(
+        cx,
+        kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
+        serde_json::json!(false),
+    );
+    drag_over_draft(cx, window);
+    cx.run_until_parked();
+    assert_eq!(
+        clipboard(cx).as_deref(),
+        Some("before"),
+        "the switch is off"
+    );
+    assert!(
+        !shows(cx, window, "toast") && !shows(cx, window, "chat-copied"),
+        "nothing was copied to say"
+    );
+
+    // The same drag copies once the switch is back on, so the gate, not the drag, kept it quiet.
+    set_preference(
+        cx,
+        kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
+        serde_json::json!(true),
+    );
+    drag_over_draft(cx, window);
+    wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
+}
+
+fn drag_over_draft(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    let bounds = bounds_of(cx, window, "chat-prompt");
+    let y = bounds.origin.y + px(8.);
+    press(
+        cx,
+        window,
+        point(bounds.origin.x + px(2.), y),
+        1,
+        Modifiers::default(),
+    );
+    drag_to(cx, window, point(bounds.right() - px(2.), y));
+    release(
+        cx,
+        window,
+        point(bounds.right() - px(2.), y),
+        1,
+        Modifiers::default(),
+    );
+}
+
+// A drag across the transcript takes the words of a message and a tool's output, in reading
+// order, as plain text: the message's `code` arrives without its backticks.
+#[gpui_kit::test]
+fn a_drag_across_the_transcript_copies_its_words_in_reading_order(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::Completed,
+                "Ran command",
+                Some(serde_json::json!({"command": "ls"})),
+                Some("line one\nline two"),
+            ),
+            message("m1", "Use `cargo t` here"),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    drag_across_transcript(cx, window);
+
+    wait_until(cx, |cx| {
+        clipboard(cx).is_some_and(|text| text.contains("line two"))
+    });
+    assert_eq!(
+        clipboard(cx).as_deref(),
+        Some("line one\nline two\nUse cargo t here"),
+        "the output then the message, as the transcript reads"
+    );
+    assert!(shows(cx, window, "chat-copied"));
+    assert_eq!(
+        value_of(cx, window, "chat-copied").as_deref(),
+        Some("Copied")
+    );
+}
+
+// The kit takes the keyboard to select the transcript's words, so the copy hands it back to the
+// draft: the next keystrokes land there instead of being dropped.
+#[gpui_kit::test]
+fn a_transcript_copy_leaves_the_keyboard_in_the_prompt(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![
+            tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::Completed,
+                "Ran command",
+                Some(serde_json::json!({"command": "ls"})),
+                Some("line one\nline two"),
+            ),
+            message("m1", "Use `cargo t` here"),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "and then");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("and then")
+    });
+
+    drag_across_transcript(cx, window);
+
+    wait_until(cx, |cx| {
+        clipboard(cx).is_some_and(|text| text.contains("line two"))
+    });
+    assert_eq!(
+        focused_of(cx, window, "chat-prompt"),
+        Some(true),
+        "the keyboard came back to the draft"
+    );
+    cx.simulate_input(window, " more");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("and then more")
+    });
+}
+
+// Send is not a selection gesture: a press there copies nothing, even with the draft's words
+// selected, because only the prompt's own text arms the copy.
+#[gpui_kit::test]
+fn pressing_send_copies_no_part_of_the_draft(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "copy me");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me")
+    });
+    cx.simulate_keystrokes(window, "shift-home");
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    let send = bounds_of(cx, window, "chat-send");
+    let strip = bounds_of(cx, window, "activity-strip");
+    let start = send.center();
+    let end = point(strip.origin.x + px(20.), strip.origin.y + px(8.));
+    press(cx, window, start, 1, Modifiers::default());
+    drag_to(cx, window, end);
+    release(cx, window, end, 1, Modifiers::default());
+
+    cx.run_until_parked();
+    assert_eq!(
+        clipboard(cx).as_deref(),
+        Some("before"),
+        "Send is not a selection"
+    );
+    assert!(!shows(cx, window, "chat-copied"), "and says nothing");
+}
+
+// The command's lines all come before its output's, even though the two blocks sit in one row:
+// their shared row is what once let the kit sort them at random.
+#[gpui_kit::test]
+fn a_command_copies_before_its_output(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::Completed,
+            "Ran command",
+            Some(serde_json::json!({"command": "printf one\necho two"})),
+            Some("first output\nsecond output"),
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-command-1"));
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    let from = bounds_of(cx, window, "chat-command-1");
+    let to = bounds_of(cx, window, "chat-terminal-1");
+    let start = point(from.origin.x + px(10.), from.origin.y + px(6.));
+    let end = point(to.right() - px(10.), to.bottom() - px(6.));
+    press(cx, window, start, 1, Modifiers::default());
+    drag_to(cx, window, end);
+    release(cx, window, end, 1, Modifiers::default());
+
+    wait_until(cx, |cx| {
+        clipboard(cx).is_some_and(|text| text.contains("second output"))
+    });
+    assert_eq!(
+        clipboard(cx).as_deref(),
+        Some("printf one\necho two\nfirst output\nsecond output")
+    );
+}
+
+// The release ends the gesture, not the panel's hitbox: dragged past the transcript and let go
+// over the activity strip, the words still copy.
+#[gpui_kit::test]
+fn a_transcript_drag_released_over_the_activity_strip_copies_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::Completed,
+                "Ran command",
+                Some(serde_json::json!({"command": "ls"})),
+                Some("line one\nline two"),
+            ),
+            message("m1", "Use cargo t here"),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    let from = bounds_of(cx, window, "chat-terminal-1");
+    let strip = bounds_of(cx, window, "activity-strip");
+    let start = point(from.origin.x + px(10.), from.origin.y + px(6.));
+    let end = point(strip.origin.x + px(20.), strip.origin.y + px(8.));
+    press(cx, window, start, 1, Modifiers::default());
+    drag_to(cx, window, end);
+    release(cx, window, end, 1, Modifiers::default());
+
+    wait_until(cx, |cx| {
+        clipboard(cx).is_some_and(|text| text.contains("line two"))
+    });
+    assert_eq!(
+        clipboard(cx).as_deref(),
+        Some("line one\nline two\nUse cargo t here")
+    );
+}
+
+// A release over the prompt box still copies the transcript above it, where a release used to
+// stop at the box's own hitbox and strand the highlight.
+#[gpui_kit::test]
+fn a_transcript_drag_released_over_the_prompt_box_copies_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, vec![message("m1", "Use cargo t here")]);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    let from = bounds_of(cx, window, "chat-message-1");
+    let boxed = bounds_of(cx, window, "chat-box");
+    let start = point(from.origin.x, from.origin.y + px(6.));
+    let end = point(boxed.origin.x + px(40.), boxed.origin.y + px(20.));
+    press(cx, window, start, 1, Modifiers::default());
+    drag_to(cx, window, end);
+    release(cx, window, end, 1, Modifiers::default());
+
+    wait_until(cx, |cx| {
+        clipboard(cx).as_deref() == Some("Use cargo t here")
+    });
+}
+
+// The box's own selection survives a release past its edge, over the activity strip.
+#[gpui_kit::test]
+fn a_draft_drag_released_over_the_activity_strip_copies_it(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "copy me");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me")
+    });
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    let from = bounds_of(cx, window, "chat-prompt");
+    let strip = bounds_of(cx, window, "activity-strip");
+    let start = point(from.origin.x + px(2.), from.origin.y + px(8.));
+    let end = point(strip.origin.x + px(20.), strip.origin.y + px(8.));
+    press(cx, window, start, 1, Modifiers::default());
+    drag_to(cx, window, end);
+    release(cx, window, end, 1, Modifiers::default());
+
+    wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
+    assert!(shows(cx, window, "chat-copied"));
+}
+
+#[gpui_kit::test]
+fn the_transcript_copies_nothing_while_the_switch_is_off(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::Completed,
+                "Ran command",
+                Some(serde_json::json!({"command": "ls"})),
+                Some("line one\nline two"),
+            ),
+            message("m1", "Use `cargo t` here"),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+    set_preference(
+        cx,
+        kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
+        serde_json::json!(false),
+    );
+
+    drag_across_transcript(cx, window);
+    cx.run_until_parked();
+    assert_eq!(
+        clipboard(cx).as_deref(),
+        Some("before"),
+        "the switch is off"
+    );
+    assert!(!shows(cx, window, "toast"), "nothing was copied to say");
+    assert!(
+        !shows(cx, window, "chat-copied"),
+        "nothing was copied to say"
+    );
+}
+
+// From a tool's first output line down past the message that follows it, in one held press: the
+// tool draws first here, as a turn's work does before its answer.
+fn drag_across_transcript(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    let from = bounds_of(cx, window, "chat-terminal-1");
+    let to = bounds_of(cx, window, "chat-message-2");
+    let (start, end) = (
+        point(from.origin.x + px(10.), from.origin.y + px(6.)),
+        point(to.right() - px(10.), to.origin.y + px(6.)),
+    );
+    press(cx, window, start, 1, Modifiers::default());
+    drag_to(cx, window, end);
+    release(cx, window, end, 1, Modifiers::default());
+}
+
+fn clipboard(cx: &mut TestAppContext) -> Option<String> {
+    cx.update(|cx| cx.read_from_clipboard())
+        .and_then(|item| item.text())
 }
 
 #[gpui_kit::test]
