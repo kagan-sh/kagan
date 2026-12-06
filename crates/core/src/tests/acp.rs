@@ -3418,6 +3418,33 @@ async fn a_send_while_the_reply_ends_waits_behind_the_message_already_waiting(
 }
 
 #[gpui_kit::test]
+async fn a_turn_that_runs_keeps_the_waiting_messages_in_order(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_guard"], &[holding(), turn(&["b"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    said(&id, "two", cx).await;
+    said(&id, "three", cx).await;
+    // A session that opens, or a turn end that arrives late, drains while "one" still runs.
+    let drain = cx.update(|cx| {
+        let this = fixture.workspace.downgrade();
+        let id = id.clone();
+        cx.spawn(async move |cx| crate::thread::queue::drain(&this, &id, cx).await)
+    });
+    drain.await;
+    assert_eq!(
+        waiting(&rows(&id, cx).await),
+        ["two", "three"],
+        "the running turn keeps the queue in order"
+    );
+    op(Op::Thread(ThreadOp::Cancel { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_users(&id, &["one", "two", "three"], cx).await;
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
 async fn steering_a_waiting_message_with_no_turn_changes_nothing_when_it_is_refused(
     cx: &mut TestAppContext,
 ) {
