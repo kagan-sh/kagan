@@ -786,7 +786,6 @@ async fn settle(id: &ThreadId, timeout_ms: u64, cx: &mut TestAppContext) -> Wait
     )
 }
 
-#[cfg(unix)]
 fn outcome(result: &OpResult) -> WaitOutcome {
     let OpResult::Wait(outcome) = result else {
         panic!("wait returned {result:?}");

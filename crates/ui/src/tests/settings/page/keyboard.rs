@@ -469,7 +469,7 @@ fn a_stale_recorder_timer_does_not_finish_a_new_recording_early(cx: &mut TestApp
 #[gpui_kit::test]
 fn reset_this_context_drops_only_that_context(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    for (action, key) in [("NewThread", "secondary-j"), ("NewSavedPrompt", "f9")] {
+    for (action, key) in [("NewThread", "alt-j"), ("NewSavedPrompt", "f9")] {
         run_op(
             cx,
             Op::Keymap(KeymapOp::Set {

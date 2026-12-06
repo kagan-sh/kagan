@@ -8,9 +8,9 @@ use super::use_environment;
 use super::{height_of, install_pair, origin_x, origin_y, wide, width_of};
 #[cfg(unix)]
 use super::{plugin_agent, wait_for_plugin};
-use crate::tests::kagan::{click, open_with_plugins_then, run_shell, shows, value_of, wait_until};
+use crate::tests::kagan::{click, open_with_plugins_then, run_shell, shows, wait_until};
 #[cfg(unix)]
-use crate::tests::kagan::{label, open, thread_record};
+use crate::tests::kagan::{label, open, thread_record, value_of};
 use crate::tests::sidebar::layout::focus_row;
 
 #[cfg(unix)]

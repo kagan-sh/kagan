@@ -434,7 +434,7 @@ async fn a_saved_prompt_key_cannot_take_a_fixed_key(cx: &mut TestAppContext) {
         .iter()
         .find(|key| key.name == "Quit kagan")
         .expect("Quit is a fixed key");
-    let chord = quit.chord(KeyPlatform::Mac).to_owned();
+    let chord = quit.chord(KeyPlatform::host()).to_owned();
 
     let refused = op(
         Op::Keymap(KeymapOp::Set {

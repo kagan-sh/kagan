@@ -3,7 +3,6 @@ use std::path::Path;
 
 use gpui_kit::{AppContext as _, TestAppContext};
 
-#[cfg(unix)]
 use kg_core::Workspace;
 use kg_domain::{Op, PluginOp};
 
@@ -14,6 +13,7 @@ use crate::tests::kagan::{grid_text, thread_record};
 use crate::tests::kagan::{shows, value_of, wait_until};
 
 // The ask with its program list loaded, which is when Build plugin can start anything.
+#[cfg(unix)]
 fn ready(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) -> bool {
     shows(cx, window, "plugin-ask") && shows(cx, window, "program-list")
 }
@@ -32,25 +32,29 @@ fn the_start_op_opens_the_ask(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn new_plugin_opens_the_ask_and_starts_nothing(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+    let (kagan, window, _data) = open(cx);
     click(cx, window, "plugins-add");
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     assert_eq!(focused_of(cx, window, "plugin-ask"), Some(true));
     assert_eq!(label(cx, window, "start-prompt"), "New plugin in Personal");
     assert_eq!(label(cx, window, "start"), "Build plugin");
-    assert_eq!(
-        crate::tests::kagan::disabled(cx, window, "start"),
-        Some(false)
-    );
+    // A program of the test's own, so Start is on where no agent is installed.
+    set_program(cx, window, &kagan, "kagan-test-agent");
+    wait_until(cx, |cx| {
+        crate::tests::kagan::disabled(cx, window, "start") == Some(false)
+    });
     assert!(!shows(cx, window, "plugin-ask-note"));
     assert_eq!(thread_count(cx), 0);
 }
 
 #[gpui_kit::test]
 fn build_plugin_says_what_to_type_and_starts_nothing(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+    let (kagan, window, _data) = open(cx);
     click(cx, window, "plugins-add");
-    wait_until(cx, |cx| ready(cx, window));
+    // A program of the test's own, so Start is on where no agent is installed.
+    set_program(cx, window, &kagan, "kagan-test-agent");
+    click(cx, window, "plugin-ask");
+    wait_until(cx, |cx| focused_of(cx, window, "plugin-ask") == Some(true));
     click(cx, window, "start");
     wait_until(cx, |cx| shows(cx, window, "plugin-ask-note"));
     assert_eq!(
@@ -177,7 +181,7 @@ fn the_plugin_ask_never_shows_the_skill_fork_note(cx: &mut TestAppContext) {
 fn the_ask_holds_the_form_column_in_a_narrow_window(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     click(cx, window, "plugins-add");
-    wait_until(cx, |cx| ready(cx, window));
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     narrow(cx, window);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     assert!(

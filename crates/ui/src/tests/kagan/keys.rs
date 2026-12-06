@@ -62,7 +62,7 @@ fn a_waiting_chord_shows_its_first_key_in_the_strip(cx: &mut TestAppContext) {
         Workspace::dispatch(
             Op::Keymap(KeymapOp::Set {
                 action: "NewThread".into(),
-                key: "secondary-k secondary-n".into(),
+                key: "f7 f8".into(),
                 reset: false,
                 replace: false,
             }),
@@ -71,14 +71,14 @@ fn a_waiting_chord_shows_its_first_key_in_the_strip(cx: &mut TestAppContext) {
     });
     cx.foreground_executor().block_test(set).unwrap();
     cx.run_until_parked();
-    cx.simulate_keystrokes(window, "cmd-k");
+    cx.simulate_keystrokes(window, "f7");
     cx.run_until_parked();
     assert!(present(cx, window, "activity-pending"), "no pending key");
     assert_eq!(
         value_of(cx, window, "activity-pending").as_deref(),
-        Some("⌘K…")
+        Some("F7…")
     );
-    cx.simulate_keystrokes(window, "cmd-n");
+    cx.simulate_keystrokes(window, "f8");
     cx.run_until_parked();
     assert!(
         !present(cx, window, "activity-pending"),
