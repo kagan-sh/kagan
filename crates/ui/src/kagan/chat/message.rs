@@ -64,9 +64,21 @@ pub(super) fn message_view(
             .collect::<Vec<_>>(),
         cx,
     );
+    // The time and Copy overlay the row's end, so they take no height: a message keeps the
+    // transcript's 8 pt gap under it, and showing them on hover moves nothing.
     let hover = h_flex()
+        .absolute()
+        .right_0()
+        .bottom_0()
+        .pl_2()
         .gap_2()
         .items_center()
+        .rounded(px(crate::theme::radius_sm(cx)))
+        .bg(if user {
+            cx.theme().secondary
+        } else {
+            cx.theme().background
+        })
         .invisible()
         .group_hover("chat-message", gpui_kit::Styled::visible)
         .child(
@@ -88,7 +100,7 @@ pub(super) fn message_view(
                 }),
         ));
     let body = if user {
-        v_flex().items_end().gap_1().child(
+        v_flex().items_end().child(
             div()
                 .max_w(relative(0.8))
                 .bg(cx.theme().secondary)
@@ -110,16 +122,17 @@ pub(super) fn message_view(
             .children(cards)
             .when_some(wording, gpui_kit::ParentElement::child)
             .children(files)
-    }
-    .child(hover);
+    };
     div()
         .id(element)
+        .relative()
         .group("chat-message")
         .ui_observe_as(Facts::label(
             format!("{label}, {}", clock(at)),
             text.to_owned(),
         ))
         .child(body)
+        .child(hover)
         .into_any_element()
 }
 

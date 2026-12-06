@@ -851,6 +851,30 @@ fn a_messages_time_and_copy_wait_for_the_pointer(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui_kit::test]
+fn a_message_keeps_the_transcripts_gap_and_its_actions_do_not_move_the_next_row(
+    cx: &mut TestAppContext,
+) {
+    let (_kagan, window, _data) =
+        show_chat_with(cx, vec![message("m1", "first"), message("m2", "second")]);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    let words = bounds_of(cx, window, "chat-message-words-1");
+    let next = bounds_of(cx, window, "chat-message-2");
+    let gap = next.origin.y.as_f32() - (words.origin.y + words.size.height).as_f32();
+    assert!(
+        (gap - 8.).abs() <= 0.5,
+        "the air under a message is the transcript's 8 pt: {gap}"
+    );
+    let top = next.origin.y.as_f32();
+    crate::tests::sidebar::layout::hover_row(cx, window, "chat-message-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-copy-1"));
+    let after = bounds_of(cx, window, "chat-message-2").origin.y.as_f32();
+    assert!(
+        (after - top).abs() <= 0.5,
+        "the time and Copy take no room: the next row stayed at {top}, now {after}"
+    );
+}
+
 fn show_approval(
     cx: &mut TestAppContext,
     kind: ToolKind,
