@@ -157,7 +157,9 @@ actions!(
         ActualSize,
         NewTheme,
         OpenThemes,
-        Preview
+        Preview,
+        FocusLatestToast,
+        DismissToast
     ]
 );
 
@@ -221,8 +223,7 @@ pub(crate) struct Kagan {
     _theme_notice: Subscription,
     setup_replay: bool,
     agent_scan: Option<Task<()>>,
-    toast: Option<Toast>,
-    toast_epoch: u64,
+    toasts: toast::Toasts,
     activity: activity::Strip,
     _update_watch: Subscription,
     _pending_watch: Subscription,

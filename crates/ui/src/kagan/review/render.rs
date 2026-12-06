@@ -156,6 +156,8 @@ impl Kagan {
             .min_h_0()
             .child(
                 h_flex()
+                    .id("review-file-bar")
+                    .ui_container()
                     .h_9()
                     .flex_none()
                     .px_3()

@@ -83,11 +83,7 @@ impl Kagan {
                     }
                     None => {
                         _ = kagan.update(cx, |kagan, cx| {
-                            if kagan
-                                .toast
-                                .as_ref()
-                                .is_none_or(|toast| toast.undo.is_empty())
-                            {
+                            if !kagan.toasts.holds_undo() {
                                 kagan.show_toast(Toast::said("Copied".to_owned()), cx);
                             }
                         });
@@ -183,6 +179,7 @@ impl Render for Kagan {
             .on_action(cx.listener(Self::stop))
             .on_action(cx.listener(Self::new_terminal))
             .on_action(cx.listener(Self::preview_file))
+            .on_action(cx.listener(Self::focus_latest_toast))
             .on_action(cx.listener(Self::close_terminal))
             .on_action(cx.listener(Self::start_again))
             .on_action(cx.listener(Self::save_diagnostics))
@@ -296,7 +293,7 @@ impl Kagan {
                         .child(self.left_side(window, cx)),
                 )
             })
-            .child(self.center_column(main, cx))
+            .child(self.center_column(main, window, cx))
             .when(self.panes.right, |columns| {
                 columns.child(
                     resizable_panel()
@@ -336,8 +333,12 @@ impl Kagan {
     pub(super) fn center_column(
         &mut self,
         main: AnyElement,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> ResizablePanel {
+        self.set_toasts_visible(true, window, cx);
+        self.place_toasts(window, cx);
+        let toasts = self.render_toasts(window, cx);
         resizable_panel()
             .size_range(px(layout::CENTER_MIN)..px(f32::MAX))
             .child(
@@ -369,9 +370,8 @@ impl Kagan {
                     )
                     .child(main)
                     .children(overlays::render(self, cx))
-                    .when_some(self.toast.clone(), |main, toast| {
-                        main.child(Self::render_toast(&toast, cx))
-                    }),
+                    .children(overlays::render(self, cx))
+                    .children(toasts),
             )
     }
 

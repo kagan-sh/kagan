@@ -128,7 +128,7 @@ A thread is one program running in one environment, with a status (`pending`, `i
 
 ### `Archive`
 - **Allowed when**: the thread exists [book:cli]. Allowed in every status, including a thread that is already archived [person 2026-10-08].
-- **Changes**: the history stays; the run stops after 10 seconds; unarchive in that window cancels the stop [book:threads] [decision 26]. The thread leaves the sidebar [decision 41] [CONTEXT]. Archiving a lifecycle owner does the same to its dependents [decision 20] [CONTEXT]. A managed environment starts a 10 second retirement when it has no unarchived thread left [decision 26] [book:threads]. The Op never asks [decision 12] [person 2026-10-08].
+- **Changes**: the history stays; the run stops after 10 seconds; unarchive in that window cancels the stop [book:threads] [decision 26]. The window's Undo toast lives as long as that grace, and keeps its time while the pointer or the keyboard is on it; Escape closes it and returns the keyboard. The thread leaves the sidebar [decision 41] [CONTEXT]. Archiving a lifecycle owner does the same to its dependents [decision 20] [CONTEXT]. A managed environment starts a 10 second retirement when it has no unarchived thread left [decision 26] [book:threads]. The Op never asks [decision 12] [person 2026-10-08].
 - **Shows**: the thread is listed on Archived [decision 41] [book:threads]. The window asks first only when `confirm-archive` is on [person 2026-10-08].
 - **Refused when**: a missing thread — `not-found` [op/].
 
@@ -927,7 +927,7 @@ The macOS menu bar. These shortcuts are not keymap overrides. Quit asks when a p
 
 ### `NextThread`, `PreviousThread`, `Thread`, `NextThreadNeedingYou`, `PreviousThreadNeedingYou`, `FocusTerminal`
 
-- **Changes**: `NextThread` and `PreviousThread` open the next or previous visible thread, wrapping, and focus its terminal; `Thread` opens the Nth. The attention pair walks the threads that need you in attention order, oldest first, with the shown thread in the list, and wraps both ways, so a key always has somewhere to go. `FocusTerminal` leaves Settings, a review or a page first, then focuses the centre: the shown thread's terminal, or a chat's prompt, or a waiting question's popup while one is open; with no thread open it says `Open a thread first.` `FocusSidebar` walks the sidebar, the centre and the right panel's selected tab in turn, and lands on the sidebar from anywhere else; a waiting question's popup is the centre step, so the panels stay reachable.
+- **Changes**: `NextThread` and `PreviousThread` open the next or previous visible thread, wrapping, and focus its terminal; `Thread` opens the Nth. The attention pair walks the threads that need you in attention order, oldest first, with the shown thread in the list, and wraps both ways, so a key always has somewhere to go. `FocusTerminal` leaves Settings, a review or a page first, then focuses the centre: the shown thread's terminal, or a chat's prompt, or a waiting question's card while one is open; with no thread open it says `Open a thread first.` `FocusSidebar` walks the sidebar, the centre and the right panel's selected tab in turn, and lands on the sidebar from anywhere else; a waiting question's card is the centre step, so the panels stay reachable.
 - **Shows**: the thread, with the keyboard in its terminal.
 
 ### `CommandList`, `ShortcutSheet`, `SearchThreads`, `SavedPrompts`

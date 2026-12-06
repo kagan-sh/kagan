@@ -6,10 +6,11 @@ use gpui_kit::{
     FileDropEvent, Focusable as _, Image, ImageFormat, InputEvent as _, Modifiers, TestAppContext,
     point, px,
 };
+use kg_core::Workspace;
 use kg_domain::{
     Attachment, Event, EventKind, InteractionOption, Link, Op, OptionRole, PendingInteraction,
-    PendingInteractionId, Role, Thread, ThreadCommand, ThreadId, ThreadOption, ThreadOptionValue,
-    ThreadStatus, Timestamp, ToolCall, ToolKind, ToolStatus, UiOp,
+    PendingInteractionId, Role, Thread, ThreadCommand, ThreadId, ThreadOp, ThreadOption,
+    ThreadOptionValue, ThreadStatus, Timestamp, ToolCall, ToolKind, ToolStatus, UiOp,
 };
 
 use super::{
@@ -7226,5 +7227,70 @@ fn the_model_chip_takes_the_keyboard_from_the_sheet(cx: &mut TestAppContext) {
     assert!(
         shows(cx, window, "chat-option-row-model-opus"),
         "the click did not open the model card"
+    );
+}
+
+// The composer and the card that takes its place own the center's bottom, so the toast's corner
+// never crosses them.
+#[gpui_kit::test]
+fn a_toast_stays_off_the_composer_and_the_approval_card(cx: &mut TestAppContext) {
+    let (window, _data) = show_approval(cx, ToolKind::Execute, permission_options(), None);
+    wait_until(cx, |cx| shows(cx, window, "chat-approval-pn_1"));
+    cx.update_window(window, |_, window, cx| window.focus_next(cx))
+        .unwrap();
+    cx.run_until_parked();
+    wait_until(cx, |cx| focused_name(cx, window).is_some());
+    cx.dispatch_action(window, crate::kagan::SaveDiagnostics);
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    let toast = bounds_of(cx, window, "toast");
+    assert!(
+        !toast.intersects(&bounds_of(cx, window, "chat-column")),
+        "the toast is over the composer's column"
+    );
+    assert!(
+        !toast.intersects(&bounds_of(cx, window, "chat-approval-pn_1")),
+        "the toast is over the question card"
+    );
+}
+
+#[gpui_kit::test]
+fn a_toast_stays_off_a_question_docked_in_the_composer(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat(cx);
+    let id = ThreadId("thr_chat".into());
+    cx.dispatch_action(window, crate::kagan::SaveDiagnostics);
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    let _ask = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: id.clone(),
+                title: "Ship it?".into(),
+                options: vec![
+                    InteractionOption {
+                        id: "yes".into(),
+                        label: "Yes".into(),
+                        description: None,
+                        role: None,
+                    },
+                    InteractionOption {
+                        id: "no".into(),
+                        label: "No".into(),
+                        description: None,
+                        role: None,
+                    },
+                ],
+                describe: Vec::new(),
+                other: false,
+                fields: None,
+            }),
+            cx,
+        )
+    });
+    wait_until(cx, |cx| !pending(cx, &id).is_empty());
+    let question = pending(cx, &id).into_iter().next().expect("question");
+    let card = format!("ask-card-{}", question.id.0);
+    wait_until(cx, |cx| shows(cx, window, &card));
+    assert!(
+        !bounds_of(cx, window, "toast").intersects(&bounds_of(cx, window, &card)),
+        "the toast is over the question card"
     );
 }

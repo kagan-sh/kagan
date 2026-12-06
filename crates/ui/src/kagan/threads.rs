@@ -501,7 +501,6 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.toast = None;
         if let Some(id) = ids.first() {
             self.select(id.clone(), window, cx);
         }

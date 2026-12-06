@@ -5,7 +5,8 @@ use kg_core::{Workspace, keymap_file};
 use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope};
 
 use super::{
-    CONTEXT, CloseCustomCommand, DismissLeftOverlay, DismissRightOverlay, settings, sidebar,
+    CONTEXT, CloseCustomCommand, DismissLeftOverlay, DismissRightOverlay, DismissToast, settings,
+    sidebar,
 };
 use crate::terminal;
 
@@ -147,6 +148,7 @@ fn screen_bindings() -> Vec<KeyBinding> {
             Some(super::start::START_CONTEXT),
         ),
         KeyBinding::new("enter", NoAction, Some(super::start::CONTROLS_CONTEXT)),
+        KeyBinding::new("escape", DismissToast, Some(super::toast::CONTEXT)),
         KeyBinding::new(
             if cfg!(target_os = "macos") {
                 "cmd-a"

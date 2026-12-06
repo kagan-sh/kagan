@@ -15,11 +15,11 @@ target 35000
 # Cost: product Rust went from main's 92019 to 92570 (+551): the new-thread form's one column and control height, the chat's transcript rail and rhythm, its one-line box, the block indicator, one chip per option group and the searchable overlay. Decision 289 records it, and decision 290 records the chat polish's share.
 # Cost: product Rust went from main's 95816 to 96128 (+312): the typed approval detail on both question models and its store column, the card's four parts, the welcome and guide's one action, the whole-tab row, the quiet chosen segment and the named changed count. Decision 314 records it.
 # Cost: product Rust went from main's 95857 to 95868 (+11): the fixed window keys the checker reads and the plugin's narrow keymap input. Decision 332 records it.
-# Cost: the keyboard lane 6 adds 226 product lines on top of the merged 103548 (103774): the shortcut sheet with its read-only mode, the welcome hint drawn from the live bindings, the key spellings Settings search matches, a plugin command's key on a greyed row, and the tests that hold them. `crates/ui/src/kagan/commands.rs` is listed at 602 and `crates/ui/src/kagan/shown.rs` at 602. Decision 346 records it.
-
+# Cost: the keyboard lane 6 adds 226 product lines on top of the merged 103548 (103774): the shortcut sheet with its read-only mode, the welcome hint drawn from the live bindings, the key spellings Settings search matches, a plugin command's key on a greyed row, and the tests that hold them. `crates/ui/src/kagan/commands.rs` is listed at 602 and `crates/ui/src/kagan/shown.rs` at 602. Decision 345 records it.
+# Cost: the toast lane places the stack under the screen's measured band and waits for a new screen's band: 357 product lines on top of the merged 105125 (105482), with `crates/ui/src/kagan/commands.rs` listed at 622. Decisions 352, 353 and 354 record it.
 # Cost: product Rust went from main's 92019 to 92570 (+551), of which the chat polish is the one-rail body wrapper and the row rhythm, the box's one-line start and six-line clamp, the block indicator, the chips per group and the searchable overlay. Decision 290 records it.
 # Cost: product Rust went from the merged 103884 to 104197 (+313) with main (#206): the typed approval detail and its card parts, the welcome guide's one action, the whole-tab row and the calmer controls are 312, and the merged ask card keeps main's four parts beside its numbered answers for one more line.
-ceiling 105125
+ceiling 105482
 allow_expect 11
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 642
@@ -32,7 +32,7 @@ crates/ui/src/kagan/chat/mode.rs 709
 crates/ui/src/kagan/threads.rs 617
 crates/ui/src/kagan/ask_card.rs 662
 crates/ui/src/kagan/shown.rs 604
-crates/ui/src/kagan/commands.rs 616
+crates/ui/src/kagan/commands.rs 622
 crates/ui/src/kagan/chat/option_menu.rs 824
 crates/ui/src/kagan/chat/composer.rs 726
 # Cost: product Rust went from main's 92570 to 93081 (+511): the full-QA round's 18 screen fixes and the plugin log's own module. Decision 291 records it.

@@ -561,10 +561,16 @@ type Keyless = (
     Rc<dyn Action>,
 );
 
-/// The macOS menu actions. They have no row in `SHORTCUTS`, so the command list is where a person
-/// reaches them without one.
-fn menu_keys() -> [Keyless; 6] {
+/// The actions with no row in `SHORTCUTS`: the macOS menu keys and the toast's focus.
+fn menu_keys() -> [Keyless; 7] {
     [
+        (
+            "Window",
+            "FocusLatestToast",
+            "Focus latest toast",
+            ShortcutWhen::Always,
+            Rc::new(super::FocusLatestToast),
+        ),
         (
             "Window",
             "Minimize",
