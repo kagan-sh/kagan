@@ -2,19 +2,20 @@ use super::chord;
 use crate::kagan::screen_read;
 
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
-use gpui_kit::{AppContext as _, ElementId, TestAppContext, px, size};
+use gpui_kit::{AppContext as _, ElementId, TestAppContext, point, px, size};
 use kg_core::Workspace;
 use kg_domain::{
     EnvironmentSpec, InteractionOption, Op, OpResult, PreferenceOp, ProjectId, Run, ThreadId,
     ThreadOp, Visibility,
 };
+use std::time::Duration;
 
-use crate::kagan::{ArchiveThread, TogglePinned};
+use crate::kagan::{ArchiveThread, FocusLatestToast, TogglePinned};
 
 use super::{
-    click, disabled, focused_of, highlighted_at, label, open, open_with_plugins, point_at,
-    press_key, quad_at_row, role_of, row_top, run_program, run_shell, set_preference, shell, shows,
-    thread_record, value_of, wait_until,
+    bounds_of, click, disabled, focused_name, focused_of, highlighted_at, hover_to, label, open,
+    open_with_plugins, point_at, press_key, quad_at_row, role_of, row_top, run_program, run_shell,
+    set_preference, shell, shows, thread_record, value_of, wait_until,
 };
 
 #[gpui_kit::test]
@@ -727,4 +728,191 @@ fn idle_chat(cx: &mut TestAppContext, data: &std::path::Path) -> ThreadId {
     let _ = cx.foreground_executor().block_test(read);
     cx.run_until_parked();
     id
+}
+
+// A toast is content-sized up to 380 points, in the center's top-right corner, clear of the
+// right panel that owns the window's right edge.
+#[gpui_kit::test]
+fn a_toast_is_compact_and_sits_in_the_centers_corner(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    let id = run_titled(cx, "A short title");
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    let toast = bounds_of(cx, window, "toast");
+    assert!(
+        toast.size.width.as_f32() <= 380.5,
+        "width {}",
+        toast.size.width
+    );
+    assert!(
+        toast.size.width.as_f32() <= 320.,
+        "a short title makes a short card: {}",
+        toast.size.width
+    );
+    let center = bounds_of(cx, window, "center");
+    let toast_right = (toast.origin.x + toast.size.width).as_f32();
+    let center_right = (center.origin.x + center.size.width).as_f32();
+    assert!(
+        toast_right <= center_right + 0.5,
+        "toast {toast_right} center {center_right}"
+    );
+    assert!(
+        (toast.origin.y - center.origin.y).as_f32() <= 20.,
+        "the top inset: {}",
+        (toast.origin.y - center.origin.y).as_f32()
+    );
+    if shows(cx, window, "right-sidebar") {
+        let right = bounds_of(cx, window, "right-sidebar");
+        assert!(
+            toast_right <= right.origin.x.as_f32() + 0.5,
+            "toast {toast_right} right panel {}",
+            right.origin.x
+        );
+    }
+
+    let long =
+        "A title that is far too long to fit in one compact toast, and it keeps going".repeat(3);
+    let id = run_titled(cx, &long);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    let toast = bounds_of(cx, window, "toast");
+    assert!(
+        toast.size.width.as_f32() <= 380.5,
+        "a long title is capped: {}",
+        toast.size.width
+    );
+    assert_eq!(
+        label(cx, window, "toast-message"),
+        format!("Archived “{long}”"),
+        "the whole title is the message's name and tooltip"
+    );
+}
+
+#[gpui_kit::test]
+fn three_toasts_stack_and_the_fourth_drops_the_oldest(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    for number in 1..=4 {
+        let title = format!("Stacked toast {number}");
+        let id = run_titled(cx, &title);
+        click(cx, window, &format!("thread-{}", id.0));
+        cx.dispatch_action(window, ArchiveThread);
+        wait_until(cx, |cx| {
+            toast_messages(cx, window)
+                .iter()
+                .any(|message| message.contains(&title))
+        });
+    }
+    let messages = toast_messages(cx, window);
+    assert_eq!(messages.len(), 3, "{messages:?}");
+    assert!(
+        !messages
+            .iter()
+            .any(|message| message.contains("Stacked toast 1")),
+        "the oldest dropped: {messages:?}"
+    );
+    assert_eq!(
+        value_of(cx, window, "toast-message").as_deref(),
+        Some("Archived “Stacked toast 4”"),
+        "the newest is nearest the corner"
+    );
+}
+
+#[gpui_kit::test]
+fn an_undo_toast_lasts_its_ten_second_window(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    cx.executor().advance_clock(Duration::from_secs(9));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "toast"), "the undo window is ten seconds");
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "toast"));
+}
+
+#[gpui_kit::test]
+fn a_toast_waits_under_the_pointer(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_titled(cx, "Held toast");
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    let center = bounds_of(cx, window, "toast").center();
+    hover_to(cx, window, center);
+    cx.executor().advance_clock(Duration::from_secs(11));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "toast"), "the pointer keeps it");
+    hover_to(cx, window, point(px(2.), px(2.)));
+    cx.executor().advance_clock(Duration::from_secs(11));
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "toast"));
+}
+
+#[gpui_kit::test]
+fn the_keyboard_focuses_the_latest_toast_and_escape_gives_it_back(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    cx.dispatch_action(window, crate::kagan::FocusSidebar);
+    wait_until(cx, |cx| focused_name(cx, window).is_some());
+    let before = focused_name(cx, window);
+    cx.dispatch_action(window, FocusLatestToast);
+    wait_until(cx, |cx| focused_of(cx, window, "toast-stack") == Some(true));
+    cx.executor().advance_clock(Duration::from_secs(11));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "toast"), "the keyboard holds it");
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "toast"));
+    assert_eq!(
+        focused_name(cx, window),
+        before,
+        "the keyboard returns where it was"
+    );
+}
+
+// A toast holding one of the archive titles, in the order they stack: newest first.
+fn toast_messages(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) -> Vec<String> {
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::snapshots(window)
+            .into_iter()
+            .filter(|element| {
+                element.path.last().is_some_and(|id| match id {
+                    ElementId::Name(name) => name.starts_with("toast-message"),
+                    _ => false,
+                })
+            })
+            .filter_map(|element| element.value.as_deref().map(str::to_owned))
+            .collect()
+    })
+    .unwrap()
+}
+
+fn run_titled(cx: &mut TestAppContext, title: &str) -> ThreadId {
+    let run = Run {
+        link: kg_domain::Link::Terminal,
+        project_id: ProjectId("prj_kagan".into()),
+        program: shell().into(),
+        title: Some(title.into()),
+        environment: EnvironmentSpec::Personal,
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        metadata: None,
+    };
+    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let OpResult::Thread(thread) = cx.foreground_executor().block_test(task).unwrap() else {
+        panic!("thread");
+    };
+    cx.run_until_parked();
+    thread.id
 }

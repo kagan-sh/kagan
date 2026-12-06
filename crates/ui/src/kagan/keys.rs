@@ -5,7 +5,8 @@ use kg_core::Workspace;
 use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope};
 
 use super::{
-    Bigger, CONTEXT, CloseCustomCommand, DismissLeftOverlay, DismissRightOverlay, settings, sidebar,
+    Bigger, CONTEXT, CloseCustomCommand, DismissLeftOverlay, DismissRightOverlay, DismissToast,
+    settings, sidebar,
 };
 use crate::terminal;
 
@@ -142,6 +143,7 @@ fn screen_bindings() -> Vec<KeyBinding> {
             Some(super::start::START_CONTEXT),
         ),
         KeyBinding::new("enter", NoAction, Some(super::start::CONTROLS_CONTEXT)),
+        KeyBinding::new("escape", DismissToast, Some(super::toast::CONTEXT)),
         KeyBinding::new(
             "escape",
             super::ask_form::DismissAskPopup,

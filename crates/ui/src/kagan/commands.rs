@@ -442,8 +442,15 @@ type Keyless = (
     Rc<dyn Action>,
 );
 
-fn keyless() -> [Keyless; 13] {
+fn keyless() -> [Keyless; 14] {
     [
+        (
+            "Window",
+            "FocusLatestToast",
+            "Focus latest toast",
+            ShortcutWhen::Always,
+            Rc::new(super::FocusLatestToast),
+        ),
         (
             "Threads",
             "RenameThread",

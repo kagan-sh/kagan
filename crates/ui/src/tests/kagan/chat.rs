@@ -5,10 +5,11 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, ClipboardItem, ElementId, Entity, ExternalPaths,
     FileDropEvent, Focusable as _, Image, ImageFormat, InputEvent as _, TestAppContext,
 };
+use kg_core::Workspace;
 use kg_domain::{
-    Attachment, Event, EventKind, InteractionOption, Link, Op, OptionRole, PendingInteraction,
-    PendingInteractionId, Role, Thread, ThreadCommand, ThreadId, ThreadOption, ThreadOptionValue,
-    ThreadStatus, Timestamp, ToolCall, ToolKind, ToolStatus, UiOp,
+    Attachment, Event, EventKind, InteractionOption, Link, Op, OpResult, OptionRole,
+    PendingInteraction, PendingInteractionId, Role, Thread, ThreadCommand, ThreadId, ThreadOp,
+    ThreadOption, ThreadOptionValue, ThreadStatus, Timestamp, ToolCall, ToolKind, ToolStatus, UiOp,
 };
 
 use super::{
@@ -6769,4 +6770,87 @@ fn two_sent_messages_stay_two_rows(cx: &mut TestAppContext) {
         shows(cx, window, "chat-message-attachment-0-second.txt"),
         "the second message draws its own card in its own row"
     );
+}
+
+// The composer and the card that takes its place own the center's bottom, so the toast's corner
+// never crosses them.
+#[gpui_kit::test]
+fn a_toast_stays_off_the_composer_and_the_approval_card(cx: &mut TestAppContext) {
+    let (window, _data) = show_approval(cx, ToolKind::Execute, permission_options(), None);
+    wait_until(cx, |cx| shows(cx, window, "chat-approval-pn_1"));
+    cx.update_window(window, |_, window, cx| window.focus_next(cx))
+        .unwrap();
+    cx.run_until_parked();
+    wait_until(cx, |cx| focused_name(cx, window).is_some());
+    cx.dispatch_action(window, crate::kagan::SaveDiagnostics);
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    let toast = bounds_of(cx, window, "toast");
+    assert!(
+        !overlap(toast, bounds_of(cx, window, "chat-column")),
+        "the toast is over the composer's column"
+    );
+    assert!(
+        !overlap(toast, bounds_of(cx, window, "chat-approval-pn_1")),
+        "the toast is over the question card"
+    );
+}
+
+#[gpui_kit::test]
+fn a_toast_waits_while_a_question_covers_the_screen(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat(cx);
+    let id = ThreadId("thr_chat".into());
+    cx.dispatch_action(window, crate::kagan::SaveDiagnostics);
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    let ask = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: id.clone(),
+                title: "Ship it?".into(),
+                options: vec![
+                    InteractionOption {
+                        id: "yes".into(),
+                        label: "Yes".into(),
+                        role: None,
+                    },
+                    InteractionOption {
+                        id: "no".into(),
+                        label: "No".into(),
+                        role: None,
+                    },
+                ],
+                fields: None,
+            }),
+            cx,
+        )
+    });
+    let OpResult::Text(interaction) = cx.foreground_executor().block_test(ask).unwrap() else {
+        panic!("ask");
+    };
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "ask-popup"));
+    assert!(
+        !shows(cx, window, "toast"),
+        "the question owns the center, so the toast waits"
+    );
+    assert!(
+        !shows(cx, window, &format!("ask-popup-{interaction}-toast")),
+        "nothing draws over the question"
+    );
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "ask-popup"));
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    assert!(
+        !overlap(
+            bounds_of(cx, window, "toast"),
+            bounds_of(cx, window, "chat-box")
+        ),
+        "the toast is back, clear of the composer"
+    );
+}
+
+fn overlap(a: gpui_kit::Bounds<gpui_kit::Pixels>, b: gpui_kit::Bounds<gpui_kit::Pixels>) -> bool {
+    a.origin.x < b.origin.x + b.size.width
+        && b.origin.x < a.origin.x + a.size.width
+        && a.origin.y < b.origin.y + b.size.height
+        && b.origin.y < a.origin.y + a.size.height
 }

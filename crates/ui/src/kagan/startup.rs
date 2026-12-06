@@ -84,8 +84,7 @@ impl Kagan {
             setup_replay: false,
             agent_scan: None,
             asks: super::ask_form::AskState::default(),
-            toast: None,
-            toast_epoch: 0,
+            toasts: super::toast::Toasts::new(cx.focus_handle()),
             activity: activity::Strip::new(cx),
             _update_watch: activity::watch(cx),
             _release: cx.on_release(release_window),
@@ -114,6 +113,7 @@ impl Kagan {
         self.start.branch_focus = Some(cx.focus_handle().tab_stop(true));
         self.start.segments_focus = Some(cx.focus_handle().tab_stop(false));
         self.start.form_focus = Some(cx.focus_handle().tab_stop(false));
+        self.toasts.watch(window, cx);
         self.load_settings(cx);
         self.activity
             .update_state(Updater::global(cx).read(cx).state());

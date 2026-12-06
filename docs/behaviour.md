@@ -128,7 +128,7 @@ A thread is one program running in one environment, with a status (`pending`, `i
 
 ### `Archive`
 - **Allowed when**: the thread exists [book:cli]. Allowed in every status, including a thread that is already archived [person 2026-10-08].
-- **Changes**: the history stays; the run stops after 10 seconds; unarchive in that window cancels the stop [book:threads] [decision 26]. The thread leaves the sidebar [decision 41] [CONTEXT]. Archiving a lifecycle owner does the same to its dependents [decision 20] [CONTEXT]. A managed environment starts a 10 second retirement when it has no unarchived thread left [decision 26] [book:threads]. The Op never asks [decision 12] [person 2026-10-08].
+- **Changes**: the history stays; the run stops after 10 seconds; unarchive in that window cancels the stop [book:threads] [decision 26]. The window's Undo toast lives as long as that grace, and keeps its time while the pointer or the keyboard is on it; Escape closes it and returns the keyboard. The thread leaves the sidebar [decision 41] [CONTEXT]. Archiving a lifecycle owner does the same to its dependents [decision 20] [CONTEXT]. A managed environment starts a 10 second retirement when it has no unarchived thread left [decision 26] [book:threads]. The Op never asks [decision 12] [person 2026-10-08].
 - **Shows**: the thread is listed on Archived [decision 41] [book:threads]. The window asks first only when `confirm-archive` is on [person 2026-10-08].
 - **Refused when**: a missing thread — `not-found` [op/].
 

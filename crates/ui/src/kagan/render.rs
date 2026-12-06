@@ -126,6 +126,7 @@ impl Render for Kagan {
             .on_action(cx.listener(Self::stop))
             .on_action(cx.listener(Self::new_terminal))
             .on_action(cx.listener(Self::preview_file))
+            .on_action(cx.listener(Self::focus_latest_toast))
             .on_action(cx.listener(Self::close_terminal))
             .on_action(cx.listener(Self::start_again))
             .on_action(cx.listener(Self::save_diagnostics))
@@ -275,6 +276,8 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> ResizablePanel {
         let popup = ask_form::popup(self, window, cx);
+        let toasts = popup.is_none();
+        let toasts = self.render_toasts(toasts, self.in_settings(), window, cx);
         resizable_panel()
             .size_range(px(layout::CENTER_MIN)..px(f32::MAX))
             .child(
@@ -307,9 +310,7 @@ impl Kagan {
                     .child(main)
                     .children(overlays::render(self, cx))
                     .children(popup)
-                    .when_some(self.toast.clone(), |main, toast| {
-                        main.child(Self::render_toast(&toast, cx))
-                    }),
+                    .children(toasts),
             )
     }
 
