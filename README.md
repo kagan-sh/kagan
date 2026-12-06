@@ -17,16 +17,6 @@
 
 kagan runs Claude Code, Codex, Gemini CLI, OpenCode, Cursor Agent, GitHub Copilot CLI and 9 more agent programs. Each thread gets its own git worktree.
 
-Install on macOS:
-
-```bash
-brew tap kagan-sh/tap
-brew trust --tap kagan-sh/tap
-brew install --cask kagan-sh/tap/kagan
-```
-
-Windows installer, Linux `.deb` and AppImage: [Releases](https://github.com/kagan-sh/kagan/releases).
-
 <p align="center">
   <img src="assets/readme/window.svg" alt="The kagan window. A chat thread fixes a test in its own worktree. Then New plugin asks an agent for a kanban board, kagan shows what the plugin can do, and after Install a Kanban tool is on the rail." width="1000" />
 </p>
@@ -47,7 +37,15 @@ For macOS 11 or later:
 
 The releases page also has a Windows installer, and a `.deb` and an AppImage for x86_64 and aarch64. [Windows and Linux](book/src/start.md).
 
-From Homebrew: the three commands at the top of this page install `kagan.app` in `/Applications` and add `kg` to your `PATH`. Homebrew 7 loads a cask from a tap outside `homebrew/cask` only after you trust that tap, which is the middle command.
+From Homebrew:
+
+```bash
+brew tap kagan-sh/tap
+brew trust --tap kagan-sh/tap
+brew install --cask kagan-sh/tap/kagan
+```
+
+Homebrew 7 loads a cask from a tap outside `homebrew/cask` only after you trust that tap, so the first two commands allow this one. The third installs `kagan.app` in `/Applications` and adds `kg` to your `PATH`.
 
 Build from source:
 
