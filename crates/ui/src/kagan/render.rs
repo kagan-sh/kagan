@@ -277,7 +277,7 @@ impl Kagan {
     ) -> ResizablePanel {
         let popup = ask_form::popup(self, window, cx);
         let toasts = popup.is_none();
-        let toasts = self.render_toasts(toasts, self.in_settings(), window, cx);
+        let toasts = self.render_toasts(toasts, window, cx);
         resizable_panel()
             .size_range(px(layout::CENTER_MIN)..px(f32::MAX))
             .child(

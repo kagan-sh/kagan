@@ -6786,11 +6786,11 @@ fn a_toast_stays_off_the_composer_and_the_approval_card(cx: &mut TestAppContext)
     wait_until(cx, |cx| shows(cx, window, "toast"));
     let toast = bounds_of(cx, window, "toast");
     assert!(
-        !overlap(toast, bounds_of(cx, window, "chat-column")),
+        !toast.intersects(&bounds_of(cx, window, "chat-column")),
         "the toast is over the composer's column"
     );
     assert!(
-        !overlap(toast, bounds_of(cx, window, "chat-approval-pn_1")),
+        !toast.intersects(&bounds_of(cx, window, "chat-approval-pn_1")),
         "the toast is over the question card"
     );
 }
@@ -6840,17 +6840,7 @@ fn a_toast_waits_while_a_question_covers_the_screen(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !shows(cx, window, "ask-popup"));
     wait_until(cx, |cx| shows(cx, window, "toast"));
     assert!(
-        !overlap(
-            bounds_of(cx, window, "toast"),
-            bounds_of(cx, window, "chat-box")
-        ),
+        !bounds_of(cx, window, "toast").intersects(&bounds_of(cx, window, "chat-box")),
         "the toast is back, clear of the composer"
     );
-}
-
-fn overlap(a: gpui_kit::Bounds<gpui_kit::Pixels>, b: gpui_kit::Bounds<gpui_kit::Pixels>) -> bool {
-    a.origin.x < b.origin.x + b.size.width
-        && b.origin.x < a.origin.x + a.size.width
-        && a.origin.y < b.origin.y + b.size.height
-        && b.origin.y < a.origin.y + a.size.height
 }

@@ -878,6 +878,28 @@ fn the_keyboard_focuses_the_latest_toast_and_escape_gives_it_back(cx: &mut TestA
     );
 }
 
+// Archived draws Close and its search field in the corner the stack uses, so the stack starts
+// under them.
+#[gpui_kit::test]
+fn a_toast_stays_off_the_archived_pages_close_and_search(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, "archived-search"));
+    let toast = bounds_of(cx, window, "toast");
+    assert!(
+        !toast.intersects(&bounds_of(cx, window, "archived-close")),
+        "the toast is over Close: {toast:?}"
+    );
+    assert!(
+        !toast.intersects(&bounds_of(cx, window, "archived-search")),
+        "the toast is over the search field: {toast:?}"
+    );
+}
+
 // A toast holding one of the archive titles, in the order they stack: newest first.
 fn toast_messages(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) -> Vec<String> {
     cx.update_window(window, |_, window, _| {

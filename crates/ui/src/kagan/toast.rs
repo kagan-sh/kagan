@@ -2,7 +2,10 @@ use std::time::Duration;
 
 use super::Kagan;
 use super::controls;
-use crate::theme::{SpaceStep, TypeScale as _, space};
+use super::screen::Center;
+use crate::theme::{
+    SpaceStep, TypeScale as _, control_height, space, type_body, type_small, type_title,
+};
 
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -86,12 +89,8 @@ impl Toasts {
     pub(super) fn watch(&mut self, window: &mut Window, cx: &mut Context<Kagan>) {
         let focus = self.focus.clone();
         self.watch = vec![
-            cx.on_focus_in(&focus, window, |this, _, cx| {
-                this.pause_toasts(true, cx);
-            }),
-            cx.on_focus_out(&focus, window, |this, _, _, cx| {
-                this.pause_toasts(false, cx);
-            }),
+            cx.on_focus_in(&focus, window, |this, _, _| this.pause_toasts()),
+            cx.on_focus_out(&focus, window, |this, _, _, cx| this.resume_toasts(cx)),
         ];
     }
 }
@@ -158,7 +157,7 @@ impl Kagan {
         .detach();
     }
 
-    fn hold_toast(&mut self, id: u64, hovered: bool, cx: &mut Context<Self>) {
+    fn hover_toast(&mut self, id: u64, hovered: bool, cx: &mut Context<Self>) {
         let Some(index) = self.toasts.shown.iter().position(|toast| toast.id == id) else {
             return;
         };
@@ -173,15 +172,21 @@ impl Kagan {
         }
     }
 
-    pub(super) fn pause_toasts(&mut self, paused: bool, cx: &mut Context<Self>) {
-        self.toasts.focused = paused;
-        if paused {
-            for toast in &mut self.toasts.shown {
-                toast.timer = toast.timer.wrapping_add(1);
-            }
-            return;
+    fn pause_toasts(&mut self) {
+        self.toasts.focused = true;
+        for toast in &mut self.toasts.shown {
+            toast.timer = toast.timer.wrapping_add(1);
         }
+    }
+
+    fn resume_toasts(&mut self, cx: &mut Context<Self>) {
+        self.toasts.focused = false;
         self.toasts.back = None;
+        self.arm_shown(cx);
+    }
+
+    // A card under the pointer keeps its clock; every other one waits again.
+    fn arm_shown(&mut self, cx: &mut Context<Self>) {
         let ids: Vec<u64> = self
             .toasts
             .shown
@@ -195,22 +200,13 @@ impl Kagan {
     }
 
     // The screen the toast would cover holds a control: the stack waits, and its clock stops.
-    fn hold_toasts(&mut self, visible: bool, cx: &mut Context<Self>) {
+    fn set_toasts_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
         if self.toasts.visible == visible {
             return;
         }
         self.toasts.visible = visible;
         if visible {
-            let ids: Vec<u64> = self
-                .toasts
-                .shown
-                .iter()
-                .filter(|toast| !toast.hovered)
-                .map(|toast| toast.id)
-                .collect();
-            for id in ids {
-                self.arm_toast(id, cx);
-            }
+            self.arm_shown(cx);
         } else {
             for toast in &mut self.toasts.shown {
                 toast.timer = toast.timer.wrapping_add(1);
@@ -243,7 +239,7 @@ impl Kagan {
             return;
         }
         self.toasts.back = window.focused(cx);
-        self.pause_toasts(true, cx);
+        self.pause_toasts();
         window.focus(&self.toasts.focus, cx);
         cx.notify();
     }
@@ -259,23 +255,55 @@ impl Kagan {
         }
     }
 
+    // Every center screen owns its top band, so the stack starts under it: a page's Close and
+    // file filter, Archived's Close and search field, and Skills' toolbar stay clear.
+    fn toast_top(&self, cx: &App) -> f32 {
+        let gap = space(SpaceStep::Sm, cx);
+        let body = line(type_body(cx));
+        let small = line(type_small(cx));
+        let title = line(type_title(cx));
+        // A text button: the body's line and the padding the header's buttons carry.
+        let text_row = 2. * space(SpaceStep::Xs, cx) + body;
+        // A small input: the control's height and the space around its text.
+        let input = control_height(cx) + space(SpaceStep::Sm, cx);
+        match self.screen.current() {
+            Center::Work(_) => space(SpaceStep::Lg, cx),
+            Center::Settings => space(SpaceStep::Xl, cx) + text_row + gap,
+            Center::Archived(_) => {
+                space(SpaceStep::Sm, cx)
+                    + control_height(cx)
+                    + space(SpaceStep::Lg, cx)
+                    + input
+                    + space(SpaceStep::Sm, cx)
+                    + gap
+            }
+            // The header is one h_11 row.
+            Center::Review(_) => 44. + gap,
+            Center::Page(_) => 2. * space(SpaceStep::Sm, cx) + text_row.max(title) + gap,
+            Center::Project(_) => space(SpaceStep::Xl, cx) + title + small + gap,
+            Center::Skills(_) => {
+                space(SpaceStep::Lg, cx)
+                    + small
+                    + space(SpaceStep::Xs, cx)
+                    + body
+                    + space(SpaceStep::Md, cx)
+                    + input
+                    + gap
+            }
+        }
+    }
+
     pub(super) fn render_toasts(
         &mut self,
         visible: bool,
-        settings: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        self.hold_toasts(visible, cx);
+        self.set_toasts_visible(visible, cx);
         if !visible || self.toasts.shown.is_empty() {
             return None;
         }
-        // Settings puts Close in the corner, so its toast sits under the header instead.
-        let top = if settings {
-            2. * space(SpaceStep::Xl, cx)
-        } else {
-            space(SpaceStep::Lg, cx)
-        };
+        let top = self.toast_top(cx);
         let ring =
             self.toasts.focus.contains_focused(window, cx) && window.last_input_was_keyboard();
         let toasts = self.toasts.shown.clone();
@@ -374,7 +402,7 @@ impl Kagan {
             .rounded(cx.theme().radius)
             .type_body(cx)
             .text_color(cx.theme().foreground)
-            .on_hover(cx.listener(move |this, hovered, _, cx| this.hold_toast(id, *hovered, cx)))
+            .on_hover(cx.listener(move |this, hovered, _, cx| this.hover_toast(id, *hovered, cx)))
             .child(
                 div()
                     .id(name("toast-message"))
@@ -408,6 +436,11 @@ impl Kagan {
         )
         .into_any_element()
     }
+}
+
+// GPUI lays text out at its size times the golden ratio, rounded to whole points.
+fn line(size: f32) -> f32 {
+    (size * std::f32::consts::GOLDEN_RATIO).round()
 }
 
 fn toast_id(base: &str, newest: bool, id: u64) -> SharedString {
