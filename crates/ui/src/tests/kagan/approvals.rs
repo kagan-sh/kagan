@@ -277,6 +277,54 @@ fn an_approval_card_shows_its_parts_and_cancels(cx: &mut TestAppContext) {
     );
 }
 
+// A plugin that asks for nothing new still says in the card what it cannot do.
+#[gpui_kit::test]
+fn an_approval_with_no_powers_says_what_the_plugin_cannot_do(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let options = vec![InteractionOption {
+        id: InteractionOption::DECLINE.into(),
+        label: "Cancel".into(),
+        role: Some(kg_domain::OptionRole::Safe),
+    }];
+    let detail = ApprovalDetail {
+        source: Some("From a folder on this computer.".into()),
+        path: None,
+        powers: Vec::new(),
+        caution: None,
+    };
+    let asked = cx.update(|cx| {
+        Workspace::ask_for_person_detail(
+            None,
+            None,
+            "Install demo 0.1.0?".into(),
+            Some(detail),
+            options,
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let id = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .approvals()
+            .next()
+            .expect("approval waiting")
+            .id
+            .0
+            .clone()
+    });
+    let powers = value_of(cx, window, &format!("approval-powers-{id}")).unwrap_or_default();
+    assert!(
+        powers.starts_with("No extra powers:"),
+        "the card says what the plugin cannot do: {powers}"
+    );
+    click(cx, window, &format!("answer-{id}-decline"));
+    assert_eq!(
+        cx.foreground_executor().block_test(asked).unwrap(),
+        "decline"
+    );
+}
+
 #[gpui_kit::test]
 fn an_approval_can_be_answered(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);

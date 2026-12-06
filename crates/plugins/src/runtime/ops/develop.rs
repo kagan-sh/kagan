@@ -143,9 +143,8 @@ pub(in crate::runtime::ops) async fn remove(
     choose(
         thread_id.as_ref(),
         requester,
-        question.clone(),
+        question,
         None,
-        &question,
         options("Remove", true),
         cx,
     )

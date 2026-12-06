@@ -31,9 +31,8 @@ pub(in crate::runtime::ops) async fn approve(
     choose(
         thread_id,
         requester,
-        question.clone(),
+        question,
         Some(detail),
-        &question,
         options(verb, false),
         cx,
     )
@@ -72,10 +71,10 @@ pub(in crate::runtime::ops) async fn choose(
     requester: Option<Requester>,
     title: String,
     detail: Option<ApprovalDetail>,
-    question: &str,
     options: Vec<InteractionOption>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
+    let refusal = format!("declined: {title}");
     let answer = cx
         .update(|cx| {
             Workspace::ask_for_person_detail(thread_id, requester, title, detail, options, cx)
@@ -84,7 +83,7 @@ pub(in crate::runtime::ops) async fn choose(
     if answer == InteractionOption::APPROVE {
         Ok(())
     } else {
-        Err(OpError::Invalid(format!("declined: {question}")))
+        Err(OpError::Invalid(refusal))
     }
 }
 

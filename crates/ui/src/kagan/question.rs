@@ -348,12 +348,14 @@ fn parts(question: &Question, cx: &App) -> Vec<AnyElement> {
     } else {
         for (index, power) in detail.powers.iter().enumerate() {
             parts.push(
-                div()
+                h_flex()
                     .id(id(&format!("approval-power-{index}")))
                     .ui_observe_as(Facts::label("Power", power.clone()))
                     .type_small(cx)
                     .text_color(muted)
-                    .child(format!("• {power}"))
+                    .items_start()
+                    .child(div().w(px(space(SpaceStep::Sm, cx))).child("•"))
+                    .child(div().min_w_0().flex_1().child(power.clone()))
                     .into_any_element(),
             );
         }
