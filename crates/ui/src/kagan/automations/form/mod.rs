@@ -2,10 +2,9 @@
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
-use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, ElementId, Entity, FocusHandle, Focusable as _,
+    AnyElement, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, Styled as _,
     Window, div, px,
 };
@@ -16,7 +15,7 @@ use kg_domain::{
 };
 
 use super::Page;
-use crate::kagan::controls::{CONTROL_HEIGHT, control};
+use crate::kagan::controls::{CONTROL_HEIGHT, control, focused_choice_trigger};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -474,7 +473,7 @@ impl Form {
             );
         }
         let run_as = section("Run as", cx)
-            .child(field_choice(
+            .child(focused_choice_trigger(
                 "automation-link",
                 link.to_owned(),
                 &self.link_focus,
@@ -486,7 +485,7 @@ impl Form {
             rows.push(pair(run_as, options, cx));
         }
         let kind_control = section("Runs", cx)
-            .child(field_choice(
+            .child(focused_choice_trigger(
                 "automation-when-kind",
                 kind.to_owned(),
                 &self.kind_focus,
@@ -497,7 +496,7 @@ impl Form {
             field("automation-when", when_label(self.kind), &self.when, cx).into_any_element();
         rows.push(pair(kind_control, when, cx));
         let folder_control = section("Folder", cx)
-            .child(field_choice(
+            .child(focused_choice_trigger(
                 "automation-folder",
                 folder.to_owned(),
                 &self.folder_focus,
@@ -509,7 +508,7 @@ impl Form {
             rows.push(folder_control);
         } else {
             let project_control = section("Project", cx)
-                .child(field_choice(
+                .child(focused_choice_trigger(
                     "automation-project",
                     project_name(projects, &self.project),
                     &self.project_focus,
@@ -520,37 +519,6 @@ impl Form {
         }
         rows
     }
-}
-
-// A choice the form can focus and the page can scroll into view: the button keeps its own
-// Tab stop, and the wrapper reports the focus so `focused_id` can name the field.
-fn field_choice(
-    id: &'static str,
-    shown: String,
-    focus: &FocusHandle,
-    menu: impl Fn(
-        gpui_kit::component::menu::PopupMenu,
-        &mut Window,
-        &mut Context<gpui_kit::component::menu::PopupMenu>,
-    ) -> gpui_kit::component::menu::PopupMenu
-    + 'static,
-) -> AnyElement {
-    control(
-        id,
-        Facts {
-            value: Some(shown.clone().into()),
-            focus: Some(focus.clone()),
-            ..Facts::button(shown.clone())
-        },
-        Button::new(ElementId::Name(format!("button-{id}").into()))
-            .small()
-            .outline()
-            .h(px(CONTROL_HEIGHT))
-            .label(shown)
-            .dropdown_caret(true)
-            .dropdown_menu(menu),
-    )
-    .into_any_element()
 }
 
 // Two fields side by side, so the form's fields and its Save fit one window.
