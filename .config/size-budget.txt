@@ -86,3 +86,4 @@ crates/core/src/thread/acp/mod.rs 772
 # Cost: product Rust went from main's 108299 to 108365 (+66): the data folder and its database are created and tightened to this user only. Decision 365 records it.
 # Cost: product Rust went from main's 108299 to 108306 (+7): a drain leaves the queue alone while a turn runs.
 # Cost: product Rust went from main's 108299 to 108305 (+6): a thread title is capped at the saved prompt's 200 characters.
+# Cost: product Rust went from main's 108299 to 108317 (+18): a deleted thread's draft and files leave the draft map on the refresh that drops it.

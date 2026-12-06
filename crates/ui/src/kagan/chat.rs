@@ -27,7 +27,7 @@ mod attach;
 mod body;
 mod card;
 mod composer;
-mod draft;
+pub(crate) mod draft;
 mod embed;
 mod kind;
 mod message;
