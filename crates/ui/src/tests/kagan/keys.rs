@@ -53,6 +53,20 @@ fn off_macos_the_default_chord_stays_off_the_program_keys() {
         "ctrl-j".into(),
     );
     assert_eq!(chord_for("NewThread", &saved, KeyPlatform::Linux), "ctrl-j");
+    saved.set(
+        "NewThread".into(),
+        kg_domain::KeyContext::Window,
+        "secondary-j".into(),
+    );
+    assert_eq!(
+        chord_for("NewThread", &saved, KeyPlatform::Linux),
+        "ctrl-shift-j",
+        "a saved secondary chord is Ctrl+Shift off macOS"
+    );
+    assert_eq!(
+        chord_for("NewThread", &saved, KeyPlatform::Mac),
+        "secondary-j"
+    );
 }
 
 #[gpui_kit::test]

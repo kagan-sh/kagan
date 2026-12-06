@@ -31,13 +31,19 @@ fn install_header(data: &std::path::Path) {
         "dev.kagan.header",
         "Header",
         &[
-            ("handoff", "Hand off", true, false, Some("alt-shift-h")),
+            (
+                "handoff",
+                "Hand off",
+                true,
+                false,
+                Some("secondary-shift-v"),
+            ),
             (
                 "ship",
                 "Ship it now please",
                 true,
                 false,
-                Some("alt-shift-u"),
+                Some("secondary-shift-u"),
             ),
             ("quiet", "Quiet", false, false, None),
         ],
@@ -765,8 +771,8 @@ fn a_header_tooltip_shows_that_command_s_shortcut(cx: &mut TestAppContext) {
     let handoff = header_id("dev.kagan.header", "handoff");
     let ship = header_id("dev.kagan.header", "ship");
     wait_until(cx, |cx| shows_id(cx, window, &handoff));
-    let handoff_keys = keys("alt-shift-h");
-    let ship_keys = keys("alt-shift-u");
+    let handoff_keys = keys("secondary-shift-v");
+    let ship_keys = keys("secondary-shift-u");
     assert_eq!(
         hint_of_id(cx, window, &handoff),
         Some(format!("Hand off ({handoff_keys})"))

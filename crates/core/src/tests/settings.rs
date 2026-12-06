@@ -5,6 +5,14 @@ use serde_json::json;
 use super::{Fixture, op};
 use crate::Workspace;
 
+// A chord as the save path keeps it on this machine: `secondary` and `primary` expand first,
+// then the key is spelled the way this host does.
+fn host_chord(chord: &str) -> String {
+    crate::parse_key(&expand_secondary(chord, KeyPlatform::host()))
+        .expect("the chord parses")
+        .unparse(crate::host_os())
+}
+
 #[gpui_kit::test]
 async fn preference_set_stores_a_boolean(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
@@ -159,7 +167,7 @@ async fn a_shortcut_is_saved_in_the_keymap_file(cx: &mut TestAppContext) {
     op(
         Op::Keymap(KeymapOp::Set {
             action: "NewThread".into(),
-            key: "alt-j".into(),
+            key: "secondary-j".into(),
             reset: false,
             replace: false,
         }),
@@ -173,12 +181,7 @@ async fn a_shortcut_is_saved_in_the_keymap_file(cx: &mut TestAppContext) {
     assert_eq!(saved.version, KEYMAP_VERSION);
     assert_eq!(
         saved.binding("NewThread"),
-        Some(
-            crate::parse_key("alt-j")
-                .unwrap()
-                .unparse(crate::host_os())
-                .as_str()
-        )
+        Some(host_chord("secondary-j").as_str())
     );
 }
 
@@ -531,7 +534,7 @@ async fn a_built_in_takes_a_two_key_chord(cx: &mut TestAppContext) {
     op(
         Op::Keymap(KeymapOp::Set {
             action: "NewThread".into(),
-            key: "alt-k alt-n".into(),
+            key: "secondary-k secondary-n".into(),
             reset: false,
             replace: false,
         }),
@@ -652,13 +655,9 @@ async fn import_replaces_every_override_and_reset_drops_a_context(cx: &mut TestA
 async fn import_refuses_a_collision_unless_forced(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let path = fixture.dir.path().join("clash.json");
-    let key = default_chord("ToggleSidebar", KeyPlatform::host()).expect("ToggleSidebar has a key");
-    let key = crate::parse_key(&key)
-        .expect("the default parses")
-        .unparse(crate::host_os());
     let clashing = json!({
         "version": 1,
-        "bindings": { "window": { "NewThread": key.clone() } }
+        "bindings": { "window": { "NewThread": "secondary-b" } }
     });
     std::fs::write(&path, serde_json::to_string_pretty(&clashing).unwrap()).unwrap();
     let refused = op(
@@ -671,7 +670,8 @@ async fn import_refuses_a_collision_unless_forced(cx: &mut TestAppContext) {
     .await
     .unwrap_err();
     assert!(
-        matches!(refused, OpError::Conflict(ref line) if line.starts_with(&format!("{key}:"))),
+        matches!(refused, OpError::Conflict(ref line)
+            if line.starts_with(&format!("{}:", host_chord("secondary-b")))),
         "{refused}"
     );
     op(
@@ -690,7 +690,7 @@ async fn import_refuses_a_collision_unless_forced(cx: &mut TestAppContext) {
             .binding("NewThread")
             .map(str::to_owned)
     });
-    assert_eq!(binding.as_deref(), Some(key.as_str()));
+    assert_eq!(binding.as_deref(), Some("secondary-b"));
 }
 
 #[gpui_kit::test]
@@ -728,7 +728,7 @@ async fn a_saved_shortcut_is_kept_and_announced(cx: &mut TestAppContext) {
     op(
         Op::Keymap(kg_domain::KeymapOp::Set {
             action: "NewThread".into(),
-            key: "alt-j".into(),
+            key: "secondary-j".into(),
             reset: false,
             replace: false,
         }),
@@ -748,9 +748,7 @@ async fn a_saved_shortcut_is_kept_and_announced(cx: &mut TestAppContext) {
             .binding("NewThread")
             .map(str::to_owned)
     });
-    let expected = crate::parse_key("alt-j")
-        .expect("alt-j parses")
-        .unparse(crate::host_os());
+    let expected = host_chord("secondary-j");
     assert_eq!(saved.as_deref(), Some(expected.as_str()));
 }
 
@@ -983,6 +981,11 @@ fn a_saved_chord_that_takes_another_default_is_a_collision() {
     overrides.set("NewThread".into(), KeyContext::Window, "secondary-b".into());
     let found = crate::settings::collisions(&overrides, KeyPlatform::Mac);
     assert_eq!(found, ["cmd-b: NewThread and ToggleSidebar"]);
+    assert_eq!(
+        crate::settings::collisions(&overrides, KeyPlatform::Linux),
+        ["ctrl-shift-b: NewThread and ToggleSidebar"],
+        "secondary-b is Ctrl+Shift+B off macOS, where ToggleSidebar also is"
+    );
 }
 
 #[test]
@@ -1128,7 +1131,7 @@ async fn a_built_in_shortcut_can_lose_its_key_and_reset_brings_it_back(cx: &mut 
     op(
         Op::Keymap(KeymapOp::Set {
             action: "NewThread".into(),
-            key: "alt-j".into(),
+            key: "secondary-j".into(),
             reset: false,
             replace: false,
         }),

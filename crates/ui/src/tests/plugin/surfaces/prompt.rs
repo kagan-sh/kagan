@@ -18,6 +18,14 @@ fn ready(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) -> bool {
     shows(cx, window, "plugin-ask") && shows(cx, window, "program-list")
 }
 
+// Start is off until the ask's project has a program and its setup is read, which a machine with
+// no agent installed never gives; the test names its own program so it runs anywhere.
+fn start_is_on(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) {
+    wait_until(cx, |cx| {
+        crate::tests::kagan::disabled(cx, window, "start") == Some(false)
+    });
+}
+
 fn thread_count(cx: &mut TestAppContext) -> usize {
     cx.update(|cx| Workspace::global(cx).read(cx).thread_records(cx).len())
 }
@@ -40,9 +48,7 @@ fn new_plugin_opens_the_ask_and_starts_nothing(cx: &mut TestAppContext) {
     assert_eq!(label(cx, window, "start"), "Build plugin");
     // A program of the test's own, so Start is on where no agent is installed.
     set_program(cx, window, &kagan, "kagan-test-agent");
-    wait_until(cx, |cx| {
-        crate::tests::kagan::disabled(cx, window, "start") == Some(false)
-    });
+    start_is_on(cx, window);
     assert!(!shows(cx, window, "plugin-ask-note"));
     assert_eq!(thread_count(cx), 0);
 }
@@ -53,9 +59,7 @@ fn build_plugin_says_what_to_type_and_starts_nothing(cx: &mut TestAppContext) {
     click(cx, window, "plugins-add");
     // A program of the test's own, so Start is on where no agent is installed.
     set_program(cx, window, &kagan, "kagan-test-agent");
-    wait_until(cx, |cx| {
-        crate::tests::kagan::disabled(cx, window, "start") == Some(false)
-    });
+    start_is_on(cx, window);
     click(cx, window, "plugin-ask");
     wait_until(cx, |cx| focused_of(cx, window, "plugin-ask") == Some(true));
     click(cx, window, "start");
@@ -69,9 +73,12 @@ fn build_plugin_says_what_to_type_and_starts_nothing(cx: &mut TestAppContext) {
     click(cx, window, "plugins-add");
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     assert!(!shows(cx, window, "plugin-ask-note"));
+    // The fresh ask reads its project again, so Start is off until its setup is read.
+    start_is_on(cx, window);
     // Typing clears the note too.
     click(cx, window, "start");
     wait_until(cx, |cx| shows(cx, window, "plugin-ask-note"));
+    click(cx, window, "plugin-ask");
     cx.simulate_input(window, "a");
     wait_until(cx, |cx| !shows(cx, window, "plugin-ask-note"));
 }

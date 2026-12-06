@@ -1,5 +1,5 @@
 use gpui_kit::{InvalidKeystrokeError, Keystroke, OperatingSystem};
-use kg_domain::KeyPlatform;
+use kg_domain::{KeyPlatform, expand_secondary};
 
 /// This host's input conventions, as GPUI names them.
 #[must_use]
@@ -34,6 +34,18 @@ pub(crate) fn parse_for(
     platform: KeyPlatform,
 ) -> Result<Keystroke, InvalidKeystrokeError> {
     Keystroke::parse_with_os(key, os(platform))
+}
+
+/// Parses one key of a chord kagan writes, such as a keymap file or `kg keymap set`: `secondary`
+/// becomes Ctrl+Shift off macOS and `primary` becomes Ctrl there, as a default chord does.
+///
+/// # Errors
+/// When `key` is not a keystroke.
+pub(crate) fn parse_chord(
+    key: &str,
+    platform: KeyPlatform,
+) -> Result<Keystroke, InvalidKeystrokeError> {
+    parse_for(&expand_secondary(key, platform), platform)
 }
 
 /// The message a plain key or a bare Ctrl chord gets, which the terminal program needs instead.

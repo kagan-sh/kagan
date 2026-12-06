@@ -10,6 +10,13 @@ use crate::tests::kagan::{
 };
 use crate::tests::sidebar::layout::span;
 
+// A key as the recorder keeps it: what the person pressed, spelled by this machine.
+fn recorded(key: &str) -> String {
+    kg_core::parse_key(key)
+        .expect("the key parses")
+        .unparse(kg_core::host_os())
+}
+
 #[gpui_kit::test]
 fn leaving_settings_at_480_brings_back_the_window_layout(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -147,8 +154,8 @@ fn the_recorder_waits_for_a_second_key_and_saves_a_chord(cx: &mut TestAppContext
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-keyboard");
     click(cx, window, "shortcut-NewThread-key");
-    cx.simulate_keystrokes(window, "alt-k");
-    cx.simulate_keystrokes(window, "alt-n");
+    cx.simulate_keystrokes(window, "cmd-k");
+    cx.simulate_keystrokes(window, "cmd-n");
     cx.run_until_parked();
     let binding = cx.update(|cx| {
         kg_core::Workspace::global(cx)
@@ -157,7 +164,10 @@ fn the_recorder_waits_for_a_second_key_and_saves_a_chord(cx: &mut TestAppContext
             .binding("NewThread")
             .map(str::to_owned)
     });
-    assert_eq!(binding.as_deref(), Some("alt-k alt-n"));
+    assert_eq!(
+        binding.as_deref(),
+        Some(format!("{} {}", recorded("cmd-k"), recorded("cmd-n")).as_str())
+    );
     let label = aria_label(cx, window, "shortcut-NewThread");
     assert!(
         label.as_ref().is_some_and(|label| label.contains(' ')),
@@ -191,26 +201,22 @@ fn a_refused_key_can_replace_the_other_shortcut(cx: &mut TestAppContext) {
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-keyboard");
     click(cx, window, "shortcut-NewThread-key");
-    let clash = kg_domain::default_chord("ToggleSidebar", KeyPlatform::host())
-        .expect("ToggleSidebar has a key");
-    let clash = kg_core::parse_key(&clash)
-        .expect("the default parses")
-        .unparse(kg_core::host_os());
-    cx.simulate_keystrokes(window, &clash);
+    let taken_key = chord("ToggleSidebar");
+    cx.simulate_keystrokes(window, &taken_key);
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(1100));
     cx.run_until_parked();
     wait_until(cx, |cx| present(cx, window, "shortcut-NewThread-replace"));
     click(cx, window, "shortcut-NewThread-replace");
     cx.run_until_parked();
-    let (now, old) = cx.update(|cx| {
+    let (taken, old) = cx.update(|cx| {
         let map = kg_core::Workspace::global(cx).read(cx).keymap().clone();
         (
             map.binding("NewThread").map(str::to_owned),
             map.binding("ToggleSidebar").map(str::to_owned),
         )
     });
-    assert_eq!(now.as_deref(), Some(clash.as_str()));
+    assert_eq!(taken.as_deref(), Some(recorded(&taken_key).as_str()));
     assert_eq!(old.as_deref(), Some(""));
 }
 
@@ -438,14 +444,14 @@ fn a_stale_recorder_timer_does_not_finish_a_new_recording_early(cx: &mut TestApp
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-keyboard");
     click(cx, window, "shortcut-NewThread-key");
-    cx.simulate_keystrokes(window, "alt-k");
+    cx.simulate_keystrokes(window, "cmd-k");
     // The first recording's timer is still alive when the second recording begins.
     cx.executor().advance_clock(Duration::from_millis(600));
     cx.run_until_parked();
     click(cx, window, "settings-section-general");
     click(cx, window, "settings-section-keyboard");
     click(cx, window, "shortcut-NewThread-key");
-    cx.simulate_keystrokes(window, "alt-j");
+    cx.simulate_keystrokes(window, "cmd-j");
     cx.executor().advance_clock(Duration::from_millis(500));
     cx.run_until_parked();
     let binding = cx.update(|cx| {
@@ -459,7 +465,7 @@ fn a_stale_recorder_timer_does_not_finish_a_new_recording_early(cx: &mut TestApp
         binding, None,
         "a stale timer saved the first key of the new chord"
     );
-    cx.simulate_keystrokes(window, "alt-n");
+    cx.simulate_keystrokes(window, "cmd-n");
     cx.run_until_parked();
     let binding = cx.update(|cx| {
         kg_core::Workspace::global(cx)
@@ -468,7 +474,10 @@ fn a_stale_recorder_timer_does_not_finish_a_new_recording_early(cx: &mut TestApp
             .binding("NewThread")
             .map(str::to_owned)
     });
-    assert_eq!(binding.as_deref(), Some("alt-j alt-n"));
+    assert_eq!(
+        binding.as_deref(),
+        Some(format!("{} {}", recorded("cmd-j"), recorded("cmd-n")).as_str())
+    );
 }
 
 #[gpui_kit::test]

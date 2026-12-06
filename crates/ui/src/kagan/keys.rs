@@ -2,7 +2,7 @@ use gpui_kit::{
     Action, App, Global, KeyBinding, KeyBindingContextPredicate, NoAction, Subscription,
 };
 use kg_core::{Workspace, keymap_file};
-use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope};
+use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope, expand_secondary};
 
 use super::{
     CONTEXT, CloseCustomCommand, DismissLeftOverlay, DismissRightOverlay, DismissToast, settings,
@@ -63,15 +63,16 @@ fn terminal_bindings() -> Vec<KeyBinding> {
 pub(crate) fn chord_for(action: &str, keymap: &Keymap, platform: KeyPlatform) -> String {
     // An empty saved chord is a shortcut the person took the key off. A saved chord that does not
     // parse would panic when bound, and one a fixed key owns can never run, so both count as no
-    // override; Settings says so on the row.
+    // override; Settings says so on the row. A saved chord reads as kagan writes one, so
+    // `secondary` is Ctrl+Shift and `primary` is Ctrl off macOS.
     if let Some(saved) = keymap.binding(action).filter(|saved| {
         saved.is_empty()
             || (saved
                 .split_whitespace()
-                .all(|key| kg_core::parse_key(key).is_ok())
+                .all(|key| kg_core::parse_key(&expand_secondary(key, platform)).is_ok())
                 && kg_core::fixed_owner(saved, platform).is_none())
     }) {
-        return saved.to_owned();
+        return expand_secondary(saved, platform);
     }
     kg_domain::default_chord(action, platform).unwrap_or_default()
 }

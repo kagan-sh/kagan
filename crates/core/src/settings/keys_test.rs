@@ -1,4 +1,19 @@
-use super::{for_window, is_known_key, parse_key};
+use super::{for_window, is_known_key, parse_chord, parse_key};
+use kg_domain::KeyPlatform;
+
+#[test]
+fn a_chord_reads_secondary_and_primary_by_the_machines_keys() {
+    let linux = parse_chord("secondary-j", KeyPlatform::Linux).expect("secondary-j");
+    assert!(linux.modifiers.control && linux.modifiers.shift);
+    assert!(!linux.modifiers.platform, "secondary is not the Super key");
+    let mac = parse_chord("secondary-j", KeyPlatform::Mac).expect("secondary-j");
+    assert!(mac.modifiers.platform && !mac.modifiers.control && !mac.modifiers.shift);
+    let windows = parse_chord("primary-enter", KeyPlatform::Windows).expect("primary-enter");
+    assert!(windows.modifiers.control && !windows.modifiers.shift);
+    assert!(!windows.modifiers.platform);
+    let mac_primary = parse_chord("primary-enter", KeyPlatform::Mac).expect("primary-enter");
+    assert!(mac_primary.modifiers.platform && !mac_primary.modifiers.control);
+}
 
 #[test]
 fn a_key_is_one_character_or_a_named_key() {
