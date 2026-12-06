@@ -1151,6 +1151,25 @@ fn bundled_examples_pass_check() {
     }
 }
 
+/// A manifest's key reads `secondary` and `primary` as a shortcut does, on every machine. The
+/// window's test alone cannot see this on macOS, where both readers spell `secondary` as Cmd.
+#[test]
+fn a_manifest_key_reads_secondary_and_primary_as_a_shortcut_does() {
+    use kg_domain::KeyPlatform;
+    for (key, platform, want) in [
+        ("secondary-alt-z", KeyPlatform::Linux, "ctrl-alt-shift-z"),
+        ("secondary-alt-z", KeyPlatform::Windows, "ctrl-alt-shift-z"),
+        ("primary-alt-z", KeyPlatform::Windows, "ctrl-alt-z"),
+        ("primary-alt-z", KeyPlatform::Mac, "alt-cmd-z"),
+    ] {
+        assert_eq!(
+            crate::commands::checked_key(key, platform).unwrap(),
+            want,
+            "{key} on {platform:?}"
+        );
+    }
+}
+
 fn installed_example(root: &Path) -> Plugin {
     let root = dunce::canonicalize(root).unwrap();
     let manifest = read_manifest(&root).unwrap();

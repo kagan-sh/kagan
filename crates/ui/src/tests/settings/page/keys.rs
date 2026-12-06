@@ -10,7 +10,7 @@ use super::{
 };
 use crate::tests::kagan::{
     NAVIGATOR, chord, click, focused_of, open, open_with_plugins_then, plugin_log, present,
-    press_key, shows, wait_until,
+    press_key, pressed, shows, wait_until,
 };
 
 pub(in crate::tests) const TWIN: &str = "dev.kagan.twin";
@@ -204,7 +204,7 @@ fn a_plugin_command_binds_in_settings_and_its_key_runs_it(cx: &mut TestAppContex
 
     // A key Show already has is not saved, and the row says who has it.
     click(cx, window, &format!("{}-key", nav("probe")));
-    cx.simulate_keystrokes(window, "secondary-alt-y");
+    cx.simulate_keystrokes(window, &pressed("secondary-alt-y"));
     wait_until(cx, |cx| nav_note(cx, window, "probe").is_some());
     assert_eq!(
         nav_note(cx, window, "probe"),

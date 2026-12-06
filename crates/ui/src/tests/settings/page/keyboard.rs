@@ -6,7 +6,7 @@ use kg_domain::{FIXED_KEYS, KeyPlatform, KeymapOp, Op};
 
 use super::{aria_label, bound_keycap, keyboard_with_navigator, run_op, try_op};
 use crate::tests::kagan::{
-    chord, click, label, open, present, press_key, shows, shows_within, wait_until,
+    chord, click, label, open, present, press_key, pressed, shows, shows_within, wait_until,
 };
 use crate::tests::sidebar::layout::span;
 
@@ -424,7 +424,7 @@ fn a_plugin_command_key_is_not_offered_as_replace(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
     click(cx, window, "setting-row-NewThread");
     click(cx, window, "shortcut-NewThread-key");
-    cx.simulate_keystrokes(window, "secondary-alt-y");
+    cx.simulate_keystrokes(window, &pressed("secondary-alt-y"));
     cx.executor().advance_clock(Duration::from_millis(1100));
     cx.run_until_parked();
     let note = label(cx, window, "setting-row-NewThread-note");

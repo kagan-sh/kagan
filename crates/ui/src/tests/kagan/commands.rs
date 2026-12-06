@@ -8,7 +8,7 @@ use kg_domain::{KeymapOp, Op, OpError, OpResult, Plugin, PluginId, PluginOp, Pro
 
 use super::{
     add_project, click, grid_text, install_navigator, open_surface, open_with_plugins_then,
-    plugin_log, run_op, run_shell, shows, wait_for_screen, wait_until,
+    plugin_log, pressed, run_op, run_shell, shows, wait_for_screen, wait_until,
 };
 
 #[gpui_kit::test]
@@ -29,14 +29,7 @@ fn a_plugin_key_command_opens_a_thread_and_a_panel_and_runs(cx: &mut TestAppCont
     click(cx, window, &format!("thread-{}", first.0));
 
     // The key is bound in the thread context, so it runs while a thread is on screen.
-    cx.simulate_keystrokes(
-        window,
-        if cfg!(target_os = "macos") {
-            "cmd-alt-y"
-        } else {
-            "ctrl-alt-y"
-        },
-    );
+    cx.simulate_keystrokes(window, &pressed("secondary-alt-y"));
     wait_until(cx, |cx| {
         cx.update(|cx| kagan.read(cx).shown_thread(cx))
             .is_some_and(|shown| shown != first)
@@ -150,15 +143,6 @@ fn paste_into_thread_puts_text_in_the_program(cx: &mut TestAppContext) {
 }
 
 pub(in crate::tests) const NAVIGATOR: &str = "dev.kagan.navigator";
-
-/// The shortcut for `keys` on this platform: `shift-j` is cmd-shift-j on macOS, ctrl-shift-j elsewhere.
-pub(in crate::tests) fn secondary(keys: &str) -> String {
-    if cfg!(target_os = "macos") {
-        format!("cmd-{keys}")
-    } else {
-        format!("ctrl-{keys}")
-    }
-}
 
 /// Runs one of the navigator's commands the way a call from outside a key does.
 pub(in crate::tests) fn run_navigator(cx: &mut TestAppContext, command: &str) {
@@ -326,12 +310,12 @@ fn the_project_key_is_off_while_settings_covers_the_window(cx: &mut TestAppConte
     });
     let runs = |cx: &mut TestAppContext| plugin_log(cx, NAVIGATOR).matches("project ran").count();
 
-    cx.simulate_keystrokes(window, &secondary("alt-t"));
+    cx.simulate_keystrokes(window, &pressed("secondary-alt-t"));
     wait_until(cx, |cx| runs(cx) == 1);
 
     click(cx, window, "settings-gear");
     cx.run_until_parked();
-    cx.simulate_keystrokes(window, &secondary("alt-t"));
+    cx.simulate_keystrokes(window, &pressed("secondary-alt-t"));
     cx.run_until_parked();
     assert_eq!(
         runs(cx),
@@ -341,7 +325,7 @@ fn the_project_key_is_off_while_settings_covers_the_window(cx: &mut TestAppConte
 
     click(cx, window, "settings-close");
     cx.run_until_parked();
-    cx.simulate_keystrokes(window, &secondary("alt-t"));
+    cx.simulate_keystrokes(window, &pressed("secondary-alt-t"));
     wait_until(cx, |cx| runs(cx) == 2);
 }
 
@@ -372,7 +356,7 @@ fn a_saved_shortcut_cannot_take_the_start_of_a_plugin_sequence(cx: &mut TestAppC
         Workspace::dispatch(
             Op::Keymap(KeymapOp::Set {
                 action: "NewThread".into(),
-                key: secondary("alt-z"),
+                key: pressed("secondary-alt-z"),
                 reset: false,
                 replace: false,
             }),
@@ -388,7 +372,7 @@ fn a_saved_shortcut_cannot_take_the_start_of_a_plugin_sequence(cx: &mut TestAppC
     assert!(!plugin_log(cx, NAVIGATOR).contains("command prefixed is not bound"));
 
     // The plugin keeps its sequence; the window did not take its first key.
-    cx.simulate_keystrokes(window, &format!("{} z", secondary("alt-z")));
+    cx.simulate_keystrokes(window, &format!("{} z", pressed("secondary-alt-z")));
     cx.run_until_parked();
     assert_eq!(
         cx.update(|cx| screen_read::start_project(kagan.read(cx))),
@@ -438,7 +422,7 @@ fn a_saved_plugin_key_is_refused_where_the_window_refuses_it(cx: &mut TestAppCon
     cx.run_until_parked();
 
     // The window follows the saved binding: the key runs panel, and prefixed lost its key.
-    cx.simulate_keystrokes(window, &secondary("alt-z"));
+    cx.simulate_keystrokes(window, &pressed("secondary-alt-z"));
     wait_until(cx, |cx| plugin_log(cx, NAVIGATOR).contains("\"panel ran\""));
     assert!(!plugin_log(cx, NAVIGATOR).contains("prefixed ran"));
 }

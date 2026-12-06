@@ -12,7 +12,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppConte
 use kg_core::Workspace;
 #[cfg(unix)]
 use kg_domain::UiOp;
-use kg_domain::{KeymapOp, Op, OpResult, WindowOp};
+use kg_domain::{KeyPlatform, KeymapOp, Op, OpResult, WindowOp};
 #[cfg(unix)]
 use kg_domain::{Plugin, PluginId, ThreadId, ThreadOp};
 
@@ -221,7 +221,7 @@ fn hint_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> Opti
 fn keys(chord: &str) -> String {
     chord
         .split_whitespace()
-        .map(|key| Kbd::format(&kg_core::parse_key(key).unwrap()))
+        .map(|key| Kbd::format(&kg_core::parse_chord(key, KeyPlatform::host()).unwrap()))
         .collect::<Vec<_>>()
         .join(" ")
 }

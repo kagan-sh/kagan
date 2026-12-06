@@ -7,6 +7,11 @@ pub(super) fn chord(action: &str) -> String {
     chord_for(action, &Keymap::default(), KeyPlatform::host())
 }
 
+/// A written key text, such as a plugin manifest's `secondary-alt-y`, as this machine sends it.
+pub(super) fn pressed(key: &str) -> String {
+    kg_domain::expand_secondary(key, KeyPlatform::host())
+}
+
 mod agent_rules;
 mod approvals;
 mod browser_tab;
@@ -77,7 +82,7 @@ pub(in crate::tests) use surfaces::{
 #[cfg(unix)]
 pub(in crate::tests) use terminal::{cell_point, selection, shown_row};
 pub(in crate::tests) use terminal::{
-    drag_to, hover_to, line, press, release, send, shell, split_command,
+    drag_to, hover_to, line, press, release, send, shell, shell_path, split_command,
 };
 #[cfg(unix)]
 pub(in crate::tests) use worktree::threads_in;

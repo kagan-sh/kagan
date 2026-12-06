@@ -480,6 +480,15 @@ pub(in crate::tests) fn shell() -> &'static str {
     if cfg!(windows) { "cmd.exe" } else { "/bin/sh" }
 }
 
+/// The shell as a file, which a configured program environment needs: `cmd.exe` alone is a name on
+/// `PATH`, not a path.
+pub(in crate::tests) fn shell_path() -> std::path::PathBuf {
+    std::env::var_os("COMSPEC").map_or_else(
+        || std::path::PathBuf::from(shell()),
+        std::path::PathBuf::from,
+    )
+}
+
 /// One line as typed into that shell.
 pub(in crate::tests) fn line(command: &str) -> String {
     if cfg!(windows) {

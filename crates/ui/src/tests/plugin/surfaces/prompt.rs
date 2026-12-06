@@ -7,7 +7,7 @@ use kg_core::Workspace;
 use kg_domain::{Op, PluginOp};
 
 use super::{height_of, narrow, run, wide, width_of};
-use crate::tests::kagan::{click, focused_of, label, open, press_key, set_program, shell};
+use crate::tests::kagan::{click, focused_of, label, open, press_key, set_program, shell_path};
 #[cfg(unix)]
 use crate::tests::kagan::{grid_text, thread_record};
 use crate::tests::kagan::{shows, value_of, wait_until};
@@ -62,7 +62,7 @@ fn build_plugin_says_what_to_type_and_starts_nothing(cx: &mut TestAppContext) {
     std::fs::create_dir_all(&bin).unwrap();
     cx.update(|cx| {
         Workspace::global(cx).update(cx, |workspace, _| {
-            workspace.use_program_environment(&bin, std::path::Path::new(shell()));
+            workspace.use_program_environment(&bin, &shell_path());
         });
     });
     click(cx, window, "plugins-add");
