@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use super::{Kagan, Shown};
 
 pub(super) const BUILD_PLUGIN_PROMPT: &str = "Build a kagan plugin that ";
-const NO_AGENT: &str = "No agent is installed, so kagan cannot start a plugin thread. Install Claude Code or Codex, then try again.";
+const NO_AGENT: &str = "No agent is installed, so kagan cannot start a plugin thread. Install one, such as Claude Code or Codex, then try again.";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum StartFolder {
