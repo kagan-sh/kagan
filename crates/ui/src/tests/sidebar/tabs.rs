@@ -1,11 +1,13 @@
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{Op, TerminalOp, ThreadId, ThreadOp};
+use serde_json::json;
 
 use crate::kagan::screen_read::{shown_tab, tab_focused, tab_grid, tab_numbers};
 use crate::kagan::{CloseTerminal, Kagan, NewTerminal, NextTerminal, PreviousTerminal};
 use crate::tests::kagan::{
-    click, focused_of, open, present, run_shell, selected_of, shows, wait_for_output, wait_until,
+    click, focused_of, open, present, run_shell, selected_of, set_preference, shows,
+    wait_for_output, wait_until,
 };
 use crate::tests::plugin::panels::disabled_of;
 
@@ -85,6 +87,43 @@ fn a_tab_that_does_not_fit_moves_whole_into_the_all_tabs_menu(cx: &mut TestAppCo
     click(cx, window, "right-tab-all");
     assert!(present(cx, window, "right-tab-all-terminal-1"));
     assert!(present(cx, window, "right-tab-all-changes"));
+}
+
+// The row is sized by the width the column is drawn at, never by the saved width: a saved 470
+// drawn at 336 must still keep every drawn tab whole.
+#[gpui_kit::test]
+fn a_saved_right_width_past_the_drawn_column_keeps_every_tab_whole(cx: &mut TestAppContext) {
+    let (_, window, _data) = open(cx);
+    let (kagan, _) = shown(cx, window);
+    add(cx, window, "right-add-browser");
+    add(cx, window, "right-add-terminal");
+    wait_for_output(cx, &kagan, |cx| present(cx, window, "right-tab-terminal-1"));
+    add(cx, window, "right-add-terminal");
+    wait_for_output(cx, &kagan, |cx| present(cx, window, "right-tab-terminal-2"));
+
+    set_preference(cx, "main.right-width", json!(470.));
+    cx.run_until_parked();
+    let drawn = cx.update(|cx| kagan.read(cx).right_width_now(cx));
+    assert!(
+        drawn + 1. < 470.,
+        "the column is drawn narrower than the saved width: {drawn}"
+    );
+    assert!(
+        in_view(cx, window, "right-tab-terminal-2"),
+        "the chosen tab is drawn whole"
+    );
+    for id in [
+        "changes",
+        "details",
+        "right-tab-browser",
+        "right-tab-terminal-1",
+        "right-tab-terminal-2",
+    ] {
+        assert!(
+            !present(cx, window, id) || in_view(cx, window, id),
+            "{id} is drawn whole inside the row"
+        );
+    }
 }
 
 fn in_view(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> bool {

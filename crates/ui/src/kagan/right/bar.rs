@@ -15,6 +15,7 @@ use crate::theme::{SpaceStep, radius_md, space};
 use super::tabs::{self, CloseTab};
 use super::{ActivatePanelHeader, BUILT_IN, Fill, Tab, plugin_body};
 use crate::kagan::controls::{control, menu_popup, text_width};
+use crate::kagan::screen;
 use crate::kagan::surface::{Slot, body_id, fills};
 use crate::kagan::{Kagan, tab_stop};
 use crate::ui_observe::UiObserveExt as _;
@@ -143,18 +144,21 @@ const RAIL: f32 = 48.;
 
 fn tab_width(title: &str, tab: &Tab, window: &mut Window, cx: &App) -> f32 {
     let family = cx.theme().font_family.clone();
-    let size = crate::theme::type_small(cx);
+    // A small button paints its label at the kit's `text_sm`, 0.875 of the theme's font size.
+    let size = f32::from(cx.theme().font_size) * 0.875;
     let label = text_width(title, &family, size, FontWeight::NORMAL, window);
     label + TAB_PAD + if tab.closes() { TAB_CLOSE } else { 0. } + TAB_SLACK
 }
 
-// The room the tabs have: the pane less its side padding, the `»` and `+` buttons, the full-screen
-// button while the column is drawn, and the 8-point gap before each.
+// The room the tabs have: the width the panel is drawn at, less its side padding, the `»` and `+`
+// buttons, the full-screen button while the column is drawn, and the 8-point gap before each.
 fn room(kagan: &Kagan, window: &mut Window, cx: &App) -> f32 {
-    let pane = if kagan.right.fill == Fill::Window && kagan.panes.right {
+    let pane = if kagan.screen.drawn(screen::Side::Right) && !kagan.panes.right {
+        super::WIDTH
+    } else if kagan.right.fill == Fill::Window && kagan.panes.right {
         f32::from(window.viewport_size().width) - RAIL
     } else {
-        f32::from(kagan.layout.right_width)
+        f32::from(kagan.right_fit(kagan.panes.left))
     };
     let buttons = if kagan.panes.right { 3. } else { 2. };
     pane - space(SpaceStep::Sm, cx) * 3. - buttons * (BAR_BUTTON + space(SpaceStep::Sm, cx))
