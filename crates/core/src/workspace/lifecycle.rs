@@ -108,6 +108,10 @@ impl Workspace {
     pub fn hold_queue(&mut self, hold: async_channel::Receiver<()>) {
         self.holds.insert(crate::workspace::Hold::Queue, hold);
     }
+    #[cfg(any(test, feature = "test"))]
+    pub fn hold_archive(&mut self, hold: async_channel::Receiver<()>) {
+        self.holds.insert(crate::workspace::Hold::Archive, hold);
+    }
     #[must_use]
     pub fn running_programs(&self, cx: &App) -> usize {
         self.threads
