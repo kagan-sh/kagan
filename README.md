@@ -3,7 +3,7 @@
   kagan
 </h3>
 
-<p align="center">The agentic IDE you extend by asking. Claude Code, Codex, or any agent — each thread in its own git worktree.</p>
+<p align="center">The agentic IDE you extend by asking.</p>
 
 <p align="center">
   <img src="https://img.shields.io/github/downloads/kagan-sh/kagan/total" alt="Downloads" />
@@ -11,27 +11,29 @@
   <img src="https://img.shields.io/github/license/kagan-sh/kagan" alt="Apache 2.0" />
 </p>
 
-<p align="center"><strong>Install on macOS</strong></p>
+<p align="center">
+  <a href="#install">Install</a> · <a href="https://docs.kagan.sh/">Guide</a> · <a href="https://docs.kagan.sh/plugins.html">Plugins</a>
+</p>
+
+kagan runs Claude Code, Codex, Gemini CLI, OpenCode, Cursor Agent, GitHub Copilot CLI and 9 more agent programs. Each thread gets its own git worktree.
+
+Install on macOS:
 
 ```bash
-brew tap kagan-sh/tap && brew trust --tap kagan-sh/tap && brew install --cask kagan-sh/tap/kagan
+brew tap kagan-sh/tap
+brew trust --tap kagan-sh/tap
+brew install --cask kagan-sh/tap/kagan
 ```
 
-<p align="center">Windows installer and Linux <code>.deb</code>/AppImage: <a href="https://github.com/kagan-sh/kagan/releases">Releases</a>.</p>
-
-<p align="center">Works with 15 agent programs: Claude Code, Codex, Gemini CLI, OpenCode, Cursor Agent, Copilot CLI and 9 more.</p>
+Windows installer, Linux `.deb` and AppImage: [Releases](https://github.com/kagan-sh/kagan/releases).
 
 <p align="center">
   <img src="assets/readme/window.svg" alt="The kagan window. A chat thread fixes a test in its own worktree. Then New plugin asks an agent for a kanban board, kagan shows what the plugin can do, and after Install a Kanban tool is on the rail." width="1000" />
 </p>
 
-<p align="center">
-  <a href="#install">Install</a> · <a href="https://docs.kagan.sh/">Guide</a> · <a href="https://docs.kagan.sh/plugins.html">Plugins</a>
-</p>
+A thread runs one program, in a terminal or as a chat. For a git repository, the thread works in its own worktree, so your project folder does not change. The program runs with your permissions.
 
-kagan is an agentic IDE for Claude Code, Codex, or any agent. A thread runs one program, in a terminal or as a chat. For a git repository, the thread gets its own worktree, so the project folder does not change. The program operates with your access.
-
-Your agent writes the plugins. You approve them: a plugin does not operate until you see what it can do and press Install. An agent cannot press Install, and it cannot delete a thread. Free and open source. No account. No telemetry.
+Your agent writes the plugins. You approve them: a plugin does nothing until you see what it can do and press Install. An agent cannot press Install, and it cannot delete a thread. Free and open source. No account. No telemetry.
 
 ## Install
 
