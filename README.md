@@ -11,13 +11,13 @@
   <img src="https://img.shields.io/github/license/kagan-sh/kagan" alt="Apache 2.0" />
 </p>
 
-<p align="center"><strong>Install on macOS 11+</strong></p>
+<p align="center"><strong>Install on macOS</strong></p>
 
 ```bash
 brew tap kagan-sh/tap && brew trust --tap kagan-sh/tap && brew install --cask kagan-sh/tap/kagan
 ```
 
-<p align="center">Windows installer, Linux <code>.deb</code>/AppImage, and source builds: <a href="https://github.com/kagan-sh/kagan/releases">Releases</a>.</p>
+<p align="center">Windows installer and Linux <code>.deb</code>/AppImage: <a href="https://github.com/kagan-sh/kagan/releases">Releases</a>.</p>
 
 <p align="center">Works with 15 agent programs: Claude Code, Codex, Gemini CLI, OpenCode, Cursor Agent, Copilot CLI and 9 more.</p>
 
