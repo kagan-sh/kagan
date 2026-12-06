@@ -1,84 +1,113 @@
-//! One chip per option the agent offers, and the menu that changes it.
+//! The composer's mode control, and the helpers the model chip's popover shares with it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::{Icon, Sizable as _, h_flex};
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, ClickEvent, Context, ElementId, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Role, SharedString, Styled as _, WeakEntity, Window, div, px,
+    Anchor, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
-use kg_domain::{MODE_CATEGORY, ModeRisk, ThreadOption, ThreadOptionValue};
+use kg_domain::{ModeRisk, ThreadOption, ThreadOptionValue};
 
-use super::ChatView;
 use super::composer::Shown;
-use crate::kagan::controls::control;
+use super::{ChatView, ComposerMenu, PickComposerRow};
+use crate::kagan::controls::reported;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-// A group longer than this opens the searchable overlay instead of a menu.
-const SEARCH_FROM: usize = 8;
+pub(super) const MODEL: &str = "model";
+pub(super) const EFFORT: &str = "thought_level";
 
 // The words agents give the two ends of one switch, checked on a value's id and its name.
 const OFF_WORDS: [&str; 3] = ["off", "false", "disabled"];
 const ON_WORDS: [&str; 3] = ["on", "true", "enabled"];
 
-// The agent's own word for each option it offers, one chip each, in the order the session lists
-// them: mode first, then model, then effort, then any other group. Each chip opens only its own
-// group's menu, so mode, model and effort are three controls rather than three headings in one.
-pub(super) fn chips(view: &ChatView, shown: &Shown, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
+// The mode keeps its word beside a long model, but a word past this ceiling truncates: a mode
+// takes no ceiling from its text, so without this it pushes the chip and Send out. 220 leaves the
+// chip and the 24-point Send their room in the narrowest bar the composer draws.
+const MODE_MAX: f32 = 220.;
+
+// The card stops at this height and scrolls, as the kit menu it replaced did: past 320 a long
+// mode list ran off the window, and rows the keyboard reached were never on screen.
+const MENU_MAX: f32 = 320.;
+
+// The bar holds the mode and then one model chip. The mode is a control of its own, so a mode
+// that lets the agent act without asking stays visible in the bar instead of hiding under a chip.
+pub(super) fn controls(
+    view: &ChatView,
+    shown: &Shown,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> Vec<AnyElement> {
     if !shown.chip() {
         return Vec::new();
     }
-    let mut options: Vec<&ThreadOption> = view
+    let offered: Vec<&ThreadOption> = view
         .transcript
         .options
         .iter()
         .filter(|option| option.current().is_some())
         .collect();
-    options.sort_by_key(|option| rank(option));
-    options
-        .into_iter()
-        .filter_map(|option| {
-            let current = option.current()?.clone();
+    let mut controls: Vec<AnyElement> = offered
+        .iter()
+        .filter(|option| option.is_mode())
+        .map(|option| {
             let open = view
-                .option_menu
+                .composer_menu
                 .as_ref()
-                .is_some_and(|menu| menu.option.id == option.id);
-            Some(chip(option, &current, open, cx))
+                .is_some_and(|menu| menu.is_mode(&option.id));
+            value_chip(option, &current(option), open, window, cx)
         })
-        .collect()
+        .collect();
+    let rest: Vec<&ThreadOption> = offered
+        .iter()
+        .copied()
+        .filter(|option| !option.is_mode())
+        .collect();
+    if !rest.is_empty() {
+        controls.push(super::option_menu::model_chip(
+            &rest,
+            view.option_menu.as_ref(),
+            window,
+            cx,
+        ));
+    }
+    controls
 }
 
-fn rank(option: &ThreadOption) -> u8 {
-    match option.id.as_str() {
-        MODE_CATEGORY => 0,
-        "model" => 1,
-        "thought_level" => 2,
-        _ => 3,
-    }
+pub(super) fn current(option: &ThreadOption) -> ThreadOptionValue {
+    option
+        .current()
+        .cloned()
+        .unwrap_or_else(|| ThreadOptionValue {
+            value: option.value.clone(),
+            name: option.value.clone(),
+            description: None,
+        })
 }
 
 // The icon that stands for a group. The group's word is in the tooltip and the name, so a person
 // who cannot see the icon still hears it.
-fn icon(option: &ThreadOption) -> IconName {
+pub(super) fn icon(option: &ThreadOption) -> IconName {
     if option.is_mode() {
         IconName::Bot
+    } else if option.is(MODEL) {
+        IconName::Cpu
+    } else if option.is(EFFORT) {
+        IconName::Gauge
     } else {
-        match option.id.as_str() {
-            "model" => IconName::Cpu,
-            "thought_level" => IconName::Gauge,
-            _ => IconName::SlidersHorizontal,
-        }
+        IconName::SlidersHorizontal
     }
 }
 
-fn describe(option: &ThreadOption, current: &ThreadOptionValue) -> String {
+pub(super) fn describe(option: &ThreadOption, current: &ThreadOptionValue) -> String {
     match (&current.description, &option.description) {
         (Some(description), _) | (None, Some(description)) => {
             format!("{}: {}. {description}", option.name, current.name)
@@ -87,21 +116,294 @@ fn describe(option: &ThreadOption, current: &ThreadOptionValue) -> String {
     }
 }
 
-fn chip(
+fn value_chip(
     option: &ThreadOption,
     current: &ThreadOptionValue,
     open: bool,
+    window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     if let Some(ends) = switch(option) {
-        return switch_chip(option, current, &ends, cx);
+        return switch_chip(option, current, &ends, window, cx);
     }
-    value_chip(option, current, open, cx)
+    let risky = option.is_mode() && ModeRisk::of(&current.value, &current.name);
+    let value = SharedString::from(current.name.clone());
+    // The group's word is in the name, so `Auto` alone never has to be guessed at.
+    let label = SharedString::from(format!("{}: {value}", option.name));
+    let tooltip = describe(option, current);
+    let id = format!("chat-option-{}", option.id);
+    let focus = crate::kagan::tab_stop(window, cx, format!("{id}-focus"));
+    let button_id = format!("{id}-button");
+    let muted = cx.theme().muted_foreground;
+    let mut button = Button::new(SharedString::from(button_id))
+        .small()
+        .min_w_0()
+        // The mode is the one choice that must stay visible, so it keeps its width and the model
+        // chip beside it gives way instead.
+        .flex_shrink(0.)
+        .max_w(px(MODE_MAX))
+        .accessibility_label(label.clone())
+        .tooltip(tooltip)
+        .track_focus(&focus)
+        .dropdown_caret(true)
+        .when(risky, |button| button.icon(IconName::TriangleAlert))
+        .child(
+            h_flex()
+                .min_w_0()
+                .items_center()
+                .gap_1()
+                .child(Icon::new(icon(option)).xsmall().text_color(muted))
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(value.clone()),
+                ),
+        );
+    button = if risky {
+        button.custom(ButtonCustomVariant::new(cx).foreground(cx.theme().warning))
+    } else {
+        button.ghost()
+    };
+    // The rows' handles are made here, so opening the card can give the value in force the
+    // keyboard before the card is painted.
+    let handles: Vec<FocusHandle> = option
+        .values
+        .iter()
+        .map(|value| crate::kagan::tab_stop(window, cx, format!("{id}-{}-focus", value.value)))
+        .collect();
+    let chosen = option
+        .values
+        .iter()
+        .position(|value| value.value == current.value)
+        .unwrap_or(0);
+    reported(
+        ElementId::Name(id.into()),
+        Facts {
+            value: Some(value),
+            focus: Some(focus.clone()),
+            ..Facts::button(label)
+        },
+        mode_opener(option, button, focus, &handles, chosen, open, cx),
+    )
+    .min_w_0()
+    .flex_shrink(0.)
+    .max_w(px(MODE_MAX))
+    .into_any_element()
 }
 
-struct Ends<'a> {
-    off: &'a ThreadOptionValue,
-    on: &'a ThreadOptionValue,
+fn mode_opener(
+    option: &ThreadOption,
+    button: Button,
+    chip: FocusHandle,
+    handles: &[FocusHandle],
+    chosen: usize,
+    open: bool,
+    cx: &mut Context<ChatView>,
+) -> impl IntoElement {
+    let weak = cx.weak_entity();
+    let opened = weak.clone();
+    let opened_handles = handles.to_vec();
+    let opened_option = option.id.clone();
+    let closed = weak.clone();
+    let escaped = weak.clone();
+    let escape_focus = chip.clone();
+    let content = weak.clone();
+    let content_option = option.clone();
+    let content_handles = handles.to_vec();
+    div()
+        .capture_key_down(move |event: &KeyDownEvent, window, cx| {
+            if open && event.keystroke.key == "escape" {
+                _ = escaped.update(cx, ChatView::close_composer_menu);
+                window.focus(&escape_focus, cx);
+                cx.stop_propagation();
+            }
+        })
+        .child(
+            Popover::new(format!("{}-popover", option.id))
+                .anchor(Anchor::BottomLeft)
+                .appearance(false)
+                .open(open)
+                .on_open_change(move |open, window, cx| {
+                    if *open {
+                        _ = opened.update(cx, |this, cx| {
+                            this.open_composer_menu(ComposerMenu::Mode(opened_option.clone()), cx);
+                            this.composer_scroll.scroll_to_item(chosen);
+                        });
+                        window.focus(&opened_handles[chosen], cx);
+                    } else {
+                        _ = closed.update(cx, ChatView::close_composer_menu);
+                    }
+                })
+                .trigger(button)
+                .content(move |_, _window, cx| {
+                    content
+                        .update(cx, |this, cx| {
+                            mode_menu(
+                                &content_option,
+                                &content,
+                                &content_handles,
+                                &chip,
+                                &this.composer_scroll,
+                                cx,
+                            )
+                        })
+                        .unwrap_or_else(|_| div().into_any_element())
+                }),
+        )
+}
+
+fn mode_row(
+    option: &ThreadOption,
+    value: &ThreadOptionValue,
+    focus: &FocusHandle,
+    weak: &WeakEntity<ChatView>,
+    chip: &FocusHandle,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
+    let id = format!("chat-option-{}-{}", option.id, value.value);
+    let chosen = value.value == option.value;
+    let risky = option.is_mode() && ModeRisk::of(&value.value, &value.name);
+    let mark = format!("{id}-risk");
+    let spoken = value.name.clone();
+    let row_weak = weak.clone();
+    let row_option = option.clone();
+    let row_value = value.clone();
+    let chip = chip.clone();
+    let line = h_flex()
+        .w_full()
+        .items_center()
+        .gap_2()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(value_line(value, risky, &mark, cx)),
+        )
+        .when(chosen, |line| {
+            line.child(
+                Icon::new(IconName::Check)
+                    .xsmall()
+                    .text_color(cx.theme().muted_foreground),
+            )
+        });
+    let button = Button::new(ElementId::Name(format!("{id}-button").into()))
+        .ghost()
+        .w_full()
+        .justify_start()
+        .h_auto()
+        .min_h(px(32.))
+        .px_2()
+        .py_1()
+        .track_focus(focus)
+        .on_click(move |_, window, cx| {
+            pick_mode(&row_weak, &row_option, &row_value, &chip, window, cx);
+        })
+        .child(line);
+    reported(
+        id,
+        Facts {
+            role: Role::MenuItem,
+            selected: Some(chosen),
+            focus: Some(focus.clone()),
+            ..Facts::button(spoken)
+        },
+        button,
+    )
+    .into_any_element()
+}
+
+// The mode's values as rows: the name and the agent's description, a check on the value in
+// force. Up and Down move the keyboard between rows, Enter takes the focused one, and Tab or
+// Escape closes the card back to the chip, so a floating card is never left behind.
+fn mode_menu(
+    option: &ThreadOption,
+    weak: &WeakEntity<ChatView>,
+    handles: &[FocusHandle],
+    chip: &FocusHandle,
+    scroll: &ScrollHandle,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
+    let keys = weak.clone();
+    let keys_handles = handles.to_vec();
+    let keys_chip = chip.clone();
+    let keys_scroll = scroll.clone();
+    let action_weak = weak.clone();
+    let action_handles = handles.to_vec();
+    let action_chip = chip.clone();
+    let action_option = option.clone();
+    let action_values = option.values.clone();
+    let rows: Vec<AnyElement> = option
+        .values
+        .iter()
+        .zip(handles)
+        .map(|(value, focus)| mode_row(option, value, focus, weak, chip, cx))
+        .collect();
+    v_flex()
+        .id("chat-mode-menu")
+        .key_context(crate::kagan::keys::CHAT_MENU)
+        .track_scroll(scroll)
+        .overflow_y_scroll()
+        .max_h(px(MENU_MAX))
+        .w(px(240.))
+        .p_1()
+        .rounded(px(crate::theme::radius_lg(cx)))
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().popover)
+        .shadow_md()
+        .on_action(move |_: &PickComposerRow, window, cx| {
+            if let Some(value) = action_handles
+                .iter()
+                .position(|focus| focus.is_focused(window))
+                .and_then(|at| action_values.get(at))
+            {
+                cx.stop_propagation();
+                pick_mode(
+                    &action_weak,
+                    &action_option,
+                    value,
+                    &action_chip,
+                    window,
+                    cx,
+                );
+            }
+        })
+        .capture_key_down(move |event: &KeyDownEvent, window, cx| {
+            let key = event.keystroke.key.as_str();
+            match key {
+                "up" | "down" if !keys_handles.is_empty() => {
+                    let step = if key == "down" { 1 } else { -1 };
+                    let len = keys_handles.len().cast_signed();
+                    let next = keys_handles
+                        .iter()
+                        .position(|focus| focus.is_focused(window))
+                        .map_or(0, |at| {
+                            usize::try_from((at.cast_signed() + step).rem_euclid(len)).unwrap_or(0)
+                        });
+                    window.focus(&keys_handles[next], cx);
+                    keys_scroll.scroll_to_item(next);
+                    cx.stop_propagation();
+                }
+                "tab" | "escape" => {
+                    _ = keys.update(cx, ChatView::close_composer_menu);
+                    window.focus(&keys_chip, cx);
+                    cx.stop_propagation();
+                }
+                _ => {}
+            }
+        })
+        .children(rows)
+        .vertical_scrollbar(scroll)
+        .ui_container()
+        .into_any_element()
+}
+
+pub(super) struct Ends<'a> {
+    pub(super) off: &'a ThreadOptionValue,
+    pub(super) on: &'a ThreadOptionValue,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -110,7 +412,7 @@ enum End {
     On,
 }
 
-fn switch(option: &ThreadOption) -> Option<Ends<'_>> {
+pub(super) fn switch(option: &ThreadOption) -> Option<Ends<'_>> {
     let [first, second] = option.values.as_slice() else {
         return None;
     };
@@ -136,106 +438,6 @@ fn end(value: &ThreadOptionValue) -> Option<End> {
     } else {
         None
     }
-}
-
-fn value_chip(
-    option: &ThreadOption,
-    current: &ThreadOptionValue,
-    open: bool,
-    cx: &mut Context<ChatView>,
-) -> AnyElement {
-    let risky = option.is_mode() && ModeRisk::of(&current.value, &current.name);
-    let value = SharedString::from(current.name.clone());
-    // The group's word is in the name, so `Auto` alone never has to be guessed at.
-    let label = SharedString::from(format!("{}: {value}", option.name));
-    let tooltip = describe(option, current);
-    let id = format!("chat-option-{}", option.id);
-    let button_id = format!("{id}-button");
-    let muted = cx.theme().muted_foreground;
-    let mut button = Button::new(SharedString::from(button_id))
-        .small()
-        .min_w_0()
-        // A long value gives way to its own ellipsis instead of pushing Send out of the bar.
-        .flex_shrink(1.)
-        .accessibility_label(label.clone())
-        .tooltip(tooltip)
-        .dropdown_caret(true)
-        .when(risky, |button| button.icon(IconName::TriangleAlert))
-        .child(
-            h_flex()
-                .min_w_0()
-                .items_center()
-                .gap_1()
-                .child(Icon::new(icon(option)).xsmall().text_color(muted))
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(value.clone()),
-                ),
-        );
-    button = if risky {
-        button.custom(ButtonCustomVariant::new(cx).foreground(cx.theme().warning))
-    } else {
-        button.ghost()
-    };
-    let option = option.clone();
-    let weak = cx.weak_entity();
-    let facts = Facts {
-        value: Some(value),
-        ..Facts::button(label)
-    };
-    if option.values.len() >= SEARCH_FROM {
-        // A group too long to read by eye opens the searchable overlay, anchored to its chip.
-        let opened = option.clone();
-        let weak_open = weak.clone();
-        let weak_content = weak.clone();
-        return control(
-            ElementId::Name(id.clone().into()),
-            facts,
-            Popover::new(ElementId::Name(format!("chat-option-overlay-{id}").into()))
-                .anchor(Anchor::BottomLeft)
-                .appearance(false)
-                .open(open)
-                .on_open_change(move |open, window, cx| {
-                    let opened = opened.clone();
-                    _ = weak_open.update(cx, |this, cx| {
-                        if *open {
-                            this.open_option_menu(&opened, window, cx);
-                        } else {
-                            this.close_option_menu(window, cx);
-                        }
-                    });
-                })
-                .trigger(button)
-                .content(move |_, _, cx| {
-                    let card = weak_content
-                        .update(cx, |this, cx| {
-                            this.option_menu
-                                .as_ref()
-                                .map(|menu| super::option_menu::card(menu, &weak_content, cx))
-                        })
-                        .ok()
-                        .flatten();
-                    card.unwrap_or_else(|| div().into_any_element())
-                }),
-        )
-        .min_w_0()
-        .flex_shrink(1.)
-        .into_any_element();
-    }
-    control(
-        ElementId::Name(id.into()),
-        facts,
-        button.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
-            options_menu(menu, &option, &weak)
-        }),
-    )
-    .min_w_0()
-    .flex_shrink(1.)
-    .into_any_element()
 }
 
 // A mode that asks nothing is confirmed once, before it is on.
@@ -276,12 +478,14 @@ fn switch_chip(
     option: &ThreadOption,
     current: &ThreadOptionValue,
     ends: &Ends<'_>,
+    window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let live = current.value == ends.on.value;
     let risky = asks_first(option, ends.on);
     let (label, tooltip) = switch_text(option, current, live);
     let id = format!("chat-option-{}", option.id);
+    let focus = crate::kagan::tab_stop(window, cx, format!("{id}-focus"));
     let weak = cx.weak_entity();
     // A switch has no menu, so the tooltip says what the click does and the name says what it is.
     let (target, confirm) = match clicked(option, live, ends) {
@@ -290,9 +494,18 @@ fn switch_chip(
     };
     let (target_value, target_name) = (target.value.clone(), target.name.clone());
     let option_id = option.id.clone();
+    let confirm_focus = focus.clone();
     let flip = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
         if confirm {
-            ask(&weak, &target_name, &option_id, &target_value, window, cx);
+            ask(
+                &weak,
+                &target_name,
+                &option_id,
+                &target_value,
+                &confirm_focus,
+                window,
+                cx,
+            );
         } else {
             send(&weak, &option_id, &target_value, cx);
         }
@@ -318,9 +531,11 @@ fn switch_chip(
     let toggle = Button::new(ElementId::Name(format!("{id}-button").into()))
         .small()
         .min_w_0()
-        .flex_shrink(1.)
+        .flex_shrink(0.)
+        .max_w(px(MODE_MAX))
         .accessibility_label(label.clone())
         .tooltip(tooltip)
+        .track_focus(&focus)
         .toggled(live)
         .on_click(flip)
         .child(
@@ -353,65 +568,67 @@ fn switch_chip(
     } else {
         toggle.ghost()
     };
-    control(
+    reported(
         ElementId::Name(id.into()),
         Facts {
             value: Some(current.name.clone().into()),
             selected: Some(live),
+            focus: Some(focus),
             ..Facts::button(label)
         },
         toggle,
     )
     .min_w_0()
-    .flex_shrink(1.)
+    .flex_shrink(0.)
+    .max_w(px(MODE_MAX))
     .into_any_element()
 }
 
-// The values of one group, with the agent's description under each and a check on the one in
-// force. The chip already names the group, so the menu holds no heading.
-fn options_menu(menu: PopupMenu, option: &ThreadOption, weak: &WeakEntity<ChatView>) -> PopupMenu {
-    let mut menu = menu.scrollable(true).max_h(px(320.));
-    for value in &option.values {
-        let chosen = value.value == option.value;
-        let id = format!("chat-option-{}-{}", option.id, value.value);
-        let weak = weak.clone();
-        let chosen_option = option.id.clone();
-        let chosen_value = value.value.clone();
-        let risky = option.is_mode() && ModeRisk::of(&value.value, &value.name);
-        let name = value.name.clone();
-        menu = menu.item(
-            value_item(&id, value, chosen, risky).on_click(move |_, window, cx| {
-                if risky {
-                    ask(&weak, &name, &chosen_option, &chosen_value, window, cx);
-                } else {
-                    send(&weak, &chosen_option, &chosen_value, cx);
-                }
-            }),
-        );
+// One mode row, taken by a click or by Enter on the focused row.
+fn pick_mode(
+    weak: &WeakEntity<ChatView>,
+    option: &ThreadOption,
+    value: &ThreadOptionValue,
+    chip: &FocusHandle,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let risky = option.is_mode() && ModeRisk::of(&value.value, &value.name);
+    let (option_id, value_id, name) = (option.id.clone(), value.value.clone(), value.name.clone());
+    _ = weak.update(cx, ChatView::close_composer_menu);
+    if risky {
+        ask(weak, &name, &option_id, &value_id, chip, window, cx);
+    } else {
+        send(weak, &option_id, &value_id, cx);
+        window.focus(chip, cx);
     }
-    menu
 }
 
-fn send(weak: &WeakEntity<ChatView>, option: &str, value: &str, cx: &mut App) {
+pub(super) fn send(weak: &WeakEntity<ChatView>, option: &str, value: &str, cx: &mut App) {
     weak.update(cx, |this, cx| {
         this.choose(option.to_owned(), value.to_owned(), cx);
     })
     .ok();
 }
 
-// A mode that asks nothing is one click away from every other mode, so it asks once here.
+// A mode that asks nothing is one click away from every other mode, so it asks once here. The
+// dialog is modal and the row that opened it is gone, so every way out gives the keyboard back to
+// the chip rather than leaving it on the unmounted row.
 pub(super) fn ask(
     weak: &WeakEntity<ChatView>,
     name: &str,
     option: &str,
     value: &str,
+    chip: &FocusHandle,
     window: &mut Window,
     cx: &mut App,
 ) {
     let weak = weak.clone();
+    let chip = chip.clone();
     let (name, option, value) = (name.to_owned(), option.to_owned(), value.to_owned());
     window.open_alert_dialog(cx, move |dialog, _, cx| {
         let weak = weak.clone();
+        let close_chip = chip.clone();
         let (option, value) = (option.clone(), value.clone());
         dialog
             .icon(Icon::new(IconName::TriangleAlert).text_color(cx.theme().warning))
@@ -425,30 +642,13 @@ pub(super) fn ask(
                 send(&weak, &option, &value, cx);
                 true
             })
+            .on_close(move |_, window, cx| window.focus(&close_chip, cx))
     });
 }
 
-fn value_item(id: &str, value: &ThreadOptionValue, chosen: bool, risky: bool) -> PopupMenuItem {
-    let name = value.name.clone();
-    let value = value.clone();
-    let id = id.to_owned();
-    let mark = format!("{id}-risk");
-    PopupMenuItem::element(move |_, cx| {
-        div()
-            .id(ElementId::Name(id.clone().into()))
-            .ui_observe_as(Facts {
-                role: Role::MenuItem,
-                selected: Some(chosen),
-                ..Facts::button(name.clone())
-            })
-            .child(value_line(&value, risky, &mark, cx))
-    })
-    .checked(chosen)
-}
-
-// One option value as the menu and the overlay card both draw it: the name in the risk colour, a
-// triangle beside a mode that asks nothing, and the agent's description under it in muted. The
-// check on the value in force stays with each row, so the menu keeps it in the kit's slot.
+// One option value as the menu draws it: the name in the risk colour, a triangle beside a mode
+// that asks nothing, and the agent's description under it in muted. The check on the value in
+// force stays with each row, so the menu keeps it in the kit's slot.
 pub(super) fn value_line(
     value: &ThreadOptionValue,
     risky: bool,

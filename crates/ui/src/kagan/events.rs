@@ -1,10 +1,10 @@
 use super::screen::{Activation, Center, Side};
 use super::sidebar::{Event, Shows};
 use super::surface::ClosePage;
-use super::{FocusSidebar, Kagan, OpenSettings};
+use super::{FocusSidebar, FocusWalk, Kagan, OpenSettings};
 use kg_domain::ProjectOp;
 
-use gpui_kit::{App, Context, Window};
+use gpui_kit::{App, Context, Focusable as _, Window};
 use kg_domain::{Op, ProjectId, SurfaceOp};
 
 impl Kagan {
@@ -21,6 +21,10 @@ impl Kagan {
             // may still be loading, so the start then waits for the picker to have a program.
             Event::Start(id) => {
                 self.show_start(id.clone(), window, cx);
+                // The plugin ask only moves to the picked project; it never starts its thread on Enter.
+                if self.start.has_ask() {
+                    return;
+                }
                 if self.picker.read(cx).command(cx).is_ok() {
                     self.start(window, cx);
                 } else {
@@ -63,6 +67,7 @@ impl Kagan {
             Event::RowPick(id, pick) => self.thread_pick(id, *pick, window, cx),
             Event::RowMenuClosed => self.close_thread_actions(window, cx),
             Event::Archived => self.show_archived(window, cx),
+            Event::Automations => self.show_automations(None, window, cx),
         }
     }
 
@@ -106,8 +111,11 @@ impl Kagan {
                 _ => None,
             },
             tool: self.slots.tool.as_ref().map(|slot| slot.plugin.clone()),
-            archived: self.shows_archived(),
-            skills: self.shows_skills(),
+            pages: super::sidebar::Pages {
+                archived: self.shows_archived(),
+                skills: self.shows_skills(),
+                automations: matches!(self.screen.current(), Center::Automations(_)),
+            },
             in_settings: self.in_settings(),
             waiting: self
                 .slots
@@ -135,17 +143,59 @@ impl Kagan {
             });
             return;
         }
+        // The key walks the sidebar, the terminal and the panels in turn, so the right panel is
+        // reachable; from anywhere else it starts on the sidebar, as it always did.
+        let next = match (self.focus_walk, self.focused_section(window, cx)) {
+            (Some(walk), Some(here)) if walk == here => walk.next(),
+            _ => FocusWalk::Sidebar,
+        };
+        self.focus_walk = Some(next);
+        match next {
+            FocusWalk::Sidebar => self.focus_sidebar_row(window, cx),
+            FocusWalk::Terminal => self.focus_work(window, cx),
+            FocusWalk::Panels => {
+                self.show_right(window, cx);
+                self.focus_right_panel(window, cx);
+            }
+        }
+    }
+
+    fn focused_section(&self, window: &Window, cx: &App) -> Option<FocusWalk> {
+        if self.sidebar.read(cx).holds_focus(window, cx) {
+            Some(FocusWalk::Sidebar)
+        } else if self.right_holds_focus(window, cx) {
+            Some(FocusWalk::Panels)
+        } else if self.center_holds_focus(window, cx) {
+            Some(FocusWalk::Terminal)
+        } else {
+            None
+        }
+    }
+
+    fn center_holds_focus(&self, window: &Window, cx: &App) -> bool {
+        if super::ask_form::global(cx)
+            .read(cx)
+            .card
+            .as_ref()
+            .is_some_and(|card| card.contains_focused(window, cx))
+        {
+            return true;
+        }
+        match self.screen.shown() {
+            super::Shown::Thread(view) => view.focus_handle(cx).contains_focused(window, cx),
+            super::Shown::Chat(view) => view.read(cx).focus_handle(cx).contains_focused(window, cx),
+            super::Shown::Nothing | super::Shown::Start(_) => {
+                self.focus.contains_focused(window, cx)
+            }
+        }
+    }
+
+    fn focus_sidebar_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.panes.left {
             self.open_overlay(Side::Left, Activation::SidebarRow, window, cx);
             return;
         }
-        let Some(id) = self.sidebar_target(cx) else {
-            let focus = self.sidebar.read(cx).focus().clone();
-            window.focus(&focus, cx);
-            return;
-        };
-        self.sidebar
-            .update(cx, |sidebar, cx| sidebar.reveal_row(&id, window, cx));
+        self.focus_shown_row(window, cx);
     }
 
     pub(super) fn sidebar_target(&self, cx: &App) -> Option<String> {

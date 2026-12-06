@@ -12,6 +12,8 @@ use super::OpError;
 pub enum SkillOp {
     /// Show the skills page, opening the window if it is closed
     Open,
+    /// Show the skills page with the New skill box open
+    Start,
     /// List skills
     List {
         /// Project whose skills to include

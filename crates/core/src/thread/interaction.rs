@@ -3,9 +3,26 @@ use kg_domain::{OpError, OpResult, PendingInteractionId, ThreadId, Timestamp};
 
 use crate::host::database::Result;
 use crate::workspace::{Waiting, closed, id, missing, time};
-use crate::{Thread, Workspace};
+use crate::{Requester, Thread, Workspace};
 
 use super::thread;
+
+pub(crate) struct Ask {
+    pub(crate) id: ThreadId,
+    pub(crate) title: String,
+    pub(crate) options: Vec<kg_domain::InteractionOption>,
+    pub(crate) describe: Vec<(String, String)>,
+    pub(crate) other: bool,
+    pub(crate) fields: Option<Vec<kg_domain::AskField>>,
+}
+
+pub(crate) struct Question {
+    pub(crate) title: String,
+    pub(crate) detail: Option<kg_domain::ApprovalDetail>,
+    pub(crate) options: Vec<kg_domain::InteractionOption>,
+    pub(crate) fields: Option<Vec<kg_domain::AskField>>,
+    pub(crate) other: bool,
+}
 
 pub(crate) struct Raised {
     pub(crate) id: PendingInteractionId,
@@ -14,28 +31,21 @@ pub(crate) struct Raised {
     attention_before: Timestamp,
 }
 
-// What a question asks: its title, an approval's parts, its options and any ask fields.
-pub(crate) struct Asked {
-    pub(crate) title: String,
-    pub(crate) detail: Option<kg_domain::ApprovalDetail>,
-    pub(crate) options: Vec<kg_domain::InteractionOption>,
-    pub(crate) fields: Option<Vec<kg_domain::AskField>>,
-}
-
 pub(crate) async fn raise(
     this: &WeakEntity<Workspace>,
     thread: &Entity<Thread>,
-    asked: Asked,
+    question: Question,
     mut waiting: Waiting,
     cx: &mut AsyncApp,
 ) -> Result<Raised> {
     let interaction = kg_domain::PendingInteraction {
         id: kg_domain::PendingInteractionId(id("interaction")),
         thread_id: thread.read_with(cx, |thread, _| thread.record.id.clone()),
-        title: asked.title,
-        options: asked.options,
-        fields: asked.fields,
-        detail: asked.detail,
+        title: question.title,
+        options: question.options,
+        fields: question.fields,
+        detail: question.detail,
+        other: question.other,
         created_at: time(this, cx)?,
     };
     let saved = interaction.clone();
@@ -53,6 +63,7 @@ pub(crate) async fn raise(
     let thread_id = interaction.thread_id.clone();
     let interaction_id = interaction.id.clone();
     let created_at = interaction.created_at;
+    let asked_title = interaction.title.clone();
     let raised = Raised {
         id: interaction_id.clone(),
         thread_id: thread_id.clone(),
@@ -60,7 +71,7 @@ pub(crate) async fn raise(
         attention_before,
     };
     this.update(cx, |workspace, cx| {
-        super::notify::asked(workspace, &thread_id, cx);
+        super::notify::asked(workspace, &thread_id, &asked_title, cx);
         if waiting.for_a_person {
             cx.emit(crate::WorkspaceEvent::Notice(
                 thread_id.clone(),
@@ -80,26 +91,34 @@ pub(crate) async fn raise(
     Ok(raised)
 }
 
-pub(crate) async fn ask(
-    this: &WeakEntity<Workspace>,
+struct Prepared {
     id: ThreadId,
     title: String,
     options: Vec<kg_domain::InteractionOption>,
     fields: Option<Vec<kg_domain::AskField>>,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    if cx.update(|cx| Workspace::global(cx).read(cx).is_preview()) {
-        return Err(OpError::Invalid(crate::NO_ONE_HERE.into()));
-    }
+    labels: std::collections::BTreeMap<String, String>,
+    other: bool,
+}
+
+fn prepare(ask: Ask) -> Result<Prepared> {
+    let Ask {
+        id,
+        title,
+        options,
+        describe,
+        other,
+        fields,
+    } = ask;
     let title = title.trim();
     if title.is_empty() {
         return Err(OpError::Invalid("ask needs a title".into()));
     }
-    let options: Vec<_> = options
+    let mut options: Vec<_> = options
         .into_iter()
         .map(|option| kg_domain::InteractionOption {
             id: option.id.trim().to_owned(),
             label: option.label.trim().to_owned(),
+            description: option.description,
             role: option.role,
         })
         .collect();
@@ -112,45 +131,131 @@ pub(crate) async fn ask(
             "ask needs at least two options, each with an id and a label".into(),
         ));
     }
+    if other
+        && options
+            .iter()
+            .any(|option| option.id == kg_domain::InteractionOption::OTHER)
+    {
+        return Err(OpError::Invalid(format!(
+            "ask option id {} is reserved for the Other row",
+            kg_domain::InteractionOption::OTHER
+        )));
+    }
+    for (option_id, text) in describe {
+        let option = options
+            .iter_mut()
+            .find(|option| option.id == option_id.trim())
+            .ok_or_else(|| OpError::Invalid(format!("ask describe names no option {option_id}")))?;
+        option.description = Some(trim_label(&text, "description")?);
+    }
     let fields = match fields {
         None => Some(Vec::new()),
         Some(fields) => Some(validate_fields(fields)?),
     };
-    let title = title.to_owned();
+    let labels = options
+        .iter()
+        .map(|option| (option.id.clone(), option.label.clone()))
+        .collect();
+    Ok(Prepared {
+        id,
+        title: title.to_owned(),
+        options,
+        fields,
+        labels,
+        other,
+    })
+}
+
+pub(crate) async fn ask(
+    this: &WeakEntity<Workspace>,
+    ask: Ask,
+    requester: Option<Requester>,
+    cx: &mut AsyncApp,
+) -> Result<OpResult> {
+    if cx.update(|cx| Workspace::global(cx).read(cx).is_preview()) {
+        return Err(OpError::Invalid(crate::NO_ONE_HERE.into()));
+    }
+    let Prepared {
+        id,
+        title,
+        options,
+        fields,
+        labels,
+        other,
+    } = prepare(ask)?;
     let thread = thread(this, &id, cx)?;
     if thread.read_with(cx, |thread, _| thread.record.archived_at.is_some()) {
         return Err(OpError::Invalid(format!(
             "thread {id} is archived; ask from an active thread"
         )));
     }
-    let open = this
-        .update(cx, |workspace, _| {
-            workspace
-                .pending
+    // An approval's card and a question's card can wait together: the pane draws both, and only
+    // another question would take this one's place.
+    let database = crate::workspace::database(this, cx)?;
+    let claimed = id.clone();
+    let open = database
+        .call(move |store| {
+            Ok(store
+                .pending_interactions(&claimed)?
                 .iter()
-                .find(|(_, waiting)| waiting.thread.as_ref() == Some(&id) && waiting.ask.is_some())
-                .map(|(open, _)| open.clone())
+                .any(|asked| asked.fields.is_some()))
         })
-        .map_err(closed)?;
-    if let Some(open) = open {
-        return Ok(OpResult::Text(open.to_string()));
+        .await?;
+    if open {
+        return Err(OpError::Invalid(format!(
+            "a question is already open on thread {id}; answer it before asking again"
+        )));
     }
+    if requester.as_ref().is_some_and(Requester::is_gone) {
+        return Err(Requester::stopped());
+    }
+    requester
+        .as_ref()
+        .inspect(|requester| requester.waiting_for(&title));
     let (answer, receiver) = async_channel::bounded(1);
     let waiting = Waiting {
         thread: None,
         answer,
         for_a_person: true,
         approval: None,
-        ask: Some(receiver),
     };
-    let asked = Asked {
+    let question = Question {
         title,
         detail: None,
         options,
         fields,
+        other,
     };
-    let interaction = raise(this, &thread, asked, waiting, cx).await?;
-    Ok(OpResult::Text(interaction.id.to_string()))
+    let raised = raise(this, &thread, question, waiting, cx).await?;
+    let Some(reply) = Requester::unless_gone(requester.as_ref(), receiver.recv()).await else {
+        withdraw(this, raised, cx).await?;
+        return Err(Requester::stopped());
+    };
+    let Ok(reply) = reply else {
+        // The card's Cancel dropped the waiting sender; this is the one owner of the question's
+        // attention, so it puts back what the ask raised before the asker reads "cancel".
+        withdraw(this, raised, cx).await?;
+        return Ok(OpResult::Answered {
+            option: kg_domain::InteractionOption::CANCEL.into(),
+            text: String::new(),
+        });
+    };
+    let text = match reply.option.as_str() {
+        kg_domain::InteractionOption::OTHER => reply
+            .fields
+            .get(kg_domain::InteractionOption::OTHER)
+            .and_then(|value| value.as_str())
+            .unwrap_or_default()
+            .to_owned(),
+        option => labels
+            .get(option)
+            .cloned()
+            .unwrap_or_else(|| option.to_owned()),
+    };
+    Ok(OpResult::Answered {
+        option: reply.option,
+        text,
+    })
 }
 
 const MAX_ID: usize = 64;
@@ -203,6 +308,7 @@ fn validate_fields(fields: Vec<kg_domain::AskField>) -> Result<Vec<kg_domain::As
                         Ok(kg_domain::InteractionOption {
                             id: trim_id(&choice.id, "choice")?,
                             label: trim_label(&choice.label, "choice")?,
+                            description: None,
                             role: None,
                         })
                     })
@@ -341,7 +447,12 @@ pub(crate) async fn withdraw(
         .map_err(closed)?;
     database
         .call(move |store| {
-            store.delete_pending_interaction(&raised.id)?;
+            // The person's cancel takes the row itself; the attention it raised is what is left.
+            if let Err(error) = store.delete_pending_interaction(&raised.id)
+                && !matches!(error, kg_store::Error::NotFound { .. })
+            {
+                return Err(error);
+            }
             if store
                 .thread(&raised.thread_id)?
                 .is_some_and(|thread| thread.latest_attention_at == raised.asked_at)
@@ -406,25 +517,67 @@ pub(crate) async fn answer(
         .iter()
         .find(|interaction| interaction.id == interaction_id)
         .ok_or_else(|| missing("pending interaction", &interaction_id))?;
+    let other = interaction.other && option_id == kg_domain::InteractionOption::OTHER;
     if !interaction
         .options
         .iter()
         .any(|option| option.id == option_id)
+        && !other
     {
         return Err(OpError::Invalid("unknown interaction option".into()));
     }
-    let fields = match &interaction.fields {
+    let mut fields = fields;
+    let typed = fields.remove(kg_domain::InteractionOption::OTHER);
+    let typed = match (other, typed) {
+        (true, Some(serde_json::Value::String(text))) => {
+            let text = text.trim().to_owned();
+            if text.is_empty() {
+                return Err(OpError::Invalid("an Other answer needs some text".into()));
+            }
+            Some(capped_answer(text)?)
+        }
+        (true, _) => {
+            return Err(OpError::Invalid(
+                "an Other answer needs the other field".into(),
+            ));
+        }
+        (false, Some(_)) => {
+            return Err(OpError::Invalid(
+                "ask answer has unknown field other".into(),
+            ));
+        }
+        (false, None) => None,
+    };
+    let mut fields = match &interaction.fields {
         Some(declared) => check_answer_fields(declared, fields)?,
         None if fields.is_empty() => fields,
         None => {
             return Err(OpError::Invalid("this question has no form fields".into()));
         }
     };
+    let text = match &typed {
+        Some(text) => text.clone(),
+        None => interaction
+            .options
+            .iter()
+            .find(|option| option.id == option_id)
+            .map_or_else(String::new, |option| option.label.clone()),
+    };
+    if let Some(text) = typed {
+        fields.insert(
+            kg_domain::InteractionOption::OTHER.to_owned(),
+            serde_json::Value::String(text),
+        );
+    }
     let title = interaction.title.clone();
     let chosen = option_id.clone();
+    let reply = crate::workspace::Reply {
+        option: option_id,
+        fields: fields.clone(),
+    };
     this.update(cx, |workspace, _| {
         if let Some(waiting) = take_reply(workspace, &interaction_id) {
-            waiting.answer.try_send(option_id).map_err(closed)
+            waiting.answer.try_send(reply).map_err(closed)
         } else {
             Err(OpError::Invalid(
                 "nothing is waiting for this answer any more".into(),
@@ -435,17 +588,54 @@ pub(crate) async fn answer(
     database
         .call(move |store| store.delete_pending_interaction(&interaction_id))
         .await?;
-    Workspace::events(
-        this,
-        id,
-        vec![kg_domain::EventKind::Answered {
-            title,
-            option: chosen,
-            fields,
-        }],
-        cx,
-    )
-    .await?;
+    // An approval is answered on its card, so only a question leaves the transcript's one line.
+    if interaction.fields.is_some() {
+        Workspace::events(
+            this,
+            id,
+            vec![kg_domain::EventKind::Answered {
+                title,
+                option: chosen,
+                fields,
+                text,
+            }],
+            cx,
+        )
+        .await?;
+    }
+    crate::workspace::changed(this, cx)?;
+    Ok(OpResult::Done)
+}
+
+/// Resolves a question as dismissed: its row goes, and the asking command is told it was
+/// cancelled. No `answered` event is written, because the person chose nothing. The question
+/// must be this thread's, so a stale id cannot dismiss another thread's ask.
+pub(crate) async fn cancel(
+    this: &WeakEntity<Workspace>,
+    id: ThreadId,
+    interaction_id: kg_domain::PendingInteractionId,
+    cx: &mut AsyncApp,
+) -> Result<OpResult> {
+    thread(this, &id, cx)?;
+    let database = crate::workspace::database(this, cx)?;
+    this.update(cx, |workspace, cx| {
+        let Some(waiting) = workspace.pending.remove(&interaction_id) else {
+            return Err(missing("pending interaction", &interaction_id));
+        };
+        if waiting.thread.as_ref() != Some(&id) {
+            workspace.pending.insert(interaction_id.clone(), waiting);
+            return Err(OpError::Invalid(format!(
+                "pending interaction {interaction_id} is not on thread {id}"
+            )));
+        }
+        cx.emit(crate::WorkspaceEvent::Changed);
+        cx.notify();
+        Ok(())
+    })
+    .map_err(closed)??;
+    database
+        .call(move |store| store.delete_pending_interaction(&interaction_id))
+        .await?;
     crate::workspace::changed(this, cx)?;
     Ok(OpResult::Done)
 }

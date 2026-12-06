@@ -1,7 +1,8 @@
-use gpui_kit::{App, Context, Window, actions};
+use gpui_kit::{App, Context, Focusable as _, Window, actions};
 use kg_domain::WindowOp;
 
-use super::{Kagan, window};
+use super::screen::{Activation, Center, Side};
+use super::{Kagan, Shown, right, window};
 
 actions!(
     kagan,
@@ -9,6 +10,7 @@ actions!(
         NextThread,
         PreviousThread,
         NextThreadNeedingYou,
+        PreviousThreadNeedingYou,
         Thread1,
         Thread2,
         Thread3,
@@ -25,6 +27,7 @@ pub(super) fn bind(cx: &mut App) {
     window::bind::<NextThread>(cx, WindowOp::NextThread);
     window::bind::<PreviousThread>(cx, WindowOp::PreviousThread);
     window::bind::<NextThreadNeedingYou>(cx, WindowOp::NextThreadNeedingYou);
+    window::bind::<PreviousThreadNeedingYou>(cx, WindowOp::PreviousThreadNeedingYou);
     window::bind::<Thread1>(cx, WindowOp::Thread { index: 1 });
     window::bind::<Thread2>(cx, WindowOp::Thread { index: 2 });
     window::bind::<Thread3>(cx, WindowOp::Thread { index: 3 });
@@ -40,7 +43,146 @@ pub(super) fn perform(op: WindowOp, cx: &mut App) {
     window::with_front(cx, |this, window, cx| this.navigate(op, window, cx));
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Section {
+    Left,
+    Center,
+    Right,
+}
+
+impl Section {
+    fn step(self, next: bool) -> Self {
+        match (self, next) {
+            (Section::Left, true) | (Section::Right, false) => Section::Center,
+            (Section::Center, true) | (Section::Left, false) => Section::Right,
+            (Section::Right, true) | (Section::Center, false) => Section::Left,
+        }
+    }
+}
+
 impl Kagan {
+    fn section(&self, window: &Window, cx: &App) -> Option<Section> {
+        if self.right.panel_focus.contains_focused(window, cx) {
+            Some(Section::Right)
+        } else if self.sidebar.read(cx).holds_focus(window, cx) {
+            Some(Section::Left)
+        } else if self.center_focus.contains_focused(window, cx) {
+            Some(Section::Center)
+        } else {
+            None
+        }
+    }
+
+    // F6 and Shift+F6 walk the sidebar, the center and the right panels, and nothing else takes the
+    // keyboard on the way. A section with no control to land on is passed over, so the walk never
+    // ends with nothing focused.
+    pub(super) fn focus_section(
+        &mut self,
+        next: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.in_settings() {
+            let focus = self.settings.list.clone();
+            window.focus(&focus, cx);
+            return;
+        }
+        let mut section = match (next, self.section(window, cx)) {
+            (true, None) => Section::Left,
+            (false, None) => Section::Right,
+            (_, Some(section)) => section.step(next),
+        };
+        for _ in 0..3 {
+            let landed = match section {
+                Section::Left => {
+                    self.focus_left(window, cx);
+                    true
+                }
+                Section::Center => self.focus_center(window, cx),
+                Section::Right => self.focus_right(window, cx),
+            };
+            if landed {
+                return;
+            }
+            section = section.step(next);
+        }
+    }
+
+    fn focus_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.panes.left && !self.screen.drawn(Side::Left) {
+            self.open_overlay(Side::Left, Activation::SidebarRow, window, cx);
+            return;
+        }
+        self.focus_shown_row(window, cx);
+    }
+
+    fn focus_center(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match self.screen.current() {
+            Center::Settings => {
+                let focus = self.settings.list.clone();
+                window.focus(&focus, cx);
+                true
+            }
+            Center::Review(_) => {
+                self.focus_review(window, cx);
+                true
+            }
+            Center::Page(_) => {
+                window.focus(&self.surface_close_focus, cx);
+                true
+            }
+            // The empty window has no center control: its two buttons are not Tab stops.
+            Center::Work(Shown::Nothing) => false,
+            Center::Work(_) => {
+                self.focus_work(window, cx);
+                true
+            }
+            Center::Archived(_) => {
+                window.focus(&self.archive_query.focus_handle(cx), cx);
+                true
+            }
+            Center::Skills(open) => {
+                let focus = open.page.read(cx).search_focus(cx);
+                window.focus(&focus, cx);
+                true
+            }
+            Center::Project(page) => {
+                let focus = page.read(cx).close_focus();
+                window.focus(&focus, cx);
+                true
+            }
+            Center::Automations(page) => {
+                let focus = page.read(cx).focus();
+                window.focus(&focus, cx);
+                true
+            }
+        }
+    }
+
+    fn focus_right(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.right_drawn() && !self.has_right_content(cx) {
+            return false;
+        }
+        if !self.right_drawn() {
+            self.show_right(window, cx);
+            let kagan = cx.entity();
+            window.defer(cx, move |window, cx| {
+                kagan.update(cx, |this, cx| this.focus_right_header(window, cx));
+            });
+            return true;
+        }
+        self.focus_right_header(window, cx);
+        true
+    }
+
+    fn focus_right_header(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selected = right::selected_tab(self, cx).map(|tab| tab.id().into_owned());
+        let handle = selected
+            .and_then(|id| self.right.headers.get(&id).cloned())
+            .unwrap_or_else(|| self.right.add_focus.clone());
+        window.focus(&handle, cx);
+    }
+
     fn navigate(&mut self, op: WindowOp, window: &mut Window, cx: &mut Context<Self>) {
         let rows = self.sidebar.read(cx).thread_ids(&self.shows(cx), cx);
         let covered = self.screen.covered_thread(cx);
@@ -60,19 +202,44 @@ impl Kagan {
                 }))
                 .cloned(),
             WindowOp::Thread { index } => rows.get(usize::from(index).saturating_sub(1)).cloned(),
-            WindowOp::NextThreadNeedingYou => self
-                .listed(cx)
-                .filter(|thread| Some(&thread.id) != shown.as_ref())
-                .filter(|thread| self.questions.read(cx).needs_you(thread))
-                .min_by_key(|thread| (thread.latest_attention_at, &thread.id))
-                .map(|thread| thread.id.clone()),
+            WindowOp::NextThreadNeedingYou => self.attention_thread(true, shown.as_ref(), cx),
+            WindowOp::PreviousThreadNeedingYou => self.attention_thread(false, shown.as_ref(), cx),
             _ => return,
         };
         if let Some(id) = id {
             self.select(id, window, cx);
             cx.notify();
+        } else if op == WindowOp::NextThreadNeedingYou {
+            self.say("No thread needs you.", cx);
         } else {
-            window.play_system_bell();
+            self.say("There is no thread to open.", cx);
         }
+    }
+
+    // A pair that cycles through the threads needing you in attention order, the shown one included,
+    // so the key never has nowhere to go on the only thread that needs you.
+    fn attention_thread(
+        &self,
+        forward: bool,
+        shown: Option<&kg_domain::ThreadId>,
+        cx: &App,
+    ) -> Option<kg_domain::ThreadId> {
+        let questions = self.questions.read(cx);
+        let mut threads: Vec<_> = self
+            .listed(cx)
+            .filter(|thread| questions.needs_you(thread))
+            .collect();
+        threads.sort_by(|left, right| {
+            (left.latest_attention_at, &left.id).cmp(&(right.latest_attention_at, &right.id))
+        });
+        let at = shown.and_then(|id| threads.iter().position(|thread| &thread.id == id));
+        let len = threads.len();
+        let index = match (forward, at) {
+            (true, Some(index)) => (index + 1) % len,
+            (true, None) => 0,
+            (false, Some(index)) => (index + len - 1) % len,
+            (false, None) => len.saturating_sub(1),
+        };
+        threads.get(index).map(|thread| thread.id.clone())
     }
 }

@@ -36,7 +36,7 @@ kagan forgets a removed project and its threads. Your folder stays. You cannot r
 
 From top to bottom: the kagan mark (About kagan and Settings…), **Threads**, plugin tools, plugin pages, **Manage plugins**, **New plugin…**, the command list, and Settings.
 
-A plugin icon opens its tool below the threads, or its page in the center. Click the icon again, or **Close**, to return. **New plugin…** starts a Personal thread with your first installed agent and a prompt to make a plugin.
+A plugin icon opens its tool below the threads, or its page in the center. Click the icon again, or **Close**, to return. **New plugin…** opens the new-thread screen with an ask, **What should the plugin do?**, where you pick the agent, Terminal or Chat, and the project; **Build plugin** starts a thread whose first message asks the agent to load the `kg-plugin-authoring` skill.
 
 To take a plugin's icons off the rail, right-click one and choose **Hide from rail**, or press Shift+F10 (or the Menu key) on its focused icon, then Enter. The plugin keeps working, and its tool and pages still open from menus, `kg` and the command palette. **Settings → Installed** lists hidden icons with **Show** to bring them back. Threads, Skills, Settings and the other kagan icons stay on the rail.
 
@@ -45,11 +45,11 @@ To take a plugin's icons off the rail, right-click one and choose **Hide from ra
 One line at the bottom of the window, under the sidebars and the center. It is closed by default.
 
 - **Quiet** means no program is busy with a reply. **1 agent working** means one thread is. **2 agents working** means two.
-- **2 needs you** means other threads want you. Click it, or press Option+Cmd+J, to open the next one. The thread you are viewing is not counted.
+- **2 needs you** means other threads want you. Click it, or press Shift+Cmd+J, to open the next one, and Shift+Cmd+K for the previous one. Both cycle through every thread that needs you, the one you are viewing included; the count leaves out the thread you are viewing.
 - **Update available** means a check found a newer kagan. **Not now** in the Update menu hides it here too.
 - **Installing /home/me/plugins/kagan-tools** or **Installing git:github.com/acme/tools@main** means a plugin install is running. The words are the source.
 
-Press the Activity log button at the right of the line, or click it, to see the last seven things: turns started and ended, other threads that need you, updates, and plugin installs. A new row is added at the bottom. Press the button again, or press Escape while focus is on it, to close it. The button is also Cmd+Shift+E.
+Press the Activity log button at the right of the line, or click it, to see the last seven things: turns started and ended, other threads that need you, updates, and plugin installs. A new row is added at the bottom. Press the button again, or press Escape while focus is on it, to close it. The button is also Cmd+Shift+Y.
 
 A plugin may add one short piece of plain text at the right, such as a usage figure. It shows the plugin's own label first, then the text, in a color for quiet, busy, needs you, or failed. You cannot click these, unless the plugin names a command for the line; then the line is a button that runs it. Hovering shows the plugin's tooltip when it sets one. At most four show, and only while the window is at least 720 px wide. Turn **Plugin status** off in Settings → Installed → Activity to hide them all, or turn one plugin off in Installed.
 
@@ -67,7 +67,7 @@ A program can rename its thread once. A title you set stays.
 
 Click **+** in the right sidebar and choose **Terminal**, or press Cmd+T, to open a shell in the thread's folder. Each shell is a tab: **Terminal 1**, **Terminal 2**, and so on. The center always shows the program.
 
-Click a tab, or press Cmd+Alt+] and Cmd+Alt+[, to move between the program and the shells. Close a shell with **×**, Cmd+Shift+W, or `exit`.
+Click a tab, or press Shift+Cmd+] and Shift+Cmd+[ (Ctrl+Page Down and Ctrl+Page Up off macOS), to move between the program and the shells. Close a shell with **×**, Cmd+Shift+W, or `exit`.
 
 `kg thread terminal new`, `list`, and `close` do this from a terminal. Add `--terminal <n>` to `kg thread input` and the other terminal commands to select an extra terminal.
 
@@ -77,7 +77,7 @@ Extra terminals do not change the thread's marks. Archive and Quit end them. The
 
 Hold Cmd and click a link in the terminal. On Linux and Windows, hold Ctrl and click it.
 
-When a program prints a local address, **Open localhost:3000** appears over the terminal. Click it, or press Cmd+Alt+O. `kg thread links` lists the links from the thread's terminals.
+When a program prints a local address, **Open localhost:3000** appears over the terminal. Click it, or press Cmd+Alt+O (Ctrl+Shift+K, then O, off macOS). `kg thread links` lists the links from the thread's terminals.
 
 ### Browser
 
@@ -103,13 +103,13 @@ If the right sidebar is hidden, its toggle shows how many questions are waiting.
 
 ## Command list
 
-Press Cmd+Shift+A, click the search icon on the rail, or run `kg window command-list`.
+Press Cmd+Shift+P, click the search icon on the rail, or run `kg window command-list`. The list is one of its own rows, and its footer shows this key.
 
 Type to filter. Each row shows its key. Enter runs the selected command. A command that cannot run now is gray and tells you why.
 
-**Search threads…** (Cmd+Alt+F) finds threads by title and terminal text. Enter opens the thread at the matching line. After an archived thread's 10 seconds end, search finds it only by title. `kg thread search` gives the same results.
+**Search threads…** (Cmd+Shift+F) finds threads by title and terminal text. Enter opens the thread at the matching line. After an archived thread's 10 seconds end, search finds it only by title. `kg thread search` gives the same results.
 
-**Saved prompts** (Cmd+Shift+I) lists stored text the person can send. The field searches the title and the body. Cmd+D stars the selected row and Cmd+Alt+Backspace deletes it (Ctrl+Shift off macOS). Enter sends its body into the shown thread and presses Enter. **New saved prompt** (Cmd+Alt+N) writes one in the same list; Cmd+Alt+S saves it and Escape drops it. `kg saved-prompt` does the same.
+**Saved prompts** (Cmd+Shift+I) lists stored text the person can send. The field searches the title and the body. Cmd+D stars the selected row and Cmd+Alt+Backspace deletes it (off macOS, press Ctrl+Shift+K and then D or Backspace). Enter sends its body into the shown thread and presses Enter. **New saved prompt** (Cmd+Alt+N, or Ctrl+Shift+K then N off macOS) writes one in the same list; Cmd+Alt+S (Ctrl+Shift+K then S off macOS) saves it and Escape drops it. `kg saved-prompt` does the same.
 
 ## Settings
 

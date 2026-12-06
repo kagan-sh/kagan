@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use super::{Kagan, Shown};
 
-pub(super) const BUILD_PLUGIN_PROMPT: &str = "Build a kagan plugin that ";
-const NO_AGENT: &str = "No agent is installed, so kagan cannot start a plugin thread. Install one, such as Claude Code or Codex, then try again.";
+pub(super) const NO_AGENT: &str =
+    "No agent is installed, so kagan cannot start a thread. Install an agent, then try again.";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum StartFolder {
@@ -124,6 +124,8 @@ impl FolderUse {
 #[derive(Default)]
 pub(super) struct StartState {
     reuse: Option<Reuse>,
+    // The thread that was shown when the screen opened, so Escape returns to it.
+    pub(super) return_to: Option<ThreadId>,
     pub(super) link: Option<kg_domain::Link>,
     // The data folder's worktrees, as the line under "Runs in" shows it. Set once when the screen opens.
     pub(super) worktree_root: String,
@@ -131,6 +133,9 @@ pub(super) struct StartState {
     pick: BranchPick,
     intent: ProjectIntent,
     panel: Panel,
+    // The thread's own name, typed first. Empty keeps the program's name.
+    pub(super) title: Option<Entity<InputState>>,
+    pub(super) title_watch: Option<Subscription>,
     pub(super) branch_focus: Option<FocusHandle>,
     pub(super) segments_focus: Option<FocusHandle>,
     pub(super) form_focus: Option<FocusHandle>,
@@ -147,12 +152,19 @@ pub(super) struct StartState {
     starting: bool,
     load: Option<Task<()>>,
     run: Option<Task<()>>,
-    pub(super) plugin_opening: bool,
-    pub(super) plugin_start: Option<Task<()>>,
-    pub(super) plugin_thread: Option<kg_domain::ThreadId>,
+    // The words a new plugin asks for, and the title its thread takes. Both set only by `+`.
+    ask: Option<build::Ask>,
+    // Why Build plugin did nothing, said under the field until the person types again.
+    pub(super) ask_note: Option<&'static str>,
+    ask_title: Option<String>,
+    // The thread the person was on, so Cancel returns to it.
+    pub(super) back: Option<ThreadId>,
+    pub(super) build_opening: bool,
+    pub(super) build_start: Option<Task<()>>,
+    pub(super) build_thread: Option<kg_domain::ThreadId>,
     // Text to type into the new thread's program after Start, such as a skill's fork prompt.
     pub(super) prompt: Option<String>,
-    // Types the fork prompt once its thread is up. Kept apart from plugin_start.
+    // Types the fork prompt once its thread is up. Kept apart from build_start.
     pub(super) fork_follow: Option<Task<()>>,
 }
 
@@ -164,14 +176,22 @@ impl StartState {
         self.link.unwrap_or(kg_domain::Link::Acp)
     }
 
+    // The name the person typed, or none to keep the program's name.
+    pub(super) fn title_text(&self, cx: &App) -> Option<String> {
+        let text = self.title.as_ref()?.read(cx).value().trim().to_owned();
+        (!text.is_empty()).then_some(text)
+    }
+
     pub(super) fn reset(&mut self) {
         self.reuse = None;
+        self.return_to = None;
         self.link = None;
         self.folder = None;
         self.pick = BranchPick::Current;
         self.intent = ProjectIntent::Current;
         self.panel = Panel::Closed;
         self.prompt = None;
+        self.clear_ask();
         self.branch_query = None;
         self.branch_watch = None;
         self.branches = Branches::Loading;
@@ -188,6 +208,33 @@ impl StartState {
     // The ended thread the screen came from, so leaving the screen returns to it.
     pub(super) fn take_reuse_thread(&mut self) -> Option<ThreadId> {
         self.reuse.take().map(|reuse| reuse.thread)
+    }
+
+    pub(super) fn has_ask(&self) -> bool {
+        self.ask.is_some()
+    }
+
+    pub(super) fn ask_focus(&self) -> Option<&FocusHandle> {
+        self.ask.as_ref().map(build::Ask::focus)
+    }
+
+    // The ask is the start screen's, so leaving that screen drops its words and title too.
+    pub(super) fn clear_ask(&mut self) {
+        self.ask = None;
+        self.ask_note = None;
+        self.ask_title = None;
+        self.back = None;
+    }
+
+    // Another project for the plugin ask: its words and title stay, the project's own
+    // branches and setup are read again.
+    pub(super) fn follow_project(&mut self) {
+        self.pick = BranchPick::Current;
+        self.folder = None;
+        self.branches = Branches::Loading;
+        self.setup = None;
+        self.setup_epoch = self.setup_epoch.wrapping_add(1);
+        self.setup_failure = None;
     }
 }
 
@@ -276,9 +323,9 @@ async fn follow_prompt(id: ThreadId, text: String, cx: &mut AsyncApp) -> bool {
 }
 
 mod branches;
+mod build;
 pub(crate) mod folder;
 mod menu;
-mod plugin;
 mod render;
 mod setup;
 
@@ -307,6 +354,10 @@ impl Kagan {
         let Shown::Start(project) = self.screen.shown() else {
             return;
         };
+        if self.start.ask.is_some() {
+            self.build_plugin(window, cx);
+            return;
+        }
         let kind = project_kind(project, cx);
         if self.start_ready(kind, cx) {
             self.start(window, cx);
@@ -329,16 +380,28 @@ impl Kagan {
         self.leave_start(window, cx);
     }
 
-    // Cancel leaves the screen, and a branch menu open over it closes with it.
+    // Cancel leaves the screen, and a branch menu open over it closes with it. The thread that was
+    // shown when the screen opened comes back, with the control that opened it.
     pub(super) fn leave_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_branch_menu(window, cx);
-        if let Some(thread) = self.start.take_reuse_thread() {
+        match self
+            .start
+            .take_reuse_thread()
+            .or_else(|| self.start.return_to.take())
+        {
+            Some(thread) => self.select(thread, window, cx),
+            None => self.show_work(Shown::Nothing, window, cx),
+        }
+        // `+` opens over the thread the person was on, so Cancel puts it back.
+        if let Some(thread) = self.start.back.take()
+            && self.record(&thread, cx).is_some()
+        {
             self.select(thread, window, cx);
+            self.return_focus(super::screen::FocusReturn::Center, window, cx);
             cx.notify();
             return;
         }
-        self.show_work(Shown::Nothing, window, cx);
-        window.focus(&self.focus, cx);
+        self.return_focus(super::screen::FocusReturn::Center, window, cx);
         self.tell_host(window, cx);
         cx.notify();
     }
@@ -354,7 +417,10 @@ impl Kagan {
     pub(super) fn start_heading(&self, project_name: &str) -> String {
         match &self.start.reuse {
             Some(reuse) => format!("New thread beside “{}”", reuse.title),
-            None => format!("New thread in {project_name}"),
+            None => format!(
+                "{} in {project_name}",
+                self.start.ask_title.as_deref().unwrap_or("New thread")
+            ),
         }
     }
 

@@ -10,7 +10,10 @@ use super::{
     SEARCH_LIMIT, SEARCH_TEXT_MAX, SavedPromptOp, SectionOp, SurfaceOp, TERMINAL_COLS,
     TERMINAL_ROWS, TEXT_MAX, TerminalOp, ThreadOp, TurnOp, WindowOp,
 };
-use crate::{ACP_COMMANDS, Link, acp_command, saved_name, split_program, unsafe_char};
+use crate::{
+    ACP_COMMANDS, ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment, Link, acp_command,
+    saved_name, split_program, unsafe_char,
+};
 
 /// Rejects an op a client must not send.
 ///
@@ -21,7 +24,9 @@ use crate::{ACP_COMMANDS, Link, acp_command, saved_name, split_program, unsafe_c
 /// is empty, longer than [`SEARCH_TEXT_MAX`], or names a limit outside [`SEARCH_LIMIT`], when a
 /// resize is outside [`TERMINAL_COLS`] and [`TERMINAL_ROWS`], when input or a report is longer
 /// than [`TEXT_MAX`], when a steer or an edit of a queued message holds no text or a text over
-/// [`TEXT_MAX`], or when a window index is outside 1 to 9.
+/// [`TEXT_MAX`], when a run names one of the agent's options twice, when a prompt carries more
+/// than [`ATTACHMENT_LIMIT`] files or one over [`ATTACHMENT_MAX_BYTES`], or when a window index
+/// is outside 1 to 9.
 pub fn check(op: &Op) -> Result<(), String> {
     match op {
         Op::Window(WindowOp::Thread { index }) if !(1..=9).contains(index) => {
@@ -34,6 +39,8 @@ pub fn check(op: &Op) -> Result<(), String> {
             .and_then(|()| terminal_size(op))
             .and_then(|()| search(op))
             .and_then(|()| queue(op))
+            .and_then(|()| run_options(op))
+            .and_then(|()| attachments(op))
             .and_then(|()| match op {
                 ThreadOp::Run(run) if run.link == Link::Acp => acp_link(&run.program),
                 ThreadOp::Option { option, value, .. }
@@ -181,8 +188,7 @@ fn queue(op: &ThreadOp) -> Result<(), String> {
             text: Some(text),
             message: None,
             ..
-        }
-        | ThreadOp::EditQueued { text, .. } => queued_text(text),
+        } => queued_text(text, op),
         ThreadOp::Steer {
             text: Some(_),
             message: Some(_),
@@ -193,18 +199,81 @@ fn queue(op: &ThreadOp) -> Result<(), String> {
             message: None,
             ..
         } => Err("pass the text or a --message to steer".into()),
+        ThreadOp::Steer {
+            text: None,
+            message: Some(_),
+            attachments,
+            ..
+        } if !attachments.is_empty() => {
+            Err("files ride new text, not a waiting message, which keeps its own".into())
+        }
+        ThreadOp::EditQueued { text, .. } if text.len() > TEXT_MAX => Err(over_cap()),
         _ => Ok(()),
     }
 }
 
-fn queued_text(text: &str) -> Result<(), String> {
-    if text.trim().is_empty() {
+fn queued_text(text: &str, op: &ThreadOp) -> Result<(), String> {
+    if text.trim().is_empty() && !carries_files(op) {
         Err("a queued message needs text".into())
     } else if text.len() > TEXT_MAX {
         Err(over_cap())
     } else {
         Ok(())
     }
+}
+
+fn carries_files(op: &ThreadOp) -> bool {
+    match op {
+        ThreadOp::Input { attachments, .. } | ThreadOp::Steer { attachments, .. } => {
+            !attachments.is_empty()
+        }
+        _ => false,
+    }
+}
+
+// Files ride one prompt: the count and each file's bytes are bounded before anything is read.
+fn attachments(op: &ThreadOp) -> Result<(), String> {
+    let Some(files) = files_of(op) else {
+        return Ok(());
+    };
+    let files: Vec<&Attachment> = files
+        .iter()
+        .filter(|file| !matches!(file, Attachment::Mention { .. }))
+        .collect();
+    if files.len() > ATTACHMENT_LIMIT {
+        return Err(format!(
+            "a message carries at most {ATTACHMENT_LIMIT} files"
+        ));
+    }
+    for file in files {
+        let (name, size) = match file {
+            Attachment::Image { name, data, .. } => (name, image_bytes(data)),
+            Attachment::File { name, size, .. } => (name, *size),
+            Attachment::Mention { .. } => continue,
+        };
+        if size > ATTACHMENT_MAX_BYTES {
+            return Err(format!(
+                "{name} is over the {} MiB limit for one file",
+                ATTACHMENT_MAX_BYTES >> 20
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn files_of(op: &ThreadOp) -> Option<&[Attachment]> {
+    match op {
+        ThreadOp::Input { attachments, .. } | ThreadOp::Steer { attachments, .. } => {
+            Some(attachments)
+        }
+        _ => None,
+    }
+}
+
+// The bytes a base64 payload decodes to, so the cap counts the file and not its padding.
+fn image_bytes(data: &str) -> u64 {
+    let padding = data.bytes().rev().take_while(|byte| *byte == b'=').count() as u64;
+    (data.len() as u64 / 4 * 3).saturating_sub(padding)
 }
 
 fn search(op: &ThreadOp) -> Result<(), String> {
@@ -246,6 +315,28 @@ fn plain(id: &ThreadId) -> Result<(), String> {
 
 fn plain_opt(id: Option<&ThreadId>) -> Result<(), String> {
     id.map_or(Ok(()), plain)
+}
+
+fn run_options(op: &ThreadOp) -> Result<(), String> {
+    let ThreadOp::Run(run) = op else {
+        return Ok(());
+    };
+    if !run.options.is_empty() && run.link == Link::Terminal {
+        return Err(
+            "options belong to a chat agent; a terminal thread sets them in its program line"
+                .into(),
+        );
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for choice in &run.options {
+        if choice.id.trim().is_empty() || choice.value.trim().is_empty() {
+            return Err("an option needs a name and a value".into());
+        }
+        if !seen.insert(choice.id.trim()) {
+            return Err(format!("--option {} is set twice", choice.id.trim()));
+        }
+    }
+    Ok(())
 }
 
 fn thread_ids(op: &ThreadOp) -> Vec<&ThreadId> {
@@ -301,6 +392,7 @@ fn thread_ids(op: &ThreadOp) -> Vec<&ThreadId> {
         | ThreadOp::Ask { id, .. }
         | ThreadOp::StartAgain { id, .. }
         | ThreadOp::Tools { id, .. }
+        | ThreadOp::Files { id }
         | ThreadOp::CallTool { id, .. }
         | ThreadOp::Interactions { id, .. } => vec![id],
     }

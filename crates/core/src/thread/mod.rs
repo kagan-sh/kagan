@@ -4,10 +4,12 @@ pub(crate) mod archive;
 mod conversation;
 mod details;
 mod extra;
+mod files;
 pub(crate) mod finish;
 mod halt;
 mod interaction;
 pub(crate) mod notify;
+mod options;
 pub(crate) mod queue;
 mod read;
 mod run;
@@ -21,7 +23,8 @@ pub(crate) use extra::Extras;
 pub(crate) use finish::StopReason;
 pub(crate) use halt::{retire, stop};
 pub(crate) use interaction::Raised;
-pub(crate) use interaction::{Asked, answer, clear_pending, raise, withdraw};
+pub(crate) use interaction::{Ask, Question, answer, cancel, clear_pending, raise, withdraw};
+pub(crate) use options::choose as choose_options;
 pub(crate) use read::{wait, wait_event};
 pub(crate) use run::resolve_acp;
 pub(crate) use run::resolve_program;
@@ -35,14 +38,58 @@ pub(crate) use terminal::send;
 pub(crate) use terminal::start_again;
 pub(crate) use terminal::{Run, Shown};
 
-use gpui_kit::{AsyncApp, Entity, WeakEntity};
-use kg_domain::{OpError, OpResult, PluginId, ThreadId, ThreadOp};
+use gpui_kit::{App, AsyncApp, Entity, Task, WeakEntity};
+use kg_domain::{OpError, OpResult, PluginId, Run as RunOp, ThreadId, ThreadOp};
 
 use crate::host::database::{Database, Result};
 use crate::workspace::{closed, missing, time};
 use crate::{Requester, Thread, Workspace};
 
 use archive::{archive, delete, unarchive};
+
+// The thread reads that wait for something to happen: an event, or a turn's end.
+pub(crate) fn blocking(
+    workspace: &Entity<Workspace>,
+    op: ThreadOp,
+    cx: &mut App,
+) -> Task<Result<OpResult>> {
+    match op {
+        ThreadOp::WaitEvent {
+            id,
+            kind,
+            after_seq,
+            timeout_ms,
+        } => wait_event(workspace, id, &kind, after_seq, timeout_ms, cx),
+        ThreadOp::Wait { id, timeout_ms } => wait(workspace, id, timeout_ms, cx),
+        _ => Task::ready(Err(OpError::Invalid("this operation does not wait".into()))),
+    }
+}
+
+// Starts a run, and sets the agent options it names before returning, so the caller's first
+// message cannot race them.
+pub(crate) fn run_with_options(
+    workspace: &Entity<Workspace>,
+    run: RunOp,
+    cx: &mut App,
+) -> Task<Result<OpResult>> {
+    let options = run.options.clone();
+    match workspace.update(cx, |workspace, cx| workspace.start_run(run, cx)) {
+        Ok(started) => {
+            let this = workspace.downgrade();
+            cx.spawn(async move |cx| {
+                let (thread, result) = started.await;
+                let result = result?;
+                if let Some(id) = thread
+                    && !options.is_empty()
+                {
+                    choose_options(&this, &id, &options, cx).await?;
+                }
+                Ok(result)
+            })
+        }
+        Err(error) => Task::ready(Err(error)),
+    }
+}
 
 async fn set_notify(
     this: &WeakEntity<Workspace>,
@@ -132,7 +179,12 @@ pub(crate) async fn dispatch_thread(
         | ThreadOp::Paste { .. }
         | ThreadOp::Report { .. }) => terminal_op(this, op, cx).await,
         ThreadOp::Send { id, text } => type_text(this, &id, &text, cx).await,
-        ThreadOp::Steer { id, text, message } => queue::steer(this, &id, text, message, cx).await,
+        ThreadOp::Steer {
+            id,
+            text,
+            message,
+            attachments,
+        } => queue::steer(this, &id, text, attachments, message, cx).await,
         ThreadOp::Queue { id } => queue::list(this, &id, cx),
         ThreadOp::EditQueued { id, message, text } => {
             queue::edit(this, &id, message, text, cx).await
@@ -157,8 +209,20 @@ pub(crate) async fn dispatch_thread(
             id,
             title,
             options,
+            describe,
+            other,
             fields,
-        } => interaction::ask(this, id, title, options, fields, cx).await,
+        } => {
+            let ask = Ask {
+                id,
+                title,
+                options,
+                describe,
+                other,
+                fields,
+            };
+            interaction::ask(this, ask, requester, cx).await
+        }
         ThreadOp::MarkRead { id } => mark_read(this, database, id, cx).await,
         ThreadOp::SetMetadata {
             id,
@@ -186,6 +250,7 @@ pub(crate) async fn dispatch_thread(
             let entity = thread(this, &id, cx)?;
             crate::skill::tools(this, &entity, cx).await
         }
+        ThreadOp::Files { id } => files::files(database, id, cx).await,
         ThreadOp::CallTool { id, name, input } => read::call_tool(this, id, name, input, cx).await,
         ThreadOp::Interactions { id } => read::interactions(this, database, id, cx).await,
     }
@@ -269,7 +334,7 @@ pub(crate) async fn type_text(
         )));
     }
     if link(this, id, cx)? == kg_domain::Link::Acp {
-        return acp::prompt(this, id, text, cx).await;
+        return acp::prompt(this, id, text, Vec::new(), cx).await;
     }
     terminal::send(this, id.clone(), text, cx).await
 }
@@ -292,9 +357,18 @@ async fn terminal_op(
     };
     if terminal.is_none() && link(this, &id, cx)? == kg_domain::Link::Acp {
         return match &op {
-            ThreadOp::Input { text, .. } => acp::prompt(this, &id, text, cx).await,
+            ThreadOp::Input {
+                text, attachments, ..
+            } => acp::prompt(this, &id, text, attachments.clone(), cx).await,
             _ => Err(acp::not_a_terminal()),
         };
+    }
+    if let ThreadOp::Input { attachments, .. } = &op
+        && !attachments.is_empty()
+    {
+        return Err(OpError::Invalid(
+            "files ride an agent prompt; a terminal thread takes text only".into(),
+        ));
     }
     terminal::run(this, &id, terminal, op, cx)
 }

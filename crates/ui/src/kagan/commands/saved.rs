@@ -7,20 +7,18 @@ use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::component::{ActiveTheme as _, IndexPath, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, ElementId, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, KeyBinding, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Task, WeakEntity, Window, div, px,
+    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Task, WeakEntity, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, SavedPrompt, SavedPromptId, SavedPromptOp};
 
-use super::{
-    CommandList, DeleteSavedPrompt, Mode, NewSavedPrompt, SaveSavedPrompt, StarSavedPrompt,
-};
+use super::{CommandList, Mode};
 use crate::kagan::Kagan;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-pub(super) const CONTEXT: &str = "SavedPrompts";
+pub(crate) const CONTEXT: &str = "SavedPrompts";
 const UNEXPECTED: &str = "Saved prompts gave an unexpected answer.";
 const NO_THREAD: &str = "No thread is shown.";
 
@@ -30,29 +28,6 @@ pub(super) struct Draft {
     body: Entity<TextareaState>,
     // The prompt this form edits. Empty for a new one.
     editing: Option<SavedPromptId>,
-}
-
-pub(crate) fn chords() -> [&'static str; 4] {
-    if cfg!(target_os = "macos") {
-        ["cmd-d", "cmd-alt-n", "cmd-alt-backspace", "cmd-alt-s"]
-    } else {
-        [
-            "ctrl-shift-d",
-            "ctrl-shift-alt-n",
-            "ctrl-shift-alt-backspace",
-            "ctrl-shift-alt-s",
-        ]
-    }
-}
-
-pub(crate) fn bindings() -> Vec<KeyBinding> {
-    let [star, new, delete, save] = chords();
-    vec![
-        KeyBinding::new(star, StarSavedPrompt, Some(CONTEXT)),
-        KeyBinding::new(new, NewSavedPrompt, Some(CONTEXT)),
-        KeyBinding::new(delete, DeleteSavedPrompt, Some(CONTEXT)),
-        KeyBinding::new(save, SaveSavedPrompt, Some(CONTEXT)),
-    ]
 }
 
 impl Kagan {

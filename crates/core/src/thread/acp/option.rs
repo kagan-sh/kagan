@@ -138,7 +138,7 @@ pub(super) fn mode_name(offered: &[ThreadOption], option: &str, value: &str) -> 
 }
 
 /// The last `options` event's list, which says what the agent offers and what the person chose.
-pub(super) async fn last_options(
+pub(crate) async fn last_options(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     cx: &mut AsyncApp,
@@ -151,6 +151,10 @@ pub(super) async fn last_options(
         .unwrap_or_default())
 }
 
+// What a fresh session takes from the agent's last one: the model and the effort. A mode is never
+// carried, because a mode lets an agent act without asking (decision 321).
+const CARRIED: [&str; 2] = ["model", "thought_level"];
+
 // What a start asks for again: the recorded value of each option the agent still offers, when the
 // agent came back with another.
 pub(super) fn kept(remembered: &[ThreadOption], offered: &[ThreadOption]) -> Vec<(String, String)> {
@@ -162,4 +166,29 @@ pub(super) fn kept(remembered: &[ThreadOption], offered: &[ThreadOption]) -> Vec
                 .then(|| (old.id.clone(), old.value.clone()))
         })
         .collect()
+}
+
+// The model and the effort a fresh session starts with: the same rule as `kept`, for the options
+// the person's last thread with this agent recorded.
+pub(super) fn carried(
+    remembered: &[ThreadOption],
+    offered: &[ThreadOption],
+) -> Vec<(String, String)> {
+    kept(remembered, offered)
+        .into_iter()
+        .filter(|(id, _)| CARRIED.contains(&id.as_str()))
+        .collect()
+}
+
+// The last options event among the threads this agent runs.
+pub(super) async fn agent_options(
+    this: &WeakEntity<Workspace>,
+    provider: String,
+    cx: &mut AsyncApp,
+) -> Result<Vec<ThreadOption>> {
+    let database = crate::workspace::database(this, cx)?;
+    Ok(database
+        .call(move |store| store.latest_options(&provider))
+        .await?
+        .unwrap_or_default())
 }

@@ -3,13 +3,14 @@ use kg_core::Workspace;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{AnyWindowHandle, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
 use kg_domain::{InteractionOption, Op, OpResult, Plugin, PluginId, PluginOp, ThreadOp};
 
 #[cfg(unix)]
 use super::run_program;
 use super::{
-    click, click_within, label, open, pending, run_op, run_shell, shows, value_of, wait_until,
+    click, click_within, focused_of, label, open, pending, press_key, run_op, run_shell, shows,
+    value_of, wait_until,
 };
 
 #[cfg(unix)]
@@ -41,14 +42,18 @@ fn a_thread_marks_busy_then_done_then_idle_once_read(cx: &mut TestAppContext) {
                     InteractionOption {
                         id: "yes".into(),
                         label: "Yes".into(),
+                        description: None,
                         role: None,
                     },
                     InteractionOption {
                         id: "no".into(),
                         label: "No".into(),
+                        description: None,
                         role: None,
                     },
                 ],
+                describe: Vec::new(),
+                other: false,
                 fields: None,
             }),
             cx,
@@ -61,11 +66,77 @@ fn a_thread_marks_busy_then_done_then_idle_once_read(cx: &mut TestAppContext) {
     click_within(
         cx,
         window,
-        &format!("answer-{}-yes", question.id.0),
-        "ask-popup",
+        &format!("ask-option-{}-yes", question.id.0),
+        &format!("ask-card-{}", question.id.0),
     );
+    cx.run_until_parked();
+    click(cx, window, &format!("ask-submit-{}", question.id.0));
     cx.foreground_executor().block_test(asking).unwrap();
     wait_for_mark(cx, window, &mark, "idle");
+}
+
+#[gpui_kit::test]
+fn one_and_two_pick_an_answer_in_the_ask_card(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let asking = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: id.clone(),
+                title: "Keep going?".into(),
+                options: vec![
+                    InteractionOption {
+                        id: "yes".into(),
+                        label: "Yes".into(),
+                        description: None,
+                        role: None,
+                    },
+                    InteractionOption {
+                        id: "no".into(),
+                        label: "No".into(),
+                        description: None,
+                        role: None,
+                    },
+                ],
+                describe: Vec::new(),
+                other: false,
+                fields: None,
+            }),
+            cx,
+        )
+    });
+    wait_until(cx, |cx| !pending(cx, &id).is_empty());
+    let question = pending(cx, &id).into_iter().next().expect("question");
+    let card = format!("ask-card-{}", question.id.0);
+    wait_until(cx, |cx| shows(cx, window, &card));
+    // The card sits in Questions: F6 reaches the panel's tab and Tab walks to the card.
+    press_key(cx, window, "f6");
+    cx.run_until_parked();
+    for _ in 0..30 {
+        if focused_of(cx, window, &format!("ask-header-row-{}", question.id.0)) == Some(true) {
+            break;
+        }
+        press_key(cx, window, "tab");
+        cx.run_until_parked();
+    }
+    let picked = |cx: &mut TestAppContext, option: &str| {
+        let row = format!("ask-option-{}-{option}", question.id.0);
+        cx.update_window(window, |_, window, _| {
+            crate::ui_registry::find(window, &gpui_kit::ElementId::Name(row.into()))
+                .and_then(|element| element.selected)
+        })
+        .unwrap()
+    };
+    press_key(cx, window, "2");
+    cx.run_until_parked();
+    assert_eq!(picked(cx, "no"), Some(true), "2 picks No");
+    press_key(cx, window, "1");
+    cx.run_until_parked();
+    assert_eq!(picked(cx, "yes"), Some(true), "1 picks Yes");
+    press_key(cx, window, "enter");
+    cx.foreground_executor().block_test(asking).unwrap();
+    wait_until(cx, |cx| !shows(cx, window, &card));
 }
 
 #[gpui_kit::test]
@@ -85,14 +156,18 @@ fn a_pending_question_stays_needs_you_after_the_thread_is_opened(cx: &mut TestAp
                     InteractionOption {
                         id: "yes".into(),
                         label: "Yes".into(),
+                        description: None,
                         role: None,
                     },
                     InteractionOption {
                         id: "no".into(),
                         label: "No".into(),
+                        description: None,
                         role: None,
                     },
                 ],
+                describe: Vec::new(),
+                other: false,
                 fields: None,
             }),
             cx,
@@ -108,11 +183,57 @@ fn a_pending_question_stays_needs_you_after_the_thread_is_opened(cx: &mut TestAp
     click_within(
         cx,
         window,
-        &format!("answer-{}-yes", question.id.0),
-        "ask-popup",
+        &format!("ask-option-{}-yes", question.id.0),
+        &format!("ask-card-{}", question.id.0),
     );
+    cx.run_until_parked();
+    click(cx, window, &format!("ask-submit-{}", question.id.0));
     cx.foreground_executor().block_test(asking).unwrap();
     wait_for_mark(cx, window, &mark, "idle");
+}
+
+#[gpui_kit::test]
+fn a_dismissed_question_stops_needing_you(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    let row = format!("thread-{}", id.0);
+    let mark = format!("thread-mark-{}", id.0);
+    wait_until(cx, |cx| shows(cx, window, &row));
+    let asking = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: id.clone(),
+                title: "Keep going?".into(),
+                options: vec![
+                    InteractionOption {
+                        id: "yes".into(),
+                        label: "Yes".into(),
+                        description: None,
+                        role: None,
+                    },
+                    InteractionOption {
+                        id: "no".into(),
+                        label: "No".into(),
+                        description: None,
+                        role: None,
+                    },
+                ],
+                describe: Vec::new(),
+                other: false,
+                fields: None,
+            }),
+            cx,
+        )
+    });
+    wait_for_mark(cx, window, &mark, "needs you");
+    let question = pending(cx, &id).into_iter().next().expect("question");
+    click(cx, window, &format!("ask-cancel-{}", question.id.0));
+    cx.foreground_executor().block_test(asking).unwrap();
+    wait_for_mark(cx, window, &mark, "idle");
+    assert!(
+        pending(cx, &id).is_empty(),
+        "a dismissed question leaves nothing open"
+    );
 }
 
 #[cfg(unix)]
@@ -288,13 +409,13 @@ pub(in crate::tests) fn install_navigator(data: &Path) {
         "instructions": "Opens threads and panels.",
         "powers": { "areas": ["threads"] },
         "commands": [
-            { "id": "show", "title": "Show", "key": "secondary-shift-y", "when": "thread" },
+            { "id": "show", "title": "Show", "key": "secondary-alt-y", "when": "thread" },
             { "id": "probe", "title": "Probe", "when": "always" },
             { "id": "panel", "title": "Panel", "when": "always" },
-            { "id": "project", "title": "Project", "key": "secondary-shift-j", "when": "project" },
+            { "id": "project", "title": "Project", "key": "secondary-alt-t", "when": "project" },
             { "id": "clash", "title": "Clash", "key": chord("NewThread"), "when": "always" },
             { "id": "chord", "title": "Chord", "key": format!("{} x", chord("NewThread")), "when": "always" },
-            { "id": "prefixed", "title": "Prefixed", "key": "secondary-shift-k z", "when": "always" }
+            { "id": "prefixed", "title": "Prefixed", "key": "secondary-alt-z z", "when": "always" }
         ],
         "ui": { "panels": [
             { "id": "notes", "title": "Notes", "view": "NotesPanel", "placement": "left" }

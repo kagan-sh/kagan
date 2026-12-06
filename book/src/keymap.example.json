@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "bindings": {
+    "window": {
+      "OpenCommandList": "secondary-shift-p"
+    },
+    "review": {
+      "NextHunk": "] c",
+      "PrevHunk": "[ c"
+    },
+    "chat": {
+      "CancelTurn": "escape"
+    }
+  }
+}

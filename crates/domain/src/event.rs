@@ -75,6 +75,11 @@ pub enum EventKind {
         #[serde(default)]
         options: Vec<ThreadOption>,
     },
+    /// The slash commands the agent advertised, whole; a later event replaces it.
+    Commands {
+        #[serde(default)]
+        commands: Vec<ThreadCommand>,
+    },
     /// One tool call; later events with the same `id` update it. Each event carries only what the
     /// agent said this time, so a reader folds the events for one id into one row.
     Tool(ToolCall),
@@ -112,12 +117,15 @@ pub enum EventKind {
         text: String,
     },
     /// The person answered a pending interaction. `option` is the choice; `title` is the request.
-    /// `fields` holds values from an ask form when the question declared them (decision 144).
+    /// `fields` holds values from an ask form when the question declared them (decision 144), and
+    /// `text` the words shown for the choice: the option's label, or the text typed under Other.
     Answered {
         title: String,
         option: String,
         #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
         fields: std::collections::BTreeMap<String, serde_json::Value>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        text: String,
     },
     /// An edit, delete, or move tool named this path.
     #[serde(rename = "file.changed")]
@@ -258,6 +266,7 @@ impl EventKind {
             Self::Plan { .. } => "plan",
             Self::Usage { .. } => "usage",
             Self::Options { .. } => "options",
+            Self::Commands { .. } => "commands",
             Self::Tool { .. } => "tool",
             Self::ToolStarted { .. } => "tool.started",
             Self::ToolEnded { .. } => "tool.ended",
@@ -290,7 +299,12 @@ pub enum Role {
     Agent,
 }
 
-/// A file or image sent with a user message.
+/// The most files one message carries. The prompt box says this number and refuses the next.
+pub const ATTACHMENT_LIMIT: usize = 10;
+/// The most bytes one attached file may hold. A larger file is refused, never sent.
+pub const ATTACHMENT_MAX_BYTES: u64 = 8 * 1024 * 1024;
+
+/// A file, image or named thing sent with a user message.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -304,13 +318,44 @@ pub enum Attachment {
         mime_type: String,
         /// Base64, without a `data:` prefix.
         data: String,
+        /// The copy kagan keeps, once the message is sent; the preview panel opens it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        uri: Option<String>,
     },
     File {
         name: String,
         uri: String,
         #[serde(default, skip_serializing_if = "Option::is_none", alias = "mime_type")]
         mime_type: Option<String>,
+        #[serde(default)]
+        size: u64,
     },
+    /// A folder, thread or project a prompt names, as the agent receives it: `name` is what a
+    /// person reads and `uri` is the address that reached the agent.
+    Mention {
+        of: MentionOf,
+        name: String,
+        uri: String,
+    },
+}
+
+/// What a [`Attachment::Mention`] names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MentionOf {
+    Folder,
+    Thread,
+    Project,
+}
+
+impl Attachment {
+    /// The file's name, as the person sees it.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Image { name, .. } | Self::File { name, .. } | Self::Mention { name, .. } => name,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -492,11 +537,18 @@ pub struct ThreadOption {
 }
 
 impl ThreadOption {
+    /// Whether this is the group ACP calls `category`, or the one whose id is that word. An agent
+    /// may keep a nonstandard id, so the category decides first.
+    #[must_use]
+    pub fn is(&self, category: &str) -> bool {
+        self.category.as_deref() == Some(category) || self.id == category
+    }
+
     /// Whether this is the mode the chip names: the option ACP calls a mode, or one kagan reads
     /// from the session answer's `modes`.
     #[must_use]
     pub fn is_mode(&self) -> bool {
-        self.category.as_deref() == Some(MODE_CATEGORY) || self.id == MODE_CATEGORY
+        self.is(MODE_CATEGORY)
     }
 
     /// The name of the value in force, as the agent wrote it.
@@ -520,6 +572,17 @@ pub struct ThreadOptionValue {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+}
+
+/// One slash command an agent advertises for a session: the name typed after `/`, the agent's
+/// description of it, and the hint it shows for the input the command takes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadCommand {
+    pub name: String,
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
 }
 
 /// The category, and the option id, ACP gives a session's modes.

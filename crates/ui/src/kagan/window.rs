@@ -8,7 +8,7 @@ use gpui_kit::{
     Action, AnyWindowHandle, App, AppContext as _, Context, Entity, Global, WeakEntity, Window,
     WindowBounds, WindowOptions, px, size,
 };
-use kg_domain::{Op, ProjectId, ProjectSection, ThreadId, WindowOp};
+use kg_domain::{Op, ProjectId, ThreadId, WindowOp};
 use kg_plugins::HostUi;
 
 struct OpenWindow {
@@ -44,6 +44,7 @@ pub(crate) fn show(cx: &mut App) -> gpui_kit::Result<()> {
 
 pub(crate) fn watch_waiting(cx: &mut App) {
     attention::init(cx);
+    super::ask_form::init(cx);
     #[cfg(target_os = "macos")]
     dock::watch(cx);
     notify::init(cx);
@@ -87,17 +88,18 @@ pub(crate) fn show_skills(cx: &mut App) -> gpui_kit::Result<()> {
     Ok(())
 }
 
-pub(crate) fn show_project_settings(
-    project: ProjectId,
-    section: Option<ProjectSection>,
-    cx: &mut App,
-) -> gpui_kit::Result<()> {
+pub(crate) fn show_automations(project: Option<ProjectId>, cx: &mut App) -> gpui_kit::Result<()> {
     show(cx)?;
     with_front(cx, move |kagan, window, cx| {
-        let page = kagan.open_project_page(project, window, cx);
-        if let Some(section) = section {
-            page.update(cx, |page, _| page.reveal(section));
-        }
+        kagan.show_automations(project.clone(), window, cx);
+    });
+    Ok(())
+}
+
+pub(crate) fn show_project_settings(project: ProjectId, cx: &mut App) -> gpui_kit::Result<()> {
+    show(cx)?;
+    with_front(cx, move |kagan, window, cx| {
+        let _ = kagan.open_project_page(project, window, cx);
     });
     Ok(())
 }
@@ -133,6 +135,12 @@ pub(crate) fn start_plugin(cx: &mut App) -> gpui_kit::Result<()> {
     Ok(())
 }
 
+pub(crate) fn start_skill(cx: &mut App) -> gpui_kit::Result<()> {
+    show(cx)?;
+    with_front(cx, Kagan::ask_for_skill);
+    Ok(())
+}
+
 pub(crate) fn with_front(
     cx: &mut App,
     act: impl FnOnce(&mut Kagan, &mut Window, &mut Context<Kagan>),
@@ -156,7 +164,7 @@ pub(super) fn bind<A: Action>(cx: &mut App, op: WindowOp) {
 pub(super) fn release_window(this: &mut Kagan, cx: &mut App) {
     web_panel::clear(cx);
     let id = this.window.window_id();
-    this.cancel_plugin_start();
+    this.cancel_build_start();
     this.slots.surface_check = None;
     this.slots.surface_hold = false;
     if let Some(host) = HostUi::global(cx) {

@@ -17,6 +17,13 @@ const BUNDLED: &[(&str, &[(&str, &str)])] = &[
         &[("SKILL.md", include_str!("../../skills/kg-cli/SKILL.md"))],
     ),
     (
+        "kg-automations",
+        &[(
+            "SKILL.md",
+            include_str!("../../skills/kg-automations/SKILL.md"),
+        )],
+    ),
+    (
         "kg-customize",
         &[(
             "SKILL.md",
@@ -210,18 +217,25 @@ fn hash_tree(root: &Path) -> std::io::Result<String> {
     Ok(hex::encode(hash.finalize()))
 }
 
+fn page_event(op: &SkillOp) -> Option<WorkspaceEvent> {
+    match op {
+        SkillOp::Open => Some(WorkspaceEvent::Skills),
+        SkillOp::Start => Some(WorkspaceEvent::NewSkill),
+        _ => None,
+    }
+}
+
 pub(crate) async fn run(
     this: &WeakEntity<Workspace>,
     op: SkillOp,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    if let SkillOp::Open = op {
-        this.update(cx, |_, cx| cx.emit(WorkspaceEvent::Skills))
-            .map_err(closed)?;
+    if let Some(event) = page_event(&op) {
+        this.update(cx, |_, cx| cx.emit(event)).map_err(closed)?;
         return Ok(OpResult::Done);
     }
     let project_id = match &op {
-        SkillOp::Open => None,
+        SkillOp::Open | SkillOp::Start => None,
         SkillOp::List { project_id }
         | SkillOp::Show { project_id, .. }
         | SkillOp::Files { project_id, .. }
@@ -232,7 +246,7 @@ pub(crate) async fn run(
     };
     let mut catalog = catalog(this, project_id.clone(), cx).await?;
     match op {
-        SkillOp::Open => Ok(OpResult::Done),
+        SkillOp::Open | SkillOp::Start => Ok(OpResult::Done),
         SkillOp::List { .. } => Ok(OpResult::Skills {
             skills: catalog
                 .skills

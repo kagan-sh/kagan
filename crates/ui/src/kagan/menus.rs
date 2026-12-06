@@ -19,13 +19,7 @@ actions!(
 pub(crate) fn bind(cx: &mut App) {
     super::navigation::bind(cx);
     super::tabs::bind(cx);
-    cx.bind_keys([
-        KeyBinding::new("cmd-q", Quit, None),
-        KeyBinding::new("cmd-h", Hide, None),
-        KeyBinding::new("cmd-alt-h", HideOthers, None),
-        KeyBinding::new("cmd-m", Minimize, None),
-        KeyBinding::new("cmd-w", Close, None),
-    ]);
+    cx.bind_keys(menu_keys());
     cx.bind_keys(crate::about::bindings());
     window::bind::<About>(cx, WindowOp::About);
     window::bind::<Hide>(cx, WindowOp::Hide);
@@ -37,6 +31,8 @@ pub(crate) fn bind(cx: &mut App) {
     window::bind::<Zoom>(cx, WindowOp::Zoom);
     window::bind::<Close>(cx, WindowOp::Close);
     window::bind::<ToggleActivityLog>(cx, WindowOp::ToggleActivityLog);
+    window::bind::<super::FocusNextSection>(cx, WindowOp::FocusNextSection);
+    window::bind::<super::FocusPreviousSection>(cx, WindowOp::FocusPreviousSection);
     let workspace = Workspace::global(cx);
     cx.subscribe(&workspace, |_, event, cx| {
         if let WorkspaceEvent::Window(op) = event {
@@ -44,6 +40,23 @@ pub(crate) fn bind(cx: &mut App) {
         }
     })
     .detach();
+}
+
+// The application menu owns Hide, Hide Others, Minimize and Close on macOS, and its chords there
+// are the standard ones. Windows and Linux own the window keys, so nothing binds them there but
+// Quit, which keeps its own chord; the system closes the window with Alt+F4.
+fn menu_keys() -> Vec<KeyBinding> {
+    if cfg!(target_os = "macos") {
+        vec![
+            KeyBinding::new("cmd-q", Quit, None),
+            KeyBinding::new("cmd-h", Hide, None),
+            KeyBinding::new("cmd-alt-h", HideOthers, None),
+            KeyBinding::new("cmd-m", Minimize, None),
+            KeyBinding::new("cmd-w", Close, None),
+        ]
+    } else {
+        vec![KeyBinding::new("ctrl-shift-q", Quit, None)]
+    }
 }
 
 pub(crate) fn refresh(cx: &mut App) {
@@ -55,12 +68,22 @@ fn perform(op: WindowOp, cx: &mut App) {
         WindowOp::NextThread
         | WindowOp::PreviousThread
         | WindowOp::Thread { .. }
-        | WindowOp::NextThreadNeedingYou => super::navigation::perform(op, cx),
-        WindowOp::CommandList | WindowOp::SearchThreads | WindowOp::SavedPrompts => {
+        | WindowOp::NextThreadNeedingYou
+        | WindowOp::PreviousThreadNeedingYou => super::navigation::perform(op, cx),
+        WindowOp::CommandList
+        | WindowOp::ShortcutSheet
+        | WindowOp::SearchThreads
+        | WindowOp::SavedPrompts => {
             super::commands::perform(op, cx);
         }
-        WindowOp::NextTerminal | WindowOp::PreviousTerminal | WindowOp::OpenLocalLink => {
-            super::tabs::perform(op, cx);
+        WindowOp::NextTerminal
+        | WindowOp::PreviousTerminal
+        | WindowOp::FocusTerminal
+        | WindowOp::OpenLocalLink => super::tabs::perform(op, cx),
+        WindowOp::FocusNextSection | WindowOp::FocusPreviousSection => {
+            window::with_front(cx, |this, window, cx| {
+                this.focus_section(op == WindowOp::FocusNextSection, window, cx);
+            });
         }
         WindowOp::Quit => super::quit::finish(cx),
         WindowOp::Hide => cx.hide(),
@@ -144,6 +167,10 @@ fn menus() -> Vec<Menu> {
                 MenuItem::action(
                     "Next Thread Needing You",
                     super::navigation::NextThreadNeedingYou,
+                ),
+                MenuItem::action(
+                    "Previous Thread Needing You",
+                    super::navigation::PreviousThreadNeedingYou,
                 ),
                 MenuItem::action("Thread 1", super::navigation::Thread1),
                 MenuItem::action("Thread 2", super::navigation::Thread2),

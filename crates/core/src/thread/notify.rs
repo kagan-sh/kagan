@@ -1,7 +1,9 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::Context;
-use kg_domain::{Event, EventKind, NotifyReason, OpResult, ThreadId, TurnOutcome, WaitOutcome};
+use kg_domain::{
+    Event, EventKind, Link, NotifyReason, OpResult, ThreadId, TurnOutcome, WaitOutcome,
+};
 
 use super::terminal::Shown;
 use crate::{Workspace, WorkspaceEvent};
@@ -13,6 +15,7 @@ const DRAFT_HOLD: Duration = Duration::from_secs(30);
 
 enum Report {
     Finished,
+    Asked(String),
     Exited {
         code: Option<u32>,
         signal: Option<i32>,
@@ -31,13 +34,18 @@ pub(crate) fn after(
         if !matches!(report, Report::Finished) {
             cx.emit(WorkspaceEvent::Notice(id.clone(), NotifyReason::Failed));
         }
-        tell(workspace, id, &sentence(&report), cx);
+        tell(workspace, id, &report, cx);
     }
     schedule(workspace, id, cx);
 }
 
-pub(crate) fn asked(workspace: &mut Workspace, id: &ThreadId, cx: &mut Context<Workspace>) {
-    tell(workspace, id, "needs you", cx);
+pub(crate) fn asked(
+    workspace: &mut Workspace,
+    id: &ThreadId,
+    title: &str,
+    cx: &mut Context<Workspace>,
+) {
+    tell(workspace, id, &Report::Asked(title.to_owned()), cx);
 }
 
 pub(crate) fn typed(workspace: &mut Workspace, id: &ThreadId, text: &str, now: Instant) {
@@ -50,7 +58,11 @@ pub(crate) fn typed(workspace: &mut Workspace, id: &ThreadId, text: &str, now: I
 
 pub(crate) fn reports_end(result: &OpResult) -> bool {
     match result {
-        OpResult::Wait(outcome) => *outcome != WaitOutcome::Timeout,
+        // `not-busy` and `timeout` report no end, so the line the wait did not return stays.
+        OpResult::Wait(outcome) => matches!(
+            outcome,
+            WaitOutcome::Waiting | WaitOutcome::Exited | WaitOutcome::Failed
+        ),
         OpResult::Event(Some(event)) => report(&[&event.kind]).is_some(),
         _ => false,
     }
@@ -84,7 +96,11 @@ fn report(kinds: &[&EventKind]) -> Option<Report> {
                     signal: *signal,
                 });
             }
-            EventKind::Failed { error } => return Some(Report::Failed(error.clone())),
+            EventKind::Failed { error }
+            | EventKind::TurnEnded {
+                outcome: TurnOutcome::Failed,
+                error,
+            } => return Some(Report::Failed(error.clone())),
             _ => {}
         }
     }
@@ -105,6 +121,7 @@ fn report(kinds: &[&EventKind]) -> Option<Report> {
 fn sentence(report: &Report) -> String {
     match report {
         Report::Finished => "finished its turn".into(),
+        Report::Asked(_) => "needs you".into(),
         Report::Exited {
             code: Some(code), ..
         } => format!("exited with code {code}"),
@@ -119,6 +136,16 @@ fn sentence(report: &Report) -> String {
         }
         Report::Failed(None) => "failed".into(),
     }
+}
+
+// The message a chat parent reads in its own conversation, marked as kagan's rather than the
+// person's.
+fn chat_line(child: &ThreadId, title: &str, report: &Report) -> String {
+    let what = match report {
+        Report::Asked(title) => format!("asks: {title}"),
+        other => sentence(other),
+    };
+    format!("[kagan] Child \"{title}\" {what}. Read more: kg thread events {child}")
 }
 
 // The line is typed into a parent's program, so only plain words of a title get through: letters,
@@ -139,35 +166,88 @@ fn named(child: &ThreadId, title: &str) -> String {
     }
 }
 
-fn tell(workspace: &mut Workspace, child: &ThreadId, what: &str, cx: &mut Context<Workspace>) {
-    let Some(record) = workspace
-        .threads
-        .get(child)
-        .map(|thread| thread.read(cx).record.clone())
-    else {
+// The parent a child reports to and the child's title, unless it was asked to stay quiet.
+fn parent_of(
+    workspace: &Workspace,
+    child: &ThreadId,
+    cx: &Context<Workspace>,
+) -> Option<(ThreadId, String)> {
+    let record = &workspace.threads.get(child)?.read(cx).record;
+    if record.quiet {
+        return None;
+    }
+    Some((record.parent_thread_id.clone()?, record.title.clone()))
+}
+
+fn link_of(workspace: &Workspace, id: &ThreadId, cx: &Context<Workspace>) -> Option<Link> {
+    Some(workspace.threads.get(id)?.read(cx).record.link)
+}
+
+// A terminal parent is typed a line, because its program cannot read a message; a chat parent is
+// sent one, the way `kg thread send` sends a prompt.
+fn tell(workspace: &mut Workspace, child: &ThreadId, report: &Report, cx: &mut Context<Workspace>) {
+    let Some((parent, title)) = parent_of(workspace, child, cx) else {
         return;
     };
-    let parent = if record.quiet {
-        None
-    } else {
-        record.parent_thread_id.clone()
-    };
-    let Some(parent) = parent else {
-        return;
-    };
+    match link_of(workspace, &parent, cx) {
+        Some(Link::Acp) => push(
+            workspace,
+            &parent,
+            child,
+            chat_line(child, &title, report),
+            cx,
+        ),
+        _ => type_line(workspace, &parent, child, &title, report, cx),
+    }
+}
+
+fn type_line(
+    workspace: &mut Workspace,
+    parent: &ThreadId,
+    child: &ThreadId,
+    title: &str,
+    report: &Report,
+    cx: &mut Context<Workspace>,
+) {
     let line = format!(
-        "[kagan] child {} {what}. Read it: kg thread screen {child}",
-        named(child, &record.title)
+        "[kagan] child {} {}. Read it: kg thread screen {child}",
+        named(child, title),
+        sentence(report)
     );
     let Some(run) = workspace
         .runs
-        .get_mut(&parent)
+        .get_mut(parent)
         .filter(|run| matches!(run.shown, Some(Shown::Running(_))))
     else {
         return;
     };
     run.notes.insert(child.clone(), line);
-    schedule(workspace, &parent, cx);
+    schedule(workspace, parent, cx);
+}
+
+// Holds a chat parent's messages for one settle window, so children that end together reach it once.
+fn push(
+    workspace: &mut Workspace,
+    parent: &ThreadId,
+    child: &ThreadId,
+    line: String,
+    cx: &mut Context<Workspace>,
+) {
+    let Some(run) = workspace.runs.get_mut(parent) else {
+        return;
+    };
+    if run.acp.is_none() {
+        run.notes.clear();
+        return;
+    }
+    let now = cx.background_executor().now();
+    let until = run
+        .held_until
+        .filter(|until| *until > now)
+        .unwrap_or(now + SETTLE);
+    run.held_until = Some(until);
+    run.notes.insert(child.clone(), line);
+    schedule(workspace, parent, cx);
 }
 
 fn hold(workspace: &mut Workspace, id: &ThreadId, until: Instant) {
@@ -175,24 +255,34 @@ fn hold(workspace: &mut Workspace, id: &ThreadId, until: Instant) {
     run.held_until = Some(run.held_until.map_or(until, |held| held.max(until)));
 }
 
-// Types the queued lines into the parent as one message once it is idle and the person is not typing.
+// Delivers the held lines once the settle window has passed and the parent can take them: a chat
+// parent's message queues rather than steering, and a terminal parent is typed only while it runs
+// and is not mid-draft. Each chat line is its own paragraph, so the transcript does not fuse them.
 fn schedule(workspace: &mut Workspace, parent: &ThreadId, cx: &mut Context<Workspace>) {
+    let chat = matches!(link_of(workspace, parent, cx), Some(Link::Acp));
     let Some(run) = workspace.runs.get_mut(parent) else {
         return;
     };
     if run.notes.is_empty() {
         return;
     }
-    if !matches!(run.shown, Some(Shown::Running(_))) {
-        run.notes.clear();
-        return;
-    }
-    let busy = workspace.threads.get(parent).is_some_and(|thread| {
-        let thread = thread.read(cx);
-        thread.busy || thread.turn.open()
-    });
-    if busy {
-        return;
+    if chat {
+        if run.acp.is_none() {
+            run.notes.clear();
+            return;
+        }
+    } else {
+        if !matches!(run.shown, Some(Shown::Running(_))) {
+            run.notes.clear();
+            return;
+        }
+        let busy = workspace.threads.get(parent).is_some_and(|thread| {
+            let thread = thread.read(cx);
+            thread.busy || thread.turn.open()
+        });
+        if busy {
+            return;
+        }
     }
     let now = cx.background_executor().now();
     if let Some(until) = run.held_until
@@ -207,10 +297,11 @@ fn schedule(workspace: &mut Workspace, parent: &ThreadId, cx: &mut Context<Works
         .detach();
         return;
     }
+    let separator = if chat { "\n\n" } else { " " };
     let text = std::mem::take(&mut run.notes)
         .into_values()
         .collect::<Vec<_>>()
-        .join(" ");
+        .join(separator);
     run.held_until = Some(now + SETTLE);
     let parent = parent.clone();
     cx.spawn(async move |this, cx| {

@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use crate::terminal::{TerminalView, Typed};
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::{App, AppContext as _, Context, PathPromptOptions, Window};
+use gpui_kit::{App, AppContext as _, Context, Focusable as _, PathPromptOptions, Window};
 use kg_core::Workspace;
 use kg_domain::{
     Op, OpError, OpResult, PreferenceOp, ProjectId, Thread, ThreadId, ThreadOp, ThreadStatus,
@@ -112,8 +112,8 @@ impl Kagan {
             .update(cx, |sidebar, cx| sidebar.reveal_thread(&id, cx));
         super::notify::clear(&id, cx);
         self.start_on_load = None;
-        if self.start.plugin_thread.as_ref() != Some(&id) {
-            self.cancel_plugin_start();
+        if self.start.build_thread.as_ref() != Some(&id) {
+            self.cancel_build_start();
         }
         let chat = self
             .record(&id, cx)
@@ -159,6 +159,25 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Picking a project while the plugin ask is open moves the ask there and keeps the words.
+        if self.start.has_ask() {
+            self.start.follow_project();
+            self.show_work(Shown::Start(project.clone()), window, cx);
+            self.sidebar
+                .update(cx, |sidebar, _| sidebar.choose(Some(project.clone())));
+            // The agents are the same everywhere; rereading keeps the project's own default
+            // program in step with the project the ask now shows.
+            self.picker.update(cx, |picker, cx| {
+                picker.reload(Some(project.clone()), window, cx);
+            });
+            self.load_branches(project, cx);
+            if let Some(focus) = self.start.ask_focus() {
+                window.focus(focus, cx);
+            }
+            self.tell_host(window, cx);
+            cx.notify();
+            return;
+        }
         self.open_start(&project, window, cx);
         self.load_branches(project, cx);
     }
@@ -170,18 +189,26 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.cancel_plugin_start();
+        self.cancel_build_start();
         self.start_on_load = None;
+        let previous = self.screen.covered_thread(cx);
+        self.screen.remember_center(window, cx);
         self.show_work(Shown::Start(project.clone()), window, cx);
         self.sidebar
             .update(cx, |sidebar, _| sidebar.choose(Some(project.clone())));
         self.start.reset();
+        self.start.return_to = previous;
         self.remember_worktree_root(cx);
         self.picker.update(cx, |picker, cx| {
             picker.load(Some(project.clone()), window, cx);
         });
-        self.picker
-            .update(cx, |picker, cx| picker.focus(window, cx));
+        if let Some(title) = self.start.title.clone() {
+            title.update(cx, |title, cx| title.set_value("", window, cx));
+            window.focus(&title.read(cx).focus_handle(cx), cx);
+        } else {
+            self.picker
+                .update(cx, |picker, cx| picker.focus(window, cx));
+        }
         self.tell_host(window, cx);
         cx.notify();
     }
@@ -253,14 +280,16 @@ impl Kagan {
                     .first()
                     .map(|project| project.id.clone())
             });
-        if let Some(project) = project {
-            self.show_start(project, window, cx);
+        match project {
+            Some(project) => self.show_start(project, window, cx),
+            None => self.say("Add a project first.", cx),
         }
     }
 
     pub(super) fn stop(&mut self, _: &StopThread, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.shown_thread(cx) {
-            self.run(Op::Thread(ThreadOp::Stop { id }), "stop the thread", cx);
+        match self.shown_thread(cx) {
+            Some(id) => self.run(Op::Thread(ThreadOp::Stop { id }), "stop the thread", cx),
+            None => self.say("Open a thread first.", cx),
         }
     }
 
@@ -297,12 +326,13 @@ impl Kagan {
     }
 
     pub(super) fn start_again(&mut self, _: &StartAgain, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.shown_thread(cx) {
-            self.run(
+        match self.shown_thread(cx) {
+            Some(id) => self.run(
                 Op::Thread(ThreadOp::StartAgain { id }),
                 "start the thread again",
                 cx,
-            );
+            ),
+            None => self.say("Open a thread first.", cx),
         }
     }
 
@@ -312,8 +342,9 @@ impl Kagan {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(id) = self.shown_thread(cx) {
-            self.set_pinned(&id, cx);
+        match self.shown_thread(cx) {
+            Some(id) => self.set_pinned(&id, cx),
+            None => self.say("Open a thread first.", cx),
         }
     }
 
@@ -352,17 +383,19 @@ impl Kagan {
                 }
                 self.begin_rename(&RenameThread, window, cx);
             }
+            ThreadPick::NewAutomation => self.new_automation_from_thread(id, window, cx),
             ThreadPick::SaveDiagnostics => self.save_diagnostics(&SaveDiagnostics, window, cx),
         }
     }
 
     pub(crate) fn restore(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.shown_thread(cx) {
-            self.run(
+        match self.shown_thread(cx) {
+            Some(id) => self.run(
                 Op::Thread(ThreadOp::Unarchive { id }),
                 "restore the thread",
                 cx,
-            );
+            ),
+            None => self.say("Open a thread first.", cx),
         }
     }
 
@@ -381,8 +414,9 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(id) = self.shown_thread(cx) {
-            self.archive_thread(&id, window, cx);
+        match self.shown_thread(cx) {
+            Some(id) => self.archive_thread(&id, window, cx),
+            None => self.say("Open a thread first.", cx),
         }
     }
 
@@ -442,7 +476,7 @@ impl Kagan {
             if let Some(next) = next {
                 self.select(next, window, cx);
             } else {
-                self.cancel_plugin_start();
+                self.cancel_build_start();
                 self.show_work(Shown::Nothing, window, cx);
                 window.focus(&self.focus, cx);
             }
@@ -468,7 +502,6 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.toast = None;
         if let Some(id) = ids.first() {
             self.select(id.clone(), window, cx);
         }

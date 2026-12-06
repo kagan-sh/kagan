@@ -134,6 +134,7 @@ fn starting_a_thread_marks_step_three_done(cx: &mut TestAppContext) {
         parent_thread_id: None,
         quiet: false,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     };
     let started =

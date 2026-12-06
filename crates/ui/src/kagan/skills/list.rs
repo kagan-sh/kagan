@@ -9,8 +9,8 @@ use gpui_kit::{
 };
 use kg_domain::{Skill, SkillSource, SkillTemplate};
 
-use super::{Page, Save, Sort};
-use crate::kagan::controls::{control, note};
+use super::{New, Page, Save, Sort};
+use crate::kagan::controls::{hint, note, reported};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -34,12 +34,12 @@ pub(super) fn render(page: &Page, window: &mut Window, cx: &mut Context<Page>) -
             cx,
         )
     } else if skills.is_empty() && page.query_is_empty(cx) && page.yours_is_empty() {
-        note(
-            "skills-empty",
-            "You have no skills yet. Make one with New skill.",
-            cx.theme().muted_foreground,
-            cx,
-        )
+        let text = if page.new.is_some() {
+            "Describe the first one above."
+        } else {
+            "You have no skills yet. Make one with New skill."
+        };
+        note("skills-empty", text, cx.theme().muted_foreground, cx)
     } else if skills.is_empty() {
         note(
             "skills-none-match",
@@ -69,9 +69,10 @@ pub(super) fn render(page: &Page, window: &mut Window, cx: &mut Context<Page>) -
         .p(gpui_kit::px(space(SpaceStep::Lg, cx)))
         .gap(gpui_kit::px(space(SpaceStep::Md, cx)))
         .child(header(cx))
-        .child(toolbar(page, cx))
-        .when_some(page.creating.clone(), |this, input| {
-            this.child(create_row(page, &input, cx))
+        .child(toolbar(page, window, cx))
+        .when_some(page.new.clone(), |this, new| match new {
+            New::Ask(input) => this.child(ask_row(page, &input, window, cx)),
+            New::Blank(input) => this.child(create_row(page, &input, window, cx)),
         })
         .when_some(page.notice.clone(), |this, notice| {
             this.child(note("skills-notice", notice, cx.theme().danger, cx))
@@ -129,35 +130,129 @@ const TEMPLATES: [SkillTemplate; 4] = [
     SkillTemplate::DebugTest,
 ];
 
-fn toolbar(page: &Page, cx: &mut Context<Page>) -> impl IntoElement {
+fn toolbar(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> impl IntoElement {
+    // While a row is open, its own action is the filled one; this button only reopens it.
+    let focus = crate::kagan::tab_stop(window, cx, "skills-new-focus");
+    let new = Button::new("skills-new-button")
+        .small()
+        .label("New skill")
+        .track_focus(&focus)
+        .on_click(cx.listener(|this, _, window, cx| this.start_ask(window, cx)));
+    let new = if page.new.is_some() {
+        new.ghost()
+    } else {
+        new.primary()
+    };
     h_flex()
         .gap(gpui_kit::px(space(SpaceStep::Sm, cx)))
-        .child(div().flex_1().min_w_0().child(Input::new(&page.query)))
-        .child(filter_menu(page, cx))
-        .child(sort_menu(page, cx))
-        .child(control(
+        .child(
+            div().flex_1().min_w_0().child(
+                div()
+                    .id("skills-search")
+                    .ui_observe_as(Facts::input("Search skills", &page.query, cx))
+                    .child(Input::new(&page.query).small()),
+            ),
+        )
+        .child(filter_menu(page, window, cx))
+        .child(sort_menu(page, window, cx))
+        .child(reported(
             "skills-new",
-            Facts::button("New skill"),
-            Button::new("skills-new-button")
-                .small()
-                .primary()
-                .label("New skill")
-                .on_click(cx.listener(|this, _, window, cx| this.start_new(window, cx))),
+            Facts {
+                focus: Some(focus),
+                ..Facts::button("New skill")
+            },
+            new,
         ))
 }
 
-fn filter_menu(page: &Page, cx: &mut Context<Page>) -> impl IntoElement {
+// The main path: one question, then a Personal thread whose agent writes and checks the skill.
+fn ask_row(
+    page: &Page,
+    input: &gpui_kit::Entity<gpui_kit::component::input::InputState>,
+    window: &mut Window,
+    cx: &mut Context<Page>,
+) -> impl IntoElement {
+    let blank_focus = crate::kagan::tab_stop(window, cx, "skills-blank-focus");
+    let build_focus = crate::kagan::tab_stop(window, cx, "skills-build-focus");
+    v_flex()
+        .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
+        .child(
+            h_flex()
+                .gap(gpui_kit::px(space(SpaceStep::Sm, cx)))
+                .child(
+                    div()
+                        .id("skills-ask")
+                        .ui_observe_as(Facts::input("What should the skill do?", input, cx))
+                        .flex_1()
+                        .min_w_0()
+                        .child(Input::new(input).small()),
+                )
+                .child(scope_menu(page, window, cx))
+                .child(reported(
+                    "skills-blank",
+                    Facts {
+                        focus: Some(blank_focus.clone()),
+                        ..Facts::button("Create blank")
+                    },
+                    Button::new("skills-blank-button")
+                        .small()
+                        .ghost()
+                        .label("Create blank")
+                        .track_focus(&blank_focus)
+                        .on_click(cx.listener(|this, _, window, cx| this.start_blank(window, cx))),
+                ))
+                .child(reported(
+                    "skills-build",
+                    Facts {
+                        focus: Some(build_focus.clone()),
+                        ..Facts::button("Build skill")
+                    },
+                    Button::new("skills-build-button")
+                        .small()
+                        .primary()
+                        .label("Build skill")
+                        .track_focus(&build_focus)
+                        .on_click(cx.listener(|this, _, _, cx| this.build(cx))),
+                )),
+        )
+        .when(page.project.is_none(), |column| {
+            column.child(scope_reason(cx))
+        })
+        .child(hint(
+            "skills-build-hint",
+            "Starts a Personal thread with your agent, which writes the skill and checks it. Press Enter in the thread to send it.",
+            cx.theme().muted_foreground,
+            cx,
+        ))
+}
+
+// The reason the Project row is off, under both new-skill rows.
+fn scope_reason(cx: &App) -> AnyElement {
+    hint(
+        "skills-scope-reason",
+        "Save in Project needs a project. Pick one in the project list.",
+        cx.theme().muted_foreground,
+        cx,
+    )
+}
+
+fn filter_menu(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> impl IntoElement {
     let label = format!("Filter: {}", filter_label(page.filter));
     let current = page.filter;
     let counts = FILTERS.map(|filter| page.count(filter));
     let weak = cx.entity().downgrade();
-    control(
+    let focus = crate::kagan::tab_stop(window, cx, "skills-filter-focus");
+    reported(
         "skills-filter",
-        Facts::button(label.clone()),
+        Facts {
+            focus: Some(focus.clone()),
+            ..Facts::button(label.clone())
+        },
         Button::new("skills-filter-button")
             .small()
             .outline()
             .label(label)
+            .track_focus(&focus)
             .dropdown_menu(move |menu, _, _| {
                 FILTERS.iter().zip(counts).enumerate().fold(
                     menu,
@@ -176,17 +271,22 @@ fn filter_menu(page: &Page, cx: &mut Context<Page>) -> impl IntoElement {
     )
 }
 
-fn sort_menu(page: &Page, cx: &mut Context<Page>) -> impl IntoElement {
+fn sort_menu(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> impl IntoElement {
     let label = format!("Sort: {}", sort_label(page.sort, page.descending));
     let (current, descending) = (page.sort, page.descending);
     let weak = cx.entity().downgrade();
-    control(
+    let focus = crate::kagan::tab_stop(window, cx, "skills-sort-focus");
+    reported(
         "skills-sort",
-        Facts::button(label.clone()),
+        Facts {
+            focus: Some(focus.clone()),
+            ..Facts::button(label.clone())
+        },
         Button::new("skills-sort-button")
             .small()
             .outline()
             .label(label)
+            .track_focus(&focus)
             .dropdown_menu(move |menu, _, _| {
                 SORTS
                     .iter()
@@ -274,9 +374,11 @@ fn source_icon(source: SkillSource) -> IconName {
 fn create_row(
     page: &Page,
     input: &gpui_kit::Entity<gpui_kit::component::input::InputState>,
+    window: &mut Window,
     cx: &mut Context<Page>,
 ) -> impl IntoElement {
     let no_project = page.project.is_none();
+    let create_focus = crate::kagan::tab_stop(window, cx, "skills-create-focus");
     v_flex()
         .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
         .child(
@@ -288,41 +390,43 @@ fn create_row(
                         .ui_observe_as(Facts::input("Skill name", input, cx))
                         .flex_1()
                         .min_w_0()
-                        .child(Input::new(input)),
+                        .child(Input::new(input).small()),
                 )
-                .child(template_menu(page, cx))
-                .child(scope_menu(page, cx))
-                .child(control(
+                .child(template_menu(page, window, cx))
+                .child(scope_menu(page, window, cx))
+                .child(reported(
                     "skills-create",
-                    Facts::button("Create skill"),
+                    Facts {
+                        focus: Some(create_focus.clone()),
+                        ..Facts::button("Create skill")
+                    },
                     Button::new("skills-create-button")
                         .small()
                         .primary()
                         .label("Create skill")
+                        .track_focus(&create_focus)
                         .on_click(cx.listener(|this, _, _, cx| this.create(cx))),
                 )),
         )
-        .when(no_project, |column| {
-            column.child(note(
-                "skills-scope-reason",
-                "Save in Project needs a project. Pick one in the project list.",
-                cx.theme().muted_foreground,
-                cx,
-            ))
-        })
+        .when(no_project, |column| column.child(scope_reason(cx)))
 }
 
-fn template_menu(page: &Page, cx: &mut Context<Page>) -> impl IntoElement {
+fn template_menu(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> impl IntoElement {
     let label = format!("Template: {}", template_label(page.template));
     let current = page.template;
     let weak = cx.entity().downgrade();
-    control(
+    let focus = crate::kagan::tab_stop(window, cx, "skills-template-focus");
+    reported(
         "skills-template",
-        Facts::button(label.clone()),
+        Facts {
+            focus: Some(focus.clone()),
+            ..Facts::button(label.clone())
+        },
         Button::new("skills-template-button")
             .small()
             .outline()
             .label(label)
+            .track_focus(&focus)
             .dropdown_menu(move |menu, _, _| {
                 TEMPLATES.iter().fold(menu, |menu, &template| {
                     let weak = weak.clone();
@@ -338,7 +442,7 @@ fn template_menu(page: &Page, cx: &mut Context<Page>) -> impl IntoElement {
     )
 }
 
-fn scope_menu(page: &Page, cx: &mut Context<Page>) -> impl IntoElement {
+fn scope_menu(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> impl IntoElement {
     let current = if page.project.is_some() {
         page.save
     } else {
@@ -353,13 +457,18 @@ fn scope_menu(page: &Page, cx: &mut Context<Page>) -> impl IntoElement {
     );
     let has_project = page.project.is_some();
     let weak = cx.entity().downgrade();
-    control(
+    let focus = crate::kagan::tab_stop(window, cx, "skills-scope-focus");
+    reported(
         "skills-scope",
-        Facts::button(label.clone()),
+        Facts {
+            focus: Some(focus.clone()),
+            ..Facts::button(label.clone())
+        },
         Button::new("skills-scope-button")
             .small()
             .outline()
             .label(label)
+            .track_focus(&focus)
             .dropdown_menu(move |menu, _, _| {
                 [(Save::Yours, "Yours"), (Save::Project, "Project")]
                     .into_iter()

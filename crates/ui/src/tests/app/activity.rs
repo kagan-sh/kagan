@@ -52,6 +52,7 @@ fn raise(cx: &mut TestAppContext, id: &ThreadId, title: &str) -> gpui_kit::Task<
     let options = vec![InteractionOption {
         id: "yes".into(),
         label: "Yes".into(),
+        description: None,
         role: None,
     }];
     let asked = cx.update(|cx| Workspace::ask(id, title.into(), options, cx));

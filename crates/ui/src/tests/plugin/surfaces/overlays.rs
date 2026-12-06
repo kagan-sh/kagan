@@ -76,7 +76,14 @@ fn an_overlay_covers_the_center_and_kagan_draws_over_it(cx: &mut TestAppContext)
         "the terminal is painted over the overlay"
     );
 
-    cx.simulate_keystrokes(window, "cmd-q");
+    cx.simulate_keystrokes(
+        window,
+        if cfg!(target_os = "macos") {
+            "cmd-q"
+        } else {
+            "ctrl-shift-q"
+        },
+    );
     cx.run_until_parked();
     assert!(dialog(cx, window));
     click(cx, window, "quit-cancel");
@@ -239,7 +246,7 @@ fn the_example_overlay_draws_and_its_setting_hides_it(cx: &mut TestAppContext) {
 }
 
 pub(in crate::tests) fn ask(cx: &mut TestAppContext, id: &ThreadId) {
-    let asked = cx.update(|cx| {
+    let _asked = cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Ask {
                 id: id.clone(),
@@ -248,15 +255,18 @@ pub(in crate::tests) fn ask(cx: &mut TestAppContext, id: &ThreadId) {
                     .map(|option| kg_domain::InteractionOption {
                         id: option.into(),
                         label: option.into(),
+                        description: None,
                         role: None,
                     })
                     .into(),
+                describe: Vec::new(),
+                other: false,
                 fields: None,
             }),
             cx,
         )
     });
-    cx.foreground_executor().block_test(asked).unwrap();
+    cx.run_until_parked();
 }
 
 #[gpui_kit::test]
@@ -344,7 +354,14 @@ fn an_overlay_that_opens_a_popover_is_refused_and_dialogs_take_clicks(cx: &mut T
     click(cx, window, &format!("thread-{}", id.0));
     wait_until(cx, |cx| plugin_log(cx, plugin).contains("Popover"));
     assert!(!present(cx, window, &format!("plugin-overlay-{plugin}")));
-    cx.simulate_keystrokes(window, "cmd-q");
+    cx.simulate_keystrokes(
+        window,
+        if cfg!(target_os = "macos") {
+            "cmd-q"
+        } else {
+            "ctrl-shift-q"
+        },
+    );
     cx.run_until_parked();
     assert!(dialog(cx, window));
     click(cx, window, "quit-cancel");

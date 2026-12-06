@@ -103,6 +103,7 @@ async fn run_starts_a_thread_in_a_worktree(cx: &mut TestAppContext) {
             parent_thread_id: None,
             quiet: false,
             lifecycle_owner_thread_id: None,
+            options: Vec::new(),
             metadata: None,
         })),
         cx,
@@ -148,6 +149,7 @@ async fn a_socket_rename_locks_once_and_the_window_can_rename_again(cx: &mut Tes
             parent_thread_id: None,
             quiet: false,
             lifecycle_owner_thread_id: None,
+            options: Vec::new(),
             metadata: None,
         })),
         cx,
@@ -242,6 +244,7 @@ async fn a_title_set_at_run_rejects_a_socket_rename(cx: &mut TestAppContext) {
             parent_thread_id: None,
             quiet: false,
             lifecycle_owner_thread_id: None,
+            options: Vec::new(),
             metadata: None,
         })),
         cx,
@@ -465,6 +468,7 @@ async fn deleting_a_thread_waits_for_a_person(cx: &mut TestAppContext) {
             parent_thread_id: None,
             quiet: false,
             lifecycle_owner_thread_id: None,
+            options: Vec::new(),
             metadata: None,
         })),
         cx,
@@ -473,6 +477,9 @@ async fn deleting_a_thread_waits_for_a_person(cx: &mut TestAppContext) {
     .unwrap() else {
         panic!()
     };
+    let copies = fixture.dir.path().join("attachments").join(&victim.id.0);
+    std::fs::create_dir_all(&copies).unwrap();
+    std::fs::write(copies.join("one.png"), b"x").unwrap();
     let deleting = cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Delete {
@@ -540,6 +547,10 @@ async fn deleting_a_thread_waits_for_a_person(cx: &mut TestAppContext) {
         op(Op::Thread(ThreadOp::Get { id: victim.id }), cx)
             .await
             .is_err()
+    );
+    assert!(
+        !copies.exists(),
+        "a deleted thread's attachment copies go with it"
     );
 }
 
@@ -619,6 +630,7 @@ async fn a_saved_thread_opens_after_a_restart(cx: &mut TestAppContext) {
             parent_thread_id: Some(parent.id.clone()),
             quiet: false,
             lifecycle_owner_thread_id: None,
+            options: Vec::new(),
             metadata: None,
         })),
         cx,
@@ -741,6 +753,7 @@ async fn an_archived_parent_cannot_own_a_new_thread(cx: &mut TestAppContext) {
             parent_thread_id: Some(parent.id),
             quiet: false,
             lifecycle_owner_thread_id: None,
+            options: Vec::new(),
             metadata: None,
         })),
         cx,
@@ -768,6 +781,7 @@ async fn sweep_stops_a_running_thread_after_archive_grace(cx: &mut TestAppContex
             parent_thread_id: None,
             quiet: false,
             lifecycle_owner_thread_id: None,
+            options: Vec::new(),
             metadata: None,
         })),
         cx,
@@ -1194,6 +1208,7 @@ async fn a_program_that_vanishes_before_start_refuses_the_thread(cx: &mut TestAp
         parent_thread_id: None,
         quiet: false,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     }));
     let error = op(run, cx).await.unwrap_err();
@@ -1284,6 +1299,7 @@ async fn unarchive_waits_for_an_archived_lifecycle_owner(cx: &mut TestAppContext
             visibility: None,
             parent_thread_id: None,
             lifecycle_owner_thread_id: Some(owner.id.clone()),
+            options: Vec::new(),
             metadata: None,
             quiet: false,
         })),
@@ -1344,6 +1360,7 @@ async fn a_rename_for_a_requester_locks_the_title_after_one(cx: &mut TestAppCont
             parent_thread_id: None,
             quiet: false,
             lifecycle_owner_thread_id: None,
+            options: Vec::new(),
             metadata: None,
         })),
         cx,

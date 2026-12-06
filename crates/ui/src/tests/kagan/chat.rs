@@ -1,15 +1,21 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::Undo;
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext};
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, ClipboardItem, ElementId, Entity, ExternalPaths,
+    FileDropEvent, Focusable as _, Image, ImageFormat, InputEvent as _, Modifiers, TestAppContext,
+    point, px,
+};
+use kg_core::Workspace;
 use kg_domain::{
-    Event, EventKind, InteractionOption, Link, OptionRole, PendingInteraction,
-    PendingInteractionId, Role, Thread, ThreadId, ThreadOption, ThreadOptionValue, ThreadStatus,
-    Timestamp, ToolCall, ToolKind, ToolStatus,
+    Attachment, Event, EventKind, InteractionOption, Link, Op, OptionRole, PendingInteraction,
+    PendingInteractionId, Role, Thread, ThreadCommand, ThreadId, ThreadOp, ThreadOption,
+    ThreadOptionValue, ThreadStatus, Timestamp, ToolCall, ToolKind, ToolStatus, UiOp,
 };
 
 use super::{
-    bounds_of, click, disabled, filled_with, focused_of, hint_of, label, open, pending, press_key,
+    bounds_of, chord, click, click_through_driver, disabled, drag_to, filled_with, focused_name,
+    focused_of, git, hint_of, hover_to, label, open, pending, press, press_key, release,
     ringed_with, row_top, run_shell, selected_of, set_preference, shown, shows, shows_within,
     thread_record, value_of, wait_until,
 };
@@ -105,6 +111,25 @@ fn reveal(cx: &mut TestAppContext, window: AnyWindowHandle, id: &ThreadId) {
     wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", id.0)));
     click(cx, window, &format!("thread-{}", id.0));
     wait_until(cx, |cx| shows(cx, window, "chat-transcript"));
+}
+
+#[gpui_kit::test]
+fn a_plugin_first_message_waits_in_the_chat_box(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let id = seed_acp_thread(data.path());
+    cx.update(|cx| {
+        crate::kagan::chat::seed(
+            &id,
+            "Build a kagan plugin that does this: adds a hello button.".into(),
+            cx,
+        );
+    });
+    reveal(cx, window, &id);
+    assert_eq!(
+        crate::tests::kagan::value_of(cx, window, "chat-prompt"),
+        Some("Build a kagan plugin that does this: adds a hello button.".to_owned())
+    );
+    let _ = kagan;
 }
 
 // A thread written behind the window's back arrives with the next refresh, which marking it read
@@ -377,6 +402,41 @@ fn turns(count: usize) -> Vec<EventKind> {
                     attachments: Vec::new(),
                 },
                 message(&format!("a{turn}"), &format!("answer {turn}")),
+            ]
+        })
+        .collect()
+}
+
+// A row's share of the list, measured the way the strip measures a mark.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "the track holds far fewer rows than f32 counts exactly"
+)]
+fn share_of(index: usize, count: usize) -> f32 {
+    index as f32 / count as f32
+}
+
+// Turns whose answers differ in height, so a row's share of the list and its share of the content
+// are far apart: the strip's estimate is the honest one for a mark, not the thumb's extent.
+fn uneven_turns(count: usize) -> Vec<EventKind> {
+    (0..count)
+        .flat_map(|turn| {
+            let answer = if turn % 3 == 0 {
+                format!(
+                    "answer {turn}. {}",
+                    "A long answer wraps over lines. ".repeat(12)
+                )
+            } else {
+                format!("answer {turn}")
+            };
+            [
+                EventKind::Message {
+                    role: Role::User,
+                    text: format!("question {turn}"),
+                    message_id: Some(format!("q{turn}")),
+                    attachments: Vec::new(),
+                },
+                message(&format!("a{turn}"), &answer),
             ]
         })
         .collect()
@@ -805,6 +865,7 @@ fn show_approval(
         options,
         fields: None,
         detail: None,
+        other: false,
         created_at: Timestamp(1),
     };
     let id = seed_thread_in(
@@ -855,11 +916,13 @@ fn permission_options() -> Vec<InteractionOption> {
         InteractionOption {
             id: "reject-once".into(),
             label: "Deny".into(),
+            description: None,
             role: Some(OptionRole::Destructive),
         },
         InteractionOption {
             id: "allow-once".into(),
             label: "Allow once".into(),
+            description: None,
             role: Some(OptionRole::Primary),
         },
     ]
@@ -1040,11 +1103,13 @@ fn the_approval_card_lists_the_reject_first_and_the_filled_option_last(cx: &mut 
         InteractionOption {
             id: "allow-once".into(),
             label: "Allow once".into(),
+            description: None,
             role: Some(OptionRole::Primary),
         },
         InteractionOption {
             id: "allow-always".into(),
             label: "Always allow".into(),
+            description: None,
             role: None,
         },
         options.remove(0),
@@ -1216,6 +1281,401 @@ fn a_draft_waits_for_its_thread_across_a_switch(cx: &mut TestAppContext) {
     });
 }
 
+// The draft's own words, selected by a drag and let go: the clipboard takes them and one calm
+// word says so, while the switch stays on.
+#[gpui_kit::test]
+fn releasing_a_drag_over_the_draft_copies_it_and_says_so(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "copy me");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me")
+    });
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    drag_over_draft(cx, window);
+
+    wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
+    assert!(shows(cx, window, "chat-copied"));
+    assert_eq!(
+        value_of(cx, window, "chat-copied").as_deref(),
+        Some("Copied")
+    );
+    assert!(!shows(cx, window, "toast"), "the row says it, not a toast");
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("copy me"),
+        "the draft survived the release"
+    );
+}
+
+#[gpui_kit::test]
+fn the_copy_on_select_switch_off_leaves_the_clipboard_alone(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "copy me");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me")
+    });
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    set_preference(
+        cx,
+        kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
+        serde_json::json!(false),
+    );
+    drag_over_draft(cx, window);
+    cx.run_until_parked();
+    assert_eq!(
+        clipboard(cx).as_deref(),
+        Some("before"),
+        "the switch is off"
+    );
+    assert!(
+        !shows(cx, window, "toast") && !shows(cx, window, "chat-copied"),
+        "nothing was copied to say"
+    );
+
+    // The same drag copies once the switch is back on, so the gate, not the drag, kept it quiet.
+    set_preference(
+        cx,
+        kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
+        serde_json::json!(true),
+    );
+    drag_over_draft(cx, window);
+    wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
+}
+
+fn drag_over_draft(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    let bounds = bounds_of(cx, window, "chat-prompt");
+    let y = bounds.origin.y + px(8.);
+    press(
+        cx,
+        window,
+        point(bounds.origin.x + px(2.), y),
+        1,
+        Modifiers::default(),
+    );
+    drag_to(cx, window, point(bounds.right() - px(2.), y));
+    release(
+        cx,
+        window,
+        point(bounds.right() - px(2.), y),
+        1,
+        Modifiers::default(),
+    );
+}
+
+// A drag across the transcript takes the words of a message and a tool's output, in reading
+// order, as plain text: the message's `code` arrives without its backticks.
+#[gpui_kit::test]
+fn a_drag_across_the_transcript_copies_its_words_in_reading_order(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::Completed,
+                "Ran command",
+                Some(serde_json::json!({"command": "ls"})),
+                Some("line one\nline two"),
+            ),
+            message("m1", "Use `cargo t` here"),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    drag_across_transcript(cx, window);
+
+    wait_until(cx, |cx| {
+        clipboard(cx).is_some_and(|text| text.contains("line two"))
+    });
+    assert_eq!(
+        clipboard(cx).as_deref(),
+        Some("line one\nline two\nUse cargo t here"),
+        "the output then the message, as the transcript reads"
+    );
+    assert!(shows(cx, window, "chat-copied"));
+    assert_eq!(
+        value_of(cx, window, "chat-copied").as_deref(),
+        Some("Copied")
+    );
+}
+
+// The kit takes the keyboard to select the transcript's words, so the copy hands it back to the
+// draft: the next keystrokes land there instead of being dropped.
+#[gpui_kit::test]
+fn a_transcript_copy_leaves_the_keyboard_in_the_prompt(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![
+            tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::Completed,
+                "Ran command",
+                Some(serde_json::json!({"command": "ls"})),
+                Some("line one\nline two"),
+            ),
+            message("m1", "Use `cargo t` here"),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "and then");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("and then")
+    });
+
+    drag_across_transcript(cx, window);
+
+    wait_until(cx, |cx| {
+        clipboard(cx).is_some_and(|text| text.contains("line two"))
+    });
+    assert_eq!(
+        focused_of(cx, window, "chat-prompt"),
+        Some(true),
+        "the keyboard came back to the draft"
+    );
+    cx.simulate_input(window, " more");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("and then more")
+    });
+}
+
+// Send is not a selection gesture: a press there copies nothing, even with the draft's words
+// selected, because only the prompt's own text arms the copy.
+#[gpui_kit::test]
+fn pressing_send_copies_no_part_of_the_draft(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "copy me");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me")
+    });
+    cx.simulate_keystrokes(window, "shift-home");
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    let send = bounds_of(cx, window, "chat-send");
+    let strip = bounds_of(cx, window, "activity-strip");
+    let start = send.center();
+    let end = point(strip.origin.x + px(20.), strip.origin.y + px(8.));
+    press(cx, window, start, 1, Modifiers::default());
+    drag_to(cx, window, end);
+    release(cx, window, end, 1, Modifiers::default());
+
+    cx.run_until_parked();
+    assert_eq!(
+        clipboard(cx).as_deref(),
+        Some("before"),
+        "Send is not a selection"
+    );
+    assert!(!shows(cx, window, "chat-copied"), "and says nothing");
+}
+
+// The command's lines all come before its output's, even though the two blocks sit in one row:
+// their shared row is what once let the kit sort them at random.
+#[gpui_kit::test]
+fn a_command_copies_before_its_output(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::Completed,
+            "Ran command",
+            Some(serde_json::json!({"command": "printf one\necho two"})),
+            Some("first output\nsecond output"),
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-command-1"));
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    let from = bounds_of(cx, window, "chat-command-1");
+    let to = bounds_of(cx, window, "chat-terminal-1");
+    let start = point(from.origin.x + px(10.), from.origin.y + px(6.));
+    let end = point(to.right() - px(10.), to.bottom() - px(6.));
+    press(cx, window, start, 1, Modifiers::default());
+    drag_to(cx, window, end);
+    release(cx, window, end, 1, Modifiers::default());
+
+    wait_until(cx, |cx| {
+        clipboard(cx).is_some_and(|text| text.contains("second output"))
+    });
+    assert_eq!(
+        clipboard(cx).as_deref(),
+        Some("printf one\necho two\nfirst output\nsecond output")
+    );
+}
+
+// The release ends the gesture, not the panel's hitbox: dragged past the transcript and let go
+// over the activity strip, the words still copy.
+#[gpui_kit::test]
+fn a_transcript_drag_released_over_the_activity_strip_copies_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::Completed,
+                "Ran command",
+                Some(serde_json::json!({"command": "ls"})),
+                Some("line one\nline two"),
+            ),
+            message("m1", "Use cargo t here"),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    let from = bounds_of(cx, window, "chat-terminal-1");
+    let strip = bounds_of(cx, window, "activity-strip");
+    let start = point(from.origin.x + px(10.), from.origin.y + px(6.));
+    let end = point(strip.origin.x + px(20.), strip.origin.y + px(8.));
+    press(cx, window, start, 1, Modifiers::default());
+    drag_to(cx, window, end);
+    release(cx, window, end, 1, Modifiers::default());
+
+    wait_until(cx, |cx| {
+        clipboard(cx).is_some_and(|text| text.contains("line two"))
+    });
+    assert_eq!(
+        clipboard(cx).as_deref(),
+        Some("line one\nline two\nUse cargo t here")
+    );
+}
+
+// A release over the prompt box still copies the transcript above it, where a release used to
+// stop at the box's own hitbox and strand the highlight.
+#[gpui_kit::test]
+fn a_transcript_drag_released_over_the_prompt_box_copies_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, vec![message("m1", "Use cargo t here")]);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    let from = bounds_of(cx, window, "chat-message-1");
+    let boxed = bounds_of(cx, window, "chat-box");
+    let start = point(from.origin.x, from.origin.y + px(6.));
+    let end = point(boxed.origin.x + px(40.), boxed.origin.y + px(20.));
+    press(cx, window, start, 1, Modifiers::default());
+    drag_to(cx, window, end);
+    release(cx, window, end, 1, Modifiers::default());
+
+    wait_until(cx, |cx| {
+        clipboard(cx).as_deref() == Some("Use cargo t here")
+    });
+}
+
+// The box's own selection survives a release past its edge, over the activity strip.
+#[gpui_kit::test]
+fn a_draft_drag_released_over_the_activity_strip_copies_it(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "copy me");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me")
+    });
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    let from = bounds_of(cx, window, "chat-prompt");
+    let strip = bounds_of(cx, window, "activity-strip");
+    let start = point(from.origin.x + px(2.), from.origin.y + px(8.));
+    let end = point(strip.origin.x + px(20.), strip.origin.y + px(8.));
+    press(cx, window, start, 1, Modifiers::default());
+    drag_to(cx, window, end);
+    release(cx, window, end, 1, Modifiers::default());
+
+    wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
+    assert!(shows(cx, window, "chat-copied"));
+}
+
+#[gpui_kit::test]
+fn the_transcript_copies_nothing_while_the_switch_is_off(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::Completed,
+                "Ran command",
+                Some(serde_json::json!({"command": "ls"})),
+                Some("line one\nline two"),
+            ),
+            message("m1", "Use `cargo t` here"),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+    set_preference(
+        cx,
+        kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
+        serde_json::json!(false),
+    );
+
+    drag_across_transcript(cx, window);
+    cx.run_until_parked();
+    assert_eq!(
+        clipboard(cx).as_deref(),
+        Some("before"),
+        "the switch is off"
+    );
+    assert!(!shows(cx, window, "toast"), "nothing was copied to say");
+    assert!(
+        !shows(cx, window, "chat-copied"),
+        "nothing was copied to say"
+    );
+}
+
+// From a tool's first output line down past the message that follows it, in one held press: the
+// tool draws first here, as a turn's work does before its answer.
+fn drag_across_transcript(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    let from = bounds_of(cx, window, "chat-terminal-1");
+    let to = bounds_of(cx, window, "chat-message-2");
+    let (start, end) = (
+        point(from.origin.x + px(10.), from.origin.y + px(6.)),
+        point(to.right() - px(10.), to.origin.y + px(6.)),
+    );
+    press(cx, window, start, 1, Modifiers::default());
+    drag_to(cx, window, end);
+    release(cx, window, end, 1, Modifiers::default());
+}
+
+fn clipboard(cx: &mut TestAppContext) -> Option<String> {
+    cx.update(|cx| cx.read_from_clipboard())
+        .and_then(|item| item.text())
+}
+
 #[gpui_kit::test]
 fn the_approval_card_denies_from_its_own_button(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
@@ -1327,18 +1787,22 @@ fn a_chats_permission_does_not_open_the_questions_pane(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
-fn a_chats_question_with_fields_opens_the_questions_pane(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
+fn a_chats_question_replaces_the_prompt_box_and_the_pane_keeps_out_of_its_way(
+    cx: &mut TestAppContext,
+) {
+    let (kagan, window, data) = open(cx);
     set_preference(cx, "main.right-sidebar", serde_json::json!(false));
     let id = seed_thread(data.path(), Vec::new());
     reveal(cx, window, &id);
     wait_until(cx, |cx| !shows(cx, window, "right-tab-bar"));
-    let asked = cx.update(|cx| {
+    let _asked = cx.update(|cx| {
         kg_core::Workspace::dispatch(
             kg_domain::Op::Thread(kg_domain::ThreadOp::Ask {
                 id: id.clone(),
                 title: "Ship it?".into(),
                 options: permission_options(),
+                describe: Vec::new(),
+                other: false,
                 fields: Some(vec![kg_domain::AskField::Boolean {
                     id: "beta".into(),
                     label: "Include it?".into(),
@@ -1348,22 +1812,100 @@ fn a_chats_question_with_fields_opens_the_questions_pane(cx: &mut TestAppContext
             cx,
         )
     });
-    cx.foreground_executor().block_test(asked).unwrap();
     cx.run_until_parked();
     let asked = pending(cx, &id)
         .first()
         .expect("the question waits")
         .id
         .clone();
-    // A question with fields has no card in the box's place, so the pane is where it is answered.
-    wait_until(cx, |cx| shows(cx, window, &format!("question-{}", asked.0)));
+    // The card takes the prompt box's place, so the pane leaves it alone.
+    wait_until(cx, |cx| shows(cx, window, &format!("ask-card-{}", asked.0)));
     assert!(
-        shows(cx, window, "chat-prompt"),
-        "the box stays for a question"
+        !shows(cx, window, "chat-prompt"),
+        "the card replaces the box while it waits"
     );
+    assert!(shows(cx, window, &format!("ask-question-{}", asked.0)));
+    assert!(!shows(cx, window, &format!("question-{}", asked.0)));
+    // The card is the one place to answer, so the pane does not open to an empty Questions body.
     assert!(
-        !shows(cx, window, &format!("chat-approval-{}", asked.0)),
-        "a question with fields draws no card"
+        !cx.update(|cx| kagan.read(cx).right_open()),
+        "the question does not open the pane"
+    );
+    assert!(!shows(cx, window, "needs-you-body"));
+}
+
+// The pane is already open: a chat question leaves the tab it is on alone, rather than selecting
+// Questions, which would draw an empty body because the card is docked in the composer.
+#[gpui_kit::test]
+fn a_chats_question_keeps_an_open_pane_off_an_empty_questions_tab(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "right-tab-bar"));
+    assert!(!shows(cx, window, "needs-you-body"), "Changes leads");
+    let _asked = cx.update(|cx| {
+        kg_core::Workspace::dispatch(
+            kg_domain::Op::Thread(kg_domain::ThreadOp::Ask {
+                id: id.clone(),
+                title: "Ship it?".into(),
+                options: permission_options(),
+                describe: Vec::new(),
+                other: false,
+                fields: Some(Vec::new()),
+            }),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let asked = pending(cx, &id)
+        .first()
+        .expect("the question waits")
+        .id
+        .clone();
+    wait_until(cx, |cx| shows(cx, window, &format!("ask-card-{}", asked.0)));
+    assert!(
+        !shows(cx, window, "needs-you"),
+        "the pane has nothing to list"
+    );
+    assert!(!shows(cx, window, "needs-you-body"));
+}
+
+#[gpui_kit::test]
+fn a_question_closes_the_list_left_open_over_the_box(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-picker-overlay"));
+    let id = ThreadId("thr_chat".into());
+    let _asked = cx.update(|cx| {
+        kg_core::Workspace::dispatch(
+            kg_domain::Op::Thread(kg_domain::ThreadOp::Ask {
+                id: id.clone(),
+                title: "Pick a path".into(),
+                options: permission_options(),
+                describe: Vec::new(),
+                other: false,
+                fields: None,
+            }),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let asked = pending(cx, &id)
+        .first()
+        .expect("the question waits")
+        .id
+        .clone();
+    wait_until(cx, |cx| shows(cx, window, &format!("ask-card-{}", asked.0)));
+    assert!(
+        !shows(cx, window, "chat-picker-overlay"),
+        "the list stayed open under the question"
     );
 }
 
@@ -1446,14 +1988,27 @@ fn a_frame_maps_the_cached_ticks_without_rebuilding_them(cx: &mut TestAppContext
         .expect("the transcript scrolls");
     })
     .unwrap();
-    wait_until(cx, |cx| {
-        selected_of(cx, window, "chat-tick-49") == Some(false)
-    });
+    wait_until(cx, |cx| mark_rendered(cx, window, "chat-tick-1"));
     assert_eq!(
         cx.update(|cx| chat.read(cx).tick_builds()),
         built,
         "scrolling redraws the ticks without rebuilding their labels"
     );
+    // The revelation is a moment, not a new column: 700 ms after the list stops, only the turn in
+    // view is left in the frame.
+    wait_until(cx, |cx| !mark_rendered(cx, window, "chat-tick-1"));
+    let drawn: Vec<u64> = (0..25_u64)
+        .map(|turn| 2 * turn + 1)
+        .filter(|seq| mark_rendered(cx, window, &format!("chat-tick-{seq}")))
+        .collect();
+    assert_eq!(drawn.len(), 1, "the marks go down: {drawn:?}");
+    assert_ne!(
+        selected_of(cx, window, "chat-tick-49"),
+        Some(true),
+        "the accent follows the scroll, not the tail"
+    );
+    hover_track(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-1"));
     // A row change does rebuild the one tick it reached, so the counter proves the frame read.
     emit(
         cx,
@@ -1477,8 +2032,10 @@ fn a_frame_maps_the_cached_ticks_without_rebuilding_them(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
-fn a_long_transcript_draws_a_tick_for_each_message_sent(cx: &mut TestAppContext) {
+fn a_long_transcript_marks_each_message_sent(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-49"));
+    hover_track(cx, window);
     wait_until(cx, |cx| shows(cx, window, "chat-tick-1"));
     for seq in [1_u64, 3, 27, 49] {
         assert!(shows(cx, window, &format!("chat-tick-{seq}")), "turn {seq}");
@@ -1488,28 +2045,205 @@ fn a_long_transcript_draws_a_tick_for_each_message_sent(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-fn ninety_two_turns_fill_the_tick_column(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(92));
-    wait_until(cx, |cx| shows(cx, window, "chat-tick-183"));
-    let column_top = row_top(cx, window, "chat-ticks");
-    let column_bottom = column_top + height_of(cx, window, "chat-ticks");
-    // The slots shrink to their 2 px line, so a 552 px transcript holds 92 ticks without clipping.
-    for turn in 0..92 {
+fn at_rest_only_the_turn_in_view_is_marked(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-49"));
+    let drawn: Vec<u64> = (0..25_u64)
+        .map(|turn| 2 * turn + 1)
+        .filter(|seq| mark_rendered(cx, window, &format!("chat-tick-{seq}")))
+        .collect();
+    assert_eq!(
+        drawn,
+        [49],
+        "the turn in view alone, not a column of dashes"
+    );
+    assert_eq!(selected_of(cx, window, "chat-tick-49"), Some(true));
+}
+
+#[gpui_kit::test]
+fn hovering_the_track_reveals_every_turn(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-49"));
+    assert!(!shows(cx, window, "chat-tick-1"), "the marks are down");
+    hover_track(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-1"));
+}
+
+#[gpui_kit::test]
+fn a_tick_sits_at_its_message_share_of_the_track(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(30));
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-59"));
+    hover_track(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-1"));
+    let track = bounds_of(cx, window, "chat-ticks");
+    let track_top = track.origin.y.as_f32();
+    let track_height = track.size.height.as_f32();
+    // 30 turns make 60 rows, and the person's message of turn k is row 2k.
+    for turn in [0_u16, 1, 15, 29] {
         let name = format!("chat-tick-{}", 2 * turn + 1);
-        let top = row_top(cx, window, &name);
+        let want = track_top + track_height * f32::from(2 * turn) / 60.;
+        let got = row_top(cx, window, &name);
         assert!(
-            top >= column_top && top + height_of(cx, window, &name) <= column_bottom,
-            "tick {name} is outside the column"
+            (got - want).abs() < 0.6,
+            "turn {turn} sits at {got}, not {want}"
+        );
+        assert!(
+            got >= track_top && got + height_of(cx, window, &name) <= track_top + track_height,
+            "turn {turn} leaves the track"
         );
     }
-    assert_eq!(selected_of(cx, window, "chat-tick-183"), Some(true));
+}
+
+#[gpui_kit::test]
+fn crowded_ticks_merge_and_name_the_first_and_the_count(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(1000));
+    // The tail's mark stands for the turns merged into it, so it carries an earlier one's name.
+    wait_until(cx, |cx| shows(cx, window, "chat-ticks"));
+    hover_track(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-1"));
+    let drawn: Vec<String> = (0..1000_u64)
+        .map(|turn| format!("chat-tick-{}", 2 * turn + 1))
+        .filter(|name| shows(cx, window, name))
+        .collect();
     assert!(
-        height_of(cx, window, "chat-tick-183") > height_of(cx, window, "chat-tick-181"),
-        "the turn in view is the taller tick"
+        drawn.len() < 1000,
+        "{} marks for 1000 messages",
+        drawn.len()
     );
-    click(cx, window, "chat-tick-1");
-    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
-    assert_eq!(selected_of(cx, window, "chat-tick-1"), Some(true));
+    // Merged marks sit at least the 8 px minimum apart, which is what caps the strip's count.
+    let mut last: Option<f32> = None;
+    for name in &drawn {
+        let top = row_top(cx, window, name);
+        if let Some(last) = last {
+            assert!(
+                top - last >= 7.9,
+                "{name} sits {:.2} px after the mark before it",
+                top - last
+            );
+        }
+        last = Some(top);
+    }
+    assert!(
+        !shows(cx, window, "chat-tick-3"),
+        "the next tick merged into the first"
+    );
+    let first = label(cx, window, "chat-tick-1");
+    assert!(first.starts_with("Your message: question 0"), "{first}");
+    assert!(
+        first.contains("more"),
+        "the merged tick names the count: {first}"
+    );
+}
+
+#[gpui_kit::test]
+fn the_tick_in_view_follows_the_scroll(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-49"));
+    assert_eq!(selected_of(cx, window, "chat-tick-49"), Some(true));
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::scroll_within(
+            window,
+            &ElementId::Name("chat-message-49".into()),
+            None,
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(1200.))),
+            cx,
+        )
+        .expect("the transcript scrolls");
+    })
+    .unwrap();
+    wait_until(cx, |cx| {
+        selected_of(cx, window, "chat-tick-49") != Some(true)
+    });
+    let active: Vec<u64> = (0..25_u64)
+        .map(|turn| 2 * turn + 1)
+        .filter(|seq| selected_of(cx, window, &format!("chat-tick-{seq}")) == Some(true))
+        .collect();
+    assert_eq!(active.len(), 1, "one tick is the turn in view: {active:?}");
+    assert!(active[0] < 49, "the tick in view moved up with the scroll");
+}
+
+#[gpui_kit::test]
+fn the_accent_marks_the_group_holding_the_turn_in_view(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = show_chat_with(cx, uneven_turns(150));
+    // The tail's turns crowd into one group, so the newest message is not its own mark: wait for
+    // whichever mark the tail draws and is in view.
+    wait_until(cx, |cx| {
+        (0..150_u64).any(|turn| {
+            selected_of(cx, window, &format!("chat-tick-{}", 2 * turn + 1)) == Some(true)
+        })
+    });
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::scroll_within(
+            window,
+            &ElementId::Name("chat-message-299".into()),
+            None,
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(4000.))),
+            cx,
+        )
+        .expect("the transcript scrolls");
+    })
+    .unwrap();
+    wait_until(cx, |cx| {
+        cx.update(|cx| {
+            kagan
+                .read(cx)
+                .chat_view()
+                .expect("chat")
+                .read(cx)
+                .scroller_state(cx)
+                .2
+        })
+    });
+    hover_track(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-1"));
+    let (count, top, _) = cx.update(|cx| {
+        kagan
+            .read(cx)
+            .chat_view()
+            .expect("chat")
+            .read(cx)
+            .scroller_state(cx)
+    });
+    let track = bounds_of(cx, window, "chat-ticks");
+    // Where the top row's share of the list is, in the track's own points.
+    let want = track.origin.y.as_f32() + track.size.height.as_f32() * share_of(top, count);
+    let mut marks: Vec<(u64, f32, Option<bool>)> = Vec::new();
+    for turn in 0..150_u64 {
+        let tick = 2 * turn + 1;
+        let name = format!("chat-tick-{tick}");
+        if mark_rendered(cx, window, &name) {
+            marks.push((
+                tick,
+                row_top(cx, window, &name),
+                selected_of(cx, window, &name),
+            ));
+        }
+    }
+    assert!(
+        (0..150_u64)
+            .any(|turn| label(cx, window, &format!("chat-tick-{}", 2 * turn + 1)).contains("more")),
+        "the turns crowd into groups, or this test proves nothing about a merged mark"
+    );
+    let selected: Vec<&(u64, f32, Option<bool>)> = marks
+        .iter()
+        .filter(|(_, _, on)| *on == Some(true))
+        .collect();
+    assert_eq!(selected.len(), 1, "one mark is the turn in view: {marks:?}");
+    let (tick, own, _) = *selected[0];
+    assert!(
+        own <= want + 0.6,
+        "the accent on tick {tick} sits below the turn in view at {want}"
+    );
+    // The group after this one starts below the top row, so nothing finer is drawn between them.
+    let next = marks
+        .iter()
+        .filter(|(_, y, _)| *y > own + 0.1)
+        .map(|(_, y, _)| *y)
+        .fold(f32::INFINITY, f32::min);
+    assert!(
+        next > want - 0.6,
+        "a mark at {next} sits between the accent and the turn in view at {want}"
+    );
 }
 
 #[gpui_kit::test]
@@ -1525,10 +2259,122 @@ fn a_tick_brings_its_message_into_view_and_is_the_turn_in_view(cx: &mut TestAppC
         !shows(cx, window, "chat-message-1"),
         "the first message is far above the tail"
     );
+    hover_track(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-1"));
     click(cx, window, "chat-tick-1");
     wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
     assert_eq!(selected_of(cx, window, "chat-tick-1"), Some(true));
-    assert_eq!(selected_of(cx, window, "chat-tick-49"), Some(false));
+    assert_ne!(selected_of(cx, window, "chat-tick-49"), Some(true));
+}
+
+#[gpui_kit::test]
+fn a_click_below_the_dash_still_takes_its_message(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-49"));
+    hover_track(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-1"));
+    let mark = bounds_of(cx, window, "chat-tick-1");
+    cx.update_window(window, |_, window, cx| {
+        // 6 px below the 2 px dash is still inside its band.
+        crate::ui_dispatch::click_at(
+            window,
+            gpui_kit::point(mark.center().x, mark.origin.y + gpui_kit::px(6.)),
+            cx,
+        );
+    })
+    .unwrap();
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    assert_eq!(selected_of(cx, window, "chat-tick-1"), Some(true));
+}
+
+#[gpui_kit::test]
+fn a_mark_and_its_target_leave_the_thumb_alone(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-49"));
+    hover_track(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-tick-1"));
+    let track = bounds_of(cx, window, "chat-ticks");
+    let mark = bounds_of(cx, window, "chat-tick-1");
+    let band = bounds_of(cx, window, "chat-tick-band-1");
+    // The kit's thumb keeps the 4 px nearest the panel edge and 8 while the pointer is on it, so
+    // no mark may paint over the thumb's own lane.
+    assert!(
+        mark.right() <= track.right() - gpui_kit::px(12.),
+        "the mark runs into the thumb's lane: {mark:?}"
+    );
+    assert!(mark.left() >= track.left(), "the mark stays on the track");
+    // The band is the strip the person aims at, so it is the strip's width, not the dash's, and it
+    // stops at the panel's resize handle.
+    assert!(
+        band.size.width >= gpui_kit::px(12.),
+        "the target is only {} wide: {band:?}",
+        band.size.width
+    );
+    assert_eq!(
+        band.right(),
+        track.right() - gpui_kit::px(4.),
+        "the target runs into the panel's resize handle: {band:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_press_on_the_thumb_still_drags_it(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-49"));
+    let track = bounds_of(cx, window, "chat-ticks");
+    // At the tail the thumb's bottom sits on the track's bottom. Press at the thumb's centre, 6 px
+    // in from the panel edge, and drag it up: a press that moves is the kit's drag, not a mark's.
+    let from = gpui_kit::point(
+        track.right() - gpui_kit::px(6.),
+        track.bottom() - gpui_kit::px(10.),
+    );
+    let to = gpui_kit::point(from.x, from.y - gpui_kit::px(200.));
+    hover_to(cx, window, from);
+    press(cx, window, from, 1, gpui_kit::Modifiers::default());
+    drag_to(
+        cx,
+        window,
+        gpui_kit::point(from.x, from.y - gpui_kit::px(8.)),
+    );
+    drag_to(cx, window, to);
+    release(cx, window, to, 1, gpui_kit::Modifiers::default());
+    let (_, top, _) = cx.update(|cx| {
+        kagan
+            .read(cx)
+            .chat_view()
+            .expect("chat")
+            .read(cx)
+            .scroller_state(cx)
+    });
+    // A drag moves the transcript partway; a mark's click would take its row to the top, and a
+    // stray track click would leave the tail where it was.
+    assert!(
+        (20..41).contains(&top),
+        "the thumb's drag left row {top} at the top, not the tail or a mark's row"
+    );
+}
+
+// Whether the mark is in the frame at all, painted or not: a mark left in at rest would still
+// take a press and show a tooltip.
+fn mark_rendered(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> bool {
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into())).is_some()
+    })
+    .unwrap()
+}
+
+// The marks come up while the pointer is on the strip, so hover its inner 4 px: the lane the marks
+// paint in, clear of the kit's thumb.
+fn hover_track(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    let track = bounds_of(cx, window, "chat-ticks");
+    hover_to(
+        cx,
+        window,
+        gpui_kit::point(
+            track.left() + gpui_kit::px(4.5),
+            track.origin.y + gpui_kit::px(8.),
+        ),
+    );
 }
 
 #[gpui_kit::test]
@@ -1633,6 +2479,38 @@ fn a_load_that_fails_still_draws_the_events_after_it(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-message-1").as_deref() == Some("the first word")
     });
+}
+
+// A chat the person closed is not on screen, so a question for its thread must not be hidden by
+// the pane's "drawn in a chat" rule.
+#[gpui_kit::test]
+fn a_closed_embedded_chat_is_not_a_shown_thread(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let thread = ThreadId("thr_embed_closed".into());
+    let chat = cx
+        .update_window(window, |_, window, cx| {
+            cx.new(|cx| {
+                crate::kagan::chat::ChatView::new(
+                    thread.clone(),
+                    kagan.downgrade(),
+                    crate::kagan::chat::Place::Embedded,
+                    window,
+                    cx,
+                )
+            })
+        })
+        .unwrap();
+    assert!(
+        cx.update(|cx| crate::kagan::chat::shown_threads(None, cx))
+            .contains(&thread),
+        "the open chat was not a shown thread"
+    );
+    drop(chat);
+    assert!(
+        !cx.update(|cx| crate::kagan::chat::shown_threads(None, cx))
+            .contains(&thread),
+        "a closed chat still reads as on screen"
+    );
 }
 
 #[gpui_kit::test]
@@ -2206,6 +3084,254 @@ fn a_chat_with_no_mode_offer_has_no_chip(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_composer_reports_every_tab_stop(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) =
+        show_running_chat(cx, vec![described_model("opus", SEARCHABLE_MODELS)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    let mut names = Vec::new();
+    for step in 0..2 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+        let name = focused_name(cx, window);
+        assert!(name.is_some(), "tab {step} left nothing focused");
+        names.push(name.unwrap_or_default());
+    }
+    assert!(
+        names.iter().any(|name| name == "chat-attach")
+            && names.iter().any(|name| name == "chat-model-chip"),
+        "the composer's controls report the focus: {names:?}"
+    );
+}
+
+// The mode and the + menus are floating cards, so the keyboard must choose a row and never walk
+// out leaving the card open behind it.
+#[gpui_kit::test]
+fn a_mode_is_picked_from_the_keyboard_alone(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![mode("default", &[("default", "Manual"), ("plan", "Plan")])],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    click(cx, window, "chat-prompt");
+    // The box's Tab order starts with +, then the mode chip.
+    for _ in 0..2 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode")
+    );
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode-default"),
+        "the card opens on the value in force"
+    );
+    // Tab closes the card back to the chip: it must never walk out and leave it open.
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "chat-option-mode-plan"));
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode")
+    );
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode-default")
+    );
+    cx.simulate_keystrokes(window, "down");
+    cx.run_until_parked();
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode-plan")
+    );
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    // The seeded chat has no live agent to take the change, so the refusal naming Plan is the
+    // proof the row was chosen rather than the card closed.
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice")
+            .is_some_and(|text| text.contains("Could not change Mode to Plan"))
+    });
+    assert!(!shows(cx, window, "chat-option-mode-plan"));
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode"),
+        "the pick hands the keyboard back to the chip"
+    );
+}
+
+#[gpui_kit::test]
+fn the_attach_menu_opens_on_its_row_and_closes_back_to_the_button(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-attach");
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-files"));
+    assert_eq!(focused_of(cx, window, "chat-attach-files"), Some(true));
+    // Tab closes the card back to the + button, so the menu is never left open behind it.
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "chat-attach-files"));
+    assert_eq!(focused_name(cx, window).as_deref(), Some("chat-attach"));
+    // Escape closes it the same way.
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-files"));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    wait_until(cx, |cx| !shows(cx, window, "chat-attach-files"));
+    assert_eq!(focused_name(cx, window).as_deref(), Some("chat-attach"));
+}
+
+// The dialog is modal and the row that opened it is gone, so cancelling or confirming a risky mode
+// must give the keyboard back to the chip rather than leaving it nowhere.
+#[gpui_kit::test]
+fn a_risky_mode_picked_from_the_keyboard_hands_the_chip_back(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![mode(
+            "default",
+            &[
+                ("default", "Manual"),
+                ("bypassPermissions", "Bypass permissions"),
+            ],
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    click(cx, window, "chat-prompt");
+    for _ in 0..2 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    let risky = |cx: &mut TestAppContext| {
+        cx.simulate_keystrokes(window, "enter");
+        cx.run_until_parked();
+        wait_until(cx, |cx| shows(cx, window, "chat-option-mode-default"));
+        cx.simulate_keystrokes(window, "down");
+        cx.run_until_parked();
+        assert_eq!(
+            focused_name(cx, window).as_deref(),
+            Some("chat-option-mode-bypassPermissions")
+        );
+        cx.simulate_keystrokes(window, "enter");
+        cx.run_until_parked();
+        wait_until(cx, |cx| dialog(cx, window));
+    };
+    risky(cx);
+    cx.dispatch_action(window, gpui_kit::base::actions::Cancel);
+    wait_until(cx, |cx| !dialog(cx, window));
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode"),
+        "a cancelled confirmation hands the keyboard back to the chip"
+    );
+
+    risky(cx);
+    cx.dispatch_action(
+        window,
+        gpui_kit::base::actions::Confirm { secondary: false },
+    );
+    wait_until(cx, |cx| !dialog(cx, window));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice")
+            .is_some_and(|text| text.contains("Could not change Mode"))
+    });
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode"),
+        "a confirmed pick hands the keyboard back to the chip"
+    );
+}
+
+// The card stays inside the window and follows the row it focuses: an agent may advertise more
+// modes than fit, and a row the keyboard reaches must be the row a person can see.
+#[gpui_kit::test]
+fn the_mode_card_stops_at_its_height_and_follows_the_keyboard(cx: &mut TestAppContext) {
+    let values: Vec<(String, String)> = (0..18)
+        .map(|index| (format!("m{index}"), format!("Mode {index}")))
+        .collect();
+    let values: Vec<(&str, &str)> = values
+        .iter()
+        .map(|(value, name)| (value.as_str(), name.as_str()))
+        .collect();
+    let (_kagan, window, _data) = show_running_chat(cx, vec![mode("m17", &values)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    click(cx, window, "chat-prompt");
+    for _ in 0..2 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-m17"));
+    let card = bounds_of(cx, window, "chat-mode-menu");
+    assert!(
+        f32::from(card.size.height) <= 320.5,
+        "the card stops at its height: {}",
+        f32::from(card.size.height)
+    );
+    let in_view = |row: gpui_kit::Bounds<gpui_kit::Pixels>| {
+        row.top() >= card.top() && row.bottom() <= card.bottom()
+    };
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode-m17"),
+        "the card opens on the value in force"
+    );
+    assert!(
+        in_view(bounds_of(cx, window, "chat-option-mode-m17")),
+        "the value in force is in view"
+    );
+    for _ in 0..17 {
+        cx.simulate_keystrokes(window, "up");
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-option-mode-m0")
+    );
+    assert!(
+        in_view(bounds_of(cx, window, "chat-option-mode-m0")),
+        "the row the keyboard lands on is in view"
+    );
+}
+
+// The row that opened the picker is gone while the system dialog is up, so the files land back on
+// the box where the person writes the message they just added them to.
+#[gpui_kit::test]
+fn the_attach_pick_hands_the_keyboard_back_to_the_box(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_running_chat(cx, Vec::new());
+    let file = data.path().join("notes.md");
+    std::fs::write(&file, "worktree\n").unwrap();
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-attach");
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-files"));
+    assert_eq!(focused_of(cx, window, "chat-attach-files"), Some(true));
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert!(
+        cx.did_prompt_for_paths(),
+        "Enter on the row opens the picker"
+    );
+    assert!(!shows(cx, window, "chat-attach-files"));
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    assert_eq!(
+        focused_of(cx, window, "chat-prompt"),
+        Some(true),
+        "the pick hands the keyboard back to the box"
+    );
+}
+
+#[gpui_kit::test]
 fn the_mode_menu_opens_above_the_chip(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(
         cx,
@@ -2238,8 +3364,8 @@ fn the_mode_menu_opens_above_the_chip(cx: &mut TestAppContext) {
 fn the_search_overlay_keeps_its_field_and_rows_on_one_left_edge(cx: &mut TestAppContext) {
     let (_kagan, window, _data) =
         show_running_chat(cx, vec![described_model("opus", SEARCHABLE_MODELS)]);
-    wait_until(cx, |cx| shows(cx, window, "chat-option-model"));
-    click(cx, window, "chat-option-model");
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
     wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-opus"));
     let field = bounds_of(cx, window, "chat-option-search");
     let row = bounds_of(cx, window, "chat-option-row-model-opus");
@@ -2260,8 +3386,8 @@ fn the_search_overlay_keeps_its_field_and_rows_on_one_left_edge(cx: &mut TestApp
 fn the_search_overlay_leaves_a_gap_under_its_field(cx: &mut TestAppContext) {
     let (_kagan, window, _data) =
         show_running_chat(cx, vec![described_model("opus", SEARCHABLE_MODELS)]);
-    wait_until(cx, |cx| shows(cx, window, "chat-option-model"));
-    click(cx, window, "chat-option-model");
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
     wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-opus"));
     let field = bounds_of(cx, window, "chat-option-search");
     let row = bounds_of(cx, window, "chat-option-row-model-default");
@@ -2276,8 +3402,8 @@ fn the_search_overlay_leaves_a_gap_under_its_field(cx: &mut TestAppContext) {
 fn the_search_overlay_insets_a_rows_text(cx: &mut TestAppContext) {
     let (_kagan, window, _data) =
         show_running_chat(cx, vec![described_model("opus", SEARCHABLE_MODELS)]);
-    wait_until(cx, |cx| shows(cx, window, "chat-option-model"));
-    click(cx, window, "chat-option-model");
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
     wait_until(cx, |cx| {
         shows(cx, window, "chat-option-row-model-default-text")
     });
@@ -2388,7 +3514,7 @@ fn a_stopped_chat_offers_no_mode_chip(cx: &mut TestAppContext) {
         show_chat_with(cx, vec![mode("default", &[("default", "Manual")])]);
     wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
     assert!(
-        !shows(cx, window, "chat-option-mode"),
+        !shows(cx, window, "chat-option-mode") && !shows(cx, window, "chat-model-chip"),
         "the chip belongs to a running agent"
     );
 }
@@ -2406,10 +3532,12 @@ fn an_open_question_takes_the_chip_with_the_box(cx: &mut TestAppContext) {
             options: vec![InteractionOption {
                 id: "allow".into(),
                 label: "Allow once".into(),
+                description: None,
                 role: Some(OptionRole::Primary),
             }],
             fields: None,
             detail: None,
+            other: false,
             created_at: Timestamp(3),
         })
         .unwrap();
@@ -2417,7 +3545,7 @@ fn an_open_question_takes_the_chip_with_the_box(cx: &mut TestAppContext) {
     reveal(cx, window, &id);
     wait_until(cx, |cx| shows(cx, window, "chat-approval-ask_mode"));
     assert!(
-        !shows(cx, window, "chat-option-mode"),
+        !shows(cx, window, "chat-option-mode") && !shows(cx, window, "chat-model-chip"),
         "the card takes the box's place, so the box's chip goes with it"
     );
     let _ = kagan;
@@ -2451,15 +3579,15 @@ fn choosing_a_model_names_it_in_the_refusal(cx: &mut TestAppContext) {
             model("sonnet", &[("sonnet", "Sonnet 5.5"), ("opus", "Opus 5.5")]),
         ])],
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-option-model"));
-    click(cx, window, "chat-option-model");
-    wait_until(cx, |cx| shows(cx, window, "chat-option-model-opus"));
-    click(cx, window, "chat-option-model-opus");
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-opus"));
+    click(cx, window, "chat-option-row-model-opus");
     wait_until(cx, |cx| shows(cx, window, "chat-notice"));
     assert!(
         value_of(cx, window, "chat-notice")
-            .is_some_and(|text| text.contains("Could not change Model")),
-        "the refusal names the option the person chose, not the mode"
+            .is_some_and(|text| text.contains("Could not change Model to Opus 5.5")),
+        "the refusal names the option and the value the person chose, not the mode"
     );
 }
 
@@ -2617,7 +3745,7 @@ fn a_new_row_grows_the_transcript_and_keeps_the_reading_position(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
-fn every_option_group_gets_its_own_chip(cx: &mut TestAppContext) {
+fn the_one_chip_names_the_model_and_its_effort(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(
         cx,
         vec![offers(vec![
@@ -2627,40 +3755,113 @@ fn every_option_group_gets_its_own_chip(cx: &mut TestAppContext) {
         ])],
     );
     wait_until(cx, |cx| {
-        shows(cx, window, "chat-option-mode")
-            && shows(cx, window, "chat-option-model")
-            && shows(cx, window, "chat-option-thought_level")
+        shows(cx, window, "chat-option-mode") && shows(cx, window, "chat-model-chip")
     });
     assert_eq!(
-        value_of(cx, window, "chat-option-mode").as_deref(),
-        Some("Manual")
+        value_of(cx, window, "chat-model-chip").as_deref(),
+        Some("Opus 5.5 High"),
+        "the chip shows the model and, after it, the effort"
     );
     assert_eq!(
-        value_of(cx, window, "chat-option-model").as_deref(),
-        Some("Opus 5.5")
+        label(cx, window, "chat-model-chip"),
+        "Model: Opus 5.5, Effort: High",
+        "the name says which group each word belongs to"
     );
-    assert_eq!(
-        value_of(cx, window, "chat-option-thought_level").as_deref(),
-        Some("High")
-    );
-    let (first, _) = span(cx, window, "chat-option-mode").expect("the mode chip");
-    let (second, _) = span(cx, window, "chat-option-model").expect("the model chip");
-    let (third, _) = span(cx, window, "chat-option-thought_level").expect("the effort chip");
     assert!(
-        first < second && second < third,
-        "mode, then model, then effort: {first} {second} {third}"
+        !shows(cx, window, "chat-option-model") && !shows(cx, window, "chat-option-thought_level"),
+        "one chip replaces the model and effort chips"
     );
-
-    click(cx, window, "chat-option-model");
-    wait_until(cx, |cx| shows(cx, window, "chat-option-model-sonnet"));
+    let (mode_x, _) = span(cx, window, "chat-option-mode").expect("the mode chip");
+    let (chip_x, _) = span(cx, window, "chat-model-chip").expect("the model chip");
     assert!(
-        !shows(cx, window, "chat-option-mode-plan"),
-        "a chip's menu holds only its own group"
+        mode_x < chip_x,
+        "the mode stays left of the chip: {mode_x} {chip_x}"
     );
 }
 
 #[gpui_kit::test]
-fn a_long_group_opens_a_searchable_overlay(cx: &mut TestAppContext) {
+fn an_unknown_group_gets_its_own_section_in_the_popover(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![offers(vec![
+            model("opus", &[("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5")]),
+            group(
+                "speed",
+                "Speed",
+                "fast",
+                &[("slow", "Slow"), ("fast", "Fast"), ("turbo", "Turbo")],
+            ),
+        ])],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    assert!(
+        !shows(cx, window, "chat-option-speed"),
+        "a group never becomes a chip of its own"
+    );
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-group-speed-title"));
+    assert_eq!(label(cx, window, "chat-group-speed-title"), "Speed");
+    assert_eq!(
+        selected_of(cx, window, "chat-group-speed-fast"),
+        Some(true),
+        "the value in force is marked"
+    );
+    assert!(
+        shows(cx, window, "chat-group-speed-turbo"),
+        "every value the agent offered is in the section"
+    );
+}
+
+#[gpui_kit::test]
+fn picking_an_effort_sends_it_and_leaves_the_popover_open(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![offers(vec![
+            model("opus", &[("opus", "Opus 5.5")]),
+            effort("high", &[("low", "Low"), ("high", "High")]),
+        ])],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-group-thought_level-low"));
+    click(cx, window, "chat-group-thought_level-low");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice")
+            .is_some_and(|text| text.contains("Could not change Effort to Low"))
+    });
+    assert!(
+        shows(cx, window, "chat-option-overlay"),
+        "changing one group leaves the popover open for the next"
+    );
+}
+
+#[gpui_kit::test]
+fn kg_ui_opens_the_chip_and_picks_a_model(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![model(
+            "opus",
+            &[("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5")],
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    assert_eq!(
+        click_through_driver(cx, window, "chat-model-chip", None),
+        Ok(())
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-sonnet"));
+    assert_eq!(
+        click_through_driver(cx, window, "chat-option-row-model-sonnet", None),
+        Ok(())
+    );
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice")
+            .is_some_and(|text| text.contains("Could not change Model to Sonnet 5.5"))
+    });
+}
+
+#[gpui_kit::test]
+fn the_popover_searches_the_models_and_a_pick_closes_it(cx: &mut TestAppContext) {
     let models: Vec<(String, String)> = (0..82)
         .map(|index| (format!("m{index}"), format!("Model {index}")))
         .collect();
@@ -2669,13 +3870,19 @@ fn a_long_group_opens_a_searchable_overlay(cx: &mut TestAppContext) {
         .map(|(value, name)| (value.as_str(), name.as_str()))
         .collect();
     let (_kagan, window, _data) = show_running_chat(cx, vec![model("m0", &offered)]);
-    wait_until(cx, |cx| shows(cx, window, "chat-option-model"));
-    click(cx, window, "chat-option-model");
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
     wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
     assert!(
         shows(cx, window, "chat-option-row-model-m0")
             && shows(cx, window, "chat-option-row-model-m1"),
-        "the overlay lists the group from its first values"
+        "the popover lists the group from its first values"
+    );
+    let popover = bounds_of(cx, window, "chat-option-overlay");
+    let chip = bounds_of(cx, window, "chat-model-chip");
+    assert!(
+        popover.bottom() <= chip.top(),
+        "the popover opens above the chip: {popover:?} against {chip:?}"
     );
 
     // The search field has the keyboard when the overlay opens.
@@ -2704,7 +3911,7 @@ fn a_long_group_opens_a_searchable_overlay(cx: &mut TestAppContext) {
     );
 
     // Escape closes without picking and gives the keyboard back to the draft.
-    click(cx, window, "chat-option-model");
+    click(cx, window, "chat-model-chip");
     wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
@@ -2713,26 +3920,556 @@ fn a_long_group_opens_a_searchable_overlay(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_short_group_still_opens_a_menu(cx: &mut TestAppContext) {
+fn a_short_model_list_opens_the_same_popover(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(
         cx,
-        vec![mode(
-            "default",
-            &[
-                ("default", "Manual"),
-                ("plan", "Plan"),
-                ("review", "Review"),
-            ],
+        vec![model(
+            "opus",
+            &[("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5")],
         )],
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
-    click(cx, window, "chat-option-mode");
-    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-sonnet"));
     assert!(
-        !shows(cx, window, "chat-option-overlay"),
-        "three values are read by eye: a menu, not an overlay"
+        shows(cx, window, "chat-option-overlay"),
+        "a short list opens the one popover too"
     );
-    assert!(!shows(cx, window, "chat-option-row-mode-plan"));
+    assert!(
+        !shows(cx, window, "chat-option-fade"),
+        "a list the cap holds whole has no cut row to fade"
+    );
+}
+
+// A press of Down moves the cursor; the row it moved to must come onto the screen with it, or the
+// next Enter picks a model the person never saw.
+#[gpui_kit::test]
+fn the_arrow_keys_keep_the_row_they_move_to_on_screen(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) =
+        show_running_chat(cx, vec![described_model("default", SEARCHABLE_MODELS)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
+    let list = bounds_of(cx, window, "chat-option-list");
+    let flint = bounds_of(cx, window, "chat-option-row-model-flint");
+    assert!(
+        flint.bottom() > list.bottom(),
+        "the last row starts under the cap: {flint:?} in {list:?}"
+    );
+    assert!(
+        shows(cx, window, "chat-option-fade"),
+        "a row the cap cuts fades instead of ending as a whole line"
+    );
+    for _ in 0..SEARCHABLE_MODELS.len() {
+        cx.simulate_keystrokes(window, "down");
+        cx.run_until_parked();
+    }
+    wait_until(cx, |cx| {
+        let list = bounds_of(cx, window, "chat-option-list");
+        let flint = bounds_of(cx, window, "chat-option-row-model-flint");
+        flint.top() >= list.top() && flint.bottom() <= list.bottom() + gpui_kit::px(1.)
+    });
+}
+
+// The chip names one model, so the list the popover opens with has to show that model's check.
+#[gpui_kit::test]
+fn the_popover_opens_on_the_model_in_force(cx: &mut TestAppContext) {
+    let models: Vec<(String, String)> = (0..40)
+        .map(|index| (format!("m{index}"), format!("Model {index}")))
+        .collect();
+    let offered: Vec<(&str, &str)> = models
+        .iter()
+        .map(|(value, name)| (value.as_str(), name.as_str()))
+        .collect();
+    let (_kagan, window, _data) = show_running_chat(cx, vec![model("m20", &offered)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-m20"));
+    wait_until(cx, |cx| {
+        let list = bounds_of(cx, window, "chat-option-list");
+        let row = bounds_of(cx, window, "chat-option-row-model-m20");
+        row.top() >= list.top() && row.bottom() <= list.bottom() + gpui_kit::px(1.)
+    });
+}
+
+// A list of four models is the size claude and codex offer, so it gets the same still field as a
+// list of forty: the list keeps the height it opened with while a query narrows it.
+#[gpui_kit::test]
+fn a_short_model_list_keeps_its_height_while_the_person_types(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![described_model("default", &SEARCHABLE_MODELS[..4])],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
+    let before = bounds_of(cx, window, "chat-option-search").top();
+    let list_before = bounds_of(cx, window, "chat-option-list").size.height;
+    cx.simulate_input(window, "fable");
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-row-model-fable")
+            && !shows(cx, window, "chat-option-row-model-opus")
+    });
+    let after = bounds_of(cx, window, "chat-option-search").top();
+    assert!(
+        f32::from(before - after).abs() < 0.5,
+        "the field stays put over four models: {before} then {after}"
+    );
+    assert_eq!(
+        bounds_of(cx, window, "chat-option-list").size.height,
+        list_before,
+        "the list keeps the height it opened with"
+    );
+}
+
+// A row with a description is taller than a bare one, so a list of seven described models runs
+// past the cap even though seven bare rows fit: its cut row has to fade like a longer list's.
+#[gpui_kit::test]
+fn a_list_taller_than_its_cap_fades_the_row_it_cuts(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![described_model("default", &SEARCHABLE_MODELS[..7])],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
+    wait_until(cx, |cx| shows(cx, window, "chat-option-fade"));
+    let list = bounds_of(cx, window, "chat-option-list");
+    let fourth = bounds_of(cx, window, "chat-option-row-model-sonnet");
+    let fifth = bounds_of(cx, window, "chat-option-row-model-haiku");
+    assert!(
+        fourth.bottom() <= list.bottom() + gpui_kit::px(1.),
+        "the fourth row is whole inside the cap: {fourth:?} in {list:?}"
+    );
+    assert!(
+        fifth.bottom() > list.bottom(),
+        "the fifth row starts under the cap: {fifth:?} in {list:?}"
+    );
+}
+
+// At the end of the list nothing is cut below it, so only the top edge fades; a bottom fade there
+// would dim the very row the person picked.
+#[gpui_kit::test]
+fn only_the_edge_that_cuts_a_row_fades(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) =
+        show_running_chat(cx, vec![described_model("default", SEARCHABLE_MODELS)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-fade"));
+    for _ in 0..SEARCHABLE_MODELS.len() {
+        cx.simulate_keystrokes(window, "down");
+        cx.run_until_parked();
+    }
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-fade-top") && !shows(cx, window, "chat-option-fade")
+    });
+    let list = bounds_of(cx, window, "chat-option-list");
+    let row = bounds_of(cx, window, "chat-option-row-model-flint");
+    assert!(
+        row.top() >= list.top() && row.bottom() <= list.bottom(),
+        "the picked last row is whole: {row:?} in {list:?}"
+    );
+}
+
+// A filter puts the cursor on the first match, so the list has to come with it: an Enter that
+// picks a row the person cannot see is a wrong pick.
+#[gpui_kit::test]
+fn a_filter_keeps_the_row_it_moves_the_cursor_to_on_screen(cx: &mut TestAppContext) {
+    let models: Vec<(String, String)> = (0..40)
+        .map(|index| (format!("m{index}"), format!("Model {index}")))
+        .collect();
+    let offered: Vec<(&str, &str)> = models
+        .iter()
+        .map(|(value, name)| (value.as_str(), name.as_str()))
+        .collect();
+    let (_kagan, window, _data) = show_running_chat(cx, vec![model("m0", &offered)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
+    for _ in 0..39 {
+        cx.simulate_keystrokes(window, "down");
+        cx.run_until_parked();
+    }
+    cx.simulate_input(window, "Model 2");
+    wait_until(cx, |cx| {
+        let list = bounds_of(cx, window, "chat-option-list");
+        let row = bounds_of(cx, window, "chat-option-row-model-m2");
+        row.top() >= list.top() && row.bottom() <= list.bottom() + gpui_kit::px(1.)
+    });
+}
+
+// The card belongs to the composer's column, not to the chip the person clicked, so a narrow pane
+// with the sidebar open never puts the card over the sidebar. The sidebar can open while the card
+// is already up, and then the card has to follow the column it narrowed.
+#[gpui_kit::test]
+fn the_popover_stays_inside_the_composer_column(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![described_model("default", &SEARCHABLE_MODELS[..4])],
+    );
+    set_preference(cx, "main.right-sidebar", serde_json::json!(false));
+    wait_until(cx, |cx| !shows(cx, window, "right-tab-bar"));
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(1120.), gpui_kit::px(720.)),
+    );
+    cx.run_until_parked();
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
+    let column = bounds_of(cx, window, "chat-column");
+    let overlay = bounds_of(cx, window, "chat-option-overlay");
+    assert!(
+        overlay.left() >= column.left() - gpui_kit::px(1.)
+            && overlay.right() <= column.right() + gpui_kit::px(1.),
+        "the card stays in the column: {overlay:?} in {column:?}"
+    );
+    // The right sidebar opens under the open card and takes a share of the column with it.
+    let wide = column.size.width;
+    cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
+    wait_until(cx, |cx| {
+        let column = bounds_of(cx, window, "chat-column");
+        let overlay = bounds_of(cx, window, "chat-option-overlay");
+        column.size.width < wide
+            && overlay.left() >= column.left() - gpui_kit::px(1.)
+            && overlay.right() <= column.right() + gpui_kit::px(1.)
+    });
+}
+
+// The mode is the one choice that must stay readable, so a long model in a narrow bar cuts the
+// model's name, never the mode's word.
+#[gpui_kit::test]
+fn the_mode_keeps_its_width_when_the_column_is_narrow(cx: &mut TestAppContext) {
+    let long = "Opus 5.5 with 1M context and extended thinking at maximum depth";
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![offers(vec![
+            mode("default", &[("default", "Manual"), ("plan", "Plan")]),
+            model(long, &[(long, long)]),
+        ])],
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-mode") && shows(cx, window, "chat-model-chip")
+    });
+    let wide = span(cx, window, "chat-option-mode")
+        .expect("the mode chip")
+        .1;
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(528.), gpui_kit::px(720.)),
+    );
+    cx.run_until_parked();
+    let narrow = span(cx, window, "chat-option-mode")
+        .expect("the mode chip")
+        .1;
+    assert!(
+        (wide - narrow).abs() < 1.,
+        "the mode keeps its width: {wide} then {narrow}"
+    );
+    assert!(narrow > 80., "and it is the mode's own width: {narrow}");
+}
+
+// ACP puts no length on a mode's name, so a mode the agent words as a sentence must not take the
+// bar: it truncates at its own ceiling and the chip and Send keep their room.
+#[gpui_kit::test]
+fn a_long_mode_truncates_and_leaves_the_chip_and_send_in_the_bar(cx: &mut TestAppContext) {
+    let long_mode = "Manual mode that always asks before every action and command";
+    let long_model = "Opus 5.5 with 1M context and extended thinking at maximum depth";
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![offers(vec![
+            mode("default", &[("default", long_mode), ("plan", "Plan")]),
+            model(long_model, &[(long_model, long_model)]),
+        ])],
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-mode") && shows(cx, window, "chat-model-chip")
+    });
+    for (width, height) in [(1120., 720.), (528., 720.)] {
+        cx.simulate_window_resize(
+            window,
+            gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)),
+        );
+        cx.run_until_parked();
+        let mode = span(cx, window, "chat-option-mode")
+            .expect("the mode chip")
+            .1;
+        let send = bounds_of(cx, window, "chat-send");
+        let box_ = bounds_of(cx, window, "chat-box");
+        let chip = span(cx, window, "chat-model-chip")
+            .expect("the model chip")
+            .1;
+        assert!(
+            mode <= 221.,
+            "the mode truncates at its ceiling in a {width} window: {mode}"
+        );
+        assert!(
+            send.right() <= box_.right() + gpui_kit::px(1.),
+            "Send stays inside the box in a {width} window: {send:?} in {box_:?}"
+        );
+        assert!(chip > 0., "the chip keeps its room in a {width} window");
+    }
+    assert_eq!(
+        label(cx, window, "chat-option-mode"),
+        format!("Mode: {long_mode}"),
+        "the truncation keeps the whole word in the control's name"
+    );
+}
+
+// An Up press scrolls the other way, so the row it lands on is whole under the top edge and Enter
+// takes that row: scrolling to the row the step left put the cursor above the list.
+#[gpui_kit::test]
+fn the_up_keys_keep_the_row_they_move_to_on_screen(cx: &mut TestAppContext) {
+    let models: Vec<(String, String, String)> = (0..40)
+        .map(|index| {
+            (
+                format!("m{index}"),
+                format!("Model {index}"),
+                format!("Description number {index}"),
+            )
+        })
+        .collect();
+    let offered: Vec<(&str, &str, &str)> = models
+        .iter()
+        .map(|(value, name, description)| (value.as_str(), name.as_str(), description.as_str()))
+        .collect();
+    let (_kagan, window, _data) = show_running_chat(cx, vec![described_model("m20", &offered)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-m20"));
+    for _ in 0..6 {
+        cx.simulate_keystrokes(window, "up");
+        cx.run_until_parked();
+    }
+    wait_until(cx, |cx| {
+        let list = bounds_of(cx, window, "chat-option-list");
+        let fade = bounds_of(cx, window, "chat-option-fade-top");
+        let row = bounds_of(cx, window, "chat-option-row-model-m14");
+        row.top() >= fade.bottom() && row.bottom() <= list.bottom() + gpui_kit::px(1.)
+    });
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice")
+            .is_some_and(|text| text.contains("Could not change Model to Model 14"))
+    });
+}
+
+// The list comes to rest a row past the row it lands on, so the row the person opens it on is
+// whole above the fade rather than dimmed under it.
+#[gpui_kit::test]
+fn the_row_the_list_opens_on_is_never_the_one_the_fade_dims(cx: &mut TestAppContext) {
+    let models: Vec<(String, String, String)> = (0..40)
+        .map(|index| {
+            (
+                format!("m{index}"),
+                format!("Model {index}"),
+                format!("Description number {index}"),
+            )
+        })
+        .collect();
+    let offered: Vec<(&str, &str, &str)> = models
+        .iter()
+        .map(|(value, name, description)| (value.as_str(), name.as_str(), description.as_str()))
+        .collect();
+    let (_kagan, window, _data) = show_running_chat(cx, vec![described_model("m20", &offered)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-m20"));
+    wait_until(cx, |cx| shows(cx, window, "chat-option-fade"));
+    let list = bounds_of(cx, window, "chat-option-list");
+    let row = bounds_of(cx, window, "chat-option-row-model-m20");
+    let fade = bounds_of(cx, window, "chat-option-fade");
+    assert!(
+        row.top() >= list.top() && row.bottom() <= fade.top(),
+        "the row the list opens on is whole above the fade: {row:?}, fade {fade:?} in {list:?}"
+    );
+}
+
+// A row cuts its name and its description to the width the card gives it, so the whole of both is
+// the row's hint and its tooltip.
+#[gpui_kit::test]
+fn a_cut_model_row_keeps_its_whole_name_and_description_in_its_hint(cx: &mut TestAppContext) {
+    let name = "Opus 5.5 with 1M context and extended thinking at maximum depth";
+    let description = "The same model, with the whole repository and a longer think";
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![described_model("long", &[("long", name, description)])],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-long"));
+    assert_eq!(
+        hint_of(cx, window, "chat-option-row-model-long").as_deref(),
+        Some(format!("{name}. {description}").as_str()),
+        "the cut row carries the whole name and its description"
+    );
+    assert_eq!(
+        label(cx, window, "chat-option-row-model-long"),
+        name,
+        "and its own name stays the value's, not the description's"
+    );
+}
+
+// The field is the thing the person is typing in, so nothing above or below it may change height
+// under their eyes.
+#[gpui_kit::test]
+fn the_search_field_holds_still_while_the_person_types(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) =
+        show_running_chat(cx, vec![described_model("default", SEARCHABLE_MODELS)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
+    assert_eq!(
+        value_of(cx, window, "chat-option-count").as_deref(),
+        Some("8 of 8"),
+        "the count is drawn with no query too, so typing never adds a line"
+    );
+    let before = bounds_of(cx, window, "chat-option-search").top();
+    cx.simulate_input(window, "hai");
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-row-model-haiku")
+            && !shows(cx, window, "chat-option-row-model-opus")
+    });
+    assert_eq!(
+        value_of(cx, window, "chat-option-count").as_deref(),
+        Some("1 of 8")
+    );
+    let after = bounds_of(cx, window, "chat-option-search").top();
+    assert!(
+        f32::from(before - after).abs() < 0.5,
+        "the field stays put: {before} then {after}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_query_with_no_match_says_so(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) =
+        show_running_chat(cx, vec![described_model("default", SEARCHABLE_MODELS)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
+    cx.simulate_input(window, "zzz");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-empty"));
+    assert_eq!(
+        label(cx, window, "chat-option-empty"),
+        "No models match.",
+        "an empty section says why it is empty"
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-option-count").as_deref(),
+        Some("0 of 8")
+    );
+}
+
+// An agent that offers no model still gives the bar one control over the groups it does offer.
+#[gpui_kit::test]
+fn a_thread_with_no_model_names_its_first_group_and_tabs_to_a_pill(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![offers(vec![
+            effort(
+                "medium",
+                &[("low", "Low"), ("medium", "Medium"), ("high", "High")],
+            ),
+            group(
+                "fast_mode",
+                "Fast mode",
+                "off",
+                &[("off", "Off"), ("on", "On")],
+            ),
+        ])],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    assert_eq!(
+        value_of(cx, window, "chat-model-chip").as_deref(),
+        Some("Medium"),
+        "the chip names the first group's value in force"
+    );
+    assert_eq!(label(cx, window, "chat-model-chip"), "Effort: Medium");
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-group-thought_level-low"));
+    assert!(
+        !shows(cx, window, "chat-option-search"),
+        "there is no model list to search"
+    );
+    // One Tab takes the first pill and Enter sends it. `press_key` sends the key up too, and the
+    // kit's controls click on the key's release.
+    press_key(cx, window, "tab");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice")
+            .is_some_and(|text| text.contains("Could not change Effort to Low"))
+    });
+}
+
+// A permission takes the box's place, so the popover the chip opened goes with it.
+#[gpui_kit::test]
+fn a_permission_takes_an_open_popover_with_the_box(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let id = seed_running_thread(
+        data.path(),
+        vec![offers(vec![model(
+            "opus",
+            &[("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5")],
+        )])],
+    );
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
+    // The agent asks while the popover is open.
+    let store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
+    store
+        .put_pending_interaction(&PendingInteraction {
+            id: PendingInteractionId("ask_model".into()),
+            thread_id: id.clone(),
+            title: "Bash wants to run the tests".into(),
+            options: permission_options(),
+            fields: None,
+            detail: None,
+            other: false,
+            created_at: Timestamp(3),
+        })
+        .unwrap();
+    drop(store);
+    refresh(cx, &id);
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-approval-ask_model") && !shows(cx, window, "chat-option-overlay")
+    });
+    // The card takes the box's place, so the box's own element is not drawn; the keyboard has to
+    // be back on the draft, not on the field the popover dropped.
+    let draft = cx.update(|cx| {
+        kagan
+            .read(cx)
+            .chat_view()
+            .expect("a chat")
+            .read(cx)
+            .focus_handle(cx)
+    });
+    let focused = cx
+        .update_window(window, |_, window, cx| window.focused(cx))
+        .expect("a window");
+    assert_eq!(
+        focused,
+        Some(draft),
+        "the card takes the popover's place, and the draft takes its keyboard"
+    );
+    // Answered elsewhere, the card goes; the popover it took must not come back with the chip.
+    let store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
+    store
+        .delete_pending_interaction(&PendingInteractionId("ask_model".into()))
+        .unwrap();
+    drop(store);
+    refresh(cx, &id);
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-model-chip") && !shows(cx, window, "chat-option-overlay")
+    });
+    assert_eq!(
+        focused_of(cx, window, "chat-prompt"),
+        Some(true),
+        "the box returns with the draft and its keyboard"
+    );
 }
 
 #[gpui_kit::test]
@@ -2817,7 +4554,7 @@ fn the_state_word_sits_at_the_rows_right_end(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_chip_names_its_group_and_still_opens_its_menu(cx: &mut TestAppContext) {
+fn the_mode_chip_names_its_group_and_still_opens_its_menu(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(
         cx,
         vec![mode("default", &[("default", "Manual"), ("plan", "Plan")])],
@@ -2834,8 +4571,7 @@ fn a_chip_names_its_group_and_still_opens_its_menu(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn an_off_and_on_group_is_one_switch_that_flips_in_a_click(cx: &mut TestAppContext) {
-    use gpui_kit::component::ActiveTheme as _;
+fn an_off_and_on_group_is_a_row_with_a_switch_in_the_popover(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(
         cx,
         vec![group(
@@ -2845,32 +4581,32 @@ fn an_off_and_on_group_is_one_switch_that_flips_in_a_click(cx: &mut TestAppConte
             &[("off", "Off"), ("on", "On")],
         )],
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-option-fast_mode"));
-    assert_eq!(label(cx, window, "chat-option-fast_mode"), "Fast mode: Off");
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    assert!(
+        !shows(cx, window, "chat-option-fast_mode"),
+        "a boolean is a row in the popover, never a chip of its own"
+    );
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-toggle-fast_mode"));
+    assert_eq!(label(cx, window, "chat-toggle-fast_mode"), "Fast mode: Off");
     assert_eq!(
-        selected_of(cx, window, "chat-option-fast_mode"),
+        selected_of(cx, window, "chat-toggle-fast_mode"),
         Some(false),
         "off is not lit"
     );
-    let lit = cx.update(|cx| cx.theme().primary);
     assert!(
-        !filled_with(cx, window, "chat-option-fast_mode", lit),
-        "an off switch carries no fill"
-    );
-    assert!(
-        !shows(cx, window, "chat-option-fast_mode-off"),
+        !shows(cx, window, "chat-toggle-fast_mode-off"),
         "a switch has no menu of two rows"
     );
-    click(cx, window, "chat-option-fast_mode");
+    click(cx, window, "chat-toggle-fast_mode");
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-notice")
-            .is_some_and(|text| text.contains("Could not change Fast mode"))
+            .is_some_and(|text| text.contains("Could not change Fast mode to On"))
     });
 }
 
 #[gpui_kit::test]
 fn a_switch_named_by_its_on_value_is_lit(cx: &mut TestAppContext) {
-    use gpui_kit::component::ActiveTheme as _;
     let (_kagan, window, _data) = show_running_chat(
         cx,
         vec![group(
@@ -2880,17 +4616,14 @@ fn a_switch_named_by_its_on_value_is_lit(cx: &mut TestAppContext) {
             &[("off", "Off"), ("on", "On")],
         )],
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-option-fast_mode"));
-    assert_eq!(label(cx, window, "chat-option-fast_mode"), "Fast mode: On");
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-toggle-fast_mode"));
+    assert_eq!(label(cx, window, "chat-toggle-fast_mode"), "Fast mode: On");
     assert_eq!(
-        selected_of(cx, window, "chat-option-fast_mode"),
+        selected_of(cx, window, "chat-toggle-fast_mode"),
         Some(true),
         "on is lit"
-    );
-    let lit = cx.update(|cx| cx.theme().primary);
-    assert!(
-        filled_with(cx, window, "chat-option-fast_mode", lit),
-        "the on switch is a filled pill, not the box's own tint"
     );
 }
 
@@ -2967,11 +4700,12 @@ fn send_is_quiet_until_there_is_something_to_say(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_chips_and_send_share_one_height_down_the_bar(cx: &mut TestAppContext) {
+fn the_mode_and_model_chips_share_send_s_height(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(
         cx,
         vec![offers(vec![
             mode("default", &[("default", "Manual"), ("plan", "Plan")]),
+            model("opus", &[("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5")]),
             group(
                 "fast_mode",
                 "Fast mode",
@@ -2981,7 +4715,9 @@ fn the_chips_and_send_share_one_height_down_the_bar(cx: &mut TestAppContext) {
         ])],
     );
     wait_until(cx, |cx| {
-        shows(cx, window, "chat-send") && shows(cx, window, "chat-option-fast_mode")
+        shows(cx, window, "chat-send")
+            && shows(cx, window, "chat-option-mode")
+            && shows(cx, window, "chat-model-chip")
     });
     let height = |cx: &mut TestAppContext, name: &str| {
         cx.update_window(window, |_, window, _| {
@@ -2991,8 +4727,8 @@ fn the_chips_and_send_share_one_height_down_the_bar(cx: &mut TestAppContext) {
         })
         .unwrap()
     };
-    let (chip_x, chip_w) = span(cx, window, "chat-option-mode").expect("the mode chip");
-    let (switch_x, _) = span(cx, window, "chat-option-fast_mode").expect("the switch");
+    let (mode_x, _) = span(cx, window, "chat-option-mode").expect("the mode chip");
+    let (chip_x, chip_w) = span(cx, window, "chat-model-chip").expect("the model chip");
     let (send_x, send_w) = span(cx, window, "chat-send").expect("Send");
     assert_eq!(
         height(cx, "chat-send"),
@@ -3000,17 +4736,21 @@ fn the_chips_and_send_share_one_height_down_the_bar(cx: &mut TestAppContext) {
         "the bar is one height"
     );
     assert_eq!(
-        height(cx, "chat-option-fast_mode"),
+        height(cx, "chat-model-chip"),
         height(cx, "chat-option-mode"),
-        "the switch is at its neighbours' height"
+        "the model chip is at its neighbours' height"
     );
     assert!(
         (send_w - height(cx, "chat-send")).abs() < 1.,
         "Send is round: {send_w} wide"
     );
     assert!(
-        send_x > switch_x && switch_x > chip_x && chip_x + chip_w <= switch_x,
-        "the chips run left to right, and Send comes after them: {chip_x} {switch_x} {send_x}"
+        mode_x < chip_x && chip_x + chip_w <= send_x,
+        "the mode, then the model chip, then Send: {mode_x} {chip_x}+{chip_w} {send_x}"
+    );
+    assert!(
+        !shows(cx, window, "chat-option-fast_mode"),
+        "a boolean option stays in the popover, not in the bar"
     );
 }
 
@@ -3021,7 +4761,7 @@ fn a_long_chip_value_truncates_and_leaves_send_in_the_row(cx: &mut TestAppContex
     let (_kagan, window, _data) =
         show_running_chat(cx, vec![group("model", "Model", long, &[(long, long)])]);
     wait_until(cx, |cx| {
-        shows(cx, window, "chat-option-model") && shows(cx, window, "chat-send")
+        shows(cx, window, "chat-model-chip") && shows(cx, window, "chat-send")
     });
     let (box_x, _, box_w, _) = {
         let bounds = cx
@@ -3038,7 +4778,7 @@ fn a_long_chip_value_truncates_and_leaves_send_in_the_row(cx: &mut TestAppContex
             f32::from(bounds.size.height),
         )
     };
-    let (chip_x, chip_w) = span(cx, window, "chat-option-model").expect("the model chip");
+    let (chip_x, chip_w) = span(cx, window, "chat-model-chip").expect("the model chip");
     let (send_x, send_w) = span(cx, window, "chat-send").expect("Send");
     assert!(
         send_x + send_w <= box_x + box_w - 8.,
@@ -3056,14 +4796,14 @@ fn a_long_chip_value_truncates_and_leaves_send_in_the_row(cx: &mut TestAppContex
         "the value is cut to the room the bar has: {chip_w} wide"
     );
     assert_eq!(
-        label(cx, window, "chat-option-model"),
+        label(cx, window, "chat-model-chip"),
         format!("Model: {long}"),
         "the whole value stays in the name and the tooltip"
     );
 }
 
 #[gpui_kit::test]
-fn the_text_the_first_chip_and_send_share_one_inset(cx: &mut TestAppContext) {
+fn the_text_the_first_control_and_send_share_one_inset(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(
         cx,
         vec![offers(vec![
@@ -3095,7 +4835,8 @@ fn the_text_the_first_chip_and_send_share_one_inset(cx: &mut TestAppContext) {
     };
     let (box_x, box_y, box_w, box_h) = bounds(cx, "chat-box");
     let (prompt_x, prompt_y, _, prompt_h) = bounds(cx, "chat-prompt");
-    let (chip_x, chip_y, _, chip_h) = bounds(cx, "chat-option-mode");
+    let (_chip_x, chip_y, _, chip_h) = bounds(cx, "chat-option-mode");
+    let (control_x, _, _, _) = bounds(cx, "chat-attach");
     let (send_x, _, send_w, _) = bounds(cx, "chat-send");
     let inset = prompt_x - box_x;
     assert!(
@@ -3103,8 +4844,8 @@ fn the_text_the_first_chip_and_send_share_one_inset(cx: &mut TestAppContext) {
         "the box's 1 px border and 12 px padding put the text 13 px in: {inset}"
     );
     assert!(
-        (prompt_x - chip_x).abs() < 1.,
-        "the text and the first chip share a left edge: {prompt_x} against {chip_x}"
+        (prompt_x - control_x).abs() < 1.,
+        "the text and the bar's first control share a left edge: {prompt_x} against {control_x}"
     );
     assert!(
         (box_x + box_w - (send_x + send_w) - (inset + 8.)).abs() < 1.,
@@ -3133,16 +4874,19 @@ fn always_options() -> Vec<InteractionOption> {
         InteractionOption {
             id: "reject-once".into(),
             label: "Deny".into(),
+            description: None,
             role: Some(OptionRole::Destructive),
         },
         InteractionOption {
             id: "allow-always".into(),
             label: "Always allow".into(),
+            description: None,
             role: None,
         },
         InteractionOption {
             id: "allow-once".into(),
             label: "Allow once".into(),
+            description: None,
             role: Some(OptionRole::Primary),
         },
     ]
@@ -3404,6 +5148,25 @@ fn a_running_turn_reads_as_one_live_row(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_terminal_key_takes_the_chat_back_from_the_sidebar(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, Vec::new());
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    assert_ne!(
+        focused_of(cx, window, "chat-prompt"),
+        Some(true),
+        "the sidebar has the keyboard"
+    );
+    cx.simulate_keystrokes(window, &chord("FocusTerminal"));
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "chat-prompt"), Some(true));
+    assert!(
+        !shows(cx, window, "note"),
+        "a chat is the centre, not an error"
+    );
+}
+
+#[gpui_kit::test]
 fn the_secondary_enter_steers_the_draft_into_the_queue_first(cx: &mut TestAppContext) {
     let (kagan, window, _data, id) = answering_chat(cx);
     let chat = cx
@@ -3452,53 +5215,6 @@ fn edit_rewrites_the_waiting_message_and_cancel_leaves_it(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn saving_an_empty_waiting_message_says_it_needs_text(cx: &mut TestAppContext) {
-    let (kagan, window, _data, id) = answering_chat(cx);
-    let chat = cx
-        .update(|cx| kagan.read(cx).chat_view())
-        .expect("the chat on screen");
-    cx.update_window(window, |_, window, cx| {
-        chat.update(cx, |chat, cx| chat.set_draft("two".into(), window, cx));
-    })
-    .unwrap();
-    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
-    click(cx, window, "chat-send");
-    wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
-    click(cx, window, "chat-queue-edit-1");
-    wait_until(cx, |cx| shows(cx, window, "chat-queue-edit"));
-    for _ in 0..3 {
-        cx.simulate_keystrokes(window, "backspace");
-    }
-    click(cx, window, "chat-queue-save");
-    wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice").is_some_and(|text| text == "A message needs text.")
-    });
-    assert_eq!(
-        waiting(&id, cx),
-        ["two"],
-        "a save with no text keeps the message as it was"
-    );
-    cx.simulate_keystrokes(window, "fixed");
-    click(cx, window, "chat-queue-save");
-    wait_until(cx, |cx| waiting(&id, cx) == ["fixed"]);
-    wait_until(cx, |cx| value_of(cx, window, "chat-notice").is_none());
-    click(cx, window, "chat-queue-edit-1");
-    wait_until(cx, |cx| shows(cx, window, "chat-queue-edit"));
-    for _ in 0..5 {
-        cx.simulate_keystrokes(window, "backspace");
-    }
-    click(cx, window, "chat-queue-save");
-    wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice").is_some_and(|text| text == "A message needs text.")
-    });
-    click(cx, window, "chat-queue-cancel");
-    wait_until(cx, |cx| !shows(cx, window, "chat-queue-edit"));
-    click(cx, window, "chat-queue-delete-1");
-    wait_until(cx, |cx| waiting(&id, cx).is_empty());
-    wait_until(cx, |cx| value_of(cx, window, "chat-notice").is_none());
-}
-
-#[gpui_kit::test]
 fn a_group_a_mid_turn_message_closed_does_not_read_stopped(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(
         cx,
@@ -3506,7 +5222,6 @@ fn a_group_a_mid_turn_message_closed_does_not_read_stopped(cx: &mut TestAppConte
             EventKind::TurnStarted,
             call_again("t1", "cargo t", ToolStatus::Completed),
             message("m1", "one moment"),
-            call_again("t2", "cargo test one", ToolStatus::InProgress),
         ],
     );
     wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
@@ -3515,10 +5230,22 @@ fn a_group_a_mid_turn_message_closed_does_not_read_stopped(cx: &mut TestAppConte
         "Worked for 1 s · 1 step",
         "a group a message closed on a running thread is done, not stopped"
     );
-    assert_eq!(
-        label(cx, window, "chat-turn-4"),
-        "Working · 1 step Running command cargo test one",
-        "the work after the message is the turn's live group"
+    // The work after the message takes the same group back, so one turn stays one fold.
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 4,
+            at: Timestamp(4),
+            kind: call_again("t2", "cargo test one", ToolStatus::InProgress),
+        },
+    );
+    wait_until(cx, |cx| {
+        label(cx, window, "chat-turn-2") == "Working · 2 steps Running command cargo test one"
+    });
+    assert!(
+        !shows(cx, window, "chat-turn-4"),
+        "the message never splits the turn's group"
     );
 }
 
@@ -3996,5 +5723,1648 @@ fn a_rows_body_starts_on_the_label_own_spine(cx: &mut TestAppContext) {
         (body - row).as_f32(),
         24.,
         "the body's words start on the label's own spine, 16 of slot and 8 of gap"
+    );
+}
+
+// A `kg ui` step, through the same dispatch the driver sends.
+fn ui(cx: &mut TestAppContext, op: UiOp) {
+    let task = cx.update(|cx| kg_core::Workspace::dispatch(Op::Ui(op), cx));
+    cx.foreground_executor().block_test(task).unwrap();
+}
+
+fn commands() -> EventKind {
+    EventKind::Commands {
+        commands: vec![
+            ThreadCommand {
+                name: "compact".into(),
+                description: "Summarise the conversation".into(),
+                hint: Some("What should it keep?".into()),
+            },
+            ThreadCommand {
+                name: "review".into(),
+                description: "Review the changes".into(),
+                hint: None,
+            },
+        ],
+    }
+}
+
+#[gpui_kit::test]
+fn a_slash_lists_the_agents_commands_and_enter_picks_one(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    assert!(
+        shows(cx, window, "chat-picker-group-commands"),
+        "the rows sit under their group's name"
+    );
+    assert_eq!(
+        bounds_of(cx, window, "chat-picker-overlay").size.width,
+        bounds_of(cx, window, "chat-box").size.width,
+        "the card is as wide as the box it opens over"
+    );
+    assert!(shows(cx, window, "chat-command-row-review"));
+    assert!(
+        label(cx, window, "chat-command-row-compact").contains("compact"),
+        "the row is the command's name, so a reader hears it"
+    );
+    assert_eq!(
+        label(cx, window, "chat-command-hint-compact"),
+        "What should it keep?",
+        "the agent's hint for the command sits at the row's right end"
+    );
+
+    ui(
+        cx,
+        UiOp::Type {
+            text: "co".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-command-row-review"));
+    assert!(shows(cx, window, "chat-command-row-compact"));
+    assert_eq!(
+        value_of(cx, window, "chat-picker-count").as_deref(),
+        Some("1 of 2")
+    );
+
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("/compact "),
+        "the picked token replaces the one typed, with a space after it"
+    );
+    assert_eq!(
+        hint_of(cx, window, "chat-prompt").as_deref(),
+        Some("What should it keep?"),
+        "the command's own hint is the box's hint"
+    );
+    assert!(shows(cx, window, "chat-command-hint"));
+}
+
+// A list longer than the card scrolls, so the pick never leaves the card it was chosen in.
+#[gpui_kit::test]
+fn the_pick_scrolls_into_the_card_when_the_list_is_long(cx: &mut TestAppContext) {
+    let many = EventKind::Commands {
+        commands: (1..=20)
+            .map(|index| ThreadCommand {
+                name: format!("c{index:02}"),
+                description: format!("Command {index}"),
+                hint: None,
+            })
+            .collect(),
+    };
+    let (_kagan, window, _data) = show_running_chat(cx, vec![many]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-c01"));
+    assert!(
+        !shows(cx, window, "chat-command-row-c14"),
+        "the fourteenth row starts below the card"
+    );
+    for _ in 0..13 {
+        ui(
+            cx,
+            UiOp::Key {
+                keystroke: "down".into(),
+                window: 0,
+            },
+        );
+    }
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-c14"));
+    let row = bounds_of(cx, window, "chat-command-row-c14");
+    let card = bounds_of(cx, window, "chat-picker-overlay");
+    assert!(
+        row.origin.y >= card.origin.y
+            && row.origin.y + row.size.height <= card.origin.y + card.size.height,
+        "the pick sits inside the card: row {row:?} off card {card:?}"
+    );
+}
+
+// A pick after the caret moved replaces the whole token, not only the part before the caret.
+#[gpui_kit::test]
+fn a_pick_replaces_the_whole_token_after_the_caret_moved(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/com".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "left".into(),
+            window: 0,
+        },
+    );
+    ui(
+        cx,
+        UiOp::Type {
+            text: "p".into(),
+            window: 0,
+        },
+    );
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("/compact "),
+        "the pick takes the tail after the caret with it"
+    );
+}
+
+// A click picks, and the box keeps the keyboard, so the next key is typed.
+#[gpui_kit::test]
+fn a_click_pick_keeps_the_keyboard_in_the_box(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-review"));
+    ui(
+        cx,
+        UiOp::Click {
+            element_id: "chat-command-row-review".into(),
+            within: None,
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "now".into(),
+            window: 0,
+        },
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("/review now"),
+        "the click left the keyboard in the box"
+    );
+}
+
+// With nothing to pick, Enter is the box's: the list closes and the words are sent.
+#[gpui_kit::test]
+fn enter_goes_to_the_box_when_no_row_matches(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/zzz".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-picker-empty"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
+}
+
+#[gpui_kit::test]
+fn escape_closes_the_command_list_and_keeps_the_draft(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "escape".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
+    assert_eq!(value_of(cx, window, "chat-prompt").as_deref(), Some("/"));
+}
+
+// A chat in a git folder: one tracked file, a nested one with a space, an untracked one, and one
+// git ignores.
+fn file_chat(cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir) {
+    let (_kagan, window, data) = open(cx);
+    let worktree = data.path().join("worktree");
+    std::fs::create_dir_all(&worktree).unwrap();
+    git(&worktree, &["init", "--quiet"]);
+    std::fs::write(worktree.join(".gitignore"), "secret.txt\n").unwrap();
+    std::fs::write(worktree.join("src.rs"), "fn main() {}\n").unwrap();
+    std::fs::create_dir_all(worktree.join("docs")).unwrap();
+    std::fs::write(worktree.join("docs/guide.md"), "").unwrap();
+    std::fs::write(worktree.join("docs/release notes.md"), "").unwrap();
+    git(&worktree, &["add", "."]);
+    git(&worktree, &["commit", "--quiet", "-m", "first"]);
+    std::fs::write(worktree.join("new.rs"), "").unwrap();
+    std::fs::write(worktree.join("secret.txt"), "").unwrap();
+    let id = seed_thread_in(
+        data.path(),
+        Some(kg_domain::EnvironmentId("env_chat".into())),
+        Vec::new(),
+    );
+    kg_store::Store::open(data.path().join("kagan.sqlite3"))
+        .unwrap()
+        .set_thread_status(&id, ThreadStatus::Active, Timestamp(2))
+        .unwrap();
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    (window, data)
+}
+
+#[gpui_kit::test]
+fn an_at_lists_the_folders_files_without_the_ignored_one(cx: &mut TestAppContext) {
+    let (window, _data) = file_chat(cx);
+    ui(
+        cx,
+        UiOp::Type {
+            text: "@".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-file-row-new.rs"));
+    assert!(
+        shows(cx, window, "chat-file-row-new.rs"),
+        "an untracked file git does not ignore is offered"
+    );
+    assert!(
+        !shows(cx, window, "chat-file-row-secret.txt"),
+        "an ignored file is not"
+    );
+    assert!(
+        shows(cx, window, "chat-folder-row-docs/"),
+        "the folder a file sits in is offered before the files"
+    );
+
+    ui(
+        cx,
+        UiOp::Type {
+            text: "src".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-file-row-new.rs"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("@src.rs ")
+    );
+}
+
+// A folder is a mention too, and the folder comes before the files it holds; a path with a space
+// reads bare in the list, and only the token it inserts is quoted.
+#[gpui_kit::test]
+fn a_folder_and_a_path_with_a_space_are_mentions(cx: &mut TestAppContext) {
+    let (window, _data) = file_chat(cx);
+    ui(
+        cx,
+        UiOp::Type {
+            text: "@docs".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-folder-row-docs/"));
+    assert!(shows(cx, window, "chat-file-row-docs/guide.md"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("@docs/ ")
+    );
+
+    ui(
+        cx,
+        UiOp::Type {
+            text: "@release".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-file-row-docs/release notes.md")
+    });
+    assert_eq!(
+        label(cx, window, "chat-file-row-docs/release notes.md"),
+        "docs/release notes.md"
+    );
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("@docs/ @\"docs/release notes.md\" ")
+    );
+}
+
+// `@` names the project's threads and the projects before the folder's files, and a thread is
+// named by the id the agent reads it with.
+#[gpui_kit::test]
+fn an_at_lists_the_threads_and_the_projects_before_the_files(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let parent = seed_thread(data.path(), Vec::new());
+    seed_child(
+        data.path(),
+        &parent,
+        "thr_child",
+        "Fix the picker",
+        ThreadStatus::Idle,
+    );
+    kg_store::Store::open(data.path().join("kagan.sqlite3"))
+        .unwrap()
+        .set_thread_status(&parent, ThreadStatus::Active, Timestamp(2))
+        .unwrap();
+    reveal(cx, window, &parent);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "@".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-row-thr_child"));
+    assert!(shows(cx, window, "chat-picker-group-threads"));
+    assert!(shows(cx, window, "chat-picker-group-projects"));
+    assert_eq!(
+        label(cx, window, "chat-thread-row-thr_child"),
+        "Fix the picker"
+    );
+    assert_eq!(
+        label(cx, window, "chat-thread-badge-thr_child"),
+        "child thread"
+    );
+    assert!(shows(cx, window, "chat-project-row-prj_kagan"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("@thread:thr_child "),
+        "the child thread is the first pick, and its id is what the agent reads"
+    );
+}
+
+// The caret at the trigger itself is not in the token: Enter keeps the draft and closes the list
+// rather than reading a query from before the trigger.
+#[gpui_kit::test]
+fn enter_at_the_trigger_keeps_the_draft_and_closes_the_list(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "home".into(),
+            window: 0,
+        },
+    );
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
+    assert_eq!(value_of(cx, window, "chat-prompt").as_deref(), Some("/"));
+}
+
+#[gpui_kit::test]
+fn escape_at_the_trigger_keeps_the_draft_and_the_app(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "home".into(),
+            window: 0,
+        },
+    );
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "escape".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
+    assert_eq!(value_of(cx, window, "chat-prompt").as_deref(), Some("/"));
+}
+
+// An agent's hint can be longer than the row: it is cut, and the command's name keeps its room.
+#[gpui_kit::test]
+fn a_long_agent_hint_keeps_the_name_in_its_row(cx: &mut TestAppContext) {
+    let hint = "a very long hint that should not push the name out of the row or paint outside it, and it keeps going for a while yet";
+    let long = EventKind::Commands {
+        commands: vec![ThreadCommand {
+            name: "hint-heavy".into(),
+            description: "A command with a long hint".into(),
+            hint: Some(hint.into()),
+        }],
+    };
+    let (_kagan, window, _data) = show_running_chat(cx, vec![long]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-hint-heavy"));
+    let row = bounds_of(cx, window, "chat-command-row-hint-heavy");
+    let hint = bounds_of(cx, window, "chat-command-hint-hint-heavy");
+    assert!(
+        hint.size.width.as_f32() <= row.size.width.as_f32(),
+        "the hint is no wider than its row: {hint:?} in {row:?}"
+    );
+    assert!(
+        (hint.right() - row.right()).as_f32() <= 0.5,
+        "the hint stays inside the card's edge: {hint:?} in {row:?}"
+    );
+    let name = bounds_of(cx, window, "chat-command-name-hint-heavy");
+    assert!(
+        name.size.width.as_f32() > 0.,
+        "the command's name keeps its width: {name:?}"
+    );
+}
+
+// One panel at a time: a chip's menu takes the place of the list open over the box.
+#[gpui_kit::test]
+fn a_chip_menu_closes_the_list_it_opens_over(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![
+            commands(),
+            mode("default", &[("default", "Ask"), ("plan", "Plan")]),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    click(cx, window, "chat-option-mode");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
+    assert!(
+        !shows(cx, window, "chat-picker-overlay"),
+        "the menu is the one panel open"
+    );
+}
+
+// The model popover is a panel too: a list open over the box goes with it.
+#[gpui_kit::test]
+fn a_searchable_option_overlay_closes_the_list_it_opens_over(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![
+            commands(),
+            model("m0", &[("m0", "Model 0"), ("m1", "Model 1")]),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
+    assert!(
+        !shows(cx, window, "chat-picker-overlay"),
+        "the overlay is the one panel open"
+    );
+}
+
+// The permission card is the one thing to do, so a list open over the box goes with it.
+#[gpui_kit::test]
+fn a_question_card_closes_the_list_it_takes_the_place_of(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_running_chat(cx, vec![commands()]);
+    let id = ThreadId("thr_chat".into());
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    let asked = PendingInteraction {
+        id: PendingInteractionId("pn_2".into()),
+        thread_id: id.clone(),
+        title: "opencode wants to run a command".into(),
+        options: permission_options(),
+        fields: None,
+        detail: None,
+        other: false,
+        created_at: Timestamp(2),
+    };
+    kg_store::Store::open(data.path().join("kagan.sqlite3"))
+        .unwrap()
+        .put_pending_interaction(&asked)
+        .unwrap();
+    // An event for the thread is what makes the attention list read it, as a live permission is.
+    emit(
+        cx,
+        Event {
+            thread_id: id,
+            seq: 9,
+            at: Timestamp(2),
+            kind: commands(),
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-approval-pn_2"));
+    assert!(
+        !shows(cx, window, "chat-picker-overlay"),
+        "the card is the one panel open"
+    );
+}
+
+// The `+` menu is a panel too: a list open over the box goes with it.
+#[gpui_kit::test]
+fn the_attach_menu_closes_the_list_it_opens_over(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    click(cx, window, "chat-attach");
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-files"));
+    assert!(
+        !shows(cx, window, "chat-picker-overlay"),
+        "the menu is the one panel open"
+    );
+}
+
+// The sheet and the command list take the keyboard too, so the model card leaves with them.
+#[gpui_kit::test]
+fn the_command_panels_close_the_model_card_they_open_over(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) =
+        show_running_chat(cx, vec![described_model("opus", SEARCHABLE_MODELS)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    for (action, panel) in [
+        ("OpenCommandList", "command-list"),
+        ("ShortcutSheet", "shortcut-sheet"),
+    ] {
+        click(cx, window, "chat-model-chip");
+        wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-opus"));
+        cx.simulate_keystrokes(window, &chord(action));
+        cx.run_until_parked();
+        assert!(shows(cx, window, panel), "{panel} did not open");
+        assert!(
+            !shows(cx, window, "chat-option-row-model-opus"),
+            "{panel} left the model card open"
+        );
+        press_key(cx, window, "escape");
+        cx.run_until_parked();
+    }
+}
+
+// A list cut at the card's cap says how many rows it holds, so a short view never reads as all.
+#[gpui_kit::test]
+fn the_count_line_says_how_many_of_a_long_list_show(cx: &mut TestAppContext) {
+    let many = EventKind::Commands {
+        commands: (1..=20)
+            .map(|index| ThreadCommand {
+                name: format!("c{index:02}"),
+                description: format!("Command {index}"),
+                hint: None,
+            })
+            .collect(),
+    };
+    let (_kagan, window, _data) = show_running_chat(cx, vec![many]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-c01"));
+    assert_eq!(
+        value_of(cx, window, "chat-picker-count").as_deref(),
+        Some("20 commands, 9 shown"),
+        "the card shows nine of the twenty rows, and says so"
+    );
+}
+
+// Tab picks the highlighted command, as Enter does.
+#[gpui_kit::test]
+fn tab_picks_the_command_too(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "tab".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("/compact ")
+    );
+}
+
+// A later command list from the agent refreshes a list already open.
+#[gpui_kit::test]
+fn a_later_command_list_refreshes_the_open_one(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
+    let id = ThreadId("thr_chat".into());
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    emit(
+        cx,
+        Event {
+            thread_id: id,
+            seq: 9,
+            at: Timestamp(2),
+            kind: EventKind::Commands {
+                commands: vec![ThreadCommand {
+                    name: "new-one".into(),
+                    description: "Arrived while the list was open".into(),
+                    hint: None,
+                }],
+            },
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-new-one"));
+    assert!(
+        !shows(cx, window, "chat-command-row-compact"),
+        "the open list is the newest command list, not the one it opened with"
+    );
+}
+
+// A folder git lists nothing in explains its missing Files group instead of leaving it out.
+fn plain_folder_chat(cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir) {
+    let (_kagan, window, data) = open(cx);
+    std::fs::create_dir_all(data.path().join("worktree")).unwrap();
+    let id = seed_thread_in(
+        data.path(),
+        Some(kg_domain::EnvironmentId("env_chat".into())),
+        Vec::new(),
+    );
+    kg_store::Store::open(data.path().join("kagan.sqlite3"))
+        .unwrap()
+        .set_thread_status(&id, ThreadStatus::Active, Timestamp(2))
+        .unwrap();
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    (window, data)
+}
+
+#[gpui_kit::test]
+fn an_at_in_a_folder_git_lists_nothing_says_so(cx: &mut TestAppContext) {
+    let (window, _data) = plain_folder_chat(cx);
+    ui(
+        cx,
+        UiOp::Type {
+            text: "@".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| {
+        label(cx, window, "chat-picker-empty") == "No files git lists here."
+    });
+    assert!(
+        shows(cx, window, "chat-picker-group-projects"),
+        "the groups a list still offers stay above the note"
+    );
+}
+
+#[gpui_kit::test]
+fn a_sent_files_mention_reads_as_a_chip_in_the_transcript(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![EventKind::Message {
+            role: Role::User,
+            text: "summarise @notes.md and @thread:thr_child".into(),
+            message_id: None,
+            attachments: vec![
+                kg_domain::Attachment::File {
+                    name: "notes.md".into(),
+                    uri: "file:///worktree/notes.md".into(),
+                    mime_type: None,
+                    size: 0,
+                },
+                kg_domain::Attachment::Mention {
+                    of: kg_domain::MentionOf::Thread,
+                    name: "Fix the picker".into(),
+                    uri: "kg://thread/thr_child".into(),
+                },
+            ],
+        }],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-file-1-0"));
+    assert_eq!(label(cx, window, "chat-file-1-0"), "File notes.md");
+    assert_eq!(
+        label(cx, window, "chat-file-1-1"),
+        "Thread Fix the picker",
+        "a thread the prompt names reads as its own kind of chip"
+    );
+}
+
+// A picked row changes only the words: the box's files stay with the draft it keeps.
+#[gpui_kit::test]
+fn a_picked_mention_keeps_the_boxes_files(cx: &mut TestAppContext) {
+    let (window, data) = file_chat(cx);
+    let second = seed_sibling(data.path(), "thr_elsewhere");
+    refresh(cx, &second);
+    let file = data.path().join("worktree/notes.md");
+    std::fs::write(&file, "note\n").unwrap();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "@src".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-file-row-src.rs"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("@src.rs ")
+    });
+
+    wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", second.0)));
+    click(cx, window, &format!("thread-{}", second.0));
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    wait_until(cx, |cx| shows(cx, window, "thread-thr_chat"));
+    click(cx, window, "thread-thr_chat");
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    assert!(
+        shows(cx, window, "chat-attach-item-0"),
+        "the file came back with the draft the pick kept"
+    );
+}
+
+#[gpui_kit::test]
+fn a_zero_byte_attachment_of_a_plain_path_is_a_card(cx: &mut TestAppContext) {
+    let empty = Attachment::File {
+        name: "empty.md".into(),
+        uri: "/tmp/empty.md".into(),
+        mime_type: None,
+        size: 0,
+    };
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![EventKind::Message {
+            role: Role::User,
+            text: "see the card".into(),
+            message_id: None,
+            attachments: vec![empty],
+        }],
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-message-attachment-0-empty.md")
+    });
+    assert!(
+        !shows(cx, window, "chat-file-1-0"),
+        "an attached file is a card, not a named-file chip, even at zero bytes"
+    );
+}
+
+#[gpui_kit::test]
+fn a_file_over_the_limit_is_refused_with_its_size(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("huge.bin");
+    std::fs::write(&file, vec![0_u8; 9 * 1024 * 1024]).unwrap();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.run_until_parked();
+    let notice = value_of(cx, window, "chat-notice").unwrap_or_default();
+    assert!(notice.contains("the limit is 8 MB"), "{notice}");
+    assert!(!shows(cx, window, "chat-attach-item-0"));
+}
+
+#[gpui_kit::test]
+fn a_file_paste_attaches_it(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("pasted.txt");
+    std::fs::write(&file, "copied\n").unwrap();
+    let item = ClipboardItem {
+        entries: vec![gpui_kit::ClipboardEntry::ExternalPaths(ExternalPaths(
+            vec![file].into(),
+        ))],
+    };
+    cx.update(|cx| cx.write_to_clipboard(item));
+    click(cx, window, "chat-prompt");
+    press_key(cx, window, "secondary-v");
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    assert_eq!(
+        value_of(cx, window, "chat-attach-item-0").as_deref(),
+        Some("pasted.txt, 7 B")
+    );
+}
+
+#[gpui_kit::test]
+fn a_long_name_ends_before_its_remove_control(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data
+        .path()
+        .join("this-is-a-very-long-file-name-that-keeps-going.txt");
+    std::fs::write(&file, "hello\n").unwrap();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    let name = bounds_of(cx, window, "chat-attach-item-0-name");
+    let remove = bounds_of(cx, window, "chat-attach-remove-0");
+    assert!(
+        name.origin.x + name.size.width <= remove.origin.x + gpui_kit::px(0.5),
+        "a long name is cut clear of the remove control"
+    );
+}
+
+#[gpui_kit::test]
+fn a_pasted_image_over_the_limit_is_refused_in_the_box(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, Vec::new());
+    let over = usize::try_from(kg_domain::ATTACHMENT_MAX_BYTES + 1).expect("a size that fits");
+    let bytes = vec![0_u8; over];
+    let image = Image::from_bytes(ImageFormat::Png, bytes);
+    cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_image(&image)));
+    click(cx, window, "chat-prompt");
+    press_key(cx, window, "secondary-v");
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
+    let notice = value_of(cx, window, "chat-notice").unwrap_or_default();
+    assert!(notice.contains("the limit is 8 MB"), "{notice}");
+    assert!(
+        !shows(cx, window, "chat-attach-item-0"),
+        "the box holds no copy of an image it refuses"
+    );
+}
+
+// An agent's reply may carry no `messageId`, and neither does a person's message: the next send
+// must still be its own row, with the files it carried, rather than joining the reply.
+#[gpui_kit::test]
+fn a_person_message_after_an_agent_reply_stays_its_own_row(cx: &mut TestAppContext) {
+    let notes = Attachment::File {
+        name: "notes.md".into(),
+        uri: "/tmp/notes.md".into(),
+        mime_type: Some("text/markdown".into()),
+        size: 6,
+    };
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            EventKind::Message {
+                role: Role::Agent,
+                text: "I can see the files.".into(),
+                message_id: None,
+                attachments: Vec::new(),
+            },
+            EventKind::Message {
+                role: Role::User,
+                text: "here is the note".into(),
+                message_id: None,
+                attachments: vec![notes],
+            },
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    assert!(shows(cx, window, "chat-message-words-1"), "the reply");
+    assert!(
+        shows(cx, window, "chat-message-words-2"),
+        "the person's message is its own row, not the reply's words"
+    );
+    assert!(
+        shows(cx, window, "chat-message-attachment-0-notes.md"),
+        "its file is drawn on its own row"
+    );
+}
+
+#[gpui_kit::test]
+fn a_sent_cards_start_on_its_words_own_spine(cx: &mut TestAppContext) {
+    let file = Attachment::File {
+        name: "notes.md".into(),
+        uri: "/tmp/notes.md".into(),
+        mime_type: Some("text/markdown".into()),
+        size: 6,
+    };
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![EventKind::Message {
+            role: Role::User,
+            text: "look at this".into(),
+            message_id: None,
+            attachments: vec![file],
+        }],
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-message-attachment-0-notes.md")
+            && shows(cx, window, "chat-message-words-1")
+    });
+    let card = bounds_of(cx, window, "chat-message-attachment-0-notes.md")
+        .origin
+        .x;
+    let words = bounds_of(cx, window, "chat-message-words-1").origin.x;
+    assert_eq!(
+        card, words,
+        "a card starts on its message's own words, not at the bubble's other edge"
+    );
+}
+
+#[gpui_kit::test]
+fn a_sent_message_draws_its_image_and_file(cx: &mut TestAppContext) {
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    let file = Attachment::File {
+        name: "notes.md".into(),
+        uri: "/tmp/notes.md".into(),
+        mime_type: Some("text/markdown".into()),
+        size: 6,
+    };
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![EventKind::Message {
+            role: Role::User,
+            text: "look".into(),
+            message_id: None,
+            attachments: vec![
+                Attachment::Image {
+                    name: "shot.png".into(),
+                    mime_type: "image/png".into(),
+                    data: png.into(),
+                    uri: Some("/tmp/shot.png".into()),
+                },
+                file,
+            ],
+        }],
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-message-attachment-0-shot.png")
+    });
+    assert!(shows(cx, window, "chat-message-attachment-1-notes.md"));
+}
+
+#[gpui_kit::test]
+fn a_videos_play_mark_sits_at_the_tile_centre_clear_of_its_remove_control(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("clip.mp4");
+    std::fs::write(&file, b"fake video").unwrap();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    let check = |cx: &mut TestAppContext, density: &str| {
+        let tile = bounds_of(cx, window, "chat-attach-item-0");
+        let play = bounds_of(cx, window, "chat-attach-item-0-play");
+        let remove = bounds_of(cx, window, "chat-attach-remove-0");
+        let name = bounds_of(cx, window, "chat-attach-item-0-name");
+        assert!(
+            tile.size.height.as_f32() > 40.,
+            "{density}: a video fills the thumbnail tile, not the short file card"
+        );
+        assert!(
+            (play.center().x - tile.center().x).as_f32().abs() < 1.5,
+            "{density}: the mark sits at the tile's centre"
+        );
+        assert!(
+            play.origin.x + play.size.width <= remove.origin.x + gpui_kit::px(0.5),
+            "{density}: the mark keeps clear of the remove control"
+        );
+        assert!(
+            name.origin.x >= tile.origin.x
+                && name.origin.x + name.size.width
+                    <= tile.origin.x + tile.size.width + gpui_kit::px(0.5)
+                && name.origin.y + name.size.height
+                    <= tile.origin.y + tile.size.height + gpui_kit::px(0.5),
+            "{density}: the name strip lies inside the tile"
+        );
+        assert!(
+            play.origin.y + play.size.height <= name.origin.y + gpui_kit::px(0.5),
+            "{density}: the mark keeps clear of the name and size"
+        );
+    };
+    check(cx, "default");
+    cx.update(|cx| {
+        crate::theme::set_look_for_test(
+            kg_domain::Look {
+                row: 21,
+                control: 18,
+                space: kg_domain::Space {
+                    xs: 3,
+                    sm: 6,
+                    md: 9,
+                    lg: 12,
+                    xl: 18,
+                    xxl: 24,
+                },
+                ..Default::default()
+            },
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    check(cx, "compact");
+}
+
+#[gpui_kit::test]
+fn a_waiting_message_keeps_its_files_and_an_edit_keeps_them(cx: &mut TestAppContext) {
+    let (_kagan, window, data, id) = answering_chat(cx);
+    let file = data.path().join("queued.txt");
+    std::fs::write(&file, "one\n").unwrap();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    click(cx, window, "chat-send");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
+    assert_eq!(
+        value_of(cx, window, "chat-queue-1").as_deref(),
+        Some("queued.txt")
+    );
+    click(cx, window, "chat-queue-edit-1");
+    click(cx, window, "chat-queue-save");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
+    let store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
+    let (_, row) = store
+        .queued_messages()
+        .unwrap()
+        .into_iter()
+        .find(|(thread, _)| *thread == id)
+        .expect("the waiting message");
+    assert_eq!(row.attachments.len(), 1);
+    assert_eq!(row.attachments[0].name(), "queued.txt");
+}
+
+#[gpui_kit::test]
+fn attaching_from_a_terminal_thread_is_refused(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("note.txt");
+    std::fs::write(&file, "hello\n").unwrap();
+    let shell = run_shell(cx);
+    click(cx, window, &format!("thread-{}", shell.0));
+    cx.run_until_parked();
+    let refused = cx
+        .update_window(window, |_, window, cx| {
+            crate::kagan::chat::attach_file(file, window, cx)
+        })
+        .unwrap();
+    assert!(
+        matches!(refused, Err(kg_domain::OpError::NotFound(_))),
+        "a terminal screen has no chat, so the attach is not-found: {refused:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn attaching_from_a_window_without_a_chat_is_refused(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("note.txt");
+    std::fs::write(&file, "hello\n").unwrap();
+    cx.update(crate::about::show);
+    let about = cx
+        .update(|cx| crate::kagan::kagan_windows(cx))
+        .into_iter()
+        .find(|handle| *handle != window)
+        .expect("the About window is open");
+    let refused = cx
+        .update_window(about, |_, window, cx| {
+            crate::kagan::chat::attach_file(file, window, cx)
+        })
+        .unwrap();
+    assert!(
+        matches!(refused, Err(kg_domain::OpError::NotFound(_))),
+        "a window with no chat refuses the attach: {refused:?}"
+    );
+    assert!(!shows(cx, window, "chat-attach-item-0"));
+}
+
+#[gpui_kit::test]
+fn attaching_from_the_main_window_adds_the_file(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("note.txt");
+    std::fs::write(&file, "hello\n").unwrap();
+    let attached = cx
+        .update_window(window, |_, window, cx| {
+            crate::kagan::chat::attach_file(file, window, cx)
+        })
+        .unwrap();
+    assert!(attached.is_ok(), "the main window attaches: {attached:?}");
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+}
+
+#[gpui_kit::test]
+fn clicking_a_sent_file_opens_it_in_the_preview(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let file = data.path().join("notes.md");
+    std::fs::write(&file, "# Notes\n").unwrap();
+    let id = seed_thread(
+        data.path(),
+        vec![EventKind::Message {
+            role: Role::User,
+            text: "read this".into(),
+            message_id: None,
+            attachments: vec![Attachment::File {
+                name: "notes.md".into(),
+                uri: file.display().to_string(),
+                mime_type: Some("text/markdown".into()),
+                size: 8,
+            }],
+        }],
+    );
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-message-attachment-0-notes.md")
+    });
+    assert_eq!(
+        hint_of(cx, window, "chat-message-attachment-0-notes.md").as_deref(),
+        Some("Opens in Preview"),
+        "a card that opens on click says so"
+    );
+    click(cx, window, "chat-message-attachment-0-notes.md");
+    wait_until(cx, |cx| shows(cx, window, "right-tab-preview"));
+    wait_until(cx, |cx| shows(cx, window, "preview-markdown-rows"));
+}
+
+#[gpui_kit::test]
+fn dropping_a_file_attaches_it(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("dropped.md");
+    std::fs::write(&file, "# notes\n").unwrap();
+    let position = bounds_of(cx, window, "chat-box").center();
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_event(
+            FileDropEvent::Entered {
+                position,
+                paths: ExternalPaths(vec![file.clone()].into()),
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(FileDropEvent::Submit { position }.to_platform_input(), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+}
+
+#[gpui_kit::test]
+fn pasting_an_image_attaches_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, Vec::new());
+    let png = [
+        0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, b'I', b'H', b'D',
+        b'R', 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+        0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, b'I', b'D', b'A', b'T', 0x78, 0x9c, 0x63, 0xfc,
+        0xcf, 0xc0, 0x50, 0x0f, 0x00, 0x04, 0x85, 0x01, 0x80, 0x84, 0xa9, 0x8c, 0x21, 0x00, 0x00,
+        0x00, 0x00, b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82,
+    ];
+    let image = Image::from_bytes(ImageFormat::Png, png.to_vec());
+    cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_image(&image)));
+    click(cx, window, "chat-prompt");
+    press_key(cx, window, "secondary-v");
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+}
+
+// A refusal belongs to the files that caused it, so taking one back out clears it.
+#[gpui_kit::test]
+fn removing_a_file_clears_the_refusal(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let files: Vec<_> = (0..11)
+        .map(|index| {
+            let path = data.path().join(format!("{index}.txt"));
+            std::fs::write(&path, "x\n").unwrap();
+            path
+        })
+        .collect();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(files.clone()));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
+    click(cx, window, "chat-attach-remove-0");
+    wait_until(cx, |cx| !shows(cx, window, "chat-notice"));
+}
+
+#[gpui_kit::test]
+fn saving_an_empty_waiting_message_says_it_needs_text_or_a_file(cx: &mut TestAppContext) {
+    let (kagan, window, _data, id) = answering_chat(cx);
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("the chat on screen");
+    cx.update_window(window, |_, window, cx| {
+        chat.update(cx, |chat, cx| chat.set_draft("two".into(), window, cx));
+    })
+    .unwrap();
+    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
+    click(cx, window, "chat-send");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
+    click(cx, window, "chat-queue-edit-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-edit"));
+    for _ in 0..3 {
+        cx.simulate_keystrokes(window, "backspace");
+    }
+    click(cx, window, "chat-queue-save");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice")
+            .is_some_and(|text| text == "A message needs text or a file.")
+    });
+    assert_eq!(
+        waiting(&id, cx),
+        ["two"],
+        "a save with no text keeps the message as it was"
+    );
+    cx.simulate_keystrokes(window, "fixed");
+    click(cx, window, "chat-queue-save");
+    wait_until(cx, |cx| waiting(&id, cx) == ["fixed"]);
+    wait_until(cx, |cx| value_of(cx, window, "chat-notice").is_none());
+    click(cx, window, "chat-queue-edit-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-edit"));
+    for _ in 0..5 {
+        cx.simulate_keystrokes(window, "backspace");
+    }
+    click(cx, window, "chat-queue-save");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice")
+            .is_some_and(|text| text == "A message needs text or a file.")
+    });
+    click(cx, window, "chat-queue-cancel");
+    wait_until(cx, |cx| !shows(cx, window, "chat-queue-edit"));
+    click(cx, window, "chat-queue-delete-1");
+    wait_until(cx, |cx| waiting(&id, cx).is_empty());
+    wait_until(cx, |cx| value_of(cx, window, "chat-notice").is_none());
+}
+
+#[gpui_kit::test]
+fn the_attachment_row_keeps_a_gap_above_the_bar(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("note.txt");
+    std::fs::write(&file, "hello\n").unwrap();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    let card = bounds_of(cx, window, "chat-attach-item-0");
+    let bar = bounds_of(cx, window, "chat-attach");
+    let gap = bar.origin.y.as_f32() - (card.origin.y + card.size.height).as_f32();
+    assert!(
+        gap >= 7.5,
+        "the cards keep one 8-point step above the bar, got {gap}"
+    );
+}
+
+#[gpui_kit::test]
+fn the_eleventh_file_is_refused_by_count(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let files: Vec<_> = (0..11)
+        .map(|index| {
+            let path = data.path().join(format!("{index}.txt"));
+            std::fs::write(&path, "x\n").unwrap();
+            path
+        })
+        .collect();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(files.clone()));
+    cx.run_until_parked();
+    let notice = value_of(cx, window, "chat-notice").unwrap_or_default();
+    assert!(notice.contains("up to 10 files"), "{notice}");
+    assert!(shows(cx, window, "chat-attach-item-9"));
+    assert!(!shows(cx, window, "chat-attach-item-10"));
+}
+
+#[gpui_kit::test]
+fn the_plus_menu_attaches_a_file_and_the_x_removes_it(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("note.txt");
+    std::fs::write(&file, "hello\n").unwrap();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    assert_eq!(
+        value_of(cx, window, "chat-attach-item-0"),
+        Some("note.txt, 6 B".to_owned())
+    );
+    click(cx, window, "chat-attach-remove-0");
+    wait_until(cx, |cx| !shows(cx, window, "chat-attach-item-0"));
+}
+
+// A wrapped card row makes the box tall; the menu still opens on its own button, right above it,
+// rather than at the top of the composer.
+#[gpui_kit::test]
+fn the_plus_menu_opens_on_its_button_with_a_wrapped_row(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let files: Vec<_> = (1..=5)
+        .map(|n| {
+            let file = data.path().join(format!("{n}.txt"));
+            std::fs::write(&file, "one\n").unwrap();
+            file
+        })
+        .collect();
+    for (index, file) in files.into_iter().enumerate() {
+        click(cx, window, "chat-attach");
+        click(cx, window, "chat-attach-files");
+        cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+        cx.run_until_parked();
+        wait_until(cx, |cx| {
+            shows(cx, window, &format!("chat-attach-item-{index}"))
+        });
+    }
+    let row = bounds_of(cx, window, "chat-attachments");
+    assert!(
+        row.size.height > row.size.width / 10.,
+        "the cards wrap: {row:?}"
+    );
+    click(cx, window, "chat-attach");
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-files"));
+    let item = bounds_of(cx, window, "chat-attach-files");
+    let plus = bounds_of(cx, window, "chat-attach");
+    assert!(
+        item.origin.x >= plus.origin.x,
+        "the menu starts at the button's own edge: {item:?} against {plus:?}"
+    );
+    let gap = plus.origin.y - item.bottom();
+    assert!(
+        (0.0..=60.0).contains(&gap.as_f32()),
+        "the menu sits on its button, not at the box's top: {gap:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn two_attachments_of_one_name_are_two_cards(cx: &mut TestAppContext) {
+    let one = Attachment::File {
+        name: "same.txt".into(),
+        uri: "/tmp/one/same.txt".into(),
+        mime_type: Some("text/plain".into()),
+        size: 4,
+    };
+    let two = Attachment::File {
+        name: "same.txt".into(),
+        uri: "/tmp/two/same.txt".into(),
+        mime_type: Some("text/plain".into()),
+        size: 4,
+    };
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![EventKind::Message {
+            role: Role::User,
+            text: "two files with the same name".into(),
+            message_id: None,
+            attachments: vec![one, two],
+        }],
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-message-attachment-0-same.txt")
+            && shows(cx, window, "chat-message-attachment-1-same.txt")
+    });
+    assert_eq!(
+        label(cx, window, "chat-message-attachment-0-same.txt"),
+        "same.txt, 4 B, 1 of 2"
+    );
+    assert_eq!(
+        label(cx, window, "chat-message-attachment-1-same.txt"),
+        "same.txt, 4 B, 2 of 2"
+    );
+}
+
+// A person's message is one event of its own: a turn that wrote no agent message between two
+// sends must not join them, or the second message shows the first message's words and its files.
+#[gpui_kit::test]
+fn two_sent_messages_stay_two_rows(cx: &mut TestAppContext) {
+    let notes = Attachment::File {
+        name: "notes.md".into(),
+        uri: "/tmp/notes.md".into(),
+        mime_type: Some("text/markdown".into()),
+        size: 6,
+    };
+    let second = Attachment::File {
+        name: "second.txt".into(),
+        uri: "/tmp/second.txt".into(),
+        mime_type: Some("text/plain".into()),
+        size: 2,
+    };
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            EventKind::Message {
+                role: Role::User,
+                text: "here are the two files".into(),
+                message_id: None,
+                attachments: vec![notes],
+            },
+            EventKind::Message {
+                role: Role::User,
+                text: String::new(),
+                message_id: None,
+                attachments: vec![second],
+            },
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    assert!(shows(cx, window, "chat-message-words-1"));
+    assert!(
+        shows(cx, window, "chat-message-attachment-0-notes.md"),
+        "the first message keeps its own card"
+    );
+    assert!(
+        shows(cx, window, "chat-message-attachment-0-second.txt"),
+        "the second message draws its own card in its own row"
+    );
+}
+
+// The other door: a chip clicked while the sheet is open closes the sheet and opens the card.
+#[gpui_kit::test]
+fn the_model_chip_takes_the_keyboard_from_the_sheet(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) =
+        show_running_chat(cx, vec![described_model("opus", SEARCHABLE_MODELS)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    cx.simulate_keystrokes(window, &chord("ShortcutSheet"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "shortcut-sheet"));
+    click(cx, window, "chat-model-chip");
+    assert!(
+        !shows(cx, window, "shortcut-sheet"),
+        "the click left the sheet open"
+    );
+    assert!(
+        shows(cx, window, "chat-option-row-model-opus"),
+        "the click did not open the model card"
+    );
+}
+
+// The composer and the card that takes its place own the center's bottom, so the toast's corner
+// never crosses them.
+#[gpui_kit::test]
+fn a_toast_stays_off_the_composer_and_the_approval_card(cx: &mut TestAppContext) {
+    let (window, _data) = show_approval(cx, ToolKind::Execute, permission_options(), None);
+    wait_until(cx, |cx| shows(cx, window, "chat-approval-pn_1"));
+    cx.update_window(window, |_, window, cx| window.focus_next(cx))
+        .unwrap();
+    cx.run_until_parked();
+    wait_until(cx, |cx| focused_name(cx, window).is_some());
+    cx.dispatch_action(window, crate::kagan::SaveDiagnostics);
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    let toast = bounds_of(cx, window, "toast");
+    assert!(
+        !toast.intersects(&bounds_of(cx, window, "chat-column")),
+        "the toast is over the composer's column"
+    );
+    assert!(
+        !toast.intersects(&bounds_of(cx, window, "chat-approval-pn_1")),
+        "the toast is over the question card"
+    );
+}
+
+#[gpui_kit::test]
+fn a_toast_stays_off_a_question_docked_in_the_composer(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat(cx);
+    let id = ThreadId("thr_chat".into());
+    cx.dispatch_action(window, crate::kagan::SaveDiagnostics);
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    let _ask = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: id.clone(),
+                title: "Ship it?".into(),
+                options: vec![
+                    InteractionOption {
+                        id: "yes".into(),
+                        label: "Yes".into(),
+                        description: None,
+                        role: None,
+                    },
+                    InteractionOption {
+                        id: "no".into(),
+                        label: "No".into(),
+                        description: None,
+                        role: None,
+                    },
+                ],
+                describe: Vec::new(),
+                other: false,
+                fields: None,
+            }),
+            cx,
+        )
+    });
+    wait_until(cx, |cx| !pending(cx, &id).is_empty());
+    let question = pending(cx, &id).into_iter().next().expect("question");
+    let card = format!("ask-card-{}", question.id.0);
+    wait_until(cx, |cx| shows(cx, window, &card));
+    assert!(
+        !bounds_of(cx, window, "toast").intersects(&bounds_of(cx, window, &card)),
+        "the toast is over the question card"
     );
 }

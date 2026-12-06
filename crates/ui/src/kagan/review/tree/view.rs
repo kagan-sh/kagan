@@ -167,6 +167,8 @@ impl Kagan {
             .border_color(cx.theme().border)
             .child(
                 h_flex()
+                    .id("review-tree-bar")
+                    .ui_container()
                     .h_9()
                     .flex_none()
                     .px_2()
@@ -192,13 +194,20 @@ impl Kagan {
                                     .small(),
                             ),
                     )
-                    .child(
+                    .child({
+                        let mode_focus =
+                            crate::kagan::focus_group(window, cx, "review-tree-mode-focus");
                         div().flex_none().child(
                             crate::kagan::controls::segments(cx)
+                                .ui_report_as(Facts {
+                                    role: gpui_kit::Role::RadioGroup,
+                                    focus: Some(mode_focus),
+                                    ..Facts::button("File list")
+                                })
                                 .child(Self::review_tree_toggle(review.tree, true, cx))
                                 .child(Self::review_tree_toggle(review.tree, false, cx)),
-                        ),
-                    ),
+                        )
+                    }),
             )
             .child(Self::tree_list(rows, &order, &query, files.is_empty(), cx))
             .into_any_element()

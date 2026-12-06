@@ -6,13 +6,13 @@ status: `kg status`.
 
 guide: `kg guide`.
 
-skill: `kg skill open`, `kg skill list`, `kg skill show`, `kg skill files`, `kg skill new`, `kg skill add`, `kg skill update`, `kg skill remove`.
+skill: `kg skill open`, `kg skill start`, `kg skill list`, `kg skill show`, `kg skill files`, `kg skill new`, `kg skill add`, `kg skill update`, `kg skill remove`.
 
 open: `kg open`.
 
-thread: `kg thread get`, `kg thread list`, `kg thread run`, `kg thread stop`, `kg thread cancel`, `kg thread option`, `kg thread input`, `kg thread resize`, `kg thread screen`, `kg thread scroll`, `kg thread select`, `kg thread copy`, `kg thread report`, `kg thread paste`, `kg thread send`, `kg thread queue`, `kg thread unqueue`, `kg thread edit-queued`, `kg thread steer`, `kg thread terminal new`, `kg thread terminal list`, `kg thread terminal close`, `kg thread details`, `kg thread links`, `kg thread archive`, `kg thread unarchive`, `kg thread delete`, `kg thread set-pinned`, `kg thread notify`, `kg thread rename`, `kg thread mark-read`, `kg thread metadata`, `kg thread set-metadata`, `kg thread events`, `kg thread wait-event`, `kg thread wait`, `kg thread ask`, `kg thread start-again`, `kg thread tools`, `kg thread call-tool`, `kg thread interactions`, `kg thread search`.
+thread: `kg thread get`, `kg thread list`, `kg thread run`, `kg thread stop`, `kg thread cancel`, `kg thread option`, `kg thread input`, `kg thread resize`, `kg thread screen`, `kg thread scroll`, `kg thread select`, `kg thread copy`, `kg thread report`, `kg thread paste`, `kg thread send`, `kg thread queue`, `kg thread unqueue`, `kg thread edit-queued`, `kg thread steer`, `kg thread terminal new`, `kg thread terminal list`, `kg thread terminal close`, `kg thread details`, `kg thread links`, `kg thread archive`, `kg thread unarchive`, `kg thread delete`, `kg thread set-pinned`, `kg thread notify`, `kg thread rename`, `kg thread mark-read`, `kg thread metadata`, `kg thread set-metadata`, `kg thread events`, `kg thread wait-event`, `kg thread wait`, `kg thread ask`, `kg thread start-again`, `kg thread tools`, `kg thread files`, `kg thread call-tool`, `kg thread interactions`, `kg thread search`.
 
-automation: `kg automation add`, `kg automation pause`, `kg automation resume`, `kg automation delete`, `kg automation list`.
+automation: `kg automation add`, `kg automation update`, `kg automation run`, `kg automation pause`, `kg automation resume`, `kg automation delete`, `kg automation list`, `kg automation open`. The kg-automations skill has the time flags and examples.
 
 project: `kg project list`, `kg project get`, `kg project add`, `kg project remove`, `kg project reorder`, `kg project set-program`.
 
@@ -34,17 +34,17 @@ theme: `kg theme get`, `kg theme set`, `kg theme new`, `kg theme folder`.
 
 settings: `kg settings open`, `kg settings plugins`, `kg settings project`.
 
-window: `kg window about`, `kg window hide`, `kg window hide-others`, `kg window show-all`, `kg window quit`, `kg window minimize`, `kg window zoom`, `kg window close`, `kg window next-thread`, `kg window previous-thread`, `kg window thread`, `kg window next-thread-needing-you`, `kg window toggle-review-wrap`, `kg window toggle-activity-log`, `kg window command-list`, `kg window search-threads`, `kg window saved-prompts`, `kg window next-terminal`, `kg window previous-terminal`, `kg window open-local-link`.
+window: `kg window about`, `kg window hide`, `kg window hide-others`, `kg window show-all`, `kg window quit`, `kg window minimize`, `kg window zoom`, `kg window close`, `kg window next-thread`, `kg window previous-thread`, `kg window thread`, `kg window next-thread-needing-you`, `kg window toggle-review-wrap`, `kg window toggle-activity-log`, `kg window command-list`, `kg window shortcut-sheet`, `kg window search-threads`, `kg window saved-prompts`, `kg window next-terminal`, `kg window previous-terminal`, `kg window open-local-link`, `kg window focus-next-section`, `kg window focus-previous-section`, `kg window previous-thread-needing-you`, `kg window focus-terminal`.
 
 surface: `kg surface list`, `kg surface threads`, `kg surface open`, `kg surface close`.
 
-keymap: `kg keymap get`, `kg keymap set`, `kg keymap remove`.
+keymap: `kg keymap get`, `kg keymap check`, `kg keymap set`, `kg keymap remove`, `kg keymap export`, `kg keymap import`, `kg keymap reset`.
 
 preference: `kg preference get`, `kg preference set`.
 notify: `kg notify test`.
 instructions: `kg instructions get`, `kg instructions set`, `kg instructions clear`. The agent rules, global or `--project`; see `kg guide customize`.
 
-ui: `kg ui snapshot`, `kg ui click`, `kg ui type`, `kg ui key`, `kg ui scroll`, `kg ui drag`, `kg ui drop`, `kg ui screenshot`.
+ui: `kg ui snapshot`, `kg ui click`, `kg ui type`, `kg ui key`, `kg ui attach`, `kg ui scroll`, `kg ui drag`, `kg ui drop`, `kg ui screenshot`.
 
 browser: `kg browser open`, `kg browser status`, `kg browser snapshot`, `kg browser goto`, `kg browser back`, `kg browser forward`, `kg browser reload`, `kg browser click`, `kg browser fill`, `kg browser type`, `kg browser press`, `kg browser select`, `kg browser scroll`, `kg browser close`.
 

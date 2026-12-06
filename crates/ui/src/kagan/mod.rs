@@ -5,8 +5,10 @@ mod activity;
 #[cfg(test)]
 pub(crate) use activity::Part as ActivityPart;
 mod archived;
+mod ask_card;
 mod ask_form;
 pub(crate) mod attention;
+mod automations;
 pub(crate) mod browser;
 pub(crate) mod changes;
 pub(crate) mod chat;
@@ -71,8 +73,9 @@ mod window;
 
 pub(crate) use window::shows;
 pub(crate) use window::{
-    front, kagan_windows, show, show_plugin_settings, show_preview, show_project_settings,
-    show_settings, show_skills, start_plugin, watch_waiting, with_front,
+    front, kagan_windows, show, show_automations, show_plugin_settings, show_preview,
+    show_project_settings, show_settings, show_skills, start_plugin, start_skill, watch_waiting,
+    with_front,
 };
 
 use std::collections::BTreeSet;
@@ -86,6 +89,7 @@ use gpui_kit::{
     AnyWindowHandle, App, ElementId, Entity, FocusHandle, SharedString, Subscription, Task, Window,
     actions,
 };
+
 use kg_domain::{PendingInteractionId, ProjectId, Thread, ThreadId};
 
 pub(crate) const TITLE: &str = "Kagan";
@@ -99,18 +103,33 @@ fn tab_stop(window: &mut Window, cx: &mut App, key: impl Into<ElementId>) -> Foc
         .clone()
 }
 
+// A named group that reports the focus of a control inside it without taking a Tab stop itself.
+pub(in crate::kagan) fn focus_group(
+    window: &mut Window,
+    cx: &mut App,
+    key: impl Into<ElementId>,
+) -> FocusHandle {
+    window
+        .use_keyed_state(key, cx, |_, cx| cx.focus_handle())
+        .read(cx)
+        .clone()
+}
+
 actions!(
     kagan,
     [
         NewThread,
         StopThread,
         CancelTurn,
+        SendChat,
         ArchiveThread,
         TogglePinned,
         StartAgain,
         SaveDiagnostics,
         AddProject,
         FocusSidebar,
+        FocusNextSection,
+        FocusPreviousSection,
         RestoreThread,
         ToggleSidebar,
         ToggleRightSidebar,
@@ -120,6 +139,7 @@ actions!(
         DismissLeftOverlay,
         OpenSettings,
         OpenSkills,
+        OpenAutomations,
         OpenUsage,
         UseProjectFolder,
         UseWorktreeFolder,
@@ -140,7 +160,9 @@ actions!(
         ActualSize,
         NewTheme,
         OpenThemes,
-        Preview
+        Preview,
+        FocusLatestToast,
+        DismissToast
     ]
 );
 
@@ -164,8 +186,9 @@ pub(crate) struct Kagan {
     _questions_watch: Subscription,
     note: Option<SharedString>,
     // A prompt the program did not take, with the thread it belongs to, for the person to copy.
-    plugin_prompt: Option<(ThreadId, String)>,
+    prompt_notice: Option<(ThreadId, String)>,
     focus: FocusHandle,
+    center_focus: FocusHandle,
     surface_close_focus: FocusHandle,
     slots: surface::SlotState,
     typing: bool,
@@ -203,12 +226,32 @@ pub(crate) struct Kagan {
     _theme_notice: Subscription,
     setup_replay: bool,
     agent_scan: Option<Task<()>>,
-    asks: ask_form::AskState,
-    toast: Option<Toast>,
-    toast_epoch: u64,
+    toasts: toast::Toasts,
     activity: activity::Strip,
     _update_watch: Subscription,
+    _pending_watch: Subscription,
     _release: Subscription,
     _poll: Task<()>,
     commands: Option<commands::CommandList>,
+    // The first frame focuses this named row, once the sidebar or rail has drawn it.
+    focus_row_on_paint: Option<String>,
+    focus_walk: Option<FocusWalk>,
+}
+
+// The three sections the section key walks, left to right.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FocusWalk {
+    Sidebar,
+    Terminal,
+    Panels,
+}
+
+impl FocusWalk {
+    fn next(self) -> Self {
+        match self {
+            Self::Sidebar => Self::Terminal,
+            Self::Terminal => Self::Panels,
+            Self::Panels => Self::Sidebar,
+        }
+    }
 }

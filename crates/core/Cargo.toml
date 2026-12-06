@@ -12,9 +12,10 @@ kg-store.workspace = true
 kg-terminal.workspace = true
 gpui-kit.workspace = true
 async-channel.workspace = true
-agent-client-protocol = { version = "=5.5.1", default-features = false }
+agent-client-protocol = { version = "=5.6.1", default-features = false }
 base64 = "=0.23.1"
-jiff = "=1.0.3"
+url.workspace = true
+jiff = "=1.1.0"
 dunce.workspace = true
 futures.workspace = true
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }

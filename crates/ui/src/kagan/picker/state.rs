@@ -77,21 +77,22 @@ impl Picker {
     ) {
         self.search
             .update(cx, |state, cx| state.set_value("", window, cx));
+        self.set_mode(Mode::Catalog, cx);
         self.state = Programs::Loading;
         self.cards.loading = true;
         self.reload(project, window, cx);
     }
 
     // A change to the saved programs: the grid stays on screen, and the card the person had
-    // selected stays selected if it is still there.
-    pub(super) fn reload(
+    // selected stays selected if it is still there. The mode stays too, so rereading a screen
+    // keeps a custom program the person typed.
+    pub(crate) fn reload(
         &mut self,
         project: Option<kg_domain::ProjectId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.project.clone_from(&project);
-        self.set_mode(Mode::Catalog, cx);
         self.notice = None;
         let task = Workspace::dispatch(
             Op::Program(ProgramOp::Discover {

@@ -31,7 +31,7 @@ pub(super) enum Category {
 }
 
 impl Category {
-    fn key(&self) -> String {
+    pub(super) fn key(&self) -> String {
         match self {
             Self::General => "general".into(),
             Self::Appearance => "appearance".into(),
@@ -110,7 +110,7 @@ pub(super) fn entries(kagan: &Kagan, groups: &[Group], cx: &App) -> Vec<Entry> {
             .position(|item| item.key == group.key)
             .unwrap_or(0);
         for row in &group.rows {
-            let hit = [&row.title, &row.note]
+            let hit = [&row.title, &row.note, &row.keywords]
                 .iter()
                 .any(|text| text.to_lowercase().contains(&query));
             let title = if row.title.is_empty() {
@@ -159,6 +159,8 @@ impl Kagan {
         self.settings.cursor = section_position(&section, cx);
         self.settings.section = section;
         self.settings.marked = None;
+        // A recorder belongs to the Keyboard rows, so another section takes the keys back.
+        self.stop_recording();
         self.plugins.index_error = None;
         ThemeState::global(cx).update(cx, ThemeState::end_preview);
         self.settings

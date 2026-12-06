@@ -766,11 +766,17 @@ export default class Plugin extends View {
           ["spawnProvider", () => spawn(null, { provider: "claude-code" })],
           ["settings", async () => settings()],
           ["ask", async () => {
-            const interaction = await threads.ask(id, "Ship it?", [
-              { id: "yes", label: "Yes" },
-              { id: "no", label: "No" },
-            ]);
-            return { interaction };
+            const answer = await threads.ask(
+              id,
+              "Ship it?",
+              [
+                { id: "yes", label: "Yes", description: "Take it" },
+                { id: "no", label: "No" },
+              ],
+              undefined,
+              true,
+            );
+            return { answer };
           }],
           ["stop", () => threads.stop(id)],
           ["archive", () => threads.archive(id)],
@@ -806,6 +812,11 @@ fn call_and_approve(cx: &mut TestAppContext) -> Result<OpResult, OpError> {
         cx.run_until_parked();
         if cx.read(|cx| Workspace::global(cx).read(cx).approvals().next().is_some()) {
             answer_standalone(cx, "approve");
+        } else if let Ok(OpResult::Interactions(open)) =
+            run(cx, Op::Thread(ThreadOp::Interactions { id: thread() }))
+            && open.iter().any(|asked| asked.fields.is_some())
+        {
+            answer(cx, "yes");
         }
         if let Ok(result) = receive.try_recv() {
             return result;
@@ -1137,6 +1148,25 @@ fn bundled_examples_pass_check() {
             &gpui_shell::components::components().unwrap(),
         )
         .unwrap();
+    }
+}
+
+/// A manifest's key reads `secondary` and `primary` as a shortcut does, on every machine. The
+/// window's test alone cannot see this on macOS, where both readers spell `secondary` as Cmd.
+#[test]
+fn a_manifest_key_reads_secondary_and_primary_as_a_shortcut_does() {
+    use kg_domain::KeyPlatform;
+    for (key, platform, want) in [
+        ("secondary-alt-z", KeyPlatform::Linux, "ctrl-alt-shift-z"),
+        ("secondary-alt-z", KeyPlatform::Windows, "ctrl-alt-shift-z"),
+        ("primary-alt-z", KeyPlatform::Windows, "ctrl-alt-z"),
+        ("primary-alt-z", KeyPlatform::Mac, "alt-cmd-z"),
+    ] {
+        assert_eq!(
+            crate::commands::checked_key(key, platform).unwrap(),
+            want,
+            "{key} on {platform:?}"
+        );
     }
 }
 

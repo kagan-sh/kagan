@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
 
 use crate::theme::TypeScale as _;
+use gpui_kit::base::TextSelection;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
@@ -8,18 +10,20 @@ use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
-    StyleRefinement, Styled as _, Subscription, Window, div, px,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Render,
+    ScrollHandle, SharedString, StyleRefinement, Styled as _, Subscription, Window, actions, div,
+    px,
 };
 use kg_core::{Workspace, WorkspaceEvent};
-use kg_domain::{Event, Op, ThreadId, ThreadOp, program_label};
+use kg_domain::{Event, EventKind, Op, ThreadId, ThreadOp, program_label};
 
 use crate::kagan::attention;
-use crate::kagan::{CancelTurn, Kagan};
+use crate::kagan::{CancelTurn, Kagan, SendChat, Shown, screen};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 mod above;
+mod attach;
 mod body;
 mod card;
 mod composer;
@@ -30,6 +34,7 @@ mod message;
 mod mode;
 mod option_menu;
 mod part;
+mod picker;
 mod queue;
 mod ticks;
 mod work;
@@ -39,16 +44,75 @@ use message::{message_view, notice_view};
 pub(crate) use embed::{Place, boxed, shown_threads};
 pub(crate) use kind::{cut, step};
 
+// A thread that starts as a chat holds its first message in the box, where the model, effort and
+// mode chips are, instead of having it typed into a terminal.
+pub(crate) fn seed(thread: &ThreadId, text: String, cx: &mut App) {
+    draft::keep(thread, text, Vec::new(), cx);
+}
+
 pub(crate) const CONTEXT: &str = "Chat";
+
+// Enter in a composer card takes the row the keyboard stands on; the popover's own Enter would
+// close the card instead.
+actions!(chat, [PickComposerRow]);
+
+// The theme's selection orders its runs by document order, not by the order a frame painted them,
+// so every run of a row takes its place from the row's first event, its block in the row, and its
+// part in that block. A command and its output are two blocks, so each keeps its own lines whole.
+pub(super) fn order(row: u64, place: u32, part: u32) -> u64 {
+    (row.saturating_mul(2).saturating_add(u64::from(place)))
+        .saturating_mul(u64::from(PARTS))
+        .saturating_add(u64::from(part.min(PARTS - 1)))
+}
+
+// A block can hold a heredoc, so its lines get more room than a row's two blocks need.
+const PARTS: u32 = 1 << 20;
 
 // The inset each transcript row carries, so the kit's bar at the panel's edge never sits on a word.
 const ROW_INSET: f32 = 16.;
+
+// The prompt box draws one line and grows to this many before it scrolls on its own.
+const BOX_ROWS: usize = 6;
+
+// The one small card open under a composer control: the mode's values or the + menu.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum ComposerMenu {
+    Attach,
+    Mode(String),
+}
+
+impl ComposerMenu {
+    pub(super) fn is_mode(&self, id: &str) -> bool {
+        matches!(self, Self::Mode(open) if open == id)
+    }
+}
+
+// How long the row under the box says a copy happened.
+const COPIED_FOR: Duration = Duration::from_millis(1200);
+
+// The copy gesture: a press in the prompt's text, and the word a copy says under the box for a
+// moment.
+#[derive(Default)]
+struct Copying {
+    pressed: bool,
+    said: Option<gpui_kit::Task<()>>,
+}
 
 // The waiting message the person is rewriting, with its own box and the Enter that saves it.
 pub(super) struct Editing {
     pub(super) message: u64,
     pub(super) text: gpui_kit::Entity<TextareaState>,
     pub(super) _watch: Subscription,
+}
+
+// The tick strip's state: the pointer is on the track, the scroll top it last saw, when the marks
+// come down again after a scroll, and the task that takes them down.
+#[derive(Default)]
+struct Ticks {
+    hovered: bool,
+    at: Option<(usize, f32)>,
+    until: Option<Instant>,
+    clear: Option<gpui_kit::Task<()>>,
 }
 
 pub(crate) struct ChatView {
@@ -59,14 +123,35 @@ pub(crate) struct ChatView {
     loaded: bool,
     pending: Vec<Event>,
     prompt: gpui_kit::Entity<TextareaState>,
+    // The files the next send carries, in the order the box draws them.
+    attachments: Vec<attach::Staged>,
     scroller: gpui_kit::Entity<MessageScrollerState>,
     more: BTreeSet<u64>,
     // The long option group whose searchable overlay is open.
     option_menu: Option<option_menu::Menu>,
+    // The small card open under the mode chip or the + button, and the scroll the mode card keeps
+    // so a long list opens on the value in force and follows the keyboard.
+    composer_menu: Option<ComposerMenu>,
+    composer_scroll: ScrollHandle,
+    // The command or file list open over the draft.
+    picker: Option<picker::Picker>,
+    // The token a list was closed with, until the person types something else.
+    dismissed: Option<String>,
+    // The folder's files, read once per chat.
+    files: picker::Files,
+    // The command a picked draft leads with, and the hint it asked for.
+    command_hint: Option<(String, String)>,
     editing: Option<Editing>,
     working: bool,
-    // The width the transcript's rows had at the last paint, which a row cuts its title to.
+    // The width the transcript's rows had at the last paint, which a row cuts its title to, and
+    // the height of the scroll track, which a tick's place in the transcript is mapped onto.
     row_width: Option<f32>,
+    track_height: Option<f32>,
+    ticks: Ticks,
+    // The composer's column width at the last paint, so a card open over a column that moved asks
+    // for the frame that redraws it at the new width.
+    column: Option<f32>,
+    copying: Copying,
     notice: Option<SharedString>,
     sending: Option<gpui_kit::Task<()>>,
     cards: above::Cards,
@@ -80,9 +165,77 @@ pub(crate) struct ChatView {
     _prompt: Subscription,
     _scroller: Subscription,
     _questions: Subscription,
+    _keys: Subscription,
+}
+
+// The box's own keys, taken before the text area's bindings and the window's Escape: only while a
+// command or file list is open and this box has the keyboard.
+fn box_keys(window: &Window, cx: &mut Context<ChatView>) -> Subscription {
+    let this = cx.weak_entity();
+    let here = window.window_handle();
+    cx.intercept_keystrokes(move |event, window, cx| {
+        if window.window_handle() != here
+            || !matches!(
+                event.keystroke.key.as_str(),
+                "up" | "down" | "enter" | "tab" | "escape"
+            )
+        {
+            return;
+        }
+        let taken = this
+            .update(cx, |this, cx| this.picker_key(&event.keystroke, window, cx))
+            .unwrap_or(false);
+        if taken {
+            cx.stop_propagation();
+        }
+    })
 }
 
 impl ChatView {
+    // One panel at a time: a small card takes the place of the model card or a list over the box.
+    pub(super) fn open_composer_menu(&mut self, menu: ComposerMenu, cx: &mut Context<Self>) {
+        self.picker = None;
+        self.option_menu = None;
+        self.composer_menu = Some(menu);
+        cx.notify();
+    }
+
+    pub(super) fn close_composer_menu(&mut self, cx: &mut Context<Self>) {
+        self.composer_menu = None;
+        cx.notify();
+    }
+
+    pub(super) fn close_panels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.picker = None;
+        self.close_composer_menu(cx);
+        if self.option_menu.is_some() {
+            self.close_option_menu(window, cx);
+        }
+    }
+
+    // The box goes with this view when the center shows another thread, so every change is kept
+    // with its thread. A keystroke touches the text alone: the files already kept for that thread
+    // stay where they are, so typing never copies their bytes.
+    fn prompt_event(&mut self, event: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(event, InputEvent::Change) {
+            let text = self.prompt.read(cx).value().to_string();
+            draft::text(&self.thread, text, cx);
+            self.track_picker(cx);
+        }
+        match event {
+            InputEvent::PressEnter {
+                shift: false,
+                secondary: false,
+            } => self.submit(window, cx),
+            // The secondary Enter sends now: it cancels the reply and holds this text first.
+            InputEvent::PressEnter {
+                shift: false,
+                secondary: true,
+            } => self.steer_draft(window, cx),
+            _ => {}
+        }
+    }
+
     pub(crate) fn new(
         thread: ThreadId,
         kagan: gpui_kit::WeakEntity<Kagan>,
@@ -90,40 +243,33 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 6));
+        let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, BOX_ROWS));
         // Back in this thread, the box holds the draft waiting for it, with the caret after it.
         // A box built for a thread starts with an empty history, so the restore is not an edit.
-        if let Some(draft) = draft::of(&thread, cx) {
-            let end = draft.len();
+        let draft = draft::of(&thread, cx);
+        let attachments = draft.as_ref().map_or_else(Vec::new, |draft| {
+            draft
+                .attachments
+                .iter()
+                .cloned()
+                .map(attach::Staged::new)
+                .collect()
+        });
+        if let Some(draft) = draft {
+            let end = draft.text.len();
             prompt.update(cx, |prompt, cx| {
-                prompt.set_value(draft, window, cx);
+                prompt.set_value(draft.text, window, cx);
                 prompt.set_selected_range(end..end, cx);
             });
         }
         let prompt_watch = cx.subscribe_in(&prompt, window, |this, _, event, window, cx| {
-            // The box goes with this view when the center shows another thread, so every change
-            // is kept with its thread.
-            if matches!(event, InputEvent::Change) {
-                let text = this.prompt.read(cx).value().to_string();
-                draft::keep(&this.thread, text, cx);
-            }
-            match event {
-                InputEvent::PressEnter {
-                    shift: false,
-                    secondary: false,
-                } => this.submit(window, cx),
-                // The secondary Enter sends now: it cancels the reply and holds this text first.
-                InputEvent::PressEnter {
-                    shift: false,
-                    secondary: true,
-                } => this.steer_draft(window, cx),
-                _ => {}
-            }
+            this.prompt_event(event, window, cx);
         });
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
         // The list lives inside this view's element tree, so a scroll that changes what the
         // scroller draws (the jump button, the bottom fade) has to bring the view back.
         let scroller_watch = cx.observe(&scroller, |_, _, cx| cx.notify());
+        let keys = box_keys(window, cx);
         // A permission this thread waits on takes the box's place, so the card comes and goes
         // with the questions, not with the transcript.
         let attention = attention::global(cx);
@@ -161,12 +307,23 @@ impl ChatView {
             loaded: false,
             pending: Vec::new(),
             prompt,
+            attachments,
             scroller,
             more: BTreeSet::new(),
             option_menu: None,
+            composer_menu: None,
+            composer_scroll: ScrollHandle::new(),
+            picker: None,
+            dismissed: None,
+            files: picker::Files::Idle,
+            command_hint: None,
             editing: None,
             working: false,
             row_width: None,
+            track_height: None,
+            ticks: Ticks::default(),
+            column: None,
+            copying: Copying::default(),
             notice: None,
             sending: None,
             cards: above::Cards::default(),
@@ -179,6 +336,7 @@ impl ChatView {
             _prompt: prompt_watch,
             _scroller: scroller_watch,
             _questions: questions,
+            _keys: keys,
         };
         if place == embed::Place::Embedded {
             let chat = cx.weak_entity();
@@ -204,7 +362,7 @@ impl ChatView {
         )
     }
 
-    // How often the tick column's labels have been built, for the test that a frame reads them.
+    // How often the strip's labels have been built, for the test that a frame reads them.
     #[cfg(test)]
     pub(crate) fn tick_builds(&self) -> usize {
         self.transcript.tick_builds
@@ -263,6 +421,9 @@ impl ChatView {
                 state.remeasure_items(from.min(count)..count, cx)
             });
         }
+        if matches!(&event.kind, EventKind::Commands { .. }) {
+            self.refresh_commands();
+        }
         cx.notify();
     }
 
@@ -270,7 +431,9 @@ impl ChatView {
         // A turn held on a permission is not working: the card is the one thing to do.
         self.working =
             self.answering(cx) && self.asked(cx).is_none() && !self.transcript.live_last();
-        let desired = self.transcript.rows.len() + usize::from(self.working);
+        let desired = self.transcript.rows.len()
+            + usize::from(self.working)
+            + usize::from(self.awaiting(cx).is_some());
         let current = self.scroller.read(cx).item_count();
         if desired > current {
             _ = self
@@ -329,6 +492,58 @@ impl ChatView {
         cx.notify();
     }
 
+    // The release ends the copy wherever it lands: a drag may run past the panel that owns its
+    // words, so a release outside it still asks this chat what it was selecting.
+    fn release_text(&mut self, window: &mut Window, cx: &mut App) -> Option<String> {
+        let pressed = std::mem::take(&mut self.copying.pressed);
+        if TextSelection::has_selection(window, cx) {
+            Some(TextSelection::selected_text(window, cx))
+        } else if pressed {
+            Some(self.prompt.read(cx).selected_value().to_string())
+        } else {
+            None
+        }
+    }
+
+    // A press in the prompt's text arms the copy: a press on Send or a chip is not a selection.
+    fn pressed_in_box(&mut self) {
+        self.copying.pressed = true;
+    }
+
+    pub(super) fn copied_release(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selection = TextSelection::has_selection(window, cx);
+        let Some(text) = self.release_text(window, cx) else {
+            return;
+        };
+        // The kit took the keyboard to select the words, and a copied page leaves it nowhere, so
+        // the center's box takes it back: the next keystroke and Enter continue the draft. The
+        // text is read first, because focusing can clear the selection, and the move waits for
+        // the release's own handlers so nothing later in the dispatch can take it back. An embed
+        // never takes the window's keyboard.
+        if selection && self.place == embed::Place::Center {
+            cx.defer_in(window, |this, window, cx| {
+                let focus = this.prompt.read(cx).focus_handle(cx);
+                focus.focus(window, cx);
+            });
+        }
+        let note = cx.weak_entity();
+        let kagan = self.kagan.clone();
+        _ = kagan.update(cx, |_, cx| Kagan::copied(text, Some(note), cx));
+    }
+
+    // One calm word in the row under the box, so a copy never covers the box's own branch line
+    // or a destructive action's Undo.
+    pub(super) fn say_copied(&mut self, cx: &mut Context<Self>) {
+        self.copying.said = Some(cx.spawn(async |this, cx| {
+            cx.background_executor().timer(COPIED_FOR).await;
+            _ = this.update(cx, |this, cx| {
+                this.copying.said = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
     fn run(
         &mut self,
         op: Op,
@@ -357,8 +572,9 @@ impl ChatView {
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.prompt.read(cx).value().trim().to_owned();
-        if text.is_empty() {
-            self.notice = Some("Type a prompt.".into());
+        let attachments = self.attachments();
+        if text.is_empty() && attachments.is_empty() {
+            self.notice = Some("Type a prompt or add a file.".into());
             cx.notify();
             return;
         }
@@ -366,13 +582,15 @@ impl ChatView {
             id: self.thread.clone(),
             terminal: None,
             text,
+            attachments,
         });
         self.run(op, window, cx, |this, result, window, cx| match result {
             Ok(_) => {
                 this.notice = None;
                 this.prompt
                     .update(cx, |prompt, cx| prompt.set_value("", window, cx));
-                draft::keep(&this.thread, String::new(), cx);
+                this.clear_attachments(cx);
+                draft::keep(&this.thread, String::new(), Vec::new(), cx);
             }
             Err(error) => this.notice = Some(format!("{error}").into()),
         });
@@ -456,6 +674,41 @@ impl ChatView {
     }
 }
 
+impl Kagan {
+    // The chat on screen, for the UI driver's attach step; a terminal thread has none.
+    pub(crate) fn shown_chat(&self) -> Option<gpui_kit::Entity<ChatView>> {
+        match self.screen.current() {
+            screen::Center::Work(Shown::Chat(view)) => Some(view.clone()),
+            _ => None,
+        }
+    }
+}
+
+// The UI driver's attach step: the same path a drop takes, on the chat in the window the driver
+// named. It runs inside that window's own update, so it reads the window rather than reopening
+// one, and a window that is not kagan's own (About) has no chat to attach to.
+pub(crate) fn attach_file(
+    path: std::path::PathBuf,
+    window: &mut Window,
+    cx: &mut App,
+) -> Result<(), kg_domain::OpError> {
+    let Some((handle, kagan)) = crate::kagan::window::front(cx) else {
+        return Err(kg_domain::OpError::NotFound("no window has a chat".into()));
+    };
+    if handle != window.window_handle() {
+        return Err(kg_domain::OpError::NotFound(
+            "this window has no chat".into(),
+        ));
+    }
+    let chat = kagan
+        .update(cx, |kagan, _| kagan.shown_chat())
+        .ok_or_else(|| kg_domain::OpError::NotFound("this screen has no chat".into()))?;
+    chat.update(cx, |chat, cx| {
+        chat.attach_paths(vec![path], window, cx);
+    });
+    Ok(())
+}
+
 impl Focusable for ChatView {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.prompt.read(cx).focus_handle(cx)
@@ -479,7 +732,7 @@ impl ChatView {
         let running = self.running(cx);
         let body = match transcript {
             Some(transcript) => transcript,
-            None => self.transcript(cx).into_any_element(),
+            None => self.transcript(window, cx).into_any_element(),
         };
         let below = composer::bottom(self, answering, running, window, cx);
         // An embed names its thread: two panels can show the same agent's two transcripts.
@@ -497,6 +750,7 @@ impl ChatView {
             .min_h_0()
             .key_context(CONTEXT)
             .on_action(cx.listener(|this, _: &CancelTurn, window, cx| this.cancel_turn(window, cx)))
+            .on_action(cx.listener(|this, _: &SendChat, window, cx| this.steer_draft(window, cx)))
             .when_some(title, |root, title| {
                 root.child(
                     div()
@@ -517,13 +771,24 @@ impl ChatView {
 }
 
 impl ChatView {
-    fn transcript(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    // The question this thread waits on, as the one quiet line the transcript keeps for it.
+    fn awaiting(&self, cx: &App) -> Option<SharedString> {
+        let attention = attention::global(cx);
+        let asked = attention
+            .read(cx)
+            .questions
+            .iter()
+            .find(|asked| asked.thread_id == self.thread && !asked.is_permission())?;
+        Some(format!("Waiting for answer {}", asked.title).into())
+    }
+
+    fn transcript(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let weak = cx.weak_entity();
         let scroller = self.scroller.clone();
         let muted = cx.theme().muted_foreground;
         let empty = self.transcript.rows.is_empty();
         let empty_text = composer::empty_text(self, cx);
-        let tick_column = ticks::column(self, &weak, cx);
+        let tick_strip = ticks::strip(self, &weak, window, cx);
         // One rhythm for the whole transcript: 8 px at its ends, then 8 px under every top-level
         // row, so a turn, its answer and the next turn read as three blocks. The scroller fills the
         // panel and every row carries the 16 px inset, so the bar sits at the panel's edge and the
@@ -541,6 +806,16 @@ impl ChatView {
             .relative()
             .flex_1()
             .min_h_0()
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| this.copied_release(window, cx)),
+            )
+            // A release past the transcript's edge lands on a control that may swallow the
+            // bubble, so the capture phase ends the selection here.
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| this.copied_release(window, cx)),
+            )
             .child(
                 v_flex()
                     .flex_1()
@@ -579,10 +854,14 @@ impl ChatView {
                                         let width = bounds
                                             .first()
                                             .map(|b| b.size.width.as_f32() - 2. * ROW_INSET);
+                                        let height = bounds.first().map(|b| b.size.height.as_f32());
                                         _ = measured.update(cx, |this, cx| {
-                                            if this.row_width != width {
+                                            if this.row_width != width
+                                                || this.track_height != height
+                                            {
                                                 this.row_width = width;
-                                                // A width fixed during paint is the next frame's:
+                                                this.track_height = height;
+                                                // A size fixed during paint is the next frame's:
                                                 // ask for that frame, once.
                                                 let view = cx.entity_id();
                                                 cx.defer(move |cx| cx.notify(view));
@@ -594,7 +873,7 @@ impl ChatView {
                         )
                     }),
             )
-            .children(tick_column)
+            .children(tick_strip)
     }
 
     fn compact(tokens: u64) -> String {
@@ -615,20 +894,36 @@ fn row_at(
     cx: &mut App,
 ) -> AnyElement {
     // The list's own 8 px closes the transcript, so the last row carries no gap of its own.
-    let (row, tail) = weak
-        .read_with(cx, |this, _| {
+    let (row, rows, working, waiting) = weak
+        .read_with(cx, |this, cx| {
             (
                 this.transcript.rows.get(index).cloned(),
-                index + 1 == this.transcript.rows.len() + usize::from(this.working),
+                this.transcript.rows.len(),
+                this.working,
+                this.awaiting(cx),
             )
         })
-        .unwrap_or((None, true));
+        .unwrap_or((None, 0, false, None));
+    let tail = index + 1 == rows + usize::from(working) + usize::from(waiting.is_some());
     let gap = if tail { 0. } else { 8. };
     let Some(row) = row else {
-        return column()
-            .pb(px(gap))
-            .child(working_row(cx))
-            .into_any_element();
+        let child = if index == rows && working {
+            working_row(cx)
+        } else {
+            waiting.map_or_else(
+                || div().into_any_element(),
+                |waiting| {
+                    div()
+                        .id("chat-waiting")
+                        .ui_observe_as(Facts::label(waiting.clone(), waiting.clone()))
+                        .type_small(cx)
+                        .text_color(cx.theme().muted_foreground)
+                        .child(waiting)
+                        .into_any_element()
+                },
+            )
+        };
+        return column().pb(px(gap)).child(child).into_any_element();
     };
     let open = weak
         .read_with(cx, |this, cx| this.is_open(index, cx))

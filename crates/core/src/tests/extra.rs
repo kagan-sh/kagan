@@ -46,6 +46,7 @@ async fn type_into(id: &ThreadId, number: Option<u32>, text: &str, cx: &mut Test
             id: id.clone(),
             text: text.into(),
             terminal: number,
+            attachments: Vec::new(),
         }),
         cx,
     )
@@ -181,6 +182,7 @@ async fn numbers_are_not_reused_and_close_ends_one(cx: &mut TestAppContext) {
                 id: id.clone(),
                 text: "x".into(),
                 terminal: Some(1),
+                attachments: Vec::new(),
             }),
             cx,
         )

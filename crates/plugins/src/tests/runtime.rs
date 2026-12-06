@@ -349,6 +349,7 @@ fn created_and_deleted_events_carry_the_project(cx: &mut TestAppContext) {
             parent_thread_id: None,
             quiet: false,
             lifecycle_owner_thread_id: None,
+            options: Vec::new(),
             metadata: None,
         })),
     )

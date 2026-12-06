@@ -1,25 +1,60 @@
 use std::collections::BTreeMap;
 
 use gpui_kit::{App, Global};
-use kg_domain::ThreadId;
+use kg_domain::{Attachment, ThreadId};
 
-// Each thread's prompt text while the app runs: the center drops a chat's box when it shows
-// another thread, so the draft waits here between visits (decisions 285 and 294).
+// Each thread's prompt while the app runs: the center drops a chat's box when it shows another
+// thread, so the draft waits here between visits (decisions 285 and 294).
 #[derive(Default)]
-struct Drafts(BTreeMap<ThreadId, String>);
+struct Drafts(BTreeMap<ThreadId, Draft>);
 
 impl Global for Drafts {}
 
-pub(super) fn of(thread: &ThreadId, cx: &App) -> Option<String> {
+#[derive(Clone, Default)]
+pub(super) struct Draft {
+    pub(super) text: String,
+    pub(super) attachments: Vec<Attachment>,
+}
+
+impl Draft {
+    fn empty(&self) -> bool {
+        self.text.is_empty() && self.attachments.is_empty()
+    }
+}
+
+pub(super) fn of(thread: &ThreadId, cx: &App) -> Option<Draft> {
     cx.try_global::<Drafts>()?.0.get(thread).cloned()
 }
 
 // A sent or cleared box holds nothing, so its thread leaves the map.
-pub(super) fn keep(thread: &ThreadId, text: String, cx: &mut App) {
+pub(super) fn keep(thread: &ThreadId, text: String, attachments: Vec<Attachment>, cx: &mut App) {
+    let draft = Draft { text, attachments };
     let drafts = cx.default_global::<Drafts>();
-    if text.is_empty() {
+    if draft.empty() {
         drafts.0.remove(thread);
     } else {
-        drafts.0.insert(thread.clone(), text);
+        drafts.0.insert(thread.clone(), draft);
+    }
+}
+
+// Typing changes only the words: the files kept with them are left in place rather than cloned
+// on every keystroke, which would copy as much as 80 MiB of payload per letter.
+pub(super) fn text(thread: &ThreadId, text: String, cx: &mut App) {
+    let drafts = cx.default_global::<Drafts>();
+    let Some(draft) = drafts.0.get_mut(thread) else {
+        if !text.is_empty() {
+            drafts.0.insert(
+                thread.clone(),
+                Draft {
+                    text,
+                    attachments: Vec::new(),
+                },
+            );
+        }
+        return;
+    };
+    draft.text = text;
+    if draft.empty() {
+        drafts.0.remove(thread);
     }
 }

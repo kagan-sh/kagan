@@ -145,14 +145,17 @@ pub(in crate::tests) fn starter_key_runs_hello(cx: &mut TestAppContext, window: 
     click(cx, window, "setting-row-plugin-dev.kagan.counter-lab-hello");
     assert_eq!(observed_label(cx, window, row).as_deref(), Some("Not set"));
     click(cx, window, &format!("{row}-key"));
-    cx.simulate_keystrokes(window, "secondary-shift-h");
+    cx.simulate_keystrokes(window, "f9");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1100));
+    cx.run_until_parked();
     wait_until(cx, |cx| {
         observed_label(cx, window, row)
             .is_some_and(|label| label != "Not set" && label != "Press a key")
     });
     click(cx, window, "settings-close");
     let before = hellos(cx);
-    cx.simulate_keystrokes(window, "secondary-shift-h");
+    cx.simulate_keystrokes(window, "f9");
     wait_until(cx, |cx| hellos(cx) > before);
 }
 
@@ -425,6 +428,7 @@ pub(in crate::tests) fn repo_thread(
         parent_thread_id: None,
         quiet: false,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     };
     let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
@@ -448,6 +452,7 @@ pub(in crate::tests) fn run_hidden_shell(cx: &mut TestAppContext) -> ThreadId {
         parent_thread_id: None,
         quiet: false,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     };
     let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));

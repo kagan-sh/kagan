@@ -321,6 +321,7 @@ fn space_answers_an_approval_as_a_person_and_synthetic_space_is_refused(cx: &mut
     let options = vec![InteractionOption {
         id: "yes".into(),
         label: "Yes".into(),
+        description: None,
         role: None,
     }];
     let asked = cx.update(|cx| {

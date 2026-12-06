@@ -143,7 +143,15 @@ pub(super) async fn delete(
     let ids = deleted
         .iter()
         .map(|(event, _)| event.thread_id.clone())
-        .collect();
+        .collect::<Vec<_>>();
+    let data_dir = this
+        .update(cx, |workspace, _| workspace.data_dir().to_path_buf())
+        .map_err(closed)?;
+    // A thread's copies go with the thread the person approved deleting; a copy that cannot be
+    // removed must not fail a delete that has already happened.
+    for id in &ids {
+        _ = std::fs::remove_dir_all(data_dir.join("attachments").join(&id.0));
+    }
     this.update(cx, |workspace, cx| forget_deleted(workspace, deleted, cx))
         .map_err(closed)?;
     Workspace::remove(this, folders, cx)?;

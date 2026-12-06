@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
-    CancelNotification, InitializeRequest, LoadSessionRequest, McpServer, NewSessionRequest,
-    RequestPermissionRequest, SessionNotification,
+    CancelNotification, ContentBlock, InitializeRequest, LoadSessionRequest, McpServer,
+    NewSessionRequest, RequestPermissionRequest, SessionNotification,
 };
 use agent_client_protocol::v1::{ActiveSession, SessionMessage, SessionSetup};
 use agent_client_protocol::{Agent, Channel, Client, Dispatch};
@@ -62,9 +62,12 @@ pub(super) enum AcpEvent {
         id: String,
         restored: Restored,
         options: Vec<ThreadOption>,
+        files: FileSupport,
     },
     /// Every mode and option the agent offers, whole.
     Options(Vec<ThreadOption>),
+    /// Every slash command the agent advertises, whole.
+    Commands(Vec<kg_domain::ThreadCommand>),
     Notice {
         severity: NoticeSeverity,
         text: String,
@@ -83,7 +86,7 @@ pub(super) enum AcpEvent {
     Permission {
         tool: kg_domain::ToolCall,
         options: Vec<kg_domain::InteractionOption>,
-        answer: async_channel::Sender<String>,
+        answer: async_channel::Sender<crate::workspace::Reply>,
     },
     TurnDone {
         outcome: TurnOutcome,
@@ -95,9 +98,15 @@ pub(super) enum AcpEvent {
     },
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) struct FileSupport {
+    pub(super) images: bool,
+    pub(super) embedded: bool,
+}
+
 #[derive(Debug)]
 pub(super) enum AcpCommand {
-    Prompt(String),
+    Prompt(Vec<ContentBlock>),
     Cancel,
     SetOption { option: String, value: String },
 }
@@ -249,6 +258,11 @@ async fn talk(
             .session_capabilities
             .system_prompt
             .is_some();
+        let capabilities = initialized.agent_capabilities.prompt_capabilities;
+        let files = FileSupport {
+            images: capabilities.image,
+            embedded: capabilities.embedded_context,
+        };
         let prompt = guard::prompt(note.as_deref(), advertised);
         let meta = guard::meta(note.as_deref());
         let new = async {
@@ -298,7 +312,7 @@ async fn talk(
             let (session, options) = new.await?;
             (session, Restored::New, options)
         };
-        Ok::<_, AcpError>((session, restored, options))
+        Ok::<_, AcpError>((session, restored, options, files))
     };
     let setup =
         match futures::future::select(Box::pin(handshake), Box::pin(executor.timer(STARTUP))).await
@@ -306,13 +320,14 @@ async fn talk(
             futures::future::Either::Left((result, _)) => result?,
             futures::future::Either::Right(_) => return Err(AcpError::Handshake(STARTUP)),
         };
-    let (mut session, restored, options) = setup;
+    let (mut session, restored, options, files) = setup;
     let id = session.session_id().to_string();
     if events
         .send(AcpEvent::Session {
             id,
             restored,
             options: options.list.clone(),
+            files,
         })
         .await
         .is_err()
@@ -415,7 +430,7 @@ async fn serve(
                 .await;
             }
             Step::Answer(answer) => asking.answered(answer),
-            Step::Command(AcpCommand::Prompt(text)) => session.send_prompt(text)?,
+            Step::Command(AcpCommand::Prompt(prompt)) => session.send_prompt_blocks(prompt)?,
             Step::Command(AcpCommand::Cancel) => {
                 session.connection().send_notification_to(
                     Agent,
@@ -437,7 +452,7 @@ async fn serve(
 enum Step {
     Update(Result<Box<SessionMessage>, agent_client_protocol::Error>),
     Command(AcpCommand),
-    Answer(Result<String, async_channel::RecvError>),
+    Answer(Result<crate::workspace::Reply, async_channel::RecvError>),
     Closed,
 }
 
@@ -521,6 +536,9 @@ async fn answer(
                     if options.changed(&update) {
                         send(events, AcpEvent::Options(options.list.clone())).await;
                     }
+                }
+                Some(map::Update::Commands(commands)) => {
+                    send(events, AcpEvent::Commands(commands)).await;
                 }
                 None => {
                     let name = map::name(&notification.update);

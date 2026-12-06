@@ -1,7 +1,6 @@
 use crate::theme::{SpaceStep, TypeScale as _, radius_md, space};
 
 mod appearance;
-mod automations;
 mod command;
 mod fonts;
 mod general;
@@ -10,7 +9,10 @@ mod installed;
 mod render;
 pub(in crate::kagan) use installed::update_outcome;
 mod keyboard;
+mod keymap_file;
 mod nav;
+mod open;
+pub(in crate::kagan) use open::{next_control, previous_control};
 mod pages;
 mod plugins;
 pub(super) mod project;
@@ -35,11 +37,11 @@ use kg_core::{Approval, Workspace};
 use kg_domain::{NotifyLevel, PluginId};
 use kg_plugins::PluginHost;
 
+use super::Kagan;
 use super::question;
 use super::rules::RulesEditor;
 use super::surface::mount_error;
 use super::variables::Variables;
-use super::{Kagan, OpenSettings};
 use crate::theme::ThemeState;
 use crate::ui_observe::UiObserveExt as _;
 
@@ -56,7 +58,9 @@ actions!(
         ActivateItem,
         NextItem,
         PreviousItem,
-        OpenSection
+        OpenSection,
+        NextControl,
+        PreviousControl
     ]
 );
 
@@ -77,6 +81,9 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("down", NextItem, Some(ITEM)),
         KeyBinding::new("up", PreviousItem, Some(ITEM)),
         KeyBinding::new("enter", OpenSection, Some(CONTEXT_SECTIONS)),
+        // Settings is a page: Tab walks it and never leaves it for the window's chrome.
+        KeyBinding::new("tab", NextControl, Some(CONTEXT)),
+        KeyBinding::new("shift-tab", PreviousControl, Some(CONTEXT)),
     ]
 }
 
@@ -111,6 +118,8 @@ pub(super) struct SettingsState {
     pub(super) query: Entity<InputState>,
     _query_watch: Subscription,
     pub(super) list: FocusHandle,
+    // The whole page: Tab keeps the keyboard inside it.
+    pub(super) page: FocusHandle,
     pub(super) branch_prefix: Entity<InputState>,
     _branch_watch: Subscription,
     pub(super) ui_font: Entity<FontSelect>,
@@ -189,6 +198,7 @@ impl SettingsState {
             query,
             _query_watch: watch,
             list: cx.focus_handle().tab_stop(true),
+            page: cx.focus_handle(),
             branch_prefix,
             _branch_watch: branch_watch,
             ui_font,
@@ -225,65 +235,6 @@ pub(super) fn watch(prefs: &Entity<Prefs>, cx: &mut Context<Kagan>) -> [Subscrip
 }
 
 impl Kagan {
-    pub(super) fn toggle_settings(
-        &mut self,
-        _: &OpenSettings,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.in_settings() {
-            self.leave_settings(window, cx);
-        } else {
-            self.open_settings(window, cx);
-        }
-    }
-
-    pub(crate) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.in_settings() {
-            self.screen.remember_center(window, cx);
-        }
-        self.open_center(super::screen::Center::Settings, window, cx);
-        self.dismiss_thread_menus(cx);
-        window.focus(&self.focus, cx);
-        self.sync_panels_keeping_widths(window, cx);
-        plugins::sync(&mut self.settings.drafts, window, cx);
-        let rules = self.settings.rules.clone();
-        rules.update(cx, |editor, cx| editor.refresh(window, cx));
-        // A hand edit of the variables file is only seen by a reload, so Settings reads it on open.
-        let variables = self.settings.variables.clone();
-        variables.update(cx, super::variables::Variables::reload);
-        for (id, _) in pages::plugin_entries(cx) {
-            self.mount_settings_view(&id, window, cx);
-        }
-    }
-
-    pub(super) fn manage_plugins(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_settings(window, cx);
-        self.select_section(Category::Installed, window, cx);
-    }
-
-    pub(super) fn close_settings(
-        &mut self,
-        _: &CloseSettings,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.leave_settings(window, cx);
-    }
-
-    pub(super) fn leave_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.in_settings() {
-            return;
-        }
-        ThemeState::global(cx).update(cx, ThemeState::end_preview);
-        self.stop_recording();
-        let work = self.screen.shown().clone();
-        self.open_center(super::screen::Center::Work(work), window, cx);
-        self.announce_questions(window, cx);
-        self.return_focus(super::screen::FocusReturn::Center, window, cx);
-        cx.notify();
-    }
-
     pub(super) fn reconcile_plugin_views(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         plugins::sync(&mut self.settings.drafts, window, cx);
         let entries = pages::plugin_entries(cx);
@@ -467,20 +418,12 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
         .approvals()
         .cloned()
         .collect();
-    let entity = cx.entity();
-    let weak = entity.downgrade();
+    let weak = cx.weak_entity();
     let cards: Vec<AnyElement> = approvals
         .iter()
         .map(|approval| {
-            question::card(
-                question::Question::standalone(approval),
-                None,
-                &entity,
-                &weak,
-                window,
-                cx,
-            )
-            .into_any_element()
+            question::card(question::Question::standalone(approval), &weak, window, cx)
+                .into_any_element()
         })
         .collect();
     // Questions is the first child only while a question waits; a new approval scrolls to the top.
@@ -525,6 +468,7 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
         .vertical_scrollbar(&kagan.settings.scroll);
     v_flex()
         .size_full()
+        .track_focus(&kagan.settings.page)
         .child(
             div()
                 .px(px(space(SpaceStep::Xl, cx)))
@@ -591,6 +535,13 @@ fn settings_header(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
                 }),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+impl SettingsState {
+    pub(crate) fn section_key(&self) -> String {
+        self.section.key()
+    }
 }
 
 #[cfg(test)]

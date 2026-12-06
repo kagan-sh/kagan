@@ -1,0 +1,146 @@
+//! The things a prompt names with `@`: files and folders in the thread's folder, and threads or
+//! projects by id. Read from the text as it is sent, so a queued message and a restart keep them.
+
+use std::path::{Component, Path};
+
+use agent_client_protocol::v1::schema::{ContentBlock, ResourceLink};
+use kg_domain::{MentionOf, ThreadId};
+
+/// What one `@` token named.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Target {
+    File(String),
+    Folder(String),
+    Thread(String),
+    Project(String),
+}
+
+/// One thing the agent receives beside the words: a `file://` or `kg://` address, the title a
+/// person reads, and, for a thread or project, the command that reads it.
+#[derive(Clone, Debug)]
+pub(super) struct Mention {
+    pub(super) name: String,
+    pub(super) title: String,
+    pub(super) uri: String,
+    pub(super) description: Option<String>,
+    /// None for a file, which the message records as a file of its own.
+    pub(super) of: Option<MentionOf>,
+}
+
+impl Mention {
+    pub(super) fn block(&self) -> ContentBlock {
+        ContentBlock::ResourceLink(
+            ResourceLink::new(self.name.clone(), self.uri.clone())
+                .title(self.title.clone())
+                .description(self.description.clone()),
+        )
+    }
+
+    pub(super) fn attachment(&self) -> kg_domain::Attachment {
+        match self.of {
+            None => kg_domain::Attachment::File {
+                name: self.title.clone(),
+                uri: self.uri.clone(),
+                mime_type: None,
+                size: 0,
+            },
+            Some(of) => kg_domain::Attachment::Mention {
+                of,
+                name: self.name.clone(),
+                uri: self.uri.clone(),
+            },
+        }
+    }
+}
+
+/// Every thing a prompt names, in the order the words first name it. A token that names nothing
+/// here stays words: kagan never guesses.
+pub(super) fn find(folder: &Path, text: &str) -> Vec<Target> {
+    let mut found: Vec<Target> = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('@') {
+        let before = &rest[..at];
+        let boundary = before
+            .chars()
+            .next_back()
+            .is_none_or(|ch| ch.is_whitespace() || matches!(ch, '(' | '[' | '{'));
+        rest = &rest[at + 1..];
+        if !boundary {
+            continue;
+        }
+        let Some((token, after)) = token(rest) else {
+            continue;
+        };
+        rest = after;
+        let Some(target) = resolve(folder, token) else {
+            continue;
+        };
+        if !found.contains(&target) {
+            found.push(target);
+        }
+    }
+    found
+}
+
+/// The token a `@` starts, and the text after it. A quoted token may hold spaces; a bare one ends
+/// at whitespace.
+fn token(text: &str) -> Option<(&str, &str)> {
+    if let Some(quoted) = text.strip_prefix('"') {
+        let end = quoted.find('"')?;
+        return Some((&quoted[..end], &quoted[end + 1..]));
+    }
+    let end = text
+        .char_indices()
+        .find(|(_, ch)| ch.is_whitespace())
+        .map_or(text.len(), |(index, _)| index);
+    (end > 0).then(|| (&text[..end], &text[end..]))
+}
+
+fn resolve(folder: &Path, token: &str) -> Option<Target> {
+    resolve_exact(folder, token).or_else(|| {
+        // A sentence ends a mention with a comma or a full stop; the thing is the token without it.
+        let trimmed = token.trim_end_matches([',', '.', ';', ':', ')', ']', '}']);
+        (trimmed != token)
+            .then(|| resolve_exact(folder, trimmed))
+            .flatten()
+    })
+}
+
+fn resolve_exact(folder: &Path, token: &str) -> Option<Target> {
+    if let Some(id) = token.strip_prefix("thread:") {
+        return ThreadId(id.to_owned())
+            .plain()
+            .then(|| Target::Thread(id.into()));
+    }
+    if let Some(id) = token.strip_prefix("project:") {
+        return plain(id).then(|| Target::Project(id.into()));
+    }
+    let path = Path::new(token);
+    let inside = path
+        .components()
+        .all(|part| matches!(part, Component::Normal(_) | Component::CurDir));
+    if !inside {
+        return None;
+    }
+    let file = folder.join(path);
+    let path = path.to_string_lossy().into_owned();
+    if file.is_file() {
+        Some(Target::File(path))
+    } else if file.is_dir() {
+        Some(Target::Folder(path))
+    } else {
+        None
+    }
+}
+
+// A project id is a plain identifier: kagan's own prefix and the letters and digits after it.
+fn plain(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
+}
+
+#[cfg(test)]
+#[path = "mention_test.rs"]
+mod tests;

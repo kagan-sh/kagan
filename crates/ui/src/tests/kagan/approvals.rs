@@ -37,6 +37,7 @@ fn synthetic_input_cannot_answer_an_approval(cx: &mut TestAppContext) {
     let options = vec![InteractionOption {
         id: "yes".into(),
         label: "Yes".into(),
+        description: None,
         role: None,
     }];
     let asked = cx.update(|cx| {
@@ -77,6 +78,7 @@ fn unrelated_input_succeeds_once_while_an_approval_waits(cx: &mut TestAppContext
     let options = vec![InteractionOption {
         id: "yes".into(),
         label: "Yes".into(),
+        description: None,
         role: None,
     }];
     let _asked = cx.update(|cx| {
@@ -131,6 +133,7 @@ fn an_answer_attempt_fails_and_leaves_the_approval_waiting(cx: &mut TestAppConte
     let options = vec![InteractionOption {
         id: "yes".into(),
         label: "Yes".into(),
+        description: None,
         role: None,
     }];
     let asked = cx.update(|cx| {
@@ -211,11 +214,13 @@ fn an_approval_card_shows_its_parts_and_cancels(cx: &mut TestAppContext) {
         InteractionOption {
             id: InteractionOption::DECLINE.into(),
             label: "Cancel".into(),
+            description: None,
             role: Some(kg_domain::OptionRole::Safe),
         },
         InteractionOption {
             id: InteractionOption::APPROVE.into(),
             label: "Install".into(),
+            description: None,
             role: None,
         },
     ];
@@ -285,6 +290,7 @@ fn an_approval_with_no_powers_says_what_the_plugin_cannot_do(cx: &mut TestAppCon
     let options = vec![InteractionOption {
         id: InteractionOption::DECLINE.into(),
         label: "Cancel".into(),
+        description: None,
         role: Some(kg_domain::OptionRole::Safe),
     }];
     let detail = ApprovalDetail {
@@ -333,11 +339,13 @@ fn an_approval_can_be_answered(cx: &mut TestAppContext) {
         InteractionOption {
             id: "yes".into(),
             label: "Yes".into(),
+            description: None,
             role: None,
         },
         InteractionOption {
             id: "no".into(),
             label: "No".into(),
+            description: None,
             role: None,
         },
     ];

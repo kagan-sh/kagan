@@ -2,19 +2,20 @@ use super::chord;
 use crate::kagan::screen_read;
 
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
-use gpui_kit::{AppContext as _, ElementId, TestAppContext, px, size};
+use gpui_kit::{AppContext as _, ElementId, TestAppContext, point, px, size};
 use kg_core::Workspace;
 use kg_domain::{
     EnvironmentSpec, InteractionOption, Op, OpResult, PreferenceOp, ProjectId, Run, ThreadId,
     ThreadOp, Visibility,
 };
+use std::time::Duration;
 
-use crate::kagan::{ArchiveThread, TogglePinned};
+use crate::kagan::{ArchiveThread, FocusLatestToast, TogglePinned};
 
 use super::{
-    click, disabled, focused_of, highlighted_at, label, open, open_with_plugins, point_at,
-    press_key, quad_at_row, role_of, row_top, run_program, run_shell, set_preference, shell, shows,
-    thread_record, value_of, wait_until,
+    bounds_of, click, disabled, focused_name, focused_of, highlighted_at, hover_to, label, open,
+    open_with_plugins, point_at, press_key, quad_at_row, repo_thread, role_of, row_top,
+    run_program, run_shell, set_preference, shell, shows, thread_record, value_of, wait_until,
 };
 
 #[gpui_kit::test]
@@ -120,6 +121,7 @@ pub(in crate::tests) fn run_owned(cx: &mut TestAppContext, owner: &ThreadId) -> 
         parent_thread_id: None,
         quiet: false,
         lifecycle_owner_thread_id: Some(owner.clone()),
+        options: Vec::new(),
         metadata: None,
     };
     let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
@@ -259,6 +261,7 @@ fn a_question_on_the_open_thread_appears_in_the_window(cx: &mut TestAppContext) 
     let option = InteractionOption {
         id: "yes".into(),
         label: "Yes".into(),
+        description: None,
         role: None,
     };
     let _asked = cx.update(|cx| Workspace::ask(&id, "Ship the change?".into(), vec![option], cx));
@@ -726,4 +729,377 @@ fn idle_chat(cx: &mut TestAppContext, data: &std::path::Path) -> ThreadId {
     let _ = cx.foreground_executor().block_test(read);
     cx.run_until_parked();
     id
+}
+
+// A toast is content-sized up to 380 points, in the center's top-right corner, clear of the
+// right panel that owns the window's right edge.
+#[gpui_kit::test]
+fn a_toast_is_compact_and_sits_in_the_centers_corner(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    let id = run_titled(cx, "A short title");
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    let toast = bounds_of(cx, window, "toast");
+    assert!(
+        toast.size.width.as_f32() <= 380.5,
+        "width {}",
+        toast.size.width
+    );
+    assert!(
+        toast.size.width.as_f32() <= 320.,
+        "a short title makes a short card: {}",
+        toast.size.width
+    );
+    let center = bounds_of(cx, window, "center");
+    let toast_right = (toast.origin.x + toast.size.width).as_f32();
+    let center_right = (center.origin.x + center.size.width).as_f32();
+    assert!(
+        toast_right <= center_right + 0.5,
+        "toast {toast_right} center {center_right}"
+    );
+    assert!(
+        (toast.origin.y - center.origin.y).as_f32() <= 20.,
+        "the top inset: {}",
+        (toast.origin.y - center.origin.y).as_f32()
+    );
+    if shows(cx, window, "right-sidebar") {
+        let right = bounds_of(cx, window, "right-sidebar");
+        assert!(
+            toast_right <= right.origin.x.as_f32() + 0.5,
+            "toast {toast_right} right panel {}",
+            right.origin.x
+        );
+    }
+
+    let long =
+        "A title that is far too long to fit in one compact toast, and it keeps going".repeat(3);
+    let id = run_titled(cx, &long);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    let toast = bounds_of(cx, window, "toast");
+    assert!(
+        toast.size.width.as_f32() <= 380.5,
+        "a long title is capped: {}",
+        toast.size.width
+    );
+    assert_eq!(
+        label(cx, window, "toast-message"),
+        format!("Archived “{long}”"),
+        "the whole title is the message's name and tooltip"
+    );
+}
+
+#[gpui_kit::test]
+fn three_toasts_stack_and_the_fourth_drops_the_oldest(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    for number in 1..=4 {
+        let title = format!("Stacked toast {number}");
+        let id = run_titled(cx, &title);
+        click(cx, window, &format!("thread-{}", id.0));
+        cx.dispatch_action(window, ArchiveThread);
+        wait_until(cx, |cx| {
+            toast_messages(cx, window)
+                .iter()
+                .any(|message| message.contains(&title))
+        });
+    }
+    let messages = toast_messages(cx, window);
+    assert_eq!(messages.len(), 3, "{messages:?}");
+    assert!(
+        !messages
+            .iter()
+            .any(|message| message.contains("Stacked toast 1")),
+        "the oldest dropped: {messages:?}"
+    );
+    assert_eq!(
+        value_of(cx, window, "toast-message").as_deref(),
+        Some("Archived “Stacked toast 4”"),
+        "the newest is nearest the corner"
+    );
+}
+
+#[gpui_kit::test]
+fn an_undo_toast_lasts_its_ten_second_window(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    cx.executor().advance_clock(Duration::from_secs(9));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "toast"), "the undo window is ten seconds");
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "toast"));
+}
+
+#[gpui_kit::test]
+fn a_toast_waits_under_the_pointer(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_titled(cx, "Held toast");
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    let center = bounds_of(cx, window, "toast").center();
+    hover_to(cx, window, center);
+    cx.executor().advance_clock(Duration::from_secs(11));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "toast"), "the pointer keeps it");
+    hover_to(cx, window, point(px(2.), px(2.)));
+    cx.executor().advance_clock(Duration::from_secs(11));
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "toast"));
+}
+
+#[gpui_kit::test]
+fn the_keyboard_focuses_the_latest_toast_and_escape_gives_it_back(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    cx.dispatch_action(window, crate::kagan::FocusSidebar);
+    wait_until(cx, |cx| focused_name(cx, window).is_some());
+    let before = focused_name(cx, window);
+    cx.dispatch_action(window, FocusLatestToast);
+    wait_until(cx, |cx| focused_of(cx, window, "toast-stack") == Some(true));
+    cx.executor().advance_clock(Duration::from_secs(11));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "toast"), "the keyboard holds it");
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "toast"));
+    assert_eq!(
+        focused_name(cx, window),
+        before,
+        "the keyboard returns where it was"
+    );
+}
+
+// An inactive window withholds the focus-out event, so the stack reads its hold each frame: a
+// toast shown after the keyboard leaves still expires.
+#[gpui_kit::test]
+fn a_toast_expires_after_the_keyboard_leaves_the_stack(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    cx.dispatch_action(window, FocusLatestToast);
+    wait_until(cx, |cx| focused_of(cx, window, "toast-stack") == Some(true));
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "toast"));
+    show_a_plain_toast(cx, window);
+    cx.executor().advance_clock(Duration::from_secs(6));
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, "toast"),
+        "the hold left with the keyboard"
+    );
+}
+
+// Archived draws Close and its search field in the corner the stack uses, so the stack starts
+// under them.
+#[gpui_kit::test]
+fn a_toast_stays_off_the_archived_pages_close_and_search(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, "archived-search"));
+    let toast = bounds_of(cx, window, "toast");
+    assert!(
+        !toast.intersects(&bounds_of(cx, window, "archived-close")),
+        "the toast is over Close: {toast:?}"
+    );
+    assert!(
+        !toast.intersects(&bounds_of(cx, window, "archived-search")),
+        "the toast is over the search field: {toast:?}"
+    );
+    assert_below_the_band(cx, window, &toast, &["archived-close", "archived-search"]);
+}
+
+// A toast that settled before a screen switch is not left at the old screen's top: the frame the
+// click draws has no measured band yet, so it draws no card, and the next frame places it.
+#[gpui_kit::test]
+fn a_settled_toast_follows_the_archived_band(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    // The click's own frame, before the archived list's load repaints: the band is still unmeasured.
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::click(window, &ElementId::Name("archived".into()), cx)
+            .expect("an archived row");
+    })
+    .unwrap();
+    assert!(shows(cx, window, "archived-search"), "the page opened");
+    if let Some(toast) = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_registry::bounds(window, "toast")
+        })
+        .unwrap()
+    {
+        let close = bounds_of(cx, window, "archived-close");
+        let search = bounds_of(cx, window, "archived-search");
+        assert!(
+            !toast.intersects(&close) && !toast.intersects(&search),
+            "no card waits on the switch frame's controls: {toast:?}"
+        );
+    }
+    cx.run_until_parked();
+    let toast = bounds_of(cx, window, "toast");
+    assert_below_the_band(cx, window, &toast, &["archived-close", "archived-search"]);
+}
+
+// Skills wraps its hint above the toolbar in the corner the stack uses, so the stack starts under
+// the toolbar at the narrow center a shown thread leaves.
+#[gpui_kit::test]
+fn a_toast_stays_off_the_skills_toolbar(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    cx.simulate_window_resize(window, size(px(1120.), px(720.)));
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.show_skills(window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    show_a_plain_toast(cx, window);
+    let toast = bounds_of(cx, window, "toast");
+    assert!(
+        bounds_of(cx, window, "center").size.width.as_f32() < 520.,
+        "the narrow center: {}",
+        bounds_of(cx, window, "center").size.width
+    );
+    for control in [
+        "skills-search",
+        "skills-filter",
+        "skills-sort",
+        "skills-new",
+    ] {
+        assert!(
+            !toast.intersects(&bounds_of(cx, window, control)),
+            "the toast {toast:?} is over {control} {:?}",
+            bounds_of(cx, window, control)
+        );
+    }
+    assert_below_the_band(
+        cx,
+        window,
+        &toast,
+        &[
+            "skills-search",
+            "skills-filter",
+            "skills-sort",
+            "skills-new",
+        ],
+    );
+}
+
+// A review draws its header, then the file bar and the file list's bar in the same corner.
+#[gpui_kit::test]
+fn a_toast_stays_off_the_reviews_file_bar(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    cx.simulate_window_resize(window, size(px(1120.), px(720.)));
+    repo_thread(cx, window, data.path());
+    wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
+    click(cx, window, "change-notes.txt");
+    wait_until(cx, |cx| shows(cx, window, "review"));
+    show_a_plain_toast(cx, window);
+    let toast = bounds_of(cx, window, "toast");
+    for control in [
+        "review-close",
+        "review-file-bar",
+        "review-tree-bar",
+        "review-filter",
+        "review-find",
+        "review-prev-file",
+        "review-next-file",
+    ] {
+        assert!(
+            !toast.intersects(&bounds_of(cx, window, control)),
+            "the toast {toast:?} is over {control} {:?}",
+            bounds_of(cx, window, control)
+        );
+    }
+    assert_below_the_band(
+        cx,
+        window,
+        &toast,
+        &["review-close", "review-file-bar", "review-tree-bar"],
+    );
+}
+
+// A placement that clears each control at zero can still be above the band; the stack starts
+// under its lowest control.
+fn assert_below_the_band(
+    cx: &mut TestAppContext,
+    window: gpui_kit::AnyWindowHandle,
+    toast: &gpui_kit::Bounds<gpui_kit::Pixels>,
+    band: &[&str],
+) {
+    let lowest = band
+        .iter()
+        .map(|name| bounds_of(cx, window, name))
+        .map(|bounds| (bounds.origin.y + bounds.size.height).as_f32())
+        .fold(0., f32::max);
+    let gap = cx.update(|cx| crate::theme::space(crate::theme::SpaceStep::Sm, cx));
+    assert!(
+        toast.origin.y.as_f32() >= lowest + gap,
+        "the stack starts {gap} under the band: {toast:?} lowest {lowest}"
+    );
+}
+
+// A key with nothing to act on says why, and that is a plain toast on any screen.
+fn show_a_plain_toast(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) {
+    cx.simulate_keystrokes(window, &chord("NextThreadNeedingYou"));
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+}
+
+// A toast holding one of the archive titles, in the order they stack: newest first.
+fn toast_messages(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) -> Vec<String> {
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::snapshots(window)
+            .into_iter()
+            .filter(|element| {
+                element.path.last().is_some_and(|id| match id {
+                    ElementId::Name(name) => name.starts_with("toast-message"),
+                    _ => false,
+                })
+            })
+            .filter_map(|element| element.value.as_deref().map(str::to_owned))
+            .collect()
+    })
+    .unwrap()
+}
+
+fn run_titled(cx: &mut TestAppContext, title: &str) -> ThreadId {
+    let run = Run {
+        link: kg_domain::Link::Terminal,
+        project_id: ProjectId("prj_kagan".into()),
+        program: shell().into(),
+        title: Some(title.into()),
+        environment: EnvironmentSpec::Personal,
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        metadata: None,
+    };
+    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let OpResult::Thread(thread) = cx.foreground_executor().block_test(task).unwrap() else {
+        panic!("thread");
+    };
+    cx.run_until_parked();
+    thread.id
 }

@@ -226,11 +226,13 @@ fn a_worktree_can_start_from_another_local_branch(cx: &mut TestAppContext) {
     let (repo, project) = committed_repo(cx, data.path());
     let (base, base_commit, topic) = other_branch(&repo);
     click(cx, window, &format!("project-new-{}", project.id.0));
+    scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "branch-from"));
     assert_eq!(
         label(cx, window, "branch-from"),
         format!("Branch from: {base}")
     );
+    scroll_form_to_end(cx, window);
     click(cx, window, "branch-from");
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "branch-pick-topic"));
@@ -238,6 +240,7 @@ fn a_worktree_can_start_from_another_local_branch(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!shows(cx, window, "branch-pick-topic"));
     assert!(shows(cx, window, "folder-worktree"));
+    scroll_form_to_end(cx, window);
     click(cx, window, "branch-from");
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "branch-pick-topic"));
@@ -268,6 +271,7 @@ fn the_project_folder_can_check_out_another_local_branch(cx: &mut TestAppContext
     click(cx, window, &format!("project-new-{}", project.id.0));
     wait_until(cx, |cx| shows(cx, window, "folder-project"));
     click(cx, window, "folder-project");
+    scroll_form_to_end(cx, window);
     click(cx, window, "branch-from");
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "branch-checkout"));
@@ -299,6 +303,7 @@ fn a_dirty_project_folder_stays_on_its_branch(cx: &mut TestAppContext) {
     click(cx, window, &format!("project-new-{}", project.id.0));
     wait_until(cx, |cx| shows(cx, window, "folder-project"));
     click(cx, window, "folder-project");
+    scroll_form_to_end(cx, window);
     click(cx, window, "branch-from");
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "branch-block"));
@@ -338,7 +343,9 @@ fn escape_closes_the_branch_menu_before_the_start_screen(cx: &mut TestAppContext
     let (repo, project) = committed_repo(cx, data.path());
     let _ = other_branch(&repo);
     click(cx, window, &format!("project-new-{}", project.id.0));
+    scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "branch-from"));
+    scroll_form_to_end(cx, window);
     click(cx, window, "branch-from");
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "branch-pick-topic"));
@@ -350,16 +357,18 @@ fn escape_closes_the_branch_menu_before_the_start_screen(cx: &mut TestAppContext
     cx.run_until_parked();
     assert!(!shows(cx, window, "folder-worktree"));
     click(cx, window, &format!("project-new-{}", project.id.0));
+    scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "branch-from"));
     click(cx, window, "folder-project");
-    click(cx, window, "branch-from");
     scroll_form_to_end(cx, window);
+    click(cx, window, "branch-from");
     wait_until(cx, |cx| shows(cx, window, "branch-current"));
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
     assert!(!shows(cx, window, "branch-current"));
     assert!(shows(cx, window, "folder-project"));
     click(cx, window, "folder-worktree");
+    scroll_form_to_end(cx, window);
     click(cx, window, "branch-from");
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "branch-pick-topic"));

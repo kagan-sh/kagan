@@ -5,13 +5,14 @@ set -eu
 cd "$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
 
 usage() {
-  echo "usage: sh scripts/smoke.sh [--binary <path>] [--keep] [--strict] [--visible]"
+  echo "usage: sh scripts/smoke.sh [--binary <path>] [--keep] [--strict] [--visible] [--no-keyboard]"
 }
 
 binary=target/debug/kg
 mode=--offscreen
 keep=0
 strict=0
+keyboard=1
 while [ $# -gt 0 ]; do
   case $1 in
     --binary)
@@ -29,6 +30,10 @@ while [ $# -gt 0 ]; do
       ;;
     --strict)
       strict=1
+      shift
+      ;;
+    --no-keyboard)
+      keyboard=0
       shift
       ;;
     --help)
@@ -155,6 +160,17 @@ while alive; do
   sleep 1
 done
 app=
+
+if [ "$keyboard" -eq 1 ]; then
+  command -v python3 >/dev/null 2>&1 || {
+    echo "smoke: python3 is needed for the keyboard-only harness; pass --no-keyboard to skip it" >&2
+    exit 1
+  }
+  if ! python3 scripts/keyboard.py --binary "$binary"; then
+    echo "smoke: the keyboard-only harness failed" >&2
+    exit 1
+  fi
+fi
 
 echo "smoke: ok"
 echo "smoke: snapshot $snapshot"

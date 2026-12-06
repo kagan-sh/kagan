@@ -2,13 +2,15 @@ use std::path::Path;
 
 use gpui_kit::TestAppContext;
 use kg_core::Workspace;
-use kg_domain::{KeymapOp, Op, OpResult, Plugin, PluginId, PluginOp};
+use kg_domain::{KeymapOp, Op, OpError, OpResult, Plugin, PluginId, PluginOp};
 use serde_json::{Value, json};
 
-use super::{aria_label, keyboard_with_navigator, keycap, nav, nav_note, plugin_keys, run_op};
+use super::{
+    aria_label, keyboard_with_navigator, keycap, nav, nav_note, plugin_keys, run_op, try_op,
+};
 use crate::tests::kagan::{
     NAVIGATOR, chord, click, focused_of, open, open_with_plugins_then, plugin_log, present,
-    press_key, shows, wait_until,
+    press_key, pressed, shows, wait_until,
 };
 
 pub(in crate::tests) const TWIN: &str = "dev.kagan.twin";
@@ -19,7 +21,7 @@ pub(in crate::tests) fn install_twin(data: &Path) {
     std::fs::create_dir_all(&root).unwrap();
     let manifest = json!({
         "id": TWIN, "name": "Twin", "version": "1.0.0", "kagan": ">=0.1.0", "entry": "main.js",
-        "commands": [{ "id": "echo", "title": "Echo", "key": "secondary-shift-y" }]
+        "commands": [{ "id": "echo", "title": "Echo", "key": "secondary-alt-y" }]
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
     std::fs::write(
@@ -52,18 +54,51 @@ fn two_plugins_that_want_one_key_both_say_so(cx: &mut TestAppContext) {
         aria_label(cx, window, &format!("setting-row-plugin-{TWIN}-echo-note")),
         Some(format!(
             "{} is already used by Show in Navigator.",
-            keycap("secondary-shift-y")
+            keycap("secondary-alt-y")
         ))
     );
     click(cx, window, &format!("setting-row-plugin-{NAVIGATOR}-show"));
     assert_eq!(
         aria_label(cx, window, &nav("show")),
-        Some(keycap("secondary-shift-y"))
+        Some(keycap("secondary-alt-y"))
     );
     assert_eq!(
         nav_note(cx, window, "show").as_deref(),
         Some("Echo in Twin also wants this key.")
     );
+}
+
+#[gpui_kit::test]
+fn a_built_in_cannot_take_a_plugin_command_key(cx: &mut TestAppContext) {
+    let (_window, _data) = keyboard_with_navigator(cx);
+    let refused = try_op(
+        cx,
+        Op::Keymap(KeymapOp::Set {
+            action: "NewThread".into(),
+            key: "secondary-alt-y".into(),
+            reset: false,
+            replace: false,
+        }),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(refused, OpError::Conflict(ref owner) if owner == &format!("{NAVIGATOR}:show")),
+        "{refused}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_saved_plugin_key_offers_reset(cx: &mut TestAppContext) {
+    let (window, _data) = keyboard_with_navigator(cx);
+    click(cx, window, &format!("setting-row-plugin-{NAVIGATOR}-show"));
+    click(cx, window, &format!("{}-key", nav("show")));
+    cx.simulate_keystrokes(window, "f3");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1100));
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        present(cx, window, &format!("{}-reset", nav("show")))
+    });
 }
 
 #[gpui_kit::test]
@@ -73,6 +108,8 @@ fn a_key_the_program_needs_is_not_saved(cx: &mut TestAppContext) {
     for key in ["a", "ctrl-c"] {
         click(cx, window, &format!("{}-key", nav("probe")));
         cx.simulate_keystrokes(window, key);
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(1100));
         cx.run_until_parked();
         assert_eq!(
             aria_label(cx, window, &nav("probe")).as_deref(),
@@ -112,7 +149,7 @@ fn every_plugin_command_has_a_keyboard_row_and_a_clash_shows_on_both(cx: &mut Te
     click(cx, window, &format!("setting-row-plugin-{NAVIGATOR}-show"));
     assert_eq!(
         aria_label(cx, window, &nav("show")),
-        Some(keycap("secondary-shift-y"))
+        Some(keycap("secondary-alt-y"))
     );
     assert_eq!(
         aria_label(cx, window, &format!("{}-key", nav("show"))).as_deref(),
@@ -167,23 +204,27 @@ fn a_plugin_command_binds_in_settings_and_its_key_runs_it(cx: &mut TestAppContex
 
     // A key Show already has is not saved, and the row says who has it.
     click(cx, window, &format!("{}-key", nav("probe")));
-    cx.simulate_keystrokes(window, "secondary-shift-y");
+    cx.simulate_keystrokes(window, &pressed("secondary-alt-y"));
     wait_until(cx, |cx| nav_note(cx, window, "probe").is_some());
     assert_eq!(
         nav_note(cx, window, "probe"),
-        Some(format!(
-            "{} is already used by Show in Navigator.",
-            keycap("secondary-shift-y")
-        ))
+        Some(
+            "Show in Navigator is a plugin command. Change or remove its key on its row first."
+                .to_owned()
+        )
+    );
+    assert!(
+        !present(cx, window, &format!("{}-replace", nav("probe"))),
+        "a plugin command key offered Replace"
     );
     assert_eq!(plugin_keys(cx)[format!("{NAVIGATOR}:probe")], Value::Null);
 
     click(cx, window, &format!("{}-key", nav("probe")));
     cx.simulate_keystrokes(window, "f8");
     wait_until(cx, |cx| {
-        aria_label(cx, window, &nav("probe")) == Some(keycap("f8"))
+        plugin_keys(cx)[format!("{NAVIGATOR}:probe")] == "f8"
     });
-    assert_eq!(plugin_keys(cx)[format!("{NAVIGATOR}:probe")], "f8");
+    assert_eq!(aria_label(cx, window, &nav("probe")), Some(keycap("f8")));
     assert_eq!(nav_note(cx, window, "probe"), None);
 
     click(cx, window, "settings-close");
@@ -228,6 +269,9 @@ fn change_on_a_review_shortcut_saves_it_under_its_keymap_name(cx: &mut TestAppCo
     click(cx, window, "setting-row-NextChange");
     click(cx, window, "shortcut-NextChange-key");
     cx.simulate_keystrokes(window, "f9");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1100));
+    cx.run_until_parked();
     wait_until(cx, |cx| {
         aria_label(cx, window, "shortcut-NextChange") == Some(keycap("f9"))
     });
@@ -235,7 +279,7 @@ fn change_on_a_review_shortcut_saves_it_under_its_keymap_name(cx: &mut TestAppCo
     let OpResult::Setting(keys) = cx.foreground_executor().block_test(get).unwrap() else {
         panic!("the keymap")
     };
-    assert_eq!(keys["shared"]["NextHunk"], "f9");
+    assert_eq!(keys["bindings"]["review"]["NextHunk"], "f9");
     assert_eq!(aria_label(cx, window, "setting-row-NextChange-note"), None);
 }
 
@@ -258,6 +302,9 @@ fn the_key_button_keeps_focus_while_it_waits_and_after(cx: &mut TestAppContext) 
     assert_eq!(aria_label(cx, window, &button).as_deref(), Some("Cancel"));
     assert_eq!(focused_of(cx, window, &button), Some(true));
     cx.simulate_keystrokes(window, "f8");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1100));
+    cx.run_until_parked();
     wait_until(cx, |cx| {
         aria_label(cx, window, &button).as_deref() == Some("Change")
     });
@@ -311,6 +358,7 @@ fn a_saved_key_wins_over_a_plugin_installed_later(cx: &mut TestAppContext) {
             action: format!("{ZZ}:run"),
             key: "f8".into(),
             reset: false,
+            replace: false,
         }),
     );
     // aa sorts first, and its manifest asks for the same key.

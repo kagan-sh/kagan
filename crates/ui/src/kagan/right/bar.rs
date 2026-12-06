@@ -29,7 +29,7 @@ pub(super) fn tab_body(
     let id = tab.id();
     let body = match tab {
         Tab::Questions => Some(kagan.render_needs(window, cx).into_any_element()),
-        Tab::Changes => Some(kagan.render_changes(cx).into_any_element()),
+        Tab::Changes => Some(kagan.render_changes(window, cx).into_any_element()),
         Tab::Details => Some(kagan.render_details(cx)),
         Tab::Browser => return Some(kagan.render_browser(cx)),
         Tab::Terminal(number) => {
@@ -76,7 +76,7 @@ pub(super) fn tab_bar(
             let width = tab_width(title, &tab, window, cx);
             tabs.push((
                 tab.clone(),
-                built_in_tab(&tab, title, selected, window, cx),
+                built_in_tab(kagan, &tab, title, selected, window, cx),
                 width,
             ));
         }
@@ -128,7 +128,9 @@ pub(super) fn tab_bar(
         )
         .child(overflow_button(kagan, cx))
         .child(plus_button(kagan, cx))
-        .when(kagan.panes.right, |bar| bar.child(full_button(kagan, cx)))
+        .when(kagan.panes.right, |bar| {
+            bar.child(full_button(kagan, window, cx))
+        })
         .into_any_element()
 }
 
@@ -203,15 +205,17 @@ fn run(widths: &[f32], room: f32, chosen: Option<usize>, cx: &App) -> std::ops::
     start..end.max(start + usize::from(start < widths.len()))
 }
 
-fn full_button(kagan: &Kagan, cx: &mut Context<Kagan>) -> impl IntoElement {
+fn full_button(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> impl IntoElement {
     let (icon, label) = match kagan.right.fill {
         Fill::Column => (IconName::Maximize, "Full screen"),
         Fill::Window => (IconName::Minimize, "Exit full screen"),
     };
-    control(
+    let focus = tab_stop(window, cx, "right-full-focus");
+    super::super::controls::reported(
         "right-full",
         Facts {
             selected: Some(kagan.right.fill == Fill::Window),
+            focus: Some(focus.clone()),
             ..Facts::button(label)
         },
         Button::new("right-full-button")
@@ -220,11 +224,13 @@ fn full_button(kagan: &Kagan, cx: &mut Context<Kagan>) -> impl IntoElement {
             .icon(icon)
             .accessibility_label(label)
             .tooltip(label)
+            .track_focus(&focus)
             .on_click(cx.listener(|this, _, _, cx| this.toggle_fill(cx))),
     )
 }
 
 fn built_in_tab(
+    kagan: &mut Kagan,
     tab: &Tab,
     title: &str,
     selected: Option<&Tab>,
@@ -233,6 +239,7 @@ fn built_in_tab(
 ) -> AnyElement {
     let id = tab.id().into_owned();
     let focus = tab_stop(window, cx, ElementId::Name(super::header_focus(&id).into()));
+    kagan.right.headers.insert(id.clone(), focus.clone());
     let active = selected == Some(tab);
     let header = format!("{id}-header");
     let take = focus.clone();

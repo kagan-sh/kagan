@@ -636,6 +636,20 @@ fn widening_the_left_overlay_keeps_the_focused_row(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_right_overlay_gives_the_keyboard_to_its_add_tab_when_the_shown_tab_has_no_header(
+    cx: &mut TestAppContext,
+) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_window_resize(window, size(px(800.), px(720.)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, &chord("NewTerminal"));
+    wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
+    assert_eq!(focused_of(cx, window, "right-tab-add"), Some(true));
+}
+
+#[gpui_kit::test]
 fn widening_the_right_overlay_keeps_the_focused_header(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let _asked =
@@ -709,13 +723,13 @@ fn the_drawn_panels_close_without_the_saved_sidebar_and_return_when_wide(cx: &mu
     press_key(cx, window, "escape");
     assert!(!shows(cx, window, "right-overlay-panel"));
     assert!(!shows(cx, window, "needs-you"));
-    assert_eq!(focused_of(cx, window, "right-sidebar-toggle"), Some(true));
+    assert_eq!(focused_of(cx, window, "threads-home"), Some(true));
     assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
 
     click(cx, window, "right-sidebar-toggle");
     click(cx, window, "right-overlay-scrim");
     assert!(!shows(cx, window, "right-overlay-panel"));
-    assert_eq!(focused_of(cx, window, "right-sidebar-toggle"), Some(true));
+    assert_eq!(focused_of(cx, window, "threads-home"), Some(true));
     assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
 
     cx.simulate_window_resize(window, size(px(1492.), px(720.)));
@@ -740,6 +754,7 @@ fn a_hidden_sidebar_counts_what_is_waiting_and_refuses_a_synthetic_answer(cx: &m
     let options = vec![InteractionOption {
         id: "yes".into(),
         label: "Yes".into(),
+        description: None,
         role: None,
     }];
     let first = cx.update(|cx| {

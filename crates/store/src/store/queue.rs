@@ -1,14 +1,15 @@
-use kg_domain::{QueuedMessage, ThreadId};
+use kg_domain::{Attachment, QueuedMessage, ThreadId};
 use rusqlite::named_params;
 
 use crate::Result;
-use crate::column::Text;
+use crate::column::{Json, Text};
 
 impl super::Store {
     /// Every waiting message, oldest first in each thread, ordered by thread.
     pub fn queued_messages(&self) -> Result<Vec<(ThreadId, QueuedMessage)>> {
         let mut statement = self.conn.prepare(
-            "SELECT thread_id, message, text FROM queued_messages ORDER BY thread_id, position",
+            "SELECT thread_id, message, text, attachments FROM queued_messages
+             ORDER BY thread_id, position",
         )?;
         let rows = statement.query_map([], |row| {
             Ok((
@@ -16,6 +17,7 @@ impl super::Store {
                 QueuedMessage {
                     id: row.get("message")?,
                     text: row.get("text")?,
+                    attachments: row.get::<_, Json<Vec<Attachment>>>("attachments")?.0,
                 },
             ))
         })?;
@@ -31,8 +33,8 @@ impl super::Store {
         )?;
         {
             let mut insert = tx.prepare(
-                "INSERT INTO queued_messages (thread_id, message, text, position)
-                 VALUES (:thread_id, :message, :text, :position)",
+                "INSERT INTO queued_messages (thread_id, message, text, position, attachments)
+                 VALUES (:thread_id, :message, :text, :position, :attachments)",
             )?;
             for (position, row) in (0_i64..).zip(rows) {
                 insert.execute(named_params! {
@@ -40,6 +42,7 @@ impl super::Store {
                     ":message": row.id,
                     ":text": &row.text,
                     ":position": position,
+                    ":attachments": Json(&row.attachments),
                 })?;
             }
         }

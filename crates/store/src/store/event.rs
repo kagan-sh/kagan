@@ -37,6 +37,26 @@ impl super::Store {
         }
     }
 
+    /// The newest `options` event among the threads this provider runs: what the person last chose
+    /// with that agent, for a session that has not offered anything yet.
+    pub fn latest_options(&self, provider: &str) -> Result<Option<Vec<ThreadOption>>> {
+        let kind: Option<Json<EventKind>> = self
+            .conn
+            .query_row(
+                "SELECT kind FROM current_events
+                 WHERE json_extract(kind, '$.type') = 'options'
+                   AND thread_id IN (SELECT id FROM threads WHERE provider = ?1)
+                 ORDER BY at DESC, seq DESC LIMIT 1",
+                [provider],
+                |row| row.get("kind"),
+            )
+            .optional()?;
+        match kind.map(|Json(kind)| kind) {
+            Some(EventKind::Options { options }) => Ok(Some(options)),
+            _ => Ok(None),
+        }
+    }
+
     /// Appends in order after the thread's last event, numbering from 1.
     pub fn append_events(
         &mut self,

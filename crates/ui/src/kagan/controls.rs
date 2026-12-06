@@ -70,16 +70,39 @@ pub(super) fn choice_trigger(
     shown: String,
     menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
 ) -> AnyElement {
+    choice(id, shown, None, menu)
+}
+
+// A choice the caller tracks: the button keeps its own Tab stop, and the wrapper reports the
+// caller's handle, so a page can name the field the keyboard reached.
+pub(super) fn focused_choice_trigger(
+    id: &str,
+    shown: String,
+    focus: &FocusHandle,
+    menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+) -> AnyElement {
+    choice(id, shown, Some(focus), menu)
+}
+
+fn choice(
+    id: &str,
+    shown: String,
+    focus: Option<&FocusHandle>,
+    menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+) -> AnyElement {
     control(
         id.to_owned(),
         Facts {
             value: Some(shown.clone().into()),
+            focus: focus.cloned(),
             ..Facts::button(shown.clone())
         },
         Button::new(ElementId::Name(format!("button-{id}").into()))
             .small()
             .outline()
+            .h(px(CONTROL_HEIGHT))
             .label(shown)
+            .dropdown_caret(true)
             .dropdown_menu(menu),
     )
     .into_any_element()
@@ -96,6 +119,16 @@ pub(super) fn control(
     child: impl IntoElement,
 ) -> impl gpui_kit::Styled + IntoElement {
     div().id(id).ui_observe_as(facts).child(child)
+}
+
+// A named control whose button tracks its own focus handle, so the wrapper reports the focus
+// without adding a focusable node of its own, and blocks the window's drag area behind it.
+pub(super) fn reported(
+    id: impl Into<gpui_kit::ElementId>,
+    facts: Facts,
+    child: impl IntoElement,
+) -> impl gpui_kit::Styled + IntoElement {
+    div().id(id).occlude().ui_report_as(facts).child(child)
 }
 
 pub(super) fn segments(cx: &App) -> gpui_kit::Div {
@@ -249,6 +282,38 @@ pub(super) fn keys_text<'a>(strokes: impl IntoIterator<Item = &'a Keystroke>) ->
         .map(Kbd::format)
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+// The same keys as a person might type them into a search box: the displayed caps, and each
+// chord spelled with words, joined by a dash or a space.
+pub(super) fn search_words(strokes: &[Keystroke]) -> String {
+    let mut words = String::new();
+    for key in strokes {
+        let mut parts: Vec<&str> = Vec::new();
+        if key.modifiers.platform {
+            parts.push(if cfg!(target_os = "macos") {
+                "cmd"
+            } else {
+                "win"
+            });
+        }
+        if key.modifiers.control {
+            parts.push("ctrl");
+        }
+        if key.modifiers.alt {
+            parts.push("alt");
+        }
+        if key.modifiers.shift {
+            parts.push("shift");
+        }
+        parts.push(&key.key);
+        words.push_str(&parts.join("-"));
+        words.push(' ');
+        words.push_str(&parts.join(" "));
+        words.push(' ');
+    }
+    words.push_str(&keys_text(strokes));
+    words
 }
 
 pub(super) fn tip(label: &str, action: &dyn Action, cx: &App) -> String {

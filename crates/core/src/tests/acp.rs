@@ -9,8 +9,8 @@ use kg_domain::*;
 use serde_json::{Value, json};
 
 use super::{
-    Fixture, alive, assert_quit_leaves_the_turn, events, finish_quit, gone, kinds_of, op, thread,
-    wait_for_status,
+    Fixture, alive, ask_options, assert_quit_leaves_the_turn, drive, events, finish_quit, gone,
+    kinds_of, op, outcome, thread, wait_for_status,
 };
 use crate::Workspace;
 use crate::workspace::recovery::resume_threads;
@@ -43,14 +43,14 @@ fn spawning() -> Value {
     json!({ "chunks": [], "stopReason": "end_turn", "sleep": true })
 }
 
-struct Agent {
+pub(super) struct Agent {
     dir: tempfile::TempDir,
     program: PathBuf,
     previous: Option<std::ffi::OsString>,
 }
 
 impl Agent {
-    fn new(sessions: &[&str], turns: &[Value]) -> Self {
+    pub(super) fn new(sessions: &[&str], turns: &[Value]) -> Self {
         Self::named("opencode", sessions, turns, None)
     }
 
@@ -87,14 +87,18 @@ impl Agent {
         if let Some(error) = refuse {
             std::fs::write(dir.path().join("refuse"), error.to_string()).unwrap();
         }
-        // The fake agent is this test binary, copied under the agent's own name, so no shell is
-        // needed: the line that runs it carries the arguments that pick `fake_agent`.
+        // The fake agent is this test binary, linked under the agent's own name rather than
+        // copied: a copy is ~80 MB and a cold, loaded disk made several at once, which is what
+        // failed the parallel cold run. No shell is needed either, because the line that runs it
+        // carries the arguments that pick `fake_agent`.
         let program = dir.path().join(if cfg!(windows) {
             format!("{agent}.exe")
         } else {
             agent.to_owned()
         });
-        std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+        if std::fs::hard_link(std::env::current_exe().unwrap(), &program).is_err() {
+            std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+        }
         // The npm adapters run through `npx`, whose arguments are the launch command's.
         #[cfg(unix)]
         {
@@ -124,7 +128,7 @@ impl Agent {
         }
     }
 
-    fn program(&self) -> String {
+    pub(super) fn program(&self) -> String {
         format!(
             "\"{}\" -q --exact tests::acp::fake_agent --nocapture",
             self.program.display()
@@ -135,12 +139,12 @@ impl Agent {
         self.dir.path()
     }
 
-    fn path(&self, name: &str) -> PathBuf {
+    pub(super) fn path(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
     }
 
     // What the agent answers `session/new` or `session/load` with, besides the session id.
-    fn answering(&self, which: &str, answer: &Value) {
+    pub(super) fn answering(&self, which: &str, answer: &Value) {
         std::fs::write(
             self.path(&format!("answer-{which}.json")),
             answer.to_string(),
@@ -210,7 +214,7 @@ async fn wait_for(
 
 // The fake agent writes a file with `fs::write`, which truncates before it writes, so a read that
 // starts on `exists()` can see an empty file. Wait until the file holds a JSON value instead.
-fn read_json(path: &Path, cx: &mut TestAppContext) -> Value {
+pub(super) fn read_json(path: &Path, cx: &mut TestAppContext) -> Value {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
         cx.run_until_parked();
@@ -272,6 +276,7 @@ async fn acp_input_streams_messages_and_ends_the_turn(cx: &mut TestAppContext) {
         Op::Thread(ThreadOp::Input {
             id: id.clone(),
             terminal: None,
+            attachments: Vec::new(),
             text: "hi".into(),
         }),
         cx,
@@ -328,6 +333,193 @@ async fn acp_send_reaches_the_agent_like_input(cx: &mut TestAppContext) {
     .unwrap();
     let kinds = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
     assert!(agent_said(&kinds).eq("hi"), "{kinds:?}");
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn the_agents_commands_arrive_whole(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_commands"], &[]);
+    std::fs::write(agent.path("modes"), "commands").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    let kinds = wait_for(
+        &id,
+        |kinds| {
+            kinds.iter().any(
+                |kind| matches!(kind, EventKind::Commands { commands } if !commands.is_empty()),
+            )
+        },
+        cx,
+    )
+    .await;
+    let Some(EventKind::Commands { commands }) = kinds
+        .iter()
+        .find(|kind| matches!(kind, EventKind::Commands { .. }))
+    else {
+        panic!("the commands event: {kinds:?}");
+    };
+    assert_eq!(
+        commands,
+        &vec![ThreadCommand {
+            name: "compact".into(),
+            description: "Summarise the conversation".into(),
+            hint: Some("What should it keep?".into()),
+        }]
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_mention_reaches_the_agent_as_a_resource_link(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let notes = fixture.dir.path().join("notes.md");
+    std::fs::write(&notes, "the plan").unwrap();
+    let agent = Agent::new(&["ses_links"], &[turn(&["ok"], "end_turn")]);
+    std::fs::write(agent.path("modes"), "record_prompt").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "summarise @notes.md", cx).await;
+    let kinds = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+
+    let prompt = read_json(&agent.path("prompt.json"), cx);
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    assert_eq!(blocks[0]["type"], "text");
+    assert_eq!(blocks[0]["text"], "summarise @notes.md");
+    assert_eq!(blocks[1]["type"], "resource_link", "{blocks:?}");
+    assert_eq!(blocks[1]["name"], "notes.md");
+    assert_eq!(blocks[1]["title"], "notes.md");
+    let uri = url::Url::parse(blocks[1]["uri"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        uri.to_file_path().unwrap(),
+        dunce::canonicalize(&notes).unwrap()
+    );
+
+    assert!(
+        kinds.iter().any(|kind| matches!(
+            kind,
+            EventKind::Message { role: Role::User, attachments, .. }
+                if attachments.iter().any(|file| matches!(
+                    file,
+                    Attachment::File { name, .. } if name == "notes.md"
+                ))
+        )),
+        "the transcript's user message names the file: {kinds:?}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_thread_or_project_kagan_has_no_record_of_stays_words(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_unknown"], &[turn(&["ok"], "end_turn")]);
+    std::fs::write(agent.path("modes"), "record_prompt").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "read @thread:thr_missing and @project:prj_missing", cx).await;
+    let kinds = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+
+    let prompt = read_json(&agent.path("prompt.json"), cx);
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    assert_eq!(
+        blocks.len(),
+        1,
+        "an id kagan has no thread or project for is not a link: {blocks:?}"
+    );
+    let attachments: Vec<kg_domain::Attachment> = kinds
+        .iter()
+        .find_map(|kind| match kind {
+            EventKind::Message {
+                role: Role::User,
+                attachments,
+                ..
+            } => Some(attachments.clone()),
+            _ => None,
+        })
+        .expect("the user message");
+    assert!(
+        attachments.is_empty(),
+        "the message carries no attachment: {attachments:?}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_thread_a_project_and_a_folder_reach_the_agent_where_it_can_open_them(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    std::fs::create_dir(fixture.dir.path().join("src")).unwrap();
+    std::fs::write(fixture.dir.path().join("src/main.rs"), "").unwrap();
+    let agent = Agent::new(&["ses_kinds"], &[turn(&["ok"], "end_turn")]);
+    std::fs::write(agent.path("modes"), "record_prompt").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(
+        &id,
+        &format!("read @thread:{id}, @project:project and @src/"),
+        cx,
+    )
+    .await;
+    let kinds = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+
+    let prompt = read_json(&agent.path("prompt.json"), cx);
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    assert_eq!(blocks[1]["type"], "resource_link", "{blocks:?}");
+    assert_eq!(blocks[1]["uri"], format!("kg://thread/{id}"));
+    assert!(
+        blocks[1]["description"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("kg thread events {id}")),
+        "the agent is told how to read it: {}",
+        blocks[1]["description"]
+    );
+    assert_eq!(blocks[2]["uri"], "kg://project/project");
+    assert!(
+        blocks[2]["description"]
+            .as_str()
+            .unwrap()
+            .contains("kg project get project")
+    );
+    assert_eq!(blocks[3]["type"], "resource_link");
+    assert_eq!(blocks[3]["name"], "src");
+    assert_eq!(blocks[3]["title"], "src/");
+    let folder = url::Url::parse(blocks[3]["uri"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        folder.to_file_path().unwrap(),
+        dunce::canonicalize(fixture.dir.path().join("src")).unwrap()
+    );
+
+    let attachments: Vec<kg_domain::Attachment> = kinds
+        .iter()
+        .find_map(|kind| match kind {
+            EventKind::Message {
+                role: Role::User,
+                attachments,
+                ..
+            } => Some(attachments.clone()),
+            _ => None,
+        })
+        .expect("the user message");
+    assert!(
+        matches!(
+            &attachments[0],
+            Attachment::Mention {
+                of: kg_domain::MentionOf::Thread,
+                ..
+            }
+        ) && matches!(
+            &attachments[1],
+            Attachment::Mention {
+                of: kg_domain::MentionOf::Project,
+                ..
+            }
+        ) && matches!(
+            &attachments[2],
+            Attachment::Mention {
+                of: kg_domain::MentionOf::Folder,
+                ..
+            }
+        ),
+        "{attachments:?}"
+    );
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
@@ -422,6 +614,7 @@ async fn acp_input_while_a_turn_is_open_waits_for_the_turn(cx: &mut TestAppConte
         Op::Thread(ThreadOp::Input {
             id: id.clone(),
             terminal: None,
+            attachments: Vec::new(),
             text: "two".into(),
         }),
         cx,
@@ -812,6 +1005,7 @@ async fn acp_agent_that_quits_is_gone_and_a_prompt_is_refused(cx: &mut TestAppCo
         Op::Thread(ThreadOp::Input {
             id: id.clone(),
             terminal: None,
+            attachments: Vec::new(),
             text: "again".into(),
         }),
         cx,
@@ -857,6 +1051,7 @@ async fn acp_an_agent_that_ends_badly_keeps_its_words_and_takes_no_prompt(cx: &m
             id: id.clone(),
             terminal: None,
             text: "again".into(),
+            attachments: Vec::new(),
         }),
         cx,
     )
@@ -1332,16 +1527,19 @@ async fn acp_approval_allow_once_answers_the_agent(cx: &mut TestAppContext) {
             InteractionOption {
                 id: "reject-once".into(),
                 label: "Deny".into(),
+                description: None,
                 role: Some(OptionRole::Destructive),
             },
             InteractionOption {
                 id: "allow-once".into(),
                 label: "Allow once".into(),
+                description: None,
                 role: Some(OptionRole::Primary),
             },
             InteractionOption {
                 id: "allow-always".into(),
                 label: "Always allow".into(),
+                description: None,
                 role: None,
             },
         ],
@@ -1437,21 +1635,37 @@ async fn acp_cancel_withdraws_the_agent_approval_and_leaves_the_threads_question
     let option = |id: &str| InteractionOption {
         id: id.into(),
         label: id.into(),
+        description: None,
         role: None,
     };
-    let OpResult::Text(asked_by_agent) = op(
-        Op::Thread(ThreadOp::Ask {
-            id: id.clone(),
-            title: "Which way?".into(),
-            options: vec![option("left"), option("right")],
-            fields: None,
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("ask")
-    };
+    let ask = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: id.clone(),
+                title: "Which way?".into(),
+                options: vec![option("left"), option("right")],
+                describe: Vec::new(),
+                other: false,
+                fields: None,
+            }),
+            cx,
+        )
+    });
+    for _ in 0..400 {
+        cx.run_until_parked();
+        if super::pending(&id, cx).await.len() == 2 {
+            break;
+        }
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(1));
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let asked_by_agent = super::pending(&id, cx)
+        .await
+        .into_iter()
+        .map(|pending| pending.id.0)
+        .find(|id| id != &approval.id.0)
+        .expect("the question the agent asked");
     assert_eq!(
         super::pending(&id, cx).await.len(),
         2,
@@ -1475,6 +1689,10 @@ async fn acp_cancel_withdraws_the_agent_approval_and_leaves_the_threads_question
         .await
         .unwrap();
     assert!(super::pending(&id, cx).await.is_empty());
+    let OpResult::Answered { option, text } = ask.await.unwrap() else {
+        panic!("asked");
+    };
+    assert_eq!((option.as_str(), text.as_str()), ("left", "left"));
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
@@ -1778,6 +1996,7 @@ async fn acp_a_prompt_that_cannot_be_sent_writes_nothing(cx: &mut TestAppContext
         Op::Thread(ThreadOp::Input {
             id: id.clone(),
             terminal: None,
+            attachments: Vec::new(),
             text: "hi".into(),
         }),
         cx,
@@ -1821,6 +2040,13 @@ fn recorded_session(recording: &str) -> String {
 fn conversation(fixture: &Fixture, id: &ThreadId) -> String {
     let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
     store.conversation(id).unwrap().unwrap().to_string()
+}
+
+fn value(kinds: &[EventKind], id: &str) -> Option<String> {
+    options_of(kinds)
+        .into_iter()
+        .find(|option| option.id == id)
+        .map(|option| option.value)
 }
 
 fn options_of(kinds: &[EventKind]) -> Vec<ThreadOption> {
@@ -1994,6 +2220,408 @@ async fn an_agents_updates_write_a_new_options_event(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
+fn kagan_said(kinds: &[EventKind]) -> Vec<String> {
+    kinds
+        .iter()
+        .filter_map(|kind| match kind {
+            EventKind::Message {
+                role: Role::User,
+                text,
+                ..
+            } if text.starts_with("[kagan]") => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn told(kinds: &[EventKind]) -> bool {
+    !kagan_said(kinds).is_empty()
+}
+
+fn seconds(cx: &mut TestAppContext, count: u64) {
+    for _ in 0..count * 20 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+#[gpui_kit::test]
+async fn two_children_that_end_together_reach_a_chat_parent_once(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let parent_agent = Agent::new(&["ses_push_parent"], &[]);
+    let parent = started(&fixture, &parent_agent, cx).await;
+    let first_agent = Agent::new(&["ses_push_first"], &[turn(&["one"], "end_turn")]);
+    let first = under(&fixture, &first_agent, &parent, false, cx).await;
+    let second_agent = Agent::new(&["ses_push_second"], &[turn(&["two"], "end_turn")]);
+    let second = under(&fixture, &second_agent, &parent, false, cx).await;
+    send(&first, "hi", cx).await;
+    send(&second, "hi", cx).await;
+    wait_for(&first, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    wait_for(&second, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let kinds = wait_for(&parent, told, cx).await;
+    let said = kagan_said(&kinds);
+    assert_eq!(said.len(), 1, "one message for both children: {said:?}");
+    assert!(said[0].starts_with("[kagan] Child \""), "{}", said[0]);
+    assert!(said[0].contains(&first.to_string()), "{}", said[0]);
+    assert!(said[0].contains(&second.to_string()), "{}", said[0]);
+    let paragraphs: Vec<&str> = said[0].split("\n\n").collect();
+    assert_eq!(
+        paragraphs.len(),
+        2,
+        "each child is its own paragraph, not one fused block: {:?}",
+        said[0]
+    );
+    for paragraph in paragraphs {
+        assert!(paragraph.starts_with("[kagan] Child \""), "{:?}", said[0]);
+    }
+    for id in [first, second, parent] {
+        op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn a_chat_parent_hears_a_failed_turns_error(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let parent_agent = Agent::new(&["ses_push_parent_failed"], &[]);
+    let parent = started(&fixture, &parent_agent, cx).await;
+    let agent = Agent::new(&["ses_push_failed"], &[turn(&[], "refusal")]);
+    let child = under(&fixture, &agent, &parent, false, cx).await;
+    send(&child, "hi", cx).await;
+    wait_for(&child, |kinds| ended(kinds, TurnOutcome::Failed), cx).await;
+    let kinds = wait_for(&parent, told, cx).await;
+    let said = kagan_said(&kinds);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains(&child.to_string()), "{}", said[0]);
+    assert!(
+        said[0].contains("failed: the agent refused to continue"),
+        "{}",
+        said[0]
+    );
+    op(Op::Thread(ThreadOp::Stop { id: child }), cx)
+        .await
+        .unwrap();
+    op(Op::Thread(ThreadOp::Stop { id: parent }), cx)
+        .await
+        .unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_chat_parent_hears_its_child_ask_with_the_title(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let parent_agent = Agent::new(&["ses_push_parent_ask"], &[]);
+    let parent = started(&fixture, &parent_agent, cx).await;
+    let agent = Agent::new(&["ses_push_ask"], &[]);
+    let child = under(&fixture, &agent, &parent, false, cx).await;
+    let _asking = cx.update(|cx| {
+        Workspace::ask_for_person(Some(&child), None, "Ship it?".into(), ask_options(), cx)
+    });
+    cx.run_until_parked();
+    let kinds = wait_for(&parent, told, cx).await;
+    let said = kagan_said(&kinds);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("asks: Ship it?"), "{}", said[0]);
+    assert!(said[0].contains(&child.to_string()), "{}", said[0]);
+    op(Op::Thread(ThreadOp::Stop { id: child }), cx)
+        .await
+        .unwrap();
+    op(Op::Thread(ThreadOp::Stop { id: parent }), cx)
+        .await
+        .unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_stop_and_a_quiet_child_send_a_chat_parent_nothing(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let parent_agent = Agent::new(&["ses_push_parent_silent"], &[]);
+    let parent = started(&fixture, &parent_agent, cx).await;
+    let stopped_agent = Agent::new(&["ses_push_stopped"], &[holding()]);
+    let stopped = under(&fixture, &stopped_agent, &parent, false, cx).await;
+    send(&stopped, "hi", cx).await;
+    wait_for(
+        &stopped,
+        |kinds| {
+            kinds
+                .iter()
+                .any(|kind| matches!(kind, EventKind::TurnStarted))
+        },
+        cx,
+    )
+    .await;
+    op(
+        Op::Thread(ThreadOp::Stop {
+            id: stopped.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let quiet_agent = Agent::new(&["ses_push_quiet"], &[turn(&["done"], "end_turn")]);
+    let quiet = under(&fixture, &quiet_agent, &parent, true, cx).await;
+    send(&quiet, "hi", cx).await;
+    wait_for(&quiet, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    seconds(cx, 3);
+    assert!(
+        kagan_said(&kinds_of(&parent, cx).await).is_empty(),
+        "a stop and a quiet child are silent"
+    );
+    for id in [quiet, stopped, parent] {
+        op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn a_chat_parent_is_told_a_child_end_once(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let parent_agent = Agent::new(&["ses_push_parent_once"], &[]);
+    let parent = started(&fixture, &parent_agent, cx).await;
+    let agent = Agent::new(&["ses_push_once"], &[turn(&["one"], "end_turn")]);
+    let child = under(&fixture, &agent, &parent, false, cx).await;
+    send(&child, "hi", cx).await;
+    wait_for(&child, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    wait_for(&parent, told, cx).await;
+    seconds(cx, 3);
+    let said = kagan_said(&kinds_of(&parent, cx).await);
+    assert_eq!(said.len(), 1, "the end landed twice: {said:?}");
+    op(Op::Thread(ThreadOp::Stop { id: child }), cx)
+        .await
+        .unwrap();
+    op(Op::Thread(ThreadOp::Stop { id: parent }), cx)
+        .await
+        .unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_not_busy_wait_keeps_a_chat_parents_message(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let parent_agent = Agent::new(&["ses_push_parent_not_busy"], &[]);
+    let parent = started(&fixture, &parent_agent, cx).await;
+    let agent = Agent::new(&["ses_push_not_busy"], &[turn(&["one"], "end_turn")]);
+    let child = under(&fixture, &agent, &parent, false, cx).await;
+    // A longer window keeps the message held while the wait below settles, the way a person still
+    // choosing something keeps it from landing at once.
+    fixture.workspace.update(cx, |workspace, cx| {
+        workspace.run_mut(&parent).held_until =
+            Some(cx.background_executor().now() + std::time::Duration::from_secs(30));
+    });
+    send(&child, "hi", cx).await;
+    wait_for(&child, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let waited = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Wait {
+                id: child.clone(),
+                timeout_ms: 10_000,
+            }),
+            cx,
+        )
+    });
+    drive(&waited, cx);
+    assert_eq!(
+        outcome(&waited.await.unwrap()),
+        WaitOutcome::NotBusy,
+        "the child is active and idle, so the wait reports no end"
+    );
+    seconds(cx, 3);
+    assert!(
+        kagan_said(&kinds_of(&parent, cx).await).is_empty(),
+        "the message is still held for the longer window"
+    );
+    seconds(cx, 30);
+    let said = kagan_said(&kinds_of(&parent, cx).await);
+    assert_eq!(said.len(), 1, "the not-busy wait dropped it: {said:?}");
+    op(Op::Thread(ThreadOp::Stop { id: child }), cx)
+        .await
+        .unwrap();
+    op(Op::Thread(ThreadOp::Stop { id: parent }), cx)
+        .await
+        .unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_run_sets_the_agents_option_before_its_first_message(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_run_option"], &[]);
+    agent.answering("new", &model_choice("sonnet"));
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
+        panic!("a run")
+    };
+    run.options = vec![OptionChoice {
+        id: "model".into(),
+        value: "opus".into(),
+    }];
+    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    drive(&started, cx);
+    let OpResult::Thread(thread) = started.await.unwrap() else {
+        panic!("thread")
+    };
+    let sent = read_json(&agent.path("set-config-option"), cx);
+    assert_eq!(sent["params"]["configId"], "model", "{sent}");
+    assert_eq!(sent["params"]["value"], "opus", "{sent}");
+    let kinds = kinds_of(&thread.id, cx).await;
+    assert!(
+        options_of(&kinds)
+            .iter()
+            .any(|option| option.id == "model" && option.value == "opus"),
+        "{kinds:?}"
+    );
+    assert!(
+        !kinds.iter().any(|kind| matches!(
+            kind,
+            EventKind::Message {
+                role: Role::User,
+                ..
+            }
+        )),
+        "the option was set before any message: {kinds:?}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id: thread.id }), cx)
+        .await
+        .unwrap();
+}
+
+// opencode announces its own catalog first and the configured providers' one after it, so a run
+// must wait for the value rather than refuse it against the first list.
+#[gpui_kit::test]
+async fn a_run_waits_for_a_value_the_second_catalog_offers(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_run_late_catalog"], &[]);
+    agent.answering(
+        "new",
+        &json!({"configOptions": [{
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "type": "select",
+            "currentValue": "sonnet",
+            "options": [{"value": "sonnet", "name": "Sonnet 5.5"}],
+        }]}),
+    );
+    std::fs::write(
+        agent.path("late-options.json"),
+        json!({
+            "sessionUpdate": "config_option_update",
+            "configOptions": [{
+                "id": "model",
+                "name": "Model",
+                "category": "model",
+                "type": "select",
+                "currentValue": "sonnet",
+                "options": [
+                    {"value": "sonnet", "name": "Sonnet 5.5"},
+                    {"value": "opus", "name": "Opus 5.5"},
+                ],
+            }],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
+        panic!("a run")
+    };
+    run.options = vec![OptionChoice {
+        id: "model".into(),
+        value: "opus".into(),
+    }];
+    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    drive(&started, cx);
+    let OpResult::Thread(thread) = started.await.unwrap() else {
+        panic!("thread")
+    };
+    let sent = read_json(&agent.path("set-config-option"), cx);
+    assert_eq!(sent["params"]["value"], "opus", "{sent}");
+    assert!(
+        options_of(&kinds_of(&thread.id, cx).await)
+            .iter()
+            .any(|option| option.id == "model" && option.value == "opus"),
+        "the run did not settle on opus"
+    );
+    op(Op::Thread(ThreadOp::Stop { id: thread.id }), cx)
+        .await
+        .unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_run_with_a_value_the_agent_never_offered_fails_and_names_them(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_run_refused"], &[]);
+    agent.answering("new", &model_choice("sonnet"));
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
+        panic!("a run")
+    };
+    run.options = vec![OptionChoice {
+        id: "model".into(),
+        value: "gpt-never".into(),
+    }];
+    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    drive(&started, cx);
+    let refused = started.await;
+    assert!(
+        matches!(
+            refused,
+            Err(OpError::Invalid(ref message))
+                if message.contains("gpt-never") && message.contains("sonnet")
+        ),
+        "{refused:?}"
+    );
+    let threads = op(
+        Op::Thread(ThreadOp::List {
+            project_id: Some(fixture.project.clone()),
+            archived: None,
+            limit: None,
+            before: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let OpResult::Threads(threads) = threads else {
+        panic!("threads")
+    };
+    let thread = threads.first().expect("the run made a thread");
+    assert_eq!(thread.status, ThreadStatus::Error);
+    assert!(
+        failed(&kinds_of(&thread.id, cx).await).is_some_and(|error| error.contains("gpt-never")),
+        "the thread says why it failed"
+    );
+}
+
+// The options a run may set, for a fake agent: one model, two values.
+pub(super) fn model_choice(current: &str) -> Value {
+    json!({
+        "configOptions": [{
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "type": "select",
+            "currentValue": current,
+            "options": [
+                {"value": "sonnet", "name": "Sonnet 5.5"},
+                {"value": "opus", "name": "Opus 5.5"},
+            ],
+        }],
+    })
+}
+
+async fn under(
+    fixture: &Fixture,
+    agent: &Agent,
+    parent: &ThreadId,
+    quiet: bool,
+    cx: &mut TestAppContext,
+) -> ThreadId {
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
+        panic!("a run")
+    };
+    run.parent_thread_id = Some(parent.clone());
+    run.quiet = quiet;
+    let OpResult::Thread(started) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
+        panic!("thread")
+    };
+    wait_for_status(&started.id, ThreadStatus::Active, cx).await;
+    started.id
+}
+
 #[gpui_kit::test]
 async fn choosing_a_mode_sends_it_and_refuses_what_the_agent_never_offered(
     cx: &mut TestAppContext,
@@ -2162,6 +2790,109 @@ async fn start_again_asks_for_the_recorded_mode_again(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
+#[gpui_kit::test]
+async fn a_fresh_session_starts_on_the_model_and_effort_last_used_with_that_agent(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_first", "ses_second"], &[]);
+    agent.answering(
+        "new",
+        &json!({
+            "modes": {
+                "currentModeId": "default",
+                "availableModes": [
+                    {"id": "default", "name": "Manual"},
+                    {"id": "plan", "name": "Plan"},
+                ],
+            },
+            "configOptions": [
+                {
+                    "id": "model",
+                    "name": "Model",
+                    "category": "model",
+                    "type": "select",
+                    "currentValue": "sonnet",
+                    "options": [
+                        {"value": "sonnet", "name": "Sonnet 5.5"},
+                        {"value": "opus", "name": "Opus 5.5"},
+                    ],
+                },
+                {
+                    "id": "thought_level",
+                    "name": "Effort",
+                    "type": "select",
+                    "currentValue": "low",
+                    "options": [
+                        {"value": "low", "name": "Low"},
+                        {"value": "high", "name": "High"},
+                    ],
+                },
+            ],
+        }),
+    );
+    let first = started(&fixture, &agent, cx).await;
+    wait_for(
+        &first,
+        |kinds| value(kinds, "model").as_deref() == Some("sonnet"),
+        cx,
+    )
+    .await;
+    op(choice(&first, "model", "opus"), cx).await.unwrap();
+    op(choice(&first, "thought_level", "high"), cx)
+        .await
+        .unwrap();
+    op(choice(&first, "mode", "plan"), cx).await.unwrap();
+    wait_for(
+        &first,
+        |kinds| {
+            value(kinds, "model").as_deref() == Some("opus")
+                && value(kinds, "thought_level").as_deref() == Some("high")
+        },
+        cx,
+    )
+    .await;
+    op(Op::Thread(ThreadOp::Stop { id: first.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_status(&first, ThreadStatus::Idle, cx).await;
+    let path = agent.path("set-mode");
+    if path.exists() {
+        std::fs::remove_file(path).unwrap();
+    }
+
+    let OpResult::Thread(second) = op(fixture.run_acp(&agent.program()), cx).await.unwrap() else {
+        panic!("thread")
+    };
+    wait_for_status(&second.id, ThreadStatus::Active, cx).await;
+    let kinds = wait_for(
+        &second.id,
+        |kinds| {
+            value(kinds, "model").as_deref() == Some("opus")
+                && value(kinds, "thought_level").as_deref() == Some("high")
+        },
+        cx,
+    )
+    .await;
+    assert_eq!(
+        value(&kinds, "model").as_deref(),
+        Some("opus"),
+        "the session came back on Sonnet, and the person's last model is asked for: {kinds:?}"
+    );
+    assert_eq!(
+        value(&kinds, "thought_level").as_deref(),
+        Some("high"),
+        "{kinds:?}"
+    );
+    assert!(
+        !agent.path("set-mode").exists(),
+        "a mode is never carried to a fresh thread"
+    );
+    op(Op::Thread(ThreadOp::Stop { id: second.id }), cx)
+        .await
+        .unwrap();
+}
+
 #[cfg(unix)]
 #[gpui_kit::test]
 async fn a_recorded_claude_conversation_replays(cx: &mut TestAppContext) {
@@ -2231,6 +2962,7 @@ async fn send(id: &ThreadId, text: &str, cx: &mut TestAppContext) {
         Op::Thread(ThreadOp::Input {
             id: id.clone(),
             terminal: None,
+            attachments: Vec::new(),
             text: text.into(),
         }),
         cx,
@@ -2298,7 +3030,25 @@ async fn a_send_while_the_agent_answers_waits_and_the_turn_end_sends_it_once(
             panic!("{text} did not wait: the send went straight to the agent");
         };
         assert!(told.contains("Queued"), "{told}");
+        assert!(told.contains("kg thread steer"), "{told}");
     }
+    let told = match said(&id, "four", cx).await {
+        OpResult::Text(told) => told,
+        other => panic!("four did not wait: {other:?}"),
+    };
+    assert!(
+        told.starts_with("Queued as ") && told.contains("3 waiting"),
+        "the caller is told how long the queue is: {told}"
+    );
+    op(
+        Op::Thread(ThreadOp::Unqueue {
+            id: id.clone(),
+            message: 3,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
     assert_eq!(waiting(&rows(&id, cx).await), ["two", "three"]);
     assert_eq!(
         users(&kinds_of(&id, cx).await),
@@ -2382,6 +3132,7 @@ async fn steer_cancels_the_reply_and_sends_the_steered_text_next(cx: &mut TestAp
             id: id.clone(),
             text: Some("now".into()),
             message: None,
+            attachments: Vec::new(),
         }),
         cx,
     )
@@ -2418,6 +3169,7 @@ async fn steering_a_waiting_message_sends_it_before_the_ones_already_waiting(
             id: id.clone(),
             text: None,
             message: Some(newest),
+            attachments: Vec::new(),
         }),
         cx,
     )
@@ -2651,6 +3403,7 @@ async fn steering_a_waiting_message_with_no_turn_changes_nothing_when_it_is_refu
             id: id.clone(),
             text: None,
             message: Some(row),
+            attachments: Vec::new(),
         }),
         cx,
     )
@@ -2708,6 +3461,249 @@ fn sleep_child(dir: &Path) {
     std::mem::forget(child);
 }
 
+#[gpui_kit::test]
+async fn acp_prompt_carries_an_image_and_a_text_file(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_files"], &[turn(&["got it"], "end_turn")]);
+    std::fs::write(
+        agent.path("initialize.json"),
+        json!({
+            "promptCapabilities": {"image": true, "embeddedContext": true}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    let note = agent.path("note.txt");
+    std::fs::write(&note, "hello\n").unwrap();
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    let attachments = vec![
+        Attachment::Image {
+            name: "shot.png".into(),
+            mime_type: "image/png".into(),
+            data: png.into(),
+            uri: None,
+        },
+        Attachment::File {
+            name: "note.txt".into(),
+            uri: note.display().to_string(),
+            mime_type: Some("text/plain".into()),
+            size: 6,
+        },
+    ];
+    op(
+        Op::Thread(ThreadOp::Input {
+            id: id.clone(),
+            terminal: None,
+            text: "look".into(),
+            attachments,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    _ = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let prompt = read_json(&agent.path("prompt"), cx);
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    assert_eq!(blocks[0]["type"], "text");
+    assert_eq!(blocks[0]["text"], "look");
+    assert_eq!(blocks[1]["type"], "image");
+    assert_eq!(blocks[1]["mimeType"], "image/png");
+    assert_eq!(blocks[1]["data"], png);
+    assert!(blocks[1]["uri"].as_str().unwrap().starts_with("file://"));
+    assert_eq!(blocks[2]["type"], "resource");
+    assert_eq!(blocks[2]["resource"]["text"], "hello\n");
+    let kinds = kinds_of(&id, cx).await;
+    assert!(
+        kinds.iter().any(|kind| matches!(
+            kind,
+            EventKind::Message {
+                role: Role::User,
+                attachments,
+                ..
+            } if attachments.len() == 2
+        )),
+        "the transcript keeps the files: {kinds:?}"
+    );
+    let copies = kinds
+        .iter()
+        .find_map(|kind| match kind {
+            EventKind::Message {
+                role: Role::User,
+                attachments,
+                ..
+            } if attachments.len() == 2 => Some(attachments),
+            _ => None,
+        })
+        .expect("the message's copies");
+    for copy in copies {
+        let uri = match copy {
+            Attachment::Image { uri: Some(uri), .. } | Attachment::File { uri, .. } => uri,
+            Attachment::Image { uri: None, .. } => panic!("a sent image keeps its copy"),
+            Attachment::Mention { .. } => continue,
+        };
+        assert!(
+            Path::new(uri).ends_with(copy.name()),
+            "a copy keeps the name its card shows: {uri}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+async fn acp_prompt_links_a_file_the_agent_takes_no_embedded_text_for(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_link"], &[turn(&["got it"], "end_turn")]);
+    std::fs::write(
+        agent.path("initialize.json"),
+        json!({ "promptCapabilities": { "image": true } }).to_string(),
+    )
+    .unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    let note = agent.path("note.txt");
+    std::fs::write(&note, "hello\n").unwrap();
+    op(
+        Op::Thread(ThreadOp::Input {
+            id: id.clone(),
+            terminal: None,
+            text: "look".into(),
+            attachments: vec![Attachment::File {
+                name: "note.txt".into(),
+                uri: note.display().to_string(),
+                mime_type: Some("text/plain".into()),
+                size: 6,
+            }],
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    _ = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let prompt = read_json(&agent.path("prompt"), cx);
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    assert_eq!(
+        blocks[1]["type"], "resource_link",
+        "an agent without embeddedContext gets a link, not text it did not ask for"
+    );
+    assert_eq!(blocks[1]["name"], "note.txt");
+    assert!(blocks[1]["uri"].as_str().unwrap().starts_with("file://"));
+}
+
+#[gpui_kit::test]
+async fn acp_prompt_links_a_file_that_is_not_text(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_bytes"], &[turn(&["got it"], "end_turn")]);
+    std::fs::write(
+        agent.path("initialize.json"),
+        json!({ "promptCapabilities": { "image": true, "embeddedContext": true } }).to_string(),
+    )
+    .unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    let blob = agent.path("blob.bin");
+    std::fs::write(&blob, [0xff_u8, 0xfe]).unwrap();
+    op(
+        Op::Thread(ThreadOp::Input {
+            id: id.clone(),
+            terminal: None,
+            text: "look".into(),
+            attachments: vec![Attachment::File {
+                name: "blob.bin".into(),
+                uri: blob.display().to_string(),
+                mime_type: Some("application/octet-stream".into()),
+                size: 2,
+            }],
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    _ = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let prompt = read_json(&agent.path("prompt"), cx);
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    assert_eq!(
+        blocks[1]["type"], "resource_link",
+        "bytes that are not text cannot be an embedded text resource"
+    );
+    assert_eq!(blocks[1]["size"], 2);
+}
+
+#[gpui_kit::test]
+async fn acp_prompt_with_files_waits_for_a_session_that_is_still_starting(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_late"], &[]);
+    std::fs::write(agent.path("modes"), "hang_init\n").unwrap();
+    let OpResult::Thread(started) = op(fixture.run_acp(&agent.program()), cx).await.unwrap() else {
+        panic!("thread")
+    };
+    let id = started.id.clone();
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Starting);
+    // A text prompt needs no capability, so it goes while the agent has said nothing.
+    op(
+        Op::Thread(ThreadOp::Input {
+            id: id.clone(),
+            terminal: None,
+            text: "hello".into(),
+            attachments: Vec::new(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let sent = op(
+        Op::Thread(ThreadOp::Input {
+            id: id.clone(),
+            terminal: None,
+            text: "look".into(),
+            attachments: vec![Attachment::Image {
+                name: "shot.png".into(),
+                mime_type: "image/png".into(),
+                data: "AA==".into(),
+                uri: None,
+            }],
+        }),
+        cx,
+    )
+    .await;
+    let Err(OpError::Invalid(message)) = sent else {
+        panic!("the files wait for the session: {sent:?}");
+    };
+    assert!(
+        message.contains("still starting"),
+        "an unopened session is not a missing capability: {message}"
+    );
+    assert!(!agent.path("prompt").exists(), "nothing reached the agent");
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+}
+
+#[gpui_kit::test]
+async fn acp_prompt_refuses_an_image_the_agent_cannot_take(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_no_image"], &[]);
+    let id = started(&fixture, &agent, cx).await;
+    let sent = op(
+        Op::Thread(ThreadOp::Input {
+            id,
+            terminal: None,
+            text: "look".into(),
+            attachments: vec![Attachment::Image {
+                name: "shot.png".into(),
+                mime_type: "image/png".into(),
+                data: "AA==".into(),
+                uri: None,
+            }],
+        }),
+        cx,
+    )
+    .await;
+    let Err(OpError::Invalid(message)) = sent else {
+        panic!("the image is refused: {sent:?}");
+    };
+    assert!(message.contains("cannot take images"), "{message}");
+    assert!(!agent.path("prompt").exists(), "nothing reached the agent");
+}
+
 #[test]
 fn fake_agent() {
     let Ok(dir) = std::env::var("KG_FAKE_ACP_DIR") else {
@@ -2763,6 +3759,7 @@ fn fake_agent() {
                 let _ = std::fs::write(dir.join("new"), &line);
                 if let Some(named) = new_session(&dir, &mut out, &id, &modes) {
                     session = named;
+                    late_catalog(&dir, &session, &mut out);
                 }
             }
             "session/load" => {
@@ -2771,6 +3768,10 @@ fn fake_agent() {
                 }
             }
             "session/prompt" => {
+                if mode("record_prompt") {
+                    let _ = std::fs::write(dir.join("prompt.json"), &line);
+                }
+                let _ = std::fs::write(dir.join("prompt"), &line);
                 let after = prompted(
                     &dir,
                     &mut out,
@@ -2791,12 +3792,7 @@ fn fake_agent() {
                 set_call(&dir, method, &line);
                 write(&mut out, &reply(&id, &set_reply(method)));
             }
-            "session/cancel" => {
-                std::fs::write(dir.join("cancelled"), "").unwrap();
-                if let Some((id, _record)) = open.take() {
-                    write(&mut out, &reply(&id, &json!({ "stopReason": "cancelled" })));
-                }
-            }
+            "session/cancel" => cancel(&dir, &mut out, &mut open),
             method if !id.is_null() => {
                 write(
                     &mut out,
@@ -2809,6 +3805,13 @@ fn fake_agent() {
             }
             _ => {}
         }
+    }
+}
+
+fn cancel(dir: &Path, out: &mut std::io::Stdout, open: &mut Option<(Value, Value)>) {
+    std::fs::write(dir.join("cancelled"), "").unwrap();
+    if let Some((id, _record)) = open.take() {
+        write(out, &reply(&id, &json!({ "stopReason": "cancelled" })));
     }
 }
 
@@ -2951,6 +3954,18 @@ fn replay_updates(dir: &Path) -> Vec<Value> {
         .collect()
 }
 
+// A second catalog after the session starts, so a test can prove a run waits for one.
+fn late_catalog(dir: &Path, session: &str, out: &mut std::io::Stdout) {
+    let Ok(text) = std::fs::read_to_string(dir.join("late-options.json")) else {
+        return;
+    };
+    let Ok(update) = serde_json::from_str::<Value>(&text) else {
+        return;
+    };
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    write(out, &notice(session, &update));
+}
+
 fn notice(session: &str, update: &Value) -> Value {
     json!({
         "jsonrpc": "2.0",
@@ -3027,6 +4042,22 @@ fn new_session(dir: &Path, out: &mut std::io::Stdout, id: &Value, modes: &str) -
     }
     let session = take_session(dir);
     write(out, &reply(id, &answered(dir, "new", &session)));
+    if modes.lines().any(|line| line == "commands") {
+        write(
+            out,
+            &notice(
+                &session,
+                &json!({
+                    "sessionUpdate": "available_commands_update",
+                    "availableCommands": [{
+                        "name": "compact",
+                        "description": "Summarise the conversation",
+                        "input": {"hint": "What should it keep?"},
+                    }],
+                }),
+            ),
+        );
+    }
     Some(session)
 }
 

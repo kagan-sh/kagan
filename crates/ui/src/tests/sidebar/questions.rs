@@ -1,6 +1,8 @@
-use gpui_kit::{AppContext as _, Task, TestAppContext, px, size};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Task, TestAppContext, px, size};
 use kg_core::Workspace;
-use kg_domain::{AskField, InteractionOption, Op, OpError, OpResult, OptionRole, ThreadOp};
+use kg_domain::{
+    AskField, InteractionOption, Op, OpError, OpResult, OptionRole, ThreadId, ThreadOp,
+};
 
 use crate::tests::app::picker::start_in_plain_folder;
 use crate::tests::kagan::{
@@ -13,11 +15,13 @@ fn install_options() -> Vec<InteractionOption> {
         InteractionOption {
             id: "approve".into(),
             label: "Install".into(),
+            description: None,
             role: None,
         },
         InteractionOption {
             id: "decline".into(),
             label: "Cancel".into(),
+            description: None,
             role: Some(OptionRole::Safe),
         },
     ]
@@ -211,141 +215,89 @@ fn an_install_card_focuses_cancel(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn an_ask_with_fields_opens_a_popup_that_escape_dismisses(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
+fn an_ask_opens_its_card_in_the_questions_pane(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    let ask = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Ask {
-                id: id.clone(),
-                title: "Ship it?".into(),
-                options: vec![
-                    InteractionOption {
-                        id: "yes".into(),
-                        label: "Yes".into(),
-                        role: None,
-                    },
-                    InteractionOption {
-                        id: "no".into(),
-                        label: "No".into(),
-                        role: None,
-                    },
-                ],
-                fields: Some(vec![AskField::Boolean {
-                    id: "notify".into(),
-                    label: "Notify".into(),
-                    default: Some(true),
-                }]),
-            }),
-            cx,
-        )
-    });
-    let OpResult::Text(interaction) = cx.foreground_executor().block_test(ask).unwrap() else {
-        panic!("ask");
-    };
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "ask-popup"));
-    assert!(shows(cx, window, "ask-popup"));
-    assert!(
-        shows(cx, window, &format!("ask-field-{interaction}-notify")),
-        "the popup states its fields for kg ui"
+    let interaction = ask_fields(
+        cx,
+        &id,
+        serde_json::json!([{
+            "type": "boolean",
+            "id": "notify",
+            "label": "Notify",
+            "default": true
+        }]),
     );
-    press_key(cx, window, "escape");
-    wait_until(cx, |cx| !shows(cx, window, "ask-popup"));
     wait_until(cx, |cx| {
-        cx.update(|cx| kagan.read(cx).question_titles(cx)) == ["Ship it?"]
+        shows(cx, window, &format!("ask-card-{interaction}"))
     });
-    assert!(!shows(cx, window, "ask-popup"));
+    assert!(shows(cx, window, &format!("ask-question-{interaction}")));
+    assert!(shows(cx, window, &format!("ask-option-{interaction}-yes")));
+    assert!(shows(cx, window, &format!("ask-why-{interaction}")));
+    click(cx, window, &format!("ask-option-{interaction}-yes"));
+    click(cx, window, &format!("ask-submit-{interaction}"));
     wait_until(cx, |cx| {
-        shows(cx, window, &format!("question-{interaction}"))
+        !shows(cx, window, &format!("ask-card-{interaction}"))
+    });
+    assert_eq!(
+        answered_fields(cx, &id).get("notify"),
+        Some(&serde_json::json!(true))
+    );
+}
+
+#[gpui_kit::test]
+fn answering_an_ask_card_restores_terminal_focus(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let interaction = ask_fields(
+        cx,
+        &id,
+        serde_json::json!([{
+            "type": "number",
+            "id": "retries",
+            "label": "Retries",
+            "default": 1
+        }]),
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
+    });
+    click(cx, window, &format!("ask-option-{interaction}-yes"));
+    cx.run_until_parked();
+    click(cx, window, &format!("ask-submit-{interaction}"));
+    wait_until(cx, |cx| {
+        !shows(cx, window, &format!("ask-card-{interaction}"))
     });
     wait_until(cx, |cx| focused_of(cx, window, "terminal") == Some(true));
 }
 
 #[gpui_kit::test]
-fn answering_an_ask_form_restores_terminal_focus(cx: &mut TestAppContext) {
+fn a_bad_number_in_the_ask_card_shows_on_the_card(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    let ask = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Ask {
-                id: id.clone(),
-                title: "Ship it?".into(),
-                options: vec![
-                    InteractionOption {
-                        id: "yes".into(),
-                        label: "Yes".into(),
-                        role: None,
-                    },
-                    InteractionOption {
-                        id: "no".into(),
-                        label: "No".into(),
-                        role: None,
-                    },
-                ],
-                fields: Some(vec![AskField::Number {
-                    id: "retries".into(),
-                    label: "Retries".into(),
-                    default: Some(1),
-                }]),
-            }),
-            cx,
-        )
+    let interaction = ask_fields(
+        cx,
+        &id,
+        serde_json::json!([{
+            "type": "number",
+            "id": "retries",
+            "label": "Retries",
+            "default": 1
+        }]),
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
     });
-    let OpResult::Text(interaction) = cx.foreground_executor().block_test(ask).unwrap() else {
-        panic!("ask");
-    };
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "ask-popup"));
-    click(cx, window, &format!("answer-{interaction}-yes"));
-    wait_until(cx, |cx| !shows(cx, window, "ask-popup"));
-    wait_until(cx, |cx| focused_of(cx, window, "terminal") == Some(true));
-}
-
-#[gpui_kit::test]
-fn a_bad_number_in_the_ask_form_shows_on_the_card(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    let ask = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Ask {
-                id: id.clone(),
-                title: "Ship it?".into(),
-                options: vec![
-                    InteractionOption {
-                        id: "yes".into(),
-                        label: "Yes".into(),
-                        role: None,
-                    },
-                    InteractionOption {
-                        id: "no".into(),
-                        label: "No".into(),
-                        role: None,
-                    },
-                ],
-                fields: Some(vec![AskField::Number {
-                    id: "retries".into(),
-                    label: "Retries".into(),
-                    default: Some(1),
-                }]),
-            }),
-            cx,
-        )
-    });
-    let OpResult::Text(interaction) = cx.foreground_executor().block_test(ask).unwrap() else {
-        panic!("ask");
-    };
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "ask-popup"));
     let field = format!("ask-field-{interaction}-retries");
     click(cx, window, &field);
     cx.simulate_keystrokes(window, "backspace");
     cx.simulate_input(window, "nope");
     cx.run_until_parked();
-    click(cx, window, &format!("answer-{interaction}-yes"));
+    click(cx, window, &format!("ask-option-{interaction}-yes"));
+    click(cx, window, &format!("ask-submit-{interaction}"));
     wait_until(cx, |cx| {
         shows(
             cx,
@@ -354,53 +306,30 @@ fn a_bad_number_in_the_ask_form_shows_on_the_card(cx: &mut TestAppContext) {
         )
     });
     assert!(
-        shows(cx, window, "ask-popup"),
-        "the popup stays for the error"
+        shows(cx, window, &format!("ask-card-{interaction}")),
+        "the card stays for the error"
     );
 }
 
 #[gpui_kit::test]
-fn a_select_in_the_ask_form_picks_none_from_its_menu(cx: &mut TestAppContext) {
+fn a_select_in_the_ask_card_picks_none_from_its_menu(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    let ask = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Ask {
-                id: id.clone(),
-                title: "Ship it?".into(),
-                options: vec![
-                    InteractionOption {
-                        id: "yes".into(),
-                        label: "Yes".into(),
-                        role: None,
-                    },
-                    InteractionOption {
-                        id: "no".into(),
-                        label: "No".into(),
-                        role: None,
-                    },
-                ],
-                fields: Some(vec![AskField::Select {
-                    id: "mode".into(),
-                    label: "Mode".into(),
-                    choices: vec![InteractionOption {
-                        id: "fast".into(),
-                        label: "Fast".into(),
-                        role: None,
-                    }],
-                    default: Some("fast".into()),
-                    required: false,
-                }]),
-            }),
-            cx,
-        )
+    let interaction = ask_fields(
+        cx,
+        &id,
+        serde_json::json!([{
+            "type": "select",
+            "id": "mode",
+            "label": "Mode",
+            "default": "fast",
+            "choices": [{ "id": "fast", "label": "Fast" }]
+        }]),
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
     });
-    let OpResult::Text(interaction) = cx.foreground_executor().block_test(ask).unwrap() else {
-        panic!("ask");
-    };
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "ask-popup"));
     let select = format!("ask-select-{interaction}-mode");
     assert_eq!(value_of(cx, window, &select), Some("Fast".into()));
     click(cx, window, &select);
@@ -427,11 +356,16 @@ fn an_untouched_optional_select_answers_none(cx: &mut TestAppContext) {
             "choices": [{ "id": "fast", "label": "Fast" }]
         }]),
     );
-    wait_until(cx, |cx| shows(cx, window, "ask-popup"));
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
+    });
     let select = format!("ask-select-{interaction}-mode");
     assert_eq!(value_of(cx, window, &select), Some("None".into()));
-    click(cx, window, &format!("answer-{interaction}-yes"));
-    wait_until(cx, |cx| !shows(cx, window, "ask-popup"));
+    click(cx, window, &format!("ask-option-{interaction}-yes"));
+    click(cx, window, &format!("ask-submit-{interaction}"));
+    wait_until(cx, |cx| {
+        !shows(cx, window, &format!("ask-card-{interaction}"))
+    });
     assert_eq!(
         answered_fields(cx, &id).get("mode"),
         Some(&serde_json::Value::Null)
@@ -454,11 +388,16 @@ fn a_declared_select_default_is_the_initial_choice(cx: &mut TestAppContext) {
             "choices": [{ "id": "fast", "label": "Fast" }]
         }]),
     );
-    wait_until(cx, |cx| shows(cx, window, "ask-popup"));
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
+    });
     let select = format!("ask-select-{interaction}-mode");
     assert_eq!(value_of(cx, window, &select), Some("Fast".into()));
-    click(cx, window, &format!("answer-{interaction}-yes"));
-    wait_until(cx, |cx| !shows(cx, window, "ask-popup"));
+    click(cx, window, &format!("ask-option-{interaction}-yes"));
+    click(cx, window, &format!("ask-submit-{interaction}"));
+    wait_until(cx, |cx| {
+        !shows(cx, window, &format!("ask-card-{interaction}"))
+    });
     assert_eq!(
         answered_fields(cx, &id).get("mode"),
         Some(&serde_json::json!("fast"))
@@ -497,12 +436,13 @@ fn answered_fields(
 }
 
 #[gpui_kit::test]
-fn an_install_approval_does_not_open_the_ask_popup(cx: &mut TestAppContext) {
+fn an_install_approval_does_not_open_an_ask_card(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let _ = run_shell(cx);
     let asked = ask_install(cx);
     cx.run_until_parked();
-    assert!(!shows(cx, window, "ask-popup"));
+    let id = first_approval(cx);
+    assert!(!shows(cx, window, &format!("ask-card-{}", id.0)));
     decline(cx, asked);
 }
 
@@ -511,11 +451,13 @@ fn yes_no() -> Vec<InteractionOption> {
         InteractionOption {
             id: "yes".into(),
             label: "Yes".into(),
+            description: None,
             role: None,
         },
         InteractionOption {
             id: "no".into(),
             label: "No".into(),
+            description: None,
             role: None,
         },
     ]
@@ -534,16 +476,79 @@ fn ask_fields(
                 id: thread.clone(),
                 title: "Ship it?".into(),
                 options: yes_no(),
+                describe: Vec::new(),
+                other: false,
                 fields: Some(fields),
             }),
             cx,
         )
     });
-    let OpResult::Text(interaction) = cx.foreground_executor().block_test(ask).unwrap() else {
-        panic!("ask");
-    };
+    let id = wait_for_ask(cx, thread);
+    ask.detach();
+    id
+}
+
+/// An ask with options and an Other row, answering when the test submits it.
+fn ask_card(
+    cx: &mut TestAppContext,
+    thread: &ThreadId,
+    title: &str,
+    options: Vec<InteractionOption>,
+    other: bool,
+) -> (Task<Result<OpResult, OpError>>, String) {
+    let ask = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: thread.clone(),
+                title: title.into(),
+                options,
+                describe: Vec::new(),
+                other,
+                fields: None,
+            }),
+            cx,
+        )
+    });
+    let id = wait_for_ask(cx, thread);
+    (ask, id)
+}
+
+fn wait_for_ask(cx: &mut TestAppContext, thread: &kg_domain::ThreadId) -> String {
+    for _ in 0..400 {
+        cx.run_until_parked();
+        let asked = cx
+            .foreground_executor()
+            .block_test(cx.update(|cx| {
+                Workspace::dispatch(
+                    Op::Thread(ThreadOp::Interactions { id: thread.clone() }),
+                    cx,
+                )
+            }))
+            .unwrap();
+        if let OpResult::Interactions(open) = asked
+            && let Some(first) = open.first()
+        {
+            return first.id.0.clone();
+        }
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(1));
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    panic!("the ask never opened")
+}
+
+/// Tabs to the card's header from the section key, as a person reaches it without a pointer.
+fn focus_card(cx: &mut TestAppContext, window: AnyWindowHandle, interaction: &str) {
+    press_key(cx, window, "f6");
     cx.run_until_parked();
-    interaction
+    for _ in 0..30 {
+        if focused_of(cx, window, &format!("ask-header-row-{interaction}")) == Some(true) {
+            return;
+        }
+        press_key(cx, window, "tab");
+        cx.run_until_parked();
+    }
+    panic!("Tab never reached the ask card");
 }
 
 /// The bounds `kg ui` reports for an element: x, y, width and height, in points.
@@ -571,26 +576,37 @@ fn thirty_two_choices() -> serde_json::Value {
 }
 
 #[gpui_kit::test]
-fn typing_stays_in_the_ask_popup_after_reselecting_and_switching_threads(cx: &mut TestAppContext) {
+fn a_field_in_the_ask_card_keeps_its_own_text_across_threads(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let first = run_shell(cx);
     let second = run_shell(cx);
     let number = serde_json::json!([{ "type": "number", "id": "retries", "label": "Retries" }]);
     click(cx, window, &format!("thread-{}", first.0));
-    ask_fields(cx, &first, number.clone());
-    wait_until(cx, |cx| shows(cx, window, "ask-popup"));
-    click(cx, window, &format!("thread-{}", first.0));
-    assert_eq!(focused_of(cx, window, "ask-popup"), Some(true));
+    let first_ask = ask_fields(cx, &first, number.clone());
+    wait_until(cx, |cx| shows(cx, window, &format!("ask-card-{first_ask}")));
+    let first_field = format!("ask-field-{first_ask}-retries");
+    click(cx, window, &first_field);
     cx.simulate_input(window, "7");
-    assert_ne!(focused_of(cx, window, "terminal"), Some(true));
+    cx.run_until_parked();
+    assert!(
+        value_of(cx, window, &first_field).is_some_and(|value| value.ends_with('7')),
+        "{:?}",
+        value_of(cx, window, &first_field)
+    );
     let second_ask = ask_fields(cx, &second, number);
     click(cx, window, &format!("thread-{}", second.0));
     wait_until(cx, |cx| {
-        shows(cx, window, &format!("ask-field-{second_ask}-retries"))
+        shows(cx, window, &format!("ask-card-{second_ask}"))
     });
-    assert_eq!(focused_of(cx, window, "ask-popup"), Some(true));
+    let second_field = format!("ask-field-{second_ask}-retries");
+    click(cx, window, &second_field);
     cx.simulate_input(window, "7");
-    assert_ne!(focused_of(cx, window, "terminal"), Some(true));
+    cx.run_until_parked();
+    assert!(
+        value_of(cx, window, &second_field).is_some_and(|value| value.ends_with('7')),
+        "{:?}",
+        value_of(cx, window, &second_field)
+    );
 }
 
 #[gpui_kit::test]
@@ -611,10 +627,10 @@ fn an_ask_form_arriving_in_full_screen_questions_shows_its_card(cx: &mut TestApp
         &id,
         serde_json::json!([{ "type": "boolean", "id": "notify", "label": "Notify" }]),
     );
-    assert!(!shows(cx, window, "ask-popup"));
     wait_until(cx, |cx| {
-        shows(cx, window, &format!("question-{interaction}"))
+        shows(cx, window, &format!("ask-card-{interaction}"))
     });
+    assert!(!shows(cx, window, "chat-prompt"));
     decline(cx, asked);
 }
 
@@ -624,7 +640,9 @@ fn a_long_menu_reaches_its_last_choice_by_pointer(cx: &mut TestAppContext) {
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     let interaction = ask_fields(cx, &id, thirty_two_choices());
-    wait_until(cx, |cx| shows(cx, window, "ask-popup"));
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
+    });
     let select = format!("ask-select-{interaction}-mode");
     click(cx, window, &select);
     wait_until(cx, |cx| {
@@ -647,7 +665,9 @@ fn a_long_menu_reaches_its_last_choice_by_keyboard(cx: &mut TestAppContext) {
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     let interaction = ask_fields(cx, &id, thirty_two_choices());
-    wait_until(cx, |cx| shows(cx, window, "ask-popup"));
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
+    });
     let select = format!("ask-select-{interaction}-mode");
     click(cx, window, &select);
     wait_until(cx, |cx| {
@@ -665,7 +685,7 @@ fn a_long_menu_reaches_its_last_choice_by_keyboard(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_128_character_choice_stays_inside_the_ask_popup(cx: &mut TestAppContext) {
+fn a_128_character_choice_stays_inside_the_ask_card(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
@@ -686,12 +706,14 @@ fn a_128_character_choice_stays_inside_the_ask_popup(cx: &mut TestAppContext) {
             ]
         }]),
     );
-    wait_until(cx, |cx| shows(cx, window, "ask-popup"));
-    let card = bounds(cx, window, &format!("question-{interaction}"));
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
+    });
+    let card = bounds(cx, window, &format!("ask-card-{interaction}"));
     let select = bounds(cx, window, &format!("ask-select-{interaction}-mode"));
     assert!(
         select[2] <= card[2],
-        "the select is {} wide, the popup {} wide",
+        "the select is {} wide, the card {} wide",
         select[2],
         card[2]
     );
@@ -709,8 +731,8 @@ fn a_128_character_choice_stays_inside_the_ask_popup(cx: &mut TestAppContext) {
         &format!("ask-choice-{interaction}-mode-unbroken"),
     );
     assert!(
-        item[0] + item[2] <= card[0] + card[2],
-        "the 128-character choice runs past the popup: {item:?} in {card:?}"
+        item[2] <= 360.,
+        "the 128-character choice is wider than its menu: {item:?}"
     );
     let short = bounds(cx, window, &format!("ask-choice-{interaction}-mode-short"));
     for (name, wrapped) in [
@@ -737,28 +759,34 @@ fn an_answer_over_the_length_cap_shows_beside_its_field(cx: &mut TestAppContext)
         &id,
         serde_json::json!([{ "type": "string", "id": "note", "label": "Note" }]),
     );
-    wait_until(cx, |cx| shows(cx, window, "ask-popup"));
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
+    });
     let field = format!("ask-field-{interaction}-note");
     click(cx, window, &field);
     cx.simulate_input(window, &"x".repeat(4097));
     cx.run_until_parked();
-    click(cx, window, &format!("answer-{interaction}-yes"));
+    click(cx, window, &format!("ask-option-{interaction}-yes"));
+    cx.run_until_parked();
+    click(cx, window, &format!("ask-submit-{interaction}"));
     wait_until(cx, |cx| {
         shows(cx, window, &format!("ask-field-error-{interaction}-note"))
     });
     assert!(
-        shows(cx, window, "ask-popup"),
-        "the popup stays open for the fix"
+        shows(cx, window, &format!("ask-card-{interaction}")),
+        "the card stays open for the fix"
     );
     assert!(
         !shows(cx, window, "note"),
-        "the error does not go behind the popup"
+        "the error does not go behind the card"
     );
     click(cx, window, &field);
     cx.simulate_keystrokes(window, "backspace");
     cx.run_until_parked();
-    click(cx, window, &format!("answer-{interaction}-yes"));
-    wait_until(cx, |cx| !shows(cx, window, "ask-popup"));
+    click(cx, window, &format!("ask-submit-{interaction}"));
+    wait_until(cx, |cx| {
+        !shows(cx, window, &format!("ask-card-{interaction}"))
+    });
     wait_until(cx, |cx| {
         cx.update(|cx| kagan.read(cx).question_titles(cx))
             .is_empty()
@@ -781,7 +809,9 @@ fn a_required_select_has_no_none_item(cx: &mut TestAppContext) {
             "choices": [{ "id": "fast", "label": "Fast" }]
         }]),
     );
-    wait_until(cx, |cx| shows(cx, window, "ask-popup"));
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
+    });
     let select = format!("ask-select-{interaction}-mode");
     assert_eq!(value_of(cx, window, &select), Some("Fast".into()));
     click(cx, window, &select);
@@ -791,23 +821,8 @@ fn a_required_select_has_no_none_item(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, &format!("ask-none-{interaction}-mode")));
 }
 
-fn focus_inside_popup(
-    cx: &mut TestAppContext,
-    window: gpui_kit::AnyWindowHandle,
-    interaction: &str,
-) -> bool {
-    [
-        "ask-popup".to_owned(),
-        format!("ask-field-{interaction}-retries"),
-        format!("answer-{interaction}-yes"),
-        format!("answer-{interaction}-no"),
-    ]
-    .iter()
-    .any(|name| focused_of(cx, window, name) == Some(true))
-}
-
 #[gpui_kit::test]
-fn tab_and_shift_tab_stay_in_the_ask_popup(cx: &mut TestAppContext) {
+fn the_ask_card_is_reachable_by_tab_and_its_header_collapses_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
@@ -816,24 +831,176 @@ fn tab_and_shift_tab_stay_in_the_ask_popup(cx: &mut TestAppContext) {
         &id,
         serde_json::json!([{ "type": "number", "id": "retries", "label": "Retries" }]),
     );
-    wait_until(cx, |cx| shows(cx, window, "ask-popup"));
-    for _ in 0..6 {
-        press_key(cx, window, "tab");
-        assert!(
-            focus_inside_popup(cx, window, &interaction),
-            "Tab left the ask popup"
-        );
-    }
-    for _ in 0..6 {
-        press_key(cx, window, "shift-tab");
-        assert!(
-            focus_inside_popup(cx, window, &interaction),
-            "Shift-Tab left the ask popup"
-        );
-    }
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
+    });
+    focus_card(cx, window, &interaction);
+    let card = format!("ask-card-{interaction}");
+    let header = format!("ask-header-row-{interaction}");
+    let question = format!("ask-question-{interaction}");
+    assert_eq!(
+        focused_of(cx, window, &header),
+        Some(true),
+        "Tab never reached the card's header"
+    );
+    press_key(cx, window, "1");
+    cx.run_until_parked();
+    let yes = format!("ask-option-{interaction}-yes");
+    let picked = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_registry::find(window, &gpui_kit::ElementId::Name(yes.clone().into()))
+                .and_then(|element| element.selected)
+        })
+        .unwrap();
+    assert_eq!(picked, Some(true), "the digit key did not pick the option");
+    // Enter on the header itself toggles it, because the card's binding no longer owns the key.
+    focus_card(cx, window, &interaction);
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| !shows(cx, window, &question));
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shows(cx, window, &question));
+    click(cx, window, &header);
+    wait_until(cx, |cx| !shows(cx, window, &question));
+    click(cx, window, &header);
+    wait_until(cx, |cx| shows(cx, window, &question));
+    assert_eq!(
+        focused_of(cx, window, &card),
+        Some(true),
+        "opening the card again did not give it the keyboard"
+    );
+}
+
+#[gpui_kit::test]
+fn escape_collapses_the_card_and_a_second_escape_keeps_it_collapsed(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let (ask, interaction) = ask_card(cx, &id, "Ship it?", yes_no(), false);
+    ask.detach();
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
+    });
+    let question = format!("ask-question-{interaction}");
+    focus_card(cx, window, &interaction);
     press_key(cx, window, "escape");
-    wait_until(cx, |cx| !shows(cx, window, "ask-popup"));
-    wait_until(cx, |cx| focused_of(cx, window, "terminal") == Some(true));
+    wait_until(cx, |cx| !shows(cx, window, &question));
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, &question),
+        "a second Escape reopened the card"
+    );
+}
+
+#[gpui_kit::test]
+fn an_option_description_is_drawn_and_a_digit_picks_its_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let options = vec![
+        InteractionOption {
+            id: "work".into(),
+            label: "Work on a ticket".into(),
+            description: Some("Pick up the ticket.".into()),
+            role: None,
+        },
+        InteractionOption {
+            id: "test".into(),
+            label: "Just testing".into(),
+            description: Some("Look around.".into()),
+            role: None,
+        },
+    ];
+    let (ask, interaction) = ask_card(cx, &id, "What next?", options, false);
+    ask.detach();
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
+    });
+    for option in ["work", "test"] {
+        assert!(
+            shows(
+                cx,
+                window,
+                &format!("ask-option-detail-{interaction}-{option}")
+            ),
+            "the {option} option lost its description"
+        );
+    }
+    focus_card(cx, window, &interaction);
+    press_key(cx, window, "2");
+    cx.run_until_parked();
+    let picked = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_registry::find(
+                window,
+                &gpui_kit::ElementId::Name(format!("ask-option-{interaction}-test").into()),
+            )
+            .and_then(|element| element.selected)
+        })
+        .unwrap();
+    assert_eq!(picked, Some(true), "the number key did not pick its row");
+}
+
+#[gpui_kit::test]
+fn an_other_answer_returns_the_text_that_was_typed(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let (ask, interaction) = ask_card(cx, &id, "What next?", yes_no(), true);
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
+    });
+    click(cx, window, &format!("ask-option-{interaction}-other"));
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-other-field-{interaction}"))
+    });
+    click(cx, window, &format!("ask-other-{interaction}"));
+    cx.simulate_input(window, "Something else entirely");
+    cx.run_until_parked();
+    click(cx, window, &format!("ask-submit-{interaction}"));
+    let OpResult::Answered { option, text } = cx.foreground_executor().block_test(ask).unwrap()
+    else {
+        panic!("the ask did not answer");
+    };
+    assert_eq!(
+        (option.as_str(), text.as_str()),
+        ("other", "Something else entirely")
+    );
+}
+
+#[gpui_kit::test]
+fn a_long_question_wraps_rather_than_being_cut(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let (first, short) = ask_card(cx, &id, "What next?", yes_no(), false);
+    wait_until(cx, |cx| shows(cx, window, &format!("ask-card-{short}")));
+    let one_line = bounds(cx, window, &format!("ask-question-{short}"))[3];
+    click(cx, window, &format!("ask-option-{short}-yes"));
+    click(cx, window, &format!("ask-submit-{short}"));
+    cx.foreground_executor().block_test(first).unwrap();
+    wait_until(cx, |cx| !shows(cx, window, &format!("ask-card-{short}")));
+
+    let long = "How would you like to proceed with the question card change in this thread, \
+                given that the card has to read well in a narrow panel and keep its keyboard?";
+    let (second, interaction) = ask_card(cx, &id, long, yes_no(), false);
+    second.detach();
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
+    });
+    let question = bounds(cx, window, &format!("ask-question-{interaction}"));
+    let card = bounds(cx, window, &format!("ask-card-{interaction}"));
+    assert!(
+        question[2] <= card[2],
+        "the question is {} wide, the card {} wide",
+        question[2],
+        card[2]
+    );
+    assert!(
+        question[3] > one_line * 2.,
+        "the long question is {} high against one line's {one_line}, so it is cut",
+        question[3]
+    );
 }
 
 #[gpui_kit::test]
@@ -854,8 +1021,9 @@ fn an_ask_does_not_cover_a_file_review_of_its_thread(cx: &mut TestAppContext) {
     );
     cx.run_until_parked();
     assert!(
-        !shows(cx, window, "ask-popup"),
-        "the popup covers the review"
+        !cx.update(|cx| kagan.read(cx).question_titles(cx))
+            .is_empty(),
+        "the ask still waits"
     );
     assert_eq!(
         cx.update(|cx| kagan.read(cx).question_titles(cx)),
@@ -864,29 +1032,20 @@ fn an_ask_does_not_cover_a_file_review_of_its_thread(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn dismissing_one_ask_keeps_another_dismissed(cx: &mut TestAppContext) {
+fn the_pane_lists_every_open_ask_across_threads(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let first = run_shell(cx);
     let second = run_shell(cx);
     let notify = serde_json::json!([{ "type": "boolean", "id": "notify", "label": "Notify" }]);
     click(cx, window, &format!("thread-{}", first.0));
     let first_ask = ask_fields(cx, &first, notify.clone());
-    wait_until(cx, |cx| {
-        shows(cx, window, &format!("ask-field-{first_ask}-notify"))
-    });
-    press_key(cx, window, "escape");
-    wait_until(cx, |cx| !shows(cx, window, "ask-popup"));
-    click(cx, window, &format!("thread-{}", second.0));
+    wait_until(cx, |cx| shows(cx, window, &format!("ask-card-{first_ask}")));
     let second_ask = ask_fields(cx, &second, notify);
     wait_until(cx, |cx| {
-        shows(cx, window, &format!("ask-field-{second_ask}-notify"))
+        shows(cx, window, &format!("ask-card-{second_ask}"))
     });
-    press_key(cx, window, "escape");
-    wait_until(cx, |cx| !shows(cx, window, "ask-popup"));
-    click(cx, window, &format!("thread-{}", first.0));
-    cx.run_until_parked();
     assert!(
-        !shows(cx, window, "ask-popup"),
-        "the first ask reopened after its dismissal"
+        shows(cx, window, &format!("ask-card-{first_ask}")),
+        "the first thread's ask left the pane when another arrived"
     );
 }

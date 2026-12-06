@@ -44,7 +44,11 @@ fn a_program_that_ends_keeps_its_last_output_on_screen(cx: &mut TestAppContext) 
 #[test]
 fn a_saved_chord_that_does_not_parse_falls_back_to_the_default() {
     let mut keymap = Keymap::default();
-    keymap.set("NewThread".into(), "ctrl-n-x".into());
+    keymap.set(
+        "NewThread".into(),
+        kg_domain::KeyContext::Window,
+        "ctrl-n-x".into(),
+    );
     assert_eq!(
         chord_for("NewThread", &keymap, KeyPlatform::Linux),
         "ctrl-shift-n"
@@ -474,6 +478,15 @@ pub(in crate::tests) fn hover_to(
 /// The program every test thread runs: a shell on each platform.
 pub(in crate::tests) fn shell() -> &'static str {
     if cfg!(windows) { "cmd.exe" } else { "/bin/sh" }
+}
+
+/// The shell as a file, which a configured program environment needs: `cmd.exe` alone is a name on
+/// `PATH`, not a path.
+pub(in crate::tests) fn shell_path() -> std::path::PathBuf {
+    std::env::var_os("COMSPEC").map_or_else(
+        || std::path::PathBuf::from(shell()),
+        std::path::PathBuf::from,
+    )
 }
 
 /// One line as typed into that shell.

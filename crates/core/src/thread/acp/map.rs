@@ -1,13 +1,14 @@
 use agent_client_protocol::v1::schema::{
-    Content, ContentBlock, ContentChunk, PermissionOption, PermissionOptionKind,
+    AvailableCommand, Content, ContentBlock, ContentChunk, PermissionOption, PermissionOptionKind,
     PlanEntry as AcpPlanEntry, SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory,
     SessionConfigSelectOptions, SessionModeState, SessionUpdate, StopReason, TextContent,
     ToolCall as AcpToolCall, ToolCallContent, ToolCallLocation, ToolCallStatus,
     ToolCallUpdateFields, ToolKind as AcpToolKind,
 };
 use kg_domain::{
-    InteractionOption, MODE_CATEGORY, OptionRole, PlanEntry, PlanStatus, ThreadOption,
-    ThreadOptionValue, ToolCall, ToolDiff, ToolKind, ToolLocation, ToolStatus, TurnOutcome,
+    InteractionOption, MODE_CATEGORY, OptionRole, PlanEntry, PlanStatus, ThreadCommand,
+    ThreadOption, ThreadOptionValue, ToolCall, ToolDiff, ToolKind, ToolLocation, ToolStatus,
+    TurnOutcome,
 };
 
 const TOOL_TEXT_MAX: usize = 64 * 1024;
@@ -35,6 +36,8 @@ pub(super) enum Update {
     Mode(String),
     /// The agent's whole set of options and their values.
     Config(Vec<ThreadOption>),
+    /// The agent's whole set of slash commands.
+    Commands(Vec<ThreadCommand>),
 }
 
 pub(super) fn read(update: &SessionUpdate) -> Option<Update> {
@@ -57,7 +60,24 @@ pub(super) fn read(update: &SessionUpdate) -> Option<Update> {
         SessionUpdate::ConfigOptionUpdate(update) => {
             Some(Update::Config(config_options(&update.config_options)))
         }
+        SessionUpdate::AvailableCommandsUpdate(update) => Some(Update::Commands(
+            update.available_commands.iter().map(command).collect(),
+        )),
         _ => None,
+    }
+}
+
+fn command(command: &AvailableCommand) -> ThreadCommand {
+    let hint = match command.input.as_ref() {
+        Some(agent_client_protocol::v1::schema::AvailableCommandInput::Unstructured(input)) => {
+            Some(input.hint.clone())
+        }
+        _ => None,
+    };
+    ThreadCommand {
+        name: command.name.clone(),
+        description: command.description.clone(),
+        hint,
     }
 }
 
@@ -297,6 +317,7 @@ pub(super) fn options(options: &[PermissionOption]) -> Vec<InteractionOption> {
         .map(|option| InteractionOption {
             id: option.option_id.to_string(),
             label: option.name.clone(),
+            description: None,
             role: match option.kind {
                 PermissionOptionKind::AllowOnce => Some(OptionRole::Primary),
                 // Always allow is a grant the agent remembers, and the card must not open on it.

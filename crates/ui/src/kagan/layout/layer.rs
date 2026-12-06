@@ -128,7 +128,7 @@ impl Kagan {
             save(&key(kg_domain::prefs::RIGHT_SIDEBAR), false, cx);
             return;
         }
-        if !self.screen.drawn(Side::Right) && self.waiting_count(cx) > 0 {
+        if !self.screen.drawn(Side::Right) && self.pane_count(cx) > 0 {
             self.select_right_tab(crate::kagan::right::Tab::Questions, cx);
         }
         // Save the wide layout when the column fits, even while the overlay is up.

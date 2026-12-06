@@ -124,6 +124,7 @@ impl Picker {
                     Ok(_) => {
                         this.name
                             .update(cx, |state, cx| state.set_value("", window, cx));
+                        this.set_mode(Mode::Catalog, cx);
                         let project = this.project.clone();
                         this.reload(project, window, cx);
                     }

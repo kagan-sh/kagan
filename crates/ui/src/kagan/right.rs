@@ -32,6 +32,13 @@ pub(super) struct Sidebar {
         gpui_kit::Subscription,
     )>,
     pub(super) overflow_focus: gpui_kit::FocusHandle,
+    // The whole panel, for the section keys, and the tab headers the keyboard can land on.
+    pub(super) panel_focus: gpui_kit::FocusHandle,
+    pub(super) headers: std::collections::BTreeMap<String, gpui_kit::FocusHandle>,
+}
+
+pub(super) fn header_focus(id: &str) -> String {
+    format!("{id}-header-focus")
 }
 
 impl Sidebar {
@@ -46,12 +53,20 @@ impl Sidebar {
             toggle_focus: cx.focus_handle().tab_stop(true),
             overflow_menu: None,
             overflow_focus: cx.focus_handle().tab_stop(true),
+            panel_focus: cx.focus_handle(),
+            headers: std::collections::BTreeMap::new(),
         }
     }
-}
 
-pub(super) fn header_focus(id: &str) -> String {
-    format!("{id}-header-focus")
+    pub(super) fn tab_focus(&self, tab: &Tab) -> Option<&gpui_kit::FocusHandle> {
+        self.headers.get(tab.id().as_ref())
+    }
+
+    pub(super) fn header_holds_focus(&self, window: &Window, cx: &App) -> bool {
+        self.headers
+            .values()
+            .any(|focus| focus.contains_focused(window, cx))
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Action)]
@@ -107,7 +122,11 @@ pub(super) fn render(
     });
     v_flex()
         .size_full()
-        .ui_container()
+        .ui_observe_as(crate::ui_registry::Facts {
+            role: gpui_kit::Role::Group,
+            focus: Some(kagan.right.panel_focus.clone()),
+            ..crate::ui_registry::Facts::button("Panels")
+        })
         .id("right-sidebar")
         .bg(cx.theme().sidebar)
         .child(tab_bar(kagan, selected.as_ref(), window, cx))

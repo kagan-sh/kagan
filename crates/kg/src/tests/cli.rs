@@ -3,8 +3,8 @@ use std::path::PathBuf;
 
 use kg_domain::{
     AutomationId, AutomationOp, ConfigOp, DiffOp, DiffQuery, DiffScope, EnvironmentSpec, Metadata,
-    Op, OpError, OpResult, PluginId, PluginOp, ProgramOp, ProjectId, ProjectSection, SavedPromptId,
-    SavedPromptOp, SectionId, SectionOp, SettingsOp, SkillOp, TerminalOp, ThreadId, ThreadOp,
+    Op, OpError, OpResult, PluginId, PluginOp, ProgramOp, ProjectId, SavedPromptId, SavedPromptOp,
+    SectionId, SectionOp, SettingsOp, SkillOp, TerminalOp, ThreadId, ThreadOp,
 };
 use serde_json::{Value, json};
 
@@ -21,6 +21,33 @@ pub(super) fn parse(args: &[&str]) -> Op {
         Some(Command::Op(op)) => *op,
         _ => panic!("{args:?} is not an op"),
     }
+}
+
+#[test]
+fn an_ask_parses_other_and_option_descriptions() {
+    let op = parse(&[
+        "thread",
+        "ask",
+        "t",
+        "Which way?",
+        "--option",
+        "a=Left",
+        "--describe",
+        "a=Go left",
+        "--other",
+    ]);
+    let Op::Thread(ThreadOp::Ask {
+        other,
+        describe,
+        options,
+        ..
+    }) = op
+    else {
+        panic!("an ask parses");
+    };
+    assert!(other, "the flag reaches the op");
+    assert_eq!(describe, vec![("a".to_owned(), "Go left".to_owned())]);
+    assert_eq!(options[0].description, None);
 }
 
 #[test]
@@ -80,6 +107,7 @@ fn cli_thread_terminal_parses_its_verbs() {
             id,
             text: "ls".into(),
             terminal: Some(2),
+            attachments: Vec::new(),
         })
     );
 }
@@ -536,6 +564,31 @@ fn a_mistyped_built_in_gets_a_hint_and_a_plugin_command_does_not() {
 }
 
 #[test]
+fn a_guessed_verb_names_the_command_that_exists() {
+    for (argv, expected) in [
+        (
+            &["kg", "thread", "show", "thr_1"][..],
+            Some("did you mean `kg thread get`?"),
+        ),
+        (
+            &["kg", "environment", "list"][..],
+            Some("did you mean `kg environment get`?"),
+        ),
+        (
+            &["kg", "diff", "get", "thr_1"][..],
+            Some("did you mean `kg diff show`?"),
+        ),
+        (&["kg", "thread", "zzz"][..], None),
+    ] {
+        let Err(error) = Cli::try_parse_from(argv) else {
+            panic!("{argv:?} parsed");
+        };
+        let words = argv.iter().map(ToString::to_string).collect::<Vec<_>>();
+        assert_eq!(crate::hint(&error, &words).as_deref(), expected, "{argv:?}");
+    }
+}
+
+#[test]
 fn cli_talks_to_a_threads_terminal() {
     let id = ThreadId("thr_1".into());
     assert_eq!(
@@ -544,6 +597,7 @@ fn cli_talks_to_a_threads_terminal() {
             id: id.clone(),
             text: "ls\r".into(),
             terminal: None,
+            attachments: Vec::new(),
         })
     );
     assert_eq!(
@@ -646,7 +700,7 @@ fn cli_automations_parse_next_to_thread() {
             "prj_1",
             "--program",
             "claude",
-            "--minutes",
+            "--every",
             "15"
         ]),
         Op::Automation(AutomationOp::Add {
@@ -654,8 +708,14 @@ fn cli_automations_parse_next_to_thread() {
             body: "ping".into(),
             project_id: project,
             program: "claude".into(),
-            minutes: Some(15),
+            link: kg_domain::Link::Terminal,
+            every: Some(15),
+            daily: None,
+            weekdays: None,
+            cron: None,
             in_minutes: None,
+            environment: kg_domain::EnvironmentSpec::ProjectDefault,
+            options: Vec::new(),
         })
     );
     assert_eq!(
@@ -692,8 +752,14 @@ fn cli_automations_parse_next_to_thread() {
             body: "ping".into(),
             project_id: ProjectId("prj_1".into()),
             program: "codex".into(),
-            minutes: None,
+            link: kg_domain::Link::Terminal,
+            every: None,
+            daily: None,
+            weekdays: None,
+            cron: None,
             in_minutes: Some(5),
+            environment: kg_domain::EnvironmentSpec::ProjectDefault,
+            options: Vec::new(),
         })
     );
     // One unit for a one-time run: minutes from now, as the window has it.
@@ -1029,12 +1095,11 @@ fn cli_saved_prompt_edit_takes_the_id_then_the_title_and_text() {
 }
 
 #[test]
-fn cli_settings_project_can_open_its_automations() {
+fn cli_settings_project_opens_a_project_page() {
     assert_eq!(
-        parse(&["settings", "project", "prj_1", "--section", "automations"]),
+        parse(&["settings", "project", "prj_1"]),
         Op::Settings(SettingsOp::Project {
             id: ProjectId("prj_1".into()),
-            section: Some(ProjectSection::Automations),
         })
     );
 }
@@ -1047,6 +1112,7 @@ fn keymap_reset_needs_no_key_but_setting_a_chord_does() {
             action: "NewThread".into(),
             key: String::new(),
             reset: true,
+            replace: false,
         })
     );
 }
@@ -1055,6 +1121,53 @@ fn keymap_reset_needs_no_key_but_setting_a_chord_does() {
 fn setting_a_chord_needs_a_key_unless_reset() {
     assert!(Cli::try_parse_from(["kg", "keymap", "set", "NewThread"]).is_err());
     assert!(Cli::try_parse_from(["kg", "keymap", "set", "NewThread", "--reset"]).is_ok());
+}
+
+#[test]
+fn keymap_export_import_and_reset_parse() {
+    use kg_domain::{KeyContext, KeymapOp};
+    assert_eq!(
+        parse(&["keymap", "export"]),
+        Op::Keymap(KeymapOp::Export { path: None })
+    );
+    assert_eq!(
+        parse(&["keymap", "export", "keys.json"]),
+        Op::Keymap(KeymapOp::Export {
+            path: Some("keys.json".into())
+        })
+    );
+    assert_eq!(
+        parse(&["keymap", "import", "keys.json", "--force"]),
+        Op::Keymap(KeymapOp::Import {
+            file: Some("keys.json".into()),
+            force: true
+        })
+    );
+    assert_eq!(
+        parse(&["keymap", "reset"]),
+        Op::Keymap(KeymapOp::Reset { context: None })
+    );
+    assert_eq!(
+        parse(&["keymap", "reset", "review"]),
+        Op::Keymap(KeymapOp::Reset {
+            context: Some(KeyContext::Review)
+        })
+    );
+}
+
+#[test]
+fn keymap_check_takes_a_machine() {
+    use kg_domain::{KeyPlatform, KeymapOp};
+    assert_eq!(
+        parse(&["keymap", "check"]),
+        Op::Keymap(KeymapOp::Check { platform: None })
+    );
+    assert_eq!(
+        parse(&["keymap", "check", "--platform", "windows"]),
+        Op::Keymap(KeymapOp::Check {
+            platform: Some(KeyPlatform::Windows),
+        })
+    );
 }
 
 #[test]

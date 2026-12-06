@@ -1,20 +1,20 @@
 use crate::theme::TypeScale as _;
 use std::collections::{BTreeMap, BTreeSet};
-use std::rc::Rc;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{FocusTrapElement as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
-    InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Window, actions, div,
-    px,
+    InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Window, div, px,
 };
-use kg_domain::{ASK_TEXT_MAX_CHARS, AskField, PendingInteraction, PendingInteractionId, ThreadId};
+use kg_domain::{
+    ASK_TEXT_MAX_CHARS, AskField, InteractionOption, PendingInteraction, PendingInteractionId,
+    ThreadId,
+};
 use serde_json::{Value, json};
 
 use super::controls::control;
@@ -22,10 +22,6 @@ use super::screen::Center;
 use super::{Kagan, Shown};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-
-actions!(kagan, [DismissAskPopup]);
-
-pub(super) const CONTEXT: &str = "AskPopup";
 
 const MENU_WIDTH: f32 = 360.;
 
@@ -36,18 +32,33 @@ pub(super) struct Draft {
     picks: BTreeMap<String, Option<String>>,
     errors: BTreeMap<String, String>,
     error: Option<String>,
+    pub(super) choice: Option<String>,
+    pub(super) other: Option<Entity<InputState>>,
 }
 
 #[derive(Default)]
-pub(super) struct AskState {
+pub(super) struct Asks {
     pub(super) drafts: BTreeMap<PendingInteractionId, Draft>,
-    pub(super) hidden: BTreeSet<PendingInteractionId>,
-    pub(super) popup: Option<FocusHandle>,
+    pub(super) collapsed: BTreeSet<PendingInteractionId>,
+    pub(super) card: Option<FocusHandle>,
+    pub(super) shown: Option<PendingInteractionId>,
+}
+
+struct AsksGlobal(Entity<Asks>);
+impl gpui_kit::Global for AsksGlobal {}
+
+pub(super) fn init(cx: &mut App) {
+    let asks = cx.new(|_| Asks::default());
+    cx.set_global(AsksGlobal(asks));
+}
+
+pub(super) fn global(cx: &App) -> Entity<Asks> {
+    cx.global::<AsksGlobal>().0.clone()
 }
 
 impl Kagan {
     pub(super) fn sync_ask_drafts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let live: BTreeMap<PendingInteractionId, Vec<AskField>> = self
+        let live: BTreeMap<PendingInteractionId, (Vec<AskField>, bool)> = self
             .questions
             .read(cx)
             .questions
@@ -56,49 +67,76 @@ impl Kagan {
                 asked
                     .fields
                     .as_ref()
-                    .map(|fields| (asked.id.clone(), fields.clone()))
+                    .map(|fields| (asked.id.clone(), (fields.clone(), asked.other)))
             })
             .collect();
-        self.asks.drafts.retain(|id, _| live.contains_key(id));
-        self.asks.hidden.retain(|id| live.contains_key(id));
-        for (id, fields) in live {
-            self.asks
-                .drafts
-                .entry(id)
-                .or_insert_with(|| Draft::new(&fields, window, cx));
+        let shown_ask = self.terminal_thread(cx).and_then(|id| {
+            self.questions
+                .read(cx)
+                .questions
+                .iter()
+                .find(|asked| asked.thread_id == id && asked.fields.is_some())
+                .map(|asked| asked.id.clone())
+        });
+        let open = self.docked_ask(cx).map(|asked| asked.id.0.clone());
+        let thread = self.terminal_thread(cx);
+        let terminal = matches!(self.screen.current(), Center::Work(Shown::Thread(_)));
+        let asks = global(cx);
+        let was = asks.read(cx).shown.clone();
+        let had_card = asks.read(cx).card.is_some();
+        asks.update(cx, |asks, cx| {
+            asks.drafts.retain(|id, _| live.contains_key(id));
+            asks.collapsed.retain(|id| live.contains_key(id));
+            for (id, (fields, other)) in live {
+                let draft = asks
+                    .drafts
+                    .entry(id)
+                    .or_insert_with(|| Draft::new(&fields, other, window, cx));
+                if other && draft.other.is_none() {
+                    draft.other = Some(other_input(window, cx));
+                }
+            }
+            asks.shown = shown_ask;
+            match open {
+                Some(id) => {
+                    if asks.card.is_none() {
+                        let focus = crate::kagan::tab_stop(
+                            window,
+                            cx,
+                            ElementId::Name(super::ask_card::body_id(&id).into()),
+                        );
+                        asks.card = Some(focus.clone());
+                        cx.defer_in(window, move |_, window, cx| {
+                            window.focus(&focus, cx);
+                        });
+                    }
+                }
+                None => asks.card = None,
+            }
+        });
+        if thread.is_none() {
+            return;
         }
-        let open = self.popup_ask(cx).is_some();
-        if open && self.asks.popup.is_none() {
-            let focus = cx.focus_handle().tab_stop(true);
-            self.asks.popup = Some(focus.clone());
-            cx.defer_in(window, move |_, window, cx| {
-                window.focus(&focus, cx);
-            });
-        } else if !open && self.asks.popup.take().is_some() && self.terminal_thread(cx).is_some() {
+        let closed = global(cx).read(cx).shown.is_none();
+        let card_closed = had_card && global(cx).read(cx).card.is_none();
+        if (terminal && was.is_some() && closed) || card_closed {
             self.focus_work(window, cx);
         }
     }
 
-    pub(super) fn dismiss_ask_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.popup_ask(cx).map(|asked| asked.id.clone()) {
-            self.asks.hidden.insert(id);
-            self.asks.popup = None;
-            self.focus_work(window, cx);
-            cx.notify();
-        }
-    }
-
-    pub(super) fn popup_ask<'a>(&'a self, cx: &'a App) -> Option<&'a PendingInteraction> {
+    pub(super) fn docked_ask<'a>(&'a self, cx: &'a App) -> Option<&'a PendingInteraction> {
         if !self.center_drawn() {
             return None;
         }
-        let shown = self.terminal_thread(cx)?;
+        let Center::Work(Shown::Chat(view)) = self.screen.current() else {
+            return None;
+        };
+        let shown = view.read(cx).thread().clone();
         self.questions
             .read(cx)
             .questions
             .iter()
             .find(|asked| asked.thread_id == shown && asked.fields.is_some())
-            .filter(|asked| !self.asks.hidden.contains(&asked.id))
     }
 
     pub(super) fn terminal_thread(&self, cx: &App) -> Option<kg_domain::ThreadId> {
@@ -110,8 +148,19 @@ impl Kagan {
     }
 }
 
+fn other_input(window: &mut Window, cx: &mut Context<Asks>) -> Entity<InputState> {
+    cx.new(|cx| InputState::new(window, cx).placeholder("Type your own answer…"))
+}
+
+pub(super) fn other_text(draft: &Draft, cx: &App) -> String {
+    draft
+        .other
+        .as_ref()
+        .map_or_default(|input| input.read(cx).value().to_string())
+}
+
 impl Draft {
-    fn new(fields: &[AskField], window: &mut Window, cx: &mut Context<Kagan>) -> Self {
+    fn new(fields: &[AskField], other: bool, window: &mut Window, cx: &mut Context<Asks>) -> Self {
         let mut texts = BTreeMap::new();
         let mut flags = BTreeMap::new();
         let mut picks = BTreeMap::new();
@@ -177,10 +226,12 @@ impl Draft {
             picks,
             errors: BTreeMap::new(),
             error: None,
+            choice: None,
+            other: other.then(|| other_input(window, cx)),
         }
     }
 
-    fn clear_errors(&mut self) {
+    pub(super) fn clear_errors(&mut self) {
         self.errors.clear();
         self.error = None;
     }
@@ -239,7 +290,6 @@ impl Draft {
 pub(super) fn fields(
     asked: &PendingInteraction,
     draft: &Draft,
-    kagan: &Entity<Kagan>,
     _window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
@@ -252,10 +302,8 @@ pub(super) fn fields(
                 AskField::String { id, label, .. } | AskField::Number { id, label, .. } => {
                     text_field(asked, draft, id, label, cx)
                 }
-                AskField::Boolean { id, label, .. } => {
-                    flag_field(asked, draft, kagan, id, label, cx)
-                }
-                AskField::Select { .. } => select_field(asked, draft, kagan, field, cx),
+                AskField::Boolean { id, label, .. } => flag_field(asked, draft, id, label, cx),
+                AskField::Select { .. } => select_field(asked, draft, field, cx),
             };
             v_flex()
                 .gap_1()
@@ -316,7 +364,6 @@ fn text_field(
 fn flag_field(
     asked: &PendingInteraction,
     draft: &Draft,
-    kagan: &Entity<Kagan>,
     id: &str,
     label: &str,
     cx: &App,
@@ -324,7 +371,6 @@ fn flag_field(
     let on = draft.flags.get(id).copied().unwrap_or(false);
     let field_id = id.to_owned();
     let ask_id = asked.id.clone();
-    let kagan = kagan.clone();
     let scope = format!("ask-field-{}-{}", asked.id.0, id);
     h_flex()
         .gap_2()
@@ -343,8 +389,9 @@ fn flag_field(
                     .checked(on)
                     .on_click(move |checked: &bool, _, cx: &mut App| {
                         let checked = *checked;
-                        kagan.update(cx, |kagan, cx| {
-                            if let Some(draft) = kagan.asks.drafts.get_mut(&ask_id) {
+                        let asks = global(cx);
+                        asks.update(cx, |asks, cx| {
+                            if let Some(draft) = asks.drafts.get_mut(&ask_id) {
                                 draft.flags.insert(field_id.clone(), checked);
                                 draft.clear_errors();
                                 cx.notify();
@@ -360,7 +407,6 @@ fn flag_field(
 fn select_field(
     asked: &PendingInteraction,
     draft: &Draft,
-    kagan: &Entity<Kagan>,
     field: &AskField,
     cx: &App,
 ) -> AnyElement {
@@ -390,7 +436,6 @@ fn select_field(
         .collect();
     let ask_id = asked.id.clone();
     let field_id = id.to_owned();
-    let kagan_menu = kagan.clone();
     let button = Button::new(ElementId::Name(
         format!("ask-select-btn-{}-{}", asked.id.0, id).into(),
     ))
@@ -408,7 +453,6 @@ fn select_field(
                     Some(choice) => format!("ask-choice-{}-{field_id}-{choice}", ask_id.0),
                     None => format!("ask-none-{}-{field_id}", ask_id.0),
                 };
-                let kagan = kagan_menu.clone();
                 let ask_id = ask_id.clone();
                 let field_id = field_id.clone();
                 let pick = pick.clone();
@@ -426,8 +470,9 @@ fn select_field(
                             .child(name.clone())
                     })
                     .on_click(move |_, _, cx| {
-                        kagan.update(cx, |kagan, cx| {
-                            if let Some(draft) = kagan.asks.drafts.get_mut(&ask_id) {
+                        let asks = global(cx);
+                        asks.update(cx, |asks, cx| {
+                            if let Some(draft) = asks.drafts.get_mut(&ask_id) {
                                 draft.picks.insert(field_id.clone(), pick.clone());
                                 draft.clear_errors();
                                 cx.notify();
@@ -457,59 +502,30 @@ fn select_field(
         .into_any_element()
 }
 
-pub(super) fn popup(
-    kagan: &mut Kagan,
-    window: &mut Window,
-    cx: &mut Context<Kagan>,
-) -> Option<AnyElement> {
-    kagan.sync_ask_drafts(window, cx);
-    let asked = kagan.popup_ask(cx)?.clone();
-    let draft = kagan.asks.drafts.get(&asked.id)?.clone();
-    let entity = cx.entity();
-    let weak = entity.downgrade();
-    let card =
-        super::question::form_card(&asked, &draft, &entity, &weak, window, cx).into_any_element();
-    let focus = kagan.asks.popup.clone()?;
-    let scrim = cx.theme().background.opacity(0.72);
-    let dismiss = cx.listener(|this, _: &DismissAskPopup, window, cx| {
-        this.dismiss_ask_popup(window, cx);
-    });
-    Some(
-        div()
-            .id("ask-popup")
-            .ui_container()
-            .key_context(CONTEXT)
-            .track_focus(&focus)
-            .tab_stop(true)
-            .capture_action(dismiss)
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(scrim)
-            .occlude()
-            .child(
-                div()
-                    .id(ElementId::Name(format!("ask-popup-{}", asked.id.0).into()))
-                    .ui_container()
-                    .w(px(420.))
-                    .max_w(px(560.))
-                    .max_h(px(520.))
-                    .overflow_y_scrollbar()
-                    .child(div().focus_trap("ask-popup-trap", &focus).child(card)),
-            )
-            .into_any_element(),
-    )
-}
-
 pub(super) fn collect(
     asked: &PendingInteraction,
     draft: &Draft,
     cx: &App,
 ) -> Result<BTreeMap<String, Value>, (String, String)> {
     let fields = asked.fields.as_deref().unwrap_or(&[]);
-    draft.values(fields, cx)
+    let mut values = draft.values(fields, cx)?;
+    if asked.other && draft.choice.as_deref() == Some(InteractionOption::OTHER) {
+        let text = other_text(draft, cx);
+        if text.trim().is_empty() {
+            return Err((
+                InteractionOption::OTHER.to_owned(),
+                "Type an answer, or pick an option".to_owned(),
+            ));
+        }
+        if text.chars().count() > ASK_TEXT_MAX_CHARS {
+            return Err((
+                InteractionOption::OTHER.to_owned(),
+                format!("Other is at most {ASK_TEXT_MAX_CHARS} characters"),
+            ));
+        }
+        values.insert(InteractionOption::OTHER.to_owned(), Value::String(text));
+    }
+    Ok(values)
 }
 
 pub(super) fn answer_with_fields(
@@ -517,7 +533,6 @@ pub(super) fn answer_with_fields(
     asked: &PendingInteraction,
     option: String,
     draft: &Draft,
-    kagan: &gpui_kit::WeakEntity<Kagan>,
     cx: &mut App,
 ) {
     if crate::synthetic::refuse_for_person() {
@@ -527,9 +542,9 @@ pub(super) fn answer_with_fields(
     let fields = match collect(asked, draft, cx) {
         Ok(fields) => fields,
         Err((field, message)) => {
-            let kagan = kagan.clone();
-            _ = kagan.update(cx, |kagan, cx| {
-                if let Some(draft) = kagan.asks.drafts.get_mut(&ask_id) {
+            let asks = global(cx);
+            asks.update(cx, |asks, cx| {
+                if let Some(draft) = asks.drafts.get_mut(&ask_id) {
                     draft.clear_errors();
                     draft.errors.insert(field, message);
                     cx.notify();
@@ -538,43 +553,26 @@ pub(super) fn answer_with_fields(
             return;
         }
     };
-    let kagan_clear = kagan.clone();
-    _ = kagan_clear.update(cx, |kagan, _| {
-        if let Some(draft) = kagan.asks.drafts.get_mut(&ask_id) {
+    let asks = global(cx);
+    asks.update(cx, |asks, _| {
+        if let Some(draft) = asks.drafts.get_mut(&ask_id) {
             draft.clear_errors();
         }
     });
     let answered = kg_core::Workspace::answer_fields(thread, asked.id.clone(), option, fields, cx);
-    let kagan = kagan.clone();
     let ask_id = asked.id.clone();
     cx.spawn(async move |cx| {
         if let Err(error) = answered.await {
-            _ = kagan.update(cx, |kagan, cx| {
-                if let Some(draft) = kagan.asks.drafts.get_mut(&ask_id) {
-                    draft.error = Some(error.to_string());
-                    cx.notify();
-                }
+            cx.update(|cx| {
+                let asks = global(cx);
+                asks.update(cx, |asks, cx| {
+                    if let Some(draft) = asks.drafts.get_mut(&ask_id) {
+                        draft.error = Some(error.to_string());
+                        cx.notify();
+                    }
+                });
             });
         }
     })
     .detach();
-}
-
-pub(super) fn answer_callback(
-    thread: ThreadId,
-    asked: PendingInteraction,
-    option: String,
-    kagan: gpui_kit::WeakEntity<Kagan>,
-) -> Rc<dyn Fn(&mut App)> {
-    Rc::new(move |cx| {
-        let Some(entity) = kagan.upgrade() else {
-            return;
-        };
-        let draft = entity.read(cx).asks.drafts.get(&asked.id).cloned();
-        let Some(draft) = draft else {
-            kg_core::Workspace::answer(&thread, asked.id.clone(), option.clone(), cx).detach();
-            return;
-        };
-        answer_with_fields(&thread, &asked, option.clone(), &draft, &kagan, cx);
-    })
 }

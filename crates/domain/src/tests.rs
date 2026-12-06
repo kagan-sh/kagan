@@ -64,6 +64,7 @@ fn run_op() {
         parent_thread_id: None,
         quiet: false,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     }));
     let wire = serde_json::to_value(&op).unwrap();
@@ -221,14 +222,18 @@ fn ask_op() {
                 InteractionOption {
                     id: "yes".into(),
                     label: "Yes".into(),
+                    description: None,
                     role: None,
                 },
                 InteractionOption {
                     id: "no".into(),
                     label: "No".into(),
+                    description: None,
                     role: None,
                 },
             ],
+            describe: Vec::new(),
+            other: false,
             fields: None,
         }),
         &json!({ "thread": { "ask": {
@@ -238,6 +243,8 @@ fn ask_op() {
                 { "id": "yes", "label": "Yes" },
                 { "id": "no", "label": "No" },
             ],
+            "describe": [],
+            "other": false,
         }}}),
     );
 }
@@ -441,10 +448,12 @@ fn interactions_result() {
             options: vec![InteractionOption {
                 id: "allow-once".into(),
                 label: "Allow once".into(),
+                description: None,
                 role: None,
             }],
             fields: None,
             detail: None,
+            other: false,
             created_at: Timestamp(5),
         }]),
         &json!({ "interactions": [{
@@ -689,9 +698,9 @@ fn a_look_field_this_version_does_not_know_is_refused() {
 }
 
 #[test]
-fn selection_and_input_default_to_the_raised_and_line_colors() {
+fn selection_defaults_to_the_accent_and_input_to_the_line_color() {
     let file = crate::ThemeFile::parse(theme_file("").as_bytes()).unwrap();
-    assert_eq!(file.light.selection(), file.light.raised);
+    assert_eq!(file.light.selection(), file.light.accent);
     assert_eq!(file.light.input(), file.light.line);
     assert_eq!(file.light.selection, None);
     assert_eq!(file.light.input, None);
@@ -896,6 +905,7 @@ fn event_type_names_match_the_wire_tag() {
             title: String::new(),
             option: String::new(),
             fields: std::collections::BTreeMap::new(),
+            text: String::new(),
         },
         EventKind::FileChanged {
             path: String::new(),
@@ -1108,21 +1118,181 @@ fn every_platform_keeps_the_same_effective_bindings() {
             "secondary-shift-backspace",
             "ctrl-shift-backspace",
         ),
+        ("NextThreadNeedingYou", "secondary-shift-j", "ctrl-shift-j"),
         (
-            "NextThreadNeedingYou",
-            "secondary-alt-j",
-            "ctrl-shift-alt-j",
+            "PreviousThreadNeedingYou",
+            "secondary-shift-k",
+            "ctrl-shift-h",
         ),
-        ("NextHunk", "alt-]", "alt-]"),
+        ("NextThread", "ctrl-tab", "ctrl-tab"),
+        ("PreviousThread", "ctrl-shift-tab", "ctrl-shift-tab"),
+        ("NextTerminal", "secondary-shift-]", "ctrl-pagedown"),
+        ("PreviousTerminal", "secondary-shift-[", "ctrl-pageup"),
+        ("OpenCommandList", "secondary-shift-p", "ctrl-shift-p"),
+        ("TogglePinned", "secondary-shift-d", "ctrl-shift-d"),
+        ("SearchThreads", "secondary-shift-f", "ctrl-shift-f"),
+        ("ToggleActivityLog", "secondary-shift-y", "ctrl-shift-y"),
+        ("AddProject", "secondary-shift-a", "ctrl-shift-a"),
+        ("PrevMatch", "secondary-shift-g", "ctrl-shift-g"),
+        ("RenameThread", "f2", "f2"),
+        ("FocusTerminal", "ctrl-`", "ctrl-`"),
+        ("SendChat", "secondary-enter", "ctrl-enter"),
+        ("SendReview", "secondary-enter", "ctrl-enter"),
+        ("NextHunk", "alt-]", "f8"),
+        ("PrevHunk", "alt-[", "shift-f8"),
+        ("OpenSkills", "secondary-alt-k", "ctrl-shift-k k"),
+        ("OpenSettings", "secondary-,", "ctrl-,"),
+        ("StopThread", "secondary-.", "ctrl-."),
+        ("Thread3", "secondary-3", "ctrl-3"),
+        ("Bigger", "secondary-=", "ctrl-shift-up"),
+        ("Smaller", "secondary--", "ctrl-shift-down"),
     ] {
         assert_eq!(chord(name, KeyPlatform::Mac), mac, "{name}");
         assert_eq!(chord(name, KeyPlatform::Windows), other, "{name}");
     }
 }
 
+// The modifier words a chord starts with, in order, so a test can judge one keystroke.
+fn modifiers_of(key: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut rest = key;
+    while let Some((head, tail)) = rest.split_once('-')
+        && matches!(
+            head,
+            "primary" | "secondary" | "ctrl" | "shift" | "alt" | "cmd"
+        )
+    {
+        found.push(head);
+        rest = tail;
+    }
+    found
+}
+
+fn key_of(chord: &str) -> &str {
+    let modifiers = modifiers_of(chord);
+    let mut rest = chord;
+    for _ in &modifiers {
+        rest = rest.split_once('-').map_or(rest, |(_, tail)| tail);
+    }
+    rest
+}
+
+#[test]
+fn no_default_off_macos_needs_three_modifiers() {
+    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
+    for platform in [KeyPlatform::Windows, KeyPlatform::Linux] {
+        let built_in = SHORTCUTS
+            .iter()
+            .filter_map(|shortcut| Some((shortcut.name, default_chord(shortcut.name, platform)?)));
+        let fixed = FIXED_KEYS
+            .iter()
+            .map(|key| (key.name, key.chord(platform).to_owned()));
+        for (name, chord) in built_in.chain(fixed) {
+            for key in chord.split_whitespace() {
+                let modifiers = modifiers_of(key);
+                assert!(
+                    !(modifiers.contains(&"ctrl")
+                        && modifiers.contains(&"shift")
+                        && modifiers.contains(&"alt")),
+                    "{name} needs three modifiers on {platform:?}: {chord}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn no_default_off_macos_is_a_windows_or_super_chord() {
+    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
+    for platform in [KeyPlatform::Windows, KeyPlatform::Linux] {
+        let built_in = SHORTCUTS
+            .iter()
+            .filter_map(|shortcut| Some((shortcut.name, default_chord(shortcut.name, platform)?)));
+        let fixed = FIXED_KEYS
+            .iter()
+            .map(|key| (key.name, key.chord(platform).to_owned()));
+        for (name, chord) in built_in.chain(fixed) {
+            for key in chord.split_whitespace() {
+                assert!(
+                    !modifiers_of(key).contains(&"cmd"),
+                    "{name} is a platform key on {platform:?}: {chord}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn no_default_off_macos_needs_layout_dependent_punctuation() {
+    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
+    for platform in [KeyPlatform::Windows, KeyPlatform::Linux] {
+        let built_in = SHORTCUTS
+            .iter()
+            .filter_map(|shortcut| Some((shortcut.name, default_chord(shortcut.name, platform)?)));
+        let fixed = FIXED_KEYS
+            .iter()
+            .map(|key| (key.name, key.chord(platform).to_owned()));
+        for (name, chord) in built_in.chain(fixed) {
+            for key in chord.split_whitespace() {
+                let key = key_of(key);
+                assert!(
+                    !matches!(key, "[" | "]" | "="),
+                    "{name} needs a layout key on {platform:?}: {chord}"
+                );
+                // The right sidebar keeps the backslash: it is macOS's own chord, and the F6 /
+                // section keys reach the panel where a layout needs AltGr to type it.
+                assert!(
+                    key != "\\" || name == "ToggleRightSidebar",
+                    "{name} takes the backslash on {platform:?}: {chord}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_bare_control_window_keys_are_the_ones_a_terminal_ignores() {
+    use crate::{KeyPlatform, SHORTCUTS, ShortcutScope, default_chord};
+    let mut bare: Vec<String> = SHORTCUTS
+        .iter()
+        .filter(|shortcut| shortcut.scope == ShortcutScope::Window)
+        .filter_map(|shortcut| default_chord(shortcut.name, KeyPlatform::Linux))
+        .filter_map(|chord| chord.split_whitespace().next().map(str::to_owned))
+        .filter(|key| {
+            let modifiers = modifiers_of(key);
+            modifiers.contains(&"ctrl")
+                && !modifiers.contains(&"shift")
+                && !modifiers.contains(&"alt")
+        })
+        .collect();
+    bare.sort_unstable();
+    bare.dedup();
+    assert_eq!(
+        bare,
+        [
+            "ctrl-,",
+            "ctrl-.",
+            "ctrl-1",
+            "ctrl-2",
+            "ctrl-3",
+            "ctrl-4",
+            "ctrl-5",
+            "ctrl-6",
+            "ctrl-7",
+            "ctrl-8",
+            "ctrl-9",
+            "ctrl-`",
+            "ctrl-pagedown",
+            "ctrl-pageup",
+            "ctrl-tab"
+        ],
+        "a window default takes a key the terminal program may read"
+    );
+}
+
 #[test]
 fn no_two_default_shortcuts_share_a_key_on_any_platform() {
-    use crate::{KeyPlatform, SHORTCUTS, default_chord};
+    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
     fn keys(chord: &str) -> (Vec<&str>, &str) {
         let mut modifiers = Vec::new();
         let mut rest = chord;
@@ -1139,17 +1309,32 @@ fn no_two_default_shortcuts_share_a_key_on_any_platform() {
     for platform in [KeyPlatform::Mac, KeyPlatform::Windows, KeyPlatform::Linux] {
         let chords: Vec<_> = SHORTCUTS
             .iter()
-            .map(|shortcut| {
-                (
-                    shortcut.name,
-                    default_chord(shortcut.name, platform).expect("a built-in shortcut"),
-                )
+            .filter_map(|shortcut| {
+                let chord = default_chord(shortcut.name, platform)?;
+                (!chord.is_empty()).then_some((shortcut.name, chord, shortcut.scope))
             })
+            .chain(FIXED_KEYS.iter().filter_map(|key| {
+                let chord = key.chord(platform);
+                (!chord.is_empty()).then_some((
+                    key.name,
+                    chord.to_owned(),
+                    crate::ShortcutScope::Window,
+                ))
+            }))
             .collect();
-        let mut seen = std::collections::HashMap::new();
         let duplicate = chords
             .iter()
-            .find_map(|(name, chord)| seen.insert(keys(chord), name).map(|other| (other, name)));
+            .enumerate()
+            .find_map(|(at, (name, chord, scope))| {
+                chords[at + 1..]
+                    .iter()
+                    .find_map(|(other, other_chord, other_scope)| {
+                        (name != other
+                            && scope.context() == other_scope.context()
+                            && keys(chord) == keys(other_chord))
+                        .then_some(((*name, *scope), (*other, *other_scope)))
+                    })
+            });
         assert!(
             duplicate.is_none(),
             "duplicate shortcut on {platform:?}: {duplicate:?}"
@@ -1261,9 +1446,65 @@ fn a_stop_rejects_a_thread_id_with_a_space_and_a_run_has_none() {
         parent_thread_id: None,
         quiet: false,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     }));
     assert_eq!(crate::check(&run), Ok(()));
+}
+
+#[test]
+fn a_run_names_each_of_its_own_options_once_and_only_on_a_chat_thread() {
+    let run = |link: crate::Link, options: Vec<crate::OptionChoice>| {
+        Op::Thread(ThreadOp::Run(crate::Run {
+            link,
+            project_id: crate::ProjectId("project".into()),
+            program: if link == crate::Link::Acp {
+                "opencode".into()
+            } else {
+                "sh".into()
+            },
+            title: None,
+            environment: EnvironmentSpec::Worktree {
+                base_branch: None,
+                branch: None,
+            },
+            visibility: None,
+            parent_thread_id: None,
+            quiet: false,
+            lifecycle_owner_thread_id: None,
+            options,
+            metadata: None,
+        }))
+    };
+    let choice = |id: &str, value: &str| crate::OptionChoice {
+        id: id.into(),
+        value: value.into(),
+    };
+    assert_eq!(
+        crate::check(&run(
+            crate::Link::Acp,
+            vec![choice("model", "opus"), choice("effort", "high")]
+        )),
+        Ok(())
+    );
+    assert_eq!(
+        crate::check(&run(crate::Link::Terminal, vec![choice("model", "opus")])),
+        Err(
+            "options belong to a chat agent; a terminal thread sets them in its program line"
+                .into()
+        )
+    );
+    assert_eq!(
+        crate::check(&run(
+            crate::Link::Acp,
+            vec![choice("model", "opus"), choice("model", "sonnet")]
+        )),
+        Err("--option model is set twice".into())
+    );
+    assert_eq!(
+        crate::check(&run(crate::Link::Acp, vec![choice("model", " ")])),
+        Err("an option needs a name and a value".into())
+    );
 }
 
 #[test]
@@ -1282,6 +1523,7 @@ fn an_acp_run_needs_an_agent_kagan_knows() {
             parent_thread_id: None,
             quiet: false,
             lifecycle_owner_thread_id: None,
+            options: Vec::new(),
             metadata: None,
         }))
     };
@@ -1349,6 +1591,7 @@ fn a_thread_and_a_run_carry_their_link_on_the_wire() {
         parent_thread_id: None,
         quiet: false,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     };
     round_trip(
@@ -1376,6 +1619,7 @@ fn input_and_report_stop_at_the_text_cap() {
             id: id.clone(),
             text,
             terminal: None,
+            attachments: Vec::new(),
         }))
     };
     let report = |bytes: usize| {
@@ -1392,6 +1636,62 @@ fn input_and_report_stop_at_the_text_cap() {
 }
 
 #[test]
+fn an_attachment_at_the_cap_rides_and_one_past_it_is_refused() {
+    let id = ThreadId("thread".into());
+    let files = |attachment| {
+        crate::check(&Op::Thread(ThreadOp::Input {
+            id: id.clone(),
+            terminal: None,
+            text: "look".into(),
+            attachments: vec![attachment],
+        }))
+    };
+    let at_cap = Attachment::Image {
+        name: "big.png".into(),
+        mime_type: "image/png".into(),
+        // 8 MiB of bytes, padded once; the cap counts the bytes and not the base64 padding.
+        data: format!("{}=", "A".repeat(11_184_811)),
+        uri: None,
+    };
+    assert_eq!(files(at_cap), Ok(()));
+    let over = Attachment::File {
+        name: "big.bin".into(),
+        uri: "/tmp/big.bin".into(),
+        mime_type: Some("application/octet-stream".into()),
+        size: crate::ATTACHMENT_MAX_BYTES + 1,
+    };
+    assert!(
+        files(over).is_err_and(|error| error.contains("big.bin")),
+        "the over-cap file is named"
+    );
+}
+
+#[test]
+fn a_message_takes_ten_files_and_refuses_an_eleventh() {
+    let id = ThreadId("thread".into());
+    let files = |count: usize| {
+        crate::check(&Op::Thread(ThreadOp::Input {
+            id: id.clone(),
+            terminal: None,
+            text: "look".into(),
+            attachments: (0..count)
+                .map(|index| Attachment::File {
+                    name: format!("{index}.txt"),
+                    uri: format!("/tmp/{index}.txt"),
+                    mime_type: Some("text/plain".into()),
+                    size: 1,
+                })
+                .collect(),
+        }))
+    };
+    assert_eq!(files(crate::ATTACHMENT_LIMIT), Ok(()));
+    assert!(
+        files(crate::ATTACHMENT_LIMIT + 1).is_err_and(|error| error.contains("at most 10 files")),
+        "the eleventh file is refused"
+    );
+}
+
+#[test]
 fn a_steer_names_its_text_or_a_waiting_message_and_nothing_else() {
     let id = ThreadId("thread".into());
     let steer = |text: Option<String>, message: Option<u64>| {
@@ -1399,6 +1699,7 @@ fn a_steer_names_its_text_or_a_waiting_message_and_nothing_else() {
             id: id.clone(),
             text,
             message,
+            attachments: Vec::new(),
         }))
     };
     assert_eq!(steer(Some("now".into()), None), Ok(()));
@@ -1410,6 +1711,21 @@ fn a_steer_names_its_text_or_a_waiting_message_and_nothing_else() {
     assert_eq!(
         steer(None, None),
         Err("pass the text or a --message to steer".into())
+    );
+    let with_files = crate::check(&Op::Thread(ThreadOp::Steer {
+        id: id.clone(),
+        text: None,
+        message: Some(3),
+        attachments: vec![Attachment::File {
+            name: "note.txt".into(),
+            uri: "/tmp/note.txt".into(),
+            mime_type: Some("text/plain".into()),
+            size: 6,
+        }],
+    }));
+    assert!(
+        with_files.is_err_and(|error| error.contains("files ride new text")),
+        "files with a waiting message are refused rather than dropped"
     );
     assert_eq!(
         steer(Some("  ".into()), None),
@@ -1427,7 +1743,8 @@ fn a_steer_names_its_text_or_a_waiting_message_and_nothing_else() {
         }))
     };
     assert_eq!(edit("kept".into()), Ok(()));
-    assert_eq!(edit(" ".into()), Err("a queued message needs text".into()));
+    // An empty edit is allowed only when the row keeps a file; the queue enforces that, not check.
+    assert_eq!(edit(" ".into()), Ok(()));
     assert!(edit("x".repeat(crate::TEXT_MAX + 1)).is_err());
 }
 
@@ -1706,6 +2023,7 @@ fn attachment_fields_are_camel_case_on_the_wire() {
         name: "a.png".into(),
         mime_type: "image/png".into(),
         data: "AA==".into(),
+        uri: None,
     };
     let wire = serde_json::to_value(&image).unwrap();
     assert_eq!(wire["kind"], "image");
@@ -1723,6 +2041,7 @@ fn attachment_fields_are_camel_case_on_the_wire() {
             name: "a".into(),
             uri: "file:///a".into(),
             mime_type: Some("text/plain".into()),
+            size: 0,
         }
     );
 }
@@ -1892,8 +2211,14 @@ fn an_automation_name_with_a_control_character_says_so() {
             body: "text".into(),
             project_id: crate::ProjectId("prj_1".into()),
             program: "claude".into(),
-            minutes: Some(5),
+            link: crate::Link::Terminal,
+            every: Some(5),
+            daily: None,
+            weekdays: None,
+            cron: None,
             in_minutes: None,
+            environment: crate::EnvironmentSpec::ProjectDefault,
+            options: Vec::new(),
         }))
     };
     assert_eq!(add("nightly"), Ok(()));
@@ -1925,8 +2250,14 @@ fn bidi_overrides_are_refused_in_names_like_control_characters() {
                 body: "body".into(),
                 project_id: ProjectId::personal(),
                 program: "claude".into(),
-                minutes: Some(5),
+                link: crate::Link::Terminal,
+                every: Some(5),
+                daily: None,
+                weekdays: None,
+                cron: None,
                 in_minutes: None,
+                environment: crate::EnvironmentSpec::ProjectDefault,
+                options: Vec::new(),
             }))
             .is_err(),
             "{mark:?}"

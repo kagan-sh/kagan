@@ -202,7 +202,7 @@ fn review_comments_are_pasted_without_submitting(cx: &mut TestAppContext) {
         if cfg!(target_os = "macos") {
             "cmd-enter"
         } else {
-            "ctrl-shift-enter"
+            "ctrl-enter"
         },
     );
     cx.executor().advance_clock(POLL);
@@ -371,6 +371,7 @@ fn a_review_the_program_cannot_take_keeps_its_notes(cx: &mut TestAppContext) {
         id: thread.clone(),
         text: line("exit"),
         terminal: None,
+        attachments: Vec::new(),
     };
     let exited = cx.update(|cx| Workspace::dispatch(Op::Thread(exit), cx));
     cx.foreground_executor().block_test(exited).unwrap();
@@ -566,6 +567,7 @@ fn sidebar_nests_and_collapses_child_threads(cx: &mut TestAppContext) {
         parent_thread_id: Some(parent.clone()),
         quiet: false,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     };
     let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));

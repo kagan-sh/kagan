@@ -3,6 +3,7 @@ mod cli;
 mod cli_io;
 mod cli_reference;
 mod data;
+mod keys_reference;
 mod mcp;
 mod offscreen;
 mod out;

@@ -115,6 +115,7 @@ fn a_thread_switch_closes_the_preview(cx: &mut TestAppContext) {
                 parent_thread_id: None,
                 quiet: false,
                 lifecycle_owner_thread_id: None,
+                options: Vec::new(),
                 metadata: None,
             })),
             cx,

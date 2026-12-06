@@ -9,11 +9,11 @@ use gpui_kit::{
     Subscription, Task, Window, actions, div, px,
 };
 use kg_core::Workspace;
-use kg_domain::{Op, OpResult, TerminalOp, ThreadId, ThreadOp, WindowOp};
+use kg_domain::{Op, OpResult, SurfaceOp, TerminalOp, ThreadId, ThreadOp, WindowOp};
 
 use super::controls::{control, dispatch, tip};
 use super::right::{ActivatePanelHeader, Tab};
-use super::{Kagan, window};
+use super::{Kagan, Shown, window};
 use crate::terminal::{TerminalView, Typed};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -25,6 +25,7 @@ actions!(
         CloseTerminal,
         NextTerminal,
         PreviousTerminal,
+        FocusTerminal,
         OpenLocalLink
     ]
 );
@@ -32,13 +33,17 @@ actions!(
 pub(super) fn bind(cx: &mut App) {
     window::bind::<NextTerminal>(cx, WindowOp::NextTerminal);
     window::bind::<PreviousTerminal>(cx, WindowOp::PreviousTerminal);
+    window::bind::<FocusTerminal>(cx, WindowOp::FocusTerminal);
     window::bind::<OpenLocalLink>(cx, WindowOp::OpenLocalLink);
 }
 
 pub(super) fn perform(op: WindowOp, cx: &mut App) {
     window::with_front(cx, |this, window, cx| match (op, this.tabs.local.clone()) {
         (WindowOp::OpenLocalLink, Some(link)) => cx.open_url(&link),
-        (WindowOp::OpenLocalLink, None) => window.play_system_bell(),
+        (WindowOp::OpenLocalLink, None) => {
+            this.say("This thread has not printed a local link.", cx);
+        }
+        (WindowOp::FocusTerminal, _) => this.focus_terminal(window, cx),
         _ => this.step_tab(op == WindowOp::NextTerminal, window, cx),
     });
 }
@@ -145,8 +150,12 @@ impl Kagan {
         let order: Vec<Option<u32>> = std::iter::once(None)
             .chain(self.tabs.numbers().map(Some))
             .collect();
-        if order.len() < 2 || self.shown_thread(cx).is_none() {
-            window.play_system_bell();
+        if self.shown_thread(cx).is_none() {
+            self.say("Open a thread first.", cx);
+            return;
+        }
+        if order.len() < 2 {
+            self.say("This thread has no other terminal.", cx);
             return;
         }
         let shown = self.focused_terminal(window, cx);
@@ -164,6 +173,7 @@ impl Kagan {
 
     pub(super) fn new_terminal(&mut self, _: &NewTerminal, _: &mut Window, cx: &mut Context<Self>) {
         let Some(thread) = self.shown_open_thread(cx) else {
+            self.say("Open a thread first.", cx);
             return;
         };
         self.run_then(
@@ -192,13 +202,15 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(number) = self.focused_terminal(window, cx) {
-            self.close_right_terminal(number, window, cx);
+        match self.focused_terminal(window, cx) {
+            Some(number) => self.close_right_terminal(number, window, cx),
+            None => self.say("This thread has no terminal to close.", cx),
         }
     }
 
     pub(super) fn right_holds_focus(&self, window: &Window, cx: &App) -> bool {
         self.right.add_focus.is_focused(window)
+            || self.right.header_holds_focus(window, cx)
             || self.browser.holds_focus(window, cx)
             || self
                 .tabs
@@ -219,6 +231,37 @@ impl Kagan {
             .iter()
             .find(|(_, view, _)| view.focus_handle(cx).contains_focused(window, cx))
             .map(|(number, ..)| *number)
+    }
+
+    // The terminal key means the program's terminal in the center; a covering page or review closes
+    // first, as a window key would.
+    fn focus_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.in_settings() {
+            self.leave_settings(window, cx);
+        }
+        if self.screen.review().is_some() {
+            self.leave_review(window, cx);
+        }
+        if let Some(slot) = self.screen.page().cloned() {
+            self.run_surface(
+                SurfaceOp::Close {
+                    plugin: slot.plugin,
+                    id: slot.contribution,
+                },
+                window,
+                cx,
+            );
+        }
+        match self.screen.shown() {
+            Shown::Thread(_) | Shown::Chat(_) => {
+                self.note = None;
+                self.focus_work(window, cx);
+            }
+            Shown::Nothing | Shown::Start(_) => {
+                self.note = Some("Open a thread first.".into());
+            }
+        }
+        cx.notify();
     }
 
     fn close_right_terminal(&mut self, number: u32, _: &mut Window, cx: &mut Context<Self>) {

@@ -9,15 +9,16 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
     App, AppContext as _, BorderStyle, Bounds, ClipboardItem, Context, EventEmitter, FocusHandle,
     Focusable, Font, FontStyle, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
-    MouseButton, ParentElement as _, Pixels, Render, SharedString, StrikethroughStyle, Styled as _,
-    Subscription, Task, TextAlign, TextRun, UnderlineStyle, Window, actions, canvas, div, fill,
-    outline, point, px, size,
+    MouseButton, ParentElement as _, Pixels, Render, Role, SharedString, StrikethroughStyle,
+    Styled as _, Subscription, Task, TextAlign, TextRun, UnderlineStyle, Window, actions, canvas,
+    div, fill, outline, point, px, size,
 };
 use kg_core::{Cell, Color, Grid, Weight, Workspace, WorkspaceEvent};
 use kg_domain::{Op, OpResult, TERMINAL_COLS, TERMINAL_ROWS, ThreadId, ThreadOp};
 
 use crate::theme::terminal_color;
 use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 use pointer::{Geometry, Pointer};
 
 actions!(
@@ -238,6 +239,7 @@ impl TerminalView {
                 id: self.thread.clone(),
                 text,
                 terminal: self.terminal,
+                attachments: Vec::new(),
             },
             cx,
         )
@@ -320,7 +322,11 @@ impl Render for TerminalView {
         let font_size = px(f32::from(self.font_size));
         div()
             .id("terminal")
-            .ui_container()
+            .ui_observe_as(Facts {
+                role: Role::Terminal,
+                focus: Some(self.focus.clone()),
+                ..Facts::button("Terminal")
+            })
             .key_context(CONTEXT)
             .track_focus(&self.focus)
             .size_full()

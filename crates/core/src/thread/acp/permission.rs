@@ -13,21 +13,26 @@ use super::map;
 pub(super) struct Asking(VecDeque<Held>);
 
 struct Held {
-    answer: async_channel::Receiver<String>,
+    answer: async_channel::Receiver<crate::workspace::Reply>,
     responder: Responder<RequestPermissionResponse>,
 }
 
 impl Asking {
-    pub(super) fn opening(&mut self) -> Option<&mut async_channel::Receiver<String>> {
+    pub(super) fn opening(
+        &mut self,
+    ) -> Option<&mut async_channel::Receiver<crate::workspace::Reply>> {
         self.0.front_mut().map(|held| &mut held.answer)
     }
 
-    pub(super) fn answered(&mut self, answer: Result<String, async_channel::RecvError>) {
+    pub(super) fn answered(
+        &mut self,
+        answer: Result<crate::workspace::Reply, async_channel::RecvError>,
+    ) {
         let Some(asking) = self.0.pop_front() else {
             return;
         };
         let response = match answer {
-            Ok(option) => selected(option),
+            Ok(reply) => selected(reply.option),
             Err(_) => cancelled(),
         };
         let _ = asking.responder.respond(response);

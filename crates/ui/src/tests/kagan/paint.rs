@@ -141,6 +141,39 @@ pub(in crate::tests) fn focused_of(
     .unwrap()
 }
 
+/// The id `kg ui` reports as focused, when any element reports it.
+pub(in crate::tests) fn focused_name(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+) -> Option<String> {
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::snapshots(window)
+            .into_iter()
+            .find(|element| element.focused == Some(true))
+            .and_then(|element| {
+                element.path.last().and_then(|id| match id {
+                    ElementId::Name(name) => Some(name.to_string()),
+                    ElementId::Integer(number) => Some(number.to_string()),
+                    _ => None,
+                })
+            })
+    })
+    .unwrap()
+}
+
+/// Whether `kg ui` reports an element as visible.
+pub(in crate::tests) fn visible_of(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    name: &str,
+) -> Option<bool> {
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
+            .map(|element| element.visible)
+    })
+    .unwrap()
+}
+
 /// The role `kg ui` reports for an element, if it has one.
 pub(in crate::tests) fn role_of(
     cx: &mut TestAppContext,
@@ -428,10 +461,6 @@ fn terminal_text_size_keys_save_and_refit_the_program(cx: &mut TestAppContext) {
     );
     cx.simulate_keystrokes(window, &chord("Smaller"));
     wait_until(cx, |cx| host_dimensions(cx, &id) == before);
-    if cfg!(target_os = "macos") {
-        cx.simulate_keystrokes(window, "cmd-+");
-        wait_until(cx, |cx| host_dimensions(cx, &id) == larger);
-    }
     set_preference(cx, "terminal-font-size", serde_json::json!(20));
     wait_until(cx, |cx| host_dimensions(cx, &id).0 < larger.0);
     cx.simulate_keystrokes(window, &chord("ActualSize"));

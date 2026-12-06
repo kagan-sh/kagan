@@ -1,22 +1,99 @@
-use super::ask_form;
 use super::{
-    AddProject, CONTEXT, CloseActivityLog, DismissLeftOverlay, DismissRightOverlay, Kagan,
-    NewTheme, OpenThemes, Shown, commands, settings, web_panel,
+    AddProject, CONTEXT, ChatView, CloseActivityLog, DismissLeftOverlay, DismissRightOverlay,
+    Kagan, NewTheme, OpenThemes, Shown, commands, settings, web_panel,
 };
 use super::{archived, layout, overlays, right, screen, surface};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
+use crate::kagan::toast::Toast;
 use crate::ui_observe::UiObserveExt as _;
+use gpui_kit::base::{TextSelection, TextSelectionLayer};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::h_flex;
 use gpui_kit::component::resizable::{ResizablePanel, h_resizable, resizable_panel};
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, MouseButton, MouseUpEvent,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
+    div, px,
 };
-use kg_domain::{Op, ThemeOp};
+use kg_domain::{AutomationOp, Op, ThemeOp};
+
+impl Kagan {
+    // The sidebar lists its rows while building the columns, so the row's handle is there now.
+    // A frame that runs before the sidebar has listed them leaves the work for the next one.
+    fn focus_first_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.focus_row_on_paint.as_ref() else {
+            return;
+        };
+        let focus = self.sidebar.read(cx).row_focus(row).cloned();
+        let Some(focus) = focus else {
+            // A hidden sidebar never draws the row, so the keyboard falls back to the rail's
+            // Threads icon, the named control that is always drawn.
+            if self.panes.left || self.screen.drawn(screen::Side::Left) {
+                return;
+            }
+            self.focus_threads_icon(window, cx);
+            return;
+        };
+        self.focus_row_on_paint = None;
+        window.focus(&focus, cx);
+    }
+
+    fn sync_views(&mut self, cx: &mut Context<Self>) {
+        crate::components::sync_pages(&self.shown_plugin_views(cx), cx);
+        web_panel::sync(self, cx);
+    }
+
+    // A copy ends at the window's release, not at the edge of the panel that owns the words: a
+    // drag that runs past the transcript or the box still copies, and a page's own words do too.
+    fn copy_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A chat's transcript and box end their own selection, on either side of their edges;
+        // the window's release is what copies a page that has no box of its own.
+        if matches!(self.screen.current(), screen::Center::Work(Shown::Chat(_))) {
+            return;
+        }
+        if TextSelection::has_selection(window, cx) {
+            let text = TextSelection::selected_text(window, cx);
+            Self::copied(text, None, cx);
+        }
+    }
+
+    // Copy on select writes the clipboard once, under the terminal's switch. A chat says the word
+    // by its box; a page with no box of its own keeps the toast, unless an Undo is waiting.
+    pub(super) fn copied(text: String, note: Option<WeakEntity<ChatView>>, cx: &mut Context<Self>) {
+        // A drag that ends past the last word carries the line's newline; copied text is words.
+        let mut text = text;
+        text.truncate(text.trim_end_matches('\n').len());
+        if text.trim().is_empty() {
+            return;
+        }
+        let setting = layout::read::<bool>(kg_domain::prefs::TERMINAL_COPY_ON_SELECT, cx);
+        let kagan = cx.weak_entity();
+        cx.spawn(async move |_, cx| {
+            if !setting.await.ok().flatten().unwrap_or(true) {
+                return;
+            }
+            cx.update(|cx| {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+                match note {
+                    Some(note) => {
+                        _ = note.update(cx, ChatView::say_copied);
+                    }
+                    None => {
+                        _ = kagan.update(cx, |kagan, cx| {
+                            if !kagan.toasts.holds_undo() {
+                                kagan.show_toast(Toast::said("Copied".to_owned()), cx);
+                            }
+                        });
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+}
 
 impl Kagan {
     pub(super) fn shown_plugin_views(&self, cx: &App) -> Vec<gpui_kit::EntityId> {
@@ -61,7 +138,8 @@ impl Kagan {
                 screen::Center::Work(_)
                 | screen::Center::Archived(_)
                 | screen::Center::Skills(..)
-                | screen::Center::Project(..) => {}
+                | screen::Center::Project(..)
+                | screen::Center::Automations(..) => {}
             }
         }
         ids
@@ -69,14 +147,18 @@ impl Kagan {
 }
 
 impl Render for Kagan {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the window's one element tree with its whole key list"
+    )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_ask_drafts(window, cx);
         let main = self.center_body(window, cx);
         self.fit_to_window(window, cx);
         // The grid must know a resize before its cards lay out; the setter notifies only on a change.
         self.fit_picker_columns(cx);
         self.sync_browser(cx);
-        crate::components::sync_pages(&self.shown_plugin_views(cx), cx);
-        web_panel::sync(self, cx);
+        self.sync_views(cx);
         let columns = if self.right.fill == right::Fill::Window && self.panes.right {
             div()
                 .id("right-full-column")
@@ -102,6 +184,7 @@ impl Render for Kagan {
             .on_action(cx.listener(Self::stop))
             .on_action(cx.listener(Self::new_terminal))
             .on_action(cx.listener(Self::preview_file))
+            .on_action(cx.listener(Self::focus_latest_toast))
             .on_action(cx.listener(Self::close_terminal))
             .on_action(cx.listener(Self::start_again))
             .on_action(cx.listener(Self::save_diagnostics))
@@ -137,6 +220,12 @@ impl Render for Kagan {
             .on_action(cx.listener(|_, _: &super::OpenSkills, _, cx| {
                 super::dispatch::logged(kg_domain::Op::Skill(kg_domain::SkillOp::Open), cx);
             }))
+            .on_action(cx.listener(|_, _: &super::OpenAutomations, _, cx| {
+                super::dispatch::logged(
+                    Op::Automation(AutomationOp::Open { project_id: None }),
+                    cx,
+                );
+            }))
             .on_action(cx.listener(|this, _: &super::OpenUsage, _, cx| {
                 let usage = this.sidebar.read(cx).usage.clone();
                 usage.update(cx, super::usage::Usage::toggle);
@@ -155,12 +244,22 @@ impl Render for Kagan {
             .on_action(cx.listener(Self::open_thread_actions))
             .on_action(cx.listener(Self::begin_rename))
             .on_action(cx.listener(Self::close_settings))
+            .on_action(cx.listener(settings::next_control))
+            .on_action(cx.listener(settings::previous_control))
             .on_action(cx.listener(Self::close_page))
             .on_action(commands::open_list)
+            .on_action(commands::open_sheet)
             .on_action(commands::search_threads)
             .on_action(commands::open_saved_prompts)
             .on_action(|_: &settings::NextItem, window, cx| window.focus_next(cx))
             .on_action(|_: &settings::PreviousItem, window, cx| window.focus_prev(cx))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, window, cx| this.copy_selection(window, cx)),
+            )
+            // The kit's window selection: one layer for the window, painted before the content it
+            // lets the person select.
+            .child(TextSelectionLayer)
             .child(self.title_bar(window, cx))
             .child(window_body(self, columns, window, cx))
             .child(self.activity_strip(window, cx))
@@ -248,12 +347,15 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> ResizablePanel {
-        let popup = ask_form::popup(self, window, cx);
+        self.set_toasts_visible(true, window, cx);
+        self.place_toasts(window, cx);
+        let toasts = self.render_toasts(window, cx);
         resizable_panel()
             .size_range(px(layout::CENTER_MIN)..px(f32::MAX))
             .child(
                 v_flex()
                     .id("center")
+                    .track_focus(&self.center_focus)
                     .ui_container()
                     .relative()
                     .size_full()
@@ -272,17 +374,14 @@ impl Kagan {
                         )
                     })
                     .children(
-                        self.plugin_prompt_visible(cx)
-                            .then(|| self.plugin_prompt.clone())
+                        self.shows_prompt_notice(cx)
+                            .then(|| self.prompt_notice.clone())
                             .flatten()
-                            .map(|(_, text)| Self::plugin_prompt_notice(&text, cx)),
+                            .map(|(_, text)| Self::prompt_notice_element(&text, cx)),
                     )
                     .child(main)
                     .children(overlays::render(self, cx))
-                    .children(popup)
-                    .when_some(self.toast.clone(), |main, toast| {
-                        main.child(Self::render_toast(&toast, cx))
-                    }),
+                    .children(toasts),
             )
     }
 
@@ -291,6 +390,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.focus_first_row(window, cx);
         match self.screen.current() {
             screen::Center::Settings => settings::main(self, window, cx).into_any_element(),
             screen::Center::Page(_) => surface::page(self, window, cx),
@@ -301,6 +401,7 @@ impl Kagan {
             screen::Center::Archived(_) => archived::list(self, window, cx).into_any_element(),
             screen::Center::Skills(open) => open.page.clone().into_any_element(),
             screen::Center::Project(page) => page.clone().into_any_element(),
+            screen::Center::Automations(page) => page.clone().into_any_element(),
             screen::Center::Work(Shown::Thread(view)) => {
                 self.render_thread(view, cx).into_any_element()
             }

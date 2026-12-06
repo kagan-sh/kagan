@@ -13,6 +13,7 @@ use crate::thread::turn_state::{Signal, Source};
 use crate::workspace::closed;
 use crate::{Workspace, thread::Raised};
 
+mod attach;
 mod client;
 mod end;
 #[cfg(any(test, feature = "test"))]
@@ -20,6 +21,7 @@ pub(crate) mod fake;
 mod guard;
 mod launch;
 mod map;
+mod mention;
 mod option;
 mod permission;
 mod transport;
@@ -28,9 +30,11 @@ mod transport;
 #[path = "acp_test.rs"]
 mod tests;
 
-use client::{AcpCommand, AcpEvent, Restored};
+use attach::Prepared;
+use client::{AcpCommand, AcpEvent, FileSupport, Restored};
 use end::{turn_done, withdraw_questions};
-use option::{kept, last_options, mode_name};
+pub(crate) use option::last_options;
+use option::{agent_options, carried, kept, mode_name};
 
 const NO_AGENT: &str = "the agent is not running; start the thread again";
 const NOT_A_TERMINAL: &str =
@@ -41,6 +45,9 @@ const NOT_RESTORED: &str =
 pub(crate) struct Acp {
     commands: async_channel::Sender<AcpCommand>,
     pub(super) raised: Vec<Raised>,
+    // The capabilities the agent advertised, once its session opened: before that nothing is
+    // known, and a prompt with files waits rather than claiming the agent cannot take them.
+    files: Option<FileSupport>,
     _connection: Task<()>,
 }
 
@@ -99,6 +106,7 @@ pub(super) async fn start(
         run.acp = Some(Acp {
             commands,
             raised: Vec::new(),
+            files: None,
             _connection: connection,
         });
         run.acp_task = Some(consumer);
@@ -193,86 +201,119 @@ async fn consume(
             },
             other => other,
         };
-        let outcome = match event {
-            AcpEvent::Session {
-                id: session,
-                restored,
-                options,
-            } => {
-                let opened = Opened {
-                    session,
-                    restored,
-                    options,
-                };
-                let opened = named(this, &id, opened, again, at, cx).await;
-                // A message held while the agent was away goes once a session is open.
-                if opened.is_ok() {
-                    super::queue::drain(this, &id, cx).await;
-                }
-                opened
-            }
-            AcpEvent::Options(options) => {
-                Workspace::events(this, id.clone(), vec![EventKind::Options { options }], cx).await
-            }
-            AcpEvent::Notice { severity, text } => {
-                Workspace::events(
-                    this,
-                    id.clone(),
-                    vec![EventKind::Notice { severity, text }],
-                    cx,
-                )
-                .await
-            }
-            AcpEvent::Chunk {
-                thought: false,
-                text,
-                message_id,
-            } => {
-                let kinds = vec![EventKind::Message {
-                    role: Role::Agent,
-                    text,
-                    message_id,
-                    attachments: Vec::new(),
-                }];
-                Workspace::events(this, id.clone(), kinds, cx).await
-            }
-            AcpEvent::Chunk {
-                thought: true,
-                text,
-                message_id,
-            } => {
-                let kinds = vec![EventKind::Thought { text, message_id }];
-                Workspace::events(this, id.clone(), kinds, cx).await
-            }
-            AcpEvent::Tool(call) => tool_event(this, &id, call, cx).await,
-            AcpEvent::Plan(entries) => {
-                Workspace::events(this, id.clone(), vec![EventKind::Plan { entries }], cx).await
-            }
-            AcpEvent::Usage { used, size } => {
-                Workspace::events(this, id.clone(), vec![EventKind::Usage { used, size }], cx).await
-            }
-            AcpEvent::Permission {
-                tool,
-                options,
-                answer,
-            } => permission(this, &id, tool, options, answer, cx).await,
-            AcpEvent::TurnDone { outcome, error } => turn_done(this, &id, outcome, error, cx).await,
-            AcpEvent::Ended { exit, error } => {
-                // The agent is gone: the next prompt starts it again rather than writing to a
-                // connection that has ended.
-                let cleared = this
-                    .update(cx, |workspace, _| workspace.run_mut(&id).acp = None)
-                    .map_err(|error| OpError::Invalid(error.to_string()));
-                let recorded = finish::ended(this, id.clone(), exit_end(exit, error), cx)
-                    .await
-                    .map(|_| ());
-                cleared.and(recorded)
-            }
-        };
+        let outcome = record(this, &id, event, again, at, cx).await;
         if let Err(error) = outcome {
             eprintln!("kg: could not record what the agent said: {error}");
         }
     }
+}
+
+/// One event as the log keeps it. A session's open also releases a message the agent's absence held.
+async fn record(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    event: AcpEvent,
+    again: bool,
+    at: kg_domain::Timestamp,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    match event {
+        AcpEvent::Session {
+            id: session,
+            restored,
+            options,
+            files,
+        } => {
+            let opened = Opened {
+                session,
+                restored,
+                options,
+            };
+            session_opened(this, id, at, again, opened, files, cx).await
+        }
+        AcpEvent::Options(options) => {
+            Workspace::events(this, id.clone(), vec![EventKind::Options { options }], cx).await
+        }
+        AcpEvent::Commands(commands) => {
+            Workspace::events(this, id.clone(), vec![EventKind::Commands { commands }], cx).await
+        }
+        AcpEvent::Notice { severity, text } => {
+            Workspace::events(
+                this,
+                id.clone(),
+                vec![EventKind::Notice { severity, text }],
+                cx,
+            )
+            .await
+        }
+        AcpEvent::Chunk {
+            thought: false,
+            text,
+            message_id,
+        } => {
+            let kinds = vec![EventKind::Message {
+                role: Role::Agent,
+                text,
+                message_id,
+                attachments: Vec::new(),
+            }];
+            Workspace::events(this, id.clone(), kinds, cx).await
+        }
+        AcpEvent::Chunk {
+            thought: true,
+            text,
+            message_id,
+        } => {
+            let kinds = vec![EventKind::Thought { text, message_id }];
+            Workspace::events(this, id.clone(), kinds, cx).await
+        }
+        AcpEvent::Tool(call) => tool_event(this, id, call, cx).await,
+        AcpEvent::Plan(entries) => {
+            Workspace::events(this, id.clone(), vec![EventKind::Plan { entries }], cx).await
+        }
+        AcpEvent::Usage { used, size } => {
+            Workspace::events(this, id.clone(), vec![EventKind::Usage { used, size }], cx).await
+        }
+        AcpEvent::Permission {
+            tool,
+            options,
+            answer,
+        } => permission(this, id, tool, options, answer, cx).await,
+        AcpEvent::TurnDone { outcome, error } => turn_done(this, id, outcome, error, cx).await,
+        AcpEvent::Ended { exit, error } => {
+            // The agent is gone: the next prompt starts it again rather than writing to a
+            // connection that has ended.
+            let cleared = this
+                .update(cx, |workspace, _| workspace.run_mut(id).acp = None)
+                .map_err(|error| OpError::Invalid(error.to_string()));
+            let recorded = finish::ended(this, id.clone(), exit_end(exit, error), cx)
+                .await
+                .map(|_| ());
+            cleared.and(recorded)
+        }
+    }
+}
+
+// A session's open is also where a message held while the agent was away goes.
+async fn session_opened(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    at: kg_domain::Timestamp,
+    again: bool,
+    opened: Opened,
+    files: FileSupport,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    let _ = this.update(cx, |workspace, _| {
+        if let Some(acp) = workspace.run_mut(id).acp.as_mut() {
+            acp.files = Some(files);
+        }
+    });
+    let opened = named(this, id, opened, again, at, cx).await;
+    if opened.is_ok() {
+        super::queue::drain(this, id, cx).await;
+    }
+    opened
 }
 
 // A burst for one message is one write and one event row; anything else stays queued.
@@ -324,7 +365,7 @@ async fn permission(
     id: &ThreadId,
     mut call: kg_domain::ToolCall,
     options: Vec<kg_domain::InteractionOption>,
-    answer: async_channel::Sender<String>,
+    answer: async_channel::Sender<crate::workspace::Reply>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let thread = crate::thread::thread(this, id, cx)?;
@@ -337,13 +378,13 @@ async fn permission(
         answer,
         for_a_person: true,
         approval: None,
-        ask: None,
     };
-    let asked = crate::thread::Asked {
+    let asked = crate::thread::Question {
         title,
         detail: None,
         options,
         fields: None,
+        other: false,
     };
     let raised = crate::thread::raise(this, &thread, asked, waiting, cx).await;
     let approval = match raised {
@@ -394,10 +435,13 @@ async fn named(
     let thread = crate::thread::thread(this, id, cx)?;
     Workspace::events_at(this, id.clone(), at, vec![EventKind::Started], cx).await?;
     status(this, &thread, ThreadStatus::Active, cx).await?;
-    let remembered = if again {
-        last_options(this, id, cx).await?
+    // A fresh session starts on the model and the effort the person last used with this agent.
+    // Start again asks for what this thread recorded, which includes the mode.
+    let asked = if again {
+        kept(&last_options(this, id, cx).await?, &options)
     } else {
-        Vec::new()
+        let provider = thread.read_with(cx, |thread, _| thread.record().provider.clone());
+        carried(&agent_options(this, provider, cx).await?, &options)
     };
     if !options.is_empty() {
         let kinds = vec![EventKind::Options {
@@ -408,7 +452,7 @@ async fn named(
     // The log keeps the person's last choice; a fresh session comes back in the agent's own first
     // mode, so Start again asks for what the thread already recorded, and names the mode it brings
     // back.
-    for (option, value) in kept(&remembered, &options) {
+    for (option, value) in asked {
         let named = mode_name(&options, &option, &value);
         let _ = send(this, id, AcpCommand::SetOption { option, value }, cx);
         if let Some(name) = named {
@@ -477,19 +521,54 @@ pub(super) async fn prompt(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     text: &str,
+    attachments: Vec<kg_domain::Attachment>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let thread = crate::thread::thread(this, id, cx)?;
     if !running(this, id, cx)? {
         return Err(OpError::Invalid(NO_AGENT.into()));
     }
+    if text.trim().is_empty() && attachments.is_empty() {
+        return Err(OpError::Invalid("type a prompt".into()));
+    }
+    // The session's open names what the agent takes. Before it, a prompt with files says so
+    // rather than claiming a capability the agent has not spoken about yet.
+    let support = files(this, id, cx)?;
+    if !attachments.is_empty() {
+        let support = support.ok_or_else(|| {
+            OpError::Invalid("the agent is still starting; try again in a moment".into())
+        })?;
+        attach::check(&attachments, support).map_err(OpError::Invalid)?;
+    }
     if thread.read_with(cx, |thread, _| thread.turn.open()) || super::queue::draining(this, id, cx)
     {
         // One prompt runs at a time: a message sent while it does waits its turn (decision 300).
-        return super::queue::send(this, id, text.to_owned(), cx).await;
+        return super::queue::send(this, id, text.to_owned(), attachments, cx).await;
     }
+    let prepared = match support {
+        Some(support) if !attachments.is_empty() => {
+            prepare(this, id, text, attachments, support, cx).await?
+        }
+        _ => attach::text_only(text.to_owned()),
+    };
+    // A turn that opened while the files were read takes this one as a waiting message too.
+    if thread.read_with(cx, |thread, _| thread.turn.open()) || super::queue::draining(this, id, cx)
+    {
+        return super::queue::send(this, id, text.to_owned(), prepared.stored, cx).await;
+    }
+    let folder = folder(this, &thread, cx)?;
+    let mentions: Vec<mention::Mention> = mention::find(&folder, text)
+        .into_iter()
+        .filter_map(|target| described(this, &folder, target, cx))
+        .collect();
     // The send is synchronous, so a refused one leaves no message and no turn behind.
-    send(this, id, AcpCommand::Prompt(text.to_owned()), cx)?;
+    let attach::Prepared {
+        mut blocks,
+        mut stored,
+    } = prepared;
+    blocks.extend(mentions.iter().map(mention::Mention::block));
+    stored.extend(mentions.iter().map(mention::Mention::attachment));
+    send(this, id, AcpCommand::Prompt(blocks), cx)?;
     // The turn is open the moment the command goes: a second send now waits rather than putting a
     // second prompt in flight for the same turn.
     let now = cx.background_executor().now();
@@ -503,12 +582,138 @@ pub(super) async fn prompt(
             role: Role::User,
             text: text.to_owned(),
             message_id: None,
-            attachments: Vec::new(),
+            attachments: stored,
         },
         EventKind::TurnStarted,
     ];
     Workspace::events(this, id.clone(), kinds, cx).await?;
     Ok(OpResult::Done)
+}
+
+// What one named thing becomes on the wire: a file or folder is its own address, and a thread or
+// project is its id plus the command that reads it, because the agent has no other way to open it.
+fn described(
+    this: &WeakEntity<Workspace>,
+    folder: &std::path::Path,
+    target: mention::Target,
+    cx: &mut AsyncApp,
+) -> Option<mention::Mention> {
+    use mention::Target;
+    match target {
+        Target::File(path) => file(folder, &path, false),
+        Target::Folder(path) => file(folder, &path, true),
+        Target::Thread(id) => {
+            let title = this
+                .update(cx, |workspace, cx| {
+                    workspace
+                        .thread(&ThreadId(id.clone()))
+                        .map(|thread| thread.read(cx).record().title.clone())
+                })
+                .ok()
+                .flatten()?;
+            Some(mention::Mention {
+                name: title,
+                title: format!("thread {id}"),
+                uri: format!("kg://thread/{id}"),
+                description: Some(format!(
+                    "kagan thread {id}; `kg thread events {id} --json` reads it"
+                )),
+                of: Some(kg_domain::MentionOf::Thread),
+            })
+        }
+        Target::Project(id) => {
+            let title = this
+                .update(cx, |workspace, cx| {
+                    workspace
+                        .project(&kg_domain::ProjectId(id.clone()))
+                        .map(|project| project.read(cx).record().name.clone())
+                })
+                .ok()
+                .flatten()?;
+            Some(mention::Mention {
+                name: title,
+                title: format!("project {id}"),
+                uri: format!("kg://project/{id}"),
+                description: Some(format!(
+                    "kagan project {id}; `kg project get {id} --json` reads it"
+                )),
+                of: Some(kg_domain::MentionOf::Project),
+            })
+        }
+    }
+}
+
+fn file(folder: &std::path::Path, path: &str, is_folder: bool) -> Option<mention::Mention> {
+    let full = folder.join(path);
+    let name = full.file_name().map_or_else(
+        || path.to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    let title = if is_folder {
+        format!("{}/", path.trim_end_matches('/'))
+    } else {
+        path.to_owned()
+    };
+    Some(mention::Mention {
+        name,
+        title,
+        uri: url::Url::from_file_path(&full).ok()?.to_string(),
+        description: None,
+        of: is_folder.then_some(kg_domain::MentionOf::Folder),
+    })
+}
+
+fn folder(
+    this: &WeakEntity<Workspace>,
+    thread: &Entity<Thread>,
+    cx: &mut AsyncApp,
+) -> Result<std::path::PathBuf> {
+    let environment = thread.read_with(cx, |thread, _| thread.record.environment_id.clone());
+    this.update(cx, |workspace, cx| {
+        environment
+            .as_ref()
+            .and_then(|id| workspace.environments.get(id))
+            .map(|environment| environment.read(cx).record.path.clone())
+    })
+    .map_err(closed)?
+    .ok_or_else(|| OpError::Invalid("the thread has no folder".into()))
+}
+
+async fn prepare(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    text: &str,
+    attachments: Vec<kg_domain::Attachment>,
+    support: FileSupport,
+    cx: &mut AsyncApp,
+) -> Result<Prepared> {
+    let folder = crate::workspace::database(this, cx)?;
+    let folder = crate::thread::ready_environment(&folder, id).await?.path;
+    let data_dir = this
+        .update(cx, |workspace, _| workspace.data_dir().to_path_buf())
+        .map_err(closed)?;
+    let thread = id.clone();
+    let text = text.to_owned();
+    cx.background_spawn(async move {
+        attach::prepare(&thread, text, attachments, support, &folder, &data_dir)
+    })
+    .await
+    .map_err(OpError::Invalid)
+}
+
+fn files(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    cx: &mut AsyncApp,
+) -> Result<Option<FileSupport>> {
+    this.update(cx, |workspace, _| {
+        workspace
+            .runs
+            .get(id)
+            .and_then(|run| run.acp.as_ref())
+            .and_then(|acp| acp.files)
+    })
+    .map_err(closed)
 }
 
 pub(super) async fn cancel(

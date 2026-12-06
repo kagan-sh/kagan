@@ -8,6 +8,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled, Window, div, px,
 };
 
+use crate::kagan::needs::OverlayFocus;
 use crate::kagan::screen::{Activation, Side};
 use crate::kagan::{Kagan, ToggleSidebar, right};
 use crate::ui_observe::UiObserveExt as _;
@@ -58,9 +59,13 @@ impl Kagan {
             )
             .into_any_element();
         if matches!(self.screen.painted(Side::Right), Some(Activation::Focus)) {
-            let key = self.overlay_focus(cx);
-            let handle = crate::kagan::tab_stop(window, cx, ElementId::Name(key.into()));
-            window.focus(&handle, cx);
+            match self.overlay_focus(cx) {
+                OverlayFocus::Answer(key) => {
+                    let answer = crate::kagan::tab_stop(window, cx, ElementId::Name(key.into()));
+                    window.focus(&answer, cx);
+                }
+                OverlayFocus::Panel => self.focus_right_panel(window, cx),
+            }
         }
         Some(layer)
     }
@@ -125,7 +130,7 @@ impl Kagan {
         });
         let controls = thread
             .as_ref()
-            .map(|thread| self.thread_controls(thread, cx));
+            .map(|thread| self.thread_controls(thread, window, cx));
         // Controls occlude the drag area, or Windows takes a press on them as a caption drag.
         TitleBar::new().pl_0().child(
             h_flex()
@@ -143,10 +148,13 @@ impl Kagan {
                     } else {
                         "Show sidebar"
                     },
-                    left_shown,
-                    self.in_settings(),
-                    (IconName::PanelLeft, IconName::PanelLeftOpen),
+                    super::ToggleFace {
+                        open: left_shown,
+                        disabled: self.in_settings(),
+                        icons: (IconName::PanelLeft, IconName::PanelLeftOpen),
+                    },
                     ToggleSidebar,
+                    window,
                     cx,
                 ))
                 .child(h_flex().flex_1().min_w_0().children(label))

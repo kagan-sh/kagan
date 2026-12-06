@@ -81,6 +81,15 @@ pub(super) enum Event {
     NewPlugin,
     Settings,
     Archived,
+    Automations,
+}
+
+/// The window's own pages, each drawn in the center.
+#[derive(Default)]
+pub(super) struct Pages {
+    pub(super) archived: bool,
+    pub(super) skills: bool,
+    pub(super) automations: bool,
 }
 
 // What the window shows, read for each frame, so the sidebar keeps no copy of it.
@@ -89,8 +98,7 @@ pub(super) struct Shows {
     pub(super) page: Option<(PluginId, String)>,
     pub(super) project: Option<ProjectId>,
     pub(super) tool: Option<PluginId>,
-    pub(super) archived: bool,
-    pub(super) skills: bool,
+    pub(super) pages: Pages,
     pub(super) in_settings: bool,
     pub(super) waiting: Option<usize>,
 }
@@ -111,6 +119,7 @@ pub(super) struct Sidebar {
     closed: BTreeSet<ProjectId>,
     closed_threads: BTreeSet<ThreadId>,
     focus: FocusHandle,
+    rail_focus: FocusHandle,
     thread_scroll: ScrollHandle,
     scroll_thread: Option<String>,
     // The left tool row to focus after its body closes, when that row is still shown.
@@ -144,6 +153,7 @@ impl Sidebar {
             closed: BTreeSet::new(),
             closed_threads: BTreeSet::new(),
             focus: cx.focus_handle(),
+            rail_focus: cx.focus_handle(),
             thread_scroll: ScrollHandle::default(),
             scroll_thread: None,
             return_tool: None,
@@ -203,8 +213,22 @@ impl Sidebar {
         &self.focus
     }
 
+    /// Whether the keyboard is anywhere in this list: its own focus, the rail, or one of its rows.
+    pub(super) fn holds_focus(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx)
+            || self.rail_focus.contains_focused(window, cx)
+            || self
+                .row_focus
+                .values()
+                .any(|focus| focus.contains_focused(window, cx))
+    }
+
     pub(super) fn row_focus(&self, id: &str) -> Option<&FocusHandle> {
         self.row_focus.get(id)
+    }
+
+    pub(super) fn remember_row(&mut self, id: &str, focus: FocusHandle) {
+        self.row_focus.insert(id.to_owned(), focus);
     }
 
     pub(super) fn set_return_tool(&mut self, row: Option<String>) {
@@ -458,6 +482,8 @@ mod list;
 mod marks;
 mod rail;
 mod rows;
+
+pub(in crate::kagan) use marks::parent_suffixes;
 
 use list::{sidebar_rows, thread_scroll_index};
 

@@ -5,7 +5,7 @@ use super::{
 };
 use std::collections::BTreeSet;
 
-use gpui_kit::component::input::InputState;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::resizable::{ResizablePanelEvent, ResizableState};
 use gpui_kit::{AnyElement, AppContext as _, Context, Entity, Subscription, Task, Window};
 use kg_core::{Updater, Workspace, WorkspaceEvent};
@@ -22,6 +22,11 @@ impl Kagan {
         let subscriptions = listen(&workspace, &picker, &columns, window, cx);
         let sidebar = cx.new(|cx| sidebar::Sidebar::new(workspace.read(cx).sidebar(cx), cx));
         let sidebar_watch = watch_sidebar(&sidebar, window, cx);
+        // A chord's first key draws in the activity strip, so a render is needed before and after.
+        let pending_weak = cx.entity().downgrade();
+        let pending_watch = cx.intercept_keystrokes(move |_, _, cx| {
+            _ = pending_weak.update(cx, |_, cx| cx.notify());
+        });
         let mut this = Self {
             start: start::StartState::default(),
             screen: screen::Screen::new(),
@@ -40,8 +45,9 @@ impl Kagan {
                 },
             ),
             note: None,
-            plugin_prompt: None,
+            prompt_notice: None,
             focus: cx.focus_handle(),
+            center_focus: cx.focus_handle(),
             surface_close_focus: cx.focus_handle().tab_stop(true),
             slots: surface::SlotState::default(),
             typing: false,
@@ -82,23 +88,38 @@ impl Kagan {
             _theme_notice: Self::theme_notice(cx),
             setup_replay: false,
             agent_scan: None,
-            asks: super::ask_form::AskState::default(),
-            toast: None,
-            toast_epoch: 0,
+            toasts: super::toast::Toasts::new(cx.focus_handle()),
             activity: activity::Strip::new(cx),
             _update_watch: activity::watch(cx),
+            _pending_watch: pending_watch,
             _release: cx.on_release(release_window),
             _poll: changes::poll_open_changes(cx),
             commands: None,
+            focus_row_on_paint: None,
+            focus_walk: None,
         };
         this.started(window, cx);
         this
     }
 
     fn started(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.start.title = Some(
+            cx.new(|cx| InputState::new(window, cx).placeholder("Name this thread (optional)")),
+        );
+        if let Some(title) = self.start.title.clone() {
+            self.start.title_watch =
+                Some(
+                    cx.subscribe_in(&title, window, |this, _, event: &InputEvent, window, cx| {
+                        if matches!(event, InputEvent::PressEnter { .. }) {
+                            this.start_thread(window, cx);
+                        }
+                    }),
+                );
+        }
         self.start.branch_focus = Some(cx.focus_handle().tab_stop(true));
         self.start.segments_focus = Some(cx.focus_handle().tab_stop(false));
         self.start.form_focus = Some(cx.focus_handle().tab_stop(false));
+        self.toasts.watch(window, cx);
         self.load_settings(cx);
         self.activity
             .update_state(Updater::global(cx).read(cx).state());
@@ -109,9 +130,34 @@ impl Kagan {
     pub(super) fn show_newest(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let newest = self.listed(cx).next().map(|thread| thread.id.clone());
         match newest {
-            Some(newest) => self.select(newest, window, cx),
-            None => window.focus(&self.focus, cx),
+            Some(newest) => {
+                let row = format!("{}{newest}", sidebar::THREAD_ROW);
+                self.select(newest, window, cx);
+                // The keyboard starts on the row, a named control, not in a program: a reader has
+                // an anchor, and a stray keystroke cannot reach a shell. Enter opens the thread.
+                // The row exists only after the sidebar has drawn, so the frame places it.
+                if super::ask_form::global(cx).read(cx).card.is_none() {
+                    self.focus_row_on_paint = Some(row);
+                }
+            }
+            // With no thread, the Threads icon is the named control that is always drawn.
+            None => self.focus_row_on_paint = Some("threads-home".into()),
         }
+    }
+
+    // The shown thread's row when the sidebar has one, else the chosen or first row, else the list.
+    pub(super) fn focus_shown_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.sidebar_target(cx) {
+            Some(id) => self
+                .sidebar
+                .update(cx, |sidebar, cx| sidebar.reveal_row(&id, window, cx)),
+            None => self.focus_the_list(window, cx),
+        }
+    }
+
+    fn focus_the_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = self.sidebar.read(cx).focus().clone();
+        window.focus(&focus, cx);
     }
 
     pub(super) fn left_side(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -160,7 +206,7 @@ impl Kagan {
             self.sidebar.update(cx, |sidebar, _| sidebar.choose(None));
         }
         if gone {
-            self.cancel_plugin_start();
+            self.cancel_build_start();
             self.show_work(Shown::Nothing, window, cx);
             self.dismiss_thread_menus(cx);
             window.focus(&self.focus, cx);
@@ -225,7 +271,9 @@ fn listen(
                 | WorkspaceEvent::SettingsPlugins
                 | WorkspaceEvent::Skills
                 | WorkspaceEvent::ProjectSettings(..)
+                | WorkspaceEvent::Automations(..)
                 | WorkspaceEvent::NewPlugin
+                | WorkspaceEvent::NewSkill
                 | WorkspaceEvent::Window(_)
                 | WorkspaceEvent::Notice(..)
                 | WorkspaceEvent::NotifyTest

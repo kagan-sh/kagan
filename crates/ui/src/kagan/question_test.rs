@@ -4,6 +4,7 @@ fn option(id: &str, role: Option<OptionRole>) -> InteractionOption {
     InteractionOption {
         id: id.into(),
         label: id.into(),
+        description: None,
         role,
     }
 }
@@ -44,6 +45,7 @@ fn only_an_approval_or_a_question_without_fields_asks_permission() {
         options: vec![option("left", None), option("right", None)],
         fields,
         detail: None,
+        other: false,
         created_at: kg_domain::Timestamp(1),
     };
     assert!(!Question::thread(&asked(Some(Vec::new()))).asks_permission());

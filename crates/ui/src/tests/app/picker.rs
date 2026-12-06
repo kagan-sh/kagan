@@ -483,6 +483,7 @@ fn an_archived_program_is_not_the_default(cx: &mut TestAppContext) {
         parent_thread_id: None,
         quiet: false,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     };
     let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
@@ -959,6 +960,7 @@ fn a_selected_program_below_the_cap_is_in_view_on_every_open(cx: &mut TestAppCon
         parent_thread_id: None,
         quiet: false,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     };
     let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
@@ -1382,17 +1384,18 @@ fn enter_on_the_custom_command_button_opens_its_fields_and_starts_nothing(cx: &m
     fixture_programs(cx, data.path(), &["codex"]);
     let project = start_in_plain_folder(cx, window, data.path());
     let before = threads_in(cx, &project).len();
-    // Custom command is the form's first Tab stop, on the Program label row.
+    // The Title is the form's first Tab stop; Custom command follows it on the Program label row.
     cx.update_window(window, |_, window, cx| {
         kagan.update(cx, |kagan, cx| kagan.focus_start_form(window, cx));
     })
     .unwrap();
     cx.run_until_parked();
     cx.simulate_keystrokes(window, "tab");
+    cx.simulate_keystrokes(window, "tab");
     assert_eq!(
         crate::tests::kagan::choice_focused(cx, window, "custom-command-toggle-button"),
         Some(true),
-        "the form's first Tab stop is Custom command"
+        "the form's second Tab stop is Custom command"
     );
     cx.simulate_keystrokes(window, "enter");
     wait_until(cx, |cx| shows(cx, window, "custom-program"));

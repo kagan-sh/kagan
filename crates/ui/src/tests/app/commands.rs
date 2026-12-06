@@ -12,7 +12,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppConte
 use kg_core::Workspace;
 #[cfg(unix)]
 use kg_domain::UiOp;
-use kg_domain::{KeymapOp, Op, OpResult, WindowOp};
+use kg_domain::{KeyPlatform, KeymapOp, Op, OpResult, WindowOp};
 #[cfg(unix)]
 use kg_domain::{Plugin, PluginId, ThreadId, ThreadOp};
 
@@ -36,7 +36,7 @@ fn install_header(data: &std::path::Path) {
                 "Hand off",
                 true,
                 false,
-                Some("secondary-shift-h"),
+                Some("secondary-shift-v"),
             ),
             (
                 "ship",
@@ -221,7 +221,7 @@ fn hint_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> Opti
 fn keys(chord: &str) -> String {
     chord
         .split_whitespace()
-        .map(|key| Kbd::format(&kg_core::parse_key(key).unwrap()))
+        .map(|key| Kbd::format(&kg_core::parse_chord(key, KeyPlatform::host()).unwrap()))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -257,6 +257,7 @@ fn type_line(cx: &mut TestAppContext, id: &ThreadId, text: &str) {
             id: id.clone(),
             text: format!("{text}\n"),
             terminal: None,
+            attachments: Vec::new(),
         }),
     );
 }
@@ -325,21 +326,190 @@ fn a_command_that_needs_a_thread_is_greyed_with_the_reason(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
+fn a_saved_prompt_command_says_how_to_reach_it(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    query(cx, window, &kagan, "saved");
+    for command in [
+        "command-StarSavedPrompt",
+        "command-NewSavedPrompt",
+        "command-DeleteSavedPrompt",
+        "command-SaveSavedPrompt",
+    ] {
+        assert_eq!(
+            disabled_of(cx, window, command),
+            Some(true),
+            "{command} is enabled where it cannot run"
+        );
+        assert_eq!(
+            hint_of(cx, window, command).as_deref(),
+            Some("Open Saved prompts first."),
+            "{command} does not say why"
+        );
+    }
+}
+
+#[gpui_kit::test]
 fn a_command_shows_its_saved_key(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     dispatch(
         cx,
         Op::Keymap(KeymapOp::Set {
             action: "NewThread".into(),
-            key: "secondary-j".into(),
+            key: "alt-j".into(),
             reset: false,
+            replace: false,
         }),
     );
     dispatch(cx, Op::Window(WindowOp::CommandList));
     query(cx, window, &kagan, "new thread");
     assert_eq!(
         value_of(cx, window, "command-NewThread"),
-        Some(keys("secondary-j"))
+        Some(keys("alt-j"))
+    );
+}
+
+#[gpui_kit::test]
+fn the_window_actions_without_a_row_stay_in_the_command_list(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    query(cx, window, &kagan, "zoom");
+    assert!(
+        shows(cx, window, "command-Zoom"),
+        "Zoom is not a Settings row, so the command list must run it"
+    );
+}
+
+#[gpui_kit::test]
+fn a_command_with_no_default_key_is_listed_and_takes_one(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    query(cx, window, &kagan, "save diagnostics");
+    assert!(shows(cx, window, "command-SaveDiagnostics"));
+    assert_eq!(
+        value_of(cx, window, "command-SaveDiagnostics"),
+        Some(String::new()),
+        "a keyless command shows no key"
+    );
+    press_key(cx, window, "escape");
+    dispatch(
+        cx,
+        Op::Keymap(KeymapOp::Set {
+            action: "SaveDiagnostics".into(),
+            key: "f3".into(),
+            reset: false,
+            replace: false,
+        }),
+    );
+    let saved = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .keymap()
+            .binding("SaveDiagnostics")
+            .map(str::to_owned)
+    });
+    assert_eq!(saved.as_deref(), Some("f3"));
+}
+
+#[gpui_kit::test]
+fn rename_thread_shows_its_f2_key(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    query(cx, window, &kagan, "rename thread");
+    assert_eq!(
+        value_of(cx, window, "command-RenameThread"),
+        Some(keys(&chord("RenameThread")))
+    );
+}
+
+#[gpui_kit::test]
+fn the_command_list_lists_itself_and_prints_its_key(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    query(cx, window, &kagan, "command list");
+    assert!(shows(cx, window, "command-OpenCommandList"));
+    assert_eq!(
+        value_of(cx, window, "command-OpenCommandList"),
+        Some(keys(&chord("OpenCommandList")))
+    );
+    assert_eq!(
+        value_of(cx, window, "command-list-footer"),
+        Some(keys(&chord("OpenCommandList"))),
+        "the footer prints the list's own key"
+    );
+}
+
+#[gpui_kit::test]
+fn the_shortcut_sheet_lists_every_key_and_closes(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    cx.simulate_keystrokes(window, &chord("ShortcutSheet"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "shortcut-sheet"));
+    assert_eq!(
+        value_of(cx, window, "sheet-NewThread"),
+        Some(keys(&chord("NewThread")))
+    );
+    for (text, name) in [
+        ("cancel the agent", "CancelTurn"),
+        ("next thread needing", "NextThreadNeedingYou"),
+    ] {
+        query(cx, window, &kagan, text);
+        assert_eq!(
+            value_of(cx, window, &format!("sheet-{name}")),
+            Some(keys(&chord(name))),
+            "{name} shows its key"
+        );
+    }
+    query(cx, window, &kagan, "save diagnostics");
+    assert!(
+        !shows(cx, window, "sheet-SaveDiagnostics"),
+        "a command with no key is not a key"
+    );
+    query(cx, window, &kagan, &keys(&chord("NextThreadNeedingYou")));
+    assert!(shows(cx, window, "sheet-NextThreadNeedingYou"));
+    assert!(!shows(cx, window, "sheet-OpenCommandList"));
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "shortcut-sheet"));
+}
+
+#[gpui_kit::test]
+fn the_welcome_screen_prints_the_command_list_and_sheet_keys(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let hints = format!(
+        "Command list {} · All keys {}",
+        keys(&chord("OpenCommandList")),
+        keys(&chord("ShortcutSheet"))
+    );
+    assert_eq!(value_of(cx, window, "welcome-keys"), Some(hints));
+    dispatch(
+        cx,
+        Op::Keymap(KeymapOp::Set {
+            action: "OpenCommandList".into(),
+            key: "f3".into(),
+            reset: false,
+            replace: false,
+        }),
+    );
+    cx.run_until_parked();
+    let hints = value_of(cx, window, "welcome-keys").unwrap();
+    assert!(hints.contains("F3"), "{hints}");
+}
+
+#[gpui_kit::test]
+fn a_shortcut_in_another_context_still_shows_its_key(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    query(cx, window, &kagan, "cancel the agent");
+    assert_eq!(
+        value_of(cx, window, "command-CancelTurn"),
+        Some(keys(&chord("CancelTurn"))),
+        "a chat key is listed while no chat has the keyboard"
+    );
+    query(cx, window, &kagan, "next thread needing");
+    assert_eq!(
+        value_of(cx, window, "command-NextThreadNeedingYou"),
+        Some(keys(&chord("NextThreadNeedingYou")))
     );
 }
 
@@ -353,12 +523,29 @@ fn a_plugin_command_shows_under_its_plugin_with_its_key(cx: &mut TestAppContext)
     query(cx, window, &kagan, "show");
     assert_eq!(
         value_of(cx, window, "command-dev.kagan.navigator-show"),
-        Some(keys("secondary-shift-y"))
+        Some(keys("secondary-alt-y"))
     );
     query(cx, window, &kagan, "probe");
     assert_eq!(
         value_of(cx, window, "command-dev.kagan.navigator-probe"),
         Some(String::new())
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_greyed_plugin_command_still_shows_its_key(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    query(cx, window, &kagan, "show");
+    assert_eq!(
+        disabled_of(cx, window, "command-dev.kagan.navigator-show"),
+        Some(true)
+    );
+    assert_eq!(
+        value_of(cx, window, "command-dev.kagan.navigator-show"),
+        Some(keys("secondary-alt-y")),
+        "the reason it cannot run does not hide its key"
     );
 }
 
@@ -584,7 +771,7 @@ fn a_header_tooltip_shows_that_command_s_shortcut(cx: &mut TestAppContext) {
     let handoff = header_id("dev.kagan.header", "handoff");
     let ship = header_id("dev.kagan.header", "ship");
     wait_until(cx, |cx| shows_id(cx, window, &handoff));
-    let handoff_keys = keys("secondary-shift-h");
+    let handoff_keys = keys("secondary-shift-v");
     let ship_keys = keys("secondary-shift-u");
     assert_eq!(
         hint_of_id(cx, window, &handoff),

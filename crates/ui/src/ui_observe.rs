@@ -16,6 +16,12 @@ pub(crate) trait UiObserveExt:
         };
         Observed::with_facts(element, facts)
     }
+
+    // The element inside already tracks the handle in `facts.focus`, such as a Button that was
+    // given it: the wrapper reports that focus and adds no second focusable node for it.
+    fn ui_report_as(self, facts: Facts) -> Observed<Self> {
+        Observed::with_facts(self, facts)
+    }
 }
 
 impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement> UiObserveExt for E {}

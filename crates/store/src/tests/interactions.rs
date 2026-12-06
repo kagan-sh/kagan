@@ -16,11 +16,13 @@ fn pending_interactions() {
             InteractionOption {
                 id: "allow".into(),
                 label: "Allow".into(),
+                description: None,
                 role: None,
             },
             InteractionOption {
                 id: "reject".into(),
                 label: "Reject".into(),
+                description: None,
                 role: None,
             },
         ],
@@ -31,6 +33,7 @@ fn pending_interactions() {
             powers: vec!["runs its own code".into(), "reads its own files".into()],
             caution: Some("It can reach the network.".into()),
         }),
+        other: true,
         created_at: Timestamp(3),
     };
     store.put_pending_interaction(&interaction).unwrap();

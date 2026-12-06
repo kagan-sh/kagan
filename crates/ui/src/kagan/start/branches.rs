@@ -351,12 +351,17 @@ impl Kagan {
             link,
             project_id,
             program,
-            title: None,
+            title: self
+                .start
+                .ask_title
+                .clone()
+                .or_else(|| self.start.title_text(cx)),
             environment,
             visibility: None,
             parent_thread_id: None,
             quiet: false,
             lifecycle_owner_thread_id: None,
+            options: Vec::new(),
             metadata: None,
         });
         self.start.setup_failure = None;
@@ -380,13 +385,21 @@ impl Kagan {
                             }
                             _ => None,
                         };
+                        // A chat holds the first message in its box, where the model, effort and
+                        // mode chips are; a terminal gets it typed in and waits for Enter.
+                        let seeds = follow.clone().filter(|_| link == kg_domain::Link::Acp);
+                        if let Some((id, text)) = seeds {
+                            crate::kagan::chat::seed(&id, text, cx);
+                        }
                         this.finish(result, "start the thread", window, cx);
-                        if let Some((id, text)) = follow {
+                        if let Some((id, text)) = follow
+                            && link != kg_domain::Link::Acp
+                        {
                             this.start.fork_follow = Some(cx.spawn(async move |this, cx| {
                                 let pasted = follow_prompt(id.clone(), text.clone(), cx).await;
                                 _ = this.update(cx, |this, cx| {
                                     if !pasted {
-                                        this.plugin_prompt = Some((id, text));
+                                        this.prompt_notice = Some((id, text));
                                     }
                                     this.start.fork_follow = None;
                                     cx.notify();

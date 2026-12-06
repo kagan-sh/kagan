@@ -123,6 +123,37 @@ fn named_command(argv: &[String]) -> clap::Command {
     command
 }
 
+// A guessed verb another group spells differently names the command that exists, so `kg thread
+// show` points at `kg thread get` instead of only refusing.
+fn verb_hint(error: &clap::Error, argv: &[String]) -> Option<String> {
+    if error.kind() != ErrorKind::InvalidSubcommand {
+        return None;
+    }
+    let mut command = Cli::command();
+    command.build();
+    let mut path = String::from("kg");
+    for word in argv.iter().skip(1).filter(|word| !word.starts_with('-')) {
+        let Some(next) = command.find_subcommand(word).cloned() else {
+            let has = |name: &str| {
+                command
+                    .get_subcommands()
+                    .any(|child| child.get_name() == name && !child.is_hide_set())
+            };
+            let wanted = match word.as_str() {
+                "show" | "info" | "status" | "view" | "describe" => "get",
+                "get" => "show",
+                "list" | "ls" | "all" if !has("list") => "get",
+                _ => return None,
+            };
+            return has(wanted).then(|| format!("did you mean `{path} {wanted}`?"));
+        };
+        path.push(' ');
+        path.push_str(word);
+        command = next;
+    }
+    None
+}
+
 // `kg env set NAME` reads the value from stdin, so a value given after the name is explained.
 fn value_hint(error: &clap::Error, argv: &[String]) -> Option<String> {
     if error.kind() != ErrorKind::UnknownArgument {
@@ -140,7 +171,9 @@ fn value_hint(error: &clap::Error, argv: &[String]) -> Option<String> {
 }
 
 fn hint(error: &clap::Error, argv: &[String]) -> Option<String> {
-    id_hint(error, argv).or_else(|| value_hint(error, argv))
+    id_hint(error, argv)
+        .or_else(|| value_hint(error, argv))
+        .or_else(|| verb_hint(error, argv))
 }
 
 // Lossy, so a word that is not UTF-8 cannot stop the error from being printed.

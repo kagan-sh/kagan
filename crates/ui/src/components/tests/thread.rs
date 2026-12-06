@@ -79,15 +79,19 @@ export default class Status extends View {
                     .map(|id| InteractionOption {
                         id: id.into(),
                         label: id.into(),
+                        description: None,
                         role: None,
                     })
                     .collect(),
+                describe: Vec::new(),
+                other: false,
                 fields: None,
             }),
             cx,
         )
     });
-    cx.foreground_executor().block_test(asked).unwrap();
+    // The ask waits for its answer; the test needs it open, not answered.
+    asked.detach();
     let read = cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::MarkRead {

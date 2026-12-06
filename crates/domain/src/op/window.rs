@@ -29,14 +29,20 @@ pub enum WindowOp {
         #[arg(value_parser = clap::value_parser!(u8).range(1..=9))]
         index: u8,
     },
-    /// Open the oldest unread thread or question and focus its terminal
+    /// Open the next thread needing you and focus its terminal
     NextThreadNeedingYou,
+    /// Open the previous thread needing you and focus its terminal
+    PreviousThreadNeedingYou,
+    /// Focus the shown thread's terminal
+    FocusTerminal,
     /// Toggle wrapping in the open diff review
     ToggleReviewWrap,
     /// Show or hide the activity log at the bottom of the window
     ToggleActivityLog,
     /// Open the command list
     CommandList,
+    /// Show every shortcut with its key, read-only
+    ShortcutSheet,
     /// Open the command list on thread search
     SearchThreads,
     /// Open the command list on saved prompts
@@ -47,4 +53,8 @@ pub enum WindowOp {
     PreviousTerminal,
     /// Open the newest local link the shown thread printed, such as `localhost:3000`, in the system browser
     OpenLocalLink,
+    /// Move the keyboard to the next section: the sidebar, the center, then the right panels
+    FocusNextSection,
+    /// Move the keyboard to the previous section
+    FocusPreviousSection,
 }

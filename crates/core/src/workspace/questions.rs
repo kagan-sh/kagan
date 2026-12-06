@@ -1,4 +1,4 @@
-use async_channel::{Receiver, Sender};
+use async_channel::Sender;
 use gpui_kit::{App, AsyncApp, Task};
 
 use crate::host::database::Result;
@@ -12,14 +12,18 @@ use crate::Requester;
 use super::approval::Approval;
 use super::{Request, Workspace, WorkspaceGlobal};
 
+/// What an answer carries back: the chosen option, and the values of a question's fields.
+pub(crate) struct Reply {
+    pub(crate) option: String,
+    pub(crate) fields: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
 /// A question that waits for an answer: on a thread, or standalone with an `Approval`.
 pub(crate) struct Waiting {
     pub(crate) thread: Option<ThreadId>,
-    pub(crate) answer: Sender<String>,
+    pub(crate) answer: Sender<Reply>,
     pub(crate) for_a_person: bool,
     pub(crate) approval: Option<Approval>,
-    // Held so the person's answer to `kg thread ask` still finds a live channel.
-    pub(crate) ask: Option<Receiver<String>>,
 }
 
 impl Workspace {
@@ -57,6 +61,22 @@ impl Workspace {
             interaction_id,
             option_id,
             fields,
+        });
+        cx.spawn(async move |_| submitted.await)
+    }
+    /// Dismisses a question: its row goes, and the asking command is told it was cancelled.
+    pub fn cancel_question(
+        thread_id: &ThreadId,
+        interaction_id: PendingInteractionId,
+        cx: &mut App,
+    ) -> Task<Result<OpResult>> {
+        let Some(global) = cx.try_global::<WorkspaceGlobal>() else {
+            return Task::ready(Err(OpError::Failed("workspace is not open".into())));
+        };
+        let workspace = global.0.clone();
+        let submitted = workspace.read(cx).submit(Request::CancelQuestion {
+            thread_id: thread_id.clone(),
+            interaction_id,
         });
         cx.spawn(async move |_| submitted.await)
     }
@@ -137,13 +157,13 @@ impl Workspace {
                 answer,
                 for_a_person,
                 approval: None,
-                ask: None,
             };
-            let asked = crate::thread::Asked {
+            let asked = crate::thread::Question {
                 title,
                 detail,
                 options,
                 fields: None,
+                other: false,
             };
             let raised = crate::thread::raise(&this, &thread, asked, waiting, cx).await?;
             let Some(answer) = Requester::unless_gone(requester.as_ref(), answered.recv()).await
@@ -151,7 +171,7 @@ impl Workspace {
                 crate::thread::withdraw(&this, raised, cx).await?;
                 return Err(Requester::stopped());
             };
-            answer.map_err(|_| {
+            answer.map(|reply| reply.option).map_err(|_| {
                 OpError::Failed(format!("the question on thread {thread_id} was cancelled"))
             })
         })
@@ -179,11 +199,13 @@ pub(crate) async fn approve(
         InteractionOption {
             id: InteractionOption::DECLINE.into(),
             label: "Cancel".into(),
+            description: None,
             role: Some(OptionRole::Safe),
         },
         InteractionOption {
             id: InteractionOption::APPROVE.into(),
             label: verb.into(),
+            description: None,
             role: Some(OptionRole::Destructive),
         },
     ];

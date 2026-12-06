@@ -62,7 +62,7 @@ A chat row for something the agent did rather than said: a tool call, an MCP cal
 _Avoid_: Step
 
 **Turn group**:
-The one chat row a turn's work folds into: `Working · 6 steps` while the turn runs, with the step in hand beside it and the steps hidden until the person opens it, and the same row as `Worked for 12 s · 6 steps` once it ends. A message the agent sends stays outside it, and the work after that message is the turn's next group.
+The one chat row a turn's work folds into: `Working · 6 steps` while the turn runs, with the step in hand beside it and the steps hidden until the person opens it, and the same row as `Worked for 12 s · 6 steps` once it ends. A message the agent sends stays outside it, and the work after that message joins the same group again, so one turn's steps stay one fold.
 _Avoid_: Fold, cluster
 
 **Step**:
@@ -82,6 +82,10 @@ A unit of agent output inside a turn, such as a message, a tool call or a delega
 
 **Parent thread**:
 The thread a thread is nested under in the sidebar. It changes nothing about lifetime.
+
+**Child message**:
+A short `[kagan]` message kagan sends into a chat parent's own conversation when a child's turn ends, it asks the person, it fails, or its program exits; children that end within two seconds come as one message. A terminal parent is typed a line instead.
+_Avoid_: Inbox, outcome, report, notification
 
 **Lifecycle owner**:
 A thread that another thread lives and dies with: archiving or deleting the owner does the same to its dependents. Set only at creation.
@@ -159,7 +163,7 @@ A plugin's timer. Kagan runs one of its jobs every so many minutes while kagan i
 _Avoid_: cron job, cron, background job, service
 
 **Automation**:
-A named text, a program line, and a time, that starts a thread in one project. The time is an interval of 1 to 1440 whole minutes, or one time to run once. While kagan is open, a due automation starts a thread and sends the text once the program is running. A paused automation does not start another thread. A thread it already started is left alone. It does not run while kagan is quit [decision 236].
+A named text, a program line, and a time, that starts a thread in one project. The time is every N minutes, every day or every weekday at a local clock time, a five-field cron expression, or once at a time. Each run starts a thread in a chosen environment, with the program line and the agent options it names, and sends the text once the program is running. The history lists the last ten threads a run started. A paused automation does not start another thread. A thread it already started is left alone. It does not run while kagan is quit [decision 236] [decision 355].
 _Avoid_: schedule, background job
 
 **Skill**:

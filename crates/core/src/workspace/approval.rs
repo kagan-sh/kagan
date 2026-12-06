@@ -101,7 +101,6 @@ impl Workspace {
                         detail,
                         options,
                     }),
-                    ask: None,
                 },
             );
             cx.emit(WorkspaceEvent::Open);
@@ -120,7 +119,9 @@ impl Workspace {
                 });
                 return Err(Requester::stopped());
             };
-            answer.map_err(|_| OpError::Failed("the approval was cancelled".into()))
+            answer
+                .map(|reply| reply.option)
+                .map_err(|_| OpError::Failed("the approval was cancelled".into()))
         })
     }
 
@@ -155,9 +156,13 @@ impl Workspace {
             )));
         }
         if let Some(waiting) = self.pending.remove(id) {
+            let reply = super::Reply {
+                option,
+                fields: std::collections::BTreeMap::new(),
+            };
             waiting
                 .answer
-                .try_send(option)
+                .try_send(reply)
                 .map_err(|_| OpError::Failed("the approval was cancelled".into()))?;
         }
         cx.emit(WorkspaceEvent::Changed);

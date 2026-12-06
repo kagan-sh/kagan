@@ -11,14 +11,12 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, actions, div, px,
 };
 use kg_core::Workspace;
-use kg_domain::{Op, OpResult, Program, ProgramOp, ProjectId, ProjectOp, ProjectSection};
-
-use super::automations::List;
+use kg_domain::{Op, OpResult, Program, ProgramOp, ProjectId, ProjectOp};
 
 use super::group_block;
 use super::row::{Group, Row, group, row};
 use crate::kagan::Kagan;
-use crate::kagan::controls::{choice_item, choice_trigger, program_key};
+use crate::kagan::controls::{choice_item, choice_trigger, program_key, reported};
 use crate::kagan::rules::RulesEditor;
 use crate::kagan::screen::{Center, FocusReturn};
 use crate::kagan::variables::Variables;
@@ -41,9 +39,9 @@ pub(in crate::kagan) struct Page {
     // The program list has come back, so an unknown stored program can be named as missing.
     programs_loaded: bool,
     focus: FocusHandle,
+    close_focus: FocusHandle,
     variables: Entity<Variables>,
     rules: Entity<RulesEditor>,
-    automations: Entity<List>,
     scroll: ScrollHandle,
     kagan: WeakEntity<Kagan>,
     note: Option<SharedString>,
@@ -62,7 +60,6 @@ impl Page {
         let scope = project.clone();
         let variables = cx.new(|cx| Variables::new(Some(scope.clone()), window, cx));
         let rules = cx.new(|cx| RulesEditor::new(Some(scope), window, cx));
-        let automations = cx.new(|cx| List::new(project.clone(), window, cx));
         let mut page = Self {
             project,
             name: SharedString::default(),
@@ -70,9 +67,9 @@ impl Page {
             programs: Vec::new(),
             programs_loaded: false,
             focus: cx.focus_handle(),
+            close_focus: cx.focus_handle().tab_stop(true),
             variables,
             rules,
-            automations,
             scroll: ScrollHandle::new(),
             kagan,
             note: None,
@@ -85,6 +82,10 @@ impl Page {
 
     pub(in crate::kagan) fn project(&self) -> &ProjectId {
         &self.project
+    }
+
+    pub(in crate::kagan) fn close_focus(&self) -> FocusHandle {
+        self.close_focus.clone()
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
@@ -194,17 +195,6 @@ impl Page {
         )
     }
 
-    // The scroll position is clamped to the page's end when it is drawn, so a large offset lands at
-    // the bottom, where Automations is, without waiting for the page's height.
-    pub(crate) fn reveal(&self, section: ProjectSection) {
-        match section {
-            ProjectSection::Automations => {
-                self.scroll
-                    .set_offset(gpui_kit::point(px(0.), px(-1_000_000.)));
-            }
-        }
-    }
-
     fn groups(&self, cx: &mut Context<Self>) -> Vec<Group> {
         let variables = row(
             "project-variables",
@@ -219,13 +209,6 @@ impl Page {
             self.rules.clone().into_any_element(),
         );
         rules.wide = true;
-        let mut automations = row(
-            "project-automations",
-            "Automations",
-            "A named text, a program, and a time. While kagan is open, a due one starts a thread and sends the text.",
-            self.automations.clone().into_any_element(),
-        );
-        automations.wide = true;
         vec![
             Group {
                 headed: true,
@@ -246,10 +229,6 @@ impl Page {
             Group {
                 headed: true,
                 ..group("project-rules", "Agent rules", vec![rules])
-            },
-            Group {
-                headed: true,
-                ..group("project-automations", "Automations", vec![automations])
             },
         ]
     }
@@ -327,17 +306,24 @@ impl Render for Page {
                                     .child(self.name.clone()),
                             ),
                     )
-                    .child(
+                    .child(reported(
+                        "project-settings-close",
+                        Facts {
+                            focus: Some(self.close_focus.clone()),
+                            ..Facts::button("Close")
+                        },
                         div()
-                            .id("project-settings-close")
+                            .id("project-settings-close-control")
+                            .tab_stop(true)
+                            .track_focus(&self.close_focus)
                             .px(px(space(SpaceStep::Sm, cx)))
                             .py(px(space(SpaceStep::Xs, cx)))
                             .rounded(radius)
                             .type_body(cx)
+                            .focus(|close| close.border_1().border_color(cx.theme().ring))
                             .on_click(cx.listener(|this, _, window, cx| this.done(window, cx)))
-                            .child("Close")
-                            .ui_observe_as(Facts::button("Close")),
-                    ),
+                            .child("Close"),
+                    )),
             )
             .children(self.note.clone().map(|note| {
                 div()

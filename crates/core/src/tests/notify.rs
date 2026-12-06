@@ -48,6 +48,7 @@ async fn titled_child(
         parent_thread_id: Some(parent.clone()),
         quiet,
         lifecycle_owner_thread_id: None,
+        options: Vec::new(),
         metadata: None,
     }));
     let OpResult::Thread(started) = op(request, cx).await.unwrap() else {
@@ -225,6 +226,7 @@ async fn typed(id: &ThreadId, text: &str, cx: &mut TestAppContext) {
             id: id.clone(),
             text: text.into(),
             terminal: None,
+            attachments: Vec::new(),
         }),
         cx,
     )
@@ -439,6 +441,17 @@ fn an_exit_or_a_failure_is_a_report_to_the_parent() {
     })));
     assert!(reports_end(&event(EventKind::Failed {
         error: Some("boom".into()),
+    })));
+    assert!(
+        reports_end(&event(EventKind::TurnEnded {
+            outcome: TurnOutcome::Failed,
+            error: Some("usage limit reached".into()),
+        })),
+        "a chat agent's failed turn, a provider limit included, is a report"
+    );
+    assert!(!reports_end(&event(EventKind::TurnEnded {
+        outcome: TurnOutcome::Interrupted,
+        error: None,
     })));
     assert!(!reports_end(&event(EventKind::Idle)));
 }

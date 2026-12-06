@@ -9,7 +9,7 @@ use gpui_kit::{
     WeakEntity,
 };
 use kg_domain::{
-    EnvironmentId, Event, KeymapOp, Op, OpError, OpResult, PendingInteractionId, PluginOp,
+    EnvironmentId, Event, Op, OpError, OpResult, PendingInteractionId, PluginKeymap, PluginOp,
     ProjectId, Run, ThreadId,
 };
 use serde_json::Value;
@@ -22,7 +22,9 @@ mod clock;
 mod data;
 pub use data::seed_preview;
 pub(crate) mod entity;
+mod keymap;
 mod lifecycle;
+
 mod plugins;
 mod questions;
 pub use questions::NO_ONE_HERE;
@@ -33,7 +35,7 @@ mod state;
 pub(crate) use clock::{changed, closed, database, id, missing, now, time};
 pub(crate) use data::open_data;
 pub use plugins::Permit;
-pub(crate) use questions::{Waiting, approve};
+pub(crate) use questions::{Reply, Waiting, approve};
 
 use recovery::interrupted;
 
@@ -79,6 +81,11 @@ pub(crate) enum Request {
         interaction_id: PendingInteractionId,
         option_id: String,
     },
+    /// The person dismissed a question: its row goes and the asker is told it was cancelled.
+    CancelQuestion {
+        thread_id: ThreadId,
+        interaction_id: PendingInteractionId,
+    },
     Sweep,
     /// The first sweep after open: finish removals the previous process left.
     Leftovers,
@@ -121,7 +128,7 @@ pub enum PluginRequest {
     Logs,
     Plugin(PluginOp, Option<Requester>),
     /// A shortcut of a plugin's command, named `<plugin-id>:<command>`
-    Keymap(KeymapOp),
+    Keymap(PluginKeymap),
 }
 
 /// Lets the plugin host serve its operations without core depending on it.
@@ -150,6 +157,8 @@ pub struct Workspace {
     pub(crate) diffs: std::sync::Arc<crate::diff::Cache>,
     pub(crate) usage: crate::usage::Cache,
     keymap: kg_domain::Keymap,
+    /// Why the keymap file could not be read, when it could not: Settings says so.
+    keymap_error: Option<String>,
     pub(crate) plugins: Option<PluginDispatch>,
     /// Where this workspace finds programs, when a test has set it; None is the login PATH
     #[cfg(any(test, feature = "test"))]
@@ -175,9 +184,12 @@ pub enum WorkspaceEvent {
     Open,
     Skills,
     Settings,
-    ProjectSettings(kg_domain::ProjectId, Option<kg_domain::ProjectSection>),
+    ProjectSettings(kg_domain::ProjectId),
     SettingsPlugins,
+    /// Show the automations page, with a new automation for this project when one is named
+    Automations(Option<kg_domain::ProjectId>),
     NewPlugin,
+    NewSkill,
     Window(kg_domain::WindowOp),
     Event {
         event: Box<Event>,
@@ -202,14 +214,6 @@ impl EventEmitter<WorkspaceEvent> for Workspace {}
 pub(crate) struct WorkspaceGlobal(Entity<Workspace>);
 impl Global for WorkspaceGlobal {}
 impl Workspace {
-    /// Built-in shortcut overrides last read or written by a keymap operation.
-    #[must_use]
-    pub fn keymap(&self) -> &kg_domain::Keymap {
-        &self.keymap
-    }
-    pub(crate) fn set_keymap(&mut self, keymap: kg_domain::Keymap) {
-        self.keymap = keymap;
-    }
     /// Opens the database and installs the workspace global. I/O runs in the background.
     ///
     /// # Errors
@@ -299,6 +303,7 @@ impl Workspace {
                         diffs: crate::diff::Cache::new(),
                         usage: crate::usage::Cache::new(),
                         keymap: kg_domain::Keymap::default(),
+                        keymap_error: None,
                         plugins: None,
                         #[cfg(any(test, feature = "test"))]
                         program_environment: None,
@@ -369,6 +374,10 @@ impl Workspace {
                     workspace.answer_approval(&interaction_id, option_id, cx)
                 })
                 .map_err(closed)?,
+            Request::CancelQuestion {
+                thread_id,
+                interaction_id,
+            } => crate::thread::cancel(this, thread_id, interaction_id, cx).await,
             Request::Sweep => Self::sweep(this, cx).await,
             Request::Leftovers => Self::leftovers(this, cx).await,
             Request::RemovalDone {
@@ -461,25 +470,16 @@ impl Workspace {
             Op::Preview(preview @ kg_domain::PreviewOp::Show { .. }) if requester.is_some() => {
                 shown_preview(&this, preview, requester, cx)
             }
-            Op::Thread(kg_domain::ThreadOp::WaitEvent {
-                id,
-                kind,
-                after_seq,
-                timeout_ms,
-            }) => crate::thread::wait_event(&workspace, id, &kind, after_seq, timeout_ms, cx),
-            Op::Thread(kg_domain::ThreadOp::Wait { id, timeout_ms }) => {
-                crate::thread::wait(&workspace, id, timeout_ms, cx)
-            }
+            Op::Thread(
+                op @ (kg_domain::ThreadOp::WaitEvent { .. } | kg_domain::ThreadOp::Wait { .. }),
+            ) => crate::thread::blocking(&workspace, op, cx),
             Op::Thread(kg_domain::ThreadOp::Search {
                 text,
                 limit,
                 archived,
             }) => crate::thread::search(&workspace, &text, limit, archived, cx),
             Op::Thread(kg_domain::ThreadOp::Run(run)) => {
-                match workspace.update(cx, |workspace, cx| workspace.start_run(run, cx)) {
-                    Ok(started) => cx.spawn(async move |_| started.await.1),
-                    Err(error) => Task::ready(Err(error)),
-                }
+                crate::thread::run_with_options(&workspace, run, cx)
             }
             op if crate::dispatch::serialized(&op) => {
                 let submitted = workspace.read(cx).submit(Request::Op(op));

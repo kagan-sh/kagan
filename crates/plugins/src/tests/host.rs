@@ -379,6 +379,7 @@ fn approved_areas_dispatch_core_and_keep_database_transactions(cx: &mut TestAppC
                 action: format!("{ID}:ping"),
                 key: "ctrl-alt-o".into(),
                 reset: false,
+                replace: false,
             })
         )
         .unwrap(),
@@ -470,12 +471,8 @@ fn a_plugin_calls_every_thread_operation(cx: &mut TestAppContext) {
     err("send", "not found");
     err("output", "not found");
     let asked = &ok("ask")["value"];
-    assert!(
-        asked["interaction"]
-            .as_str()
-            .unwrap()
-            .starts_with("interaction_")
-    );
+    assert_eq!(asked["answer"]["option"], "yes", "{asked:?}");
+    assert_eq!(asked["answer"]["text"], "Yes", "{asked:?}");
     err("wait", "unknown event type");
     ok("pin");
     ok("read");
@@ -518,6 +515,7 @@ fn keymap_sets_removes_and_reads_plugin_keys_and_they_survive_reload(cx: &mut Te
             action: format!("{ID}:{command}"),
             key: key.into(),
             reset: false,
+            replace: false,
         })
     };
     let remove = |command: &str| {
@@ -577,6 +575,7 @@ fn keymap_sets_removes_and_reads_plugin_keys_and_they_survive_reload(cx: &mut Te
             action: format!("{ID}:other"),
             key: String::new(),
             reset: true,
+            replace: false,
         }),
     )
     .unwrap();
@@ -1143,6 +1142,7 @@ fn threads_output_reads_scrollback_plain_text(cx: &mut TestAppContext) {
             parent_thread_id: None,
             quiet: false,
             lifecycle_owner_thread_id: None,
+            options: Vec::new(),
             metadata: None,
         })),
     )
@@ -1175,6 +1175,7 @@ fn threads_output_reads_scrollback_plain_text(cx: &mut TestAppContext) {
             id: started.id.clone(),
             text: typed,
             terminal: None,
+            attachments: Vec::new(),
         }),
     )
     .unwrap();

@@ -1,11 +1,12 @@
 use gpui_kit::{
     Action, App, Global, KeyBinding, KeyBindingContextPredicate, NoAction, Subscription,
 };
-use kg_core::Workspace;
-use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope};
+use kg_core::{Workspace, keymap_file};
+use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope, expand_secondary};
 
 use super::{
-    Bigger, CONTEXT, CloseCustomCommand, DismissLeftOverlay, DismissRightOverlay, settings, sidebar,
+    CONTEXT, CloseCustomCommand, DismissLeftOverlay, DismissRightOverlay, DismissToast, settings,
+    sidebar,
 };
 use crate::terminal;
 
@@ -15,12 +16,22 @@ const COPY: &str = if cfg!(target_os = "macos") {
     "ctrl-shift-c"
 };
 pub(crate) const NAV_CONTEXT: &str = "ReviewNav";
+// A composer card closes on Tab instead of walking out and leaving itself open.
+pub(crate) const CHAT_MENU: &str = "ChatMenu";
 
 fn contextual_bindings() -> Vec<KeyBinding> {
     terminal_bindings()
         .into_iter()
         .chain(tree_bindings())
-        .chain(super::commands::saved::bindings())
+        // The list keeps the keyboard until Escape: Tab must not walk out and leave it open.
+        .chain(super::ask_card::bindings())
+        .chain([
+            KeyBinding::new("tab", NoAction, Some("CommandList")),
+            KeyBinding::new("shift-tab", NoAction, Some("CommandList")),
+            KeyBinding::new("tab", NoAction, Some(CHAT_MENU)),
+            KeyBinding::new("shift-tab", NoAction, Some(CHAT_MENU)),
+            KeyBinding::new("enter", super::chat::PickComposerRow, Some(CHAT_MENU)),
+        ])
         .collect()
 }
 
@@ -51,12 +62,17 @@ fn terminal_bindings() -> Vec<KeyBinding> {
 
 pub(crate) fn chord_for(action: &str, keymap: &Keymap, platform: KeyPlatform) -> String {
     // An empty saved chord is a shortcut the person took the key off. A saved chord that does not
-    // parse would panic when bound, so it counts as no override.
-    if let Some(saved) = keymap
-        .binding(action)
-        .filter(|saved| saved.is_empty() || kg_core::parse_key(saved).is_ok())
-    {
-        return saved.to_owned();
+    // parse would panic when bound, and one a fixed key owns can never run, so both count as no
+    // override; Settings says so on the row. A saved chord reads as kagan writes one, so
+    // `secondary` is Ctrl+Shift and `primary` is Ctrl off macOS.
+    if let Some(saved) = keymap.binding(action).filter(|saved| {
+        saved.is_empty()
+            || (saved
+                .split_whitespace()
+                .all(|key| kg_core::parse_key(&expand_secondary(key, platform)).is_ok())
+                && kg_core::fixed_owner(saved, platform).is_none())
+    }) {
+        return expand_secondary(saved, platform);
     }
     kg_domain::default_chord(action, platform).unwrap_or_default()
 }
@@ -71,6 +87,8 @@ fn chord_bindings(keymap: &Keymap, cx: &App) -> Vec<KeyBinding> {
                 ShortcutScope::Chat => &[super::chat::CONTEXT],
                 ShortcutScope::Review => &[super::review::CONTEXT],
                 ShortcutScope::ReviewSend => &[NAV_CONTEXT, "Review > Input"],
+                ShortcutScope::Start => &[super::start::START_CONTEXT],
+                ShortcutScope::SavedPrompts => &[super::commands::saved::CONTEXT],
             };
             contexts.iter().filter_map(move |context| {
                 if chord.is_empty() {
@@ -95,6 +113,64 @@ fn chord_bindings(keymap: &Keymap, cx: &App) -> Vec<KeyBinding> {
 pub(crate) fn is_chord(action: &dyn Action) -> bool {
     let name = action.name();
     SHORTCUTS.iter().any(|shortcut| shortcut.action == name)
+}
+
+fn screen_bindings() -> Vec<KeyBinding> {
+    vec![
+        KeyBinding::new(
+            "escape",
+            DismissRightOverlay,
+            Some(super::layout::RIGHT_OVERLAY),
+        ),
+        KeyBinding::new(
+            "escape",
+            DismissLeftOverlay,
+            Some(super::layout::LEFT_OVERLAY),
+        ),
+        KeyBinding::new("escape", CloseCustomCommand, Some(super::picker::CONTEXT)),
+        KeyBinding::new(
+            "escape",
+            super::CloseActivityLog,
+            Some(super::activity::CONTEXT),
+        ),
+        KeyBinding::new(
+            "escape",
+            super::start::CloseBranchMenu,
+            Some(super::start::BRANCH_CONTEXT),
+        ),
+        KeyBinding::new(
+            "escape",
+            super::start::LeaveStart,
+            Some(super::start::START_CONTEXT),
+        ),
+        KeyBinding::new(
+            "enter",
+            super::start::StartThread,
+            Some(super::start::START_CONTEXT),
+        ),
+        KeyBinding::new("enter", NoAction, Some(super::start::CONTROLS_CONTEXT)),
+        KeyBinding::new("escape", DismissToast, Some(super::toast::CONTEXT)),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-a"
+            } else {
+                "ctrl-a"
+            },
+            gpui_kit::component::input::SelectAll,
+            Some(NAV_CONTEXT),
+        ),
+        KeyBinding::new(COPY, gpui_kit::component::input::Copy, Some(NAV_CONTEXT)),
+        KeyBinding::new("j", super::review::NextFile, Some(NAV_CONTEXT)),
+        KeyBinding::new("k", super::review::PrevFile, Some(NAV_CONTEXT)),
+        KeyBinding::new("n", super::review::NextChange, Some(NAV_CONTEXT)),
+        KeyBinding::new("p", super::review::PrevChange, Some(NAV_CONTEXT)),
+        KeyBinding::new("v", super::review::ToggleViewed, Some(NAV_CONTEXT)),
+        KeyBinding::new(
+            "escape",
+            super::review::CloseReview,
+            Some(super::review::CONTEXT),
+        ),
+    ]
 }
 
 fn comment_bindings() -> Vec<KeyBinding> {
@@ -184,6 +260,7 @@ pub(crate) fn install_keys(cx: &mut App) {
     cx.bind_keys(sidebar::bindings());
     cx.bind_keys(super::skills::bindings());
     cx.bind_keys(super::archived::bindings());
+    cx.bind_keys(super::automations::bindings());
     cx.bind_keys(settings::bindings());
     cx.bind_keys(settings::project::bindings());
     cx.bind_keys(super::changes::bindings());
@@ -191,66 +268,7 @@ pub(crate) fn install_keys(cx: &mut App) {
     cx.bind_keys(super::right::bindings());
     cx.bind_keys(super::picker::bindings());
     cx.bind_keys(super::surface::bindings());
-    cx.bind_keys([
-        KeyBinding::new("cmd-+", Bigger, Some(CONTEXT)),
-        KeyBinding::new(
-            "escape",
-            DismissRightOverlay,
-            Some(super::layout::RIGHT_OVERLAY),
-        ),
-        KeyBinding::new(
-            "escape",
-            DismissLeftOverlay,
-            Some(super::layout::LEFT_OVERLAY),
-        ),
-        KeyBinding::new("escape", CloseCustomCommand, Some(super::picker::CONTEXT)),
-        KeyBinding::new(
-            "escape",
-            super::CloseActivityLog,
-            Some(super::activity::CONTEXT),
-        ),
-        KeyBinding::new(
-            "escape",
-            super::start::CloseBranchMenu,
-            Some(super::start::BRANCH_CONTEXT),
-        ),
-        KeyBinding::new(
-            "escape",
-            super::start::LeaveStart,
-            Some(super::start::START_CONTEXT),
-        ),
-        KeyBinding::new(
-            "enter",
-            super::start::StartThread,
-            Some(super::start::START_CONTEXT),
-        ),
-        KeyBinding::new("enter", NoAction, Some(super::start::CONTROLS_CONTEXT)),
-        KeyBinding::new(
-            "escape",
-            super::ask_form::DismissAskPopup,
-            Some(super::ask_form::CONTEXT),
-        ),
-        KeyBinding::new(
-            if cfg!(target_os = "macos") {
-                "cmd-a"
-            } else {
-                "ctrl-a"
-            },
-            gpui_kit::component::input::SelectAll,
-            Some(NAV_CONTEXT),
-        ),
-        KeyBinding::new(COPY, gpui_kit::component::input::Copy, Some(NAV_CONTEXT)),
-        KeyBinding::new("j", super::review::NextFile, Some(NAV_CONTEXT)),
-        KeyBinding::new("k", super::review::PrevFile, Some(NAV_CONTEXT)),
-        KeyBinding::new("n", super::review::NextChange, Some(NAV_CONTEXT)),
-        KeyBinding::new("p", super::review::PrevChange, Some(NAV_CONTEXT)),
-        KeyBinding::new("v", super::review::ToggleViewed, Some(NAV_CONTEXT)),
-        KeyBinding::new(
-            "escape",
-            super::review::CloseReview,
-            Some(super::review::CONTEXT),
-        ),
-    ]);
+    cx.bind_keys(screen_bindings());
     cx.bind_keys(comment_bindings());
     cx.bind_keys(draft_bindings());
     let workspace = Workspace::global(cx);
@@ -279,6 +297,37 @@ pub(crate) fn install_keys(cx: &mut App) {
         super::menus::refresh(cx);
     });
     cx.set_global(ChordWatch { _watch: watch });
+    watch_keymap(cx);
+}
+
+// The keymap file is the store, so an edit outside the window lands without a restart. The file is
+// written by rename, so a reader never sees half of one.
+fn watch_keymap(cx: &mut App) {
+    let workspace = Workspace::global(cx);
+    let path = keymap_file(workspace.read(cx).data_dir());
+    let workspace = workspace.downgrade();
+    let mut last = file_stamp(&path);
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(2))
+                .await;
+            let now = file_stamp(&path);
+            if now == last {
+                continue;
+            }
+            last = now;
+            if workspace.update(cx, Workspace::reload_keymap).is_err() {
+                return;
+            }
+        }
+    })
+    .detach();
+}
+
+fn file_stamp(path: &std::path::Path) -> Option<(std::time::SystemTime, u64)> {
+    let metadata = std::fs::metadata(path).ok()?;
+    Some((metadata.modified().ok()?, metadata.len()))
 }
 
 // A binding for a key known only at run time, read the way this host spells it. GPUI's

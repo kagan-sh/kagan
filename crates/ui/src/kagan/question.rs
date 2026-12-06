@@ -3,12 +3,14 @@ use std::rc::Rc;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    AnyElement, App, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
+    Window, div, px,
 };
 use kg_core::{Approval, Workspace};
 use kg_domain::{
@@ -17,7 +19,6 @@ use kg_domain::{
 };
 
 use super::Kagan;
-use super::ask_form::{self, Draft};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -29,6 +30,7 @@ pub(super) struct Question {
     options: Vec<InteractionOption>,
     asked: Option<PendingInteraction>,
     region: &'static str,
+    numbered: bool,
 }
 
 impl Question {
@@ -41,6 +43,7 @@ impl Question {
             options: asked.options.clone(),
             asked: Some(asked.clone()),
             region: "",
+            numbered: false,
         }
     }
 
@@ -53,6 +56,7 @@ impl Question {
             options: approval.options.clone(),
             asked: None,
             region: "",
+            numbered: false,
         }
     }
 
@@ -66,28 +70,11 @@ impl Question {
 
 pub(super) fn card(
     question: Question,
-    draft: Option<&Draft>,
-    entity: &Entity<Kagan>,
     kagan: &WeakEntity<Kagan>,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
-    let form = question.asked.as_ref().and_then(|asked| {
-        if asked.is_permission() {
-            return None;
-        }
-        let draft = draft?;
-        Some(ask_form::fields(asked, draft, entity, window, cx).into_any_element())
-    });
-    body(
-        question,
-        form,
-        None,
-        Some(kagan),
-        &failed(kagan),
-        window,
-        cx,
-    )
+    body(question, None, &failed(kagan), window, cx)
 }
 
 pub(super) fn permission_card(
@@ -99,34 +86,8 @@ pub(super) fn permission_card(
 ) -> impl IntoElement {
     body(
         Question::in_the_transcript(asked),
-        None,
         detail,
-        None,
         failed,
-        window,
-        cx,
-    )
-}
-
-pub(super) fn form_card(
-    asked: &PendingInteraction,
-    draft: &Draft,
-    entity: &Entity<Kagan>,
-    kagan: &WeakEntity<Kagan>,
-    window: &mut Window,
-    cx: &mut App,
-) -> impl IntoElement {
-    let form = asked
-        .fields
-        .as_ref()
-        .is_some_and(|fields| !fields.is_empty())
-        .then(|| ask_form::fields(asked, draft, entity, window, cx).into_any_element());
-    body(
-        Question::thread(asked),
-        form,
-        None,
-        Some(kagan),
-        &failed(kagan),
         window,
         cx,
     )
@@ -134,7 +95,7 @@ pub(super) fn form_card(
 
 pub(super) type Failed = Rc<dyn Fn(&mut App, String)>;
 
-fn failed(kagan: &WeakEntity<Kagan>) -> Failed {
+pub(super) fn failed(kagan: &WeakEntity<Kagan>) -> Failed {
     let kagan = kagan.clone();
     Rc::new(move |cx, text| {
         _ = kagan.update(cx, |kagan, cx| {
@@ -175,10 +136,6 @@ pub(super) fn opening_option(
 }
 
 impl Question {
-    fn focus_key(&self, option: &str) -> String {
-        answer_focus(&format!("{}{}", self.region, self.id.0), option)
-    }
-
     fn element(&self, kind: &str, option: &str) -> String {
         format!("{kind}-{}{}-{option}", self.region, self.id.0)
     }
@@ -192,81 +149,22 @@ impl Question {
 
 fn body(
     question: Question,
-    form: Option<AnyElement>,
     detail: Option<AnyElement>,
-    kagan: Option<&WeakEntity<Kagan>>,
     failed: &Failed,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement + use<> {
     let failed = Rc::clone(failed);
     let parts = parts(&question, cx);
-    let mut buttons: Vec<AnyElement> = Vec::new();
-    for option in &ordered(&question.options, question.asks_permission()) {
-        let focus = super::tab_stop(
-            window,
-            cx,
-            ElementId::Name(question.focus_key(&option.id).into()),
-        );
-        let answer_now: Rc<dyn Fn(&mut App)> = match (
-            question.asked.clone(),
-            question.thread.clone(),
-            kagan.cloned(),
-        ) {
-            (Some(asked), Some(thread), Some(kagan)) if asked.fields.is_some() => {
-                ask_form::answer_callback(thread, asked, option.id.clone(), kagan)
-            }
-            _ => {
-                let (thread, id, choice) = (
-                    question.thread.clone(),
-                    question.id.clone(),
-                    option.id.clone(),
-                );
-                let failed = Rc::clone(&failed);
-                Rc::new(move |cx| {
-                    answer(thread.clone(), id.clone(), choice.clone(), cx, &failed);
-                })
-            }
-        };
-        let (on_key, on_click) = (answer_now.clone(), answer_now);
-        let focused = focus.is_focused(window);
-        buttons.push(
-            div()
-                .id(ElementId::Name(
-                    question.element("answer", &option.id).into(),
-                ))
-                .ui_observe_as(Facts {
-                    focus: Some(focus.clone()),
-                    ..Facts::button(option.label.clone())
-                })
-                .track_focus(&focus)
-                .tab_stop(true)
-                .rounded(cx.theme().radius)
-                .when(focused, |answer| {
-                    answer.border_1().border_color(cx.theme().ring)
-                })
-                .on_key_down(move |event, _, cx| {
-                    if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                        on_key(cx);
-                    }
-                })
-                .child({
-                    let mut button = Button::new(SharedString::from(
-                        question.element("answer-button", &option.id),
-                    ))
-                    .small()
-                    .tab_stop(false)
-                    .label(option.label.clone());
-                    button = match option.role {
-                        Some(OptionRole::Destructive) => button.danger(),
-                        Some(OptionRole::Primary) => button.primary(),
-                        _ => button.outline(),
-                    };
-                    button.on_click(move |_, _, cx| on_click(cx))
-                })
-                .into_any_element(),
-        );
-    }
+    let options = ordered(&question.options, question.asks_permission());
+    let handles = number_focuses(
+        &format!("{}{}", question.region, question.id.0),
+        &question.options,
+        question.asks_permission(),
+        window,
+        cx,
+    );
+    let buttons = answer_buttons(&question, &options, &handles, &failed, window, cx);
     v_flex()
         .id(ElementId::Name(
             format!("question-{}{}", question.region, question.id.0).into(),
@@ -290,8 +188,123 @@ fn body(
         )
         .children(detail)
         .children(parts)
-        .children(form)
         .child(h_flex().gap(px(space(SpaceStep::Sm, cx))).children(buttons))
+}
+
+// One focusable answer per option, with the number that picks it and Enter that answers.
+fn answer_buttons(
+    question: &Question,
+    options: &[InteractionOption],
+    handles: &[FocusHandle],
+    failed: &Failed,
+    window: &mut Window,
+    cx: &mut App,
+) -> Vec<AnyElement> {
+    let mut buttons = Vec::with_capacity(options.len());
+    let numbered = question.numbered;
+    for (at, option) in options.iter().enumerate() {
+        let focus = handles[at].clone();
+        let numbers = handles.to_vec();
+        let answer_now: Rc<dyn Fn(&mut App)> = {
+            let (thread, id, choice) = (
+                question.thread.clone(),
+                question.id.clone(),
+                option.id.clone(),
+            );
+            let failed = Rc::clone(failed);
+            Rc::new(move |cx| {
+                answer(thread.clone(), id.clone(), choice.clone(), cx, &failed);
+            })
+        };
+        let (on_key, on_click) = (answer_now.clone(), answer_now);
+        let focused = focus.is_focused(window);
+        let answer = div()
+            .id(ElementId::Name(
+                question.element("answer", &option.id).into(),
+            ))
+            .ui_observe_as(Facts {
+                focus: Some(focus.clone()),
+                ..Facts::button(option.label.clone())
+            })
+            .track_focus(&focus)
+            .tab_stop(true)
+            .rounded(cx.theme().radius)
+            .when(focused, |answer| {
+                answer.border_1().border_color(cx.theme().ring)
+            })
+            .on_key_down(move |event, window, cx| {
+                if numbered && let Some(at) = number(&event.keystroke) {
+                    if let Some(focus) = numbers.get(at) {
+                        window.focus(focus, cx);
+                        cx.stop_propagation();
+                    }
+                    return;
+                }
+                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                    on_key(cx);
+                }
+            })
+            .child({
+                let mut button = Button::new(SharedString::from(
+                    question.element("answer-button", &option.id),
+                ))
+                .small()
+                .tab_stop(false)
+                .label(option.label.clone());
+                button = match option.role {
+                    Some(OptionRole::Destructive) => button.danger(),
+                    Some(OptionRole::Primary) => button.primary(),
+                    _ => button.outline(),
+                };
+                button.on_click(move |_, _, cx| on_click(cx))
+            });
+        let answer = h_flex()
+            .items_center()
+            .gap(px(space(SpaceStep::Xs, cx)))
+            .children(
+                (question.numbered && at < 2)
+                    .then(|| kg_core::parse_key(&(at + 1).to_string()).ok())
+                    .flatten()
+                    .map(|stroke| Kbd::new(stroke).outline()),
+            )
+            .child(answer)
+            .into_any_element();
+        buttons.push(answer);
+    }
+    buttons
+}
+
+// `1` and `2` pick the first two answers in the popup; any other key is left alone.
+pub(super) fn number(keystroke: &gpui_kit::Keystroke) -> Option<usize> {
+    let modifiers = &keystroke.modifiers;
+    if modifiers.control || modifiers.alt || modifiers.platform || modifiers.shift {
+        return None;
+    }
+    match keystroke.key.as_str() {
+        "1" => Some(0),
+        "2" => Some(1),
+        _ => None,
+    }
+}
+
+// Each answer's focus handle in the order it is drawn, so a key can land on one.
+pub(super) fn number_focuses(
+    question: &str,
+    options: &[InteractionOption],
+    permission: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Vec<FocusHandle> {
+    ordered(options, permission)
+        .iter()
+        .map(|option| {
+            super::tab_stop(
+                window,
+                cx,
+                ElementId::Name(answer_focus(question, &option.id).into()),
+            )
+        })
+        .collect()
 }
 
 // An approval's four parts under its title: where it comes from, the folder it points at, what

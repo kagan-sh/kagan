@@ -18,7 +18,7 @@ Commands:
   skill         Find, read and create skills
   open          Open a window
   thread        Threads
-  automation    A named text, a program line, and a time, that starts a thread
+  automation    A named text, a program line, and a time, that starts a thread in a chosen folder
   project       Projects
   program       Programs a new thread can run, as the new-thread picker lists them
   environment   Environments
@@ -137,6 +137,7 @@ Usage: kg skill [OPTIONS] <COMMAND>
 
 Commands:
   open    Show the skills page, opening the window if it is closed
+  start   Show the skills page with the New skill box open
   list    List skills
   show    Show one skill
   files   List a skill's files
@@ -160,6 +161,18 @@ Options:
 Show the skills page, opening the window if it is closed
 
 Usage: kg skill open
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg skill start`
+
+```text
+Show the skills page with the New skill box open
+
+Usage: kg skill start
 
 Options:
   -h, --help
@@ -357,7 +370,7 @@ Commands:
   run           Start a thread that runs a program in its folder
   stop          Stop the program
   cancel        Cancel the agent's reply; an ACP thread's agent keeps running
-  input         Type into the program's terminal
+  input         Type into the program's terminal, or send a prompt to a chat's agent
   resize        Resize the program's terminal
   screen        The program's screen as ANSI escape sequences; use `--scrollback` for plain text
   scroll        Scroll the program's view back into its history, or forward with a negative count
@@ -386,9 +399,10 @@ Commands:
   events        A thread's events
   wait-event    Wait for an event
   wait          Wait until a reply ends, the program ends, or the time is up
-  ask           Raise a question for the person. The answer arrives as `answered`
+  ask           Ask the person a question and wait for their answer. The answer is the chosen option's text, or the text typed under Other; a cancelled question answers `cancel`
   start-again   Run a stopped or recovered thread's program again, in its folder. Opening kagan does this for a thread that was still running
   tools         Agent tools offered to the thread, with plugin instructions
+  files         The thread folder's files, as paths relative to it: what git tracks, and what it does not ignore
   call-tool     Call an agent tool as the thread
   interactions  Pending interactions waiting for an answer
   search        Threads whose title or kept terminal lines hold the text, ignoring case. Hidden threads are left out
@@ -480,10 +494,13 @@ Options:
           
 
       --quiet
-          With a parent, do not type a note into the parent's terminal when this thread's turn ends, asks the person, exits or fails
+          With a parent, record no outcome for it and type no note into its terminal when this thread's turn ends, asks the person, exits or fails
 
       --lifecycle-owner-thread-id <LIFECYCLE_OWNER_THREAD_ID>
           
+
+      --option <ID=VALUE>
+          One of the agent's own options to set before its first message, as id=value such as `model=...` or `effort=...`; repeat for each. A value the agent does not offer fails the run
 
       --plugin-id <PLUGIN_ID>
           The plugin whose metadata this is
@@ -530,7 +547,7 @@ Options:
 ## `kg thread input`
 
 ```text
-Type into the program's terminal
+Type into the program's terminal, or send a prompt to a chat's agent
 
 Usage: kg thread input [OPTIONS] <ID> <TEXT>
 
@@ -1227,7 +1244,7 @@ Options:
 ## `kg thread ask`
 
 ```text
-Raise a question for the person. The answer arrives as `answered`
+Ask the person a question and wait for their answer. The answer is the chosen option's text, or the text typed under Other; a cancelled question answers `cancel`
 
 Usage: kg thread ask [OPTIONS] <ID> <TITLE>
 
@@ -1241,6 +1258,12 @@ Arguments:
 Options:
       --option <ID=LABEL>
           An option, as id=label. Repeat for at least two
+
+      --describe <ID=TEXT>
+          One line under an option, as id=text. Repeat for any option
+
+      --other
+          Offer an Other row that answers with the text the person types
 
   -h, --help
           Print help
@@ -1270,6 +1293,22 @@ Options:
 Agent tools offered to the thread, with plugin instructions
 
 Usage: kg thread tools <ID>
+
+Arguments:
+  <ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg thread files`
+
+```text
+The thread folder's files, as paths relative to it: what git tracks, and what it does not ignore
+
+Usage: kg thread files <ID>
 
 Arguments:
   <ID>
@@ -1343,16 +1382,19 @@ Options:
 ## `kg automation`
 
 ```text
-A named text, a program line, and a time, that starts a thread
+A named text, a program line, and a time, that starts a thread in a chosen folder
 
 Usage: kg automation [OPTIONS] <COMMAND>
 
 Commands:
   add     Save an automation on a project
+  update  Change an automation. A field left out keeps its value
+  run     Start a thread now. The next run does not move
   pause   Pause an automation. A thread it already started keeps running
   resume  Let a paused automation start threads again
   delete  Remove an automation. A thread it already started keeps running
-  list    List automations, and the thread each run started
+  list    List automations, and the last ten threads their runs started
+  open    Show the automations page, opening the window if it is closed, with a new automation for this project
   help    Print this message or the help of the given subcommand(s)
 
 Options:
@@ -1368,7 +1410,7 @@ Options:
 ```text
 Save an automation on a project
 
-Usage: kg automation add [OPTIONS] --project-id <PROJECT_ID> --program <PROGRAM> <NAME> <BODY>
+Usage: kg automation add [OPTIONS] --project-id <PROJECT_ID> --program <PROGRAM> <--every <EVERY>|--daily <DAILY>|--weekdays <WEEKDAYS>|--cron <CRON>|--in <IN_MINUTES>> <NAME> <BODY>
 
 Arguments:
   <NAME>
@@ -1384,12 +1426,107 @@ Options:
       --program <PROGRAM>
           The program line, such as `claude` or `codex`
 
-      --minutes <MINUTES>
+      --every <EVERY>
           Whole minutes between runs, from 1 to 1440
+
+      --daily <DAILY>
+          Every day at this local clock time, such as 09:00
+
+      --weekdays <WEEKDAYS>
+          Monday to Friday at this local clock time
+
+      --cron <CRON>
+          A five-field cron expression, in local time
 
       --in <IN_MINUTES>
           Run once, this many minutes from now, from 1 to 1440
 
+      --environment <ENVIRONMENT>
+          The folder each run starts in: project-default, personal, worktree[:<base>[:<branch>]], project-on:checkout:<branch>, or reuse:<environment-id>
+          
+          [default: project-default]
+
+      --link <LINK>
+          What runs the program: a terminal, or a chat program's own ACP connection
+
+          Possible values:
+          - terminal: A pty: the program draws its own screen
+          - acp:      The agent protocol on the program's stdin and stdout; the center shows the transcript
+          
+          [default: terminal]
+
+      --option <ID=VALUE>
+          One of the agent's own options to set before its first message, as id=value such as `model=...`; repeat for each. Needs --link acp
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+## `kg automation update`
+
+```text
+Change an automation. A field left out keeps its value
+
+Usage: kg automation update [OPTIONS] <ID>
+
+Arguments:
+  <ID>
+          
+
+Options:
+      --name <NAME>
+          The name it gets
+
+      --text <TEXT>
+          The text to send once the program is running
+
+      --program <PROGRAM>
+          The program line it runs
+
+      --every <EVERY>
+          Whole minutes between runs, from 1 to 1440
+
+      --daily <DAILY>
+          Every day at this local clock time, such as 09:00
+
+      --weekdays <WEEKDAYS>
+          Monday to Friday at this local clock time
+
+      --cron <CRON>
+          A five-field cron expression, in local time
+
+      --in <IN_MINUTES>
+          Run once, this many minutes from now, from 1 to 1440
+
+      --environment <ENVIRONMENT>
+          The folder each run starts in: project-default, personal, worktree[:<base>[:<branch>]], project-on:checkout:<branch>, or reuse:<environment-id>
+
+      --link <LINK>
+          What runs the program: a terminal, or a chat program's own ACP connection
+
+          Possible values:
+          - terminal: A pty: the program draws its own screen
+          - acp:      The agent protocol on the program's stdin and stdout; the center shows the transcript
+
+      --option <ID=VALUE>
+          Replace the agent options with these, as id=value; repeat for each. No option clears them
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+## `kg automation run`
+
+```text
+Start a thread now. The next run does not move
+
+Usage: kg automation run <ID>
+
+Arguments:
+  <ID>
+          
+
+Options:
   -h, --help
           Print help
 ```
@@ -1445,9 +1582,24 @@ Options:
 ## `kg automation list`
 
 ```text
-List automations, and the thread each run started
+List automations, and the last ten threads their runs started
 
 Usage: kg automation list [OPTIONS]
+
+Options:
+      --project-id <PROJECT_ID>
+          [env: KG_PROJECT_ID=]
+
+  -h, --help
+          Print help
+```
+
+## `kg automation open`
+
+```text
+Show the automations page, opening the window if it is closed, with a new automation for this project
+
+Usage: kg automation open [OPTIONS]
 
 Options:
       --project-id <PROJECT_ID>
@@ -1901,7 +2053,7 @@ Usage: kg plugin [OPTIONS] <COMMAND>
 
 Commands:
   cancel-install  Stop the plugin install that is running
-  start           Start a thread to build a plugin
+  start           Open the ask for a new plugin
   command         Run one of a plugin's declared commands
   new             Scaffold a plugin
   check           Check a plugin without running it
@@ -1948,7 +2100,7 @@ Options:
 ## `kg plugin start`
 
 ```text
-Start a thread to build a plugin
+Open the ask for a new plugin
 
 Usage: kg plugin start
 
@@ -2841,7 +2993,7 @@ Usage: kg settings [OPTIONS] <COMMAND>
 Commands:
   open     Show the settings page, opening the window if it is closed
   plugins  Show the plugin management section
-  project  Show a project's page: its environment variables, default program, agent rules, and automations
+  project  Show a project's page: its environment variables, default program, and agent rules
   help     Print this message or the help of the given subcommand(s)
 
 Options:
@@ -2879,20 +3031,15 @@ Options:
 ## `kg settings project`
 
 ```text
-Show a project's page: its environment variables, default program, agent rules, and automations
+Show a project's page: its environment variables, default program, and agent rules
 
-Usage: kg settings project [OPTIONS] <ID>
+Usage: kg settings project <ID>
 
 Arguments:
   <ID>
           
 
 Options:
-      --section <SECTION>
-          Scroll the page to this section once it is open
-          
-          [possible values: automations]
-
   -h, --help
           Print help
 ```
@@ -2905,27 +3052,32 @@ The application menu and the window
 Usage: kg window [OPTIONS] <COMMAND>
 
 Commands:
-  about                    Show the application name and version
-  hide                     Hide kagan
-  hide-others              Hide the other applications
-  show-all                 Show the applications hidden by Hide Others
-  quit                     Quit. Programs still running end
-  minimize                 Minimize the window
-  zoom                     Zoom the window
-  close                    Close the window. Programs keep running
-  next-thread              Open the next visible thread and focus its terminal
-  previous-thread          Open the previous visible thread and focus its terminal
-  thread                   Open the Nth visible thread and focus its terminal
-  next-thread-needing-you  Open the oldest unread thread or question and focus its terminal
-  toggle-review-wrap       Toggle wrapping in the open diff review
-  toggle-activity-log      Show or hide the activity log at the bottom of the window
-  command-list             Open the command list
-  search-threads           Open the command list on thread search
-  saved-prompts            Open the command list on saved prompts
-  next-terminal            Move the keyboard to the shown thread's next terminal
-  previous-terminal        Move the keyboard to the shown thread's previous terminal
-  open-local-link          Open the newest local link the shown thread printed, such as `localhost:3000`, in the system browser
-  help                     Print this message or the help of the given subcommand(s)
+  about                        Show the application name and version
+  hide                         Hide kagan
+  hide-others                  Hide the other applications
+  show-all                     Show the applications hidden by Hide Others
+  quit                         Quit. Programs still running end
+  minimize                     Minimize the window
+  zoom                         Zoom the window
+  close                        Close the window. Programs keep running
+  next-thread                  Open the next visible thread and focus its terminal
+  previous-thread              Open the previous visible thread and focus its terminal
+  thread                       Open the Nth visible thread and focus its terminal
+  next-thread-needing-you      Open the next thread needing you and focus its terminal
+  previous-thread-needing-you  Open the previous thread needing you and focus its terminal
+  focus-terminal               Focus the shown thread's terminal
+  toggle-review-wrap           Toggle wrapping in the open diff review
+  toggle-activity-log          Show or hide the activity log at the bottom of the window
+  command-list                 Open the command list
+  shortcut-sheet               Show every shortcut with its key, read-only
+  search-threads               Open the command list on thread search
+  saved-prompts                Open the command list on saved prompts
+  next-terminal                Move the keyboard to the shown thread's next terminal
+  previous-terminal            Move the keyboard to the shown thread's previous terminal
+  open-local-link              Open the newest local link the shown thread printed, such as `localhost:3000`, in the system browser
+  focus-next-section           Move the keyboard to the next section: the sidebar, the center, then the right panels
+  focus-previous-section       Move the keyboard to the previous section
+  help                         Print this message or the help of the given subcommand(s)
 
 Options:
       --json
@@ -3074,9 +3226,33 @@ Options:
 ## `kg window next-thread-needing-you`
 
 ```text
-Open the oldest unread thread or question and focus its terminal
+Open the next thread needing you and focus its terminal
 
 Usage: kg window next-thread-needing-you
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg window previous-thread-needing-you`
+
+```text
+Open the previous thread needing you and focus its terminal
+
+Usage: kg window previous-thread-needing-you
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg window focus-terminal`
+
+```text
+Focus the shown thread's terminal
+
+Usage: kg window focus-terminal
 
 Options:
   -h, --help
@@ -3113,6 +3289,18 @@ Options:
 Open the command list
 
 Usage: kg window command-list
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg window shortcut-sheet`
+
+```text
+Show every shortcut with its key, read-only
+
+Usage: kg window shortcut-sheet
 
 Options:
   -h, --help
@@ -3173,6 +3361,30 @@ Options:
 Open the newest local link the shown thread printed, such as `localhost:3000`, in the system browser
 
 Usage: kg window open-local-link
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg window focus-next-section`
+
+```text
+Move the keyboard to the next section: the sidebar, the center, then the right panels
+
+Usage: kg window focus-next-section
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg window focus-previous-section`
+
+```text
+Move the keyboard to the previous section
+
+Usage: kg window focus-previous-section
 
 Options:
   -h, --help
@@ -3271,9 +3483,13 @@ Keyboard shortcuts: built-in ones and plugin commands
 Usage: kg keymap [OPTIONS] <COMMAND>
 
 Commands:
-  get     Saved shortcut overrides, and the key of each enabled plugin's commands
+  get     Saved shortcut overrides in each context, and the key of each enabled plugin's commands
+  export  Write the keymap file to this path, or print it
+  import  Replace every saved shortcut from a keymap file, after showing what changes
+  check   Report every pair of built-in and fixed shortcuts whose keys overlap, and exit non-zero when one does
   set     Rebind a shortcut, or reset it
   remove  Leave a shortcut with no key, until it is set or reset
+  reset   Drop every saved shortcut, or one context's
   help    Print this message or the help of the given subcommand(s)
 
 Options:
@@ -3287,11 +3503,63 @@ Options:
 ## `kg keymap get`
 
 ```text
-Saved shortcut overrides, and the key of each enabled plugin's commands
+Saved shortcut overrides in each context, and the key of each enabled plugin's commands
 
 Usage: kg keymap get
 
 Options:
+  -h, --help
+          Print help
+```
+
+## `kg keymap export`
+
+```text
+Write the keymap file to this path, or print it
+
+Usage: kg keymap export [PATH]
+
+Arguments:
+  [PATH]
+          File to write; omit to print the keymap
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg keymap import`
+
+```text
+Replace every saved shortcut from a keymap file, after showing what changes
+
+Usage: kg keymap import [OPTIONS] [FILE]
+
+Arguments:
+  [FILE]
+          File to read, or `-` for stdin
+
+Options:
+      --force
+          Save even when the file takes a key another shortcut holds
+
+  -h, --help
+          Print help
+```
+
+## `kg keymap check`
+
+```text
+Report every pair of built-in and fixed shortcuts whose keys overlap, and exit non-zero when one does
+
+Usage: kg keymap check [OPTIONS]
+
+Options:
+      --platform <PLATFORM>
+          Machine whose keys to check; defaults to this one
+          
+          [possible values: mac, windows, linux]
+
   -h, --help
           Print help
 ```
@@ -3314,6 +3582,9 @@ Options:
       --reset
           Drop the saved chord and use the default key
 
+      --replace
+          Give the key to this action even when another shortcut holds it
+
   -h, --help
           Print help
 ```
@@ -3332,6 +3603,35 @@ Arguments:
 Options:
   -h, --help
           Print help
+```
+
+## `kg keymap reset`
+
+```text
+Drop every saved shortcut, or one context's
+
+Usage: kg keymap reset [CONTEXT]
+
+Arguments:
+  [CONTEXT]
+          Context to clear, such as `review`; omit for every context
+
+          Possible values:
+          - window
+          - terminal:      Reserved: the terminal program owns these keys
+          - review
+          - review-tree
+          - chat
+          - sidebar
+          - settings
+          - picker
+          - start
+          - pages
+          - saved-prompts
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ## `kg preference`
@@ -3474,6 +3774,7 @@ Commands:
   click       Click the center of an element. `--within` picks the one inside that element, when several match
   type        Send text to the focused control
   key         Send a keystroke such as escape or cmd-,
+  attach      Attach a file to the shown chat's prompt, as a drop would
   scroll      Scroll an element by dy pixels: a negative dy scrolls down, a positive dy scrolls up
   drag        Press an element, drag it onto another, and release. `--at` picks the target's top quarter, middle or bottom quarter. `--hold` keeps the button down: finish with `kg ui drop`, or cancel with `kg ui key escape`
   drop        Release a drag that `kg ui drag --hold` left held, where the pointer is
@@ -3554,6 +3855,25 @@ Usage: kg ui key [OPTIONS] <KEYSTROKE>
 Arguments:
   <KEYSTROKE>
           
+
+Options:
+      --window <WINDOW>
+          [default: 0]
+
+  -h, --help
+          Print help
+```
+
+## `kg ui attach`
+
+```text
+Attach a file to the shown chat's prompt, as a drop would
+
+Usage: kg ui attach [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>
+          The file to attach
 
 Options:
       --window <WINDOW>

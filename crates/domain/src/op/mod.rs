@@ -25,6 +25,7 @@ mod surface;
 mod terminal;
 mod theme;
 mod thread;
+mod turn;
 mod ui;
 mod window;
 
@@ -40,7 +41,10 @@ use crate::{
     Sidebar, Thread, ThreadId,
 };
 
-pub use automation::{Automation, AutomationOp, FAILED_RUNS_LIMIT};
+pub use automation::{
+    Automation, AutomationOp, AutomationRun, AutomationTime, Clock, FAILED_RUNS_LIMIT,
+    INTERVAL_MAX, RunKind, link_valid,
+};
 pub use browser::{BrowserControl, BrowserOp, BrowserSnapshot, BrowserView};
 pub use check::check;
 pub use config::ConfigOp;
@@ -55,8 +59,9 @@ pub use guide::GuideChapter;
 pub use index::IndexOp;
 pub use instructions::{INSTRUCTIONS_MAX, InstructionsOp};
 pub use keymap::{
-    CommandGroup, KeyPlatform, Keymap, KeymapAction, KeymapOp, SHORTCUTS, Shortcut, ShortcutGroup,
-    ShortcutScope, ShortcutWhen, default_chord, expand_secondary,
+    CommandGroup, FIXED_KEYS, FixedKey, KEYMAP_VERSION, KeyContext, KeyPlatform, Keymap,
+    KeymapAction, KeymapOp, PluginKeymap, SHORTCUTS, Shortcut, ShortcutGroup, ShortcutScope,
+    ShortcutWhen, conflict, default_chord, expand_secondary, overlaps,
 };
 pub use notify::NotifyOp;
 #[cfg(unix)]
@@ -69,7 +74,7 @@ pub use program::ProgramOp;
 pub use project::ProjectOp;
 pub use saved_prompt::SavedPromptOp;
 pub use section::SectionOp;
-pub use settings::{ProjectSection, SettingsOp};
+pub use settings::SettingsOp;
 pub use skill::{Skill, SkillOp, SkillSource, SkillTemplate};
 pub use surface::{Slot, SlotChoice, SlotChoiceError, SurfaceItem, SurfaceOp, SurfacePlacement};
 pub use terminal::{
@@ -77,9 +82,10 @@ pub use terminal::{
 };
 pub use theme::{Appearance, ThemeOp, ThemeSettings, valid_theme_choice, valid_theme_id};
 pub use thread::{
-    Metadata, Order, Run, SEARCH_DEFAULT, SEARCH_LIMIT, SEARCH_TEXT_MAX, TEXT_MAX, ThreadOp,
-    TurnOp, WaitOutcome, branch_slug, valid_branch,
+    Metadata, OptionChoice, Order, Run, SEARCH_DEFAULT, SEARCH_LIMIT, SEARCH_TEXT_MAX, TEXT_MAX,
+    ThreadOp, WaitOutcome, branch_slug, valid_branch,
 };
+pub use turn::TurnOp;
 pub use ui::{
     DropSide, UI_PERSON_ONLY, UI_SCREENSHOT_UNAVAILABLE, UI_UNAVAILABLE, UiBounds, UiElement, UiOp,
     UiSnapshot,
@@ -108,7 +114,7 @@ pub enum Op {
     /// Threads
     #[command(subcommand)]
     Thread(ThreadOp),
-    /// A named text, a program line, and a time, that starts a thread
+    /// A named text, a program line, and a time, that starts a thread in a chosen folder
     #[command(subcommand)]
     Automation(AutomationOp),
     /// Projects
@@ -185,6 +191,12 @@ pub enum Op {
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum OpResult {
     Text(String),
+    /// A question's answer: the chosen option id, and the words it stands for (the label, or the
+    /// text typed under Other). `cancel` is a question the person dismissed.
+    Answered {
+        option: String,
+        text: String,
+    },
     /// Serialized as `text` so `kg thread wait --json` keeps the key it printed before.
     #[serde(rename(serialize = "text", deserialize = "wait"))]
     Wait(WaitOutcome),

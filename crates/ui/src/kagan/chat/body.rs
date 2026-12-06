@@ -1,9 +1,10 @@
+use gpui_kit::base::SelectableText;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::{
-    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     Styled as _, WeakEntity, Window, div, px,
 };
 use kg_domain::{PlanEntry, PlanStatus};
@@ -11,7 +12,9 @@ use kg_domain::{PlanEntry, PlanStatus};
 use crate::kagan::chat::ChatView;
 use crate::kagan::chat::kind;
 use crate::kagan::chat::part::ToolRow;
-use crate::theme::{Tone, TypeScale as _, added, terminal_color, type_mono};
+use crate::theme::{
+    Tone, TypeScale as _, added, quiet_ink, terminal_color, terminal_selection, type_mono,
+};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use kg_domain::WorkKind;
@@ -181,11 +184,14 @@ pub(super) fn thought_body(row: u64, text: &str, cx: &mut App) -> impl IntoEleme
                 ))
                 .type_body(cx)
                 .line_height(gpui_kit::relative(1.5))
-                .text_color(cx.theme().muted_foreground)
-                .child(gpui_kit::component::text::TextView::markdown(
-                    SharedString::from(format!("chat-thought-md-{row}")),
-                    text.to_owned(),
-                )),
+                .text_color(quiet_ink(cx))
+                .child(
+                    gpui_kit::component::text::TextView::markdown(
+                        SharedString::from(format!("chat-thought-md-{row}")),
+                        text.to_owned(),
+                    )
+                    .selection_order(super::order(row, 0, 0)),
+                ),
         )
 }
 
@@ -346,16 +352,35 @@ fn output_fact(text: &str, word: &'static str) -> Facts {
     }
 }
 
-// A block states its text as its value and copies the same text, so neither can drift from what
-// the person sees.
-fn output_block(
-    name: &str,
+// One line of a block: what it says, and the colour a diff gives it.
+type Line = (String, Option<Hsla>);
+
+// What a block is, apart from the lines it holds.
+#[derive(Clone, Copy)]
+struct Block<'a> {
+    name: &'a str,
     word: &'static str,
-    lines: Vec<AnyElement>,
-    text: String,
+    row: u64,
+    // The block's own slot in the row, so a command's lines all come before its output's.
+    place: u32,
+    // A body the row kept short, so its end says there was more.
+    more: bool,
+    // A command's output fills with the terminal's colours rather than the window's.
     terminal: bool,
-    cx: &mut App,
-) -> AnyElement {
+}
+
+// A block states its text as its value and copies the same text, so neither can drift from what
+// the person sees. Each line is its own selectable run, in the row's document order, so a drag
+// across a block and the rows around it copies what it crossed.
+fn output_block(block: Block<'_>, lines: Vec<Line>, text: String, cx: &mut App) -> AnyElement {
+    let Block {
+        name,
+        word,
+        row,
+        place,
+        more,
+        terminal,
+    } = block;
     let id = gpui_kit::ElementId::Name(name.to_owned().into());
     // A body taller than the block scrolls on its own, and its thumb shows where it is. The
     // scroll area carries its own id so two blocks never share one scroll handle.
@@ -365,6 +390,7 @@ fn output_block(
         .id(gpui_kit::ElementId::Name(format!("{name}-scroll").into()))
         .px_2()
         .py_1()
+        .whitespace_nowrap()
         .rounded(cx.theme().radius)
         .font_family(cx.theme().mono_font_family.clone())
         .text_size(px(type_mono(cx)));
@@ -378,7 +404,35 @@ fn output_block(
             .border_color(cx.theme().border)
             .bg(cx.theme().secondary)
     }
-    .children(lines)
+    .children(lines.into_iter().enumerate().map(|(index, (line, color))| {
+        let id = gpui_kit::ElementId::Name(format!("{name}-line-{index}").into());
+        let run = SelectableText::new(id, line).document_order(super::order(
+            row,
+            place,
+            u32::try_from(index).unwrap_or(u32::MAX),
+        ));
+        let run = if terminal {
+            run.selection_color(terminal_selection(cx))
+        } else {
+            run
+        };
+        match color {
+            Some(color) => run
+                .text_style(gpui_kit::TextStyleRefinement {
+                    color: Some(color),
+                    ..Default::default()
+                })
+                .into_any_element(),
+            None => run.into_any_element(),
+        }
+    }))
+    .children(more.then(|| {
+        div()
+            .type_caption(cx)
+            .text_color(cx.theme().muted_foreground)
+            .child("… (truncated)")
+            .into_any_element()
+    }))
     .into_any_element();
     div()
         .id(id)
@@ -418,42 +472,52 @@ fn copy_block(name: &str, text: String, word: &'static str, cx: &mut App) -> Any
         .into_any_element()
 }
 
-fn output_line(line: &str) -> gpui_kit::Div {
-    div()
-        .whitespace_nowrap()
-        .child(SharedString::from(line.to_owned()))
-}
-
 // A command reads here in full, newlines and all: the row's title is one line, so a heredoc has
 // nowhere else to be read.
 fn command_out(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
     let command = kind::command(&tool.call)?;
-    let lines: Vec<&str> = command.lines().collect();
+    let lines: Vec<Line> = command
+        .lines()
+        .map(|line| (line.to_owned(), None))
+        .collect();
     Some(output_block(
-        &format!("chat-command-{row}"),
-        "Command",
-        lines
-            .iter()
-            .map(|line| output_line(line).into_any_element())
-            .collect(),
-        lines.join("\n"),
-        false,
+        Block {
+            name: &format!("chat-command-{row}"),
+            word: "Command",
+            row,
+            place: 0,
+            more: false,
+            terminal: false,
+        },
+        lines,
+        command.to_owned(),
         cx,
     ))
 }
 
 fn plain_out(row: u64, output: Option<&str>, cx: &mut App) -> Option<AnyElement> {
     let output = output?;
-    let lines: Vec<&str> = kind::unfenced(output).lines().take(OUTPUT_LINES).collect();
+    let lines: Vec<Line> = kind::unfenced(output)
+        .lines()
+        .take(OUTPUT_LINES)
+        .map(|line| (line.to_owned(), None))
+        .collect();
+    let text = lines
+        .iter()
+        .map(|(line, _)| line.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
     Some(output_block(
-        &format!("chat-output-{row}"),
-        "Output",
-        lines
-            .iter()
-            .map(|line| output_line(line).into_any_element())
-            .collect(),
-        lines.join("\n"),
-        false,
+        Block {
+            name: &format!("chat-output-{row}"),
+            word: "Output",
+            row,
+            place: 0,
+            more: false,
+            terminal: false,
+        },
+        lines,
+        text,
         cx,
     ))
 }
@@ -469,15 +533,21 @@ fn terminal_out(row: u64, output: Option<&str>, live: bool, cx: &mut App) -> Opt
     if live {
         lines.reverse();
     }
+    let text = lines.join("\n");
     Some(output_block(
-        &format!("chat-terminal-{row}"),
-        "Output",
+        Block {
+            name: &format!("chat-terminal-{row}"),
+            word: "Output",
+            row,
+            place: 1,
+            more: false,
+            terminal: true,
+        },
         lines
-            .iter()
-            .map(|line| output_line(line).into_any_element())
+            .into_iter()
+            .map(|line| (line.to_owned(), None))
             .collect(),
-        lines.join("\n"),
-        true,
+        text,
         cx,
     ))
 }
@@ -491,7 +561,7 @@ fn diff_out(row: u64, tool: &ToolRow, output: Option<&str>, cx: &mut App) -> Opt
         return plain_out(row, output, cx);
     };
     let foreground = terminal_color(kg_core::Color::Foreground, cx);
-    let mut lines: Vec<AnyElement> = Vec::with_capacity(body.lines.len() + usize::from(body.more));
+    let mut lines: Vec<Line> = Vec::with_capacity(body.lines.len());
     let mut copied = String::new();
     for line in &body.lines {
         let color = if line.starts_with("+++") || line.starts_with("---") || line.starts_with("@@")
@@ -504,25 +574,21 @@ fn diff_out(row: u64, tool: &ToolRow, output: Option<&str>, cx: &mut App) -> Opt
         } else {
             foreground
         };
-        lines.push(output_line(line).text_color(color).into_any_element());
+        lines.push((line.clone(), Some(color)));
         copied.push_str(line);
         copied.push('\n');
     }
-    if body.more {
-        lines.push(
-            div()
-                .type_caption(cx)
-                .text_color(cx.theme().muted_foreground)
-                .child("… (truncated)")
-                .into_any_element(),
-        );
-    }
     Some(output_block(
-        &format!("chat-diff-{row}"),
-        "Diff",
+        Block {
+            name: &format!("chat-diff-{row}"),
+            word: "Diff",
+            row,
+            place: 0,
+            more: body.more,
+            terminal: true,
+        },
         lines,
         copied,
-        true,
         cx,
     ))
 }

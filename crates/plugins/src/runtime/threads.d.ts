@@ -46,8 +46,9 @@ export type AskField =
   | { type: "boolean"; id: string; label: string; default?: boolean }
   | { type: "number"; id: string; label: string; default?: number }
   | { type: "select"; id: string; label: string; choices: { id: string; label: string }[]; default?: string; required?: boolean };
-/** Raise a question. Optional `fields` are drawn by the host; `answered` carries their values. */
-export function ask(id: string, title: string, options: { id: string; label: string }[], fields?: AskField[]): Promise<string>;
+/** Ask the person and wait for their answer. Each option takes an optional one-line description; `other` adds a free-text row. A dismissed question answers `cancel`. */
+export function ask(id: string, title: string, options: { id: string; label: string; description?: string }[], fields?: AskField[], other?: boolean): Promise<AskAnswer>;
+export type AskAnswer = { option: string; text: string };
 export function sidebar(): Sidebar;
 /** Changed files of a thread in this window's thread list. */
 export function changes(id: string, scope: DiffScope): Promise<Changes>;

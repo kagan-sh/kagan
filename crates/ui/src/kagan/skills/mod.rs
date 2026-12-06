@@ -14,6 +14,9 @@ use super::screen::Center;
 
 mod detail;
 mod list;
+mod new;
+
+use new::New;
 
 pub(in crate::kagan) const CONTEXT: &str = "SkillsPage";
 pub(in crate::kagan) const ROW_CONTEXT: &str = "SkillRow";
@@ -42,9 +45,9 @@ pub(in crate::kagan) struct Page {
     editor: Option<Entity<TextareaState>>,
     // The SKILL.md text the editor was opened on; Save refuses if the file changed since.
     expected: String,
-    creating: Option<Entity<InputState>>,
-    // Typing in the new-skill name clears the error from the last Create.
-    name_watch: Option<Subscription>,
+    new: Option<New>,
+    // Typing in the new-skill box clears the error from the last Create.
+    new_watch: Option<Subscription>,
     confirming: bool,
     list_task: Option<Task<()>>,
     detail_task: Option<Task<()>>,
@@ -70,6 +73,7 @@ pub(in crate::kagan) enum Save {
 pub(in crate::kagan) struct Open {
     pub(super) page: Entity<Page>,
     _fork: Subscription,
+    _build: Subscription,
 }
 
 pub(crate) struct ForkSkill {
@@ -77,7 +81,13 @@ pub(crate) struct ForkSkill {
     prompt: String,
 }
 
+// The description the person gave the Skills page; Kagan starts the thread that builds it.
+pub(crate) struct BuildSkill {
+    prompt: String,
+}
+
 impl EventEmitter<ForkSkill> for Page {}
+impl EventEmitter<BuildSkill> for Page {}
 
 pub(super) struct Shown {
     skill: Skill,
@@ -110,8 +120,8 @@ impl Page {
             save: Save::Yours,
             selected: None,
             editor: None,
-            creating: None,
-            name_watch: None,
+            new: None,
+            new_watch: None,
             confirming: false,
             list_task: None,
             detail_task: None,
@@ -188,12 +198,26 @@ impl Page {
         });
     }
 
-    fn back(&mut self, cx: &mut Context<Self>) {
+    fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Escape closes the top one: a detail the person opened over the box.
+        if self.selected.is_some() {
+            self.selected = None;
+            self.editor = None;
+            self.confirming = false;
+            self.notice = None;
+            // The box stays, so the keyboard goes back into it rather than the page.
+            if self.new.is_some() {
+                self.focus_new(window, cx);
+                return;
+            }
+        } else if self.new.take().is_some() {
+            self.notice = None;
+            // The box was the layer closed, and the search is the page's named control.
+            window.focus(&self.search_focus(cx), cx);
+            cx.notify();
+            return;
+        }
         self.refocus = true;
-        self.selected = None;
-        self.editor = None;
-        self.confirming = false;
-        self.notice = None;
         cx.notify();
     }
 
@@ -322,54 +346,12 @@ impl Page {
         }));
     }
 
-    fn start_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.notice = None;
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("skill-name"));
-        let focus = input.read(cx).focus_handle(cx);
-        window.focus(&focus, cx);
-        self.name_watch = Some(cx.subscribe(&input, |this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.notice = None;
-                cx.notify();
-            }
-        }));
-        self.creating = Some(input);
-        cx.notify();
-    }
-
-    fn create(&mut self, cx: &mut Context<Self>) {
-        let Some(input) = self.creating.clone() else {
-            return;
-        };
-        let name = input.read(cx).value().trim().to_owned();
-        let made = Workspace::dispatch(
-            Op::Skill(SkillOp::New {
-                name: name.clone(),
-                project: self.save == Save::Project && self.project.is_some(),
-                template: self.template,
-                project_id: self.project.clone(),
-            }),
-            cx,
-        );
-        self.detail_task = Some(cx.spawn(async move |this, cx| {
-            let result = made.await;
-            _ = this.update(cx, |page, cx| {
-                match result {
-                    Ok(_) => {
-                        page.creating = None;
-                        page.notice = None;
-                        page.reload(cx);
-                        page.open(name, cx);
-                    }
-                    Err(error) => page.notice = Some(error.to_string()),
-                }
-                cx.notify();
-            });
-        }));
-    }
-
     fn query_is_empty(&self, cx: &gpui_kit::App) -> bool {
         self.query.read(cx).value().trim().is_empty()
+    }
+
+    pub(in crate::kagan) fn search_focus(&self, cx: &gpui_kit::App) -> FocusHandle {
+        self.query.focus_handle(cx)
     }
 
     fn yours_is_empty(&self) -> bool {
@@ -453,7 +435,7 @@ impl Render for Page {
             .track_focus(&self.focus)
             .size_full()
             .min_h_0()
-            .on_action(cx.listener(|this, _: &Back, _, cx| this.back(cx)))
+            .on_action(cx.listener(|this, _: &Back, window, cx| this.back(window, cx)))
             .child(content)
     }
 }
@@ -469,13 +451,27 @@ impl Kagan {
         cx.notify();
     }
 
+    fn build_skill(&mut self, request: &BuildSkill, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_build("New skill", &request.prompt, window, cx);
+    }
+
+    // `kg skill start`: the page's new-skill box, ready for what the skill should do.
+    pub(in crate::kagan) fn ask_for_skill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_skills(window, cx);
+        if let Center::Skills(open) = self.screen.current() {
+            let page = open.page.clone();
+            page.update(cx, |page, cx| page.start_ask(window, cx));
+        }
+        cx.notify();
+    }
+
     pub(crate) fn show_skills(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.shows_skills() {
             cx.notify();
             return;
         }
         self.screen.remember_center(window, cx);
-        self.cancel_plugin_start();
+        self.cancel_build_start();
         self.dismiss_thread_menus(cx);
         self.close_rename();
         let project = self.shown_project(cx);
@@ -483,7 +479,24 @@ impl Kagan {
         let fork = cx.subscribe_in(&page, window, |this, _, request: &ForkSkill, window, cx| {
             this.fork_skill(request, window, cx);
         });
-        self.open_center(Center::Skills(Open { page, _fork: fork }), window, cx);
+        let build = cx.subscribe_in(
+            &page,
+            window,
+            |this, _, request: &BuildSkill, window, cx| {
+                this.build_skill(request, window, cx);
+            },
+        );
+        let focus = page.read(cx).search_focus(cx);
+        self.open_center(
+            Center::Skills(Open {
+                page,
+                _fork: fork,
+                _build: build,
+            }),
+            window,
+            cx,
+        );
+        window.focus(&focus, cx);
         cx.notify();
     }
 }

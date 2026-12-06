@@ -1,13 +1,19 @@
 use crate::theme::TypeScale as _;
 use std::collections::BTreeSet;
 
+// What takes the keyboard when the right panels open over the center.
+pub(super) enum OverlayFocus {
+    Answer(String),
+    Panel,
+}
+
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
     AnyElement, App, Context, IntoElement, ParentElement as _, Styled as _, Window, div,
 };
 use kg_core::{Approval, Workspace};
-use kg_domain::{InteractionOption, PendingInteractionId};
+use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId};
 
 use super::changes::line;
 use super::screen::{Activation, Side};
@@ -20,8 +26,7 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         self.sync_ask_drafts(window, cx);
-        let entity = cx.entity();
-        let weak = entity.downgrade();
+        let weak = cx.weak_entity();
         let approvals: Vec<Approval> = Workspace::global(cx)
             .read(cx)
             .approvals()
@@ -34,33 +39,40 @@ impl Kagan {
                 held += 1;
             } else {
                 cards.push(
-                    question::card(
-                        question::Question::standalone(approval),
-                        None,
-                        &entity,
-                        &weak,
-                        window,
-                        cx,
-                    )
-                    .into_any_element(),
+                    question::card(question::Question::standalone(approval), &weak, window, cx)
+                        .into_any_element(),
                 );
             }
         }
         let questions = self.questions.read(cx).questions.clone();
-        let popup = self.popup_ask(cx).map(|asked| asked.id.clone());
         for asked in &questions {
-            if self.holds(&asked.id) {
-                held += 1;
+            if !self.pane_question(asked, cx) {
                 continue;
             }
-            // The popup owns the fields and answer controls while it is open.
-            if popup.as_ref() == Some(&asked.id) {
+            if self.holds(&asked.id) {
+                held += 1;
                 continue;
             }
             let thread = self
                 .record(&asked.thread_id, cx)
                 .map_or_else(String::new, |thread| thread.title.clone());
-            let draft = self.asks.drafts.get(&asked.id).cloned();
+            let card = if asked.is_permission() {
+                question::card(question::Question::thread(asked), &weak, window, cx)
+                    .into_any_element()
+            } else {
+                let (draft, collapsed) = {
+                    let asks = super::ask_form::global(cx);
+                    let asks = asks.read(cx);
+                    (
+                        asks.drafts.get(&asked.id).cloned(),
+                        asks.collapsed.contains(&asked.id),
+                    )
+                };
+                let Some(draft) = draft else {
+                    continue;
+                };
+                super::ask_card::card(asked, &draft, collapsed, &weak, window, cx)
+            };
             cards.push(
                 v_flex()
                     .gap_1()
@@ -70,14 +82,7 @@ impl Kagan {
                             .text_color(cx.theme().muted_foreground)
                             .child(thread),
                     )
-                    .child(question::card(
-                        question::Question::thread(asked),
-                        draft.as_ref(),
-                        &entity,
-                        &weak,
-                        window,
-                        cx,
-                    ))
+                    .child(card)
                     .into_any_element(),
             );
         }
@@ -104,21 +109,38 @@ impl Kagan {
         self.waiting(cx).count()
     }
 
-    pub(super) fn announce_questions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // A chat on screen draws its permission where the box was, so that card is the one place
-        // to answer it: the pane still lists it, but does not open for it. A question with fields
-        // has no card, so it still opens the pane.
+    // The questions the pane draws: every permission, and an ask whose chat is not on screen.
+    pub(super) fn pane_count(&self, cx: &App) -> usize {
+        Workspace::global(cx).read(cx).approvals().count()
+            + self
+                .questions
+                .read(cx)
+                .questions
+                .iter()
+                .filter(|asked| self.pane_question(asked, cx))
+                .count()
+    }
+
+    fn pane_question(&self, asked: &PendingInteraction, cx: &App) -> bool {
+        asked.is_permission() || !self.drawn_in_a_chat(asked, cx)
+    }
+
+    // A question's chat draws the card in the composer, so that card is the one place to answer it.
+    fn drawn_in_a_chat(&self, asked: &PendingInteraction, cx: &App) -> bool {
         let center = match self.screen.shown() {
             Shown::Chat(view) => Some(view.read(cx).thread().clone()),
             _ => None,
         };
-        let chats = crate::kagan::chat::shown_threads(center.as_ref(), cx);
+        crate::kagan::chat::shown_threads(center.as_ref(), cx).contains(&asked.thread_id)
+    }
+
+    pub(super) fn announce_questions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let in_place: BTreeSet<PendingInteractionId> = self
             .questions
             .read(cx)
             .questions
             .iter()
-            .filter(|asked| asked.is_permission() && chats.contains(&asked.thread_id))
+            .filter(|asked| self.drawn_in_a_chat(asked, cx))
             .map(|asked| asked.id.clone())
             .collect();
         let person: BTreeSet<PendingInteractionId> = {
@@ -150,20 +172,14 @@ impl Kagan {
         }
     }
 
-    pub(super) fn overlay_focus(&self, cx: &App) -> String {
+    pub(super) fn overlay_focus(&self, cx: &App) -> OverlayFocus {
         self.waiting(cx)
             .filter(|(id, _, _)| !self.holds(id))
             .find_map(|(id, options, permission)| {
                 question::opening_option(options, permission)
-                    .map(|option| question::answer_focus(&id.0, &option.id))
+                    .map(|option| OverlayFocus::Answer(question::answer_focus(&id.0, &option.id)))
             })
-            .unwrap_or_else(|| {
-                if self.waiting_count(cx) == 0 && self.thread_visible(cx) {
-                    super::right::header_focus("changes")
-                } else {
-                    super::right::header_focus("needs-you")
-                }
-            })
+            .unwrap_or(OverlayFocus::Panel)
     }
 
     fn waiting<'a>(
@@ -188,7 +204,7 @@ impl Kagan {
     }
 
     pub(super) fn typed(&mut self, cx: &mut Context<Self>) {
-        self.cancel_plugin_start();
+        self.cancel_build_start();
         if !self.typing {
             self.on_screen = self.waiting_ids(cx);
         }

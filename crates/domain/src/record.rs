@@ -291,6 +291,9 @@ pub struct PendingInteraction {
     /// caution. Absent for a question, and for an approval that is only its title.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<ApprovalDetail>,
+    /// The card offers an `Other` row that answers with typed text.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub other: bool,
     pub created_at: Timestamp,
 }
 
@@ -324,6 +327,9 @@ impl PendingInteraction {
 pub struct InteractionOption {
     pub id: String,
     pub label: String,
+    /// One line under the label on a card, when the asker gave one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<OptionRole>,
 }
@@ -346,6 +352,10 @@ impl InteractionOption {
     pub const APPROVE: &str = "approve";
     /// The answer that cancels a permission question.
     pub const DECLINE: &str = "decline";
+    /// The answer a card's Cancel resolves a question as.
+    pub const CANCEL: &str = "cancel";
+    /// The answer a card's Other row resolves, with its words in the `other` field.
+    pub const OTHER: &str = "other";
 }
 
 /// One host-drawn control on an ask. Decision 144.

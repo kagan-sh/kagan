@@ -2,8 +2,9 @@ use crate::theme::{SpaceStep, TypeScale as _, space};
 use gpui_kit::Role;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::Input;
 use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::scroll::Scrollbar;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -17,7 +18,7 @@ use std::path::PathBuf;
 
 use super::{CONTROLS_CONTEXT, LeaveStart, START_CONTEXT, StartThread, project_kind};
 use crate::kagan::controls::{
-    CONTROL_HEIGHT, SEGMENT_WIDTH, Selected, bound_strokes, control, hint, keys_text,
+    CONTROL_HEIGHT, SEGMENT_WIDTH, Selected, bound_strokes, control, hint, keys_text, reported,
 };
 use crate::kagan::{Kagan, UseChatLink, UseTerminalLink};
 use crate::ui_observe::UiObserveExt as _;
@@ -35,7 +36,7 @@ impl Kagan {
     pub(in crate::kagan) fn render_start(
         &self,
         project: &ProjectId,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let name = self
@@ -48,6 +49,15 @@ impl Kagan {
         let ready = self.start_ready(kind, cx);
         let section = space(SpaceStep::Xl, cx);
         // The fields scroll inside the centre, and the actions sit in a fixed bar under them.
+        // The ask starts a step higher: its field is the room the folder below it needs.
+        let top = space(
+            if self.start.has_ask() {
+                SpaceStep::Md
+            } else {
+                SpaceStep::Xl
+            },
+            cx,
+        );
         v_flex()
             .id("start-form")
             .size_full()
@@ -62,82 +72,131 @@ impl Kagan {
                 this.start_thread(window, cx);
             }))
             .child(
-                v_flex()
-                    .w_full()
-                    .flex_1()
-                    .min_h_0()
-                    .items_center()
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .max_w(px(COLUMN_WIDTH))
-                            .h_full()
-                            .min_h_0()
-                            .pt(px(section))
-                            .px(px(section))
-                            .key_context(CONTROLS_CONTEXT)
-                            .child(
-                                div()
-                                    .relative()
-                                    .w_full()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .child(
-                                        v_flex()
-                                            .id("start-fields")
-                                            .ui_container()
-                                            .size_full()
-                                            .min_h_0()
-                                            .overflow_y_scroll()
-                                            .track_scroll(&self.start.scroll)
-                                            .child(
-                                                v_flex()
-                                                    .flex_shrink_0()
-                                                    .gap(px(section))
-                                                    .pb(px(section))
-                                                    .child(self.start_title(&name, &heading, cx))
-                                                    .child(self.picker.clone())
-                                                    .children(self.run_as(window, cx))
-                                                    .children(
-                                                        kind.map(|kind| {
-                                                            self.render_folder(kind, window, cx)
-                                                        }),
-                                                    )
-                                                    .children(self.start.prompt.is_some().then(|| {
-                                                        div()
-                                                            .id("start-fork-note")
-                                                            .type_caption(cx)
-                                                            .text_color(cx.theme().muted_foreground)
-                                                            .ui_observe_as(Facts {
-                                                                role: Role::Status,
-                                                                ..Facts::button("Fork prompt")
-                                                            })
-                                                            .child("The skill's fork prompt is typed into the program after Start.")
-                                                    }))
-                                                    .children(self.setup_block(cx)),
-                                            ),
-                                    )
-                                    .child(
-                                        // In the column's 24-point padding, so no field's text
-                                        // passes under the bar.
-                                        div()
-                                            .id("start-fields-bar")
-                                            .ui_container()
-                                            .absolute()
-                                            .top_0()
-                                            .bottom_0()
-                                            .right(-Scrollbar::width())
-                                            .w(Scrollbar::width())
-                                            .child(
-                                                Scrollbar::vertical(&self.start.scroll)
-                                                    .id("start-fields-bar-scroll")
-                                                    .viewport_from_layout(),
-                                            ),
-                                    ),
-                            ),
-                    ),
+                v_flex().w_full().flex_1().min_h_0().items_center().child(
+                    v_flex()
+                        .w_full()
+                        .max_w(px(COLUMN_WIDTH))
+                        .h_full()
+                        .min_h_0()
+                        .pt(px(top))
+                        .px(px(section))
+                        .key_context(CONTROLS_CONTEXT)
+                        .child(
+                            div()
+                                .relative()
+                                .w_full()
+                                .flex_1()
+                                .min_h_0()
+                                .child(
+                                    v_flex()
+                                        .id("start-fields")
+                                        .ui_container()
+                                        .size_full()
+                                        .min_h_0()
+                                        .overflow_y_scroll()
+                                        .track_scroll(&self.start.scroll)
+                                        .child(
+                                            self.start_fields(&name, &heading, kind, window, cx),
+                                        ),
+                                )
+                                .child(
+                                    // In the column's 24-point padding, so no field's text
+                                    // passes under the bar.
+                                    div()
+                                        .id("start-fields-bar")
+                                        .ui_container()
+                                        .absolute()
+                                        .top_0()
+                                        .bottom_0()
+                                        .right(-Scrollbar::width())
+                                        .w(Scrollbar::width())
+                                        .child(
+                                            Scrollbar::vertical(&self.start.scroll)
+                                                .id("start-fields-bar-scroll")
+                                                .mode(ScrollbarMode::Always)
+                                                .viewport_from_layout(),
+                                        ),
+                                ),
+                        ),
+                ),
             )
-            .child(self.start_actions(kind, ready, cx))
+            .child(self.start_actions(kind, ready, window, cx))
+            .into_any_element()
+    }
+
+    // The thread's own name, first, so a keyboard user names the thread before choosing a program.
+    fn title_field(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(title) = self.start.title.as_ref() else {
+            return div().into_any_element();
+        };
+        let muted = cx.theme().muted_foreground;
+        v_flex()
+            .gap_2()
+            .child(
+                div()
+                    .id("title-caption")
+                    .ui_container()
+                    .type_small(cx)
+                    .text_color(muted)
+                    .aria_label("Title")
+                    .child("Title"),
+            )
+            .child(
+                control(
+                    "start-title",
+                    Facts::input("Thread title", title, cx),
+                    Input::new(title)
+                        .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+                        .min_h(px(CONTROL_HEIGHT))
+                        .small(),
+                )
+                .flex()
+                .h(px(CONTROL_HEIGHT)),
+            )
+            .into_any_element()
+    }
+
+    // The form's fields, top to bottom: the title, the plugin ask when there is one, the agent
+    // cards, Run as, the folder, and any note about what Start will do.
+    fn start_fields(
+        &self,
+        name: &str,
+        heading: &str,
+        kind: Option<ProjectKind>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let section = space(SpaceStep::Xl, cx);
+        v_flex()
+            .flex_shrink_0()
+            .gap(px(section))
+            .pb(px(section))
+            // The ask is the heading's own field, so it sits one step under it rather than a whole
+            // section away, which is the room the folder below needs.
+            .child(
+                v_flex()
+                    .gap(px(space(SpaceStep::Sm, cx)))
+                    .child(self.start_title(name, heading, cx))
+                    .children(self.start.ask.as_ref().map(|ask| self.plugin_ask(ask, cx))),
+            )
+            .children((!self.start.has_ask()).then(|| self.title_field(cx)))
+            .child(self.picker.clone())
+            .children(self.run_as(window, cx))
+            .children(kind.map(|kind| self.render_folder(kind, window, cx)))
+            .children(
+                (self.start.prompt.is_some() && self.start.ask.is_none()).then(|| {
+                    div()
+                        .id("start-fork-note")
+                        .type_caption(cx)
+                        .text_color(cx.theme().muted_foreground)
+                        .ui_observe_as(Facts {
+                            role: Role::Status,
+                            ..Facts::button("Fork prompt")
+                        })
+                        .child("The skill's fork prompt is typed into the program after Start.")
+                }),
+            )
+            .children(self.setup_block(cx))
             .into_any_element()
     }
 
@@ -145,6 +204,7 @@ impl Kagan {
     fn start_title(&self, name: &str, heading: &str, cx: &App) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let heading: SharedString = heading.to_owned().into();
+        let title = self.start.ask_title.as_deref().unwrap_or("New thread");
         let project = self.start.reuse.is_none().then(|| format!("in {name}"));
         div()
             .id("start-prompt")
@@ -158,9 +218,9 @@ impl Kagan {
                     .type_title(cx)
                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                     .child(if project.is_some() {
-                        "New thread".into()
+                        title.to_owned()
                     } else {
-                        heading.clone()
+                        heading.to_string()
                     }),
             )
             .children(project.map(|project| div().type_title(cx).text_color(muted).child(project)))
@@ -205,10 +265,11 @@ impl Kagan {
             };
         let row = crate::kagan::controls::segments(cx)
             .id("run-as-segments")
-            .ui_container()
             .w_full()
             .h(px(CONTROL_HEIGHT))
-            .when_some(focus, |row, focus| row.track_focus(&focus).tab_stop(false))
+            .when_some(focus.clone(), |row, focus| {
+                row.track_focus(&focus).tab_stop(false)
+            })
             .when(focused, |row| row.border_color(cx.theme().ring))
             .child(toggle(
                 "run-as-terminal",
@@ -222,6 +283,17 @@ impl Kagan {
                 chat,
                 Box::new(UseChatLink),
             ));
+        // The two segments are the Tab stops; the row reports their focus as one named group.
+        let row = match focus {
+            Some(focus) => row
+                .ui_report_as(Facts {
+                    role: Role::RadioGroup,
+                    focus: Some(focus),
+                    ..Facts::button("Run as")
+                })
+                .into_any_element(),
+            None => row.into_any_element(),
+        };
         Some(
             v_flex()
                 .gap_2()
@@ -235,7 +307,9 @@ impl Kagan {
                         .child("Run as"),
                 )
                 .child(row)
-                .children(chat.then(|| {
+                // The footer already says where the first message goes; this note would only cost
+                // the folder below it room.
+                .children((chat && self.start.ask.is_none()).then(|| {
                     div()
                         .id("run-as-chat-note")
                         .type_caption(cx)
@@ -251,22 +325,29 @@ impl Kagan {
         &self,
         kind: Option<ProjectKind>,
         ready: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let retry = self.setup_retry_pending();
-        let label = if retry { "Retry setup" } else { "Start" };
-        // Start waits for the branch's setup script, so say so while it is missing.
+        let label = match (retry, self.start.ask.is_some()) {
+            (true, _) => "Retry setup",
+            (false, true) => "Build plugin",
+            (false, false) => "Start",
+        };
+        // Start waits for the branch's setup script, so say so while it is missing. On the ask,
+        // the free line says where Build plugin will leave the first message.
         let reason = if retry {
             Some("Fix .kagan/setup, then retry.")
+        } else if kind.is_some() && !self.setup_ready() {
+            Some("Start is off until kagan reads this branch’s setup script.")
         } else {
-            (kind.is_some() && !self.setup_ready())
-                .then_some("Start is off until kagan reads this branch’s setup script.")
+            self.ask_hint(cx)
         };
         footer(
             reason,
-            cancel_control(cx),
-            self.start_control(label, ready, cx),
+            cancel_control(window, cx),
+            self.start_control(label, ready, window, cx),
             muted,
             cx,
         )
@@ -276,14 +357,17 @@ impl Kagan {
         &self,
         label: &'static str,
         ready: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let keys = bound_strokes(&StartThread, cx);
         let key_label = keys_text(&keys);
         let enter = matches!(keys.as_slice(), [key] if key.key == "enter");
-        control(
+        let focus = crate::kagan::tab_stop(window, cx, "start-focus");
+        reported(
             "start",
             Facts {
+                focus: Some(focus.clone()),
                 disabled: !ready,
                 ..Facts::button(label)
             },
@@ -293,6 +377,7 @@ impl Kagan {
                 .px(px(space(SpaceStep::Lg, cx)))
                 .loading(self.start.starting)
                 .disabled(!ready)
+                .track_focus(&focus)
                 .child(
                     h_flex()
                         .gap(px(KEY_GAP))
@@ -317,7 +402,7 @@ impl Kagan {
                                 }),
                         ),
                 )
-                .on_click(cx.listener(|this, _, window, cx| this.start(window, cx))),
+                .on_click(cx.listener(|this, _, window, cx| this.start_thread(window, cx))),
         )
         .into_any_element()
     }
@@ -404,15 +489,20 @@ fn footer(
         .into_any_element()
 }
 
-fn cancel_control(cx: &mut Context<Kagan>) -> AnyElement {
+fn cancel_control(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
     let cancel_key = bound_strokes(&LeaveStart, cx).into_iter().next();
-    control(
+    let focus = crate::kagan::tab_stop(window, cx, "start-cancel-focus");
+    reported(
         "start-cancel",
-        Facts::button("Cancel"),
+        Facts {
+            focus: Some(focus.clone()),
+            ..Facts::button("Cancel")
+        },
         Button::new("start-cancel-button")
             .ghost()
             .h(px(CONTROL_HEIGHT))
             .px(px(space(SpaceStep::Md, cx)))
+            .track_focus(&focus)
             .child(
                 h_flex()
                     .gap(px(KEY_GAP))

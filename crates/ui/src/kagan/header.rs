@@ -2,27 +2,28 @@ use gpui_kit::component::Placement;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::{
-    AnyElement, App, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _, div, px,
+    AnyElement, App, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
+    div, px,
 };
 use kg_domain::PluginId;
 use kg_plugins::{CommandContribution, CommandWhen, PluginHost, RunCommand};
 
-use super::controls::{control, dispatch};
+use super::controls::dispatch;
 use crate::ui_registry::Facts;
 
 const MOST_PROMPT: usize = 4;
 
-pub(super) fn buttons(cx: &App) -> Vec<AnyElement> {
+pub(super) fn buttons(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
     placed(cx, |command| command.header)
         .into_iter()
         .map(|command| {
             let id = id_for(&command.plugin, &command.id);
-            row(&command, id, None, cx)
+            row(&command, id, None, window, cx)
         })
         .collect()
 }
 
-pub(super) fn prompt(cx: &App) -> Vec<AnyElement> {
+pub(super) fn prompt(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
     placed(cx, |command| command.prompt)
         .into_iter()
         .take(MOST_PROMPT)
@@ -30,7 +31,7 @@ pub(super) fn prompt(cx: &App) -> Vec<AnyElement> {
             let id = prompt_id_for(&command.plugin, &command.id);
             // Beside the button, never over the draft above it, and never past the chat into the
             // sidebar: a centred popup under a button this near the pane's left edge cannot stay in.
-            row(&command, id, Some(Placement::Right), cx)
+            row(&command, id, Some(Placement::Right), window, cx)
         })
         .collect()
 }
@@ -55,16 +56,19 @@ fn row(
     command: &CommandContribution,
     id: ElementId,
     placement: Option<Placement>,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> AnyElement {
     let run = RunCommand::new(command.plugin.clone(), command.id.clone());
     let tip = command.description.as_deref().unwrap_or(&command.title);
     let tooltip = super::controls::tip(tip, &run, cx);
+    let focus = super::tab_stop(window, cx, id.clone());
     let button = Button::new(id.clone())
         .small()
         .ghost()
         .label(command.title.clone())
         .tooltip(tooltip.clone())
+        .track_focus(&focus)
         .max_w(px(120.));
     let button = match placement {
         Some(side) => button.tooltip_placement(side),
@@ -74,10 +78,11 @@ fn row(
     // past the box's edge, so the cap of buttons and the action always fit.
     div()
         .min_w_0()
-        .child(control(
+        .child(super::controls::reported(
             id,
             Facts {
                 hint: Some(SharedString::from(tooltip)),
+                focus: Some(focus),
                 ..Facts::button(command.title.clone())
             },
             button.on_click(dispatch(run)),

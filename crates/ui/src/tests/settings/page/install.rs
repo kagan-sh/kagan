@@ -1,6 +1,6 @@
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
-use kg_domain::{KeymapOp, Op, OpResult, PluginOp};
+use kg_domain::{KeyPlatform, KeymapOp, Op, OpResult, PluginOp};
 use serde_json::{Value, json};
 
 use super::{aria_label, install_twin};
@@ -144,10 +144,14 @@ pub(in crate::tests) fn nav_note(
     )
 }
 
-/// The keycaps a row shows for a key text, as its label reads them.
+/// The keycaps a row shows for a written key text, as its label reads them.
 pub(in crate::tests) fn keycap(key: &str) -> String {
     key.split_whitespace()
-        .map(|key| gpui_kit::component::kbd::Kbd::format(&kg_core::parse_key(key).unwrap()))
+        .map(|key| {
+            gpui_kit::component::kbd::Kbd::format(
+                &kg_core::parse_chord(key, KeyPlatform::host()).unwrap(),
+            )
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }

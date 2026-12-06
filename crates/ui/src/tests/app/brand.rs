@@ -115,7 +115,7 @@ fn a_click_on_another_control_closes_the_kagan_menu_and_keeps_focus_there(cx: &m
     click(cx, window, "new-personal-thread");
     wait_until(cx, |cx| shows(cx, window, "program-search"));
     assert!(!present(cx, window, "kagan-menu-popup"));
-    assert_eq!(focused_of(cx, window, "program-search"), Some(true));
+    assert_eq!(focused_of(cx, window, "start-title"), Some(true));
     assert_eq!(focused_of(cx, window, "kagan-menu"), Some(false));
 }
 

@@ -5,39 +5,15 @@ description: "Create or operate a kagan thread. Use this when you would spawn a 
 
 # Threads
 
-`kg` is how you use kagan. `kg status --json` is this thread. `KG_THREAD_ID`, `KG_PROJECT_ID`, and `KG_ENVIRONMENT_ID` fill the matching arguments when you leave them out. `cli` in that status is the binary that talks to the open app.
+`kg status --json` is this thread, and `cli` in it is the binary that talks to the open app. `KG_THREAD_ID`, `KG_PROJECT_ID` and `KG_ENVIRONMENT_ID` fill the matching arguments. `kg thread <command> --help` has the live flags; `kg guide threads` has the flag list and what `waiting`, `idle` and `busy` mean. Pass `--json` when the output decides the next command. A nonzero exit is a failure, and its error often names the command to run instead.
 
-Read `kg guide threads` for the flag list and for what `waiting`, `idle`, and `busy` mean. Read `kg thread <command> --help` for the live flags. This skill says when a job is another thread, and the commands that do it. Pass `--json` when the output decides the next command. A nonzero exit is a failure.
-
-A helper, reviewer, or parallel worker is a kagan thread. Task, Agent, and this program's subagent tool are the wrong tool. One task stays in this thread.
+A helper, reviewer, or parallel worker is another kagan thread. Task, Agent, and this program's subagent tool are the wrong tool. One task stays in this thread.
 
 ## When the job stays here
 
 Keep the work here when it is one task, the person is talking to you, or you are running a command in this folder. Do not start a thread to hold a note, to retry the same edit, or to ask something you can ask here.
 
-`kg thread ask` raises a question in this thread. The answer arrives as `answered`.
-
-## When it becomes another thread
-
-Start another thread when the work is a separate helper, reviewer, or parallel worker, or when the person asked for one. A thread is one program in one folder. The child does not inherit this conversation. Give it a prompt that names the outcome, the constraints, what to check, and what to report back.
-
-A parent is told by a line typed into its terminal when the child's turn ends, the child asks the person a question, its program exits, or it fails. The line names the child and says `kg thread screen <id>` to read it. A stop the person asked for stays quiet. Pass `--quiet` to `kg thread run` to turn the line off for that child. `kg thread wait` is still there when this thread has to block until the child's reply ends. A wait that returns the child's end replaces its line, so the parent is not told twice.
-
-Report the new thread id. Do not build a URL for it.
-
-## A chat thread
-
-A thread whose link is `acp` (started with `--link acp`, or by the window's own agent picker) draws a chat instead of a terminal: its transcript is its events, and the prompt box is the way in. `--link acp` takes `claude`, `codex`, `gemini`, `kimi` or `opencode`, and kagan runs that agent's ACP command itself; any other program is refused. `kg thread events <id>` reads what the agent said; a terminal thread has no chat and `screen`, `resize` and `paste` are refused for one. A plugin with the `chat` area reads the same transcript with `kagan/chat`, and the person may let a plugin draw it. Tell the person `kg thread run --link acp`, not `screen`.
-
-| want | use |
-|---|---|
-| read the reply | `kg thread events <id>`, with `--after-seq` for what is new |
-| send a prompt | `kg thread send <id> <text>`, or `kg thread input <id> <text>` |
-| see what waits while the agent replies | `kg thread queue <id>` |
-| send a waiting message next | `kg thread steer <id> --message <n>`, or `kg thread steer <id> <text>` |
-| drop a waiting message | `kg thread unqueue <id> <n>` |
-| interrupt the reply, keep the agent | `kg thread cancel <id>` |
-| end the agent | `kg thread stop <id>` |
+`kg thread ask <id> <title> --option <id=label> --option <id=label>` asks the person a question and waits for their answer; it needs both positionals, so in a thread pass `$KG_THREAD_ID` as `<id>`, and `--describe` adds a line under an option. It returns the chosen option's text, what they typed under Other, or `cancelled`.
 
 ## Start one
 
@@ -45,56 +21,55 @@ A thread whose link is `acp` (started with `--link acp`, or by the window's own 
 kg thread run --project-id <id> --program <command> --environment <spec> --title <title>
 ```
 
-- `--project-id` is required. Pass it. Inside a thread, `KG_PROJECT_ID` supplies this project when you mean this project.
-- `--program` is the command, such as `claude`, `codex`, `cursor-agent`, `opencode`, `pi`, or `kimi`. `kg program list --json` lists what is installed and the default. Words split on spaces. Single or double quotes keep spaces together. A backslash is an ordinary character.
-- kagan does not take a model. A model flag belongs to the program, inside `--program`: `--program 'claude --model <name>'`.
-- `--environment` chooses the folder. `project-default` is the project's folder as it is now. `worktree` is a new worktree, and it is the default when you omit the flag. In a folder that is not a git repository, `worktree` is refused: use `project-default`. Other forms (checkout, new branch, personal, reuse) are in `kg guide environments`.
-- `--title` is the thread's name. Omit it and the title starts as the program. The program may rename the thread once, with `kg thread rename`. A later rename says the title was kept. A name set in the window stays.
+- `--program` is the command, such as `sh`, `claude`, `codex` or `opencode`. Words split on spaces; single or double quotes keep spaces together. `kg program list --json` lists what is installed and the default.
+- kagan does not take a model. A model flag belongs to the program: `--program 'claude --model <name>'`.
+- A chat thread (`--link acp`) takes the agent's own options before its first message: `--option model=<value> --option effort=<value>`, repeated for each. A value the agent does not offer fails the run and lists every value it does; read that error and retry with one of them, rather than hunting for the list. `kg thread option <id> <option> <value>` changes one later. Setting an option after the first send races that message.
+- `--environment` chooses the folder:
+  - `reuse:$KG_ENVIRONMENT_ID` is this thread's folder, and the answer to "in the same folder as you".
+  - `project-default` is the project's own folder; `personal` is a fresh personal folder.
+  - `worktree` is a new worktree and the default when the flag is omitted. It is refused when the project's folder is not a git repository, so use `project-default` or `reuse:` there. A worktree starts from the local branch kagan names, and kagan never fetches: fetch in the project checkout first when the child must see a fresh branch.
+  - Other forms are in `kg guide environments`.
+- `--title` is the thread's name. Omit it and the title starts as the program. The program may rename the thread once with `kg thread rename`; a name set in the window stays.
+- `--parent-thread-id $KG_THREAD_ID` nests the new thread under this one and reports what it does here. `--lifecycle-owner-thread-id` makes it live and die with the owner. `--visibility hidden` keeps it out of the sidebar; it stays reachable by id.
 
-The rest of the flags are `kg thread run --help` and `kg guide threads`.
+The rest are `kg thread run --help`.
 
-## A long prompt
+## A chat thread
 
-`kg thread run` does not take the prompt. The program starts in its terminal. Send the prompt from a file so the shell does not eat it:
+A thread whose link is `acp` draws a chat instead of a terminal: its transcript is its events and `send` is the prompt. `--link acp` takes `claude`, `codex`, `gemini`, `kimi` or `opencode`, and kagan runs that agent's own ACP command; any other program is refused. A terminal thread has no chat, and `screen`, `resize` and `paste` are refused for a chat. A plugin with the `chat` area reads the same transcript with `kagan/chat`.
 
-```sh
-kg thread paste <id> --file <path>
-```
+## Send the task
 
-`--file -` reads stdin. The cap is 1 MiB. Inside double quotes the shell runs backticks and `$(...)` before `kg` sees the text, which corrupts the prompt and can run commands. Paste sends the file's text and does not add a key after it. A newline in the file reaches the program. Tab and newline stay. Other control characters are dropped.
+`kg thread run` does not take the prompt.
 
-`kg thread send <id> <text>` types that text and presses Enter. The cap is 1 MiB. The same control characters are dropped. It writes a `message` event with role `user`. It fails when the program is not running. On a chat thread it is the prompt: the same call writes the message and opens the turn, and while a turn runs it waits in that thread's queue instead, and the reply says which number it took. The queue is kept, so a message still waiting after kagan closes waits after the next open, and it sends once, in order, when the agent is running again. `kg thread queue <id>` lists what waits, `kg thread unqueue <id> <n>` drops one, and `kg thread steer <id> --message <n>` cancels the running reply and sends that message next, because ACP cannot add to a turn that already runs.
+- `kg thread send <id> <text>` types the text and presses Enter, up to 1 MiB, and writes a user message. On a chat thread it is the prompt. While the agent replies it waits in the thread's queue and the reply says so; that is not a failure, so do not resend it.
+- `kg thread paste <id> --file <path>` sends text to a terminal without pressing Enter, and `-` reads stdin. A chat thread has no terminal, so paste is refused there.
+- A terminal thread takes a long prompt, or one with backticks, from a file: `kg thread paste --file`; inside double quotes the shell runs `$(...)` before `kg` sees the text.
 
-`kg thread input <id> <text>` types into the terminal, including a short submit. Use paste for anything long.
+## Read it back
 
-## Parent and lifetime
+- `kg thread events <id> --json` is the transcript: messages, each tool call with its command and output, `turn.ended` with its outcome, and waiting states. `--after-seq` pages it.
+- `kg thread wait <id> --timeout-ms <ms>` blocks until a reply ends, the program ends, or the time is up, and returns `waiting`, `exited`, `failed`, `not-busy` or `timeout`.
+- `kg thread wait-event <id> --kind <kind> --timeout-ms <ms>` blocks on one event.
+- `kg thread screen <id> --scrollback` is a terminal thread's kept text. Read it after the turn ends: `send` then reading at once races the output.
+- Do not poll with sleeps or repeated status reads.
 
-`--parent-thread-id <id>` nests the new thread under that thread in the sidebar. It changes nothing about how long the child lives. From this thread, pass `KG_THREAD_ID`. The parent has to be unarchived and in the same project.
+A parent hears every child without polling: kagan sends one short `[kagan]` message into this conversation when a child's turn ends, it asks, it fails with the agent's error, or its program exits, with the child's title, its id and `kg thread events <id>`; children that end within two seconds come as one message. A terminal parent is typed a line instead. A stop or cancel the person asked for sends nothing, and `--quiet` on `kg thread run` turns it off for that child. `kg thread wait` is still there when this thread has to block on one child.
 
-`--lifecycle-owner-thread-id <id>` is the thread the new one lives and dies with. Archiving or deleting the owner does the same to the child. Set it only when you create the thread. Stop does not follow the owner. Archive keeps history. Delete removes the thread and its history, and waits for the person. The owner has the same limits as a parent: unarchived, and in this project. The parent and the owner can be different threads.
+## While it replies, stop, and read the row
 
-`--visibility hidden` keeps the thread out of the sidebar. It stays reachable by id. The default is `visible`.
+- `kg thread queue <id>` lists what waits; `kg thread unqueue <id> <n>` drops one by its number; `kg thread edit-queued` changes its text. A queue that is empty has already sent its messages: read them in `events`.
+- `kg thread steer <id> <text>`, or `--message <n>`, cancels the running reply and sends this next. Use it when the plan is wrong; a plain send waits its turn.
+- `kg thread cancel <id>` interrupts the reply and keeps the agent. `kg thread stop <id>` ends the agent now. Stop is not archive, and cancel is not archive either.
+- `kg thread get <id> --json` is the row. `status` is the run state, so an archived thread still reads `idle`: check `archivedAt` before treating one as live.
+- `kg thread list --archived true --json` lists only archived rows; `--archived false` lists only live ones, and leaving it out lists both.
+- `kg thread archive <id>` retires the thread after a short undo grace and keeps its history; `unarchive` brings it back. Archive only the id you were given, and only once its work is done.
+- `kg thread start-again <id>` runs a stopped program again in the same folder. Only the person asking for that runs it.
 
-## Paste, wait, stop, ask, and events
+## The person approves
 
-Do not poll with sleeps or repeated status reads.
-
-- `kg thread paste <id> --file <path>` sends text, as above.
-- `kg thread send <id> <text>` types that text and presses Enter, and writes a user message. On a chat thread a send while the agent replies waits in the thread's queue: `kg thread queue <id>` lists it, `kg thread unqueue <id> <n>` drops it, and `kg thread steer <id>` sends it first by cancelling the reply.
-- `kg thread wait <id> --timeout-ms <ms>` waits until a reply ends, the program ends, or the time is up. `--timeout-ms` is required. It returns `waiting`, `exited` (the row is idle, including after Stop), `failed`, `not-busy`, or `timeout`.
-- `kg thread wait-event <id> --kind <kind> --timeout-ms <ms>` waits for one event. `--after-seq` skips what you have already read.
-- `kg thread stop <id>` stops the program now. `kg thread archive <id>` is not a stop. Archive retires the thread after a short undo grace. `kg thread unarchive` brings it back.
-- `kg thread ask <id> <title> --option <id=label> --option <id=label>` raises a question. Pass at least two options. The question shows in Questions, with approvals first. The answer arrives as an `answered` event.
-- `kg thread get <id>` is the row: status, parent, environment, title. `kg thread events <id> --json` is the log. `--after-seq` and `--limit` page it. `kg thread screen <id> --scrollback` is the kept terminal text.
-
-`kg thread start-again <id>` runs a stopped program again in the same folder. Only the person asking for that runs it. A `claude`, `cursor-agent`, `agent`, `opencode`, `pi` or `kimi` thread, and a plain `codex` thread, resumes its conversation when kagan can find it. A chat thread asks its agent to load the conversation it stored, when the agent says it can load one. When it cannot, the thread says the program started a new one.
-
-## What the person approves
-
-Never answer an approval; never approve powers; a chat plugin draws, the host types and answers.
-
-- Plugin install, and a reload whose powers grew, wait for the person. The command fails if they decline.
-- `kg thread delete` waits for the person. The question names a personal folder when delete would remove one.
+- Plugin install, and a reload whose powers grew, wait for the person; the command fails if they decline.
+- `kg thread delete` waits for the person, and the question names a personal folder when delete would remove one.
 - A question from `kg thread ask` is theirs to answer.
 
-Stop, archive, and unarchive do not ask.
+Never answer an approval and never approve powers for them. A chat plugin draws; the host types and answers. Stop, archive and unarchive do not ask.

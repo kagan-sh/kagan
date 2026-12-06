@@ -4,7 +4,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{
     Event, EventKind, InteractionOption, Link, Op, Plugin, PluginId, PluginOp, Role, Slot, Thread,
-    ThreadId, ThreadOp, ThreadStatus, Timestamp, ToolCall, ToolKind, ToolStatus, Visibility,
+    ThreadId, ThreadStatus, Timestamp, ToolCall, ToolKind, ToolStatus, Visibility,
 };
 use serde_json::json;
 
@@ -518,23 +518,24 @@ fn a_card_needing_you_names_the_call_that_waits(cx: &mut TestAppContext) {
     open_surface(cx, PLUGIN, "asking").unwrap();
     let card = format!("thread-chat-{ASKING}");
     wait_until(cx, |cx| shows(cx, window, &card));
-    run(
-        cx,
-        Op::Thread(ThreadOp::Ask {
-            id: ThreadId(ASKING.into()),
-            title: "Keep going?".into(),
-            options: ["yes", "no"]
+    let _asking = cx.update(|cx| {
+        kg_core::Workspace::ask_for_person(
+            Some(&ThreadId(ASKING.into())),
+            None,
+            "Keep going?".into(),
+            ["yes", "no"]
                 .into_iter()
                 .map(|id| InteractionOption {
                     id: id.into(),
                     label: id.into(),
+                    description: None,
                     role: None,
                 })
                 .collect(),
-            fields: None,
-        }),
-    )
-    .unwrap();
+            cx,
+        )
+    });
+    cx.run_until_parked();
     wait_until(cx, |cx| {
         label(cx, window, &card) == "Thread chat: needs you"
     });

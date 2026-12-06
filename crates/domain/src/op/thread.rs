@@ -6,31 +6,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    AskField, InteractionOption, Link, PluginId, ProjectId, ThreadId, ThreadNotify, Timestamp,
-    Visibility,
+    AskField, Attachment, InteractionOption, Link, PluginId, ProjectId, ThreadId, ThreadNotify,
+    Timestamp, Visibility,
 };
+
+use super::TurnOp;
 
 use super::EnvironmentSpec;
 use super::environment::environment_spec;
 use super::json;
 use super::terminal::{SelectMode, TerminalOp};
-
-/// A turn boundary that an agent's hook reports. `start` runs when the person sends a prompt; `end`
-/// runs when the agent finishes its reply.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Subcommand)]
-#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
-pub enum TurnOp {
-    /// The person sent a prompt
-    Start {
-        #[arg(env = "KG_THREAD_ID")]
-        id: ThreadId,
-    },
-    /// The agent finished its reply
-    End {
-        #[arg(env = "KG_THREAD_ID")]
-        id: ThreadId,
-    },
-}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Subcommand)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
@@ -63,7 +48,7 @@ pub enum ThreadOp {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
     },
-    /// Type into the program's terminal
+    /// Type into the program's terminal, or send a prompt to a chat's agent
     Input {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
@@ -72,6 +57,10 @@ pub enum ThreadOp {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         terminal: Option<u32>,
         text: String,
+        /// Files to send with the prompt; a chat only
+        #[arg(skip)]
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<Attachment>,
     },
     /// Resize the program's terminal
     Resize {
@@ -208,6 +197,10 @@ pub enum ThreadOp {
         #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         message: Option<u64>,
+        /// Files to send with the text; a chat only
+        #[arg(skip)]
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<Attachment>,
     },
     /// Extra terminals: login shells in the thread's folder
     #[command(subcommand)]
@@ -326,7 +319,8 @@ pub enum ThreadOp {
         #[arg(long)]
         timeout_ms: u64,
     },
-    /// Raise a question for the person. The answer arrives as `answered`
+    /// Ask the person a question and wait for their answer. The answer is the chosen option's
+    /// text, or the text typed under Other; a cancelled question answers `cancel`
     Ask {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
@@ -334,6 +328,12 @@ pub enum ThreadOp {
         /// An option, as id=label. Repeat for at least two
         #[arg(long = "option", value_name = "ID=LABEL", value_parser = parse_option)]
         options: Vec<InteractionOption>,
+        /// One line under an option, as id=text. Repeat for any option
+        #[arg(long = "describe", value_name = "ID=TEXT", value_parser = parse_detail)]
+        describe: Vec<(String, String)>,
+        /// Offer an Other row that answers with the text the person types
+        #[arg(long)]
+        other: bool,
         /// Host-drawn form fields (JSON). Omitted or empty still marks a plugin ask for a popup.
         #[arg(skip)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -349,6 +349,12 @@ pub enum ThreadOp {
     },
     /// Agent tools offered to the thread, with plugin instructions
     Tools {
+        #[arg(env = "KG_THREAD_ID")]
+        id: ThreadId,
+    },
+    /// The thread folder's files, as paths relative to it: what git tracks, and what it does not
+    /// ignore
+    Files {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
     },
@@ -401,16 +407,29 @@ pub struct Run {
     #[arg(long)]
     #[serde(default)]
     pub parent_thread_id: Option<ThreadId>,
-    /// With a parent, do not type a note into the parent's terminal when this thread's turn ends, asks the person, exits or fails
+    /// With a parent, record no outcome for it and type no note into its terminal when this thread's turn ends, asks the person, exits or fails
     #[arg(long)]
     #[serde(default)]
     pub quiet: bool,
     #[arg(long)]
     #[serde(default)]
     pub lifecycle_owner_thread_id: Option<ThreadId>,
+    /// One of the agent's own options to set before its first message, as id=value such as
+    /// `model=...` or `effort=...`; repeat for each. A value the agent does not offer fails the run
+    #[arg(long = "option", value_name = "ID=VALUE", value_parser = parse_choice)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<OptionChoice>,
     #[command(flatten)]
     #[serde(default)]
     pub metadata: Option<Metadata>,
+}
+
+/// One of an agent's own options, as the caller names its id and the value the agent offers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OptionChoice {
+    pub id: String,
+    pub value: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Args)]
@@ -534,13 +553,34 @@ fn parse_option(raw: &str) -> Result<InteractionOption, &'static str> {
     Ok(InteractionOption {
         id: id.to_owned(),
         label: label.to_owned(),
+        description: None,
         role: None,
+    })
+}
+
+fn parse_detail(raw: &str) -> Result<(String, String), &'static str> {
+    let (id, text) = raw.split_once('=').ok_or("a description is id=text")?;
+    if id.is_empty() || text.is_empty() {
+        return Err("a description is id=text");
+    }
+    Ok((id.to_owned(), text.to_owned()))
+}
+
+pub(super) fn parse_choice(raw: &str) -> Result<OptionChoice, &'static str> {
+    let (id, value) = raw.split_once('=').ok_or("an option is id=value")?;
+    let (id, value) = (id.trim(), value.trim());
+    if id.is_empty() || value.is_empty() {
+        return Err("an option is id=value");
+    }
+    Ok(OptionChoice {
+        id: id.to_owned(),
+        value: value.to_owned(),
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{InteractionOption, parse_option};
+    use super::{InteractionOption, OptionChoice, parse_choice, parse_option};
 
     #[test]
     fn an_option_is_a_nonempty_id_and_label() {
@@ -549,11 +589,26 @@ mod tests {
             Ok(InteractionOption {
                 id: "allow".into(),
                 label: "Allow once".into(),
+                description: None,
                 role: None,
             })
         );
         for raw in ["allow", "=label", "id=", "="] {
             assert_eq!(parse_option(raw), Err("an option is id=label"), "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn a_run_option_is_a_nonempty_id_and_value() {
+        assert_eq!(
+            parse_choice("model = opencode-go/deepseek-v4.1-flash"),
+            Ok(OptionChoice {
+                id: "model".into(),
+                value: "opencode-go/deepseek-v4.1-flash".into(),
+            })
+        );
+        for raw in ["model", "=opus", "model=", "="] {
+            assert_eq!(parse_choice(raw), Err("an option is id=value"), "{raw:?}");
         }
     }
 }

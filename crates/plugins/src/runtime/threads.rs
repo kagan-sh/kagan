@@ -231,6 +231,7 @@ fn spawn_thread(args: &HostArguments, plugin: &PluginId) -> Result<Op, HostError
         parent_thread_id: spawn.parent_thread_id,
         quiet: spawn.quiet,
         lifecycle_owner_thread_id: spawn.lifecycle_owner_thread_id,
+        options: Vec::new(),
         metadata: spawn.metadata.map(|value| Metadata {
             plugin_id: plugin.clone(),
             value,
@@ -279,10 +280,15 @@ fn ask_person(args: &HostArguments) -> Result<Op, HostError> {
         Some(value) if from_host(value) == Value::Null => Vec::new(),
         Some(_) => argument::<Vec<AskField>>(args, 3)?,
     };
+    let other = args
+        .get(4)
+        .is_some_and(|value| from_host(value) == Value::Bool(true));
     Ok(thread(ThreadOp::Ask {
         id: id(args)?,
         title: args.string(1)?.to_owned(),
         options,
+        describe: Vec::new(),
+        other,
         fields: Some(fields),
     }))
 }

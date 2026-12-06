@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use gpui_kit::TestAppContext;
+use kg_core::Workspace;
 use kg_domain::{
     EventKind, Link, NoticeSeverity, Op, Plugin, Thread, ThreadId, ThreadOp, ThreadStatus,
     Timestamp, TurnOutcome, Visibility,
@@ -136,27 +137,48 @@ fn open_seeded(cx: &mut TestAppContext, plugin: Plugin, extra: impl FnOnce(&mut 
 }
 
 fn ask(cx: &mut TestAppContext, id: &ThreadId) {
-    run(
-        cx,
-        Op::Thread(ThreadOp::Ask {
-            id: id.clone(),
-            title: "Ship it?".into(),
-            options: vec![
-                kg_domain::InteractionOption {
-                    id: "approve".into(),
-                    label: "Allow".into(),
-                    role: Some(kg_domain::OptionRole::Primary),
-                },
-                kg_domain::InteractionOption {
-                    id: "decline".into(),
-                    label: "Deny".into(),
-                    role: None,
-                },
-            ],
-            fields: Some(Vec::new()),
-        }),
-    )
-    .unwrap();
+    // The ask waits for the person, so it runs on its own task; this helper only needs the
+    // question open, and it drops the task when the test moves on.
+    let _asking = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: id.clone(),
+                title: "Ship it?".into(),
+                options: vec![
+                    kg_domain::InteractionOption {
+                        id: "approve".into(),
+                        label: "Allow".into(),
+                        description: None,
+                        role: Some(kg_domain::OptionRole::Primary),
+                    },
+                    kg_domain::InteractionOption {
+                        id: "decline".into(),
+                        label: "Deny".into(),
+                        description: None,
+                        role: None,
+                    },
+                ],
+                describe: Vec::new(),
+                other: false,
+                fields: Some(Vec::new()),
+            }),
+            cx,
+        )
+    });
+    for _ in 0..2000 {
+        cx.run_until_parked();
+        let Ok(kg_domain::OpResult::Interactions(list)) =
+            run(cx, Op::Thread(ThreadOp::Interactions { id: id.clone() }))
+        else {
+            continue;
+        };
+        if !list.is_empty() {
+            return;
+        }
+        cx.executor().advance_clock(Duration::from_millis(1));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    panic!("the question was not raised");
 }
 
 #[gpui_kit::test]

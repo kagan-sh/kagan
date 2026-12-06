@@ -12,8 +12,8 @@ use super::{
     try_op,
 };
 use crate::tests::kagan::{
-    click, hover_to, open, open_with_plugins_then, present, selected_of, shows, value_of,
-    wait_until,
+    bounds_of, click, hover_to, open, open_with_plugins_then, present, selected_of, shows,
+    value_of, wait_until,
 };
 use crate::theme::ThemeState;
 
@@ -107,6 +107,7 @@ fn an_oversized_odd_or_special_theme_file_shows_on_its_card(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn an_invalid_edit_keeps_the_last_good_theme_and_says_so_once(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
+    click(cx, window, "settings-gear");
     let path = data.path().join("themes");
     std::fs::create_dir_all(&path).unwrap();
     std::fs::write(path.join("tide.json"), TIDE).unwrap();
@@ -124,6 +125,10 @@ fn an_invalid_edit_keeps_the_last_good_theme_and_says_so_once(cx: &mut TestAppCo
     assert!(
         message.starts_with("Theme tide has an error, so the window keeps Tide: "),
         "{message}"
+    );
+    assert!(
+        !bounds_of(cx, window, "toast").intersects(&bounds_of(cx, window, "settings-close")),
+        "the toast is over Settings' Close"
     );
     click(cx, window, "toast-dismiss");
     cx.executor().advance_clock(Duration::from_millis(500));

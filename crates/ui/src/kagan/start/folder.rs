@@ -249,12 +249,13 @@ impl Kagan {
                 ))
                 .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
         };
-        crate::kagan::controls::segments(cx)
+        let row = crate::kagan::controls::segments(cx)
             .id("folder-segments")
-            .ui_container()
             .w_full()
             .h(px(CONTROL_HEIGHT))
-            .when_some(focus, |row, focus| row.track_focus(&focus).tab_stop(false))
+            .when_some(focus.clone(), |row, focus| {
+                row.track_focus(&focus).tab_stop(false)
+            })
             .when(focused, |row| row.border_color(cx.theme().ring))
             .child(toggle(
                 "folder-project",
@@ -271,7 +272,16 @@ impl Kagan {
                 None,
                 StartFolder::Worktree,
                 Box::new(UseWorktreeFolder),
-            ))
-            .into_any_element()
+            ));
+        match focus {
+            Some(focus) => row
+                .ui_report_as(Facts {
+                    role: Role::RadioGroup,
+                    focus: Some(focus),
+                    ..Facts::button("Runs in")
+                })
+                .into_any_element(),
+            None => row.into_any_element(),
+        }
     }
 }

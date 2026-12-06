@@ -1,0 +1,867 @@
+//! The files a prompt carries: the paperclip's menu, the row in the box, and the message's cards.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use base64::Engine as _;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::popover::Popover;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    Anchor, AnyElement, App, AppContext as _, ClipboardEntry, Context, ElementId, ExternalPaths,
+    FocusHandle, Image, ImageFormat, ImageSource, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, PathPromptOptions, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, WeakEntity, Window, div, img,
+    px, relative,
+};
+use kg_domain::{ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment};
+
+use super::composer::Shown;
+use super::{ChatView, ComposerMenu, PickComposerRow};
+use crate::kagan::controls::reported;
+use crate::theme::{SpaceStep, TypeScale as _, control_height, row_height, space};
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
+
+// One file as the box and the transcript draw it: the log's attachment, its thumbnail when it is
+// an image, and how many bytes it holds.
+#[derive(Clone, Debug)]
+pub(super) struct Staged {
+    pub(super) attachment: Attachment,
+    pub(super) image: Option<Arc<Image>>,
+    pub(super) size: u64,
+}
+
+impl Staged {
+    pub(super) fn new(attachment: Attachment) -> Self {
+        let (image, size) = match &attachment {
+            Attachment::Image { data, .. } => {
+                match base64::engine::general_purpose::STANDARD.decode(data) {
+                    Ok(bytes) => (
+                        image_format(&attachment)
+                            .map(|format| Arc::new(Image::from_bytes(format, bytes.clone()))),
+                        bytes.len() as u64,
+                    ),
+                    Err(_) => (None, data.len() as u64 * 3 / 4),
+                }
+            }
+            Attachment::File { size, .. } => (None, *size),
+            Attachment::Mention { .. } => (None, 0),
+        };
+        Self {
+            attachment,
+            image,
+            size,
+        }
+    }
+
+    fn name(&self) -> SharedString {
+        self.attachment.name().to_owned().into()
+    }
+
+    fn path(&self) -> Option<&str> {
+        match &self.attachment {
+            Attachment::Image { uri, .. } => uri.as_deref(),
+            Attachment::File { uri, .. } => Some(uri),
+            Attachment::Mention { .. } => None,
+        }
+    }
+
+    fn video(&self) -> bool {
+        matches!(&self.attachment, Attachment::File { mime_type: Some(mime), .. }
+            if mime.starts_with("video/"))
+    }
+}
+
+pub(super) fn plus(
+    view: &mut ChatView,
+    shown: &Shown,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> Option<AnyElement> {
+    if shown.archived {
+        return None;
+    }
+    let focus = crate::kagan::tab_stop(window, cx, "chat-attach-focus");
+    let item_focus = crate::kagan::tab_stop(window, cx, "chat-attach-files-focus");
+    let open = matches!(view.composer_menu.as_ref(), Some(ComposerMenu::Attach));
+    let weak = cx.weak_entity();
+    let opened = weak.clone();
+    let closed = weak.clone();
+    let escaped = weak.clone();
+    let escape_focus = focus.clone();
+    let content = weak.clone();
+    let content_item = item_focus.clone();
+    let content_chip = focus.clone();
+    let button = Button::new("chat-attach-button")
+        .small()
+        .ghost()
+        .icon(IconName::Plus)
+        .accessibility_label("Add files")
+        .tooltip("Add files")
+        .track_focus(&focus);
+    Some(
+        reported(
+            "chat-attach",
+            Facts {
+                focus: Some(focus.clone()),
+                ..Facts::button("Add files")
+            },
+            div()
+                .capture_key_down(move |event: &KeyDownEvent, window, cx| {
+                    if open && event.keystroke.key == "escape" {
+                        _ = escaped.update(cx, ChatView::close_composer_menu);
+                        window.focus(&escape_focus, cx);
+                        cx.stop_propagation();
+                    }
+                })
+                .child(
+                    Popover::new("chat-attach-popover")
+                        .anchor(Anchor::BottomLeft)
+                        .appearance(false)
+                        .open(open)
+                        .on_open_change(move |open, window, cx| {
+                            if *open {
+                                _ = opened.update(cx, |this, cx| {
+                                    this.open_composer_menu(ComposerMenu::Attach, cx);
+                                });
+                                window.focus(&item_focus, cx);
+                            } else {
+                                _ = closed.update(cx, ChatView::close_composer_menu);
+                            }
+                        })
+                        .trigger(button)
+                        .content(move |_, _window, cx| {
+                            content
+                                .update(cx, |_, cx| {
+                                    attach_menu(&content, &content_item, &content_chip, cx)
+                                })
+                                .unwrap_or_else(|_| div().into_any_element())
+                        }),
+                ),
+        )
+        .into_any_element(),
+    )
+}
+
+fn pick_attachments(weak: &WeakEntity<ChatView>, window: &mut Window, cx: &mut App) {
+    _ = weak.update(cx, |this, cx| {
+        this.close_composer_menu(cx);
+        this.pick_attachments(window, cx);
+    });
+}
+
+// The + card's one row and its caption. Tab or Escape closes it back to the + button, and Enter
+// on the row opens the file dialog, so the menu is never left open behind the keyboard.
+fn attach_menu(
+    weak: &WeakEntity<ChatView>,
+    row: &FocusHandle,
+    chip: &FocusHandle,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
+    let keys = weak.clone();
+    let keys_chip = chip.clone();
+    let action_weak = weak.clone();
+    let picked = weak.clone();
+    let focus = row.clone();
+    let item = Button::new(ElementId::Name("chat-attach-files-button".into()))
+        .ghost()
+        .w_full()
+        .justify_start()
+        .h_auto()
+        .px_2()
+        .py_1()
+        .track_focus(&focus)
+        .on_click(move |_, window, cx| pick_attachments(&picked, window, cx))
+        .child(
+            h_flex()
+                .items_center()
+                .gap_2()
+                .child(Icon::new(IconName::Paperclip).xsmall())
+                .child("Attach files"),
+        );
+    v_flex()
+        .id("chat-attach-menu")
+        .key_context(crate::kagan::keys::CHAT_MENU)
+        .w(px(260.))
+        .p_1()
+        .rounded(px(crate::theme::radius_lg(cx)))
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().popover)
+        .shadow_md()
+        .on_action(move |_: &PickComposerRow, window, cx| {
+            cx.stop_propagation();
+            pick_attachments(&action_weak, window, cx);
+        })
+        .capture_key_down(move |event: &KeyDownEvent, window, cx| {
+            if matches!(event.keystroke.key.as_str(), "tab" | "escape") {
+                _ = keys.update(cx, ChatView::close_composer_menu);
+                window.focus(&keys_chip, cx);
+                cx.stop_propagation();
+            }
+        })
+        .child(reported(
+            "chat-attach-files",
+            Facts {
+                role: Role::MenuItem,
+                focus: Some(focus),
+                ..Facts::button("Attach files")
+            },
+            item,
+        ))
+        .child(
+            div()
+                .px_2()
+                .pb_1()
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child(format!(
+                    "Up to {ATTACHMENT_LIMIT} files, {} MB each",
+                    ATTACHMENT_MAX_BYTES >> 20
+                )),
+        )
+        .into_any_element()
+}
+
+// The files waiting in the box, above its controls: a thumbnail for an image, a named card for
+// anything else, and the x that takes each one back out.
+pub(super) fn row(
+    view: &mut ChatView,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> Option<AnyElement> {
+    if view.attachments.is_empty() {
+        return None;
+    }
+    let mut list = h_flex()
+        .id("chat-attachments")
+        .ui_container()
+        .w_full()
+        .flex_wrap()
+        .gap_2()
+        // The cards keep a gap from the bar under them, so the bar's own focus paint never
+        // touches a card and the box keeps one spacing step between its parts.
+        .pb(px(space(SpaceStep::Sm, cx)));
+    for (index, staged) in view.attachments.iter().enumerate() {
+        list = list.child(staged_card(staged, Some(index), window, cx));
+    }
+    Some(list.into_any_element())
+}
+
+fn staged_card(
+    staged: &Staged,
+    remove: Option<usize>,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
+    let id = remove.map_or_else(
+        || format!("chat-attachment-{}", staged.name()),
+        |index| format!("chat-attach-item-{index}"),
+    );
+    let name = staged.name();
+    let size = kg_core::human_size(staged.size);
+    let facts = Facts::label(name.clone(), format!("{name}, {size}"));
+    let card = card_body(
+        staged,
+        &name,
+        &id,
+        &format!("{name} · {size}"),
+        None,
+        facts,
+        cx,
+    );
+    let Some(index) = remove else {
+        return card.into_any_element();
+    };
+    let remove_id = format!("chat-attach-remove-{index}");
+    let focus = crate::kagan::tab_stop(window, cx, format!("{remove_id}-focus"));
+    let glyph = Button::new(ElementId::Name(format!("{remove_id}-button").into()))
+        .ghost()
+        .icon(IconName::X)
+        .accessibility_label(format!("Remove {name}"))
+        .tooltip(format!("Remove {name}"))
+        .track_focus(&focus)
+        .on_click(cx.listener(move |this, _, _, cx| this.remove_attachment(index, cx)));
+    // A video's play mark sits at the tile's centre, so its remove control hangs over the tile's
+    // corner, clear of the mark; the other cards keep theirs inside their corner.
+    let (mark, inset) = if staged.video() {
+        (glyph.xsmall(), -space(SpaceStep::Xs, cx))
+    } else {
+        (glyph.small(), space(SpaceStep::Xs, cx))
+    };
+    let chip = div()
+        .absolute()
+        .top(px(inset))
+        .right(px(inset))
+        .rounded(px(999.))
+        .bg(cx.theme().background)
+        .child(reported(
+            remove_id,
+            Facts {
+                focus: Some(focus),
+                ..Facts::button(format!("Remove {name}"))
+            },
+            mark,
+        ));
+    if staged.video() {
+        return div().relative().child(card).child(chip).into_any_element();
+    }
+    card.child(chip).into_any_element()
+}
+
+// A click fires inside the window's own update, so it reads the front entity rather than
+// reopening the window, which a nested update cannot do.
+fn preview_file(path: String, window: &mut Window, cx: &mut App) {
+    let Some((_, kagan)) = crate::kagan::window::front(cx) else {
+        return;
+    };
+    kagan.update(cx, |kagan, cx| {
+        kagan.show_preview(None, path, window, cx);
+    });
+}
+
+// The slot an image or a video fills, scaled by the density the same way a row beside it is.
+fn tile_height(cx: &App) -> f32 {
+    row_height(cx) * 2.
+}
+
+fn tile_width(cx: &App) -> f32 {
+    tile_height(cx) + space(SpaceStep::Lg, cx)
+}
+
+fn file_height(cx: &App) -> f32 {
+    control_height(cx) + space(SpaceStep::Lg, cx)
+}
+
+type Card = crate::ui_registry::Observed<gpui_kit::Stateful<gpui_kit::Div>>;
+
+fn card_body(
+    staged: &Staged,
+    name: &str,
+    id: &str,
+    tip: &str,
+    open: Option<String>,
+    facts: Facts,
+    cx: &App,
+) -> Card {
+    let size = kg_core::human_size(staged.size);
+    if let Some(image) = &staged.image {
+        return image_card(image, id, tip, open, facts, cx);
+    }
+    if staged.video() {
+        return video_card(name, &size, id, tip, open, facts, cx);
+    }
+    file_card(name, &size, id, tip, open, facts, cx)
+}
+
+fn image_card(
+    image: &Arc<Image>,
+    id: &str,
+    tip: &str,
+    open: Option<String>,
+    facts: Facts,
+    cx: &App,
+) -> Card {
+    let tip = tip.to_owned();
+    div()
+        .id(ElementId::Name(id.into()))
+        .relative()
+        .w(px(tile_width(cx)))
+        .h(px(tile_height(cx)))
+        .rounded(cx.theme().radius)
+        .overflow_hidden()
+        .border_1()
+        .border_color(cx.theme().border)
+        .when_some(open, |card, path| {
+            card.cursor_pointer()
+                .on_click(move |_, window, cx| preview_file(path.clone(), window, cx))
+        })
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .ui_observe_as(facts)
+        .child(
+            img(ImageSource::Image(image.clone()))
+                .size_full()
+                .object_fit(gpui_kit::ObjectFit::Cover),
+        )
+}
+
+// Kagan has no video decoder, so a video gets the tile place with a play mark and its name and
+// size, rather than a frame it cannot draw.
+fn video_card(
+    name: &str,
+    size: &str,
+    id: &str,
+    tip: &str,
+    open: Option<String>,
+    facts: Facts,
+    cx: &App,
+) -> Card {
+    let tip = tip.to_owned();
+    div()
+        .id(ElementId::Name(id.into()))
+        .relative()
+        .w(px(tile_width(cx)))
+        .h(px(tile_height(cx)))
+        .rounded(cx.theme().radius)
+        .overflow_hidden()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().secondary)
+        .when_some(open, |card, path| {
+            card.cursor_pointer()
+                .on_click(move |_, window, cx| preview_file(path.clone(), window, cx))
+        })
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .ui_observe_as(facts)
+        .child(
+            v_flex()
+                .size_full()
+                .child(
+                    // The mark sits at the centre of what the caption leaves; the remove control
+                    // takes its own corner.
+                    v_flex()
+                        .flex_1()
+                        .min_h_0()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .id(ElementId::Name(format!("{id}-play").into()))
+                                .ui_container()
+                                .child(
+                                    Icon::new(IconName::Play)
+                                        .small()
+                                        .text_color(cx.theme().muted_foreground),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .id(ElementId::Name(format!("{id}-name").into()))
+                        .ui_container()
+                        .w_full()
+                        .px_1()
+                        .bg(cx.theme().background)
+                        .line_height(relative(1.2))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .type_caption(cx)
+                                .text_color(cx.theme().foreground)
+                                .text_ellipsis()
+                                .child(name.to_owned()),
+                        )
+                        .child(
+                            div()
+                                .type_caption(cx)
+                                .text_color(cx.theme().muted_foreground)
+                                .child(size.to_owned()),
+                        ),
+                ),
+        )
+}
+
+fn file_card(
+    name: &str,
+    size: &str,
+    id: &str,
+    tip: &str,
+    open: Option<String>,
+    facts: Facts,
+    cx: &App,
+) -> Card {
+    let tip = tip.to_owned();
+    h_flex()
+        .id(ElementId::Name(id.into()))
+        .relative()
+        .h(px(file_height(cx)))
+        .min_w(px(120.))
+        .max_w(px(220.))
+        .gap_2()
+        .px_2()
+        // The x is drawn over the card's corner; this keeps the name out from under it.
+        .pr(px(control_height(cx) + space(SpaceStep::Xs, cx)))
+        .items_center()
+        .rounded(cx.theme().radius)
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().secondary)
+        .when_some(open, |card, path| {
+            card.cursor_pointer()
+                .on_click(move |_, window, cx| preview_file(path.clone(), window, cx))
+        })
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .ui_observe_as(facts)
+        .child(
+            Icon::new(IconName::File)
+                .small()
+                .text_color(cx.theme().muted_foreground),
+        )
+        .child(
+            v_flex()
+                .id(ElementId::Name(format!("{id}-name").into()))
+                .ui_container()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_ellipsis()
+                        .type_small(cx)
+                        .child(name.to_owned()),
+                )
+                .child(
+                    div()
+                        .type_caption(cx)
+                        .text_color(cx.theme().muted_foreground)
+                        .child(size.to_owned()),
+                ),
+        )
+}
+
+// The cards on a sent message, in the transcript. Each opens in the preview panel, and its index
+// keeps two files of one name apart, for the person reading them aloud and for `kg ui`.
+pub(super) fn sent(attachments: &[Staged], cx: &mut App) -> Option<AnyElement> {
+    if attachments.is_empty() {
+        return None;
+    }
+    let total = attachments.len();
+    let mut list = h_flex().flex_wrap().gap_2();
+    for (index, staged) in attachments.iter().enumerate() {
+        let name = staged.name();
+        let size = kg_core::human_size(staged.size);
+        let path = staged.path().map(str::to_owned);
+        let id = format!("chat-message-attachment-{index}-{name}");
+        let spoken = if total > 1 {
+            format!("{name}, {size}, {} of {total}", index + 1)
+        } else {
+            format!("{name}, {size}")
+        };
+        let tip = if total > 1 {
+            format!("{name} · {size} · {} of {total}", index + 1)
+        } else {
+            format!("{name} · {size}")
+        };
+        let facts = Facts {
+            hint: path.as_ref().map(|_| "Opens in Preview".into()),
+            ..Facts::button(spoken)
+        };
+        let card = card_body(staged, &name, &id, &tip, path, facts, cx);
+        list = list.child(card);
+    }
+    Some(list.into_any_element())
+}
+
+impl ChatView {
+    pub(super) fn pick_attachments(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.notice = None;
+        cx.notify();
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Attach files".into()),
+        });
+        let handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            _ = cx.update_window(handle, |_, window, cx| {
+                _ = this.update(cx, |this, cx| {
+                    this.attach_paths(paths, window, cx);
+                });
+            });
+        })
+        .detach();
+    }
+
+    // A dialog, a drop and a paste all land here: each file is read once, and one the box cannot
+    // take is named rather than silently dropped.
+    pub(crate) fn attach_paths(
+        &mut self,
+        paths: Vec<PathBuf>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut added = false;
+        let mut refused = None;
+        for path in paths {
+            if self.attachments.len() >= ATTACHMENT_LIMIT {
+                refused = Some(format!("A message carries up to {ATTACHMENT_LIMIT} files."));
+                break;
+            }
+            match stage(&path) {
+                Ok(staged) => {
+                    self.attachments.push(staged);
+                    added = true;
+                }
+                Err(reason) => refused = Some(reason),
+            }
+        }
+        self.notice = refused.map(Into::into);
+        if added {
+            self.keep_draft(cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn attach_image(&mut self, image: &Image, cx: &mut Context<Self>) {
+        if self.attachments.len() >= ATTACHMENT_LIMIT {
+            self.notice = Some(format!("A message carries up to {ATTACHMENT_LIMIT} files.").into());
+            cx.notify();
+            return;
+        }
+        let size = image.bytes.len() as u64;
+        if size > ATTACHMENT_MAX_BYTES {
+            self.notice = Some(
+                format!(
+                    "Pasted image is {}; the limit is {} MB per file.",
+                    kg_core::human_size(size),
+                    ATTACHMENT_MAX_BYTES >> 20
+                )
+                .into(),
+            );
+            cx.notify();
+            return;
+        }
+        let extension = match image.format {
+            ImageFormat::Jpeg => "jpg",
+            ImageFormat::Gif => "gif",
+            ImageFormat::Webp => "webp",
+            ImageFormat::Bmp => "bmp",
+            ImageFormat::Svg => "svg",
+            ImageFormat::Tiff => "tiff",
+            ImageFormat::Ico => "ico",
+            ImageFormat::Pnm => "pnm",
+            ImageFormat::Png => "png",
+        };
+        let mime = mime_of(image.format);
+        let attachment = Attachment::Image {
+            name: format!("Pasted image.{extension}"),
+            mime_type: mime.into(),
+            data: base64::engine::general_purpose::STANDARD.encode(&image.bytes),
+            uri: None,
+        };
+        self.attachments.push(Staged::new(attachment));
+        self.notice = None;
+        self.keep_draft(cx);
+        cx.notify();
+    }
+
+    pub(super) fn remove_attachment(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index < self.attachments.len() {
+            self.attachments.remove(index);
+            self.notice = None;
+            self.keep_draft(cx);
+            cx.notify();
+        }
+    }
+
+    // The clipboard is read before the text area's own paste: a file or an image becomes an
+    // attachment, and plain text still goes to the draft.
+    pub(super) fn paste_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(clipboard) = cx.read_from_clipboard() else {
+            return;
+        };
+        let mut paths = Vec::new();
+        let mut images = Vec::new();
+        for entry in clipboard.entries {
+            match entry {
+                ClipboardEntry::ExternalPaths(files) => paths.extend(files.paths().iter().cloned()),
+                ClipboardEntry::Image(image) => images.push(image),
+                ClipboardEntry::String(_) => {}
+            }
+        }
+        if paths.is_empty() && images.is_empty() {
+            return;
+        }
+        for image in &images {
+            self.attach_image(image, cx);
+        }
+        if !paths.is_empty() {
+            self.attach_paths(paths, window, cx);
+        }
+        cx.stop_propagation();
+    }
+
+    pub(super) fn attachments(&self) -> Vec<Attachment> {
+        self.attachments
+            .iter()
+            .map(|staged| staged.attachment.clone())
+            .collect()
+    }
+
+    pub(super) fn clear_attachments(&mut self, cx: &mut Context<Self>) {
+        self.attachments.clear();
+        self.keep_draft(cx);
+    }
+
+    fn keep_draft(&mut self, cx: &mut Context<Self>) {
+        let text = self.draft(cx);
+        super::draft::keep(&self.thread, text, self.attachments(), cx);
+    }
+
+    pub(super) fn take_drop(
+        &mut self,
+        paths: &ExternalPaths,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let paths = paths.paths().to_vec();
+        if !paths.is_empty() {
+            self.attach_paths(paths, window, cx);
+        }
+    }
+}
+
+fn stage(path: &Path) -> Result<Staged, String> {
+    // The box reads this file now and the prompt reads it later from another folder, so the path
+    // an attachment carries is absolute from the start.
+    let path = std::path::absolute(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let metadata =
+        std::fs::metadata(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    if !metadata.is_file() {
+        return Err(format!("{} is not a file.", path.display()));
+    }
+    let name = path
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or("file")
+        .to_owned();
+    if metadata.len() > ATTACHMENT_MAX_BYTES {
+        return Err(format!(
+            "{name} is {}; the limit is {} MB per file.",
+            kg_core::human_size(metadata.len()),
+            ATTACHMENT_MAX_BYTES >> 20
+        ));
+    }
+    let bytes =
+        std::fs::read(&path).map_err(|error| format!("{name} could not be read: {error}"))?;
+    let attachment = match image_kind(&path) {
+        Some(format) => Attachment::Image {
+            name,
+            mime_type: mime_of(format).into(),
+            data: base64::engine::general_purpose::STANDARD.encode(&bytes),
+            uri: None,
+        },
+        None => Attachment::File {
+            name,
+            uri: path.display().to_string(),
+            mime_type: Some(mime_of_path(&path).into()),
+            size: metadata.len(),
+        },
+    };
+    Ok(Staged::new(attachment))
+}
+
+fn image_kind(path: &Path) -> Option<ImageFormat> {
+    Some(match extension(path).as_str() {
+        "png" => ImageFormat::Png,
+        "jpg" | "jpeg" => ImageFormat::Jpeg,
+        "gif" => ImageFormat::Gif,
+        "webp" => ImageFormat::Webp,
+        "bmp" => ImageFormat::Bmp,
+        "svg" => ImageFormat::Svg,
+        "tif" | "tiff" => ImageFormat::Tiff,
+        "ico" => ImageFormat::Ico,
+        "pnm" => ImageFormat::Pnm,
+        _ => return None,
+    })
+}
+
+fn image_format(attachment: &Attachment) -> Option<ImageFormat> {
+    match attachment {
+        Attachment::Image {
+            name, mime_type, ..
+        } => format_of_mime(mime_type).or_else(|| image_kind(Path::new(name))),
+        Attachment::File { .. } | Attachment::Mention { .. } => None,
+    }
+}
+
+fn format_of_mime(mime: &str) -> Option<ImageFormat> {
+    Some(match mime {
+        "image/png" => ImageFormat::Png,
+        "image/jpeg" => ImageFormat::Jpeg,
+        "image/gif" => ImageFormat::Gif,
+        "image/webp" => ImageFormat::Webp,
+        "image/bmp" => ImageFormat::Bmp,
+        "image/svg+xml" => ImageFormat::Svg,
+        "image/tiff" => ImageFormat::Tiff,
+        "image/x-icon" | "image/vnd.microsoft.icon" => ImageFormat::Ico,
+        "image/x-portable-anymap" => ImageFormat::Pnm,
+        _ => return None,
+    })
+}
+
+fn mime_of(format: ImageFormat) -> &'static str {
+    match format {
+        ImageFormat::Png => "image/png",
+        ImageFormat::Jpeg => "image/jpeg",
+        ImageFormat::Gif => "image/gif",
+        ImageFormat::Webp => "image/webp",
+        ImageFormat::Bmp => "image/bmp",
+        ImageFormat::Svg => "image/svg+xml",
+        ImageFormat::Tiff => "image/tiff",
+        ImageFormat::Ico => "image/x-icon",
+        ImageFormat::Pnm => "image/x-portable-anymap",
+    }
+}
+
+fn mime_of_path(path: &Path) -> &'static str {
+    match extension(path).as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "mp4" | "m4v" => "video/mp4",
+        "mov" => "video/quicktime",
+        "webm" => "video/webm",
+        "pdf" => "application/pdf",
+        "json" => "application/json",
+        "md" | "markdown" => "text/markdown",
+        "csv" => "text/csv",
+        "tsv" => "text/tab-separated-values",
+        "html" | "htm" => "text/html",
+        "txt" | "log" | "rs" | "toml" | "yaml" | "yml" | "js" | "ts" | "tsx" | "jsx" | "py"
+        | "go" | "sh" | "zsh" | "bash" | "c" | "h" | "cpp" | "hpp" | "java" | "rb" | "php"
+        | "css" | "scss" | "sql" | "xml" => "text/plain",
+        _ => "application/octet-stream",
+    }
+}
+
+fn extension(path: &Path) -> String {
+    path.extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The box reads a file where the app runs and the prompt reads it from the thread's folder,
+    // so the path an attachment carries must be absolute or the two reads name different files.
+    #[test]
+    fn a_relative_path_is_staged_as_the_file_the_box_read() {
+        let cwd = std::env::current_dir().unwrap();
+        let folder = tempfile::Builder::new()
+            .prefix("attach-stage-")
+            .tempdir_in(&cwd)
+            .unwrap();
+        let file = folder.path().join("relcheck.txt");
+        std::fs::write(&file, "worktree\n").unwrap();
+        let relative = file.strip_prefix(&cwd).unwrap();
+        let staged = stage(relative).unwrap();
+        let Attachment::File { uri, .. } = staged.attachment else {
+            panic!("a text file is a file attachment");
+        };
+        assert_eq!(Path::new(&uri), std::path::absolute(&file).unwrap());
+    }
+}
