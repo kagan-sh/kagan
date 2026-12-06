@@ -64,7 +64,7 @@ gpui-kit = { git = "https://github.com/kagan-sh/gpui-kit", rev = "c65b50dbfbd94d
 gpui-shell = { git = "https://github.com/kagan-sh/gpui-kit", rev = "c65b50dbfbd94d889dc02a68fc488a93533af8a6", default-features = false, features = ["quickjs", "components"] }
 gpui-webview = { git = "https://github.com/kagan-sh/gpui-kit", rev = "c65b50dbfbd94d889dc02a68fc488a93533af8a6", default-features = false, features = ["gpui-fast"] }
 hex = "=0.4.3"
-interprocess = "=2.4.10"
+interprocess = "=2.4.11"
 keyring-core = "=1.1.0"
 libc = "=0.2.191"
 objc2 = "=0.6.5"
@@ -72,7 +72,7 @@ objc2-app-kit = { version = "=0.3.2", default-features = false }
 objc2-foundation = { version = "=0.3.2", default-features = false }
 rustix = { version = "=1.1.6", features = ["process"] }
 semver = "=1.0.28"
-sha2 = "=0.11.2"
+sha2 = "=0.11.3"
 tempfile = "=3.27.0"
 url = "=2.5.9"
 uuid = { version = "=1.29.3", features = ["v4"] }
