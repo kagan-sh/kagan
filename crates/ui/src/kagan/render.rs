@@ -14,9 +14,9 @@ use gpui_kit::component::resizable::{ResizablePanel, h_resizable, resizable_pane
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, MouseButton, MouseUpEvent,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
-    div, px,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
+    MouseUpEvent, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
+    WeakEntity, Window, div, px,
 };
 use kg_domain::{AutomationOp, Op, ThemeOp};
 
@@ -251,6 +251,16 @@ impl Render for Kagan {
             .on_action(commands::open_sheet)
             .on_action(commands::search_threads)
             .on_action(commands::open_saved_prompts)
+            // A key reaches the root after every control that did not take it. Escape closes the
+            // list or the sheet from wherever the keyboard is, including a section F6 moved it
+            // to, while the card's own binding still runs the keys it has.
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if this.commands.is_none() || event.keystroke.key != "escape" {
+                    return;
+                }
+                this.close_commands(window, cx);
+                cx.stop_propagation();
+            }))
             .on_action(|_: &settings::NextItem, window, cx| window.focus_next(cx))
             .on_action(|_: &settings::PreviousItem, window, cx| window.focus_prev(cx))
             .on_mouse_up(

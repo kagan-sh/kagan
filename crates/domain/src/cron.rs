@@ -34,7 +34,7 @@ impl Field {
             }
             let (body, step) = match part.split_once('/') {
                 Some((body, step)) => {
-                    let step = number(step, name)?;
+                    let step = number(step, name, low, high)?;
                     if step == 0 {
                         return Err(format!("the {name} step must be at least 1"));
                     }
@@ -48,9 +48,12 @@ impl Field {
             let (first, last) = if body == "*" {
                 (low, high)
             } else if let Some((first, last)) = body.split_once('-') {
-                (number(first, name)?, number(last, name)?)
+                (
+                    number(first, name, low, high)?,
+                    number(last, name, low, high)?,
+                )
             } else {
-                let value = number(body, name)?;
+                let value = number(body, name, low, high)?;
                 (value, if step == 1 { value } else { high })
             };
             if !(low..=high).contains(&first) || !(low..=high).contains(&last) {
@@ -87,9 +90,9 @@ impl Field {
     }
 }
 
-fn number(text: &str, name: &str) -> Result<u8, String> {
+fn number(text: &str, name: &str, low: u8, high: u8) -> Result<u8, String> {
     text.parse::<u8>()
-        .map_err(|_| format!("the {name} field needs a number from 0 to 59"))
+        .map_err(|_| format!("the {name} field needs a number from {low} to {high}"))
 }
 
 fn range_bits(low: u8, high: u8) -> u64 {
@@ -186,5 +189,9 @@ mod tests {
             let error = Cron::parse(expression).unwrap_err();
             assert!(error.contains(field), "{expression:?}: {error}");
         }
+        assert_eq!(
+            Cron::parse("0 999 * * *").unwrap_err(),
+            "the hour field needs a number from 0 to 23"
+        );
     }
 }

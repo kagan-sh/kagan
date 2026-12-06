@@ -399,6 +399,52 @@ fn a_saved_fixed_key_is_not_bound_and_its_row_says_why(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+fn the_reset_all_hint_names_the_control_a_plugin_row_draws(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-keyboard");
+    assert_eq!(
+        label(cx, window, "setting-row-keymap-reset-note"),
+        "Drop every saved built-in key and use the defaults. A plugin command's key is changed or removed on its own row."
+    );
+}
+
+// Two rows that both saved a fixed key are both unbound, so neither may print the "deeper surface
+// wins" note: their bound defaults do not overlap.
+#[gpui_kit::test]
+fn a_saved_fixed_key_prints_no_shadow_note(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let quit = FIXED_KEYS
+        .iter()
+        .find(|key| key.name == "Quit kagan")
+        .expect("Quit is a fixed key");
+    let chord = quit.chord(KeyPlatform::host());
+    std::fs::write(
+        data.path().join("keymap.json"),
+        serde_json::json!({
+            "version": 1,
+            "bindings": {
+                "window": { "OpenCommandList": chord },
+                "saved-prompts": { "NewSavedPrompt": chord }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    cx.update(|cx| kg_core::Workspace::global(cx).update(cx, kg_core::Workspace::reload_keymap));
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-keyboard");
+    click(cx, window, "shortcut-NewSavedPrompt");
+    assert_eq!(
+        label(cx, window, "setting-row-NewSavedPrompt-note"),
+        format!(
+            "{} belongs to Quit kagan, a fixed system key.",
+            super::keycap(chord)
+        )
+    );
+}
+
+#[gpui_kit::test]
 fn a_saved_prompt_key_cannot_take_a_fixed_key(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     click(cx, window, "settings-gear");

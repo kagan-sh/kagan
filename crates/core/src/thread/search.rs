@@ -47,19 +47,20 @@ pub(crate) fn search(
             })
             .map_err(closed)?;
         let mut found = Vec::new();
+        let all = needle.is_empty();
         for (thread, lines) in threads {
             if found.len() == limit {
                 break;
             }
             let snippet = match lines {
-                Some(lines) => {
+                Some(lines) if !all => {
                     let needle = needle.clone();
                     cx.background_spawn(async move { find(&lines, &needle) })
                         .await
                 }
-                None => None,
+                _ => None,
             };
-            if snippet.is_none() && !fold(&thread.title).contains(&needle) {
+            if !all && snippet.is_none() && !fold(&thread.title).contains(&needle) {
                 continue;
             }
             let project = projects
