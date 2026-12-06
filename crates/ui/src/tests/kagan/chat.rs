@@ -2345,6 +2345,19 @@ fn a_mark_and_its_target_leave_the_thumb_alone(cx: &mut TestAppContext) {
 fn a_press_on_the_thumb_still_drags_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = show_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-message-49"));
+    let scroller = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            kagan
+                .read(cx)
+                .chat_view()
+                .expect("chat")
+                .read(cx)
+                .scroller_state(cx)
+        })
+    };
+    // The transcript is longer than the panel, so the tail settles on a real row, above the last.
+    wait_until(cx, |cx| scroller(cx).1 < scroller(cx).0);
+    let (count, tail, _) = scroller(cx);
     let track = bounds_of(cx, window, "chat-ticks");
     // At the tail the thumb's bottom sits on the track's bottom. Press at the thumb's centre, 6 px
     // in from the panel edge, and drag it up: a press that moves is the kit's drag, not a mark's.
@@ -2362,19 +2375,13 @@ fn a_press_on_the_thumb_still_drags_it(cx: &mut TestAppContext) {
     );
     drag_to(cx, window, to);
     release(cx, window, to, 1, gpui_kit::Modifiers::default());
-    let (_, top, _) = cx.update(|cx| {
-        kagan
-            .read(cx)
-            .chat_view()
-            .expect("chat")
-            .read(cx)
-            .scroller_state(cx)
-    });
-    // A drag moves the transcript partway; a mark's click would take its row to the top, and a
-    // stray track click would leave the tail where it was.
+    let (_, top, scrolled_up) = scroller(cx);
+    // A drag moves the transcript partway up from the tail: a mark's click would leave the newest
+    // turn's row at the top, and a stray track click would leave the tail where it was. Compare
+    // rows against the tail rather than a fixed band, because row heights differ by platform.
     assert!(
-        (20..41).contains(&top),
-        "the thumb's drag left row {top} at the top, not the tail or a mark's row"
+        scrolled_up && top > 0 && top < tail,
+        "the thumb's drag left row {top} of {count} at the top, not partway up from the tail's row {tail}"
     );
 }
 
