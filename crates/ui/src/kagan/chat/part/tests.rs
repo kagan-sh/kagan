@@ -279,7 +279,7 @@ fn a_read_row_counts_the_output_it_received() {
         panic!("the read");
     };
     assert_eq!(
-        kind::meta(&WorkKind::Read, tool).as_deref(),
+        kind::meta(&WorkKind::Read, tool, None).as_deref(),
         Some("1 s · 3 lines"),
         "the row counts the lines it was given, fence and all taken off"
     );

@@ -194,9 +194,9 @@ fn a_commands_title_is_one_line() {
 fn a_row_shows_a_span_only_once_it_has_run() {
     let mut row = tool(None, ToolKind::Execute, "cargo t", serde_json::json!({}));
     row.call.status = Some(ToolStatus::Pending);
-    assert_eq!(meta(&WorkKind::Execute, &row), None);
+    assert_eq!(meta(&WorkKind::Execute, &row, None), None);
     row.call.status = Some(ToolStatus::InProgress);
-    assert_eq!(meta(&WorkKind::Execute, &row).as_deref(), Some("1 s"));
+    assert_eq!(meta(&WorkKind::Execute, &row, None).as_deref(), Some("1 s"));
 }
 
 #[test]
@@ -226,7 +226,10 @@ fn a_fenced_output_still_names_its_exit() {
         serde_json::json!({"command": "ls"}),
     );
     row.call.output = Some("```console\none\nexit code 0\n```".into());
-    assert_eq!(meta(&WorkKind::Execute, &row), Some("1 s · exit 0".into()));
+    assert_eq!(
+        meta(&WorkKind::Execute, &row, None),
+        Some("1 s · exit 0".into())
+    );
 }
 
 #[test]

@@ -38,6 +38,10 @@ pub(super) fn message_view(
         div()
             .id(work::named("message-words", id))
             .ui_container()
+            // The column sizes this box to the bubble's width, never to the paragraph's longest
+            // line: a width only the content decides would let a long line paint past the bubble.
+            .w_full()
+            .min_w_0()
             .type_body(cx)
             .line_height(relative(1.5))
             .text_color(cx.theme().foreground)
@@ -90,6 +94,8 @@ pub(super) fn message_view(
     let body = if user {
         v_flex().items_end().gap_1().child(
             div()
+                .id(work::named("message-bubble", id))
+                .ui_container()
                 .max_w(relative(0.8))
                 .bg(cx.theme().secondary)
                 .rounded(px(crate::theme::radius_lg(cx)))

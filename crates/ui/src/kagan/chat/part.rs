@@ -138,12 +138,19 @@ impl ToolRow {
             )
     }
 
-    pub(super) fn span(&self) -> Option<Duration> {
-        if self.stage() == ToolStage::Waiting {
-            return None;
+    pub(super) fn span(&self, now: Option<Timestamp>) -> Option<Duration> {
+        match self.stage() {
+            ToolStage::Waiting => None,
+            // A running step has no end event yet, so its time counts to the clock the view saw.
+            ToolStage::Running => Some(kind::span_of(
+                self.from,
+                self.to.max(now.unwrap_or(self.to)),
+            )),
+            ToolStage::Settled => {
+                let span = kind::span_of(self.from, self.to);
+                (!span.is_zero()).then_some(span)
+            }
         }
-        let span = super::kind::span_of(self.from, self.to);
-        (!span.is_zero()).then_some(span)
     }
 }
 
@@ -692,6 +699,18 @@ impl Transcript {
             Some(RowKind::Turn(turn)) => turn.state == GroupState::Open,
             _ => false,
         }
+    }
+
+    // Whether a row shows a time that is still counting: a running step or the group of a turn
+    // that is still open. A waiting step has no time yet and a finished one keeps the time it
+    // took, so neither counts. The view says whether the thread can still answer, because a
+    // group or a step a stopped thread left open is over.
+    pub(super) fn ticking(&self) -> bool {
+        self.rows.iter().any(|row| match &row.kind {
+            RowKind::Work(tool) => tool.stage() == ToolStage::Running,
+            RowKind::Turn(turn) => turn.state == GroupState::Open,
+            _ => false,
+        })
     }
 
     pub(super) fn auto_open(&self, index: usize, answering: bool) -> bool {
