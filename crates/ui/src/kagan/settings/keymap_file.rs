@@ -87,7 +87,7 @@ pub(super) fn group(window: &mut Window, cx: &mut Context<Kagan>) -> Group {
         row(
             "keymap-reset",
             "Reset all keys",
-            "Drop every saved built-in key and use the defaults. A plugin command's key is reset on its own row.",
+            "Drop every saved built-in key and use the defaults. A plugin command's key is changed or removed on its own row.",
             reset,
         ),
         row(
