@@ -49,6 +49,7 @@ it, and Ctrl alone goes to the terminal program except the few chords the window
 | Cmd+Alt+V | Ctrl+Shift+K, V | Use built-in review | The window |
 | Cmd+Alt+N | Ctrl+Shift+K, N | Use built-in chat | The window |
 | Cmd+Shift+P | Ctrl+Shift+P | Command list | The window |
+| Cmd+/ | Ctrl+Shift+/ | Shortcut sheet | The window |
 | Cmd+Shift+F | Ctrl+Shift+F | Search threads… | The window |
 | Cmd+Shift+I | Ctrl+Shift+I | Saved prompts | The window |
 | Cmd+T | Ctrl+Shift+T | New terminal | The window |
@@ -117,6 +118,10 @@ review, a chat, the new-thread form and the saved prompts list can each use the 
 command's key is stored with its plugin instead. kagan reads the file again when it changes, so an
 edit lands without a restart. The file starts at [`keymap.example.json`](keymap.example.json): copy
 it into your data folder as `keymap.json` to import it.
+
+The shortcut sheet, from its row above, lists every key grouped by where it applies and is
+read-only; typing narrows it by name or by key, and Escape closes it. The welcome screen
+prints the command list's and the shortcut sheet's keys while no thread is open.
 
 Settings → Keyboard groups a row by where it applies. A window key can fire while a panel is open; a
 panel key wins while that panel has the keyboard. A key another action already holds in the same

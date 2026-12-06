@@ -34,7 +34,7 @@ theme: `kg theme get`, `kg theme set`, `kg theme new`, `kg theme folder`.
 
 settings: `kg settings open`, `kg settings plugins`, `kg settings project`.
 
-window: `kg window about`, `kg window hide`, `kg window hide-others`, `kg window show-all`, `kg window quit`, `kg window minimize`, `kg window zoom`, `kg window close`, `kg window next-thread`, `kg window previous-thread`, `kg window thread`, `kg window next-thread-needing-you`, `kg window previous-thread-needing-you`, `kg window focus-terminal`, `kg window toggle-review-wrap`, `kg window toggle-activity-log`, `kg window command-list`, `kg window search-threads`, `kg window saved-prompts`, `kg window next-terminal`, `kg window previous-terminal`, `kg window open-local-link`.
+window: `kg window about`, `kg window hide`, `kg window hide-others`, `kg window show-all`, `kg window quit`, `kg window minimize`, `kg window zoom`, `kg window close`, `kg window next-thread`, `kg window previous-thread`, `kg window thread`, `kg window next-thread-needing-you`, `kg window previous-thread-needing-you`, `kg window focus-terminal`, `kg window toggle-review-wrap`, `kg window toggle-activity-log`, `kg window command-list`, `kg window shortcut-sheet`, `kg window search-threads`, `kg window saved-prompts`, `kg window next-terminal`, `kg window previous-terminal`, `kg window open-local-link`.
 
 surface: `kg surface list`, `kg surface threads`, `kg surface open`, `kg surface close`.
 

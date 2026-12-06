@@ -271,6 +271,7 @@ fn shortcut_row(
         .is_some_and(|(recording, _)| *recording == action);
     let control = controls(kagan, shortcut, &action, recording, window, cx);
     let mut row = row(&shortcut.id, &shortcut.title, &notes.join(" "), control);
+    row.keywords = crate::kagan::controls::search_words(&shortcut.keys).into();
     if fault.is_some()
         || shortcut.fixed.is_some()
         || refused.iter().any(|refused| refused.action == action)

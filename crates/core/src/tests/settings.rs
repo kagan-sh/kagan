@@ -183,6 +183,31 @@ async fn a_shortcut_is_saved_in_the_keymap_file(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn the_example_keymap_in_the_book_imports(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let example =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../book/src/keymap.example.json");
+    op(
+        Op::Keymap(KeymapOp::Import {
+            file: Some(example),
+            force: false,
+        }),
+        cx,
+    )
+    .await
+    .expect("the book's example keymap imports");
+    let binding = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .keymap()
+            .binding("NextHunk")
+            .map(str::to_owned)
+    });
+    assert_eq!(binding.as_deref(), Some("] c"));
+    assert!(fixture.dir.path().join("keymap.json").exists());
+}
+
+#[gpui_kit::test]
 async fn the_old_settings_map_migrates_to_the_file_once(cx: &mut TestAppContext) {
     let fixture = Fixture::seeded(cx, |store| {
         store

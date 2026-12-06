@@ -204,6 +204,28 @@ fn a_result_in_a_lower_group_scrolls_into_view(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn search_finds_a_keyboard_row_by_its_key(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-search");
+    let key = if cfg!(target_os = "macos") {
+        "cmd-shift-j"
+    } else {
+        "ctrl-shift-j"
+    };
+    cx.simulate_input(window, key);
+    cx.run_until_parked();
+    assert!(present(cx, window, "settings-result-shortcuts-window-0"));
+    click(cx, window, "settings-result-shortcuts-window-0");
+    cx.run_until_parked();
+    assert_eq!(
+        selected_of(cx, window, "settings-section-keyboard"),
+        Some(true)
+    );
+    assert!(present(cx, window, "setting-row-NextThreadNeedingYou"));
+}
+
+#[gpui_kit::test]
 fn the_chosen_section_is_kept_when_settings_reopens(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     click(cx, window, "settings-gear");

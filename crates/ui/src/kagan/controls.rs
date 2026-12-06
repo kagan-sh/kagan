@@ -251,6 +251,38 @@ pub(super) fn keys_text<'a>(strokes: impl IntoIterator<Item = &'a Keystroke>) ->
         .join(" ")
 }
 
+// The same keys as a person might type them into a search box: the displayed caps, and each
+// chord spelled with words, joined by a dash or a space.
+pub(super) fn search_words(strokes: &[Keystroke]) -> String {
+    let mut words = String::new();
+    for key in strokes {
+        let mut parts: Vec<&str> = Vec::new();
+        if key.modifiers.platform {
+            parts.push(if cfg!(target_os = "macos") {
+                "cmd"
+            } else {
+                "win"
+            });
+        }
+        if key.modifiers.control {
+            parts.push("ctrl");
+        }
+        if key.modifiers.alt {
+            parts.push("alt");
+        }
+        if key.modifiers.shift {
+            parts.push("shift");
+        }
+        parts.push(&key.key);
+        words.push_str(&parts.join("-"));
+        words.push(' ');
+        words.push_str(&parts.join(" "));
+        words.push(' ');
+    }
+    words.push_str(&keys_text(strokes));
+    words
+}
+
 pub(super) fn tip(label: &str, action: &dyn Action, cx: &App) -> String {
     let keys = bound_keys(action, cx);
     if keys.is_empty() {
