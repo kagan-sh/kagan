@@ -25,7 +25,7 @@ const WIDTH: f32 = 380.;
 const PLAIN: Duration = Duration::from_secs(5);
 const UNDO: Duration = Duration::from_secs(10);
 const ACTION: Duration = Duration::from_secs(8);
-const FADE: Duration = Duration::from_millis(140);
+const SETTLE: Duration = Duration::from_millis(140);
 
 #[derive(Clone)]
 pub(super) struct Toast {
@@ -181,6 +181,7 @@ impl Kagan {
             }
             return;
         }
+        self.toasts.back = None;
         let ids: Vec<u64> = self
             .toasts
             .shown
@@ -402,7 +403,7 @@ impl Kagan {
         }
         card.with_animation(
             ElementId::NamedInteger("toast-in".into(), id),
-            Animation::new(FADE).with_easing(ease_in_out),
+            Animation::new(SETTLE).with_easing(ease_in_out),
             |card, delta| card.mt(px(4. * (1. - delta))),
         )
         .into_any_element()
