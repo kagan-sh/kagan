@@ -158,20 +158,54 @@ pub(crate) fn locate(
     })
 }
 
+/// Reads each known agent's `--version`, once per app run: the probes run at the same time, so
+/// one slow agent no longer adds up to the picker's whole wait, and a later open is instant.
 pub(crate) fn versions(list: &mut ProgramList) {
+    let mut cached = versions_cache()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let missing: Vec<PathBuf> = list
+        .programs
+        .iter()
+        .filter(|program| program.source == ProgramSource::Known)
+        .filter_map(|program| program.path.clone())
+        .filter(|path| !cached.contains_key(path))
+        .collect();
+    let probed: Vec<(PathBuf, Option<String>)> = std::thread::scope(|scope| {
+        let probes: Vec<_> = missing
+            .iter()
+            .map(|path| scope.spawn(move || (path.clone(), version_of(path))))
+            .collect();
+        probes
+            .into_iter()
+            .filter_map(|probe| probe.join().ok())
+            .collect()
+    });
+    cached.extend(probed);
     for program in &mut list.programs {
-        if program.source != ProgramSource::Known {
-            continue;
-        }
-        if let Some(path) = &program.path {
-            let mut command = std::process::Command::new(path);
-            command.arg("--version");
-            program.version = kg_process::capture(command, VERSION_LIMIT, || false)
-                .ok()
-                .filter(|output| output.code == 0)
-                .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned());
+        if program.source == ProgramSource::Known
+            && let Some(version) = program.path.as_ref().and_then(|path| cached.get(path))
+        {
+            program.version = version.clone();
         }
     }
+}
+
+fn version_of(path: &Path) -> Option<String> {
+    let mut command = std::process::Command::new(path);
+    command.arg("--version");
+    kg_process::capture(command, VERSION_LIMIT, || false)
+        .ok()
+        .filter(|output| output.code == 0)
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+fn versions_cache() -> &'static std::sync::Mutex<std::collections::BTreeMap<PathBuf, Option<String>>>
+{
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::BTreeMap<PathBuf, Option<String>>>,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::BTreeMap::new()))
 }
 
 fn shell_variable() -> &'static str {
