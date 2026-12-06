@@ -1790,7 +1790,7 @@ fn a_chats_permission_does_not_open_the_questions_pane(cx: &mut TestAppContext) 
 fn a_chats_question_replaces_the_prompt_box_and_the_pane_keeps_out_of_its_way(
     cx: &mut TestAppContext,
 ) {
-    let (_kagan, window, data) = open(cx);
+    let (kagan, window, data) = open(cx);
     set_preference(cx, "main.right-sidebar", serde_json::json!(false));
     let id = seed_thread(data.path(), Vec::new());
     reveal(cx, window, &id);
@@ -1826,6 +1826,48 @@ fn a_chats_question_replaces_the_prompt_box_and_the_pane_keeps_out_of_its_way(
     );
     assert!(shows(cx, window, &format!("ask-question-{}", asked.0)));
     assert!(!shows(cx, window, &format!("question-{}", asked.0)));
+    // The card is the one place to answer, so the pane does not open to an empty Questions body.
+    assert!(
+        !cx.update(|cx| kagan.read(cx).right_open()),
+        "the question does not open the pane"
+    );
+    assert!(!shows(cx, window, "needs-you-body"));
+}
+
+// The pane is already open: a chat question leaves the tab it is on alone, rather than selecting
+// Questions, which would draw an empty body because the card is docked in the composer.
+#[gpui_kit::test]
+fn a_chats_question_keeps_an_open_pane_off_an_empty_questions_tab(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "right-tab-bar"));
+    assert!(!shows(cx, window, "needs-you-body"), "Changes leads");
+    let _asked = cx.update(|cx| {
+        kg_core::Workspace::dispatch(
+            kg_domain::Op::Thread(kg_domain::ThreadOp::Ask {
+                id: id.clone(),
+                title: "Ship it?".into(),
+                options: permission_options(),
+                describe: Vec::new(),
+                other: false,
+                fields: Some(Vec::new()),
+            }),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let asked = pending(cx, &id)
+        .first()
+        .expect("the question waits")
+        .id
+        .clone();
+    wait_until(cx, |cx| shows(cx, window, &format!("ask-card-{}", asked.0)));
+    assert!(
+        !shows(cx, window, "needs-you"),
+        "the pane has nothing to list"
+    );
+    assert!(!shows(cx, window, "needs-you-body"));
 }
 
 #[gpui_kit::test]

@@ -38,7 +38,7 @@ impl Tab {
 
     pub(in crate::kagan) fn available(&self, kagan: &Kagan, cx: &App) -> bool {
         match self {
-            Self::Questions => kagan.waiting_count(cx) > 0,
+            Self::Questions => kagan.pane_count(cx) > 0,
             Self::Changes | Self::Details => kagan.thread_visible(cx),
             Self::Browser => kagan.tabs.browser && kagan.thread_visible(cx),
             Self::Preview => kagan.tabs.preview.is_some() && kagan.thread_visible(cx),
@@ -109,7 +109,7 @@ impl Kagan {
     }
 
     pub(in crate::kagan) fn default_right_tab(&self, cx: &App) -> Option<Tab> {
-        if self.waiting_count(cx) > 0 {
+        if self.pane_count(cx) > 0 {
             return Some(Tab::Questions);
         }
         if self.thread_visible(cx) {
