@@ -3274,6 +3274,35 @@ fn a_risky_mode_picked_from_the_keyboard_hands_the_chip_back(cx: &mut TestAppCon
     );
 }
 
+// The card belongs to its chip: a stopped agent takes the chip, so the card goes with it and the
+// draft takes the keyboard back instead of leaving a row no trigger opened.
+#[gpui_kit::test]
+fn stopping_the_agent_closes_the_mode_card(cx: &mut TestAppContext) {
+    let (kagan, window, _data) =
+        show_running_chat(cx, vec![mode("auto", &[("auto", "Auto"), ("ask", "Ask")])]);
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    click(cx, window, "chat-prompt");
+    for _ in 0..2 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-mode-menu"));
+    let id = cx
+        .update(|cx| kagan.read(cx).shown_thread(cx))
+        .expect("a shown thread");
+    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Stop { id }), cx));
+    cx.foreground_executor().block_test(task).unwrap();
+    cx.run_until_parked();
+    wait_until(cx, |cx| !shows(cx, window, "chat-mode-menu"));
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("chat-prompt"),
+        "the draft did not take the keyboard back"
+    );
+}
+
 // The card stays inside the window and follows the row it focuses: an agent may advertise more
 // modes than fit, and a row the keyboard reaches must be the row a person can see.
 #[gpui_kit::test]

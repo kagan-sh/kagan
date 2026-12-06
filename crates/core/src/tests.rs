@@ -979,6 +979,42 @@ async fn an_ask_refuses_an_option_named_other(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 #[cfg(unix)]
+async fn an_ask_refuses_an_option_named_cancel(cx: &mut TestAppContext) {
+    let (_fixture, id) = sleeping(cx).await;
+    let error = op(
+        Op::Thread(ThreadOp::Ask {
+            id,
+            title: "Pick a path".into(),
+            options: vec![
+                InteractionOption {
+                    id: "cancel".into(),
+                    label: "The literal cancel option".into(),
+                    description: None,
+                    role: None,
+                },
+                InteractionOption {
+                    id: "right".into(),
+                    label: "Right".into(),
+                    description: None,
+                    role: None,
+                },
+            ],
+            describe: Vec::new(),
+            other: false,
+            fields: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("reserved for the card's Cancel"),
+        "{error}"
+    );
+}
+
+#[gpui_kit::test]
+#[cfg(unix)]
 async fn a_cancel_for_another_thread_is_refused(cx: &mut TestAppContext) {
     let (fixture, id) = sleeping(cx).await;
     let OpResult::Thread(second) = op(fixture.run(r#"/bin/sh -c "sleep 30""#), cx)

@@ -2331,6 +2331,40 @@ async fn a_chat_parent_hears_its_child_ask_with_the_title(cx: &mut TestAppContex
         .unwrap();
 }
 
+// A notice lands in a chat parent's Markdown, so a title reaches it as plain words, cut at 40.
+#[gpui_kit::test]
+async fn a_child_title_reaches_a_chat_parent_as_plain_words(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let parent_agent = Agent::new(&["ses_push_plain_parent"], &[]);
+    let parent = started(&fixture, &parent_agent, cx).await;
+    let agent = Agent::new(&["ses_push_plain_child"], &[turn(&["hi"], "end_turn")]);
+    let child = under(&fixture, &agent, &parent, false, cx).await;
+    op(
+        Op::Thread(ThreadOp::Rename {
+            id: child.clone(),
+            title: "# Shipped **the** fix and the rest of a title that is far too long".into(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    send(&child, "hi", cx).await;
+    wait_for(&child, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let kinds = wait_for(&parent, told, cx).await;
+    let said = kagan_said(&kinds);
+    assert!(
+        said[0].contains("Child \"Shipped the fix and the rest of a title\""),
+        "{said:?}"
+    );
+    assert!(
+        !said[0].contains("far too long"),
+        "the title is not capped: {said:?}"
+    );
+    for id in [child, parent] {
+        op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+    }
+}
+
 #[gpui_kit::test]
 async fn a_stop_and_a_quiet_child_send_a_chat_parent_nothing(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;

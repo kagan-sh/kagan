@@ -22,24 +22,26 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108218 (+12090) with the combine fix round: one pane predicate for a question's chat, the idempotent and appended automations rebuild, and the four tests that hold them.
 # Cost: the chord-rule fix adds 14 product lines on top of the merged 108218 (108232): one helper that reads a chord's `secondary` and `primary` for the machine, and its use in the save path, the collision check and the window's binding. Decision 361 records it.
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
+# Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 108246
+# Cost: product Rust went from main's 108403 to 108424 (+21): a message's time and Copy overlay the row so they take no height, and one guard moves a chat group's end. `crates/ui/src/kagan/chat/part.rs` is listed at 858. Decision 365 records it.
+ceiling 108424
 allow_expect 12
 crates/plugins/src/runtime/ui_host.rs 630
-crates/ui/src/theme/catalog.rs 642
+crates/ui/src/theme/catalog.rs 737
 crates/ui/src/kagan/chat.rs 962
 crates/domain/src/event.rs 627
 crates/domain/src/op/thread.rs 614
-crates/ui/src/kagan/chat/part.rs 855
+crates/ui/src/kagan/chat/part.rs 858
 crates/ui/src/kagan/chat/attach.rs 867
 crates/ui/src/kagan/chat/mode.rs 709
-crates/ui/src/kagan/threads.rs 617
+crates/ui/src/kagan/threads.rs 619
 crates/ui/src/kagan/ask_card.rs 662
 crates/ui/src/kagan/shown.rs 613
-crates/ui/src/kagan/commands.rs 622
+crates/ui/src/kagan/commands.rs 646
 crates/ui/src/kagan/chat/option_menu.rs 824
-crates/ui/src/kagan/chat/composer.rs 726
-crates/ui/src/kagan/automations/mod.rs 638
+crates/ui/src/kagan/chat/composer.rs 733
+crates/ui/src/kagan/automations/mod.rs 639
 # Cost: product Rust went from main's 92570 to 93081 (+511): the full-QA round's 18 screen fixes and the plugin log's own module. Decision 291 records it.
 # Cost: product Rust went from main's 92570 to 93151 (+581): review round 1's tab release word, the review's sized focus area with its scrolling cursor, the shared mono column model and Preview's per-line fade. Decision 291 records it.
 # Cost: the chat refine pass went from the merged 95619 to 95679 (+60): a tool row keeps the output line count and the diff body it used to read whole on every frame, from one diff pass. Decision 302 records it.
@@ -47,7 +49,7 @@ crates/ui/src/kagan/automations/mod.rs 638
 # Cost: product Rust went from main's 95754 to 95857 (+103): the Linux Browser asks a page for its address again while the view is idle, until the load commits or a newer address replaces it, and the page reports its requests, its commit and its navigations in flight. Decision 164 records it.
 # Cost: product Rust went from main's 95768 to 96014 (+246): the fieldless skill Start and its event, the shared build-thread start that the plugin entry now calls, the Skills page's new-skill row and first message, the creator skill's project and finish lines, and the review rounds' one-line prompt, Escape focus, row heights, copy, escape-over-detail with the keyboard back in the box, the row's one filled button, and the one-Create-at-a-time guard. Decision 315 records it.
 crates/core/src/thread/acp/client.rs 623
-crates/core/src/thread/interaction.rs 696
+crates/core/src/thread/interaction.rs 705
 crates/core/src/thread/acp/mod.rs 772
 # Cost: the pickers lane adds 1443 product lines on top of the merged 96014 (97457), with its own command events, the thread's file list, the two prompt lists and their keys, the mention reader, the message's file chip, the rows' groups and marks, the scroll, the whole-token pick, the thread, project and folder targets of a mention, and the tests that hold them. Decision 316 records it.
 # Cost: the scroll-map lane adds 161 product lines on top of the merged 97457 (97618), with the marks on the bar's track, their merged bands, the track height kept from the rows' prepaint, the quiet rest that reveals after a scroll, the measured 12-point band, and the tests that hold them. Decision 317 records it.
@@ -80,3 +82,5 @@ crates/core/src/thread/acp/mod.rs 772
 # Cost: the combine 5 review round closes the chat's card or list when the command list or the sheet takes the keyboard: 22 product lines on top of the merged 103862 (103884), `close_panels` and its one call; `chat.rs` is listed at 933 and `commands.rs` at 616. Decision 349 records it.
 # Cost: product Rust went from main's 96128 to 108199 (+12071) with the ask card, the toast placement and the automations page merged into the release: the blocking ask and its docked card, the toast's measured band, the automations page and form, and the tests that hold them. Decision 350 records it.
 # Cost: the automations lane adds a page, its time and its runs: 2717 product lines on top of the merged 105482 (108199), the form, the list, the history, the scheduler and its migrations, with `crates/ui/src/kagan/automations/mod.rs` listed at 638. Decisions 355 to 358 record it.
+# Cost: product Rust went from main's 108241 to 108333 (+92): the terminal's Nerd Font fallbacks, chosen from the installed families, and the tests that hold the icon's font and its one-cell width. `crates/ui/src/theme/catalog.rs` is listed at 737. Decision 363 records it.
+# Cost: the termicons polish builds the icon list once and proves it in CI: 12 product lines on top of the merged 108333 (108345). Decision 363 records it.
