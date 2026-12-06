@@ -85,19 +85,39 @@ pub(crate) fn shell_name(name: &str) -> Result<(), String> {
     }
 }
 
-/// A name a person may set: a shell name that kagan does not set itself. kagan sets `KG_*` and
-/// `PATH`, on any system, so a case that differs does not get past the check.
+/// Why kagan does not give a program this variable: kagan sets it, or the loader, a shell or git
+/// would run code from it before the program starts. `None` when the name may be set.
+#[must_use]
+pub fn refused_env_name(name: &str) -> Option<String> {
+    let upper = name.to_ascii_uppercase();
+    if upper.starts_with("KG_") || upper == "PATH" {
+        return Some("kagan sets KG_* names and PATH, so those cannot be set".into());
+    }
+    if upper.starts_with("LD_") || upper.starts_with("DYLD_") {
+        return Some(format!(
+            "{name} changes what the loader runs, so kagan refuses it"
+        ));
+    }
+    if matches!(
+        upper.as_str(),
+        "BASH_ENV" | "ENV" | "GIT_EXEC_PATH" | "GIT_SSH_COMMAND"
+    ) {
+        return Some(format!(
+            "{name} runs a command before the program starts, so kagan refuses it"
+        ));
+    }
+    None
+}
+
+/// A name a person may set: a shell name that kagan does not set itself and that cannot make a
+/// later program run other code.
 ///
 /// # Errors
 ///
-/// Returns the reason when the name is not a shell name, or kagan sets it.
+/// Returns the reason when the name is not a shell name, kagan sets it, or it is refused.
 pub(crate) fn variable_name(name: &str) -> Result<(), String> {
     shell_name(name)?;
-    let upper = name.to_ascii_uppercase();
-    if upper.starts_with("KG_") || upper == "PATH" {
-        return Err("kagan sets KG_* names and PATH, so those cannot be set".into());
-    }
-    Ok(())
+    refused_env_name(name).map_or(Ok(()), Err)
 }
 
 /// A value kept for a variable: not empty, one line, and at most [`ENV_VALUE_MAX_BYTES`].

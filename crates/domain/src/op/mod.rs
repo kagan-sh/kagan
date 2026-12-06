@@ -50,7 +50,7 @@ pub use check::check;
 pub use config::ConfigOp;
 pub use diagnostics::DiagnosticsOp;
 pub use diff::{DiffOp, DiffQuery, DiffScope};
-pub use env::EnvOp;
+pub use env::{EnvOp, refused_env_name};
 pub use environment::{
     BranchList, EnvironmentOp, EnvironmentSpec, FOLDER_IN_USE, PinnedSetup, ProjectBranch,
     SetupFile,

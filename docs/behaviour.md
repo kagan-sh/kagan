@@ -350,7 +350,7 @@ A project is a named body of work, usually one repository, with one folder on th
 
 ## Env
 
-An environment variable is a name and a value that every program kagan starts gets: the global ones, and the ones set for one project, which win [decision 220]. A program started before a change keeps what it had. Setup and teardown scripts (`.kagan/setup`, `.kagan/teardown`) get the same variables, global then project [decision 220].
+An environment variable is a name and a value that every program kagan starts gets: the global ones, and the ones set for one project, which win [decision 220]. A name the dynamic loader, a shell's startup file or git would run code from is refused, and a value with such a name that was stored before is not given to a program [decision 365]. A program started before a change keeps what it had. Setup and teardown scripts (`.kagan/setup`, `.kagan/teardown`) get the same variables, global then project [decision 220].
 
 ### `List`
 
@@ -359,7 +359,7 @@ An environment variable is a name and a value that every program kagan starts ge
 
 ### `Set`
 
-- **Allowed when**: the name is a shell name that does not start with `KG_` and is not `PATH`, in any case. The value is one line, not empty, and at most 1024 bytes. `--project` names a live project [op/] [decision 220].
+- **Allowed when**: the name is a shell name that does not start with `KG_` and is not `PATH`, in any case, and does not start with `LD_` or `DYLD_`, is not `BASH_ENV` or `ENV`, and is not `GIT_SSH_COMMAND` or `GIT_EXEC_PATH`. The value is one line, not empty, and at most 1024 bytes. `--project` names a live project [op/] [decisions 220 and 365].
 - **Changes**: stores the value under that name, replacing one that was there [decision 220]. The value comes from stdin, or from a prompt that does not show it, never from the command line [book:cli].
 - **Refused when**: a name or value that breaks the rules above — `invalid`, and the message never repeats the value [decision 220]. A request that names a thread (kagan's own terminals do) — `invalid`, which points to Settings [decision 220]. A missing project — `not-found` [op/].
 
