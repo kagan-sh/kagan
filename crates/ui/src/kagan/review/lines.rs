@@ -159,10 +159,7 @@ impl Kagan {
         let background = color.map(|color| color.opacity(0.10));
         let width = line_width(&line.text, cx);
         let wrap = self.layout.review.wrap;
-        // A line has one comment target: its canonical side. The other half of a side-by-side
-        // unchanged row draws its number and takes no comment, so no note can land where only
-        // the two-column view could draw it.
-        let commentable = line_key(line) == Some((side, number));
+        let commentable = owns_comment(line, side, number);
         let mut row = h_flex()
             .when(!wrap, |row| row.min_w(width))
             .when(wrap, |row| row.w_full().min_w_0())
@@ -289,6 +286,17 @@ pub(super) fn line_key(line: &kg_domain::DiffLine) -> Option<(kg_domain::DiffSid
             line.new.map(|number| (kg_domain::DiffSide::New, number))
         }
     }
+}
+
+// A line has one comment target: its canonical side. The other half of a side-by-side unchanged
+// row draws the number and takes no comment, so no note lands where only the two-column view
+// could draw it.
+pub(super) fn owns_comment(
+    line: &kg_domain::DiffLine,
+    side: kg_domain::DiffSide,
+    number: u32,
+) -> bool {
+    line_key(line) == Some((side, number))
 }
 
 pub(super) fn line_keys(rows: &[ReviewRow]) -> Vec<(kg_domain::DiffSide, u32)> {
