@@ -338,11 +338,11 @@ fn parts(question: &Question, cx: &App) -> Vec<AnyElement> {
                 .id(id("approval-powers"))
                 .ui_observe_as(Facts::label(
                     "Powers",
-                    "No extra powers: it cannot run programs or read your other files.",
+                    "No extra powers: it cannot run programs or read your other files, but it can read its own files and store data.",
                 ))
                 .type_small(cx)
                 .text_color(muted)
-                .child("No extra powers: it cannot run programs or read your other files.")
+                .child("No extra powers: it cannot run programs or read your other files, but it can read its own files and store data.")
                 .into_any_element(),
         );
     } else {
