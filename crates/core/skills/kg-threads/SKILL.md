@@ -23,7 +23,7 @@ kg thread run --project-id <id> --program <command> --environment <spec> --title
 
 - `--program` is the command, such as `sh`, `claude`, `codex` or `opencode`. Words split on spaces; single or double quotes keep spaces together. `kg program list --json` lists what is installed and the default.
 - kagan does not take a model. A model flag belongs to the program: `--program 'claude --model <name>'`.
-- A chat thread (`--link acp`) takes the agent's own options before its first message: `--option model=<value> --option effort=<value>`, repeated for each. A value the agent does not offer fails the run and lists every value it does; read that error and retry with one of them, rather than hunting for the list. `kg thread option <id> <group> <value>` changes one later. Setting an option after the first send races that message.
+- A chat thread (`--link acp`) takes the agent's own options before its first message: `--option model=<value> --option effort=<value>`, repeated for each. A value the agent does not offer fails the run and lists every value it does; read that error and retry with one of them, rather than hunting for the list. `kg thread option <id> <option> <value>` changes one later. Setting an option after the first send races that message.
 - `--environment` chooses the folder:
   - `reuse:$KG_ENVIRONMENT_ID` is this thread's folder, and the answer to "in the same folder as you".
   - `project-default` is the project's own folder; `personal` is a fresh personal folder.

@@ -311,7 +311,7 @@ fn a_loaded_skill_without_a_path_has_no_files() {
 #[test]
 fn every_kg_command_named_in_a_bundled_skill_exists() {
     use clap::Subcommand as _;
-    let mut root = kg_domain::Op::augment_subcommands(clap::Command::new("kg"));
+    let mut root = kg_domain::Op::augment_subcommands(clap::Command::new("kg")).arg(global_json());
     root.build();
     let mut failures = Vec::new();
     for (_, files) in super::BUNDLED {
@@ -326,6 +326,26 @@ fn every_kg_command_named_in_a_bundled_skill_exists() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The `--json` the `kg` binary adds to every command; the `Op` tree alone does not carry it.
+fn global_json() -> clap::Arg {
+    clap::Arg::new("json")
+        .long("json")
+        .global(true)
+        .action(clap::ArgAction::SetTrue)
+}
+
+#[test]
+fn a_renamed_flag_in_a_skill_is_caught_and_a_real_one_passes() {
+    use clap::Subcommand as _;
+    let mut root = kg_domain::Op::augment_subcommands(clap::Command::new("kg")).arg(global_json());
+    root.build();
+    assert_eq!(resolve(&root, "thread get <id> --json"), Ok(()));
+    assert!(
+        resolve(&root, "thread get <id> --jsom").is_err(),
+        "a renamed flag must fail the skill check"
+    );
 }
 
 fn code_spans(text: &str) -> Vec<&str> {
@@ -364,12 +384,23 @@ fn resolve(root: &clap::Command, rest: &str) -> Result<(), String> {
     let mut at_root = true;
     let mut path = String::from("kg");
     for word in rest.split_whitespace() {
+        if let Some(flag) = word.strip_prefix("--") {
+            let name = flag.split('=').next().unwrap_or(flag);
+            if name.is_empty()
+                || command
+                    .get_arguments()
+                    .any(|arg| arg.get_long() == Some(name))
+            {
+                continue;
+            }
+            return Err(format!("`{path} --{name}` is not one of its flags"));
+        }
         let plain = !word.starts_with('-')
             && word
                 .bytes()
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-');
         if !plain || (at_root && matches!(word, "mcp" | "help")) {
-            return Ok(());
+            continue;
         }
         match command.find_subcommand(word) {
             Some(next) => {
