@@ -160,6 +160,20 @@ pub(super) fn welcome_hints(cx: &App) -> AnyElement {
 
 impl Kagan {
     fn open_commands(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
+        // One panel at a time: the list takes the keyboard, so every chat's card or list goes.
+        let embeds = super::chat::shown_threads(None, cx);
+        let chats: Vec<_> = self
+            .shown_chat()
+            .into_iter()
+            .chain(
+                embeds
+                    .iter()
+                    .filter_map(|thread| super::chat::boxed(thread, cx)),
+            )
+            .collect();
+        for chat in chats {
+            chat.update(cx, |chat, cx| chat.close_panels(window, cx));
+        }
         let list = match self.commands.take() {
             Some(mut list) => {
                 list.mode = mode;

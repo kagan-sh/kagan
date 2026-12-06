@@ -6310,6 +6310,30 @@ fn the_attach_menu_closes_the_list_it_opens_over(cx: &mut TestAppContext) {
     );
 }
 
+// The sheet and the command list take the keyboard too, so the model card leaves with them.
+#[gpui_kit::test]
+fn the_command_panels_close_the_model_card_they_open_over(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) =
+        show_running_chat(cx, vec![described_model("opus", SEARCHABLE_MODELS)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    for (action, panel) in [
+        ("OpenCommandList", "command-list"),
+        ("ShortcutSheet", "shortcut-sheet"),
+    ] {
+        click(cx, window, "chat-model-chip");
+        wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-opus"));
+        cx.simulate_keystrokes(window, &chord(action));
+        cx.run_until_parked();
+        assert!(shows(cx, window, panel), "{panel} did not open");
+        assert!(
+            !shows(cx, window, "chat-option-row-model-opus"),
+            "{panel} left the model card open"
+        );
+        press_key(cx, window, "escape");
+        cx.run_until_parked();
+    }
+}
+
 // A list cut at the card's cap says how many rows it holds, so a short view never reads as all.
 #[gpui_kit::test]
 fn the_count_line_says_how_many_of_a_long_list_show(cx: &mut TestAppContext) {
@@ -7183,5 +7207,25 @@ fn two_sent_messages_stay_two_rows(cx: &mut TestAppContext) {
     assert!(
         shows(cx, window, "chat-message-attachment-0-second.txt"),
         "the second message draws its own card in its own row"
+    );
+}
+
+// The other door: a chip clicked while the sheet is open closes the sheet and opens the card.
+#[gpui_kit::test]
+fn the_model_chip_takes_the_keyboard_from_the_sheet(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) =
+        show_running_chat(cx, vec![described_model("opus", SEARCHABLE_MODELS)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    cx.simulate_keystrokes(window, &chord("ShortcutSheet"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "shortcut-sheet"));
+    click(cx, window, "chat-model-chip");
+    assert!(
+        !shows(cx, window, "shortcut-sheet"),
+        "the click left the sheet open"
+    );
+    assert!(
+        shows(cx, window, "chat-option-row-model-opus"),
+        "the click did not open the model card"
     );
 }

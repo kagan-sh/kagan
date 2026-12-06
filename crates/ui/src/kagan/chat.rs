@@ -205,6 +205,15 @@ impl ChatView {
         cx.notify();
     }
 
+    // The sheet and the command list take the keyboard, so the box's card or list goes with them.
+    pub(super) fn close_panels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.picker = None;
+        self.close_composer_menu(cx);
+        if self.option_menu.is_some() {
+            self.close_option_menu(window, cx);
+        }
+    }
+
     // The box goes with this view when the center shows another thread, so every change is kept
     // with its thread. A keystroke touches the text alone: the files already kept for that thread
     // stay where they are, so typing never copies their bytes.
