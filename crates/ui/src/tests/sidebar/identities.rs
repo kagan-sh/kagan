@@ -4,8 +4,8 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, InputEvent as _, TestAp
 use crate::kagan::{ArchiveThread, FocusSidebar, Kagan, TogglePinned};
 
 use crate::tests::kagan::{
-    click, focused_of, grid_text, label, open, present, press_key, run_shell, selected_of, shows,
-    thread_record, value_of, wait_for_screen, wait_until,
+    bounds_of, click, focused_of, grid_text, label, open, present, press_key, run_shell,
+    selected_of, shows, thread_record, value_of, wait_for_screen, wait_until,
 };
 use crate::tests::sidebar::layout::focus_row;
 
@@ -248,6 +248,22 @@ fn archived_threads_leave_the_sidebar_and_can_be_searched(cx: &mut TestAppContex
     click(cx, window, &format!("restore-{}", id.0));
     wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_none());
     assert!(shows(cx, window, &row));
+}
+
+#[gpui_kit::test]
+fn an_archive_toast_keeps_the_archived_note_in_view(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, "archived-note"));
+    assert!(shows(cx, window, "toast"), "the archive toast is gone");
+    assert!(
+        !bounds_of(cx, window, "toast").intersects(&bounds_of(cx, window, "archived-note")),
+        "the toast is over the Archived note"
+    );
 }
 
 #[gpui_kit::test]

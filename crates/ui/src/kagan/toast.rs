@@ -286,7 +286,7 @@ impl Kagan {
         let names: Option<&[&str]> = match self.screen.current() {
             Center::Work(_) => None,
             Center::Settings => Some(&["settings-close"]),
-            Center::Archived(_) => Some(&["archived-close", "archived-search"]),
+            Center::Archived(_) => Some(&["archived-close", "archived-search", "archived-note"]),
             Center::Review(_) => Some(&[
                 "review-close",
                 "review-file-bar",

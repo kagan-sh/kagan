@@ -20,7 +20,8 @@ target 35000
 # Cost: product Rust went from main's 92019 to 92570 (+551), of which the chat polish is the one-rail body wrapper and the row rhythm, the box's one-line start and six-line clamp, the block indicator, the chips per group and the searchable overlay. Decision 290 records it.
 # Cost: product Rust went from the merged 103884 to 104197 (+313) with main (#206): the typed approval detail and its card parts, the welcome guide's one action, the whole-tab row and the calmer controls are 312, and the merged ask card keeps main's four parts beside its numbered answers for one more line.
 # Cost: product Rust went from main's 96128 to 108218 (+12090) with the combine fix round: one pane predicate for a question's chat, the idempotent and appended automations rebuild, and the four tests that hold them.
-ceiling 108218
+# Cost: product Rust went from main's 96128 to 108224 (+12096) with the combine's last fix round: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
+ceiling 108224
 allow_expect 12
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 642
