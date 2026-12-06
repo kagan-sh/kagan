@@ -348,6 +348,22 @@ fn a_renamed_flag_in_a_skill_is_caught_and_a_real_one_passes() {
     );
 }
 
+#[test]
+fn a_span_that_leaves_out_a_required_positional_is_caught() {
+    use clap::Subcommand as _;
+    let mut root = kg_domain::Op::augment_subcommands(clap::Command::new("kg")).arg(global_json());
+    root.build();
+    assert_eq!(
+        resolve(&root, "thread ask <id> <title> --option <id=label>"),
+        Ok(())
+    );
+    let error = resolve(&root, "thread ask <title> --option <id=label>").unwrap_err();
+    assert!(
+        error.contains("needs 2 positionals"),
+        "the id before the title is required, so a span without it must fail: {error}"
+    );
+}
+
 fn code_spans(text: &str) -> Vec<&str> {
     let mut spans = Vec::new();
     let mut fence = false;
@@ -383,35 +399,55 @@ fn resolve(root: &clap::Command, rest: &str) -> Result<(), String> {
     let mut command = root;
     let mut at_root = true;
     let mut path = String::from("kg");
+    let mut supplied = 0;
+    let mut takes_value = false;
     for word in rest.split_whitespace() {
+        if takes_value {
+            takes_value = false;
+            continue;
+        }
         if let Some(flag) = word.strip_prefix("--") {
-            let name = flag.split('=').next().unwrap_or(flag);
-            if name.is_empty()
-                || command
-                    .get_arguments()
-                    .any(|arg| arg.get_long() == Some(name))
-            {
-                continue;
-            }
-            return Err(format!("`{path} --{name}` is not one of its flags"));
+            let (name, attached) = match flag.split_once('=') {
+                Some((name, _)) => (name, true),
+                None => (flag, false),
+            };
+            let Some(arg) = command
+                .get_arguments()
+                .find(|arg| arg.get_long() == Some(name))
+            else {
+                return Err(format!("`{path} --{name}` is not one of its flags"));
+            };
+            takes_value = !attached && arg.get_action().takes_values();
+            continue;
         }
         let plain = !word.starts_with('-')
             && word
                 .bytes()
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-');
-        if !plain || (at_root && matches!(word, "mcp" | "help")) {
-            continue;
-        }
-        match command.find_subcommand(word) {
-            Some(next) => {
+        if plain && (!at_root || !matches!(word, "mcp" | "help")) {
+            if let Some(next) = command.find_subcommand(word) {
                 path.push(' ');
                 path.push_str(word);
                 command = next;
                 at_root = false;
+                continue;
             }
-            None if is_a_value(command, word) => return Ok(()),
-            None => return Err(format!("`{path} {word}` is not a command")),
+            if is_a_value(command, word) {
+                return Ok(());
+            }
+            return Err(format!("`{path} {word}` is not a command"));
         }
+        supplied += 1;
+    }
+    let required = command
+        .get_arguments()
+        .filter(|arg| arg.is_positional() && arg.is_required_set())
+        .count();
+    // A bare command name in prose is a mention, not a call that leaves an argument out.
+    if supplied > 0 && supplied < required {
+        return Err(format!(
+            "`{path}` needs {required} positionals, this span gives {supplied}"
+        ));
     }
     Ok(())
 }

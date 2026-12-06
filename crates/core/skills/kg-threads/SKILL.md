@@ -13,7 +13,7 @@ A helper, reviewer, or parallel worker is another kagan thread. Task, Agent, and
 
 Keep the work here when it is one task, the person is talking to you, or you are running a command in this folder. Do not start a thread to hold a note, to retry the same edit, or to ask something you can ask here.
 
-`kg thread ask <title> --option <id=label> --option <id=label>` raises a question for the person with at least two options; the answer arrives as `answered`.
+`kg thread ask <id> <title> --option <id=label> --option <id=label>` raises a question for the person with at least two options; it needs both positionals, so in a thread pass `$KG_THREAD_ID` as `<id>`. The answer arrives as `answered`.
 
 ## Start one
 
@@ -62,7 +62,7 @@ A parent hears every child without polling: `kg thread inbox` returns what its c
 - `kg thread steer <id> <text>`, or `--message <n>`, cancels the running reply and sends this next. Use it when the plan is wrong; a plain send waits its turn.
 - `kg thread cancel <id>` interrupts the reply and keeps the agent. `kg thread stop <id>` ends the agent now. Stop is not archive, and cancel is not archive either.
 - `kg thread get <id> --json` is the row. `status` is the run state, so an archived thread still reads `idle`: check `archivedAt` before treating one as live.
-- `kg thread list --archived true --json` lists archived rows; `--archived` takes `true` or `false`, and leaving it out lists live ones.
+- `kg thread list --archived true --json` lists only archived rows; `--archived false` lists only live ones, and leaving it out lists both.
 - `kg thread archive <id>` retires the thread after a short undo grace and keeps its history; `unarchive` brings it back. Archive only the id you were given, and only once its work is done.
 - `kg thread start-again <id>` runs a stopped program again in the same folder. Only the person asking for that runs it.
 
