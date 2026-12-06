@@ -39,6 +39,7 @@ it, and Ctrl alone goes to the terminal program except the few chords the window
 | Cmd+, | Ctrl+, | Settings | The window |
 | Cmd+Alt+U | Ctrl+Shift+K, U | Provider usage | The window |
 | Cmd+Alt+K | Ctrl+Shift+K, K | Skills | The window |
+| Cmd+Alt+A | Ctrl+Shift+K, A | Automations | The window |
 | Cmd+B | Ctrl+Shift+B | Show or hide left sidebar | The window |
 | Cmd+\ | Ctrl+Shift+\ | Show or hide right sidebar | The window |
 | Cmd+Shift+Y | Ctrl+Shift+Y | Show or hide activity log | The window |

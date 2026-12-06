@@ -243,6 +243,8 @@ fn ask_op() {
                 { "id": "yes", "label": "Yes" },
                 { "id": "no", "label": "No" },
             ],
+            "describe": [],
+            "other": false,
         }}}),
     );
 }

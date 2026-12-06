@@ -471,12 +471,8 @@ fn a_plugin_calls_every_thread_operation(cx: &mut TestAppContext) {
     err("send", "not found");
     err("output", "not found");
     let asked = &ok("ask")["value"];
-    assert!(
-        asked["interaction"]
-            .as_str()
-            .unwrap()
-            .starts_with("interaction_")
-    );
+    assert_eq!(asked["answer"]["option"], "yes", "{asked:?}");
+    assert_eq!(asked["answer"]["text"], "Yes", "{asked:?}");
     err("wait", "unknown event type");
     ok("pin");
     ok("read");

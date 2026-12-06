@@ -812,6 +812,11 @@ fn call_and_approve(cx: &mut TestAppContext) -> Result<OpResult, OpError> {
         cx.run_until_parked();
         if cx.read(|cx| Workspace::global(cx).read(cx).approvals().next().is_some()) {
             answer_standalone(cx, "approve");
+        } else if let Ok(OpResult::Interactions(open)) =
+            run(cx, Op::Thread(ThreadOp::Interactions { id: thread() }))
+            && open.iter().any(|asked| asked.fields.is_some())
+        {
+            answer(cx, "yes");
         }
         if let Ok(result) = receive.try_recv() {
             return result;

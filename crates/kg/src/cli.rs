@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use kg_domain::{
     BrowserOp, BrowserSnapshot, ConfigOp, EnvOp, InstructionsOp, Op, OpError, OpResult, PluginOp,
-    PluginPreviewOp, PreviewKind, SavedPromptOp, TEXT_MAX, ThreadOp, UiSnapshot, is_git_source,
+    PluginPreviewOp, PreviewFile, PreviewKind, SavedPromptOp, TEXT_MAX, ThreadOp, UiSnapshot,
+    is_git_source,
 };
 
 use crate::out;
@@ -223,33 +224,7 @@ fn print(result: &OpResult, json: bool) -> Result<(), OpError> {
                     .write_all(format_browser_snapshot(snapshot).as_bytes())?;
                 return Ok(());
             }
-            OpResult::Preview(file) => {
-                let text = match &file.kind {
-                    PreviewKind::Text { text, .. } | PreviewKind::Markdown { text, .. } => {
-                        text.clone()
-                    }
-                    PreviewKind::Csv { rows, .. } => rows
-                        .iter()
-                        .map(|row| row.join("\t"))
-                        .collect::<Vec<_>>()
-                        .join("\n"),
-                    PreviewKind::Image {
-                        format,
-                        width,
-                        height,
-                    } => format!(
-                        "{} ({width}×{height} {})",
-                        file.absolute.display(),
-                        format.name()
-                    ),
-                    PreviewKind::Unavailable { reason } => reason.clone(),
-                };
-                out::line(text)?;
-                if let Some(note) = kg_core::preview_note(&file.kind) {
-                    eprintln!("{note}");
-                }
-                return Ok(());
-            }
+            OpResult::Preview(file) => return print_preview(file),
             _ => {}
         }
     }
@@ -261,6 +236,32 @@ fn print(result: &OpResult, json: bool) -> Result<(), OpError> {
     out::line(text)?;
     if let OpResult::Cli { exit_code, .. } = result {
         exit_with(*exit_code);
+    }
+    Ok(())
+}
+
+fn print_preview(file: &PreviewFile) -> Result<(), OpError> {
+    let text = match &file.kind {
+        PreviewKind::Text { text, .. } | PreviewKind::Markdown { text, .. } => text.clone(),
+        PreviewKind::Csv { rows, .. } => rows
+            .iter()
+            .map(|row| row.join("\t"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        PreviewKind::Image {
+            format,
+            width,
+            height,
+        } => format!(
+            "{} ({width}×{height} {})",
+            file.absolute.display(),
+            format.name()
+        ),
+        PreviewKind::Unavailable { reason } => reason.clone(),
+    };
+    out::line(text)?;
+    if let Some(note) = kg_core::preview_note(&file.kind) {
+        eprintln!("{note}");
     }
     Ok(())
 }
