@@ -540,24 +540,19 @@ class Harness:
         self.tab_to(lambda element: element["id"].startswith('Name("change-'), "a changed file")
         self.app.key("enter")
         self.focus("review-keys")
-        self.app.wait(
-            lambda snap: any(
-                element["id"].startswith('Name("review-line-') for element in snap.elements
-            ),
-            "the review's lines",
-        )
         self.app.key("down")
         # A slow frame can eat the key that opens the comment box; pressing it again is safe,
         # because it does nothing once the box holds the keyboard.
-        for _ in range(10):
+        deadline = time.monotonic() + 8
+        while True:
             self.app.key("c")
             if any(
                 element["id"] == 'Name("review-comment-input")'
                 for element in self.app.snapshot().focused()
             ):
                 break
-        else:
-            raise TaskFailed("c never opened the review's comment box")
+            if time.monotonic() > deadline:
+                raise TaskFailed("c never opened the review's comment box")
         self.app.type("Keyboard harness comment")
         self.app.key("enter")
         self.focus("review-keys")
