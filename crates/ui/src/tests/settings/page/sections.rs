@@ -112,10 +112,17 @@ fn the_ask_before_archiving_switch_saves_the_preference(cx: &mut TestAppContext)
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-general");
     assert!(present(cx, window, "setting-row-confirm-archive"));
-    click(cx, window, "confirm-archive");
-    assert_eq!(saved(cx, "confirm-archive"), json!(true));
+    cx.run_until_parked();
+    assert_eq!(saved(cx, "confirm-archive"), json!(null));
+    assert_eq!(
+        value_of(cx, window, "confirm-archive").as_deref(),
+        Some("on"),
+        "a parent asks before its children leave"
+    );
     click(cx, window, "confirm-archive");
     assert_eq!(saved(cx, "confirm-archive"), json!(false));
+    click(cx, window, "confirm-archive");
+    assert_eq!(saved(cx, "confirm-archive"), json!(true));
 }
 
 #[gpui_kit::test]

@@ -1,6 +1,7 @@
 use super::{Kagan, layout, picker, right, settings};
 use gpui_kit::{App, Context, Entity, Window};
 
+pub(crate) use super::archive_prompt::archive_line;
 pub(crate) use super::keys::{chord_for, is_chord};
 pub(crate) use super::layout::read as layout_read;
 pub(crate) use super::layout::tests as layout_read;
@@ -11,7 +12,6 @@ pub(crate) use super::screen::tests as screen_read;
 pub(crate) use super::tabs::{
     CloseTerminal, NewTerminal, NextTerminal, OpenLocalLink, PreviousTerminal,
 };
-pub(crate) use super::threads::archive_line;
 #[cfg(target_os = "macos")]
 pub(crate) use super::web_panel::{
     deliver as post, forget, inject, mark_stale, queue_page, testing_page,

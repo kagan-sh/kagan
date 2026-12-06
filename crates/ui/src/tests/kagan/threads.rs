@@ -654,6 +654,26 @@ fn archive_cancel_keeps_the_parent_and_its_children(cx: &mut TestAppContext) {
     assert!(thread_record(cx, &child).archived_at.is_none());
 }
 
+// Selecting a thread marks it read, and that reload reads every thread's ending: a row's
+// archive control archives its own thread without showing it first.
+#[gpui_kit::test]
+fn the_row_archive_control_leaves_the_shown_thread_alone(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let keeper = run_shell(cx);
+    click(cx, window, &format!("thread-{}", keeper.0));
+    let owner = parent_with_child(cx, window);
+    click(cx, window, &format!("thread-{}", keeper.0));
+
+    click(cx, window, &format!("thread-archive-{}", owner.0));
+    wait_until(cx, |cx| dialog_open(cx, window));
+    assert_eq!(
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)),
+        Some(keeper),
+        "the question is about another row and leaves the shown thread alone"
+    );
+    press_key(cx, window, "escape");
+}
+
 #[gpui_kit::test]
 fn an_archived_child_does_not_ask(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);

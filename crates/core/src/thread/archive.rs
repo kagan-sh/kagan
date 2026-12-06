@@ -20,14 +20,15 @@ pub(super) async fn archive(
     let archived = database
         .call(move |store| store.archive_thread(&id, at))
         .await?;
-    for event in &archived {
-        let approvals = this
-            .update(cx, |workspace, _| {
-                take_thread_replies(workspace, &event.thread_id)
-            })
-            .map_err(closed)?;
-        remove_interactions(this, approvals, cx).await?;
-    }
+    let approvals: Vec<_> = this
+        .update(cx, |workspace, _| {
+            archived
+                .iter()
+                .flat_map(|event| take_thread_replies(workspace, &event.thread_id))
+                .collect()
+        })
+        .map_err(closed)?;
+    remove_interactions(this, approvals, cx).await?;
     let ids = archived
         .iter()
         .map(|event| event.thread_id.clone())
@@ -39,7 +40,7 @@ pub(super) async fn archive(
 }
 
 // The sidebar draws the row from this record, so the archive must land here before the tail
-// (interactions, agent cleanup) that the person does not wait for.
+// (the agent files and a worktree's retirement) that the person does not wait for.
 fn set_archived(
     this: &WeakEntity<Workspace>,
     events: Vec<Event>,
