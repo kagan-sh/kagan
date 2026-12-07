@@ -16,6 +16,7 @@ pub(crate) fn connect(cx: &mut Context<Workspace>) -> Acp {
             images: true,
             embedded: true,
         }),
+        note: false,
         _connection: connection,
     }
 }

@@ -879,6 +879,19 @@ async fn a_claude_chat_refuses_its_own_subagents_and_appends_the_note(cx: &mut T
     let id = started(&fixture, &agent, cx).await;
     let new = read_json(&agent.path("new"), cx);
     assert_guard(&new["params"]);
+    let OpResult::Tools { instructions, .. } =
+        op(Op::Thread(ThreadOp::Tools { id: id.clone() }), cx)
+            .await
+            .unwrap()
+    else {
+        panic!("tools")
+    };
+    assert!(
+        !instructions
+            .unwrap()
+            .contains("You are working inside kagan"),
+        "the session carries the note, so the server's instructions leave it out"
+    );
     op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
         .await
         .unwrap();
@@ -946,6 +959,19 @@ async fn a_claude_chat_sends_no_prompt_to_an_agent_without_the_capability(cx: &m
         new["params"]["_meta"]["claudeCode"]["options"]["disallowedTools"],
         json!(["Task", "Agent"]),
         "the tool guard does not depend on the prompt capability: {new}"
+    );
+    let OpResult::Tools { instructions, .. } =
+        op(Op::Thread(ThreadOp::Tools { id: id.clone() }), cx)
+            .await
+            .unwrap()
+    else {
+        panic!("tools")
+    };
+    assert!(
+        instructions
+            .unwrap()
+            .contains("You are working inside kagan"),
+        "with no system prompt the server's instructions are the note's only channel"
     );
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }

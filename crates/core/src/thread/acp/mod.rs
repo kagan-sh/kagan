@@ -31,7 +31,7 @@ mod transport;
 mod tests;
 
 use attach::Prepared;
-use client::{AcpCommand, AcpEvent, FileSupport, Restored};
+use client::{AcpCommand, AcpEvent, FileSupport, Restored, SessionSupport};
 use end::{turn_done, withdraw_questions};
 pub(crate) use option::last_options;
 use option::{agent_options, carried, kept, mode_name};
@@ -48,6 +48,8 @@ pub(crate) struct Acp {
     // The capabilities the agent advertised, once its session opened: before that nothing is
     // known, and a prompt with files waits rather than claiming the agent cannot take them.
     files: Option<FileSupport>,
+    // The session's request carried the note; before it opens, the `kg mcp` server keeps it.
+    pub(crate) note: bool,
     _connection: Task<()>,
 }
 
@@ -107,6 +109,7 @@ pub(super) async fn start(
             commands,
             raised: Vec::new(),
             files: None,
+            note: false,
             _connection: connection,
         });
         run.acp_task = Some(consumer);
@@ -222,14 +225,14 @@ async fn record(
             id: session,
             restored,
             options,
-            files,
+            support,
         } => {
             let opened = Opened {
                 session,
                 restored,
                 options,
             };
-            session_opened(this, id, at, again, opened, files, cx).await
+            session_opened(this, id, at, again, opened, support, cx).await
         }
         AcpEvent::Options(options) => {
             Workspace::events(this, id.clone(), vec![EventKind::Options { options }], cx).await
@@ -301,12 +304,13 @@ async fn session_opened(
     at: kg_domain::Timestamp,
     again: bool,
     opened: Opened,
-    files: FileSupport,
+    support: SessionSupport,
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let _ = this.update(cx, |workspace, _| {
         if let Some(acp) = workspace.run_mut(id).acp.as_mut() {
-            acp.files = Some(files);
+            acp.files = Some(support.files);
+            acp.note = support.note;
         }
     });
     let opened = named(this, id, opened, again, at, cx).await;

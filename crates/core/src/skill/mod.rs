@@ -410,13 +410,27 @@ pub(crate) async fn tools(
     thread: &Entity<crate::Thread>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let (id, project_id) = thread.read_with(cx, |thread, _| {
-        (thread.record.id.clone(), thread.record.project_id.clone())
+    let (id, project_id, provider, link) = thread.read_with(cx, |thread, _| {
+        (
+            thread.record.id.clone(),
+            thread.record.project_id.clone(),
+            thread.record.provider.clone(),
+            thread.record.link,
+        )
     });
     let catalog = catalog(this, Some(project_id.clone()), cx).await?;
     let instruct = thread.read_with(cx, |thread, _| thread.instruct.clone());
     let instructions = crate::instructions::for_thread(this, &project_id, cx).await?;
     let note = crate::thread::note_with(&id.0, &instructions, instruct.as_deref().unwrap_or(""));
+    let note_in_session = this
+        .update(cx, |workspace, _| {
+            workspace
+                .runs
+                .get(&id)
+                .and_then(|run| run.acp.as_ref())
+                .is_some_and(|acp| acp.note)
+        })
+        .map_err(closed)?;
     let result =
         crate::dispatch::forward(this, crate::PluginRequest::Tools { thread_id: id }, cx).await?;
     let OpResult::Tools {
@@ -428,8 +442,20 @@ pub(crate) async fn tools(
     };
     tools.retain(|tool| tool.name != SKILL_LOAD);
     tools.push(kg_domain::AgentTool { name: SKILL_LOAD.into(), description: "Load a skill's instructions and file list".into(), input_schema: serde_json::json!({ "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"], "additionalProperties": false }) });
+    let note = crate::thread::agent::note_in_mcp(&provider, link, note_in_session).then_some(note);
+    let parts = [
+        instructions.unwrap_or_default(),
+        note.unwrap_or_default(),
+        catalog.prompt(),
+    ];
     Ok(OpResult::Tools {
-        instructions: Some([instructions.unwrap_or_default(), note, catalog.prompt()].join("\n\n")),
+        instructions: Some(
+            parts
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n\n"),
+        ),
         tools,
     })
 }

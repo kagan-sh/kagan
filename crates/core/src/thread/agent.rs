@@ -576,7 +576,7 @@ async fn collect_instruct(
 mod files;
 pub(crate) mod note;
 
-pub(crate) use note::{cursor_rule, note_with};
+pub(crate) use note::{cursor_rule, note_in_mcp, note_with};
 
 use files::{environment, flags, write_agent_files};
 

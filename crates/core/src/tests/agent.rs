@@ -224,6 +224,54 @@ async fn a_claude_thread_gets_kagan_flags_env_and_skills(cx: &mut TestAppContext
 
 #[cfg(unix)]
 #[gpui_kit::test]
+async fn a_claude_thread_reads_the_note_once_and_a_codex_thread_reads_it_in_the_server(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = dunce::canonicalize(fixture.dir.path())
+        .unwrap()
+        .join("agent");
+    let first = "You are working inside kagan, a workspace for programs in threads.";
+
+    let run = fixture.dir.path().join("claude-note");
+    let (claude, _claude_reap) = started(&fixture, &claude_line(&run), cx).await;
+    ran(&run);
+    let note =
+        std::fs::read_to_string(agent.join("threads").join(&claude.0).join("note.txt")).unwrap();
+    assert!(
+        note.contains(first),
+        "the note reaches a claude line in its own system prompt: {note}"
+    );
+    let OpResult::Tools { instructions, .. } = op(Op::Thread(ThreadOp::Tools { id: claude }), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("tools")
+    };
+    let instructions = instructions.unwrap();
+    assert!(
+        !instructions.contains(first),
+        "the note arrives once, not again in the server's instructions: {instructions}"
+    );
+
+    let run = fixture.dir.path().join("codex-note");
+    let line = format!("{} --person-arg", fake_agent(&run, "codex").display());
+    let (codex, _codex_reap) = started(&fixture, &line, cx).await;
+    ran(&run);
+    let OpResult::Tools { instructions, .. } = op(Op::Thread(ThreadOp::Tools { id: codex }), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("tools")
+    };
+    assert!(
+        instructions.unwrap().contains(first),
+        "a codex thread's only channel for the note is the server's instructions"
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
 async fn instructions_join_the_note_and_stop_at_the_cap(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (project, checkout) = other_project(&fixture, cx).await;
@@ -264,11 +312,14 @@ async fn instructions_join_the_note_and_stop_at_the_cap(cx: &mut TestAppContext)
         panic!("tools")
     };
     let instructions = instructions.unwrap();
-    assert!(instructions.contains("Instructions from your kagan instructions file:"));
-    assert!(instructions.contains(&"a".repeat(16 * 1024)));
-    assert!(instructions.contains("FROM_PROJECT"));
-    assert!(!instructions.contains("TAIL"));
-    assert!(!instructions.contains("FROM_FOLDER"));
+    assert!(
+        !instructions.contains("Instructions from your kagan instructions file:"),
+        "a claude thread reads the note in its own system prompt, not in the server's instructions"
+    );
+    assert!(
+        instructions.contains("Available skills"),
+        "the server's instructions still name the skills: {instructions}"
+    );
 }
 
 #[cfg(unix)]
