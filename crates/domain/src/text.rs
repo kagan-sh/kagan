@@ -1,3 +1,6 @@
+/// The longest title a saved prompt or a thread keeps.
+pub const TITLE_MAX: usize = 200;
+
 /// Whether `c` cannot sit in a name: a control character, or a bidi override or isolate, which
 /// reverses the text drawn after it so the screen shows something other than what is stored.
 #[must_use]
