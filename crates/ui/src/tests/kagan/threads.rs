@@ -812,6 +812,22 @@ fn the_archive_prompt_takes_the_keyboard_and_gives_it_back(cx: &mut TestAppConte
     assert!(thread_record(cx, &owner).archived_at.is_none());
 }
 
+#[gpui_kit::test]
+fn the_archive_prompt_fits_a_narrow_window(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let _owner = parent_with_child(cx, window);
+    cx.simulate_window_resize(window, size(px(560.), px(720.)));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| dialog_open(cx, window));
+    for name in ["archive-confirm", "archive-dont-ask"] {
+        let bounds = bounds_of(cx, window, name);
+        assert!(
+            bounds.origin.x >= px(0.) && bounds.origin.x + bounds.size.width <= px(560.),
+            "{name} stays inside the window: {bounds:?}"
+        );
+    }
+}
+
 // The dialog opens on Archive, so its ring must stand off the fill it is drawn on.
 #[gpui_kit::test]
 fn the_archive_button_rings_its_fill_in_the_label_colour(cx: &mut TestAppContext) {
