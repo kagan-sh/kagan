@@ -8087,8 +8087,8 @@ fn a_persons_message_that_ends_in_a_block_keeps_the_chip_at_its_left(cx: &mut Te
     );
 }
 
-// The keyboard's ring hugs the box the row draws: the bubble for a person, the prose for an agent,
-// and never the whole 760 column.
+// The keyboard's ring hugs the box the row draws — the bubble for a person, the prose for an agent —
+// four points outside it, and focusing moves nothing.
 #[gpui_kit::test]
 fn the_keyboard_ring_hugs_the_box_it_marks(cx: &mut TestAppContext) {
     let said = |role: Role, text: &str| EventKind::Message {
@@ -8105,30 +8105,38 @@ fn the_keyboard_ring_hugs_the_box_it_marks(cx: &mut TestAppContext) {
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
     let ring = cx.update(|cx| cx.theme().ring);
+    // The ring sits on the design's four-point step outside the box.
+    let gap = cx.update(|cx| crate::design::space(crate::design::SpaceStep::Xs, cx));
     let scale = cx
         .update_window(window, |_, window, _| window.scale_factor())
         .unwrap();
     for (row, boxed) in [(1, "chat-message-bubble-1"), (2, "chat-message-words-2")] {
+        let before = bounds_of(cx, window, boxed);
         focus_message(cx, window, row);
         wait_until(cx, |cx| shows(cx, window, &format!("chat-copy-{row}")));
+        let after = bounds_of(cx, window, boxed);
+        assert!(
+            (before.size.width.as_f32() - after.size.width.as_f32()).abs() <= 0.5
+                && (before.size.height.as_f32() - after.size.height.as_f32()).abs() <= 0.5,
+            "row {row}: focusing moved {boxed}: {before:?} then {after:?}"
+        );
         let painted =
             ringed_box(cx, window, &format!("chat-message-{row}"), ring).expect("the ring");
-        let target = bounds_of(cx, window, boxed);
         let want = (
-            target.origin.x.as_f32(),
-            target.origin.y.as_f32(),
-            target.origin.x.as_f32() + target.size.width.as_f32(),
-            target.origin.y.as_f32() + target.size.height.as_f32(),
+            after.origin.x.as_f32(),
+            after.origin.y.as_f32(),
+            after.origin.x.as_f32() + after.size.width.as_f32(),
+            after.origin.y.as_f32() + after.size.height.as_f32(),
         );
-        for (painted, want, edge) in [
-            (painted.0 / scale, want.0, "left"),
-            (painted.1 / scale, want.1, "top"),
-            (painted.2 / scale, want.2, "right"),
-            (painted.3 / scale, want.3, "bottom"),
+        for (painted, want, edge, out) in [
+            (painted.0 / scale, want.0, "left", -gap),
+            (painted.1 / scale, want.1, "top", -gap),
+            (painted.2 / scale, want.2, "right", gap),
+            (painted.3 / scale, want.3, "bottom", gap),
         ] {
             assert!(
-                (painted - want).abs() <= 2.,
-                "row {row}: the ring's {edge} is {painted}, not {boxed}'s {want}"
+                (painted - (want + out)).abs() <= 2.,
+                "row {row}: the ring's {edge} is {painted}, not {boxed}'s {want} {out} out"
             );
         }
     }

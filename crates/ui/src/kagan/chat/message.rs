@@ -157,7 +157,7 @@ fn words(
                 blocks,
                 cx,
             ))
-            .when(focused, |words| {
+            .when(focused && !user, |words| {
                 words.child(ring(crate::theme::radius_sm(cx), cx))
             })
             .ui_container()
@@ -165,15 +165,17 @@ fn words(
     )
 }
 
-// The keyboard's ring, painted over the box rather than in it, so focusing a message never
-// re-wraps its words. It hugs whatever the row draws: the bubble, the prose, or the body.
+// The keyboard's ring, drawn outside the box on a four-point gap, so focusing a message neither
+// re-wraps its words nor touches them. It hugs whatever the row draws: the bubble, the prose, or
+// the body.
 fn ring(radius: f32, cx: &App) -> AnyElement {
+    let gap = space(SpaceStep::Xs, cx);
     div()
         .absolute()
-        .inset_0()
+        .inset(px(-gap))
         .border(px(FOCUS_WIDTH))
         .border_color(cx.theme().ring)
-        .rounded(px(radius))
+        .rounded(px(radius + gap))
         .into_any_element()
 }
 
