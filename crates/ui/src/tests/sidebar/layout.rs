@@ -89,7 +89,7 @@ fn the_waiting_toggle_opens_questions(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_banner_names_the_thread_and_keeps_the_key_for_hover(cx: &mut TestAppContext) {
+fn the_banner_names_the_thread_and_counts_what_waits(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let shown = run_shell(cx);
     let other = run_shell(cx);

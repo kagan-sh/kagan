@@ -302,7 +302,7 @@ fn assert_open_strip_clears_center(cx: &mut TestAppContext, window: AnyWindowHan
 }
 
 #[gpui_kit::test]
-fn the_working_line_is_status_and_the_only_rest_door(cx: &mut TestAppContext) {
+fn the_working_line_is_status_and_its_only_door(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_program(cx, &busy_program());
     click(cx, window, &format!("thread-{}", id.0));
