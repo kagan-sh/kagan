@@ -24,7 +24,12 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 115475
+ceiling 115525
+# Cost: the prototype blank-page fix adds 50 product lines on top of the merged 115475 (115525): a page that is a document of its own keeps that doctype, head and body with kagan's policy and theme just after its doctype or first tag, where a comment cannot swallow them, the view allows its own `about:blank` load and refuses every later navigation, and the tests that hold both. `crates/ui/src/kagan/chat/prototype.rs` is listed at 622.
+# Cost: the rows lane adds 573 product lines on top of the merged 113747 (114320): `design::Row`, `IconButton` and `Mark` with the sidebar and rail call sites, the gallery's three sections and their tests, the 8 px gap before each later project header, the thread menu's keyboard door, 28 px rows and one muted key column with a 16 px gap, the row's own Archive/Pin/Rename/Copy keys, and the row menu's focus return. `crates/ui/src/kagan/design.rs` is listed at 841. Decision 395 records it.
+# Cost: the inline prototype adds 643 product lines on top of the merged 113104 (113747): the fence parser and document builder, the three-frame cache and the frame's controls, the Preview tab's prototype arm, the design fixed sizes and the bundled skill. `crates/ui/src/kagan/chat.rs` is listed at 1315. Decision 394 records it.
+# Cost: the copy feedback adds 58 product lines on top of the merged 113014 (113072): the explicit copy that writes and says so, the window's Copy for a live selection, the terminal's release and chord routed through it, and the chat's keyboard copy of its own box. Decision 392 records it.
+# Cost: a copy clears its highlight: 32 product lines on top of the branch's 113072 (113104), the terminal's take with its clear edit, the window's text-selection clear in the copy path, the chat box's caret collapse, and the review's selected state cleared with its copy. Decision 393 records it.
 # Cost: setup script consent adds 316 product lines on top of the merged 110645 (110961): the setup script's consent card, the hash-bound answer, the start that refuses without one, and the script's truncation flag. `crates/core/src/environment/mod.rs` is listed at 607. Decision 385 records it.
 # Cost: plugin power grants add 114 product lines on top of the merged 110531 (110645): a granted program's env, its working folder and the kg refusal. Decision 384 records it.
 # Cost: the small cache caps add 120 product lines on top of the merged 110411 (110531): the diff cache's byte cap, the theme watcher's stat gate and the MCP line cap. Decision 383 records it.
@@ -51,6 +56,7 @@ crates/ui/src/kagan/chat/part.rs 923
 crates/ui/src/kagan/chat/body.rs 751
 crates/ui/src/kagan/chat/attach.rs 877
 crates/ui/src/kagan/chat/mode.rs 713
+crates/ui/src/kagan/chat/prototype.rs 622
 crates/ui/src/kagan/threads.rs 651
 crates/kg/src/socket.rs 665
 crates/plugins/src/authoring/manifest/mod.rs 603
