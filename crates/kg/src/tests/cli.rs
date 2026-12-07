@@ -1,4 +1,4 @@
-use clap::Parser;
+use clap::{FromArgMatches, Parser};
 use std::path::PathBuf;
 
 use kg_domain::{
@@ -511,6 +511,112 @@ fn a_missing_id_names_the_variable_that_would_fill_it() {
             run("missing", None);
         }
     }
+}
+
+#[test]
+fn a_command_that_ends_a_thread_refuses_the_id_from_the_environment() {
+    let _thread = set_env("KG_THREAD_ID", std::ffi::OsStr::new("thr_self"));
+    for verb in kg_domain::OWN_THREAD {
+        let Err(OpError::Invalid(message)) = check_target(&["thread", verb]) else {
+            panic!("{verb} accepted the environment's id");
+        };
+        assert_eq!(
+            message,
+            format!("kg thread {verb} needs a thread id; {}", crate::SELF_HINT),
+            "{verb}"
+        );
+    }
+}
+
+#[test]
+fn an_empty_thread_id_is_refused_by_each_command_that_ends_one() {
+    let _thread = set_env("KG_THREAD_ID", std::ffi::OsStr::new(""));
+    for verb in kg_domain::OWN_THREAD {
+        assert!(
+            matches!(
+                check_target(&["thread", verb]),
+                Err(OpError::Invalid(message)) if message == format!("kg thread {verb} needs a thread id; {}", crate::SELF_HINT)
+            ),
+            "{verb} accepted an empty environment id"
+        );
+    }
+}
+
+#[test]
+fn a_command_that_ends_a_thread_takes_the_id_it_is_given() {
+    let _thread = set_env("KG_THREAD_ID", std::ffi::OsStr::new("thr_self"));
+    assert_eq!(check_target(&["thread", "archive", "thr_1"]), Ok(()));
+    assert_eq!(check_target(&["thread", "get"]), Ok(()));
+    assert_eq!(
+        parse(&["thread", "get"]),
+        Op::Thread(ThreadOp::Get {
+            id: ThreadId("thr_self".into())
+        })
+    );
+}
+
+#[test]
+fn self_names_the_thread_that_runs_the_command() {
+    let _thread = set_env("KG_THREAD_ID", std::ffi::OsStr::new("thr_self"));
+    for verb in kg_domain::OWN_THREAD {
+        assert_eq!(check_target(&["thread", verb, "--self"]), Ok(()), "{verb}");
+    }
+    let argv = ["kg", "thread", "archive", "--self"].map(String::from);
+    let matches = crate::command().try_get_matches_from(argv).unwrap();
+    let cli = Cli::from_arg_matches(&matches).unwrap();
+    let Some(Command::Op(op)) = cli.command else {
+        panic!("archive is an op");
+    };
+    assert_eq!(
+        *op,
+        Op::Thread(ThreadOp::Archive {
+            id: ThreadId("thr_self".into())
+        })
+    );
+}
+
+#[test]
+fn an_id_and_self_together_are_refused() {
+    let _thread = set_env("KG_THREAD_ID", std::ffi::OsStr::new("thr_self"));
+    let Err(OpError::Invalid(message)) = check_target(&["thread", "archive", "thr_1", "--self"])
+    else {
+        panic!("archive accepted an id and --self");
+    };
+    assert_eq!(
+        message,
+        "kg thread archive takes a thread id or --self, not both"
+    );
+}
+
+#[test]
+fn a_thread_command_that_ends_one_names_the_way_to_name_a_thread() {
+    drop_inherited_ids();
+    for (args, hint) in [
+        (&["thread", "stop"][..], crate::SELF_HINT),
+        (&["thread", "stop", "--self"][..], crate::NO_CALLER),
+    ] {
+        let argv: Vec<String> = std::iter::once("kg")
+            .chain(args.iter().copied())
+            .map(String::from)
+            .collect();
+        let Err(error) = crate::command().try_get_matches_from(argv.clone()) else {
+            panic!("{args:?} parsed without an id");
+        };
+        let value: Value = serde_json::from_str(&json_error(&error, &argv)).unwrap();
+        assert_eq!(value["error"]["kind"], "invalid");
+        assert_eq!(value["error"]["hint"], hint, "{args:?}");
+    }
+}
+
+fn check_target(words: &[&str]) -> Result<(), OpError> {
+    let argv: Vec<String> = std::iter::once("kg")
+        .chain(words.iter().copied())
+        .map(String::from)
+        .collect();
+    let matches = crate::command()
+        .try_get_matches_from(argv)
+        .unwrap_or_else(|error| panic!("{words:?}: {error}"));
+    crate::thread_target(&matches)
 }
 
 #[test]
