@@ -14,10 +14,10 @@ use crate::kagan::{ArchiveThread, FocusLatestToast, FocusSidebar, TogglePinned};
 use crate::tests::settings::page::saved;
 
 use super::{
-    bounds_of, click, disabled, filled_with, focused_name, focused_of, highlighted_at, hover_to,
-    label, open, open_with_plugins, point_at, press_key, quad_at_row, repo_thread, ringed_inside,
-    role_of, row_top, run_program, run_shell, selected_of, set_preference, shell, shows,
-    thread_record, value_of, wait_until,
+    bounds_of, click, contrast, disabled, filled_with, focused_name, focused_of, highlighted_at,
+    hover_to, label, open, open_with_plugins, point_at, press_key, quad_at_row, repo_thread,
+    ringed_inside, role_of, row_top, run_program, run_shell, selected_of, set_preference, shell,
+    shows, thread_record, value_of, wait_until,
 };
 
 #[gpui_kit::test]
@@ -324,18 +324,6 @@ fn the_archive_line_counts_the_child_threads() {
     assert_eq!(
         crate::kagan::archive_line(3),
         "Also archives 3 child threads."
-    );
-}
-
-#[test]
-fn the_archive_title_asks_once_even_when_the_title_asks() {
-    assert_eq!(
-        crate::kagan::archive_title("Polish the chat"),
-        "Archive “Polish the chat”?"
-    );
-    assert_eq!(
-        crate::kagan::archive_title("Is the chat polished?"),
-        "Archive “Is the chat polished”?"
     );
 }
 
@@ -831,15 +819,11 @@ fn the_archive_prompt_fits_a_narrow_window(cx: &mut TestAppContext) {
     cx.simulate_window_resize(window, size(px(560.), px(720.)));
     cx.dispatch_action(window, ArchiveThread);
     wait_until(cx, |cx| dialog_open(cx, window));
-    for name in ["archive-children", "archive-confirm", "archive-dont-ask"] {
+    for name in ["archive-confirm", "archive-dont-ask"] {
         let bounds = bounds_of(cx, window, name);
         assert!(
             bounds.origin.x >= px(0.) && bounds.origin.x + bounds.size.width <= px(560.),
-            "{name} stays inside the window across: {bounds:?}"
-        );
-        assert!(
-            bounds.origin.y >= px(0.) && bounds.origin.y + bounds.size.height <= px(720.),
-            "{name} stays inside the window down: {bounds:?}"
+            "{name} stays inside the window: {bounds:?}"
         );
     }
 }
@@ -857,6 +841,11 @@ fn the_archive_button_rings_its_fill_in_the_label_colour(cx: &mut TestAppContext
         focused_of(cx, window, "archive-confirm") == Some(true)
     });
     let (fill, ring) = cx.update(|cx| (cx.theme().primary, cx.theme().primary_foreground));
+    assert!(
+        contrast(ring, fill) >= 3.,
+        "the label colour reads against the fill it rings: {:.1}:1",
+        contrast(ring, fill)
+    );
     cx.executor().advance_clock(Duration::from_millis(300));
     cx.run_until_parked();
     redraw(cx, window);

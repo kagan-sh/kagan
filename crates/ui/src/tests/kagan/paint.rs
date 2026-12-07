@@ -561,6 +561,24 @@ pub(in crate::tests) fn filled_with(
     .unwrap()
 }
 
+/// The WCAG contrast ratio between two opaque colours.
+pub(in crate::tests) fn contrast(a: gpui_kit::Hsla, b: gpui_kit::Hsla) -> f32 {
+    let luminance = |color: gpui_kit::Hsla| {
+        let rgb = color.to_rgb();
+        let channel = |value: f32| {
+            if value <= 0.039_28 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(rgb.r) + 0.7152 * channel(rgb.g) + 0.0722 * channel(rgb.b)
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    let (lighter, darker) = if a > b { (a, b) } else { (b, a) };
+    (lighter + 0.05) / (darker + 0.05)
+}
+
 /// Whether a border of `color` paints wholly inside the named element: at least one pixel in from
 /// every edge, so it stands on the element's own fill and not on the surface behind it.
 pub(in crate::tests) fn ringed_inside(

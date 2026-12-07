@@ -8,7 +8,7 @@ use gpui_kit::{
 };
 use kg_domain::{Op, PreferenceOp, Thread, prefs};
 
-use super::controls::{Commit, confirm_footer};
+use super::controls::confirm_footer;
 use crate::kagan::Kagan;
 use crate::kagan::dispatch;
 use crate::theme::{SpaceStep, space};
@@ -38,13 +38,14 @@ pub(super) fn confirm_archive(
         let id = id.clone();
         let read = read.clone();
         dialog
-            .title(archive_title(&title))
+            .title(format!("Archive “{title}”?"))
             .description(shown.clone())
             .footer(confirm_footer(
                 "archive",
                 "Archive",
                 &footer_focus,
-                Commit::primary(cx),
+                cx.theme().primary,
+                cx.theme().primary_foreground,
                 cx,
             ))
             .on_ok(move |_, window, cx| {
@@ -67,10 +68,6 @@ pub(super) fn confirm_archive(
     });
     // The Archive button holds the keyboard so Enter archives; Tab reaches the check box.
     window.focus(&focus, cx);
-}
-
-pub(crate) fn archive_title(title: &str) -> String {
-    format!("Archive “{}”?", title.strip_suffix('?').unwrap_or(title))
 }
 
 pub(crate) fn archive_line(children: usize) -> String {
@@ -116,9 +113,8 @@ impl gpui_kit::Render for ArchivePrompt {
                     .flex()
                     .items_center()
                     .px_1()
-                    // Enter is the dialog's Archive; Space is what ticks this box.
                     .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                        if event.keystroke.key == "space" {
+                        if matches!(event.keystroke.key.as_str(), "enter" | "space") {
                             this.dont_ask = !this.dont_ask;
                             cx.stop_propagation();
                             cx.notify();
