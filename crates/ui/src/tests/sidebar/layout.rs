@@ -479,6 +479,129 @@ fn the_center_keeps_its_room_while_a_sidebar_is_dragged(cx: &mut TestAppContext)
     assert!(center >= 480. - 0.5, "center {center} during the drag");
 }
 
+/// Presses `seam`, drags it `dx` points with a frame at each step, and lets go there. A drag
+/// reads the seam where the panel's edge is now, so the caller names it each time.
+fn drag_seam(cx: &mut TestAppContext, window: AnyWindowHandle, seam: f32, dx: f32) {
+    let at = |shift: f32| point(px(seam + shift), px(300.));
+    press(cx, window, at(0.), 1, Modifiers::default());
+    redraw(cx, window);
+    drag_to(cx, window, at(dx * 0.5));
+    redraw(cx, window);
+    drag_to(cx, window, at(dx));
+    redraw(cx, window);
+    release(cx, window, at(dx), 1, Modifiers::default());
+    cx.run_until_parked();
+}
+
+fn right_seam(cx: &mut TestAppContext, window: AnyWindowHandle) -> f32 {
+    span(cx, window, "right-sidebar").expect("right-sidebar").0 - 2.
+}
+
+fn left_seam(cx: &mut TestAppContext, window: AnyWindowHandle) -> f32 {
+    let (x, width) = span(cx, window, "sidebar-pane").expect("sidebar-pane");
+    x + width - 2.
+}
+
+// The right panel's divider moves both ways: a drag narrows it after it widened, and the width it
+// leaves is the one kept.
+#[gpui_kit::test]
+fn the_right_sidebar_narrows_after_it_widens(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    let width = |cx: &mut TestAppContext| {
+        (
+            cx.update(|cx| kagan.read(cx).right_width_now(cx)),
+            width_of(cx, window, "right-sidebar"),
+        )
+    };
+    assert!((width(cx).0 - 320.).abs() < 1., "start {:?}", width(cx));
+
+    let seam = right_seam(cx, window);
+    drag_seam(cx, window, seam, -200.);
+    let (wide, drawn) = width(cx);
+    assert!((wide - 522.).abs() < 3., "wide {wide}");
+    assert!((drawn - wide).abs() < 2., "drawn {drawn} beside {wide}");
+
+    let seam = right_seam(cx, window);
+    drag_seam(cx, window, seam, 200.);
+    let (narrow, drawn) = width(cx);
+    assert!(
+        (narrow - 322.).abs() < 3.,
+        "narrow {narrow} after wide {wide}"
+    );
+    assert!((drawn - narrow).abs() < 2., "drawn {drawn} beside {narrow}");
+    assert!((saved_right(cx) - f64::from(narrow)).abs() < 1.);
+}
+
+// The divider stops where the panel's documented minimum is.
+#[gpui_kit::test]
+fn the_right_sidebar_narrows_to_its_minimum(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+
+    let seam = right_seam(cx, window);
+    drag_seam(cx, window, seam, 600.);
+    let narrow = cx.update(|cx| kagan.read(cx).right_width_now(cx));
+    assert!((narrow - 240.).abs() < 1., "narrow {narrow}");
+    assert!((saved_right(cx) - 240.).abs() < 1.);
+}
+
+// A saved width wider than the room is drawn at the room, and the divider narrows it from there
+// instead of keeping the saved width.
+#[gpui_kit::test]
+fn a_saved_width_past_the_room_still_narrows(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    cx.simulate_window_resize(window, size(px(1920.), px(1000.)));
+    cx.run_until_parked();
+    let seam = right_seam(cx, window);
+    drag_seam(cx, window, seam, -680.);
+    let wide = cx.update(|cx| kagan.read(cx).right_width_now(cx));
+    assert!((wide - 1002.).abs() < 3., "wide {wide}");
+
+    cx.simulate_window_resize(window, size(px(1400.), px(1000.)));
+    cx.run_until_parked();
+    let room = width_of(cx, window, "right-sidebar");
+    assert!((room - 616.).abs() < 1., "drawn at the room {room}");
+
+    let seam = right_seam(cx, window);
+    drag_seam(cx, window, seam, 100.);
+    let narrow = width_of(cx, window, "right-sidebar");
+    assert!((narrow - 518.).abs() < 4., "narrow {narrow} from {room}");
+    assert!((saved_right(cx) - f64::from(narrow)).abs() < 2.);
+}
+
+// The left sidebar's divider moves both ways too: narrowing it is not undone by the width it
+// had saved.
+#[gpui_kit::test]
+fn the_left_sidebar_narrows_after_it_widens(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    let start = width_of(cx, window, "sidebar-pane");
+    assert!((start - 256.).abs() < 1., "start {start}");
+
+    let seam = left_seam(cx, window);
+    drag_seam(cx, window, seam, 100.);
+    let wide = width_of(cx, window, "sidebar-pane");
+    assert!(wide > start + 90., "wide {wide} from {start}");
+
+    let seam = left_seam(cx, window);
+    drag_seam(cx, window, seam, -100.);
+    let narrow = width_of(cx, window, "sidebar-pane");
+    assert!(narrow < wide - 90., "narrow {narrow} after wide {wide}");
+}
+
 #[gpui_kit::test]
 fn a_hidden_sidebar_keeps_its_saved_width(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
