@@ -577,8 +577,8 @@ impl ChatView {
         _ = kagan.update(cx, |_, cx| Kagan::copied(text, Some(note), cx));
     }
 
-    // The box's own words, copied from the keyboard. The kit copies them without a word, so this
-    // says the word the release says and keeps the chord to itself.
+    // The kit copies the box's words without a word; this says the release's word and keeps the
+    // chord to itself, staying here rather than hopping through the window's weak entity.
     fn copy_selected(&mut self, cx: &mut Context<Self>) -> bool {
         let text = self.prompt.read(cx).selected_value().to_string();
         let Some(text) = super::render::copied_words(text) else {
