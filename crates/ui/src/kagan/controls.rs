@@ -16,7 +16,7 @@ use kg_domain::{PluginId, Program, ProgramSource};
 
 use super::Kagan;
 use crate::design::choice::ChoiceExt as _;
-use crate::theme::{SpaceStep, TypeScale as _, space};
+use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -118,15 +118,28 @@ pub(super) fn menu_item_with_keys(
 }
 
 pub(super) fn choice_item(id: String, label: String, selected: bool) -> PopupMenuItem {
+    let whole = label.clone();
     PopupMenuItem::element(move |_, _| {
-        div()
-            .id(ElementId::Name(id.clone().into()))
-            .ui_observe_as(Facts {
+        let tip = whole.clone();
+        control(
+            ElementId::Name(id.clone().into()),
+            Facts {
                 role: Role::MenuItem,
                 selected: Some(selected),
                 ..Facts::button(label.clone())
-            })
-            .child(label.clone())
+            },
+            div()
+                .id(ElementId::Name(format!("{id}-label").into()))
+                .max_w(px(fixed::MENU_LABEL))
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .child(label.clone()),
+        )
+        .flex_1()
+        .min_w_0()
     })
     .checked(selected)
 }

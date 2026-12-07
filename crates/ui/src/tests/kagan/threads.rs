@@ -411,6 +411,22 @@ fn the_thread_actions_items_are_named_and_activate_through_kg_ui(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+fn the_move_action_files_the_thread_under_the_picked_project(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "thread-move-personal"));
+    assert!(!shows(cx, window, "thread-move-prj_kagan"));
+    cx.simulate_keystrokes(window, "down enter");
+    wait_until(cx, |cx| {
+        thread_record(cx, &id).project_id == ProjectId::personal()
+    });
+}
+
+#[gpui_kit::test]
 fn the_plugin_folder_field_reports_its_text_and_focus(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins(cx, false);
     click(cx, window, "settings-gear");

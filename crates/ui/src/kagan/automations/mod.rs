@@ -370,7 +370,11 @@ impl Page {
     }
 
     pub(super) fn project_name(&self, id: &ProjectId) -> String {
-        form::project_name(&self.projects, id)
+        crate::kagan::sidebar::project_name(
+            &self.projects,
+            &crate::kagan::sidebar::parent_suffixes(&self.projects),
+            id,
+        )
     }
 }
 

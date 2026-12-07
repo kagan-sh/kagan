@@ -29,6 +29,9 @@ pub(crate) mod fixed {
     pub(crate) const PROTOTYPE_BYTES: usize = 64 * 1024;
     /// Live prototype frames held per window, oldest dropped past this.
     pub(crate) const PROTOTYPE_WARM: usize = 3;
+    /// The widest label in the kit's popup menu: its 31.25rem cap less the menu's insets, because
+    /// an element row does not shrink to that cap.
+    pub(crate) const MENU_LABEL: f32 = 476.;
 }
 
 /// The ring a focused control draws, in pixels.

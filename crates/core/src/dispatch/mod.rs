@@ -222,6 +222,7 @@ fn thread_serialized(op: &ThreadOp) -> bool {
         | ThreadOp::SetPinned { .. }
         | ThreadOp::Notify { .. }
         | ThreadOp::Rename { .. }
+        | ThreadOp::Move { .. }
         | ThreadOp::MarkRead { .. }
         | ThreadOp::SetMetadata { .. }
         | ThreadOp::StartAgain { .. }

@@ -3,7 +3,9 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, ElementId, Entity, Modifiers, TestAppContext, point, px, size,
 };
 use kg_core::Workspace;
-use kg_domain::{DropSide, InteractionOption, Op, OpError, OpResult, PreferenceOp, ThreadOp, UiOp};
+use kg_domain::{
+    DropSide, InteractionOption, Op, OpError, OpResult, PreferenceOp, ProjectId, ThreadOp, UiOp,
+};
 use serde_json::{Value, json};
 
 use crate::kagan::ToggleRightSidebar;
@@ -1435,6 +1437,40 @@ fn rename_on_a_focused_row_renames_that_row(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(window, "enter");
     wait_until(cx, |cx| thread_record(cx, &row).title == "Notes");
     assert_ne!(thread_record(cx, &shown).title, "Notes");
+}
+
+#[gpui_kit::test]
+fn move_on_a_focused_row_files_that_row_without_showing_it(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let shown_thread = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown_thread.0));
+    focus_row(cx, window, &format!("thread-{}", row.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "thread-move-personal"));
+    cx.simulate_keystrokes(window, "down enter");
+    wait_until(cx, |cx| {
+        thread_record(cx, &row).project_id == ProjectId::personal()
+    });
+    assert_eq!(shown(cx, &kagan), Some(shown_thread));
+}
+
+#[gpui_kit::test]
+fn the_row_menus_move_item_files_its_row_without_opening_it(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let shown_thread = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown_thread.0));
+    hover_row(cx, window, &format!("thread-{row}"));
+    click(cx, window, &format!("thread-actions-{row}"));
+    cx.run_until_parked();
+    // Move to project is the fifth command in the row menu; Right opens its submenu.
+    cx.simulate_keystrokes(window, "down down down down down right down enter");
+    wait_until(cx, |cx| {
+        thread_record(cx, &row).project_id == ProjectId::personal()
+    });
+    assert_eq!(shown(cx, &kagan), Some(shown_thread));
 }
 
 pub(crate) fn focus_row(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) {
