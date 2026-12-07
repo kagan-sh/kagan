@@ -196,7 +196,7 @@ impl RulesEditor {
 }
 
 impl Render for RulesEditor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let text = self.text.read(cx).value().to_string();
         let bytes = text.len();
         let over = bytes.saturating_sub(INSTRUCTIONS_MAX);
@@ -229,7 +229,7 @@ impl Render for RulesEditor {
             value: Some(text.into()),
             disabled: false,
             selected: None,
-            focus: Some(focus),
+            focus: Some(focus.clone()),
             hint: None,
         };
         let save = control(
@@ -249,11 +249,16 @@ impl Render for RulesEditor {
         v_flex()
             .gap(px(space(SpaceStep::Sm, cx)))
             .child(
-                div().id("agent-rules-text").ui_observe_as(observed).child(
-                    Textarea::new(&self.text)
-                        .text_size(px(type_body(cx)))
-                        .small(),
-                ),
+                crate::design::Field::new("agent-rules-text")
+                    .facts(observed)
+                    .focused(focus.is_focused(window))
+                    .render(
+                        Textarea::new(&self.text)
+                            .bordered(false)
+                            .text_size(px(type_body(cx)))
+                            .small(),
+                        cx,
+                    ),
             )
             .child(div().type_caption(cx).text_color(muted).child(PROGRAMS))
             .child(
