@@ -114,20 +114,38 @@ impl Kagan {
         if self.start.build_thread.as_ref() != Some(&id) {
             self.cancel_build_start();
         }
+        // A chat of a thread that is gone is not shown again, so it is let go here.
+        let stale: Vec<ThreadId> = self
+            .chats
+            .keys()
+            .filter(|id| self.record(id, cx).is_none())
+            .cloned()
+            .collect();
+        for id in stale {
+            self.chats.remove(&id);
+        }
         let chat = self
             .record(&id, cx)
             .is_some_and(|thread| thread.link == kg_domain::Link::Acp);
         if chat {
             let entity = cx.entity().downgrade();
-            let view = cx.new(|cx| {
-                crate::kagan::chat::ChatView::new(
-                    id.clone(),
-                    entity,
-                    crate::kagan::chat::Place::Center,
-                    window,
-                    cx,
-                )
-            });
+            let cached = self.chats.get(&id).cloned();
+            let view = if let Some(view) = cached {
+                view.update(cx, |view, cx| view.reshown(window, cx));
+                view
+            } else {
+                let view = cx.new(|cx| {
+                    crate::kagan::chat::ChatView::new(
+                        id.clone(),
+                        entity,
+                        crate::kagan::chat::Place::Center,
+                        window,
+                        cx,
+                    )
+                });
+                self.chats.insert(id.clone(), view.clone());
+                view
+            };
             self.show_work(Shown::Chat(view), window, cx);
             self.typed_watch = None;
         } else {
@@ -365,7 +383,18 @@ impl Kagan {
             id: id.clone(),
             project_id: project,
         };
-        self.run(Op::Thread(op), "move the thread", cx);
+        // Filing a thread is not opening it: a row's menu leaves the shown thread as it is.
+        self.run_then(
+            Op::Thread(op),
+            cx,
+            |this, result, window, cx| match result {
+                Ok(_) => {
+                    this.note = None;
+                    this.refresh(window, cx);
+                }
+                Err(error) => this.finish(Err(error), "move the thread", window, cx),
+            },
+        );
     }
 
     pub(super) fn thread_pick(
@@ -457,7 +486,8 @@ impl Kagan {
         let Some(thread) = self.record(id, cx).cloned() else {
             return;
         };
-        let children = archive_span(&self.sidebar.read(cx).listing.threads, &thread.id);
+        let records = Workspace::global(cx).read(cx).thread_records(cx);
+        let children = archive_span(&records, &thread.id);
         if children == 0 {
             self.archive_now(&thread, window, cx);
             return;
@@ -605,7 +635,10 @@ impl Kagan {
 // Unarchive fails while the owner is still archived, so the owner is listed first.
 pub(super) fn archived_with(threads: &[Thread], id: &ThreadId) -> Vec<ThreadId> {
     let mut ids = vec![id.clone()];
-    for owned in kg_domain::owned_thread_ids(threads, id).into_iter().skip(1) {
+    for owned in kg_domain::leaving_thread_ids(threads, id)
+        .into_iter()
+        .skip(1)
+    {
         if threads
             .iter()
             .find(|thread| thread.id == owned)

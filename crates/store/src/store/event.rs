@@ -4,6 +4,39 @@ use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
 use crate::Result;
 use crate::column::{Json, Text};
 
+/// The part of a log a read asks for: after a seq, before one, or between both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SeqRange {
+    pub after: Option<u64>,
+    pub before: Option<u64>,
+}
+
+impl SeqRange {
+    /// The whole log.
+    pub const ALL: Self = Self {
+        after: None,
+        before: None,
+    };
+
+    /// The log after one seq.
+    #[must_use]
+    pub const fn after(seq: u64) -> Self {
+        Self {
+            after: Some(seq),
+            before: None,
+        }
+    }
+
+    /// The log before one seq.
+    #[must_use]
+    pub const fn before(seq: u64) -> Self {
+        Self {
+            after: None,
+            before: Some(seq),
+        }
+    }
+}
+
 impl super::Store {
     pub fn last_started(&self, id: &ThreadId) -> Result<Option<Timestamp>> {
         Ok(self
@@ -70,11 +103,11 @@ impl super::Store {
         Ok(events)
     }
 
-    /// The log after `after_seq`, of one event type when `kind` names it, limited and ordered.
-    pub fn events_after(
+    /// The log between two seqs, of one event type when `kind` names it, limited and ordered.
+    pub fn events(
         &self,
         thread_id: &ThreadId,
-        after_seq: Option<u64>,
+        seq: SeqRange,
         limit: Option<u32>,
         order: Order,
         kind: Option<&str>,
@@ -96,6 +129,7 @@ impl super::Store {
                  )
                  SELECT thread_id, seq, at, kind FROM events
                  WHERE thread_id = ?1 AND seq > ?2
+                   AND (?5 IS NULL OR seq < ?5)
                    AND (?4 IS NULL OR json_extract(kind, '$.type') = ?4)
                    AND NOT EXISTS (
                        SELECT 1 FROM rewinds WHERE events.seq >= since AND events.seq < until
@@ -105,9 +139,10 @@ impl super::Store {
             .query_map(
                 params![
                     Text(thread_id),
-                    after_seq.unwrap_or(0),
+                    seq.after.unwrap_or(0),
                     limit.map_or(-1, i64::from),
-                    kind
+                    kind,
+                    seq.before
                 ],
                 event_row,
             )?

@@ -31,7 +31,6 @@ impl Kagan {
                     self.start_on_load = Some(id.clone());
                 }
             }
-            Event::Archive(id) => self.archive_thread(id, window, cx),
             Event::ThreadActions(id) => {
                 let Some(thread) = self
                     .record(id, cx)
@@ -59,10 +58,17 @@ impl Kagan {
             Event::ClosePage => self.close_page(&ClosePage, window, cx),
             Event::Threads => self.run_surface(SurfaceOp::Threads, window, cx),
             Event::ManagePlugins => self.manage_plugins(window, cx),
-            Event::NewPlugin => self.add_plugin(window, cx),
             Event::Settings => self.toggle_settings(&OpenSettings, window, cx),
             Event::RowPick(id, pick) => self.thread_pick(id, pick.clone(), window, cx),
-            Event::RowMenuClosed => self.close_thread_actions(window, cx),
+            Event::MoveThread(id) => {
+                let thread = self
+                    .record(id, cx)
+                    .filter(|thread| thread.archived_at.is_none())
+                    .cloned();
+                if let Some(thread) = thread {
+                    self.open_move_menu_for(&thread, window, cx);
+                }
+            }
             Event::Archived => self.show_archived(window, cx),
             Event::Automations => self.show_automations(None, window, cx),
         }
@@ -151,8 +157,9 @@ impl Kagan {
             FocusWalk::Sidebar => self.focus_sidebar_row(window, cx),
             FocusWalk::Terminal => self.focus_work(window, cx),
             FocusWalk::Panels => {
-                self.show_right(window, cx);
-                self.focus_right_panel(window, cx);
+                if !self.focus_right(window, cx) {
+                    self.focus_right_panel(window, cx);
+                }
             }
         }
     }

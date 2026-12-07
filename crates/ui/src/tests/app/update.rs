@@ -142,19 +142,19 @@ fn settings_shows_the_version_and_the_automatic_check_starts_off(cx: &mut TestAp
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-updates");
     assert!(present(cx, window, "setting-row-update-version"));
-    // The row says how this copy was installed, in the same words `kg update status` prints.
-    let kind = cx.update(|cx| match Updater::global(cx).read(cx).kind() {
-        kg_domain::InstallKind::App => "app",
-        kg_domain::InstallKind::Homebrew => "homebrew",
-        kg_domain::InstallKind::Installer => "installer",
-        kg_domain::InstallKind::AppImage => "app-image",
-        kg_domain::InstallKind::Other => "other",
-    });
-    assert!(
-        label(cx, window, "setting-row-update-version").ends_with(&format!("· {kind}")),
-        "the install kind is beside the version: {}",
-        label(cx, window, "setting-row-update-version")
+    assert_eq!(
+        label(cx, window, "setting-row-update-version"),
+        format!("Version {}", env!("CARGO_PKG_VERSION"))
     );
+    // The row says how this copy was installed, in words a person who did not build kagan knows.
+    let line = cx.update(|cx| match Updater::global(cx).read(cx).kind() {
+        kg_domain::InstallKind::Homebrew => "Installed with Homebrew.",
+        kg_domain::InstallKind::Other => "Built from source.",
+        kg_domain::InstallKind::App
+        | kg_domain::InstallKind::Installer
+        | kg_domain::InstallKind::AppImage => "Installed from the installer.",
+    });
+    assert_eq!(label(cx, window, "setting-row-update-version-note"), line);
     assert!(present(cx, window, "update-check-now"));
     assert_eq!(value_of(cx, window, "update-check").as_deref(), Some("off"));
     click(cx, window, "update-check");

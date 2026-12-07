@@ -331,8 +331,13 @@ pub enum ThreadOp {
     Events {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
+        /// Read only events after this seq
         #[arg(long)]
         after_seq: Option<u64>,
+        /// Read only events before this seq; with `--order desc`, the page above it
+        #[arg(long)]
+        before_seq: Option<u64>,
+        /// How many events to read: 200 by default, 1000 at most
         #[arg(long)]
         limit: Option<u32>,
         #[arg(long, value_enum)]
@@ -340,6 +345,9 @@ pub enum ThreadOp {
         /// Only this event type, such as `message` or `turn.ended`
         #[arg(long)]
         kind: Option<String>,
+        /// Read the whole log instead of one page
+        #[arg(long)]
+        all: bool,
     },
     /// Wait for an event
     WaitEvent {
@@ -581,6 +589,10 @@ impl std::fmt::Display for WaitOutcome {
 pub const SEARCH_LIMIT: u32 = 200;
 /// How many threads `kg thread search` and the window return when no limit is given.
 pub const SEARCH_DEFAULT: u32 = 50;
+/// How many events an `Events` read returns when it names no limit.
+pub const EVENTS_PAGE: u32 = 200;
+/// The most events an `Events` read returns unless it asks for all of them.
+pub const EVENTS_PAGE_MAX: u32 = 1000;
 /// The longest search text, in characters. Its refusal names this number.
 pub const SEARCH_TEXT_MAX: usize = 256;
 /// The most bytes a paste, a send, a steer, a queued edit, an input, a report or a browser fill carries.

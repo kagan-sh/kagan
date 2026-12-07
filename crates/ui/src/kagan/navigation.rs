@@ -137,6 +137,10 @@ impl Kagan {
                 self.focus_work(window, cx);
                 true
             }
+            Center::Archived(super::archived::List::Listed(threads)) if threads.is_empty() => {
+                window.focus(&self.archive_close_focus, cx);
+                true
+            }
             Center::Archived(_) => {
                 window.focus(&self.archive_query.focus_handle(cx), cx);
                 true
@@ -164,16 +168,15 @@ impl Kagan {
         }
     }
 
-    fn focus_right(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn focus_right(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.right_drawn() && !self.has_right_content(cx) {
             return false;
         }
         if !self.right_drawn() {
             self.show_right(window, cx);
-            let kagan = cx.entity();
-            window.defer(cx, move |window, cx| {
-                kagan.update(cx, |this, cx| this.focus_right_header(window, cx));
-            });
+            // The tab headers are made while the panel is built, so the keyboard lands on one in
+            // the frame that draws it.
+            self.focus_panel_on_paint = Some(());
             return true;
         }
         self.focus_right_header(window, cx);

@@ -1,6 +1,6 @@
 use gpui_kit::{
-    ClipboardItem, Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, ScrollEvent, Window, px,
+    Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    ScrollEvent, Window, px,
 };
 use kg_core::{Motion, Workspace};
 use kg_domain::{Op, OpResult, PreferenceOp, SelectMode, ThreadOp, prefs};
@@ -245,7 +245,9 @@ impl TerminalView {
             if let Ok(OpResult::Text(text)) = copied.await
                 && !text.is_empty()
             {
-                cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
+                cx.update(|cx| {
+                    crate::kagan::with_front(cx, |kagan, _, cx| kagan.copy(text, None, cx));
+                });
             }
         })
         .detach();

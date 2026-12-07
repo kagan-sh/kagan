@@ -50,6 +50,19 @@ fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
         "design-focus-width",
         "design-disabled-ink",
         "design-scrim",
+        "design-sample-title",
+        "design-empty",
+        "design-overlay-card",
+        "design-popover-card",
+        "design-row-rest",
+        "design-row-hover",
+        "design-row-selected",
+        "design-row-focused",
+        "design-row-long",
+        "design-icon-button-normal",
+        "design-icon-button-selected",
+        "design-mark-needs",
+        "design-mark-ended",
     ] {
         assert!(drawn(cx, window, id), "{id} did not draw");
     }
@@ -79,6 +92,54 @@ fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
             "{id} is not labelled with the theme file's name"
         );
     }
+}
+
+#[gpui_kit::test]
+fn the_gallery_draws_the_overlay_and_popover_at_their_own_widths(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    assert_eq!(
+        bounds(cx, window, "design-overlay")
+            .expect("the overlay drew")
+            .size
+            .width,
+        px(560.),
+        "the overlay card is 560 wide"
+    );
+    assert_eq!(
+        bounds(cx, window, "design-popover")
+            .expect("the popover drew")
+            .size
+            .width,
+        px(320.),
+        "the small popover card is 320 wide"
+    );
+}
+
+#[gpui_kit::test]
+fn a_rows_title_keeps_its_width_in_every_gallery_state(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    let widths: Vec<f32> = ["rest", "hover", "selected", "focused", "long"]
+        .iter()
+        .map(|state| {
+            let title =
+                bounds(cx, window, &format!("design-row-{state}-title")).expect("the row's title");
+            f32::from(title.size.width)
+        })
+        .collect();
+    assert!(
+        widths
+            .windows(2)
+            .all(|pair| (pair[0] - pair[1]).abs() < 0.5),
+        "the title changes width across the row states: {widths:?}"
+    );
+    let row = bounds(cx, window, "design-row-rest").expect("the rest row");
+    let title = bounds(cx, window, "design-row-rest-title").expect("the rest row's title");
+    let title_right = f32::from(title.origin.x + title.size.width);
+    let content_right = f32::from(row.origin.x + row.size.width) - 8.;
+    assert!(
+        (title_right - content_right).abs() < 0.5,
+        "the title ends at {title_right}, not the row's content edge {content_right}"
+    );
 }
 
 #[gpui_kit::test]
@@ -191,4 +252,13 @@ fn escape_closes_the_gallery(cx: &mut TestAppContext) {
         !shows(cx, window, "design-page"),
         "Escape left the page open"
     );
+}
+
+#[gpui_kit::test]
+fn the_header_close_activates_from_the_keyboard(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    assert_eq!(focused_name(cx, window).as_deref(), Some("design-close"));
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "design-page"), "Enter did not close");
 }

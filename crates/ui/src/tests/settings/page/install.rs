@@ -79,6 +79,9 @@ fn an_index_added_in_settings_finds_a_plugin_and_install_asks_for_approval(
 
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-installed");
+    cx.run_until_parked();
+    click(cx, window, "plugin-indexes-toggle");
+    cx.run_until_parked();
     assert!(!shows(cx, window, "plugin-search"), "no index, no search");
     click(cx, window, "plugin-index");
     cx.simulate_input(window, &location);
@@ -183,6 +186,9 @@ fn a_bad_index_address_is_named_beside_its_field(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |_| {});
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-installed");
+    cx.run_until_parked();
+    click(cx, window, "plugin-indexes-toggle");
+    cx.run_until_parked();
     let height = |cx: &mut TestAppContext| {
         cx.update_window(window, |_, window, _| {
             crate::ui_registry::find(

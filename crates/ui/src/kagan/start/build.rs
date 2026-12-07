@@ -39,9 +39,9 @@ impl Kagan {
         self.start.build_thread = None;
     }
 
-    // `+`, `kg plugin start`: one ask on the new-thread screen, then the thread it starts.
+    // `New plugin…`, `kg plugin start`: one ask on the new-thread screen, then the thread it starts.
     pub(in crate::kagan) fn add_plugin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // A second `+` on the ask screen still remembers the thread Escape should return to.
+        // A second `New plugin…` on the ask screen still remembers the thread Escape should return to.
         let back = self.shown_thread(cx).or_else(|| self.start.back.clone());
         self.show_start(ProjectId::personal(), window, cx);
         self.start.back = back;

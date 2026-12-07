@@ -413,7 +413,9 @@ fn act(running: Option<&Terminal>, view: &View, op: ThreadOp) -> std::io::Result
             view.select(terminal_mode(mode), column, row, right);
             Ok(OpResult::Done)
         }
-        (ThreadOp::Copy { .. }, _) => Ok(view.selection().map_or(OpResult::Done, OpResult::Text)),
+        (ThreadOp::Copy { .. }, _) => {
+            Ok(view.take_selection().map_or(OpResult::Done, OpResult::Text))
+        }
         (
             ThreadOp::Screen {
                 scrollback, lines, ..

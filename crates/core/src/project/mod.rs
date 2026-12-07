@@ -2,7 +2,7 @@ pub(crate) mod section;
 
 use std::collections::BTreeSet;
 
-use kg_domain::{OpError, Project, ProjectId, ProjectKind};
+use kg_domain::{EnvironmentStatus, OpError, Project, ProjectId, ProjectKind};
 
 use crate::host::database::{Database, Result};
 use crate::workspace::{closed, id};
@@ -291,6 +291,7 @@ async fn moved_away(database: &Database, id: &ProjectId, project: &Project) -> R
             let environments: BTreeSet<_> = store
                 .environments(&lookup)?
                 .into_iter()
+                .filter(|environment| environment.status != EnvironmentStatus::Destroyed)
                 .map(|environment| environment.id)
                 .collect();
             if environments.is_empty() {

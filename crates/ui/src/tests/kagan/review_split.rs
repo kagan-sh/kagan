@@ -5,7 +5,8 @@ use crate::kagan::review_read;
 
 use super::review::two_changes;
 use super::{
-    bounds_of, chord, click, open, repo_thread, row_top, selected_of, shows, value_of, wait_until,
+    bounds_of, chord, click, open, repo_thread, row_top, selected_of, show_panels, shows, value_of,
+    wait_until,
 };
 
 fn tops_differ(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) -> bool {
@@ -54,6 +55,7 @@ fn side_by_side_pairs_a_replacement_and_remembers_the_choice(cx: &mut TestAppCon
     cx.run_until_parked();
     let window = cx.update(|cx| cx.windows()[0]);
     click(cx, window, &format!("thread-{}", thread.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     click(cx, window, "change-notes.txt");
     wait_until(cx, |cx| {

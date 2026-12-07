@@ -19,7 +19,9 @@ use crate::kagan::{
     UseWorktreeFolder, chord_for, is_chord,
 };
 
-use super::{click, grid_text, input, open, run_shell, shows, wait_for_output, wait_for_screen};
+use super::{
+    click, grid_text, input, open, run_shell, shows, value_of, wait_for_output, wait_for_screen,
+};
 
 #[gpui_kit::test]
 fn a_program_that_ends_keeps_its_last_output_on_screen(cx: &mut TestAppContext) {
@@ -264,8 +266,9 @@ fn a_program_that_asks_for_mouse_gets_the_click_and_shift_selects_instead(cx: &m
     press(cx, window, shifted, 1, shift);
     let dragged = cell_point(cx, window, &kagan, 6, 24);
     drag_to(cx, window, dragged);
-    release(cx, window, dragged, 1, shift);
     wait_for_screen(cx, &kagan, |cx| !selection(cx, &kagan).is_empty());
+    release(cx, window, dragged, 1, shift);
+    wait_for_screen(cx, &kagan, |cx| selection(cx, &kagan).is_empty());
 }
 
 #[gpui_kit::test]
@@ -285,9 +288,16 @@ fn a_press_in_the_left_half_and_a_drag_into_the_right_half_selects_the_character
     press(cx, window, left, 1, Modifiers::default());
     let right = cell_point_at(cx, window, &kagan, row, 2, 0.8);
     drag_to(cx, window, right);
-    release(cx, window, right, 1, Modifiers::default());
     wait_for_screen(cx, &kagan, |cx| !selection(cx, &kagan).is_empty());
     assert_eq!(selection(cx, &kagan), vec![(row, 2..3)]);
+    release(cx, window, right, 1, Modifiers::default());
+    wait_for_screen(cx, &kagan, |cx| selection(cx, &kagan).is_empty());
+    assert_eq!(
+        cx.update(|cx| cx.read_from_clipboard())
+            .and_then(|item| item.text()),
+        Some("c".to_owned()),
+        "the release copied the character and took the highlight"
+    );
 }
 
 #[gpui_kit::test]
@@ -308,7 +318,13 @@ fn the_release_is_where_a_selection_ends(cx: &mut TestAppContext) {
     // selection ends with that character.
     let end = cell_point_at(cx, window, &kagan, row, 4, 0.8);
     release(cx, window, end, 1, Modifiers::default());
-    wait_for_screen(cx, &kagan, |cx| selection(cx, &kagan) == vec![(row, 0..5)]);
+    wait_for_screen(cx, &kagan, |cx| {
+        cx.update(|cx| cx.read_from_clipboard())
+            .and_then(|item| item.text())
+            .as_deref()
+            == Some("picke")
+    });
+    wait_for_screen(cx, &kagan, |cx| selection(cx, &kagan).is_empty());
 }
 
 #[gpui_kit::test]
@@ -534,6 +550,16 @@ fn copy_on_select_copies_a_drag_only_while_the_switch_is_on(cx: &mut TestAppCont
 
     drag(cx);
     wait_for_screen(cx, &kagan, |cx| clipboard(cx).as_deref() == Some("picke"));
+    assert_eq!(
+        value_of(cx, window, "toast-message").as_deref(),
+        Some("Copied"),
+        "a release that copied says so"
+    );
+    wait_for_screen(cx, &kagan, |cx| selection(cx, &kagan).is_empty());
+
+    // The first word has had its moment, so the quiet drag below is quiet on its own.
+    cx.executor().advance_clock(Duration::from_secs(6));
+    cx.run_until_parked();
 
     let off = Op::Preference(kg_domain::PreferenceOp::Set {
         key: kg_domain::prefs::TERMINAL_COPY_ON_SELECT.into(),
@@ -550,6 +576,10 @@ fn copy_on_select_copies_a_drag_only_while_the_switch_is_on(cx: &mut TestAppCont
         clipboard(cx).as_deref(),
         Some("before"),
         "the switch is off"
+    );
+    assert!(
+        !shows(cx, window, "toast"),
+        "the switch is off, so there is nothing to say"
     );
 
     let on = Op::Preference(kg_domain::PreferenceOp::Set {
@@ -654,6 +684,49 @@ fn a_double_click_with_copy_on_copies_the_word(cx: &mut TestAppContext) {
             .and_then(|item| item.text())
             .is_some_and(|text| text == "picked")
     });
+}
+
+// Cmd+C is the person asking, so it copies and says so even while copy on select is off.
+#[gpui_kit::test]
+fn the_keyboard_copy_says_so_with_copy_on_select_off(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_input(window, &split_command("pick", "ed"));
+    cx.simulate_keystrokes(window, "enter");
+    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
+
+    let off = Op::Preference(kg_domain::PreferenceOp::Set {
+        key: kg_domain::prefs::TERMINAL_COPY_ON_SELECT.into(),
+        value: serde_json::json!(false),
+    });
+    let task = cx.update(|cx| kg_core::Workspace::dispatch(off, cx));
+    cx.foreground_executor().block_test(task).unwrap();
+    cx.run_until_parked();
+
+    let (row, _) = shown_row(cx, &kagan, "picked");
+    let start = cell_point_at(cx, window, &kagan, row, 0, 0.3);
+    press(cx, window, start, 1, Modifiers::default());
+    let end = cell_point_at(cx, window, &kagan, row, 4, 0.8);
+    drag_to(cx, window, end);
+    release(cx, window, end, 1, Modifiers::default());
+    wait_for_screen(cx, &kagan, |cx| !selection(cx, &kagan).is_empty());
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    cx.dispatch_action(window, crate::terminal::CopySelection);
+
+    wait_for_screen(cx, &kagan, |cx| {
+        cx.update(|cx| cx.read_from_clipboard())
+            .and_then(|item| item.text())
+            .as_deref()
+            == Some("picke")
+    });
+    assert_eq!(
+        value_of(cx, window, "toast-message").as_deref(),
+        Some("Copied"),
+        "the keyboard copy says so"
+    );
+    wait_for_screen(cx, &kagan, |cx| selection(cx, &kagan).is_empty());
 }
 
 // The rows the terminal wrapped at the edge (a prompt that fills a row) must read as one line, or

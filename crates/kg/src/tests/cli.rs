@@ -482,6 +482,17 @@ fn a_missing_id_names_the_variable_that_would_fill_it() {
             };
             let value: Value = serde_json::from_str(&json_error(&error, &argv)).unwrap();
             assert!(value["error"].get("hint").is_none(), "{value}");
+            // `--self` names the thread, so the missing argument here is the project.
+            let _thread = set_env("KG_THREAD_ID", std::ffi::OsStr::new("thr_self"));
+            let argv = ["kg", "thread", "move", "--self"].map(String::from);
+            let Err(error) = crate::command().try_get_matches_from(argv.clone()) else {
+                panic!("thread move parsed without its project");
+            };
+            let value: Value = serde_json::from_str(&json_error(&error, &argv)).unwrap();
+            assert_eq!(
+                value["error"]["hint"],
+                "set KG_PROJECT_ID, or pass --project-id"
+            );
         }
         _ => {
             let run = |mode: &str, thread: Option<&str>| {

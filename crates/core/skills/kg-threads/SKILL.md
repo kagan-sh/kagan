@@ -52,7 +52,7 @@ A thread whose link is `acp` draws a chat instead of a terminal: its transcript 
 
 ## Read it back
 
-- `kg thread events <id> --json` is the transcript: messages, each tool call with its command and output, `turn.ended` with its outcome, and waiting states. `--after-seq` pages it, and `--limit` with `--order desc` bounds it to the newest rows; `--kind <type>` narrows it to one type, such as `message` for the replies alone.
+- `kg thread events <id> --json` is the transcript: messages, each tool call with its command and output, `turn.ended` with its outcome, and waiting states. It reads one page of 200 events, oldest first, and 1000 at most; `--order desc --limit 200` reads the newest page, `--before-seq <seq> --order desc` the page above it, `--all` the whole log, and `--kind <type>` narrows a page to one type, such as `message` for the replies alone.
 - `kg thread wait <id> --timeout-ms <ms>` blocks until a reply ends, the program ends, or the time is up, and returns `waiting`, `exited`, `failed`, `not-busy` or `timeout`.
 - `kg thread wait-event <id> --kind <kind> --timeout-ms <ms>` blocks on one event.
 - `kg thread screen <id> --scrollback` is a terminal thread's kept text. Read it after the turn ends: `send` then reading at once races the output.

@@ -33,7 +33,7 @@ impl Kagan {
     }
 
     pub(in crate::kagan) fn show_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.room_panes(true, self.layout.right_open).left {
+        if self.room_panes(true, self.right.open).left {
             self.force_sidebar(true, true, window, cx);
         } else {
             self.open_overlay(Side::Left, Activation::Focus, window, cx);
@@ -125,18 +125,18 @@ impl Kagan {
             }
             self.right.fill = right::Fill::Column;
             self.dismiss_overlay(Side::Right, window, cx);
-            save(&key(kg_domain::prefs::RIGHT_SIDEBAR), false, cx);
+            self.force_sidebar(false, false, window, cx);
             return;
         }
         if !self.screen.drawn(Side::Right) && self.pane_count(cx) > 0 {
             self.select_right_tab(crate::kagan::right::Tab::Questions, cx);
         }
-        // Save the wide layout when the column fits, even while the overlay is up.
+        // Open the wide layout when the column fits, even while the overlay is up.
         if self.screen.review().is_none()
             && self.has_right_content(cx)
             && self.room_panes(self.layout.left_open, true).right
         {
-            save(&key(kg_domain::prefs::RIGHT_SIDEBAR), true, cx);
+            self.force_sidebar(false, true, window, cx);
             return;
         }
         if self.screen.drawn(Side::Right) {
@@ -155,6 +155,6 @@ impl Kagan {
     }
 
     pub(in crate::kagan) fn right_mounted(&self) -> bool {
-        self.layout.right_open || self.screen.drawn(Side::Right)
+        self.right.open || self.screen.drawn(Side::Right)
     }
 }

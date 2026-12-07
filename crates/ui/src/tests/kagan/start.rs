@@ -15,8 +15,8 @@ use crate::kagan::{Kagan, NewThread, StopThread};
 use super::setup::disabled;
 use super::{
     add_project, click, commit_setup, committed_repo, environment_of, label, open, run_shell,
-    scroll_form_to_end, selected_of, set_program, setup, shell, shown, shows, thread_status,
-    wait_until,
+    scroll_form_to_end, selected_of, set_program, setup, shell, shown, shows, start_plugin,
+    thread_status, wait_until,
 };
 #[cfg(unix)]
 use crate::tests::app::picker::{fixture_programs, start_in_plain_folder};
@@ -79,7 +79,7 @@ fn the_new_thread_shortcut_asks_for_a_program(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn new_thread_closes_the_plugin_ask(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     cx.simulate_keystrokes(window, &chord("NewThread"));
     cx.run_until_parked();
@@ -675,7 +675,7 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
         );
     }
     // The plugin ask is a field of the same form: the column's width, the one-row height.
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     let (ask_x, _, ask_width, ask_height) = bounds(cx, window, "plugin-ask").unwrap();
     assert!((ask_x - column_x).abs() < 0.5, "the ask starts at {ask_x}");
@@ -768,7 +768,7 @@ fn the_plugin_ask_leaves_the_folder_above_the_footer(cx: &mut TestAppContext) {
     let (_repo, project) = committed_repo(cx, data.path());
     cx.simulate_window_resize(window, size(px(1120.), px(720.)));
     cx.run_until_parked();
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     click(cx, window, &format!("project-{}", project.id.0));
     wait_until(cx, |cx| {

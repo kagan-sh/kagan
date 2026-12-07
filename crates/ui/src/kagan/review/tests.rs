@@ -5,6 +5,13 @@ use super::split::split_row_of;
 
 use crate::kagan::Kagan;
 
+pub(crate) fn review_selected(kagan: &Kagan) -> bool {
+    kagan
+        .screen
+        .review()
+        .is_some_and(|review| review.selecting.is_some())
+}
+
 pub(crate) fn review_note_count(kagan: &Kagan) -> usize {
     kagan
         .screen

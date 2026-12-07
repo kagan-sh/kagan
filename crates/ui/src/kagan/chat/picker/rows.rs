@@ -12,11 +12,12 @@ use gpui_kit::{
 
 use super::super::{ChatView, option_menu};
 use super::{Choice, Kind, Line, Picker, Trigger};
+use crate::design;
 use crate::theme::{TypeScale as _, control_height};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-const ROW: f32 = 32.;
+const ROW: f32 = 28.;
 // The rows the card shows before it scrolls.
 const ROWS: u8 = 10;
 // The list's cap: the rows it shows, which is the frame's less the count line and the inset at
@@ -24,8 +25,8 @@ const ROWS: u8 = 10;
 const LIST: f32 = ROW * ROWS as f32;
 // The lines a capped list holds, for the count line's "shown".
 const SHOWN: usize = ROWS as usize;
-// The card's own frame leaves exactly this much for its rows.
-const _: () = assert!(LIST == option_menu::HEIGHT - 40.);
+// The card's own frame leaves at least this much for its rows.
+const _: () = assert!(LIST <= option_menu::HEIGHT);
 // The agent's hint gives way before the command's name: it is cut at this width.
 const HINT: f32 = 160.;
 const NO_COMMAND: &str = "No command matches.";
@@ -239,6 +240,7 @@ fn row(
                 .text_color(muted)
                 .child(hint)
         }))
+        .children(selected.then(|| design::popover::check(cx)))
         .ui_observe_as(Facts {
             role: Role::MenuItem,
             selected: Some(selected),

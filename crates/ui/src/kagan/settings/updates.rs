@@ -1,8 +1,8 @@
 use gpui_kit::component::button::Button;
-use gpui_kit::component::{Disableable as _, Sizable as _, h_flex};
-use gpui_kit::{App, IntoElement, ParentElement as _};
+use gpui_kit::component::{Disableable as _, Sizable as _, v_flex};
+use gpui_kit::{App, IntoElement, ParentElement as _, div};
 use kg_core::Updater;
-use kg_domain::{Op, PreferenceOp, UpdateState};
+use kg_domain::{InstallKind, Op, PreferenceOp, UpdateState};
 use serde_json::json;
 
 use super::Kagan;
@@ -10,14 +10,14 @@ use super::row::{Group, group as row_group, row, save, switch};
 use crate::kagan::controls::control;
 use crate::ui_registry::Facts;
 
-// The words `kg update status` prints for how this copy was installed.
-fn install_kind(kind: kg_domain::InstallKind) -> &'static str {
+// How this copy was installed, in words a person who did not build kagan understands.
+fn install_line(kind: InstallKind) -> &'static str {
     match kind {
-        kg_domain::InstallKind::App => "app",
-        kg_domain::InstallKind::Homebrew => "homebrew",
-        kg_domain::InstallKind::Installer => "installer",
-        kg_domain::InstallKind::AppImage => "app-image",
-        kg_domain::InstallKind::Other => "other",
+        InstallKind::Homebrew => "Installed with Homebrew.",
+        InstallKind::Other => "Built from source.",
+        InstallKind::App | InstallKind::Installer | InstallKind::AppImage => {
+            "Installed from the installer."
+        }
     }
 }
 
@@ -34,6 +34,10 @@ pub(super) fn group(kagan: &Kagan, cx: &App) -> Group {
             super::super::update::progress_sentence(updater.state()).unwrap_or_default()
         }
     };
+    let state = v_flex()
+        .child(install_line(updater.kind()))
+        .child(status)
+        .into_any_element();
     let busy = matches!(
         updater.state(),
         UpdateState::Checking | UpdateState::Downloading { .. }
@@ -51,21 +55,19 @@ pub(super) fn group(kagan: &Kagan, cx: &App) -> Group {
             .disabled(busy)
             .on_click(|_, _, cx| super::super::update::check(cx)),
     );
-    let version = row(
-        "update-version",
-        &format!(
-            "kagan {} · {}",
-            updater.version(),
-            install_kind(updater.kind())
-        ),
-        &status,
-        h_flex().child(check).into_any_element(),
-    );
-    row_group(
-        "updates",
-        "Updates",
+    let mut group = row_group(
+        "this-copy",
+        "This copy",
         vec![
-            version,
+            super::row::Row {
+                note_content: Some(state),
+                ..row(
+                    "update-version",
+                    &format!("Version {}", updater.version()),
+                    install_line(updater.kind()),
+                    div().child(check).into_any_element(),
+                )
+            },
             row(
                 "update-check",
                 "Check automatically",
@@ -86,5 +88,7 @@ pub(super) fn group(kagan: &Kagan, cx: &App) -> Group {
                 ),
             ),
         ],
-    )
+    );
+    group.headed = true;
+    group
 }

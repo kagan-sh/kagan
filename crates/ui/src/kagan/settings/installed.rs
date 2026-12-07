@@ -4,7 +4,7 @@ use crate::theme::TypeScale as _;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
 use gpui_kit::{
     Context, ElementId, Focusable as _, InteractiveElement, IntoElement, ParentElement as _, Role,
     Styled as _, Window, div,
@@ -14,12 +14,14 @@ use kg_plugins::{PluginHost, PluginStatus};
 
 use super::Kagan;
 use super::row::{Group, Row, row, switch};
+use crate::design::Empty;
 use crate::kagan::controls::{act, answer, control, dispatch};
 use crate::kagan::plugin_actions::{
     CheckPluginUpdates, InstallPlugin, ReloadPlugin, RemovePlugin, ShowPluginLogs,
     ToggleInstallForm, TogglePluginDetails, TogglePluginEnabled, UpdateAllPlugins, UpdatePlugin,
     set_rail,
 };
+use crate::theme::SpaceScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -32,35 +34,26 @@ pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>)
     let installing =
         PluginHost::try_global(cx).is_some_and(|host| host.read(cx).installing().is_some());
     let stoppable = PluginHost::try_global(cx).is_some_and(|host| host.read(cx).stoppable());
-    let mut rows = if installing {
-        vec![install_waiting_row(stoppable)]
+    let empty = statuses.is_empty();
+    let mut rows = Vec::new();
+    if installing {
+        rows.push(install_waiting_row(stoppable));
     } else {
-        vec![install_row(kagan)]
-    };
+        if kagan.plugins.form || !empty {
+            rows.push(install_row(kagan));
+        }
+        if kagan.plugins.form {
+            rows.push(form_row(kagan, cx));
+        }
+    }
+    if empty && !installing {
+        rows.push(empty_row(kagan, cx));
+    }
     if statuses
         .iter()
         .any(|status| kg_domain::is_git_source(&status.source))
     {
         rows.push(updates_row(kagan));
-    }
-    if kagan.plugins.form && !installing {
-        rows.push(form_row(kagan, cx));
-    }
-    if statuses.is_empty() {
-        rows.push(Row {
-            note_content: Some(
-                v_flex()
-                    .child("Plugins add panels, pages, commands and tools. Install one from a folder or git, or make one with")
-                    .child(div().whitespace_nowrap().font_family(cx.theme().mono_font_family.clone()).child("kg plugin new <name>."))
-                    .into_any_element(),
-            ),
-            ..row(
-                "none",
-                "No plugins installed",
-                "Plugins add panels, pages, commands and tools. Install one from a folder or git, or make one with kg plugin new <name>.",
-                div().into_any_element(),
-            )
-        });
     }
     for status in &statuses {
         rows.extend(plugin_rows(kagan, status, window, cx));
@@ -73,7 +66,74 @@ pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>)
             .map_or(id.0.as_str(), |status| status.name.as_str());
         rows.push(rail_row(id, name));
     }
+    rows.push(advanced_row(kagan, cx));
     super::row::group("installed", "Installed", rows)
+}
+
+// No plugin yet: the mark, one sentence on what a plugin adds, and the two doors to one.
+fn empty_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
+    let mut empty = Empty::new(
+        "installed-empty",
+        "No plugins yet.",
+        "Plugins add panels, pages, commands and tools.",
+        gpui_kit::assets::IconName::Puzzle,
+    );
+    if !kagan.plugins.form {
+        let install = control(
+            "plugin-install-open",
+            Facts::button("Install a plugin…"),
+            Button::new("button-plugin-install-open")
+                .small()
+                .primary()
+                .label("Install a plugin…")
+                .on_click(dispatch(ToggleInstallForm)),
+        );
+        let make = control(
+            "plugin-empty-make",
+            Facts::button("Make one with an agent…"),
+            Button::new("button-plugin-empty-make")
+                .small()
+                .ghost()
+                .label("Make one with an agent…")
+                .on_click(cx.listener(|this, _, window, cx| this.add_plugin(window, cx))),
+        );
+        empty = empty.action(
+            h_flex()
+                .justify_center()
+                .gap_sm(cx)
+                .child(install)
+                .child(make),
+        );
+    }
+    Row {
+        wide: true,
+        bare: true,
+        ..row("none-empty", "", "", empty.into_any_element())
+    }
+}
+
+// The one disclosure between the everyday page and the machinery under it.
+fn advanced_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
+    let open = kagan.settings.advanced;
+    let label = if open { "Hide" } else { "Show" };
+    row(
+        "advanced",
+        "Advanced",
+        "Plugin indexes: git sources kagan reads for plugins.",
+        control(
+            "plugin-indexes-toggle",
+            Facts::button(label),
+            Button::new("button-plugin-indexes-toggle")
+                .small()
+                .ghost()
+                .label(label)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.settings.advanced = !this.settings.advanced;
+                    cx.notify();
+                })),
+        )
+        .into_any_element(),
+    )
 }
 
 fn rail_row(id: &PluginId, name: &str) -> Row {

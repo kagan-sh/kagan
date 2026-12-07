@@ -15,7 +15,10 @@ use gpui_kit::{
     px,
 };
 use kg_core::{Workspace, WorkspaceEvent};
-use kg_domain::{Event, EventKind, Op, ThreadId, ThreadOp, program_label};
+use kg_domain::{
+    EVENTS_PAGE, EVENTS_PAGE_MAX, Event, EventKind, Op, OpError, OpResult, Order, ThreadId,
+    ThreadOp, program_label,
+};
 
 use crate::kagan::attention;
 use crate::kagan::{CancelTurn, Kagan, SendChat, Shown, screen};
@@ -35,6 +38,7 @@ mod mode;
 mod option_menu;
 mod part;
 mod picker;
+pub(crate) mod prototype;
 mod queue;
 mod ticks;
 mod work;
@@ -63,6 +67,36 @@ pub(super) fn order(row: u64, place: u32, part: u32) -> u64 {
     (row.saturating_mul(2).saturating_add(u64::from(place)))
         .saturating_mul(u64::from(PARTS))
         .saturating_add(u64::from(part.min(PARTS - 1)))
+}
+
+// How much of a chat's log it holds: nothing until its newest page arrives, and then what waits
+// above the oldest event held.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Pages {
+    #[default]
+    Waiting,
+    // The newest page did not come: the live events alone are drawn, and showing the thread again
+    // reads it.
+    Unread,
+    Held {
+        above: Above,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Above {
+    // A page waits above the oldest event held.
+    More,
+    // The log starts at the oldest event held, or a page above came back empty.
+    End,
+    // The page above did not come: the next reach of the top asks for it again.
+    Failed,
+}
+
+// One page of a thread's log, oldest first, and what waits above it.
+struct Page {
+    events: Vec<Event>,
+    above: Above,
 }
 
 // A block can hold a heredoc, so its lines get more room than a row's two blocks need.
@@ -134,8 +168,11 @@ pub(crate) struct ChatView {
     kagan: gpui_kit::WeakEntity<Kagan>,
     place: embed::Place,
     transcript: part::Transcript,
-    loaded: bool,
+    pages: Pages,
     pending: Vec<Event>,
+    // The log this transcript holds, ascending, so the page above refolds into it.
+    events: Vec<Event>,
+    older_task: Option<gpui_kit::Task<()>>,
     prompt: gpui_kit::Entity<TextareaState>,
     // The files the next send carries, in the order the box draws them.
     attachments: Vec<attach::Staged>,
@@ -282,8 +319,12 @@ impl ChatView {
         });
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
         // The list lives inside this view's element tree, so a scroll that changes what the
-        // scroller draws (the jump button, the bottom fade) has to bring the view back.
-        let scroller_watch = cx.observe(&scroller, |_, _, cx| cx.notify());
+        // scroller draws (the jump button, the bottom fade) has to bring the view back, and a
+        // scroll to the top asks for the page above it.
+        let scroller_watch = cx.observe(&scroller, |this, _, cx| {
+            this.older_at_top(cx);
+            cx.notify();
+        });
         let keys = box_keys(window, cx);
         // A permission this thread waits on takes the box's place, so the card comes and goes
         // with the questions, not with the transcript.
@@ -319,8 +360,10 @@ impl ChatView {
             kagan,
             place,
             transcript: part::Transcript::default(),
-            loaded: false,
+            pages: Pages::Waiting,
             pending: Vec::new(),
+            events: Vec::new(),
+            older_task: None,
             prompt,
             attachments,
             scroller,
@@ -394,30 +437,44 @@ impl ChatView {
         cx.notify();
     }
 
+    // A chat shown again keeps its fold and starts where a fresh one did: at its newest row, with
+    // the draft waiting rather than as an undo step (decision 294). A first page that failed is
+    // read again, because the view is kept and nothing else would read it.
+    pub(crate) fn reshown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(draft) = draft::of(&self.thread, cx) {
+            let end = draft.text.len();
+            self.prompt.update(cx, |prompt, cx| {
+                prompt.set_value(draft.text, window, cx);
+                prompt.set_selected_range(end..end, cx);
+            });
+        }
+        if self.pages == Pages::Unread {
+            self.load(cx);
+        }
+        self.scroller
+            .update(cx, MessageScrollerState::scroll_to_end);
+        cx.notify();
+    }
+
     fn load(&mut self, cx: &mut Context<Self>) {
-        let read = Workspace::dispatch(
-            Op::Thread(ThreadOp::Events {
-                id: self.thread.clone(),
-                after_seq: None,
-                limit: None,
-                order: None,
-                kind: None,
-            }),
-            cx,
-        );
+        let read = read_page(&self.thread, None, cx);
         self.load_task = Some(cx.spawn(async move |this, cx| {
             let read = read.await;
             _ = this.update(cx, |this, cx| {
-                // A load that fails still ends the wait: the live events behind it are drawn.
-                this.loaded = true;
-                if let Ok(kg_domain::OpResult::Events(events)) = read {
-                    for event in events {
-                        this.absorb(&event, cx);
+                if let Ok(page) = read {
+                    this.pages = Pages::Held { above: page.above };
+                    this.events = page.events;
+                    // A live event that landed while the page was read joins it at the end.
+                    this.events.append(&mut this.pending);
+                    this.transcript.fold_from(&this.events);
+                } else {
+                    // A load that fails still ends the wait: the live events behind it are drawn,
+                    // and the box says why the log is missing.
+                    this.pages = Pages::Unread;
+                    let pending = std::mem::take(&mut this.pending);
+                    for event in &pending {
+                        this.absorb(event, cx);
                     }
-                }
-                let pending = std::mem::take(&mut this.pending);
-                for event in &pending {
-                    this.absorb(event, cx);
                 }
                 this.read_children(cx);
                 this.sync(cx);
@@ -426,11 +483,118 @@ impl ChatView {
         }));
     }
 
+    // The page above the oldest event held joins the transcript, and the reading position stays
+    // on the row the person was on.
+    fn older_page(&mut self, cx: &mut Context<Self>) {
+        let Some(first) = self.events.first().map(|event| event.seq) else {
+            return;
+        };
+        if !self.older_waits() || self.older_task.is_some() {
+            return;
+        }
+        let read = read_page(&self.thread, Some(first), cx);
+        self.older_task = Some(cx.spawn(async move |this, cx| {
+            let read = read.await;
+            _ = this.update(cx, |this, cx| {
+                this.older_task = None;
+                let Ok(page) = read else {
+                    // The page will not come: the box says so, and the next reach of the top asks
+                    // again.
+                    this.pages = Pages::Held {
+                        above: Above::Failed,
+                    };
+                    cx.notify();
+                    return;
+                };
+                if page.events.is_empty() {
+                    this.pages = Pages::Held { above: Above::End };
+                    return;
+                }
+                this.pages = Pages::Held { above: page.above };
+                let mut events = page.events;
+                events.append(&mut this.events);
+                this.events = events;
+                this.refold(cx);
+            });
+        }));
+    }
+
+    fn older_waits(&self) -> bool {
+        matches!(
+            self.pages,
+            Pages::Held {
+                above: Above::More | Above::Failed
+            }
+        )
+    }
+
+    // Why the transcript is missing a page, in one line under the box.
+    pub(super) fn page_problem(&self) -> Option<&'static str> {
+        match self.pages {
+            Pages::Unread => Some("Could not read this chat's log. Open the thread again to try."),
+            Pages::Held {
+                above: Above::Failed,
+            } => Some("Could not load older events. Scroll up to try again."),
+            Pages::Waiting
+            | Pages::Held {
+                above: Above::More | Above::End,
+            } => None,
+        }
+    }
+
+    // Rebuilds the rows from the whole log held. The list keeps the row the person was reading at
+    // the top, so the page that arrives above it never moves the words under the pointer.
+    fn refold(&mut self, cx: &mut Context<Self>) {
+        let anchor = self.scroller.read(cx).logical_scroll_top();
+        let held = self.transcript.rows.get(anchor.item_ix).map(|row| row.id);
+        let shown = self.scroller.read(cx).item_count();
+        self.transcript.fold_from(&self.events);
+        let rows = self.transcript.rows.len();
+        // The row an event seq sits in: the first row whose own first event is not after it.
+        let at = held.map(|id| {
+            self.transcript
+                .rows
+                .partition_point(|row| row.id <= id)
+                .saturating_sub(1)
+        });
+        self.scroller.update(cx, |state, cx| {
+            state.splice(0..shown, rows, cx);
+            // A scroll still landing after the list was rebuilt reaches a row no longer here, so
+            // the list stays where it is until a row names its place.
+            if let Some(at) = at {
+                state.scroll_to_offset(
+                    gpui_kit::ListOffset {
+                        item_ix: at,
+                        offset_in_item: anchor.offset_in_item,
+                    },
+                    cx,
+                );
+            }
+        });
+        self.refresh_commands();
+        self.sync(cx);
+    }
+
+    // The person reached the top of what this transcript holds: the page above it joins.
+    // shortcut: a page that folds to no rows asks for the next one, so a log of thousands of
+    // consecutive plan or usage events costs one read a page; upgrade with a row-aware page size
+    // if such a log ever exists.
+    fn older_at_top(&mut self, cx: &mut Context<Self>) {
+        if self.older_task.is_some() || !self.older_waits() {
+            return;
+        }
+        if self.scroller.read(cx).logical_scroll_top().item_ix > 0 {
+            return;
+        }
+        self.older_page(cx);
+    }
+
     fn absorb(&mut self, event: &Event, cx: &mut Context<Self>) {
-        if !self.loaded {
+        if self.pages == Pages::Waiting {
             self.pending.push(event.clone());
             return;
         }
+        self.events.push(event.clone());
         if let part::Fold::Dirty(from) = self.transcript.absorb(event) {
             self.sync(cx);
             let count = self.scroller.read(cx).item_count();
@@ -577,9 +741,26 @@ impl ChatView {
         _ = kagan.update(cx, |_, cx| Kagan::copied(text, Some(note), cx));
     }
 
+    // The kit copies the box's words without a word; this says the release's word and keeps the
+    // chord to itself, staying here rather than hopping through the window's weak entity.
+    fn copy_selected(&mut self, cx: &mut Context<Self>) -> bool {
+        let text = self.prompt.read(cx).selected_value().to_string();
+        let Some(text) = super::render::copied_words(text) else {
+            return false;
+        };
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+        self.say_copied(cx);
+        true
+    }
+
     // One calm word in the row under the box, so a copy never covers the box's own branch line
-    // or a destructive action's Undo.
+    // or a destructive action's Undo. The copy takes the box's highlight with it, wherever the
+    // words came from, and the caret stays where the selection ended.
     pub(super) fn say_copied(&mut self, cx: &mut Context<Self>) {
+        self.prompt.update(cx, |prompt, cx| {
+            let end = prompt.selected_range().end;
+            prompt.set_selected_range(end..end, cx);
+        });
         self.copying.said = Some(cx.spawn(async |this, cx| {
             cx.background_executor().timer(COPIED_FOR).await;
             _ = this.update(cx, |this, cx| {
@@ -930,6 +1111,132 @@ impl ChatView {
         } else {
             tokens.to_string()
         }
+    }
+}
+
+// One read of a thread's log, in the shape a page step asks for.
+#[derive(Clone, Copy)]
+struct Log {
+    after: Option<u64>,
+    before: Option<u64>,
+    limit: u32,
+    order: Order,
+    kind: Option<&'static str>,
+}
+
+// One page of a thread's log, oldest first. The page starts at the first event of its oldest turn,
+// so the fold a page shows is the fold the whole log shows: a page that starts inside a turn would
+// draw that turn's steps loose, and fold them into a group when the page above brought its start.
+// shortcut: a turn longer than one bounded read keeps a mid-turn page, and the pages above bring
+// the rest of it; upgrade with a turn-aware store read if such a turn is common.
+fn read_page(
+    thread: &ThreadId,
+    before: Option<u64>,
+    cx: &mut App,
+) -> gpui_kit::Task<Result<Page, OpError>> {
+    let newest = read_log(
+        thread,
+        Log {
+            after: None,
+            before,
+            limit: EVENTS_PAGE,
+            order: Order::Desc,
+            kind: None,
+        },
+        cx,
+    );
+    let id = thread.clone();
+    cx.spawn(async move |cx| {
+        let newest = events_of(newest.await)?;
+        let older = newest.len() == EVENTS_PAGE as usize;
+        let above = if older { Above::More } else { Above::End };
+        let Some(oldest) = newest
+            .last()
+            .map(|event| (event.seq, event.kind == EventKind::TurnStarted))
+        else {
+            return Ok(Page {
+                events: Vec::new(),
+                above,
+            });
+        };
+        let (oldest_seq, starts_turn) = oldest;
+        let mut events: Vec<Event> = newest.into_iter().rev().collect();
+        if starts_turn {
+            return Ok(Page { events, above });
+        }
+        let Some(start) = cx.update(|cx| turn_start(&id, oldest_seq, cx)).await? else {
+            return Ok(Page { events, above });
+        };
+        let gap = cx.update(|cx| {
+            read_log(
+                &id,
+                Log {
+                    after: Some(start.saturating_sub(1)),
+                    before: Some(oldest_seq),
+                    limit: EVENTS_PAGE_MAX,
+                    order: Order::Asc,
+                    kind: None,
+                },
+                cx,
+            )
+        });
+        let mut gap = events_of(gap.await)?;
+        // A gap the read could not hold leaves the page as it came: prepending part of the turn
+        // would hide the rest of it for good, and the pages above still bring every event.
+        if u64::try_from(gap.len()).is_ok_and(|len| len == oldest_seq.saturating_sub(start)) {
+            gap.append(&mut events);
+            events = gap;
+        }
+        Ok(Page { events, above })
+    })
+}
+
+// The seq of the newest turn's start above a seq, so a page can begin where the turn it holds part
+// of began.
+fn turn_start(
+    thread: &ThreadId,
+    before: u64,
+    cx: &mut App,
+) -> gpui_kit::Task<Result<Option<u64>, OpError>> {
+    let read = read_log(
+        thread,
+        Log {
+            after: None,
+            before: Some(before),
+            limit: 1,
+            order: Order::Desc,
+            kind: Some("turn.started"),
+        },
+        cx,
+    );
+    cx.spawn(async move |_| Ok(events_of(read.await)?.first().map(|event| event.seq)))
+}
+
+fn read_log(
+    thread: &ThreadId,
+    log: Log,
+    cx: &mut App,
+) -> gpui_kit::Task<Result<OpResult, OpError>> {
+    Workspace::dispatch(
+        Op::Thread(ThreadOp::Events {
+            id: thread.clone(),
+            after_seq: log.after,
+            before_seq: log.before,
+            limit: Some(log.limit),
+            order: Some(log.order),
+            kind: log.kind.map(str::to_owned),
+            all: false,
+        }),
+        cx,
+    )
+}
+
+fn events_of(result: Result<OpResult, OpError>) -> Result<Vec<Event>, OpError> {
+    match result? {
+        OpResult::Events(events) => Ok(events),
+        _ => Err(OpError::Failed(
+            "an events read answered another result".into(),
+        )),
     }
 }
 

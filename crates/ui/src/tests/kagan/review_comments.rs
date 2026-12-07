@@ -22,8 +22,7 @@ use gpui_kit::component::ActiveTheme as _;
 
 use super::{
     add_project, approvals_waiting, border_at_row, click, focused_of, git, hover_to, label, open,
-    present, repo_thread, run_shell, selected_of, set_preference, shell, shows, two_changes,
-    value_of, wait_until,
+    present, repo_thread, run_shell, selected_of, shell, shows, two_changes, value_of, wait_until,
 };
 #[cfg(unix)]
 use super::{grid_text, line, run_program, thread_status};
@@ -53,7 +52,9 @@ fn remove_project_focuses_cancel_in_the_narrow_questions_panel(cx: &mut TestAppC
     assert_eq!(asked.options[1].label, "Remove");
     let cancel = format!("answer-{}-decline", asked.id);
     let remove = format!("answer-{}-approve", asked.id);
-    set_preference(cx, "main.right-sidebar", serde_json::json!(true));
+    // The question drew the panels over the center; the toggle turns that into the column.
+    click(cx, window, "right-sidebar-toggle");
+    assert!(shows(cx, window, "right-sidebar"));
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
     click(cx, window, "right-sidebar-toggle");
@@ -535,7 +536,7 @@ fn sidebar_controls_follow_hover_and_focus(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "project-new-prj_kagan"));
     cx.simulate_keystrokes(window, "down");
     cx.run_until_parked();
-    assert!(shows(cx, window, &format!("thread-archive-{thread}")));
+    assert!(shows(cx, window, &format!("thread-actions-{thread}")));
     let row = format!("thread-{thread}");
     let bounds = cx
         .update_window(window, |_, window, _| {

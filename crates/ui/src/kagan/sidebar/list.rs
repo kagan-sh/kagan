@@ -132,9 +132,21 @@ fn thread_lines(
     window: &mut Window,
     cx: &mut Context<Sidebar>,
 ) -> Vec<AnyElement> {
+    let mut projects = 0;
     rows.iter()
         .map(|row| match &row.kind {
-            Kind::Project { id, open, .. } => project_line(row, sidebar, id, *open, window, cx),
+            Kind::Project { id, open, .. } => {
+                let line = project_line(row, sidebar, id, *open, window, cx);
+                projects += 1;
+                if projects > 1 {
+                    div()
+                        .pt(px(space(SpaceStep::Sm, cx)))
+                        .child(line)
+                        .into_any_element()
+                } else {
+                    line
+                }
+            }
             Kind::Thread { .. } => row_line(row, sidebar, true, window, cx).into_any_element(),
         })
         .collect()

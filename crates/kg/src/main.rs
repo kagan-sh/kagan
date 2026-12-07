@@ -16,7 +16,7 @@ use std::{ffi::OsString, io, process::ExitCode};
 
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::parser::ValueSource;
-use clap::{Arg, CommandFactory, FromArgMatches, Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use kg_domain::{OWN_THREAD, Op, OpError, PluginOp, ProjectId, ThreadId, invalid_json};
 
 use crate::socket::Client;
@@ -135,29 +135,32 @@ fn id_hint(error: &clap::Error, argv: &[String]) -> Option<String> {
         && path
             .get(1)
             .is_some_and(|word| OWN_THREAD.contains(&word.as_str()));
-    if own_thread {
+    let thread_missing = command
+        .get_arguments()
+        .find(|arg| arg.get_id() == "id")
+        .is_some_and(|id| missing.iter().any(|shown| *shown == id.to_string()));
+    if own_thread && thread_missing {
         return Some(if argv.iter().any(|word| word == "--self") {
             NO_CALLER.into()
         } else {
             SELF_HINT.into()
         });
     }
-    let variables = missing
-        .iter()
-        .map(|shown| {
-            command
-                .get_arguments()
-                .find(|arg| arg.to_string() == *shown)
-                .and_then(Arg::get_env)
-        })
-        .collect::<Option<Vec<_>>>()?;
-    let [variable] = variables.as_slice() else {
+    let mut hints = Vec::new();
+    for shown in missing {
+        let arg = command
+            .get_arguments()
+            .find(|arg| arg.to_string() == *shown)?;
+        let variable = arg.get_env()?.to_string_lossy().into_owned();
+        let word = arg
+            .get_long()
+            .map_or_else(|| "the id".to_owned(), |long| format!("--{long}"));
+        hints.push(format!("set {variable}, or pass {word}"));
+    }
+    let [hint] = hints.as_slice() else {
         return None;
     };
-    Some(format!(
-        "set {}, or pass the id",
-        variable.to_string_lossy()
-    ))
+    Some(hint.clone())
 }
 
 // Walks the subcommands from the front and skips flags, so `kg --json thread get` names `get`.

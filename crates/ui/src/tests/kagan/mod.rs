@@ -23,9 +23,11 @@ mod keys;
 mod list_options;
 mod marks;
 mod paint;
+mod panel_state;
 mod panels;
 mod plugin_browser;
 mod plugins;
+mod prototype;
 mod remove;
 mod review;
 mod review_comments;
@@ -72,10 +74,10 @@ pub(in crate::tests) use support::app_then;
 pub(in crate::tests) use support::setup_with;
 pub(in crate::tests) use support::{
     click, click_within, count_repaints, git, grid_text, host_grid, host_then, input, pending,
-    run_child, run_program, screen_text, scroll_form_to_end, set_preference, setup, thread_record,
-    thread_status, wait_for_output, wait_for_screen, wait_until,
+    run_child, run_hidden_child, run_program, screen_text, scroll_form_to_end, set_preference,
+    setup, show_panels, thread_record, thread_status, wait_for_output, wait_for_screen, wait_until,
 };
-pub(crate) use support::{open, open_empty, run_shell};
+pub(crate) use support::{open, open_empty, run_shell, start_plugin};
 pub(in crate::tests) use surfaces::{
     click_through_driver, install_overlay, install_twin, observed_label, open_surface,
     overlay_source, run_op,

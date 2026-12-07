@@ -1,13 +1,11 @@
+use crate::design::IconButton;
 use crate::kagan::dispatch;
-use gpui_kit::component::Selectable as _;
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, Context, DismissEvent, Entity, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, anchored,
-    deferred, div, px,
+    deferred, div,
 };
 use kg_domain::{Op, SettingsOp, WindowOp};
 
@@ -74,14 +72,10 @@ pub(super) fn button(sidebar: &Sidebar, cx: &mut Context<Sidebar>) -> impl IntoE
             this.open_brand_menu(window, cx);
         }))
         .child(
-            Button::new("kagan-menu-button")
-                .small()
-                .rounded(px(crate::theme::radius_xs(cx)))
-                .ghost()
-                .selected(menu.is_some())
-                .icon(crate::brand::mark_icon())
-                .accessibility_label("kagan")
+            IconButton::new("kagan-menu-button", crate::brand::mark_icon(), "kagan")
                 .tooltip("kagan")
+                .selected(menu.is_some())
+                .rounded(crate::theme::radius_xs(cx))
                 .tab_stop(false)
                 .on_click(cx.listener(|this, _, window, cx| this.open_brand_menu(window, cx))),
         )

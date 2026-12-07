@@ -22,6 +22,7 @@ use kg_domain::{ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment};
 
 use super::composer::Shown;
 use super::{ChatView, ComposerMenu, PickComposerRow};
+use crate::design;
 use crate::kagan::controls::reported;
 use crate::theme::{SpaceStep, TypeScale as _, control_height, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -155,8 +156,8 @@ fn pick_attachments(weak: &WeakEntity<ChatView>, window: &mut Window, cx: &mut A
     });
 }
 
-// The + card's one row and its caption. Tab or Escape closes it back to the + button, and Enter
-// on the row opens the file dialog, so the menu is never left open behind the keyboard.
+// The + card's one two-line row. Tab or Escape closes it back to the + button, and Enter on the
+// row opens the file dialog, so the menu is never left open behind the keyboard.
 fn attach_menu(
     weak: &WeakEntity<ChatView>,
     row: &FocusHandle,
@@ -168,63 +169,73 @@ fn attach_menu(
     let action_weak = weak.clone();
     let picked = weak.clone();
     let focus = row.clone();
+    let muted = cx.theme().muted_foreground;
     let item = Button::new(ElementId::Name("chat-attach-files-button".into()))
         .ghost()
         .w_full()
         .justify_start()
-        .h_auto()
+        .h(px(design::ROW_TWO_LINE))
         .px_2()
-        .py_1()
         .track_focus(&focus)
         .on_click(move |_, window, cx| pick_attachments(&picked, window, cx))
         .child(
             h_flex()
+                .w_full()
                 .items_center()
                 .gap_2()
                 .child(Icon::new(IconName::Paperclip).xsmall())
-                .child("Attach files"),
+                .child(
+                    v_flex()
+                        .min_w_0()
+                        .flex_1()
+                        .line_height(relative(1.2))
+                        .child(
+                            div()
+                                .id("chat-attach-files-name")
+                                .ui_container()
+                                .child("Attach files"),
+                        )
+                        .child(
+                            div()
+                                .id("chat-attach-files-note")
+                                .ui_container()
+                                .type_caption(cx)
+                                .text_color(muted)
+                                .child(format!(
+                                    "Up to {ATTACHMENT_LIMIT} files, {} MB each",
+                                    ATTACHMENT_MAX_BYTES >> 20
+                                )),
+                        ),
+                ),
         );
-    v_flex()
-        .id("chat-attach-menu")
-        .key_context(crate::kagan::keys::CHAT_MENU)
-        .w(px(260.))
-        .p_1()
-        .rounded(px(crate::theme::radius_lg(cx)))
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().popover)
-        .on_action(move |_: &PickComposerRow, window, cx| {
+    design::popover::card(
+        "chat-attach-menu",
+        design::popover::Width::At(design::popover::NARROW),
+        cx,
+    )
+    .key_context(crate::kagan::keys::CHAT_MENU)
+    .on_action(move |_: &PickComposerRow, window, cx| {
+        cx.stop_propagation();
+        pick_attachments(&action_weak, window, cx);
+    })
+    .capture_key_down(move |event: &KeyDownEvent, window, cx| {
+        if matches!(event.keystroke.key.as_str(), "tab" | "escape") {
+            _ = keys.update(cx, ChatView::close_composer_menu);
+            window.focus(&keys_chip, cx);
             cx.stop_propagation();
-            pick_attachments(&action_weak, window, cx);
-        })
-        .capture_key_down(move |event: &KeyDownEvent, window, cx| {
-            if matches!(event.keystroke.key.as_str(), "tab" | "escape") {
-                _ = keys.update(cx, ChatView::close_composer_menu);
-                window.focus(&keys_chip, cx);
-                cx.stop_propagation();
-            }
-        })
-        .child(reported(
-            "chat-attach-files",
-            Facts {
-                role: Role::MenuItem,
-                focus: Some(focus),
-                ..Facts::button("Attach files")
-            },
-            item,
-        ))
-        .child(
-            div()
-                .px_2()
-                .pb_1()
-                .type_caption(cx)
-                .text_color(cx.theme().muted_foreground)
-                .child(format!(
-                    "Up to {ATTACHMENT_LIMIT} files, {} MB each",
-                    ATTACHMENT_MAX_BYTES >> 20
-                )),
-        )
-        .into_any_element()
+        }
+    })
+    .child(reported(
+        "chat-attach-files",
+        Facts {
+            role: Role::MenuItem,
+            focus: Some(focus),
+            ..Facts::button("Attach files")
+        },
+        item,
+    ))
+    .ui_container()
+    .into_any_element()
 }
 
 // The files waiting in the box, above its controls: a thumbnail for an image, a named card for

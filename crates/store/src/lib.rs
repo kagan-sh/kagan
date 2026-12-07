@@ -13,7 +13,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-pub use store::{ScreenRow, Store};
+pub use store::{ScreenRow, SeqRange, Store};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

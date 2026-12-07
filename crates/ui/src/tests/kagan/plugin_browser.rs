@@ -10,7 +10,7 @@ use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, Plugin, PluginId, ThreadOp};
 use serde_json::json;
 
-use crate::tests::kagan::{click, open_with_plugins_then, present, run_shell, shows};
+use crate::tests::kagan::{click, open_with_plugins_then, present, run_shell, show_panels, shows};
 
 const DRIVE: &str = "dev.test.drive";
 
@@ -135,6 +135,7 @@ fn a_plugin_with_the_browser_area_adds_no_panel_and_reaches_the_session(cx: &mut
     with_sh(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     click(cx, window, "right-tab-add");
     assert!(present(cx, window, "right-add-browser"));
     {

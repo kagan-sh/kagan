@@ -37,7 +37,6 @@ pub(super) fn clamp_width(width: Pixels, range: (f32, f32)) -> Pixels {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Layout {
     pub(super) left_open: bool,
-    pub(super) right_open: bool,
     pub(super) left_width: Pixels,
     pub(super) right_width: Pixels,
     pub(super) review: ReviewLayout,
@@ -53,7 +52,6 @@ impl Default for Layout {
     fn default() -> Self {
         Self {
             left_open: true,
-            right_open: true,
             left_width: px(LEFT_DEFAULT),
             right_width: px(right::WIDTH),
             review: ReviewLayout {

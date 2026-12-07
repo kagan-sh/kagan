@@ -51,6 +51,8 @@ kg-plugins = { workspace = true, features = ["test"] }
 kg-store.workspace = true
 tempfile.workspace = true
 gpui-kit = { workspace = true, features = ["test-support"] }
+# The same parser gpui-kit gives the TextView, for the fence's own tests.
+markdown = "1"
 
 # The macOS face, to prove an icon a font lacks is drawn by a fallback. The platform cannot be
 # built off the main thread a test runs on, but its text system can.

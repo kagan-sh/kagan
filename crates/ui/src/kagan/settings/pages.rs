@@ -70,7 +70,10 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
     installed.title = "Installed".into();
     let slots = Slot::ALL.map(|slot| super::slots::row(kagan, slot, cx));
     out.push(within(installed, Category::Installed));
-    out.push(within(indexes::group(kagan, cx), Category::Installed));
+    // The disclosure is the last row of the card above, so the machinery it opens sits next.
+    if kagan.settings.advanced {
+        out.push(within(indexes::group(kagan, cx), Category::Installed));
+    }
     if let Some(suggested) = super::suggested::group(cx) {
         out.push(within(suggested, Category::Installed));
     }
@@ -114,12 +117,13 @@ fn within(mut group: Group, section: Category) -> Group {
     group
 }
 
-// A section with one group needs no heading: the section name already says it.
+// A section with one group needs no heading: the section name already says it. A group that names
+// itself before the pass keeps its heading, because that name is not the section's.
 fn headed(mut out: Vec<Group>) -> Vec<Group> {
     for index in 0..out.len() {
         let section = out[index].section.clone();
         let groups = out.iter().filter(|group| group.section == section).count();
-        out[index].headed = groups > 1;
+        out[index].headed = out[index].headed || groups > 1;
     }
     out
 }

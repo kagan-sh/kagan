@@ -462,6 +462,80 @@ async fn remove_project_is_refused_while_a_moved_thread_runs_in_its_folder(
 
 #[cfg(unix)]
 #[gpui_kit::test]
+async fn remove_project_is_allowed_once_a_moved_threads_folder_is_retired(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("moved"), None), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("thread")
+    };
+    let environment = started.environment_id.clone().expect("worktree");
+    let folder = fixture.dir.path().join("Target");
+    std::fs::create_dir(&folder).unwrap();
+    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("project")
+    };
+    op(
+        Op::Thread(ThreadOp::Move {
+            id: started.id.clone(),
+            project_id: target.id,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    op(
+        Op::Thread(ThreadOp::Stop {
+            id: started.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
+    op(
+        Op::Thread(ThreadOp::Archive {
+            id: started.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let fixture = fixture
+        .restart(cx, |store| {
+            let mut folder = store.environment(&environment).unwrap().unwrap();
+            folder.status = EnvironmentStatus::Destroyed;
+            folder.retire_at = Some(Timestamp(0));
+            store.put_environment(&folder).unwrap();
+        })
+        .await;
+    let removing = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Project(ProjectOp::Remove {
+                id: fixture.project.clone(),
+            }),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let asked = cx.read(|cx| Workspace::global(cx).read(cx).approvals().count());
+    assert_eq!(asked, 1, "removing the project asks once");
+    let (approval, _) = pending_delete(cx);
+    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
+        .await
+        .unwrap();
+    removing.await.unwrap();
+    assert!(repo.exists());
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
 async fn remove_project_removes_worktrees_and_archived_threads(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);

@@ -6,7 +6,7 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, FontWeight,
@@ -17,6 +17,7 @@ use kg_domain::{ModeRisk, ThreadOption, ThreadOptionValue};
 
 use super::composer::Shown;
 use super::{ChatView, ComposerMenu, PickComposerRow};
+use crate::design;
 use crate::kagan::controls::reported;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
@@ -294,7 +295,11 @@ fn mode_row(
         .w_full()
         .justify_start()
         .h_auto()
-        .min_h(px(32.))
+        .min_h(px(if value.description.is_some() {
+            design::ROW_TWO_LINE
+        } else {
+            design::ROW_ONE_LINE
+        }))
         .px_2()
         .py_1()
         .track_focus(focus)
@@ -302,7 +307,7 @@ fn mode_row(
             pick_mode(&row_weak, &row_option, &row_value, &chip, window, cx);
         })
         .child(line);
-    reported(
+    let row = reported(
         id,
         Facts {
             role: Role::MenuItem,
@@ -311,7 +316,11 @@ fn mode_row(
             ..Facts::button(spoken)
         },
         button,
-    )
+    );
+    row.when(chosen, |row| {
+        row.bg(design::popover::chosen(cx))
+            .rounded(cx.theme().radius)
+    })
     .into_any_element()
 }
 
@@ -341,63 +350,60 @@ fn mode_menu(
         .zip(handles)
         .map(|(value, focus)| mode_row(option, value, focus, weak, chip, cx))
         .collect();
-    v_flex()
-        .id("chat-mode-menu")
-        .key_context(crate::kagan::keys::CHAT_MENU)
-        .track_scroll(scroll)
-        .overflow_y_scroll()
-        .max_h(px(MENU_MAX))
-        .w(px(240.))
-        .p_1()
-        .rounded(px(crate::theme::radius_lg(cx)))
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().popover)
-        .on_action(move |_: &PickComposerRow, window, cx| {
-            if let Some(value) = action_handles
-                .iter()
-                .position(|focus| focus.is_focused(window))
-                .and_then(|at| action_values.get(at))
-            {
+    design::popover::card(
+        "chat-mode-menu",
+        design::popover::Width::At(design::popover::NARROW),
+        cx,
+    )
+    .key_context(crate::kagan::keys::CHAT_MENU)
+    .track_scroll(scroll)
+    .overflow_y_scroll()
+    .max_h(px(MENU_MAX))
+    .on_action(move |_: &PickComposerRow, window, cx| {
+        if let Some(value) = action_handles
+            .iter()
+            .position(|focus| focus.is_focused(window))
+            .and_then(|at| action_values.get(at))
+        {
+            cx.stop_propagation();
+            pick_mode(
+                &action_weak,
+                &action_option,
+                value,
+                &action_chip,
+                window,
+                cx,
+            );
+        }
+    })
+    .capture_key_down(move |event: &KeyDownEvent, window, cx| {
+        let key = event.keystroke.key.as_str();
+        match key {
+            "up" | "down" if !keys_handles.is_empty() => {
+                let step = if key == "down" { 1 } else { -1 };
+                let len = keys_handles.len().cast_signed();
+                let next = keys_handles
+                    .iter()
+                    .position(|focus| focus.is_focused(window))
+                    .map_or(0, |at| {
+                        usize::try_from((at.cast_signed() + step).rem_euclid(len)).unwrap_or(0)
+                    });
+                window.focus(&keys_handles[next], cx);
+                keys_scroll.scroll_to_item(next);
                 cx.stop_propagation();
-                pick_mode(
-                    &action_weak,
-                    &action_option,
-                    value,
-                    &action_chip,
-                    window,
-                    cx,
-                );
             }
-        })
-        .capture_key_down(move |event: &KeyDownEvent, window, cx| {
-            let key = event.keystroke.key.as_str();
-            match key {
-                "up" | "down" if !keys_handles.is_empty() => {
-                    let step = if key == "down" { 1 } else { -1 };
-                    let len = keys_handles.len().cast_signed();
-                    let next = keys_handles
-                        .iter()
-                        .position(|focus| focus.is_focused(window))
-                        .map_or(0, |at| {
-                            usize::try_from((at.cast_signed() + step).rem_euclid(len)).unwrap_or(0)
-                        });
-                    window.focus(&keys_handles[next], cx);
-                    keys_scroll.scroll_to_item(next);
-                    cx.stop_propagation();
-                }
-                "tab" | "escape" => {
-                    _ = keys.update(cx, ChatView::close_composer_menu);
-                    window.focus(&keys_chip, cx);
-                    cx.stop_propagation();
-                }
-                _ => {}
+            "tab" | "escape" => {
+                _ = keys.update(cx, ChatView::close_composer_menu);
+                window.focus(&keys_chip, cx);
+                cx.stop_propagation();
             }
-        })
-        .children(rows)
-        .vertical_scrollbar(scroll)
-        .ui_container()
-        .into_any_element()
+            _ => {}
+        }
+    })
+    .children(rows)
+    .vertical_scrollbar(scroll)
+    .ui_container()
+    .into_any_element()
 }
 
 pub(super) struct Ends<'a> {
@@ -683,13 +689,9 @@ pub(super) fn value_line(
                 ),
         );
     }
-    div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .min_w_0()
-        .child(line)
-        .when_some(value.description.clone(), |row, description| {
+    div().flex().flex_col().min_w_0().child(line).when_some(
+        value.description.clone(),
+        |row, description| {
             row.child(
                 div()
                     .min_w_0()
@@ -700,7 +702,8 @@ pub(super) fn value_line(
                     .text_color(muted)
                     .child(description),
             )
-        })
+        },
+    )
 }
 
 #[cfg(test)]

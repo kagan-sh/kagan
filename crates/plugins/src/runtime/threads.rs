@@ -95,9 +95,11 @@ const CALLS: [(&str, Build); 23] = [
         Ok(thread(ThreadOp::Events {
             id: id(a)?,
             after_seq,
+            before_seq: None,
             limit,
             order,
             kind: None,
+            all: false,
         }))
     }),
     ("waitEvent", |a, _| {

@@ -5,12 +5,12 @@ use gpui_kit::{AppContext as _, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{InteractionOption, Op, ProgramOp, ProjectId, ProjectOp, ThreadOp};
 
-use crate::kagan::{ArchiveThread, TogglePinned, ToggleSidebar};
+use crate::kagan::{ArchiveThread, FocusSidebar, TogglePinned, ToggleSidebar};
 
 use super::terminal::shell;
 use super::{
-    click, focused_of, open, pending, press_key, run_shell, selected_of, shows, thread_record,
-    wait_until,
+    click, focused_of, label, open, pending, press_key, run_shell, selected_of, show_panels, shows,
+    thread_record, wait_until,
 };
 
 #[gpui_kit::test]
@@ -148,6 +148,7 @@ fn an_archived_thread_that_stays_open_says_it_is_archived_not_an_error(cx: &mut 
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "changes-not-git"));
     let archive = cx.update(|cx| {
         Workspace::dispatch(
@@ -323,4 +324,41 @@ fn f2_renames_the_shown_thread(cx: &mut TestAppContext) {
     cx.simulate_input(window, "Renamed");
     press_key(cx, window, "enter");
     wait_until(cx, |cx| thread_record(cx, &id).title == "Renamed");
+}
+
+#[gpui_kit::test]
+fn an_empty_archived_page_says_so_and_keeps_its_search_away(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, &format!("restore-{}", id.0)));
+    click(cx, window, "archived-search");
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "archived-search"), Some(true));
+    // Restored from somewhere else, as another window or `kg thread unarchive` does.
+    let restored =
+        cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Unarchive { id: id.clone() }), cx));
+    cx.foreground_executor().block_test(restored).unwrap();
+    wait_until(cx, |cx| shows(cx, window, "archived-empty"));
+    assert_eq!(label(cx, window, "archived-empty"), "No archived threads.");
+    assert!(!shows(cx, window, "archived-search"));
+    assert!(!shows(cx, window, "archived-note"));
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archived-close") == Some(true)
+    });
+
+    // Center focus is the Close the empty page draws, not the search it hides.
+    cx.dispatch_action(window, FocusSidebar);
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "f6");
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "archived-close"), Some(true));
+
+    // Escape closes from the Close, as it did from the search before the list emptied.
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "archived-title"), "Escape did not close");
 }

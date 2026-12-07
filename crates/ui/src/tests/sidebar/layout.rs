@@ -3,15 +3,17 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, ElementId, Entity, Modifiers, TestAppContext, point, px, size,
 };
 use kg_core::Workspace;
-use kg_domain::{DropSide, InteractionOption, Op, OpError, OpResult, PreferenceOp, ThreadOp, UiOp};
+use kg_domain::{
+    DropSide, InteractionOption, Op, OpError, OpResult, PreferenceOp, ProjectId, ThreadOp, UiOp,
+};
 use serde_json::{Value, json};
 
 use crate::kagan::ToggleRightSidebar;
 use crate::kagan::changes::POLL;
 use crate::tests::kagan::{
     add_project, chord, click, drag_to, focused_of, hover_to, label, open, present, press,
-    press_key, release, repo_thread, run_child, run_shell, selected_of, set_preference, shown,
-    shows, value_of, wait_until,
+    press_key, release, repo_thread, run_child, run_shell, selected_of, set_preference,
+    show_panels, shown, shows, thread_record, value_of, wait_until,
 };
 
 fn saved(cx: &mut TestAppContext, key: &str) -> Value {
@@ -50,7 +52,6 @@ fn empty_panels_do_not_open_from_the_button_or_shortcut(cx: &mut TestAppContext)
             value_of(cx, window, "right-sidebar-toggle").as_deref(),
             Some("hidden")
         );
-        assert_eq!(saved(cx, "main.right-sidebar"), Value::Null);
     }
 }
 
@@ -60,6 +61,7 @@ fn questions_appear_before_changes_and_empty_windows_have_no_column(cx: &mut Tes
     assert!(!shows(cx, window, "right-sidebar"));
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "changes-not-git"));
     assert!(!shows(cx, window, "needs-you"));
     assert!(!shows(cx, window, "changes-scope-uncommitted"));
@@ -143,6 +145,9 @@ fn the_right_sidebar_hides_and_shows_from_its_button(cx: &mut TestAppContext) {
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
     assert!(shows(cx, window, "needs-you"));
+    // The question drew the panels over the center; the toggle turns that into the column.
+    click(cx, window, "right-sidebar-toggle");
+    assert!(shows(cx, window, "right-sidebar"));
     click(cx, window, "right-sidebar-toggle");
     assert!(!shows(cx, window, "needs-you"));
     click(cx, window, "right-sidebar-toggle");
@@ -163,6 +168,7 @@ fn a_dragged_sidebar_width_is_saved(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
     cx.update_window(window, |_, window, cx| {
@@ -202,6 +208,7 @@ fn the_right_sidebar_drags_wide_until_the_center_minimum(cx: &mut TestAppContext
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     cx.simulate_window_resize(window, size(px(1920.), px(1000.)));
     cx.run_until_parked();
     drag_right(cx, &kagan, window, 1000.);
@@ -228,6 +235,7 @@ fn the_right_sidebar_shrinks_to_the_room_before_it_hides(cx: &mut TestAppContext
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     cx.simulate_window_resize(window, size(px(1920.), px(1000.)));
     cx.run_until_parked();
     set_preference(cx, "main.left-sidebar", json!(false));
@@ -269,6 +277,7 @@ fn dragging_the_left_beside_a_narrowed_right_keeps_the_right_width(cx: &mut Test
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     cx.simulate_window_resize(window, size(px(1920.), px(1000.)));
     cx.run_until_parked();
     set_preference(cx, "main.left-sidebar", json!(false));
@@ -294,6 +303,7 @@ fn a_saved_width_is_shown_at_once(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
     set_preference(cx, "main.right-width", json!(360.));
@@ -371,6 +381,7 @@ fn the_center_keeps_its_room_at_every_window_size(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "thread-title"));
     // The narrowest the window may be, a width with only the left sidebar, a normal width, and a
     // wide one. Each row says which sidebars show at that width.
@@ -432,6 +443,7 @@ fn the_center_keeps_its_room_while_a_sidebar_is_dragged(cx: &mut TestAppContext)
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "thread-title"));
     cx.simulate_window_resize(window, size(px(1100.), px(720.)));
     cx.run_until_parked();
@@ -472,6 +484,7 @@ fn a_hidden_sidebar_keeps_its_saved_width(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "thread-title"));
     set_preference(cx, "main.left-width", json!(280.));
     set_preference(cx, "main.right-width", json!(300.));
@@ -528,20 +541,18 @@ fn a_closed_right_sidebar_reopens_its_column_when_the_window_is_wide(cx: &mut Te
     let width = viewport_width(cx, window);
     assert!((width - 1120.).abs() < 1., "viewport {width}");
     click(cx, window, "right-sidebar-toggle");
-    assert!(!shows(cx, window, "needs-you"));
-    assert!(!shows(cx, window, "right-overlay-panel"));
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(false));
-    assert_eq!(
-        value_of(cx, window, "right-sidebar-toggle").as_deref(),
-        Some("hidden, 1 waiting")
-    );
-    click(cx, window, "right-sidebar-toggle");
     assert!(shows(cx, window, "needs-you"));
     assert!(!shows(cx, window, "right-overlay-panel"));
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
         Some("shown")
+    );
+    click(cx, window, "right-sidebar-toggle");
+    assert!(!shows(cx, window, "needs-you"));
+    assert!(!shows(cx, window, "right-overlay-panel"));
+    assert_eq!(
+        value_of(cx, window, "right-sidebar-toggle").as_deref(),
+        Some("hidden, 1 waiting")
     );
 }
 
@@ -551,14 +562,11 @@ fn a_saved_closed_overlay_opens_the_column_on_one_toggle_when_wide(cx: &mut Test
     let _asked =
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
-    set_preference(cx, "main.right-sidebar", json!(false));
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
     let narrow = viewport_width(cx, window);
     assert!((narrow - 800.).abs() < 1., "viewport {narrow}");
-    click(cx, window, "right-sidebar-toggle");
     assert!(shows(cx, window, "right-overlay-panel"));
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(false));
 
     cx.simulate_window_resize(window, size(px(1492.), px(720.)));
     cx.run_until_parked();
@@ -568,7 +576,6 @@ fn a_saved_closed_overlay_opens_the_column_on_one_toggle_when_wide(cx: &mut Test
     click(cx, window, "right-sidebar-toggle");
     assert!(shows(cx, window, "needs-you"));
     assert!(!shows(cx, window, "right-overlay-panel"));
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
         Some("shown")
@@ -577,17 +584,19 @@ fn a_saved_closed_overlay_opens_the_column_on_one_toggle_when_wide(cx: &mut Test
 
 #[gpui_kit::test]
 fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+    let (kagan, window, _data) = open(cx);
     let _asked =
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
-    set_preference(cx, "main.right-sidebar", json!(true));
+    // The question drew the panels over the center; the toggle turns that into the column.
+    click(cx, window, "right-sidebar-toggle");
+    assert!(shows(cx, window, "right-sidebar"));
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
     let width = viewport_width(cx, window);
     assert!((width - 800.).abs() < 1., "viewport {width}");
     assert!(!shows(cx, window, "needs-you"));
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
+    assert!(cx.update(|cx| kagan.read(cx).right_open()));
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
         Some("hidden, 1 waiting")
@@ -603,7 +612,7 @@ fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut 
         Some(true),
         "focus starts on Needs you"
     );
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
+    assert!(cx.update(|cx| kagan.read(cx).right_open()));
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
         Some("shown")
@@ -655,7 +664,9 @@ fn widening_the_right_overlay_keeps_the_focused_header(cx: &mut TestAppContext) 
     let _asked =
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
-    set_preference(cx, "main.right-sidebar", json!(true));
+    // The question drew the panels over the center; the toggle turns that into the column.
+    click(cx, window, "right-sidebar-toggle");
+    assert!(shows(cx, window, "right-sidebar"));
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
     click(cx, window, "right-sidebar-toggle");
@@ -711,11 +722,13 @@ fn closing_the_panels_returns_to_the_focused_sidebar_row(cx: &mut TestAppContext
 
 #[gpui_kit::test]
 fn the_drawn_panels_close_without_the_saved_sidebar_and_return_when_wide(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+    let (kagan, window, _data) = open(cx);
     let _asked =
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
-    set_preference(cx, "main.right-sidebar", json!(true));
+    // The question drew the panels over the center; the toggle turns that into the column.
+    click(cx, window, "right-sidebar-toggle");
+    assert!(shows(cx, window, "right-sidebar"));
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
     click(cx, window, "right-sidebar-toggle");
@@ -724,13 +737,13 @@ fn the_drawn_panels_close_without_the_saved_sidebar_and_return_when_wide(cx: &mu
     assert!(!shows(cx, window, "right-overlay-panel"));
     assert!(!shows(cx, window, "needs-you"));
     assert_eq!(focused_of(cx, window, "threads-home"), Some(true));
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
+    assert!(cx.update(|cx| kagan.read(cx).right_open()));
 
     click(cx, window, "right-sidebar-toggle");
     click(cx, window, "right-overlay-scrim");
     assert!(!shows(cx, window, "right-overlay-panel"));
     assert_eq!(focused_of(cx, window, "threads-home"), Some(true));
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
+    assert!(cx.update(|cx| kagan.read(cx).right_open()));
 
     cx.simulate_window_resize(window, size(px(1492.), px(720.)));
     cx.run_until_parked();
@@ -738,7 +751,7 @@ fn the_drawn_panels_close_without_the_saved_sidebar_and_return_when_wide(cx: &mu
     assert!((wide - 1492.).abs() < 1., "viewport {wide}");
     assert!(shows(cx, window, "needs-you"));
     assert!(!shows(cx, window, "right-overlay-panel"));
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
+    assert!(cx.update(|cx| kagan.read(cx).right_open()));
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
         Some("shown")
@@ -748,7 +761,6 @@ fn the_drawn_panels_close_without_the_saved_sidebar_and_return_when_wide(cx: &mu
 #[gpui_kit::test]
 fn a_hidden_sidebar_counts_what_is_waiting_and_refuses_a_synthetic_answer(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    set_preference(cx, "main.right-sidebar", json!(true));
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
     let options = vec![InteractionOption {
@@ -828,7 +840,6 @@ fn a_hidden_sidebar_counts_what_is_waiting_and_refuses_a_synthetic_answer(cx: &m
         cx.update(|cx| Workspace::global(cx).read(cx).approvals().count()),
         2
     );
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
     drop((first, second));
 }
 
@@ -1241,12 +1252,225 @@ fn archived_footer_appears_only_after_archive(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_archive_icon_archives_its_thread(cx: &mut TestAppContext) {
+fn the_row_menu_archives_its_thread(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
-    click(cx, window, &format!("thread-archive-{}", id.0));
+    hover_row(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, &format!("thread-actions-{}", id.0));
+    cx.run_until_parked();
+    click(cx, window, "thread-archive");
     wait_until(cx, |cx| shows(cx, window, "archived"));
     assert!(!shows(cx, window, &format!("thread-{}", id.0)));
+}
+
+#[gpui_kit::test]
+fn a_thread_row_draws_one_action_only_while_it_is_in_use(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    let actions = format!("thread-actions-{}", id.0);
+    assert!(
+        !shows(cx, window, &actions),
+        "the menu is out of sight while the row is at rest"
+    );
+    focus_row(cx, window, &format!("thread-{}", id.0));
+    assert!(
+        shows(cx, window, &actions),
+        "the menu comes out with the row's focus"
+    );
+    assert!(
+        !present(cx, window, &format!("thread-archive-{}", id.0)),
+        "Archive lives only in the menu, not on the row"
+    );
+}
+
+#[gpui_kit::test]
+fn thread_actions_on_a_focused_row_opens_that_rows_menu(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown = run_shell(cx);
+    click(cx, window, &format!("thread-{}", shown.0));
+    let row = run_shell(cx);
+    focus_row(cx, window, &format!("thread-{}", row.0));
+    cx.simulate_keystrokes(window, &chord("ThreadActions"));
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    click(cx, window, "thread-archive");
+    wait_until(cx, |cx| !present(cx, window, &format!("thread-{}", row.0)));
+    assert!(
+        present(cx, window, &format!("thread-{}", shown.0)),
+        "the focused row's menu archived that row, not the shown thread"
+    );
+}
+
+#[gpui_kit::test]
+fn escape_from_a_row_menu_returns_to_the_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    hover_row(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, &format!("thread-actions-{}", id.0));
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "popup-menu"));
+    assert_eq!(
+        focused_of(cx, window, &format!("thread-{}", id.0)),
+        Some(true),
+        "Escape gave the keyboard back to the row"
+    );
+}
+
+#[gpui_kit::test]
+fn the_row_menu_draws_archive_with_its_key(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    hover_row(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, &format!("thread-actions-{}", id.0));
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    assert!(shows(cx, window, "thread-archive-key"));
+    assert!(
+        value_of(cx, window, "thread-archive-key").is_some_and(|key| !key.is_empty()),
+        "Archive draws the key it answers to"
+    );
+}
+
+#[gpui_kit::test]
+fn the_row_menu_draws_its_keys_in_one_column(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    hover_row(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, &format!("thread-actions-{}", id.0));
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    let mut rights = Vec::new();
+    for (label, key) in [
+        ("thread-pin-label", "thread-pin-key"),
+        ("thread-archive-label", "thread-archive-key"),
+        ("thread-rename-label", "thread-rename-key"),
+        ("thread-copy-id-label", "thread-copy-id-key"),
+    ] {
+        let (label_x, label_width) = span(cx, window, label).expect("the menu label");
+        let (key_x, key_width) = span(cx, window, key).expect("the menu key");
+        let gap = key_x - (label_x + label_width);
+        assert!(
+            gap >= 16.,
+            "{label} is only {gap} points from its key column"
+        );
+        rights.push(key_x + key_width);
+    }
+    let first = rights[0];
+    assert!(
+        rights.iter().all(|right| (right - first).abs() <= 1.),
+        "the menu keys end in different columns: {rights:?}"
+    );
+}
+
+fn named_thread(cx: &mut TestAppContext, title: &str) -> kg_domain::ThreadId {
+    let id = run_shell(cx);
+    let renamed = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Rename {
+                id: id.clone(),
+                title: title.into(),
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(renamed).unwrap();
+    cx.run_until_parked();
+    id
+}
+
+#[gpui_kit::test]
+fn archive_on_a_focused_row_archives_that_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown.0));
+    focus_row(cx, window, &format!("thread-{}", row.0));
+    cx.simulate_keystrokes(window, &chord("ArchiveThread"));
+    wait_until(cx, |cx| thread_record(cx, &row).archived_at.is_some());
+    assert!(
+        thread_record(cx, &shown).archived_at.is_none(),
+        "the key archived the row that drew it"
+    );
+}
+
+#[gpui_kit::test]
+fn pin_on_a_focused_row_pins_that_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown.0));
+    focus_row(cx, window, &format!("thread-{}", row.0));
+    cx.simulate_keystrokes(window, &chord("TogglePinned"));
+    wait_until(cx, |cx| thread_record(cx, &row).pinned);
+    assert!(!thread_record(cx, &shown).pinned);
+}
+
+#[gpui_kit::test]
+fn copy_thread_id_on_a_focused_row_copies_that_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown.0));
+    focus_row(cx, window, &format!("thread-{}", row.0));
+    cx.simulate_keystrokes(window, &chord("CopyThreadId"));
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|cx| cx.read_from_clipboard())
+            .and_then(|item| item.text()),
+        Some(row.to_string()),
+        "the key copied the shown thread's id instead"
+    );
+}
+
+#[gpui_kit::test]
+fn rename_on_a_focused_row_renames_that_row(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let shown = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown.0));
+    focus_row(cx, window, &format!("thread-{}", row.0));
+    cx.simulate_keystrokes(window, &chord("RenameThread"));
+    wait_until(cx, |cx| shows(cx, window, "thread-title-input"));
+    assert_eq!(
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)),
+        Some(row.clone())
+    );
+    cx.simulate_input(window, "Notes");
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| thread_record(cx, &row).title == "Notes");
+    assert_ne!(thread_record(cx, &shown).title, "Notes");
+}
+
+#[gpui_kit::test]
+fn move_on_a_focused_row_files_that_row_without_showing_it(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let shown_thread = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown_thread.0));
+    focus_row(cx, window, &format!("thread-{}", row.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "thread-move-personal"));
+    cx.simulate_keystrokes(window, "down enter");
+    wait_until(cx, |cx| {
+        thread_record(cx, &row).project_id == ProjectId::personal()
+    });
+    assert_eq!(shown(cx, &kagan), Some(shown_thread));
+}
+
+#[gpui_kit::test]
+fn the_row_menus_move_item_files_its_row_without_opening_it(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let shown_thread = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown_thread.0));
+    hover_row(cx, window, &format!("thread-{row}"));
+    click(cx, window, &format!("thread-actions-{row}"));
+    cx.run_until_parked();
+    // Move to project is the fifth command in the row menu; Right opens its submenu.
+    cx.simulate_keystrokes(window, "down down down down down right down enter");
+    wait_until(cx, |cx| {
+        thread_record(cx, &row).project_id == ProjectId::personal()
+    });
+    assert_eq!(shown(cx, &kagan), Some(shown_thread));
 }
 
 pub(crate) fn focus_row(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) {
@@ -1361,17 +1585,13 @@ fn a_nested_row_keeps_its_actions_inside_the_narrow_sidebar(cx: &mut TestAppCont
     for thread in chain.iter().skip(1) {
         hover_row(cx, window, &format!("thread-{thread}"));
         cx.run_until_parked();
-        for control in [
-            format!("thread-archive-{thread}"),
-            format!("thread-actions-{thread}"),
-        ] {
-            let (x, w) = span(cx, window, &control).expect("row control");
-            assert!(
-                x + w <= right + 0.5,
-                "{control} ends at {} past the sidebar edge {right}",
-                x + w
-            );
-        }
+        let control = format!("thread-actions-{thread}");
+        let (x, w) = span(cx, window, &control).expect("row control");
+        assert!(
+            x + w <= right + 0.5,
+            "{control} ends at {} past the sidebar edge {right}",
+            x + w
+        );
     }
 }
 
@@ -1553,6 +1773,27 @@ fn a_long_name_takes_the_rows_width_and_keeps_its_whole_self_in_a_tooltip(cx: &m
     wait_until(cx, |cx| {
         hint_of(cx, window, &format!("thread-{}", id.0)).as_deref() == Some(title)
     });
+}
+
+#[gpui_kit::test]
+fn each_project_header_after_the_first_sits_eight_points_below_the_one_before(
+    cx: &mut TestAppContext,
+) {
+    let (_kagan, window, data) = open(cx);
+    let first_path = data.path().join("first-project");
+    let second_path = data.path().join("second-project");
+    std::fs::create_dir_all(&first_path).unwrap();
+    std::fs::create_dir_all(&second_path).unwrap();
+    let first = add_project(cx, &first_path);
+    let second = add_project(cx, &second_path);
+    cx.run_until_parked();
+    let first = crate::tests::kagan::bounds_of(cx, window, &format!("project-{}", first.id.0));
+    let second = crate::tests::kagan::bounds_of(cx, window, &format!("project-{}", second.id.0));
+    let gap = (second.origin.y - first.origin.y).as_f32() - first.size.height.as_f32();
+    assert!(
+        (gap - 8.).abs() < 0.5,
+        "the second project starts {gap} points after the first"
+    );
 }
 
 // Decision 301: the chosen project is one fill across its row, its hover controls drawn on it,

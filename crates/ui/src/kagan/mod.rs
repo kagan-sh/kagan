@@ -80,7 +80,7 @@ pub(crate) use window::{
     with_front,
 };
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::terminal::TerminalView;
 
@@ -179,6 +179,10 @@ enum Shown {
     Chat(Entity<ChatView>),
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one panel's own one-frame state"
+)]
 pub(crate) struct Kagan {
     screen: screen::Screen,
     terminal_font_size: u8,
@@ -192,9 +196,12 @@ pub(crate) struct Kagan {
     note: Option<SharedString>,
     // A prompt the program did not take, with the thread it belongs to, for the person to copy.
     prompt_notice: Option<(ThreadId, String)>,
+    // The chats this window opened, so a thread shown again keeps its folded transcript.
+    chats: BTreeMap<ThreadId, Entity<ChatView>>,
     focus: FocusHandle,
     center_focus: FocusHandle,
     surface_close_focus: FocusHandle,
+    archive_close_focus: FocusHandle,
     slots: surface::SlotState,
     typing: bool,
     quiet: Task<()>,
@@ -222,6 +229,9 @@ pub(crate) struct Kagan {
     open_thread: Option<Thread>,
     retired_load: Task<()>,
     archive_query: Entity<InputState>,
+    // The first frame with archived rows moves the keyboard from Close into the search.
+    archive_focus: bool,
+    archive_was_empty: bool,
     _archive_watch: Subscription,
     browser: browser::Browser,
     _subscriptions: [Subscription; 5],
@@ -240,6 +250,8 @@ pub(crate) struct Kagan {
     commands: Option<commands::CommandList>,
     // The first frame focuses this named row, once the sidebar or rail has drawn it.
     focus_row_on_paint: Option<String>,
+    // The frame that first draws an opened right panel gives its selected tab the keyboard.
+    focus_panel_on_paint: Option<()>,
     focus_walk: Option<FocusWalk>,
 }
 

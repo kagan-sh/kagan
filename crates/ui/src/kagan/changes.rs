@@ -17,9 +17,11 @@ use kg_domain::{DiffFile, DiffOp, DiffQuery, DiffScope, DiffStatus, Op, OpResult
 
 use super::Kagan;
 use super::controls::{Selected, control};
+use crate::design::Empty;
 use crate::theme;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+use gpui_kit::assets::IconName;
 
 pub(crate) const POLL: Duration = Duration::from_secs(2);
 
@@ -371,22 +373,30 @@ impl Kagan {
             return line("changes-error", error.clone(), cx.theme().danger, cx).into_any_element();
         }
         if !self.changes.repository {
-            return line(
+            return Empty::new(
                 "changes-not-git",
                 "Not a git folder.",
-                cx.theme().muted_foreground,
-                cx,
+                "Add this folder to a git repository to see changes.",
+                IconName::FileDiff,
             )
             .into_any_element();
         }
         if self.changes.files.is_empty() {
-            return line(
-                "changes-empty",
-                "No changes.",
-                cx.theme().muted_foreground,
-                cx,
-            )
-            .into_any_element();
+            let (title, line) = match self.changes.scope {
+                DiffScope::Uncommitted => (
+                    "No uncommitted changes in this worktree.",
+                    "Edit a file to review it here.",
+                ),
+                DiffScope::Branch => (
+                    "No changes on this branch.",
+                    "Commit a change, or switch to Uncommitted to review edits.",
+                ),
+                DiffScope::Commit => (
+                    "No changes in this commit.",
+                    "Pick another commit to review.",
+                ),
+            };
+            return Empty::new("changes-empty", title, line, IconName::FileDiff).into_any_element();
         }
         let added: u32 = self.changes.files.iter().map(|file| file.added).sum();
         let removed: u32 = self.changes.files.iter().map(|file| file.removed).sum();

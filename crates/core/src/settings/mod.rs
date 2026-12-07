@@ -110,7 +110,6 @@ const PREFERENCES: &[(&str, Kind)] = &[
 const LAYOUT: &[(&str, Kind)] = &[
     (prefs::LEFT_SIDEBAR, Kind::Flag),
     (prefs::LEFT_WIDTH, Kind::LeftWidth),
-    (prefs::RIGHT_SIDEBAR, Kind::Flag),
     (prefs::RIGHT_WIDTH, Kind::RightWidth),
     (prefs::REVIEW_WRAP, Kind::Flag),
     (prefs::REVIEW_SPLIT, Kind::Flag),
