@@ -275,6 +275,9 @@ impl Render for Kagan {
             .child(self.title_bar(window, cx))
             .child(window_body(self, columns, window, cx))
             .child(self.activity_strip(window, cx))
+            // The list layer is the window's, not the body's, so its scrim covers the title bar
+            // and the activity strip too.
+            .children(commands::layer(self, window, cx))
     }
 }
 
@@ -293,7 +296,6 @@ fn window_body(
         .child(div().flex_1().min_w_0().h_full().child(columns))
         .children(kagan.left_layer(window, cx))
         .children(kagan.right_layer(window, cx))
-        .children(commands::layer(kagan, window, cx))
 }
 
 impl Kagan {

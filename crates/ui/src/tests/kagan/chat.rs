@@ -7679,9 +7679,9 @@ fn two_sent_messages_stay_two_rows(cx: &mut TestAppContext) {
     );
 }
 
-// The other door: a chip clicked while the sheet is open closes the sheet and opens the card.
+// The sheet's scrim takes the click: it closes the sheet and the chip under it does not run.
 #[gpui_kit::test]
-fn the_model_chip_takes_the_keyboard_from_the_sheet(cx: &mut TestAppContext) {
+fn a_click_under_the_sheet_closes_it_without_opening_the_card(cx: &mut TestAppContext) {
     let (_kagan, window, _data) =
         show_running_chat(cx, vec![described_model("opus", SEARCHABLE_MODELS)]);
     wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
@@ -7694,8 +7694,13 @@ fn the_model_chip_takes_the_keyboard_from_the_sheet(cx: &mut TestAppContext) {
         "the click left the sheet open"
     );
     assert!(
+        !shows(cx, window, "chat-option-row-model-opus"),
+        "the scrim let the click through"
+    );
+    click(cx, window, "chat-model-chip");
+    assert!(
         shows(cx, window, "chat-option-row-model-opus"),
-        "the click did not open the model card"
+        "a second click opens the model card"
     );
 }
 

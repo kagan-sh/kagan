@@ -363,7 +363,14 @@ fn toggle_row(
     .accessibility_label(label.clone())
     .tooltip(tip)
     .on_click(move |_, _, cx| mode::send(&weak, &option_id, &target_value, cx))
-    .child(design::popover::switch(live, cx));
+    .child(design::popover::switch(
+        if live {
+            design::popover::Switch::On
+        } else {
+            design::popover::Switch::Off
+        },
+        cx,
+    ));
     h_flex()
         .id(format!("chat-toggle-row-{}", option.id))
         .min_h(px(design::ROW_ONE_LINE))
@@ -477,10 +484,7 @@ pub(super) fn card(
 ) -> AnyElement {
     // The card is the observed element, so its id is what `kg ui` finds; the body inside it is
     // the one scroll area, which keeps a long set of groups from running past the window.
-    let mut content = v_flex()
-        .id("chat-option-body")
-        .overflow_y_scrollbar()
-        .children(Vec::<AnyElement>::new());
+    let mut content = v_flex().id("chat-option-body").overflow_y_scrollbar();
     if let Some(model) = &menu.model {
         content = content
             .child(search(menu, weak, cx))
@@ -584,11 +588,10 @@ fn no_match(cx: &App) -> AnyElement {
 // The rows pass under the cap's edge, so a cut row fades into the card instead of ending as a
 // complete line. A top fade runs the other way, from the card into the rows.
 fn fade(cx: &App, top: bool) -> AnyElement {
-    let bg = cx.theme().popover;
-    let (id, start, end) = if top {
-        ("chat-option-fade-top", bg, bg.opacity(0.))
+    let id = if top {
+        "chat-option-fade-top"
     } else {
-        ("chat-option-fade", bg.opacity(0.), bg)
+        "chat-option-fade"
     };
     div()
         .id(id)
@@ -598,12 +601,7 @@ fn fade(cx: &App, top: bool) -> AnyElement {
         .right_0()
         .when(top, gpui_kit::Styled::top_0)
         .when(!top, gpui_kit::Styled::bottom_0)
-        .h(px(space(SpaceStep::Lg, cx)))
-        .bg(gpui_kit::linear_gradient(
-            180.,
-            gpui_kit::linear_color_stop(start, 0.),
-            gpui_kit::linear_color_stop(end, 1.),
-        ))
+        .child(design::popover::fade(top, cx))
         .into_any_element()
 }
 

@@ -3,7 +3,7 @@ use gpui_kit::component::command::{Command, CommandGroup, CommandItem};
 use gpui_kit::component::{ActiveTheme as _, IndexPath, v_flex};
 use gpui_kit::{
     Context, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, WeakEntity,
-    Window, div, px,
+    div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{FIXED_KEYS, KeyPlatform, SHORTCUTS, ShortcutGroup};
@@ -26,7 +26,6 @@ const GROUPS: [(ShortcutGroup, &str); 5] = [
 pub(super) fn view(
     list: &CommandList,
     this: WeakEntity<Kagan>,
-    _window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> Command {
     let keymap = Workspace::global(cx).read(cx).keymap().clone();
@@ -85,7 +84,7 @@ pub(super) fn view(
                 .text_color(cx.theme().muted_foreground)
                 .child("No key matches.")
         })
-        .footer(|_, _, cx| crate::design::overlay::footer(None, cx))
+        .footer(|_, _, cx| crate::design::overlay::footer(None, true, cx))
         .on_confirm(move |_: IndexPath, window, cx| {
             _ = closing.update(cx, |this, cx| this.close_commands(window, cx));
         })

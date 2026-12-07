@@ -101,7 +101,6 @@ impl Kagan {
 pub(super) fn threads(
     list: &CommandList,
     this: WeakEntity<Kagan>,
-    _window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> Command {
     let (live, archived): (Vec<&Found>, Vec<&Found>) =
@@ -119,6 +118,7 @@ pub(super) fn threads(
         crate::kagan::sidebar::parent_suffixes(&sidebar.projects)
     };
     let searched = this.clone();
+    let more = list.found.len() > 10;
     let empty = list
         .failed
         .clone()
@@ -150,7 +150,7 @@ pub(super) fn threads(
             };
             _ = this.update(cx, |this, cx| this.open_found(found, window, cx));
         })
-        .footer(|_, _, cx| crate::design::overlay::footer(None, cx));
+        .footer(move |_, _, cx| crate::design::overlay::footer(None, more, cx));
     for (title, group) in [("Threads", live), ("Archived", archived)] {
         let items: Vec<CommandItem> = group
             .into_iter()

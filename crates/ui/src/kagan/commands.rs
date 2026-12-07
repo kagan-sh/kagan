@@ -13,8 +13,8 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
-    InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Styled as _, Task,
-    WeakEntity, Window, actions, div, px, relative,
+    Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    Styled as _, Task, WeakEntity, Window, actions, div, px, relative,
 };
 use kg_domain::{Found, Link, Op, PluginOp, SHORTCUTS, SettingsOp, ShortcutWhen, WindowOp};
 use kg_plugins::{CommandWhen, RunCommand};
@@ -41,8 +41,12 @@ actions!(
         OpenSavedPrompts,
         StarSavedPrompt,
         NewSavedPrompt,
+        EditSavedPrompt,
         DeleteSavedPrompt,
         SaveSavedPrompt,
+        LayerNext,
+        LayerPrevious,
+        SavedPromptEnter,
     ]
 );
 
@@ -257,6 +261,49 @@ pub(super) enum Content {
     Draft(AnyElement),
 }
 
+#[derive(Clone, Copy)]
+enum EnterAction {
+    New,
+    Menu,
+    Back,
+    Cancel,
+    Save,
+}
+
+fn stops(list: &CommandList, window: &mut Window, cx: &mut App) -> Vec<FocusHandle> {
+    match (&list.mode, &list.draft) {
+        (Mode::Saved, Some(draft)) => vec![
+            super::tab_stop(window, cx, "saved-prompt-back-focus"),
+            draft.title.read(cx).focus_handle(cx),
+            draft.body.read(cx).focus_handle(cx),
+            super::tab_stop(window, cx, "saved-prompt-cancel-focus"),
+            super::tab_stop(window, cx, "saved-prompt-save-focus"),
+        ],
+        (Mode::Saved, None) => vec![
+            super::tab_stop(window, cx, "saved-prompt-new-focus"),
+            list.state.read(cx).focus_handle(cx),
+            super::tab_stop(window, cx, "saved-prompt-menu-focus"),
+        ],
+        _ => vec![list.state.read(cx).focus_handle(cx)],
+    }
+}
+
+fn layer_step(stops: &[FocusHandle], backwards: bool, window: &mut Window, cx: &mut App) {
+    if stops.is_empty() {
+        return;
+    }
+    let at = window
+        .focused(cx)
+        .and_then(|focused| stops.iter().position(|stop| *stop == focused));
+    let next = match (at, backwards) {
+        (Some(at), false) => (at + 1) % stops.len(),
+        (Some(at), true) => (at + stops.len() - 1) % stops.len(),
+        (None, false) => 0,
+        (None, true) => stops.len() - 1,
+    };
+    window.focus(&stops[next], cx);
+}
+
 pub(super) fn layer(
     kagan: &Kagan,
     window: &mut Window,
@@ -265,11 +312,26 @@ pub(super) fn layer(
     let list = kagan.commands.as_ref()?;
     let this = cx.entity().downgrade();
     let sheet = list.mode == Mode::Sheet;
+    let layer_stops = stops(list, window, cx);
+    // Enter is the kit's confirm inside a Command, so these buttons take it here, before it.
+    let enter_targets: Vec<(FocusHandle, EnterAction)> = match (&list.mode, &list.draft) {
+        (Mode::Saved, Some(_)) => vec![
+            (layer_stops[0].clone(), EnterAction::Back),
+            (layer_stops[3].clone(), EnterAction::Cancel),
+            (layer_stops[4].clone(), EnterAction::Save),
+        ],
+        (Mode::Saved, None) => vec![
+            (layer_stops[0].clone(), EnterAction::New),
+            (layer_stops[2].clone(), EnterAction::Menu),
+        ],
+        _ => Vec::new(),
+    };
+    let enter_this = cx.entity().downgrade();
     let content = match list.mode {
         Mode::Commands => Content::List(Box::new(commands(kagan, list, this, window, cx))),
-        Mode::Threads => Content::List(Box::new(search::threads(list, this, window, cx))),
+        Mode::Threads => Content::List(Box::new(search::threads(list, this, cx))),
         Mode::Saved => saved::view(list, &this, window, cx),
-        Mode::Sheet => Content::List(Box::new(sheet::view(list, this, window, cx))),
+        Mode::Sheet => Content::List(Box::new(sheet::view(list, this, cx))),
     };
     let card = design::overlay::card(
         if sheet {
@@ -282,19 +344,21 @@ pub(super) fn layer(
     .key_context("CommandList")
     .occlude()
     .when(list.mode == Mode::Saved, |this| {
-        this.key_context(saved::CONTEXT)
-            .on_action(cx.listener(|this, _: &StarSavedPrompt, window, cx| {
-                this.star_selected(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &NewSavedPrompt, window, cx| {
-                this.new_saved(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &DeleteSavedPrompt, window, cx| {
-                this.delete_selected(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SaveSavedPrompt, window, cx| {
-                this.save_draft(window, cx);
-            }))
+        this.on_action(cx.listener(|this, _: &StarSavedPrompt, window, cx| {
+            this.star_selected(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &NewSavedPrompt, window, cx| {
+            this.new_saved(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &EditSavedPrompt, window, cx| {
+            this.edit_selected(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &DeleteSavedPrompt, window, cx| {
+            this.delete_selected(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &SaveSavedPrompt, window, cx| {
+            this.save_draft(window, cx);
+        }))
     })
     .capture_action(cx.listener(|this, _: &Cancel, window, cx| {
         this.back_out(window, cx);
@@ -307,12 +371,58 @@ pub(super) fn layer(
     .on_mouse_down_out(cx.listener(|this, _, window, cx| {
         this.close_commands(window, cx);
     }))
+    .on_action({
+        let stops = layer_stops.clone();
+        move |_: &LayerNext, window: &mut Window, cx: &mut App| {
+            layer_step(&stops, false, window, cx);
+        }
+    })
+    .on_action(move |_: &LayerPrevious, window, cx| {
+        layer_step(&layer_stops, true, window, cx);
+    })
+    .on_action({
+        let targets = enter_targets.clone();
+        let this = enter_this.clone();
+        move |_: &SavedPromptEnter, window: &mut Window, cx: &mut App| {
+            let Some(focused) = window.focused(cx) else {
+                return;
+            };
+            let Some(action) = targets
+                .iter()
+                .find(|(handle, _)| *handle == focused)
+                .map(|(_, action)| *action)
+            else {
+                return;
+            };
+            cx.stop_propagation();
+            _ = this.update(cx, |this, cx| match action {
+                EnterAction::New => this.new_saved(window, cx),
+                EnterAction::Menu => this.open_selected_menu(window, cx),
+                EnterAction::Back | EnterAction::Cancel => this.cancel_draft(window, cx),
+                EnterAction::Save => this.save_draft(window, cx),
+            });
+        }
+    })
     .ui_container();
-    let card = match content {
-        Content::List(command) => card.child(*command),
-        Content::Draft(view) => card.child(view),
+    let body = match content {
+        Content::List(command) => (*command).into_any_element(),
+        Content::Draft(view) => view,
     };
-    Some(design::overlay::frame(card, cx))
+    // A nested element carries the saved-prompt key scope, so the card's CommandList context
+    // stays in the stack for its Tab ring.
+    let body = if list.mode == Mode::Saved {
+        div()
+            .key_context(saved::CONTEXT)
+            .child(body)
+            .into_any_element()
+    } else {
+        body
+    };
+    let card = card.child(body);
+    // The layer starts at the window's own origin now, so the card's 48 points are measured
+    // from the body's top, below the title bar.
+    let top = f32::from(gpui_kit::component::TITLE_BAR_HEIGHT);
+    Some(design::overlay::frame(card, top, cx))
 }
 
 fn commands(
@@ -373,7 +483,7 @@ fn commands(
                 .child(div().type_small(cx).text_color(muted).child("This list"))
                 .children(keys.map(Kbd::new))
                 .into_any_element();
-            design::overlay::footer(Some(trailing), cx)
+            design::overlay::footer(Some(trailing), true, cx)
         })
         .on_confirm(move |index: IndexPath, window, cx| {
             let Some(run) = runs

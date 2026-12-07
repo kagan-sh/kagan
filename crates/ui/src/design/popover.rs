@@ -66,8 +66,16 @@ pub(crate) fn action(cx: &App) -> Hsla {
     token_color(palette.action.unwrap_or(palette.ink))
 }
 
+/// A switch's two states.
+#[derive(Clone, Copy)]
+pub(crate) enum Switch {
+    Off,
+    On,
+}
+
 /// An on/off switch: `action` track with a `bg` knob when on, `line` track with a `muted` knob off.
-pub(crate) fn switch(on: bool, cx: &App) -> AnyElement {
+pub(crate) fn switch(state: Switch, cx: &App) -> AnyElement {
+    let on = matches!(state, Switch::On);
     let (track, knob) = if on {
         (action(cx), cx.theme().background)
     } else {
@@ -85,4 +93,21 @@ pub(crate) fn switch(on: bool, cx: &App) -> AnyElement {
         .when(on, gpui_kit::Styled::justify_end)
         .child(div().size(px(12.)).rounded(px(999.)).bg(knob))
         .into_any_element()
+}
+
+/// The 16-point fade a cut edge takes, into the card's own fill. The caller positions it.
+pub(crate) fn fade(top: bool, cx: &App) -> gpui_kit::Div {
+    let bg = cx.theme().popover;
+    let (start, end) = if top {
+        (bg, bg.opacity(0.))
+    } else {
+        (bg.opacity(0.), bg)
+    };
+    div()
+        .h(px(space(SpaceStep::Lg, cx)))
+        .bg(gpui_kit::linear_gradient(
+            180.,
+            gpui_kit::linear_color_stop(start, 0.),
+            gpui_kit::linear_color_stop(end, 1.),
+        ))
 }

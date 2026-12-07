@@ -8,7 +8,9 @@ use crate::kagan::Kagan;
 use crate::kagan::commands::state as commands_state;
 #[cfg(unix)]
 use crate::tests::kagan::run_shell;
-use crate::tests::kagan::{click, label, open, shows, value_of, wait_until};
+use crate::tests::kagan::{
+    chord, click, focused_name, label, open, press_key, shows, value_of, wait_until,
+};
 
 fn dispatch(cx: &mut TestAppContext, op: Op) -> OpResult {
     outcome(cx, op).unwrap()
@@ -154,6 +156,126 @@ fn has_value(cx: &mut TestAppContext, window: AnyWindowHandle, value: &str) -> b
     .unwrap()
 }
 
+// The row menu is its own layer: Escape closes it and leaves the saved list open.
+// Tab rings the card's own stops and wraps; it never reaches the activity strip or the rail.
+#[gpui_kit::test]
+fn tab_stays_inside_the_saved_prompt_layer(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    add(cx, "Notes", "remember this");
+    dispatch(cx, Op::Window(WindowOp::SavedPrompts));
+    cx.run_until_parked();
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        press_key(cx, window, "tab");
+        seen.push(focused_name(cx, window));
+    }
+    assert!(
+        seen[0]
+            .as_deref()
+            .is_some_and(|name| name.starts_with("saved-prompt-menu-")),
+        "the selected row's menu: {seen:?}"
+    );
+    assert_eq!(seen[1].as_deref(), Some("saved-prompt-new"));
+    assert_eq!(seen[3], seen[0], "Tab wrapped inside the card");
+    for name in &seen {
+        assert!(
+            name.as_deref() != Some("activity-toggle")
+                && name.as_deref() != Some("left-sidebar-toggle"),
+            "Tab reached {name:?}, outside the layer"
+        );
+    }
+    press_key(cx, window, "shift-tab");
+    let back = focused_name(cx, window);
+    assert!(
+        back.as_deref() != Some("activity-toggle")
+            && back.as_deref() != Some("left-sidebar-toggle"),
+        "Shift-Tab left the card: {back:?}"
+    );
+}
+
+// The selected row's `…` is a Tab stop, and Enter opens it.
+#[gpui_kit::test]
+fn the_row_menu_is_a_tab_stop_and_enter_opens_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let notes = add(cx, "Notes", "remember this");
+    dispatch(cx, Op::Window(WindowOp::SavedPrompts));
+    cx.run_until_parked();
+    press_key(cx, window, "tab");
+    assert!(
+        focused_name(cx, window)
+            .as_deref()
+            .is_some_and(|name| name.starts_with("saved-prompt-menu-")),
+        "the selected row's menu has the keyboard"
+    );
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("saved-prompt-edit-{}", notes.id.0))
+    });
+}
+
+// Edit has a key, so a keyboard-only person can reach the form.
+#[gpui_kit::test]
+fn the_edit_key_opens_the_selected_prompt(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let _notes = add(cx, "Notes", "remember this");
+    dispatch(cx, Op::Window(WindowOp::SavedPrompts));
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, &default_key("EditSavedPrompt"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "saved-prompt-title"));
+    assert_eq!(
+        value_of(cx, window, "saved-prompt-title").as_deref(),
+        Some("Notes")
+    );
+}
+
+// Enter is a new line in the Text area; the composer's send key saves the draft.
+#[gpui_kit::test]
+fn the_draft_takes_enter_as_a_line_and_the_send_key_as_save(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    dispatch(cx, Op::Window(WindowOp::SavedPrompts));
+    cx.run_until_parked();
+    click(cx, window, "saved-prompt-new");
+    click(cx, window, "saved-prompt-title");
+    cx.simulate_input(window, "Lines");
+    click(cx, window, "saved-prompt-body");
+    cx.simulate_input(window, "one");
+    press_key(cx, window, "enter");
+    cx.simulate_input(window, "two");
+    assert!(shows(cx, window, "saved-prompt-body"), "Enter did not save");
+    assert!(
+        has_value(cx, window, "one\ntwo"),
+        "Enter did not make a line"
+    );
+    cx.simulate_keystrokes(window, &chord("SendChat"));
+    cx.run_until_parked();
+    wait_until(cx, |cx| !shows(cx, window, "saved-prompt-body"));
+    assert!(cx.update(|cx| commands_state(kagan.read(cx))).is_some());
+    assert!(
+        has_value(cx, window, "one\ntwo"),
+        "the saved text has both lines"
+    );
+}
+
+#[gpui_kit::test]
+fn escape_closes_the_row_menu_and_keeps_the_list(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let notes = add(cx, "Notes", "remember this");
+    dispatch(cx, Op::Window(WindowOp::SavedPrompts));
+    cx.run_until_parked();
+    open_menu(cx, window, &notes.id);
+    let delete = format!("saved-prompt-delete-{}", notes.id.0);
+    wait_until(cx, |cx| shows(cx, window, &delete));
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, &delete), "the menu closed");
+    assert!(shows(cx, window, "command-list"), "the list stayed open");
+    assert!(
+        cx.update(|cx| commands_state(kagan.read(cx))).is_some(),
+        "the layer is still there"
+    );
+}
+
 #[gpui_kit::test]
 fn the_new_saved_prompt_draft_lives_in_the_same_layer(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
@@ -202,6 +324,40 @@ fn a_saved_prompt_row_is_a_two_line_row(cx: &mut TestAppContext) {
         44.,
         "a title over its text"
     );
+    assert!(
+        !shows(cx, window, "overlay-fade"),
+        "a short list draws no fade"
+    );
+}
+
+// A long draft stops at the list's 420 points and scrolls its text inside.
+#[gpui_kit::test]
+fn the_draft_caps_at_the_list_height_and_scrolls_its_text(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    dispatch(cx, Op::Window(WindowOp::SavedPrompts));
+    cx.run_until_parked();
+    click(cx, window, "saved-prompt-new");
+    click(cx, window, "saved-prompt-body");
+    let mut text = String::new();
+    for line in 0..20 {
+        let line = format!("line {line}");
+        cx.simulate_input(window, &line);
+        press_key(cx, window, "enter");
+        text.push_str(&line);
+        text.push('\n');
+    }
+    let card = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_registry::bounds(window, "command-list")
+        })
+        .unwrap()
+        .expect("the card has bounds");
+    assert!(
+        card.size.height.as_f32() <= 420.5,
+        "the draft stops at the list's cap: {}",
+        card.size.height
+    );
+    assert!(has_value(cx, window, &text), "every line is kept");
 }
 
 #[gpui_kit::test]

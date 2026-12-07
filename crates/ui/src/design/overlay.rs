@@ -1,6 +1,7 @@
 //! The one layer shape behind thread search, the command list, the shortcut sheet and saved prompts.
 
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div, px,
 };
@@ -27,7 +28,8 @@ pub(crate) fn card(id: &'static str, cx: &App) -> gpui_kit::Stateful<gpui_kit::D
 }
 
 /// The window wash and the centred card that make an overlay read as a layer over the window.
-pub(crate) fn frame(card: impl IntoElement, cx: &App) -> AnyElement {
+/// `top` is where the card's 48-point inset starts: the window body's top, below the title bar.
+pub(crate) fn frame(card: impl IntoElement, top: f32, cx: &App) -> AnyElement {
     div()
         .absolute()
         .inset_0()
@@ -36,6 +38,7 @@ pub(crate) fn frame(card: impl IntoElement, cx: &App) -> AnyElement {
                 .id("overlay-scrim")
                 .absolute()
                 .inset_0()
+                .occlude()
                 .bg(scrim(cx))
                 .ui_container(),
         )
@@ -46,21 +49,36 @@ pub(crate) fn frame(card: impl IntoElement, cx: &App) -> AnyElement {
                 .flex()
                 .justify_center()
                 .items_start()
-                .pt(px(TOP))
+                .pt(px(top + TOP))
                 .child(card),
         )
         .into_any_element()
 }
 
-/// The layer's footer: `Escape closes` at the left, and the view's own controls at the right.
-pub(crate) fn footer(trailing: Option<AnyElement>, cx: &App) -> AnyElement {
+/// The layer's footer: `Escape closes` at the left, the view's own controls at the right, and,
+/// while more rows follow, the popover's 16-point fade over the row it cuts.
+pub(crate) fn footer(trailing: Option<AnyElement>, fade: bool, cx: &App) -> AnyElement {
     let row = div()
         .id("overlay-footer")
+        .ui_container()
+        .relative()
         .flex()
         .items_center()
         .justify_between()
         .gap(px(space(SpaceStep::Sm, cx)))
         .p(px(space(SpaceStep::Sm, cx)))
+        .when(fade, |row| {
+            row.child(
+                div()
+                    .id("overlay-fade")
+                    .ui_container()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top(px(-space(SpaceStep::Lg, cx)))
+                    .child(super::popover::fade(false, cx)),
+            )
+        })
         .child(
             div()
                 .type_small(cx)

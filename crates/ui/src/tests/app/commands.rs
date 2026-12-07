@@ -295,6 +295,13 @@ fn every_list_layer_is_one_card_over_the_window_scrim(cx: &mut TestAppContext) {
         dispatch(cx, Op::Window(op));
         cx.run_until_parked();
         assert!(shows(cx, window, "overlay-scrim"), "{card}: no scrim");
+        let scrim = cx
+            .update_window(window, |_, window, _| {
+                crate::ui_registry::bounds(window, "overlay-scrim")
+            })
+            .unwrap()
+            .expect("the scrim has bounds");
+        assert_eq!(scrim.size, viewport, "{card}: the scrim covers the window");
         let bounds = cx
             .update_window(window, |_, window, _| {
                 crate::ui_registry::bounds(window, card)
@@ -357,6 +364,52 @@ fn the_overlay_keeps_its_width_and_centre_in_the_narrowest_window(cx: &mut TestA
     assert!(
         shows(cx, window, "command-threads-empty"),
         "the list still draws inside the card"
+    );
+}
+
+// The scrim takes the click: it closes the layer and the control under it never runs.
+#[gpui_kit::test]
+fn a_click_on_the_scrim_closes_the_layer_and_leaves_the_control_beneath(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    assert_eq!(
+        value_of(cx, window, "left-sidebar-toggle").as_deref(),
+        Some("shown")
+    );
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    cx.run_until_parked();
+    click(cx, window, "left-sidebar-toggle");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "command-list"), "the layer closed");
+    assert_eq!(
+        value_of(cx, window, "left-sidebar-toggle").as_deref(),
+        Some("shown"),
+        "the toggle under the scrim did not run"
+    );
+}
+
+// A list that runs past its cap fades the row it cuts at the footer's top edge.
+#[gpui_kit::test]
+fn the_list_footer_fades_the_row_it_cuts(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "overlay-fade"), "the cut row fades");
+    let fade = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_registry::bounds(window, "overlay-fade")
+        })
+        .unwrap()
+        .expect("the fade has bounds");
+    let footer = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_registry::bounds(window, "overlay-footer")
+        })
+        .unwrap()
+        .expect("the footer has bounds");
+    assert_eq!(
+        fade.bottom(),
+        footer.top(),
+        "the fade ends where the footer starts"
     );
 }
 

@@ -430,7 +430,7 @@ impl Page {
                     .type_body(cx)
                     .child("Thread search, commands, keys and saved prompts."),
             )
-            .child(design::overlay::footer(None, cx))
+            .child(design::overlay::footer(None, false, cx))
             .ui_container();
         let one_line = h_flex()
             .min_h(px(design::ROW_ONE_LINE))
@@ -461,9 +461,9 @@ impl Page {
             .gap_sm(cx)
             .px_sm(cx)
             .child(div().type_small(cx).text_color(muted).child("Off"))
-            .child(design::popover::switch(false, cx))
+            .child(design::popover::switch(design::popover::Switch::Off, cx))
             .child(div().type_small(cx).text_color(muted).child("On"))
-            .child(design::popover::switch(true, cx));
+            .child(design::popover::switch(design::popover::Switch::On, cx));
         let menu = design::popover::card(
             "design-popover",
             design::popover::Width::At(design::popover::NARROW),

@@ -6,18 +6,20 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem};
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
+use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IndexPath, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, DismissEvent, ElementId, Entity, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, div, px, relative,
+    AnyElement, App, AppContext as _, Context, DismissEvent, ElementId, Entity, FocusHandle,
+    Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, div, px,
+    relative,
 };
 use kg_core::Workspace;
-use kg_domain::{Op, OpError, OpResult, SavedPrompt, SavedPromptId, SavedPromptOp};
+use kg_domain::{KeyPlatform, Op, OpError, OpResult, SavedPrompt, SavedPromptId, SavedPromptOp};
 
 use super::{CommandList, Content, Mode};
 use crate::kagan::Kagan;
@@ -31,8 +33,8 @@ const NO_THREAD: &str = "No thread is shown.";
 
 #[derive(Clone)]
 pub(super) struct Draft {
-    title: Entity<InputState>,
-    body: Entity<TextareaState>,
+    pub(super) title: Entity<InputState>,
+    pub(super) body: Entity<TextareaState>,
     // The prompt this form edits. Empty for a new one.
     editing: Option<SavedPromptId>,
 }
@@ -80,8 +82,15 @@ impl Kagan {
         cx.notify();
     }
 
-    // Escape closes only a draft when one is open, so typed text is not lost by accident.
+    // Escape unwinds one layer: the row menu first, then a draft, then the list.
     pub(super) fn back_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(list) = self.commands.as_mut()
+            && list.menu.take().is_some()
+        {
+            list.state.update(cx, |state, cx| state.focus(window, cx));
+            cx.notify();
+            return;
+        }
         if self
             .commands
             .as_ref()
@@ -108,6 +117,20 @@ impl Kagan {
             return;
         };
         self.set_star(prompt.id, !prompt.starred, window, cx);
+    }
+
+    pub(super) fn open_selected_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(prompt) = self.selected_prompt(cx) else {
+            return;
+        };
+        self.open_saved_menu(&prompt, window, cx);
+    }
+
+    pub(super) fn edit_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(prompt) = self.selected_prompt(cx) else {
+            return;
+        };
+        self.begin_edit(prompt, window, cx);
     }
 
     pub(super) fn delete_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -144,7 +167,7 @@ impl Kagan {
         let title = cx.new(|cx| InputState::new(window, cx));
         let body = cx.new(|cx| {
             let mut state = TextareaState::new(window, cx).placeholder("Write the prompt…");
-            state.set_auto_grow(6, 16, cx);
+            state.set_auto_grow(6, 10, cx);
             state
         });
         if let Some(prompt) = &prompt {
@@ -305,6 +328,13 @@ impl Kagan {
             return;
         }
         let kagan = cx.entity().downgrade();
+        let keymap = Workspace::global(cx).read(cx).keymap().clone();
+        let platform = KeyPlatform::host();
+        let keys =
+            |name: &str| super::strokes(&crate::kagan::keys::chord_for(name, &keymap, platform));
+        let star_keys = keys("StarSavedPrompt");
+        let edit_keys = keys("EditSavedPrompt");
+        let delete_keys = keys("DeleteSavedPrompt");
         let opened = prompt.clone();
         let menu = PopupMenu::build(window, cx, move |menu, _, _| {
             let star = opened.starred;
@@ -318,6 +348,7 @@ impl Kagan {
                 menu_item(
                     format!("saved-prompt-star-action-{}", opened.id.0),
                     if star { "Unstar" } else { "Star" },
+                    star_keys.clone(),
                 )
                 .on_click(move |_, window, cx| {
                     _ = star_weak.update(cx, |this, cx| {
@@ -326,21 +357,27 @@ impl Kagan {
                 }),
             )
             .item(
-                menu_item(format!("saved-prompt-edit-{}", opened.id.0), "Edit").on_click(
-                    move |_, window, cx| {
-                        let prompt = edited.clone();
-                        _ = edit_weak.update(cx, |this, cx| this.begin_edit(prompt, window, cx));
-                    },
-                ),
+                menu_item(
+                    format!("saved-prompt-edit-{}", opened.id.0),
+                    "Edit",
+                    edit_keys.clone(),
+                )
+                .on_click(move |_, window, cx| {
+                    let prompt = edited.clone();
+                    _ = edit_weak.update(cx, |this, cx| this.begin_edit(prompt, window, cx));
+                }),
             )
             .item(
-                menu_item(format!("saved-prompt-delete-{}", opened.id.0), "Delete").on_click(
-                    move |_, window, cx| {
-                        _ = delete_weak.update(cx, |this, cx| {
-                            this.delete_saved(delete_id.clone(), window, cx);
-                        });
-                    },
-                ),
+                menu_item(
+                    format!("saved-prompt-delete-{}", opened.id.0),
+                    "Delete",
+                    delete_keys.clone(),
+                )
+                .on_click(move |_, window, cx| {
+                    _ = delete_weak.update(cx, |this, cx| {
+                        this.delete_saved(delete_id.clone(), window, cx);
+                    });
+                }),
             )
         });
         let dismiss = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, _, cx| {
@@ -357,15 +394,21 @@ impl Kagan {
     }
 }
 
-fn menu_item(id: String, label: &'static str) -> PopupMenuItem {
-    PopupMenuItem::element(move |_, _| {
+fn menu_item(id: String, label: &'static str, keys: Vec<gpui_kit::Keystroke>) -> PopupMenuItem {
+    PopupMenuItem::element(move |_, cx| {
         controls::control(
             ElementId::Name(id.clone().into()),
             Facts {
                 role: Role::MenuItem,
                 ..Facts::button(label)
             },
-            label,
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .justify_between()
+                .gap(px(space(SpaceStep::Md, cx)))
+                .child(label)
+                .children(keys.iter().cloned().map(Kbd::new)),
         )
     })
 }
@@ -373,14 +416,18 @@ fn menu_item(id: String, label: &'static str) -> PopupMenuItem {
 pub(super) fn view(
     list: &CommandList,
     this: &WeakEntity<Kagan>,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> Content {
-    if list.draft.is_some() {
-        Content::Draft(draft_view(list, this, cx))
-    } else {
-        Content::List(Box::new(prompt_list(list, this)))
+    if let Some(draft) = &list.draft {
+        return Content::Draft(draft_view(list, draft, this, window, cx));
     }
+    let new_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-new-focus");
+    let menu_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-menu-focus");
+    let selected = list.state.read(cx).selected_index().map(|index| index.row);
+    Content::List(Box::new(prompt_list(
+        list, this, selected, new_focus, menu_focus,
+    )))
 }
 
 fn menu_for(list: &CommandList, id: &SavedPromptId) -> Option<Entity<PopupMenu>> {
@@ -390,7 +437,13 @@ fn menu_for(list: &CommandList, id: &SavedPromptId) -> Option<Entity<PopupMenu>>
         .map(|(menu, _, _)| menu.clone())
 }
 
-fn prompt_list(list: &CommandList, this: &WeakEntity<Kagan>) -> Command {
+fn prompt_list(
+    list: &CommandList,
+    this: &WeakEntity<Kagan>,
+    selected: Option<usize>,
+    new_focus: FocusHandle,
+    menu_focus: FocusHandle,
+) -> Command {
     let prompts = Rc::new(list.prompts.clone());
     let opened = prompts.clone();
     let sending = this.clone();
@@ -401,6 +454,7 @@ fn prompt_list(list: &CommandList, this: &WeakEntity<Kagan>) -> Command {
         .clone()
         .unwrap_or_else(|| "No saved prompts.".into());
     let notice = list.failed.clone();
+    let more = list.prompts.len() > 9;
     let mut command = Command::new(&list.state)
         .filterable(false)
         .bordered(false)
@@ -408,6 +462,7 @@ fn prompt_list(list: &CommandList, this: &WeakEntity<Kagan>) -> Command {
         .placeholder("Search saved prompts")
         .header(move |_, _, cx| {
             let adding = adding.clone();
+            let new_focus = new_focus.clone();
             v_flex()
                 .id("saved-prompts-head")
                 .px(px(space(SpaceStep::Sm, cx)))
@@ -419,7 +474,7 @@ fn prompt_list(list: &CommandList, this: &WeakEntity<Kagan>) -> Command {
                         .justify_between()
                         .gap(px(space(SpaceStep::Sm, cx)))
                         .child(div().type_title(cx).font_semibold().child("Saved prompts"))
-                        .child(new_button(adding)),
+                        .child(new_button(adding, new_focus)),
                 )
                 .children(notice_line(notice.clone(), cx))
         })
@@ -441,28 +496,41 @@ fn prompt_list(list: &CommandList, this: &WeakEntity<Kagan>) -> Command {
             };
             _ = sending.update(cx, |this, cx| this.send_saved(prompt.id, window, cx));
         })
-        .footer(|_, _, cx| design::overlay::footer(None, cx));
+        .footer(move |_, _, cx| design::overlay::footer(None, more, cx));
     let items: Vec<CommandItem> = prompts
         .iter()
         .cloned()
-        .map(|prompt| {
+        .enumerate()
+        .map(|(index, prompt)| {
             let menu = menu_for(list, &prompt.id);
-            row(prompt, this, menu)
+            row(
+                prompt,
+                this,
+                menu,
+                selected == Some(index),
+                menu_focus.clone(),
+            )
         })
         .collect();
     command = command.group(CommandGroup::new().items(items));
     command
 }
 
-fn new_button(owner: WeakEntity<Kagan>) -> AnyElement {
+fn new_button(owner: WeakEntity<Kagan>, focus: FocusHandle) -> AnyElement {
     div()
         .id("saved-prompt-new")
-        .ui_observe_as(Facts::button("New saved prompt"))
+        .ui_report_as(Facts {
+            focus: Some(focus.clone()),
+            ..Facts::button("New saved prompt")
+        })
+        .key_context(CONTEXT)
         .child(
             Button::new("saved-prompt-new-button")
                 .small()
                 .ghost()
                 .label("New saved prompt")
+                .track_focus(&focus)
+                .tab_stop(true)
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
                     _ = owner.update(cx, |this, cx| this.open_draft(None, window, cx));
@@ -475,6 +543,8 @@ fn row(
     prompt: SavedPrompt,
     this: &WeakEntity<Kagan>,
     menu: Option<Entity<PopupMenu>>,
+    selected: bool,
+    focus: FocusHandle,
 ) -> CommandItem {
     let id = prompt.id.clone();
     let star_id = id.clone();
@@ -482,6 +552,7 @@ fn row(
     let menu_id = id.clone();
     let labelled = prompt.title.clone();
     let clicked_prompt = prompt.clone();
+    let body_line = prompt.body.replace('\n', " ");
     let owner = this.clone();
     CommandItem::new()
         .label(prompt.title.clone())
@@ -506,11 +577,16 @@ fn row(
             let open = menu.is_some();
             let opened_for_click = clicked_prompt.clone();
             let owner_for_click = owner.clone();
+            let focus = focus.clone();
             let menu_button = div()
                 .id(ElementId::Name(
                     format!("saved-prompt-menu-{}", menu_id.0).into(),
                 ))
-                .ui_observe_as(Facts::button("Saved prompt actions"))
+                .ui_report_as(Facts {
+                    focus: Some(focus.clone()),
+                    ..Facts::button("Saved prompt actions")
+                })
+                .key_context(CONTEXT)
                 .child(
                     Button::new(ElementId::Name(
                         format!("saved-prompt-menu-button-{}", menu_id.0).into(),
@@ -520,6 +596,8 @@ fn row(
                     .icon(IconName::Ellipsis)
                     .accessibility_label("Saved prompt actions")
                     .tooltip("Saved prompt actions")
+                    .when(selected, |button| button.track_focus(&focus).tab_stop(true))
+                    .when(!selected, |button| button.tab_stop(false))
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();
                         let prompt = opened_for_click.clone();
@@ -555,34 +633,53 @@ fn row(
                     v_flex()
                         .min_w_0()
                         .flex_1()
-                        .child(div().text_ellipsis().child(prompt.title.clone()))
+                        .child(
+                            div()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .child(prompt.title.clone()),
+                        )
                         .child(
                             div()
                                 .type_small(cx)
                                 .text_color(muted)
+                                .whitespace_nowrap()
                                 .text_ellipsis()
-                                .child(prompt.body.clone()),
+                                .child(body_line.clone()),
                         ),
                 )
                 .child(menu_button)
         })
 }
 
-fn draft_view(list: &CommandList, this: &WeakEntity<Kagan>, cx: &mut Context<Kagan>) -> AnyElement {
-    let Some(draft) = list.draft.as_ref() else {
-        return div().into_any_element();
-    };
+fn draft_view(
+    list: &CommandList,
+    draft: &Draft,
+    this: &WeakEntity<Kagan>,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> AnyElement {
     let title = draft.title.clone();
     let body = draft.body.clone();
     let editing = draft.editing.is_some();
     let notice = notice_line(list.failed.clone(), cx);
     let gap = px(space(SpaceStep::Sm, cx));
     let body_text = body.read(cx).value().to_string();
+    let saving = this.clone();
     v_flex()
         .id("saved-prompt-draft")
-        .child(draft_header(editing, this, cx))
+        .max_h(px(super::HEIGHT))
+        .capture_key_down(move |event: &KeyDownEvent, window, cx| {
+            if event.keystroke.key == "enter" && event.keystroke.modifiers.secondary(cx) {
+                cx.stop_propagation();
+                _ = saving.update(cx, |this, cx| this.save_draft(window, cx));
+            }
+        })
+        .child(draft_header(editing, this, window, cx))
         .child(
             v_flex()
+                .flex_1()
+                .min_h_0()
                 .px(gap)
                 .pt(gap)
                 .gap(gap)
@@ -610,12 +707,18 @@ fn draft_view(list: &CommandList, this: &WeakEntity<Kagan>, cx: &mut Context<Kag
                         .child(Textarea::new(&body).small()),
                 ),
         )
-        .child(draft_footer(this, cx))
+        .child(draft_footer(this, window, cx))
         .into_any_element()
 }
 
-fn draft_header(editing: bool, this: &WeakEntity<Kagan>, cx: &App) -> AnyElement {
+fn draft_header(
+    editing: bool,
+    this: &WeakEntity<Kagan>,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> AnyElement {
     let closing = this.clone();
+    let back = crate::kagan::tab_stop(window, cx, "saved-prompt-back-focus");
     let gap = px(space(SpaceStep::Sm, cx));
     h_flex()
         .id("saved-prompt-head")
@@ -626,7 +729,11 @@ fn draft_header(editing: bool, this: &WeakEntity<Kagan>, cx: &App) -> AnyElement
         .child(
             div()
                 .id("saved-prompt-back")
-                .ui_observe_as(Facts::button("Back"))
+                .ui_report_as(Facts {
+                    focus: Some(back.clone()),
+                    ..Facts::button("Back")
+                })
+                .key_context(CONTEXT)
                 .child(
                     Button::new("saved-prompt-back-button")
                         .small()
@@ -634,6 +741,8 @@ fn draft_header(editing: bool, this: &WeakEntity<Kagan>, cx: &App) -> AnyElement
                         .icon(IconName::ChevronLeft)
                         .accessibility_label("Back")
                         .tooltip("Back")
+                        .track_focus(&back)
+                        .tab_stop(true)
                         .on_click(move |_, window, cx| {
                             _ = closing.update(cx, |this, cx| this.cancel_draft(window, cx));
                         }),
@@ -648,21 +757,33 @@ fn draft_header(editing: bool, this: &WeakEntity<Kagan>, cx: &App) -> AnyElement
         .into_any_element()
 }
 
-fn draft_footer(this: &WeakEntity<Kagan>, cx: &App) -> AnyElement {
+fn draft_footer(
+    this: &WeakEntity<Kagan>,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> AnyElement {
     let cancelling = this.clone();
     let saving = this.clone();
+    let cancel_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-cancel-focus");
+    let save_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-save-focus");
     let tail = h_flex()
         .items_center()
         .gap(px(space(SpaceStep::Sm, cx)))
         .child(
             div()
                 .id("saved-prompt-cancel")
-                .ui_observe_as(Facts::button("Cancel saved prompt"))
+                .ui_report_as(Facts {
+                    focus: Some(cancel_focus.clone()),
+                    ..Facts::button("Cancel saved prompt")
+                })
+                .key_context(CONTEXT)
                 .child(
                     Button::new("saved-prompt-cancel-button")
                         .small()
                         .ghost()
                         .label("Cancel")
+                        .track_focus(&cancel_focus)
+                        .tab_stop(true)
                         .on_click(move |_, window, cx| {
                             _ = cancelling.update(cx, |this, cx| this.cancel_draft(window, cx));
                         }),
@@ -671,19 +792,25 @@ fn draft_footer(this: &WeakEntity<Kagan>, cx: &App) -> AnyElement {
         .child(
             div()
                 .id("saved-prompt-save")
-                .ui_observe_as(Facts::button("Save saved prompt"))
+                .ui_report_as(Facts {
+                    focus: Some(save_focus.clone()),
+                    ..Facts::button("Save saved prompt")
+                })
+                .key_context(CONTEXT)
                 .child(
                     Button::new("saved-prompt-save-button")
                         .small()
                         .primary()
                         .label("Save")
+                        .track_focus(&save_focus)
+                        .tab_stop(true)
                         .on_click(move |_, window, cx| {
                             _ = saving.update(cx, |this, cx| this.save_draft(window, cx));
                         }),
                 ),
         )
         .into_any_element();
-    design::overlay::footer(Some(tail), cx)
+    design::overlay::footer(Some(tail), false, cx)
 }
 
 fn field_label(id: &'static str, text: &'static str, cx: &App) -> AnyElement {
