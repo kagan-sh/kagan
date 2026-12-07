@@ -2,7 +2,7 @@
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::{
     AnyElement, AppContext as _, Context, FocusHandle, FontWeight, InteractiveElement as _,
@@ -492,6 +492,155 @@ impl Page {
             cx,
         )
     }
+
+    fn rows_section(cx: &mut Context<Self>) -> AnyElement {
+        let long = "A title long enough that the row has to end it with an ellipsis, not a jump";
+        let rows = [
+            ("rest", "A thread at rest", false, false, false),
+            ("hover", "A hovered thread", false, false, true),
+            ("selected", "The chosen thread", true, false, false),
+            ("focused", "A focused thread", false, true, false),
+            ("long", long, false, false, false),
+        ];
+        let children: Vec<AnyElement> = rows
+            .into_iter()
+            .map(|(name, title, selected, focused, hovered)| {
+                let row = sample_row(name, title, selected, focused, hovered, cx);
+                let row = if focused {
+                    div()
+                        .rounded(px(crate::theme::radius_sm(cx)))
+                        .border_1()
+                        .border_color(cx.theme().ring)
+                        .child(row)
+                        .into_any_element()
+                } else {
+                    row
+                };
+                control(
+                    format!("design-row-{name}"),
+                    Facts::label(format!("Row {name}"), title),
+                    h_flex()
+                        .min_h_row(cx)
+                        .items_center()
+                        .gap_sm(cx)
+                        .child(
+                            div()
+                                .type_caption(cx)
+                                .w(px(design::gallery::LABEL))
+                                .text_color(cx.theme().muted_foreground)
+                                .child(name),
+                        )
+                        .child(div().flex_1().min_w_0().child(row)),
+                )
+                .into_any_element()
+            })
+            .collect();
+        section(
+            "design-rows",
+            "Rows",
+            v_flex().gap_sm(cx).children(children),
+            cx,
+        )
+    }
+
+    fn icon_buttons_section(cx: &mut Context<Self>) -> AnyElement {
+        let samples = [
+            ("normal", false, false),
+            ("selected", true, false),
+            ("disabled", false, true),
+        ];
+        let buttons = samples.into_iter().map(|(name, selected, disabled)| {
+            let id = format!("design-icon-button-{name}");
+            control(
+                id.clone(),
+                Facts::label(format!("IconButton {name}"), "Thread actions"),
+                h_flex()
+                    .min_h_row(cx)
+                    .items_center()
+                    .gap_sm(cx)
+                    .child(
+                        div()
+                            .type_caption(cx)
+                            .w(px(design::gallery::LABEL))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(name),
+                    )
+                    .child(
+                        design::IconButton::new(id.clone(), IconName::Ellipsis, "Thread actions")
+                            .tab_stop(false)
+                            .selected(selected)
+                            .disabled(disabled),
+                    ),
+            )
+        });
+        section(
+            "design-icon-buttons",
+            "IconButton",
+            h_flex().flex_wrap().gap_sm(cx).children(buttons),
+            cx,
+        )
+    }
+
+    fn marks_section(cx: &mut Context<Self>) -> AnyElement {
+        let marks = [
+            ("busy", crate::theme::Tone::Busy),
+            ("waiting", crate::theme::Tone::Waiting),
+            ("needs", crate::theme::Tone::Needs),
+            ("failed", crate::theme::Tone::Failed),
+            ("done", crate::theme::Tone::Done),
+            ("idle", crate::theme::Tone::Idle),
+            ("ended", crate::theme::Tone::Ended),
+        ];
+        let samples = marks.into_iter().map(|(name, tone)| {
+            control(
+                format!("design-mark-{name}"),
+                Facts::label(format!("Mark {name}"), tone.word()),
+                h_flex()
+                    .min_h_row(cx)
+                    .items_center()
+                    .gap_sm(cx)
+                    .child(
+                        div()
+                            .type_caption(cx)
+                            .w(px(design::gallery::SWATCH))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(name),
+                    )
+                    .child(design::Mark::new(name, tone).build(cx)),
+            )
+        });
+        section(
+            "design-marks",
+            "Marks",
+            h_flex().flex_wrap().gap_sm(cx).children(samples),
+            cx,
+        )
+    }
+}
+
+fn sample_row(
+    name: &str,
+    title: &str,
+    selected: bool,
+    focused: bool,
+    hovered: bool,
+    cx: &mut Context<Page>,
+) -> AnyElement {
+    let id = format!("design-row-{name}");
+    design::Row::new(
+        id.clone(),
+        div().min_w_0().text_ellipsis().child(title.to_owned()),
+    )
+    .leading(design::Mark::new(name, crate::theme::Tone::Idle).build(cx))
+    .trailing(
+        design::IconButton::new(format!("{id}-action"), IconName::Ellipsis, "Thread actions")
+            .tab_stop(false),
+    )
+    .selected(selected)
+    .focused(focused)
+    .hovered(hovered)
+    .build(cx)
+    .into_any_element()
 }
 
 fn section(
@@ -521,6 +670,9 @@ impl Render for Page {
             .child(Self::space_section(cx))
             .child(Self::palette_section(cx))
             .child(self.buttons_section(cx))
+            .child(Self::rows_section(cx))
+            .child(Self::icon_buttons_section(cx))
+            .child(Self::marks_section(cx))
             .child(Self::tokens_section(cx));
         v_flex()
             .id("design-page")

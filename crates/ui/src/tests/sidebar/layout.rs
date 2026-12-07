@@ -1241,12 +1241,35 @@ fn archived_footer_appears_only_after_archive(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_archive_icon_archives_its_thread(cx: &mut TestAppContext) {
+fn the_row_menu_archives_its_thread(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
-    click(cx, window, &format!("thread-archive-{}", id.0));
+    hover_row(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, &format!("thread-actions-{}", id.0));
+    cx.run_until_parked();
+    click(cx, window, "thread-archive");
     wait_until(cx, |cx| shows(cx, window, "archived"));
     assert!(!shows(cx, window, &format!("thread-{}", id.0)));
+}
+
+#[gpui_kit::test]
+fn a_thread_row_draws_one_action_only_while_it_is_in_use(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    let actions = format!("thread-actions-{}", id.0);
+    assert!(
+        !shows(cx, window, &actions),
+        "the menu is out of sight while the row is at rest"
+    );
+    focus_row(cx, window, &format!("thread-{}", id.0));
+    assert!(
+        shows(cx, window, &actions),
+        "the menu comes out with the row's focus"
+    );
+    assert!(
+        !present(cx, window, &format!("thread-archive-{}", id.0)),
+        "Archive lives only in the menu, not on the row"
+    );
 }
 
 pub(crate) fn focus_row(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) {
@@ -1361,17 +1384,13 @@ fn a_nested_row_keeps_its_actions_inside_the_narrow_sidebar(cx: &mut TestAppCont
     for thread in chain.iter().skip(1) {
         hover_row(cx, window, &format!("thread-{thread}"));
         cx.run_until_parked();
-        for control in [
-            format!("thread-archive-{thread}"),
-            format!("thread-actions-{thread}"),
-        ] {
-            let (x, w) = span(cx, window, &control).expect("row control");
-            assert!(
-                x + w <= right + 0.5,
-                "{control} ends at {} past the sidebar edge {right}",
-                x + w
-            );
-        }
+        let control = format!("thread-actions-{thread}");
+        let (x, w) = span(cx, window, &control).expect("row control");
+        assert!(
+            x + w <= right + 0.5,
+            "{control} ends at {} past the sidebar edge {right}",
+            x + w
+        );
     }
 }
 
@@ -1553,6 +1572,27 @@ fn a_long_name_takes_the_rows_width_and_keeps_its_whole_self_in_a_tooltip(cx: &m
     wait_until(cx, |cx| {
         hint_of(cx, window, &format!("thread-{}", id.0)).as_deref() == Some(title)
     });
+}
+
+#[gpui_kit::test]
+fn each_project_header_after_the_first_sits_eight_points_below_the_one_before(
+    cx: &mut TestAppContext,
+) {
+    let (_kagan, window, data) = open(cx);
+    let first_path = data.path().join("first-project");
+    let second_path = data.path().join("second-project");
+    std::fs::create_dir_all(&first_path).unwrap();
+    std::fs::create_dir_all(&second_path).unwrap();
+    let first = add_project(cx, &first_path);
+    let second = add_project(cx, &second_path);
+    cx.run_until_parked();
+    let first = crate::tests::kagan::bounds_of(cx, window, &format!("project-{}", first.id.0));
+    let second = crate::tests::kagan::bounds_of(cx, window, &format!("project-{}", second.id.0));
+    let gap = (second.origin.y - first.origin.y).as_f32() - first.size.height.as_f32();
+    assert!(
+        (gap - 8.).abs() < 0.5,
+        "the second project starts {gap} points after the first"
+    );
 }
 
 // Decision 301: the chosen project is one fill across its row, its hover controls drawn on it,

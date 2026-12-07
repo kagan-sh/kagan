@@ -50,6 +50,16 @@ fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
         "design-focus-width",
         "design-disabled-ink",
         "design-scrim",
+        "design-row-rest",
+        "design-row-hover",
+        "design-row-selected",
+        "design-row-focused",
+        "design-row-long",
+        "design-icon-button-normal",
+        "design-icon-button-selected",
+        "design-icon-button-disabled",
+        "design-mark-needs",
+        "design-mark-ended",
     ] {
         assert!(drawn(cx, window, id), "{id} did not draw");
     }

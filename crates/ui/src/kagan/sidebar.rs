@@ -36,7 +36,6 @@ actions!(
         Expand,
         Threads,
         ManagePlugins,
-        NewPlugin,
         OpenRailMenu
     ]
 );
@@ -64,7 +63,6 @@ pub(super) enum Event {
     Thread(ThreadId),
     Project(ProjectId),
     Start(ProjectId),
-    Archive(ThreadId),
     ThreadActions(ThreadId),
     RemoveProject(ProjectId),
     AgentRules(ProjectId),
@@ -78,7 +76,6 @@ pub(super) enum Event {
     ClosePage,
     Threads,
     ManagePlugins,
-    NewPlugin,
     Settings,
     Archived,
     Automations,

@@ -8,7 +8,9 @@ use super::use_environment;
 use super::{height_of, install_pair, origin_x, origin_y, wide, width_of};
 #[cfg(unix)]
 use super::{plugin_agent, wait_for_plugin};
-use crate::tests::kagan::{click, open_with_plugins_then, run_shell, shows, wait_until};
+use crate::tests::kagan::{
+    click, open_with_plugins_then, run_shell, shows, start_plugin, wait_until,
+};
 #[cfg(unix)]
 use crate::tests::kagan::{label, open, thread_record, value_of};
 use crate::tests::sidebar::layout::focus_row;
@@ -25,7 +27,7 @@ fn new_plugin_shows_the_real_discovery_error_and_can_try_again(cx: &mut TestAppC
     let empty = data.path().join("no-agents");
     std::fs::create_dir_all(&empty).unwrap();
     use_environment(cx, &empty, Path::new("/nonexistent/kagan-shell"));
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     wait_until(cx, |cx| failed_programs(cx, window).contains("the shell"));
     assert!(!failed_programs(cx, window).contains("No agent"));

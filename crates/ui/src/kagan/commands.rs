@@ -1,14 +1,14 @@
 use crate::kagan::dispatch;
 use std::rc::Rc;
 
+use crate::design::IconButton;
 use crate::theme::TypeScale as _;
 use gpui_kit::base::actions::Cancel;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
 use gpui_kit::component::input::Escape;
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IconName, IndexPath, Sizable as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, IconName, IndexPath, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -122,14 +122,10 @@ pub(super) fn rail_button(window: &mut Window, cx: &mut App) -> impl IntoElement
             focus: Some(focus.clone()),
             ..Facts::button("Command list")
         },
-        Button::new("command-list-open-button")
-            .small()
-            .rounded(px(crate::theme::radius_xs(cx)))
-            .ghost()
-            .icon(IconName::Search)
-            .accessibility_label("Command list")
+        IconButton::new("command-list-open-button", IconName::Search, "Command list")
             .tooltip(tip)
-            .track_focus(&focus)
+            .rounded(crate::theme::radius_xs(cx))
+            .focus(&focus)
             .on_click(|_, _, cx| {
                 super::window::dispatch(WindowOp::CommandList, cx);
             }),

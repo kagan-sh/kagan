@@ -19,8 +19,8 @@ use super::controls::{
     bound_keys, control, dispatch, menu_item, menu_popup, reported, state_mark, tip,
 };
 use super::{
-    AddProject, Kagan, NewThread, RenameThread, SaveDiagnostics, StartAgain, StopThread,
-    ThreadActions,
+    AddProject, ArchiveThread, Kagan, NewThread, RenameThread, SaveDiagnostics, StartAgain,
+    StopThread, ThreadActions,
 };
 use crate::terminal::TerminalView;
 use crate::theme::terminal_color;
@@ -91,7 +91,12 @@ pub(super) fn thread_menu(
         let menu = menu
             .item(item(ThreadPick::Pin, "thread-pin", pin))
             .separator()
-            .item(item(ThreadPick::Archive, "thread-archive", "Archive"))
+            // The action stays attached so the menu draws the key it answers to; the handler
+            // archives the row that opened this menu, which may not be the shown thread.
+            .item(
+                item(ThreadPick::Archive, "thread-archive", "Archive")
+                    .action(Box::new(ArchiveThread)),
+            )
             .separator()
             .item(item(ThreadPick::Rename, "thread-rename", "Rename…"))
             .separator()

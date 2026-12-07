@@ -6,6 +6,14 @@ pub(crate) use crate::theme::{
     space, theme_summary, token_color,
 };
 
+mod icon_button;
+mod mark;
+mod row;
+
+pub(crate) use icon_button::IconButton;
+pub(crate) use mark::Mark;
+pub(crate) use row::Row;
+
 /// The gallery page's own columns: page geometry, not a theme size.
 pub(crate) mod gallery {
     /// A row's label column.

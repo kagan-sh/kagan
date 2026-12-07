@@ -4,17 +4,18 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, IconName, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, DragMoveEvent, ElementId, Entity, FocusHandle,
-    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, Styled as _,
+    WeakEntity, Window, div, px,
 };
 use kg_domain::{ProjectId, ProjectKind};
 
 use super::order::{DragProject, Place};
 
+use crate::design::{IconButton, Row as DesignRow};
 use crate::kagan::controls::{control, tip};
 use crate::theme::{SpaceStep, control_height, radius_sm, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -265,12 +266,8 @@ pub(super) fn icon_button(
     tooltip: String,
     icon: impl Into<Icon>,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> Button {
-    Button::new(SharedString::from(format!("{id}-control")))
-        .small()
-        .ghost()
-        .icon(icon.into())
-        .accessibility_label(name)
+) -> IconButton {
+    IconButton::new(format!("{id}-control"), icon, name)
         .tooltip(tooltip)
         // A row is the one Tab stop; its hover controls are reached by hover, click or keys.
         .tab_stop(false)
@@ -331,41 +328,78 @@ pub(super) fn row_face(
     } else {
         row_height(cx)
     };
-    let face = div()
-        .id(ElementId::Name(id.into()))
-        .group("thread-row")
+    if project {
+        let face = div()
+            .id(ElementId::Name(id.into()))
+            .group("thread-row")
+            .h(px(height))
+            .w_full()
+            .min_h(px(height))
+            .max_h(px(height))
+            .flex_shrink_0()
+            .when(inset, |line| line.px(px(space(SpaceStep::Sm, cx))))
+            .gap(px(space(SpaceStep::Sm, cx)))
+            .flex()
+            .items_center()
+            .rounded(px(radius_sm(cx)))
+            .type_small(cx)
+            .text_color(cx.theme().muted_foreground)
+            .focus_visible(|line| line.border_1().border_color(cx.theme().ring))
+            .when(row.selected, |line| line.bg(cx.theme().sidebar_accent))
+            .when(mark.is_none() && inset, |line| {
+                line.child(div().w_4().flex_shrink_0())
+            })
+            .when_some(mark, gpui_kit::ParentElement::child)
+            .child(row_text(name, detail, name_id, suffix_id, cx))
+            .when_some(pin, gpui_kit::ParentElement::child);
+        return row_interaction(face, row, focus, state, tip, cx);
+    }
+    let title = h_flex()
+        .flex_1()
+        .min_w_0()
+        .child(row_text(name, detail, name_id, suffix_id, cx))
+        .when_some(pin, gpui_kit::ParentElement::child);
+    let mut line = DesignRow::new(id, title)
+        .selected(row.selected)
+        .focused(focused || popup.is_some());
+    if let Some(mark) = mark {
+        line = line.leading(mark);
+    }
+    if let Some(action) = thread_controls(&kind, popup, cx) {
+        line = line.trailing(action);
+    }
+    let face = line
+        .build(cx)
+        .type_body(cx)
+        .when(row.selected, gpui_kit::component::StyledExt::font_medium)
+        .when(thread_indent(&kind).is_some(), |line| {
+            line.border_l_1().border_color(cx.theme().border)
+        });
+    row_interaction(face, row, focus, state, tip, cx)
+}
+
+fn row_interaction<E>(
+    face: E,
+    row: &Row,
+    focus: FocusHandle,
+    state: Option<SharedString>,
+    tip: SharedString,
+    cx: &mut Context<Sidebar>,
+) -> AnyElement
+where
+    E: gpui_kit::StatefulInteractiveElement
+        + gpui_kit::prelude::FluentBuilder
+        + gpui_kit::Styled
+        + gpui_kit::ParentElement
+        + crate::ui_observe::UiObserveExt,
+{
+    let kind = row.kind.clone();
+    let face = face
+        .track_focus(&focus)
         .key_context("SidebarRow")
         .role(Role::TreeItem)
         .aria_label(row.label.clone())
         .aria_selected(row.selected)
-        .h(px(height))
-        .w_full()
-        .min_h(px(height))
-        .max_h(px(height))
-        .flex_shrink_0()
-        .when(inset, |line| line.px(px(space(SpaceStep::Sm, cx))))
-        .when(thread_indent(&kind).is_some(), |line| {
-            line.border_l_1().border_color(cx.theme().border)
-        })
-        .gap(px(space(SpaceStep::Sm, cx)))
-        .flex()
-        .items_center()
-        .rounded(px(radius_sm(cx)))
-        .type_body(cx)
-        .when(project, |line| {
-            line.type_small(cx).text_color(cx.theme().muted_foreground)
-        })
-        .when(row.selected, |line| {
-            line.bg(cx.theme().sidebar_accent)
-                .when(!project, gpui_kit::component::StyledExt::font_medium)
-        })
-        .when(row.open && !row.selected && !project, |line| {
-            line.font_medium().text_color(cx.theme().foreground)
-        })
-        .when(!row.selected && !project, |line| {
-            line.hover(|line| line.bg(cx.theme().list_hover))
-        })
-        .focus_visible(|line| line.border_1().border_color(cx.theme().ring))
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .ui_observe_as(Facts {
             role: Role::TreeItem,
@@ -376,28 +410,18 @@ pub(super) fn row_face(
             focus: Some(focus),
             hint: Some(row_tip(row)),
         });
-    let face = row_actions(face, &kind, cx)
-        .when(mark.is_none() && inset, |line| {
-            line.child(div().w_4().flex_shrink_0())
-        })
-        .when_some(mark, gpui_kit::ParentElement::child)
-        .child(row_text(name, detail, name_id, suffix_id, cx))
-        .when_some(pin, gpui_kit::ParentElement::child)
-        .when_some(
-            thread_controls(&kind, focused, popup, cx),
-            gpui_kit::ParentElement::child,
-        );
+    let face = row_actions(face, &kind, cx);
     if let Kind::Project {
         id,
         kind: ProjectKind::Standard,
         ..
-    } = &row.kind
+    } = &kind
     {
         let project = id.clone();
         let view = cx.entity().downgrade();
-        face.context_menu(move |menu, _, _| project_menu(menu, project.clone(), view.clone()))
-            .into_any_element()
-    } else {
-        face.into_any_element()
+        return face
+            .context_menu(move |menu, _, _| project_menu(menu, project.clone(), view.clone()))
+            .into_any_element();
     }
+    face.into_any_element()
 }

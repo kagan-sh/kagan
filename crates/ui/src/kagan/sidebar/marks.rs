@@ -3,7 +3,6 @@ use std::path::Component;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -11,13 +10,13 @@ use gpui_kit::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     WeakEntity, div, px,
 };
-use kg_domain::{AutomationOp, Op, Project, ProjectId, ProjectKind, SettingsOp, ThreadId};
+use kg_domain::{AutomationOp, Op, Project, ProjectId, ProjectKind, SettingsOp};
 
 use super::rows::icon_command;
-use crate::kagan::{ArchiveThread, ThreadActions};
+use crate::design::Mark;
+use crate::kagan::ThreadActions;
 
 use crate::kagan::controls::{menu_popup, state_mark, tip};
-use crate::theme::Tone;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -131,7 +130,6 @@ pub(super) fn project_text_ids(kind: &Kind, detail: bool) -> (Option<String>, Op
 
 pub(super) fn thread_controls(
     kind: &Kind,
-    focused: bool,
     popup: Option<Entity<PopupMenu>>,
     cx: &mut Context<Sidebar>,
 ) -> Option<AnyElement> {
@@ -145,14 +143,9 @@ pub(super) fn thread_controls(
         return None;
     };
     let thread = id.clone();
-    let archive = thread.clone();
     let menu = thread.clone();
-    // An open menu keeps its row's controls on screen, even though focus has moved into the menu.
-    let open = popup.is_some();
     let controls = h_flex()
         .items_center()
-        .when(!focused && !open, gpui_kit::Styled::invisible)
-        .group_hover("thread-row", gpui_kit::Styled::visible)
         .when(*children, |controls| {
             let disclose = if *expanded {
                 "Hide child threads"
@@ -174,16 +167,6 @@ pub(super) fn thread_controls(
                 }),
             ))
         })
-        .child(icon_command(
-            format!("thread-archive-{archive}"),
-            "Archive".to_owned(),
-            tip("Archive", &ArchiveThread, cx),
-            gpui_kit::assets::IconName::Archive,
-            cx.listener(move |_, _, _, cx| {
-                cx.stop_propagation();
-                cx.emit(Event::Archive(archive.clone()));
-            }),
-        ))
         .child(
             div()
                 .relative()
@@ -307,7 +290,7 @@ pub(super) fn row_marks(
             ..
         } => (
             Some(tone.word().into()),
-            Some(thread_marks(id, *tone, cx)),
+            Some(Mark::new(id.0.clone(), *tone).build(cx)),
             (*pinned || *muted).then(|| {
                 h_flex()
                     .flex_shrink_0()
@@ -386,22 +369,6 @@ pub(super) fn row_text(
                 None => line.child(dot).child(hint),
             }
         })
-}
-
-pub(super) fn thread_marks(id: &ThreadId, tone: Tone, cx: &mut App) -> AnyElement {
-    let word = tone.word();
-    div()
-        .id(ElementId::Name(format!("thread-mark-{id}").into()))
-        .ui_container()
-        .size_4()
-        .flex()
-        .flex_shrink_0()
-        .justify_center()
-        .items_center()
-        .aria_label(word)
-        .tooltip(move |window, cx| Tooltip::new(word).build(window, cx))
-        .child(tone.mark(cx))
-        .into_any_element()
 }
 
 // When no suffix tells same-named projects apart, the group gets none.

@@ -31,7 +31,6 @@ impl Kagan {
                     self.start_on_load = Some(id.clone());
                 }
             }
-            Event::Archive(id) => self.archive_thread(id, window, cx),
             Event::ThreadActions(id) => {
                 let Some(thread) = self
                     .record(id, cx)
@@ -59,7 +58,6 @@ impl Kagan {
             Event::ClosePage => self.close_page(&ClosePage, window, cx),
             Event::Threads => self.run_surface(SurfaceOp::Threads, window, cx),
             Event::ManagePlugins => self.manage_plugins(window, cx),
-            Event::NewPlugin => self.add_plugin(window, cx),
             Event::Settings => self.toggle_settings(&OpenSettings, window, cx),
             Event::RowPick(id, pick) => self.thread_pick(id, *pick, window, cx),
             Event::RowMenuClosed => self.close_thread_actions(window, cx),
