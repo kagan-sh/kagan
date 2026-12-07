@@ -132,6 +132,60 @@ fn a_full_document_keeps_its_own_head_and_body() {
 }
 
 #[test]
+fn a_comment_never_swallows_kagans_head_entries() {
+    for page in [
+        concat!(
+            "<!-- page shell: the <head> holds the styles -->\n",
+            "<!doctype html><html lang=\"en\"><head><title>t</title>",
+            "<style>body{background:#101418}</style></head>",
+            "<body><p>x</p></body></html>"
+        ),
+        concat!(
+            "<!doctype html><html><!-- the <head> holds the styles --><head>",
+            "<title>t</title><style>body{color:#eee}</style>",
+            "</head><body><p>x</p></body></html>"
+        ),
+    ] {
+        let html = document(":root{--bg:#fff}", page);
+        let policy = html.find(CSP).expect("the policy");
+        let comment =
+            html.find("<!--").expect("the comment")..html.find("-->").expect("its end") + 3;
+        assert!(
+            !comment.contains(&policy),
+            "a comment swallowed kagan's head entries: {html}"
+        );
+        assert!(
+            policy < html.find("<style>body").expect("the page's own style"),
+            "the policy comes before the page's own style: {html}"
+        );
+    }
+}
+
+#[test]
+fn a_quoted_attribute_keeps_its_tag_together() {
+    let page = concat!(
+        "<html data-note=\"a > b\"><head><title>t</title></head>",
+        "<body><p>x</p></body></html>"
+    );
+    let html = document(":root{--bg:#fff}", page);
+    assert!(
+        html.starts_with("<html data-note=\"a > b\"><meta http-equiv="),
+        "kagan's entries go after the tag's own `>`, not one inside an attribute: {html}"
+    );
+}
+
+#[test]
+fn a_fragment_that_quotes_html_is_wrapped() {
+    let page = "<p>Use <html> tags</p>";
+    let html = document(":root{--bg:#fff}", page);
+    assert!(
+        html.starts_with("<!DOCTYPE html><html><head><meta http-equiv="),
+        "a fragment is not taken for a document: {html}"
+    );
+    assert!(html.contains("</head><body><p>Use <html> tags</p></body></html>"));
+}
+
+#[test]
 fn a_fragment_is_wrapped_in_a_document_kagan_builds() {
     let html = document(":root{--bg:#fff}", "<p>hi</p>");
     assert!(html.starts_with("<!DOCTYPE html><html><head><meta http-equiv="));

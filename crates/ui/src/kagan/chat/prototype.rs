@@ -231,16 +231,12 @@ fn document(theme: &str, page: &str) -> String {
         css = PAGE_CSS,
     );
     let lower = page.to_ascii_lowercase();
-    if !is_document(&lower) {
+    let Some(at) = document_start(&lower) else {
         return format!("<!DOCTYPE html><html><head>{head}</head><body>{page}</body></html>");
-    }
-    // An agent's full page keeps its own doctype, head and body: wrapping it inside a second
-    // document nests a head in a body, and its CSS must follow kagan's rather than replace it.
-    let at = after_opening(&lower, "head")
-        .or_else(|| after_opening(&lower, "html"))
-        .or_else(|| opening(&lower, "body"))
-        .or_else(|| doctype_end(&lower))
-        .unwrap_or(0);
+    };
+    // An agent's full page keeps its own doctype, head and body: kagan's entries go just after
+    // its doctype or first tag, where its own CSS follows them and still wins where it is more
+    // specific, and text that only looks like a tag can never take them.
     let (before, after) = page.split_at(at);
     format!("{before}{head}{after}")
 }
@@ -251,25 +247,42 @@ fn is_own_load(target: &str) -> bool {
     target == "about:blank"
 }
 
-fn is_document(lower: &str) -> bool {
-    let start = lower.trim_start();
-    start.starts_with("<!doctype") || start.contains("<html")
+// The offset after a page's own doctype or `<html>` tag, past any comments and whitespace; `None`
+// when the fence is a fragment. The parser reads kagan's entries there as the head's first.
+fn document_start(lower: &str) -> Option<usize> {
+    let mut at = 0;
+    loop {
+        let rest = &lower[at..];
+        let trimmed = rest.trim_start();
+        at += rest.len() - trimmed.len();
+        let rest = &lower[at..];
+        if let Some(comment) = rest.strip_prefix("<!--") {
+            at += 4 + comment.find("-->")? + 3;
+        } else {
+            let end = tag_end(rest, "<!doctype").or_else(|| tag_end(rest, "<html"))?;
+            return Some(at + end);
+        }
+    }
 }
 
-fn opening(lower: &str, tag: &str) -> Option<usize> {
-    let at = lower.find(&format!("<{tag}"))?;
-    let after = *lower.as_bytes().get(at + tag.len() + 1)?;
-    matches!(after, b'>' | b'/' | b' ' | b'\t' | b'\n' | b'\r').then_some(at)
-}
-
-fn after_opening(lower: &str, tag: &str) -> Option<usize> {
-    let open = opening(lower, tag)?;
-    lower[open..].find('>').map(|end| open + end + 1)
-}
-
-fn doctype_end(lower: &str) -> Option<usize> {
-    let at = lower.find("<!doctype")?;
-    lower[at..].find('>').map(|end| at + end + 1)
+// The tag's length including its `>`, when `rest` opens with it and a tag boundary follows.
+fn tag_end(rest: &str, open: &str) -> Option<usize> {
+    let after = rest.strip_prefix(open)?;
+    let boundary = after.chars().next()?;
+    if !(matches!(boundary, '>' | '/') || boundary.is_ascii_whitespace()) {
+        return None;
+    }
+    let mut quote = None;
+    for (at, c) in after.char_indices() {
+        if let Some(q) = quote {
+            quote = (c != q).then_some(q);
+        } else if matches!(c, '"' | '\'') {
+            quote = Some(c);
+        } else if c == '>' {
+            return Some(open.len() + at + 1);
+        }
+    }
+    None
 }
 
 fn frame(fence: &Fence, placed: &Placed, cx: &mut App) -> AnyElement {
