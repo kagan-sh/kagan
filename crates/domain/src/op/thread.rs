@@ -17,6 +17,31 @@ use super::environment::environment_spec;
 use super::json;
 use super::terminal::{SelectMode, TerminalOp};
 
+/// The thread commands that end or remove a thread.
+pub const OWN_THREAD: [&str; 4] = ["archive", "stop", "delete", "cancel"];
+
+/// Adds `--self` to those four commands. `kg` adds it to its command line; the op never carries
+/// the flag, because the op `kg` sends always names a thread.
+#[must_use]
+pub fn with_self(root: clap::Command) -> clap::Command {
+    root.mut_subcommands(|command| {
+        if command.get_name() != "thread" {
+            return command;
+        }
+        command.mut_subcommands(|verb| {
+            if !OWN_THREAD.contains(&verb.get_name()) {
+                return verb;
+            }
+            verb.arg(
+                clap::Arg::new("self_thread")
+                    .long("self")
+                    .action(clap::ArgAction::SetTrue)
+                    .help("Act on the thread that runs this command, from KG_THREAD_ID"),
+            )
+        })
+    })
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Subcommand)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum ThreadOp {
@@ -38,13 +63,16 @@ pub enum ThreadOp {
     },
     /// Start a thread that runs a program in its folder
     Run(Run),
-    /// Stop the program
+    /// Stop the program (`--self` for the thread that runs it)
     Stop {
+        /// The thread. Required unless `--self` is given
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
     },
-    /// Cancel the agent's reply; an ACP thread's agent keeps running
+    /// Cancel the agent's reply; an ACP thread's agent keeps running (`--self` for the thread that
+    /// runs it)
     Cancel {
+        /// The thread. Required unless `--self` is given
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
     },
@@ -228,8 +256,9 @@ pub enum ThreadOp {
         /// One of the values the agent offers for it
         value: String,
     },
-    /// Archive a thread
+    /// Archive a thread (`--self` for the thread that runs it)
     Archive {
+        /// The thread. Required unless `--self` is given
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
     },
@@ -238,8 +267,9 @@ pub enum ThreadOp {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
     },
-    /// Delete a thread and its history for good
+    /// Delete a thread and its history for good (`--self` for the thread that runs it)
     Delete {
+        /// The thread. Required unless `--self` is given
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
         /// The thread where a person approves this delete

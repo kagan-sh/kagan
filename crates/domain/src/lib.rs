@@ -43,8 +43,8 @@ pub use op::{
     DEFAULT_THEME, DiagnosticsOp, DiffOp, DiffQuery, DiffScope, DropSide, EnvOp, EnvironmentOp,
     EnvironmentSpec, ExtraTerminal, FAILED_RUNS_LIMIT, FIXED_KEYS, FOLDER_IN_USE, FixedKey,
     GuideChapter, INSTRUCTIONS_MAX, INTERVAL_MAX, IndexOp, InstructionsOp, KEYMAP_VERSION,
-    KeyContext, KeyPlatform, Keymap, KeymapAction, KeymapOp, Metadata, NotifyOp, Op, OpError,
-    OpResult, OptionChoice, Order, OutdatedPlugin, PinnedSetup, PluginKeymap, PluginOp,
+    KeyContext, KeyPlatform, Keymap, KeymapAction, KeymapOp, Metadata, NotifyOp, OWN_THREAD, Op,
+    OpError, OpResult, OptionChoice, Order, OutdatedPlugin, PinnedSetup, PluginKeymap, PluginOp,
     PluginPreview, PluginPreviewOp, PreferenceOp, ProgramOp, ProjectBranch, ProjectOp, RailAction,
     Run, RunKind, SCREEN_MAX_BYTES, SEARCH_DEFAULT, SEARCH_LIMIT, SEARCH_TEXT_MAX, SHORTCUTS,
     SavedPromptOp, SectionOp, SelectMode, SettingsOp, SetupConsent, SetupFile, Shortcut,
@@ -54,7 +54,7 @@ pub use op::{
     UI_SCREENSHOT_UNAVAILABLE, UI_UNAVAILABLE, UiBounds, UiElement, UiOp, UiSnapshot, UpdateTarget,
     WaitOutcome, WindowOp, branch_slug, check, conflict, default_chord, expand_secondary,
     invalid_json, link_valid, overlaps, refused_env_name, valid_branch, valid_theme_choice,
-    valid_theme_id,
+    valid_theme_id, with_self,
 };
 pub use preview::{PreviewCut, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp};
 pub use program::{
