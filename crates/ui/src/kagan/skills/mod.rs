@@ -87,7 +87,7 @@ pub(crate) struct BuildSkill {
     prompt: String,
 }
 
-/// The page's header Close: leaving the page is not one of `back`'s layers.
+// The page's header Close: leaving the page is not one of `back`'s layers.
 pub(crate) struct LeaveSkills;
 
 impl EventEmitter<ForkSkill> for Page {}

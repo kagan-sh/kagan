@@ -334,6 +334,9 @@ fn an_empty_archived_page_says_so_and_keeps_its_search_away(cx: &mut TestAppCont
     wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
     click(cx, window, "archived");
     wait_until(cx, |cx| shows(cx, window, &format!("restore-{}", id.0)));
+    click(cx, window, "archived-search");
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "archived-search"), Some(true));
     // Restored from somewhere else, as another window or `kg thread unarchive` does.
     let restored =
         cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Unarchive { id: id.clone() }), cx));

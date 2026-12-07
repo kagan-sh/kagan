@@ -228,6 +228,7 @@ pub(crate) struct Kagan {
     archive_query: Entity<InputState>,
     // The first frame with archived rows moves the keyboard from Close into the search.
     archive_focus: bool,
+    archive_was_empty: bool,
     _archive_watch: Subscription,
     browser: browser::Browser,
     _subscriptions: [Subscription; 5],
