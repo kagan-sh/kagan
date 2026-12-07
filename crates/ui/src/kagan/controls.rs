@@ -63,7 +63,7 @@ pub(super) struct MenuKey {
 }
 
 impl MenuKey {
-    pub(super) fn new(keys: Vec<Keystroke>, cx: &App) -> Self {
+    pub(super) fn new(keys: &[Keystroke], cx: &App) -> Self {
         Self {
             text: keys_text(keys.iter()).into(),
             font: crate::theme::mono_font(cx),

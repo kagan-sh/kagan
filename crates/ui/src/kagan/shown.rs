@@ -84,7 +84,7 @@ pub(super) fn thread_menu(
     let notify = thread.notify;
     PopupMenu::build(window, cx, move |menu, window, cx| {
         let height = crate::theme::row_height(cx);
-        let no_key = MenuKey::new(Vec::new(), cx);
+        let no_key = MenuKey::new(&[], cx);
         let on_notify = on_pick.clone();
         let item = move |pick: ThreadPick, id: &'static str, label: &'static str, key: MenuKey| {
             let on_pick = on_pick.clone();
@@ -96,25 +96,25 @@ pub(super) fn thread_menu(
                 ThreadPick::Pin,
                 "thread-pin",
                 pin,
-                MenuKey::new(bound_strokes(&TogglePinned, cx), cx),
+                MenuKey::new(&bound_strokes(&TogglePinned, cx), cx),
             ))
             .item(item(
                 ThreadPick::Archive,
                 "thread-archive",
                 "Archive",
-                MenuKey::new(bound_strokes(&ArchiveThread, cx), cx),
+                MenuKey::new(&bound_strokes(&ArchiveThread, cx), cx),
             ))
             .item(item(
                 ThreadPick::Rename,
                 "thread-rename",
                 "Rename…",
-                MenuKey::new(bound_strokes(&RenameThread, cx), cx),
+                MenuKey::new(&bound_strokes(&RenameThread, cx), cx),
             ))
             .item(item(
                 ThreadPick::CopyId,
                 "thread-copy-id",
                 "Copy thread ID",
-                MenuKey::new(bound_strokes(&CopyThreadId, cx), cx),
+                MenuKey::new(&bound_strokes(&CopyThreadId, cx), cx),
             ))
             .separator()
             .submenu("Notifications", window, cx, move |menu, _, _| {
@@ -140,13 +140,13 @@ pub(super) fn thread_menu(
                 ThreadPick::NewAutomation,
                 "thread-new-automation",
                 "New automation…",
-                MenuKey::new(Vec::new(), cx),
+                MenuKey::new(&[], cx),
             ))
             .item(item(
                 ThreadPick::SaveDiagnostics,
                 "save-diagnostics",
                 "Save diagnostics",
-                MenuKey::new(Vec::new(), cx),
+                MenuKey::new(&[], cx),
             ))
     })
 }
