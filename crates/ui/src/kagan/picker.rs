@@ -16,7 +16,7 @@ pub(crate) const GRID_CONTEXT: &str = "ProgramGrid";
 // binds its own.
 pub(crate) const CUSTOM_CONTEXT: &str = "ProgramCustom";
 
-pub(crate) fn bindings() -> [gpui_kit::KeyBinding; 6] {
+pub(crate) fn bindings() -> [gpui_kit::KeyBinding; 7] {
     use gpui_kit::KeyBinding;
     use gpui_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
     [
@@ -25,6 +25,7 @@ pub(crate) fn bindings() -> [gpui_kit::KeyBinding; 6] {
         KeyBinding::new("left", SelectLeft, Some(CONTEXT)),
         KeyBinding::new("right", SelectRight, Some(CONTEXT)),
         KeyBinding::new("enter", Confirm { secondary: false }, Some(GRID_CONTEXT)),
+        KeyBinding::new("space", crate::kagan::SelectCard, Some(GRID_CONTEXT)),
         KeyBinding::new(
             "enter",
             crate::kagan::ToggleCustomCommand,

@@ -90,7 +90,8 @@ A thread is one program running in one environment, with a status (`pending`, `i
 ### New thread in the window
 
 - A `Run as` control sits under the `Program` choice when that line names an agent kagan can start over ACP (`claude`, `codex`, `gemini`, `kimi`, `opencode`): two segments, Terminal and Chat. Any other program has only a terminal, and the control is not drawn. The screen's default is Chat, and the choice is sent with `ThreadOp::Run` as `--link`; the screen forgets it the next time it opens. With Chat chosen the screen also says `This agent answers in the thread’s transcript. You type prompts here; there is no terminal.` A `claude` or `codex` chat starts its npm adapter, so it needs Node and its first start downloads the package; without Node the start is refused [decision 279].
-- The screen opens on `Title`, and Enter there starts the thread when Start is on, the same as Enter on the form or a card: the field is the form's first focus, so the key the footer advertises must work on it without a Tab [decision 325].
+- A click on a program card selects it and starts nothing: the accent edge and its fill move to that card, the keyboard goes to the grid, and Run as follows the program it names. Start, or Enter on the grid, starts the selected card; Space on the grid selects the card under the keyboard, and a second click selects the same card again [decision 368].
+- The screen opens on `Title`, and Enter there starts the thread when Start is on, the same as Enter on the form or on the selected program card: the field is the form's first focus, so the key the footer advertises must work on it without a Tab [decision 325].
 - `New thread` while the plugin ask is open closes the ask and opens the plain form, so the shortcut always reaches the form the ask stands in for.
 
 ### Terminal in the window
