@@ -21,6 +21,14 @@ use kg_domain::ThreadId;
 use kg_plugins::RunCommand;
 
 pub(super) const CONTEXT: &str = "Toast";
+
+/// Where the toast stack is measured from: its own center (no layer) or the window root (above a
+/// layer's scrim).
+#[derive(Clone, Copy)]
+pub(super) enum Anchor {
+    Center,
+    Window,
+}
 const MAX: usize = 3;
 const WIDTH: f32 = 320.;
 const PLAIN: Duration = Duration::from_secs(5);
@@ -339,6 +347,7 @@ impl Kagan {
         &self,
         window: &Window,
         cx: &mut Context<Self>,
+        anchor: Anchor,
     ) -> Option<AnyElement> {
         if !self.toasts.visible || self.toasts.shown.is_empty() {
             return None;
@@ -353,12 +362,25 @@ impl Kagan {
             .enumerate()
             .map(|(index, toast)| Self::render_toast(toast, index == 0, ring, cx))
             .collect();
+        let (top, right) = match anchor {
+            Anchor::Center => (px(top), px(space(SpaceStep::Lg, cx))),
+            Anchor::Window => {
+                // Anchored to the center's corner from the window root, above the layer.
+                let center = crate::ui_registry::bounds(window, "center")?;
+                (
+                    center.origin.y + px(top),
+                    px(f32::from(window.viewport_size().width)
+                        - f32::from(center.origin.x + center.size.width)
+                        + space(SpaceStep::Lg, cx)),
+                )
+            }
+        };
         Some(
             v_flex()
                 .id("toast-stack")
                 .absolute()
-                .top(px(top))
-                .right(px(space(SpaceStep::Lg, cx)))
+                .top(top)
+                .right(right)
                 .max_w(px(WIDTH))
                 .gap(px(space(SpaceStep::Sm, cx)))
                 .track_focus(&self.toasts.focus)

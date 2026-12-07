@@ -413,6 +413,28 @@ fn the_list_footer_fades_the_row_it_cuts(cx: &mut TestAppContext) {
     );
 }
 
+// A toast is a window transient: it draws over the layer and takes its own clicks.
+#[gpui_kit::test]
+fn a_toast_stays_above_the_layer_and_takes_its_click(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    press_key(cx, window, &chord("NextThreadNeedingYou"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "toast"));
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "toast"),
+        "the toast is drawn over the layer"
+    );
+    click(cx, window, "toast-dismiss");
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, "toast"),
+        "the toast's close took the click"
+    );
+    assert!(shows(cx, window, "command-list"), "the layer stayed open");
+}
+
 #[gpui_kit::test]
 fn the_rail_and_the_op_open_the_command_list(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);

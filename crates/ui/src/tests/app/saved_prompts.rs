@@ -194,6 +194,23 @@ fn tab_stays_inside_the_saved_prompt_layer(cx: &mut TestAppContext) {
 }
 
 // The selected row's `…` is a Tab stop, and Enter opens it.
+// An empty list has no row to open, so no Tab stop lands on an undrawn `…`.
+#[gpui_kit::test]
+fn tab_on_an_empty_list_skips_the_row_menu(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    dispatch(cx, Op::Window(WindowOp::SavedPrompts));
+    cx.run_until_parked();
+    for _ in 0..3 {
+        press_key(cx, window, "tab");
+        assert!(
+            !focused_name(cx, window)
+                .as_deref()
+                .is_some_and(|name| name.starts_with("saved-prompt-menu-")),
+            "Tab landed on a menu with no row"
+        );
+    }
+}
+
 #[gpui_kit::test]
 fn the_row_menu_is_a_tab_stop_and_enter_opens_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);

@@ -29,7 +29,7 @@ pub(crate) fn card(id: &'static str, cx: &App) -> gpui_kit::Stateful<gpui_kit::D
 
 /// The window wash and the centred card that make an overlay read as a layer over the window.
 /// `top` is where the card's 48-point inset starts: the window body's top, below the title bar.
-pub(crate) fn frame(card: impl IntoElement, top: f32, cx: &App) -> AnyElement {
+pub(crate) fn frame(card: impl IntoElement, top: gpui_kit::Pixels, cx: &App) -> AnyElement {
     div()
         .absolute()
         .inset_0()
@@ -49,15 +49,23 @@ pub(crate) fn frame(card: impl IntoElement, top: f32, cx: &App) -> AnyElement {
                 .flex()
                 .justify_center()
                 .items_start()
-                .pt(px(top + TOP))
+                .pt(top + px(TOP))
                 .child(card),
         )
         .into_any_element()
 }
 
+/// Whether a list runs past its cap, so its footer shows the cut-row fade.
+#[derive(Clone, Copy)]
+pub(crate) enum Fade {
+    Cut,
+    None,
+}
+
 /// The layer's footer: `Escape closes` at the left, the view's own controls at the right, and,
 /// while more rows follow, the popover's 16-point fade over the row it cuts.
-pub(crate) fn footer(trailing: Option<AnyElement>, fade: bool, cx: &App) -> AnyElement {
+pub(crate) fn footer(trailing: Option<AnyElement>, fade: Fade, cx: &App) -> AnyElement {
+    let fade = matches!(fade, Fade::Cut);
     let row = div()
         .id("overlay-footer")
         .ui_container()
@@ -76,7 +84,7 @@ pub(crate) fn footer(trailing: Option<AnyElement>, fade: bool, cx: &App) -> AnyE
                     .left_0()
                     .right_0()
                     .top(px(-space(SpaceStep::Lg, cx)))
-                    .child(super::popover::fade(false, cx)),
+                    .child(super::popover::fade(super::popover::Edge::Bottom, cx)),
             )
         })
         .child(

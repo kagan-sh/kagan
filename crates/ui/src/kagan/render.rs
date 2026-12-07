@@ -5,7 +5,7 @@ use super::{
 use super::{archived, layout, overlays, right, screen, surface};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
-use crate::kagan::toast::Toast;
+use crate::kagan::toast::{Anchor, Toast};
 use crate::ui_observe::UiObserveExt as _;
 use gpui_kit::base::{TextSelection, TextSelectionLayer};
 use gpui_kit::component::ActiveTheme as _;
@@ -276,8 +276,16 @@ impl Render for Kagan {
             .child(window_body(self, columns, window, cx))
             .child(self.activity_strip(window, cx))
             // The list layer is the window's, not the body's, so its scrim covers the title bar
-            // and the activity strip too.
+            // and the activity strip too; a toast is a window transient and draws after it.
             .children(commands::layer(self, window, cx))
+            // With a layer open the toast moves to the window root, above its scrim; without
+            // one it stays in the center so the page's own layout owns it.
+            .children(
+                self.commands
+                    .is_some()
+                    .then(|| self.render_toasts(window, cx, Anchor::Window))
+                    .flatten(),
+            )
     }
 }
 
@@ -363,7 +371,11 @@ impl Kagan {
     ) -> ResizablePanel {
         self.set_toasts_visible(true, window, cx);
         self.place_toasts(window, cx);
-        let toasts = self.render_toasts(window, cx);
+        let toasts = self
+            .commands
+            .is_none()
+            .then(|| self.render_toasts(window, cx, Anchor::Center))
+            .flatten();
         resizable_panel()
             .size_range(px(layout::CENTER_MIN)..px(f32::MAX))
             .child(

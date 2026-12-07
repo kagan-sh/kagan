@@ -270,22 +270,56 @@ enum EnterAction {
     Save,
 }
 
-fn stops(list: &CommandList, window: &mut Window, cx: &mut App) -> Vec<FocusHandle> {
-    match (&list.mode, &list.draft) {
+struct LayerKeys {
+    stops: Vec<FocusHandle>,
+    enter: Vec<(FocusHandle, EnterAction)>,
+}
+
+// One list for the Tab ring and the buttons that take Enter, so a new stop cannot be added to
+// one without the other.
+fn layer_keys(list: &CommandList, window: &mut Window, cx: &mut App) -> LayerKeys {
+    let entries: Vec<(FocusHandle, Option<EnterAction>)> = match (&list.mode, &list.draft) {
         (Mode::Saved, Some(draft)) => vec![
-            super::tab_stop(window, cx, "saved-prompt-back-focus"),
-            draft.title.read(cx).focus_handle(cx),
-            draft.body.read(cx).focus_handle(cx),
-            super::tab_stop(window, cx, "saved-prompt-cancel-focus"),
-            super::tab_stop(window, cx, "saved-prompt-save-focus"),
+            (
+                super::tab_stop(window, cx, "saved-prompt-back-focus"),
+                Some(EnterAction::Back),
+            ),
+            (draft.title.read(cx).focus_handle(cx), None),
+            (draft.body.read(cx).focus_handle(cx), None),
+            (
+                super::tab_stop(window, cx, "saved-prompt-cancel-focus"),
+                Some(EnterAction::Cancel),
+            ),
+            (
+                super::tab_stop(window, cx, "saved-prompt-save-focus"),
+                Some(EnterAction::Save),
+            ),
         ],
-        (Mode::Saved, None) => vec![
-            super::tab_stop(window, cx, "saved-prompt-new-focus"),
-            list.state.read(cx).focus_handle(cx),
-            super::tab_stop(window, cx, "saved-prompt-menu-focus"),
-        ],
-        _ => vec![list.state.read(cx).focus_handle(cx)],
-    }
+        (Mode::Saved, None) => {
+            let mut entries = vec![
+                (
+                    super::tab_stop(window, cx, "saved-prompt-new-focus"),
+                    Some(EnterAction::New),
+                ),
+                (list.state.read(cx).focus_handle(cx), None),
+            ];
+            // No row is selected on an empty list, so there is no `…` to stop on.
+            if list.state.read(cx).selected_index().is_some() {
+                entries.push((
+                    super::tab_stop(window, cx, "saved-prompt-menu-focus"),
+                    Some(EnterAction::Menu),
+                ));
+            }
+            entries
+        }
+        _ => vec![(list.state.read(cx).focus_handle(cx), None)],
+    };
+    let stops = entries.iter().map(|(handle, _)| handle.clone()).collect();
+    let enter = entries
+        .into_iter()
+        .filter_map(|(handle, action)| action.map(|action| (handle, action)))
+        .collect();
+    LayerKeys { stops, enter }
 }
 
 fn layer_step(stops: &[FocusHandle], backwards: bool, window: &mut Window, cx: &mut App) {
@@ -304,6 +338,54 @@ fn layer_step(stops: &[FocusHandle], backwards: bool, window: &mut Window, cx: &
     window.focus(&stops[next], cx);
 }
 
+// The card's frame and the keys every mode shares; the Tab ring and Enter targets stay with
+// the mode's own key list.
+fn layer_card(
+    id: &'static str,
+    mode: Mode,
+    cx: &mut Context<Kagan>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    design::overlay::card(id, cx)
+        .key_context("CommandList")
+        .occlude()
+        .when(mode == Mode::Saved, |this| {
+            this.on_action(cx.listener(|this, _: &StarSavedPrompt, window, cx| {
+                this.star_selected(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &NewSavedPrompt, window, cx| {
+                this.new_saved(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &EditSavedPrompt, window, cx| {
+                this.edit_selected(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &DeleteSavedPrompt, window, cx| {
+                this.delete_selected(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SaveSavedPrompt, window, cx| {
+                this.save_draft(window, cx);
+            }))
+        })
+        .capture_action(cx.listener(|this, _: &Cancel, window, cx| {
+            this.back_out(window, cx);
+            cx.stop_propagation();
+        }))
+        .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+            this.back_out(window, cx);
+            cx.stop_propagation();
+        }))
+        .on_mouse_down_out(
+            cx.listener(|this, event: &gpui_kit::MouseDownEvent, window, cx| {
+                // A toast is above the layer and its press is not a press outside the card.
+                if let Some(stack) = crate::ui_registry::bounds(window, "toast-stack")
+                    && stack.contains(&event.position)
+                {
+                    return;
+                }
+                this.close_commands(window, cx);
+            }),
+        )
+}
+
 pub(super) fn layer(
     kagan: &Kagan,
     window: &mut Window,
@@ -312,20 +394,7 @@ pub(super) fn layer(
     let list = kagan.commands.as_ref()?;
     let this = cx.entity().downgrade();
     let sheet = list.mode == Mode::Sheet;
-    let layer_stops = stops(list, window, cx);
-    // Enter is the kit's confirm inside a Command, so these buttons take it here, before it.
-    let enter_targets: Vec<(FocusHandle, EnterAction)> = match (&list.mode, &list.draft) {
-        (Mode::Saved, Some(_)) => vec![
-            (layer_stops[0].clone(), EnterAction::Back),
-            (layer_stops[3].clone(), EnterAction::Cancel),
-            (layer_stops[4].clone(), EnterAction::Save),
-        ],
-        (Mode::Saved, None) => vec![
-            (layer_stops[0].clone(), EnterAction::New),
-            (layer_stops[2].clone(), EnterAction::Menu),
-        ],
-        _ => Vec::new(),
-    };
+    let LayerKeys { stops, enter } = layer_keys(list, window, cx);
     let enter_this = cx.entity().downgrade();
     let content = match list.mode {
         Mode::Commands => Content::List(Box::new(commands(kagan, list, this, window, cx))),
@@ -333,55 +402,26 @@ pub(super) fn layer(
         Mode::Saved => saved::view(list, &this, window, cx),
         Mode::Sheet => Content::List(Box::new(sheet::view(list, this, cx))),
     };
-    let card = design::overlay::card(
+    let card = layer_card(
         if sheet {
             "shortcut-sheet"
         } else {
             "command-list"
         },
+        list.mode,
         cx,
     )
-    .key_context("CommandList")
-    .occlude()
-    .when(list.mode == Mode::Saved, |this| {
-        this.on_action(cx.listener(|this, _: &StarSavedPrompt, window, cx| {
-            this.star_selected(window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &NewSavedPrompt, window, cx| {
-            this.new_saved(window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &EditSavedPrompt, window, cx| {
-            this.edit_selected(window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &DeleteSavedPrompt, window, cx| {
-            this.delete_selected(window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &SaveSavedPrompt, window, cx| {
-            this.save_draft(window, cx);
-        }))
-    })
-    .capture_action(cx.listener(|this, _: &Cancel, window, cx| {
-        this.back_out(window, cx);
-        cx.stop_propagation();
-    }))
-    .capture_action(cx.listener(|this, _: &Escape, window, cx| {
-        this.back_out(window, cx);
-        cx.stop_propagation();
-    }))
-    .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-        this.close_commands(window, cx);
-    }))
     .on_action({
-        let stops = layer_stops.clone();
+        let stops = stops.clone();
         move |_: &LayerNext, window: &mut Window, cx: &mut App| {
             layer_step(&stops, false, window, cx);
         }
     })
     .on_action(move |_: &LayerPrevious, window, cx| {
-        layer_step(&layer_stops, true, window, cx);
+        layer_step(&stops, true, window, cx);
     })
     .on_action({
-        let targets = enter_targets.clone();
+        let targets = enter.clone();
         let this = enter_this.clone();
         move |_: &SavedPromptEnter, window: &mut Window, cx: &mut App| {
             let Some(focused) = window.focused(cx) else {
@@ -421,7 +461,7 @@ pub(super) fn layer(
     let card = card.child(body);
     // The layer starts at the window's own origin now, so the card's 48 points are measured
     // from the body's top, below the title bar.
-    let top = f32::from(gpui_kit::component::TITLE_BAR_HEIGHT);
+    let top = gpui_kit::component::TITLE_BAR_HEIGHT;
     Some(design::overlay::frame(card, top, cx))
 }
 
@@ -442,6 +482,21 @@ fn commands(
             .map(|(_, entries)| entries.iter().map(|entry| entry.run.clone()).collect())
             .collect(),
     );
+    let fade = if groups
+        .iter()
+        .map(|(_, entries)| {
+            24. + entries
+                .iter()
+                .map(|entry| if entry.off.is_some() { 44. } else { 28. })
+                .sum::<f32>()
+        })
+        .sum::<f32>()
+        > HEIGHT
+    {
+        design::overlay::Fade::Cut
+    } else {
+        design::overlay::Fade::None
+    };
     let command =
         groups
             .into_iter()
@@ -483,7 +538,7 @@ fn commands(
                 .child(div().type_small(cx).text_color(muted).child("This list"))
                 .children(keys.map(Kbd::new))
                 .into_any_element();
-            design::overlay::footer(Some(trailing), true, cx)
+            design::overlay::footer(Some(trailing), fade, cx)
         })
         .on_confirm(move |index: IndexPath, window, cx| {
             let Some(run) = runs

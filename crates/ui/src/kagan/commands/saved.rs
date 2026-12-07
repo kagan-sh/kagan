@@ -426,7 +426,11 @@ pub(super) fn view(
     let menu_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-menu-focus");
     let selected = list.state.read(cx).selected_index().map(|index| index.row);
     Content::List(Box::new(prompt_list(
-        list, this, selected, new_focus, menu_focus,
+        list,
+        this,
+        selected,
+        &new_focus,
+        &menu_focus,
     )))
 }
 
@@ -441,9 +445,11 @@ fn prompt_list(
     list: &CommandList,
     this: &WeakEntity<Kagan>,
     selected: Option<usize>,
-    new_focus: FocusHandle,
-    menu_focus: FocusHandle,
+    new_focus: &FocusHandle,
+    menu_focus: &FocusHandle,
 ) -> Command {
+    let new_focus = new_focus.clone();
+    let menu_focus = menu_focus.clone();
     let prompts = Rc::new(list.prompts.clone());
     let opened = prompts.clone();
     let sending = this.clone();
@@ -454,7 +460,12 @@ fn prompt_list(
         .clone()
         .unwrap_or_else(|| "No saved prompts.".into());
     let notice = list.failed.clone();
-    let more = list.prompts.len() > 9;
+    let count = f32::from(u16::try_from(list.prompts.len()).unwrap_or(u16::MAX));
+    let fade = if count * design::ROW_TWO_LINE > super::HEIGHT {
+        design::overlay::Fade::Cut
+    } else {
+        design::overlay::Fade::None
+    };
     let mut command = Command::new(&list.state)
         .filterable(false)
         .bordered(false)
@@ -474,7 +485,7 @@ fn prompt_list(
                         .justify_between()
                         .gap(px(space(SpaceStep::Sm, cx)))
                         .child(div().type_title(cx).font_semibold().child("Saved prompts"))
-                        .child(new_button(adding, new_focus)),
+                        .child(new_button(adding, &new_focus)),
                 )
                 .children(notice_line(notice.clone(), cx))
         })
@@ -496,27 +507,22 @@ fn prompt_list(
             };
             _ = sending.update(cx, |this, cx| this.send_saved(prompt.id, window, cx));
         })
-        .footer(move |_, _, cx| design::overlay::footer(None, more, cx));
+        .footer(move |_, _, cx| design::overlay::footer(None, fade, cx));
     let items: Vec<CommandItem> = prompts
         .iter()
         .cloned()
         .enumerate()
         .map(|(index, prompt)| {
             let menu = menu_for(list, &prompt.id);
-            row(
-                prompt,
-                this,
-                menu,
-                selected == Some(index),
-                menu_focus.clone(),
-            )
+            row(prompt, this, menu, selected == Some(index), &menu_focus)
         })
         .collect();
     command = command.group(CommandGroup::new().items(items));
     command
 }
 
-fn new_button(owner: WeakEntity<Kagan>, focus: FocusHandle) -> AnyElement {
+fn new_button(owner: WeakEntity<Kagan>, focus: &FocusHandle) -> AnyElement {
+    let focus = focus.clone();
     div()
         .id("saved-prompt-new")
         .ui_report_as(Facts {
@@ -544,7 +550,7 @@ fn row(
     this: &WeakEntity<Kagan>,
     menu: Option<Entity<PopupMenu>>,
     selected: bool,
-    focus: FocusHandle,
+    focus: &FocusHandle,
 ) -> CommandItem {
     let id = prompt.id.clone();
     let star_id = id.clone();
@@ -554,6 +560,7 @@ fn row(
     let clicked_prompt = prompt.clone();
     let body_line = prompt.body.replace('\n', " ");
     let owner = this.clone();
+    let focus = focus.clone();
     CommandItem::new()
         .label(prompt.title.clone())
         .child(move |_, cx| {
@@ -574,48 +581,15 @@ fn row(
                 .children(
                     starred.then(|| Icon::new(IconName::StarFill).xsmall().text_color(muted)),
                 );
-            let open = menu.is_some();
-            let opened_for_click = clicked_prompt.clone();
-            let owner_for_click = owner.clone();
-            let focus = focus.clone();
-            let menu_button = div()
-                .id(ElementId::Name(
-                    format!("saved-prompt-menu-{}", menu_id.0).into(),
-                ))
-                .ui_report_as(Facts {
-                    focus: Some(focus.clone()),
-                    ..Facts::button("Saved prompt actions")
-                })
-                .key_context(CONTEXT)
-                .child(
-                    Button::new(ElementId::Name(
-                        format!("saved-prompt-menu-button-{}", menu_id.0).into(),
-                    ))
-                    .small()
-                    .ghost()
-                    .icon(IconName::Ellipsis)
-                    .accessibility_label("Saved prompt actions")
-                    .tooltip("Saved prompt actions")
-                    .when(selected, |button| button.track_focus(&focus).tab_stop(true))
-                    .when(!selected, |button| button.tab_stop(false))
-                    .on_click(move |_, window, cx| {
-                        cx.stop_propagation();
-                        let prompt = opened_for_click.clone();
-                        let owner = owner_for_click.clone();
-                        _ = owner.update(cx, |this, cx| {
-                            this.open_saved_menu(&prompt, window, cx);
-                        });
-                    }),
-                )
-                .when_some(menu.clone(), |wrap, menu| {
-                    wrap.child(controls::menu_popup_above(
-                        &menu,
-                        "saved-prompt-menu-layer",
-                        "saved-prompt-menu-popup",
-                        "Saved prompt actions",
-                    ))
-                })
-                .when(open, |wrap| wrap.bg(cx.theme().secondary));
+            let menu_button = row_menu_button(
+                &menu_id,
+                clicked_prompt.clone(),
+                &owner,
+                menu.clone(),
+                selected,
+                &focus,
+                cx,
+            );
             h_flex()
                 .id(ElementId::Name(format!("saved-prompt-{}", id.0).into()))
                 .ui_observe_as(Facts {
@@ -650,6 +624,60 @@ fn row(
                 )
                 .child(menu_button)
         })
+}
+
+fn row_menu_button(
+    id: &SavedPromptId,
+    prompt: SavedPrompt,
+    owner: &WeakEntity<Kagan>,
+    menu: Option<Entity<PopupMenu>>,
+    selected: bool,
+    focus: &FocusHandle,
+    cx: &App,
+) -> AnyElement {
+    let focus = focus.clone();
+    let owner = owner.clone();
+    let opened = prompt;
+    let open = menu.is_some();
+    div()
+        .id(ElementId::Name(
+            format!("saved-prompt-menu-{}", id.0).into(),
+        ))
+        .ui_report_as(Facts {
+            focus: Some(focus.clone()),
+            ..Facts::button("Saved prompt actions")
+        })
+        .key_context(CONTEXT)
+        .child(
+            Button::new(ElementId::Name(
+                format!("saved-prompt-menu-button-{}", id.0).into(),
+            ))
+            .small()
+            .ghost()
+            .icon(IconName::Ellipsis)
+            .accessibility_label("Saved prompt actions")
+            .tooltip("Saved prompt actions")
+            .when(selected, |button| button.track_focus(&focus).tab_stop(true))
+            .when(!selected, |button| button.tab_stop(false))
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                let prompt = opened.clone();
+                let owner = owner.clone();
+                _ = owner.update(cx, |this, cx| {
+                    this.open_saved_menu(&prompt, window, cx);
+                });
+            }),
+        )
+        .when_some(menu, |wrap, menu| {
+            wrap.child(controls::menu_popup_above(
+                &menu,
+                "saved-prompt-menu-layer",
+                "saved-prompt-menu-popup",
+                "Saved prompt actions",
+            ))
+        })
+        .when(open, |wrap| wrap.bg(cx.theme().secondary))
+        .into_any_element()
 }
 
 fn draft_view(
@@ -810,7 +838,7 @@ fn draft_footer(
                 ),
         )
         .into_any_element();
-    design::overlay::footer(Some(tail), false, cx)
+    design::overlay::footer(Some(tail), design::overlay::Fade::None, cx)
 }
 
 fn field_label(id: &'static str, text: &'static str, cx: &App) -> AnyElement {

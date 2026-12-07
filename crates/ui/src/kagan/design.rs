@@ -430,7 +430,11 @@ impl Page {
                     .type_body(cx)
                     .child("Thread search, commands, keys and saved prompts."),
             )
-            .child(design::overlay::footer(None, false, cx))
+            .child(design::overlay::footer(
+                None,
+                design::overlay::Fade::None,
+                cx,
+            ))
             .ui_container();
         let one_line = h_flex()
             .min_h(px(design::ROW_ONE_LINE))

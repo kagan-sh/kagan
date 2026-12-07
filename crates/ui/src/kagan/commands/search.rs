@@ -118,7 +118,18 @@ pub(super) fn threads(
         crate::kagan::sidebar::parent_suffixes(&sidebar.projects)
     };
     let searched = this.clone();
-    let more = list.found.len() > 10;
+    let fade = if 48.
+        + list
+            .found
+            .iter()
+            .map(|found| if found.snippet.is_some() { 44. } else { 28. })
+            .sum::<f32>()
+        > super::HEIGHT
+    {
+        crate::design::overlay::Fade::Cut
+    } else {
+        crate::design::overlay::Fade::None
+    };
     let empty = list
         .failed
         .clone()
@@ -150,7 +161,7 @@ pub(super) fn threads(
             };
             _ = this.update(cx, |this, cx| this.open_found(found, window, cx));
         })
-        .footer(move |_, _, cx| crate::design::overlay::footer(None, more, cx));
+        .footer(move |_, _, cx| crate::design::overlay::footer(None, fade, cx));
     for (title, group) in [("Threads", live), ("Archived", archived)] {
         let items: Vec<CommandItem> = group
             .into_iter()

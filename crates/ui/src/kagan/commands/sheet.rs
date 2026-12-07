@@ -50,6 +50,16 @@ pub(super) fn view(
             (!items.is_empty()).then_some((title, items))
         })
         .collect();
+    let fade = if groups
+        .iter()
+        .map(|(_, items)| 24. + f32::from(u16::try_from(items.len()).unwrap_or(u16::MAX)) * 28.)
+        .sum::<f32>()
+        > super::HEIGHT
+    {
+        crate::design::overlay::Fade::Cut
+    } else {
+        crate::design::overlay::Fade::None
+    };
     let command = groups
         .into_iter()
         .fold(Command::new(&list.state), |command, (title, items)| {
@@ -84,7 +94,7 @@ pub(super) fn view(
                 .text_color(cx.theme().muted_foreground)
                 .child("No key matches.")
         })
-        .footer(|_, _, cx| crate::design::overlay::footer(None, true, cx))
+        .footer(move |_, _, cx| crate::design::overlay::footer(None, fade, cx))
         .on_confirm(move |_: IndexPath, window, cx| {
             _ = closing.update(cx, |this, cx| this.close_commands(window, cx));
         })

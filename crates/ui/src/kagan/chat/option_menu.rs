@@ -601,7 +601,14 @@ fn fade(cx: &App, top: bool) -> AnyElement {
         .right_0()
         .when(top, gpui_kit::Styled::top_0)
         .when(!top, gpui_kit::Styled::bottom_0)
-        .child(design::popover::fade(top, cx))
+        .child(design::popover::fade(
+            if top {
+                design::popover::Edge::Top
+            } else {
+                design::popover::Edge::Bottom
+            },
+            cx,
+        ))
         .into_any_element()
 }
 

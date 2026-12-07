@@ -95,8 +95,16 @@ pub(crate) fn switch(state: Switch, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// Which edge of a list a fade sits on.
+#[derive(Clone, Copy)]
+pub(crate) enum Edge {
+    Top,
+    Bottom,
+}
+
 /// The 16-point fade a cut edge takes, into the card's own fill. The caller positions it.
-pub(crate) fn fade(top: bool, cx: &App) -> gpui_kit::Div {
+pub(crate) fn fade(edge: Edge, cx: &App) -> gpui_kit::Div {
+    let top = matches!(edge, Edge::Top);
     let bg = cx.theme().popover;
     let (start, end) = if top {
         (bg, bg.opacity(0.))
