@@ -18,7 +18,7 @@ code{padding:0 var(--space-xs);background:var(--surface);border-radius:var(--rad
 .kagan-button:hover{background:var(--hover)}
 .kagan-button.primary{background:var(--action);color:var(--action-ink);border-color:var(--action)}
 .kagan-card{padding:var(--space-lg);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg)}
-.kagan-row{display:flex;align-items:center;gap:var(--space-sm);min-height:var(--row);padding:var(--space-xs) var(--space-sm);border-radius:var(--radius-sm);overflow-wrap:anywhere}
+.kagan-row{display:flex;align-items:center;gap:var(--space-sm);min-height:var(--row);padding:var(--space-xs) 0;border-radius:var(--radius-sm);overflow-wrap:anywhere}
 .kagan-row>*{min-width:0}
 .kagan-row:hover{background:var(--hover)}
 .kagan-field{box-sizing:border-box;width:100%;min-height:var(--control);padding:0 var(--space-sm);background:var(--bg);color:var(--ink);border:1px solid var(--input);border-radius:var(--radius-md);font-family:var(--font-ui);font-size:var(--text-small)}

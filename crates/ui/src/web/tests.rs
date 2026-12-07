@@ -441,7 +441,7 @@ fn the_page_gets_the_base_layer() {
         ".kagan-button{",
         ".kagan-button.primary{",
         ".kagan-card{",
-        ".kagan-row{",
+        ".kagan-row{display:flex;align-items:center;gap:var(--space-sm);min-height:var(--row);padding:var(--space-xs) 0;",
         ".kagan-field{",
         ".kagan-chip{",
         ".kagan-empty{",
