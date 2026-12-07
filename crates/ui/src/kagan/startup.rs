@@ -3,7 +3,7 @@ use super::{
     activity, archived, attention, browser, changes, chat, details, layout, picker, review, right,
     screen, settings, shown, sidebar, start, surface, tabs,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::resizable::{ResizablePanelEvent, ResizableState};
@@ -46,6 +46,7 @@ impl Kagan {
             ),
             note: None,
             prompt_notice: None,
+            chats: BTreeMap::new(),
             focus: cx.focus_handle(),
             center_focus: cx.focus_handle(),
             surface_close_focus: cx.focus_handle().tab_stop(true),

@@ -2176,18 +2176,20 @@ fn a_tick_sits_at_its_message_share_of_the_track(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn crowded_ticks_merge_and_name_the_first_and_the_count(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(1000));
+    // A log of one page, because the strip maps the rows the transcript holds.
+    let pairs = kg_domain::EVENTS_PAGE as usize / 2;
+    let (_kagan, window, _data) = show_chat_with(cx, turns(pairs));
     // The tail's mark stands for the turns merged into it, so it carries an earlier one's name.
     wait_until(cx, |cx| shows(cx, window, "chat-ticks"));
     hover_track(cx, window);
     wait_until(cx, |cx| shows(cx, window, "chat-tick-1"));
-    let drawn: Vec<String> = (0..1000_u64)
+    let drawn: Vec<String> = (0..pairs as u64)
         .map(|turn| format!("chat-tick-{}", 2 * turn + 1))
         .filter(|name| shows(cx, window, name))
         .collect();
     assert!(
-        drawn.len() < 1000,
-        "{} marks for 1000 messages",
+        drawn.len() < pairs,
+        "{} marks for {pairs} messages",
         drawn.len()
     );
     // Merged marks sit at least the 8 px minimum apart, which is what caps the strip's count.
@@ -2244,18 +2246,20 @@ fn the_tick_in_view_follows_the_scroll(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_accent_marks_the_group_holding_the_turn_in_view(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = show_chat_with(cx, uneven_turns(150));
+    // A log of one page, because the strip maps the rows the transcript holds.
+    let pairs = kg_domain::EVENTS_PAGE as usize / 2;
+    let (kagan, window, _data) = show_chat_with(cx, uneven_turns(pairs));
     // The tail's turns crowd into one group, so the newest message is not its own mark: wait for
     // whichever mark the tail draws and is in view.
     wait_until(cx, |cx| {
-        (0..150_u64).any(|turn| {
+        (0..pairs as u64).any(|turn| {
             selected_of(cx, window, &format!("chat-tick-{}", 2 * turn + 1)) == Some(true)
         })
     });
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::scroll_within(
             window,
-            &ElementId::Name("chat-message-299".into()),
+            &ElementId::Name(format!("chat-message-{}", 2 * pairs).into()),
             None,
             gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(4000.))),
             cx,
@@ -2288,7 +2292,7 @@ fn the_accent_marks_the_group_holding_the_turn_in_view(cx: &mut TestAppContext) 
     // Where the top row's share of the list is, in the track's own points.
     let want = track.origin.y.as_f32() + track.size.height.as_f32() * share_of(top, count);
     let mut marks: Vec<(u64, f32, Option<bool>)> = Vec::new();
-    for turn in 0..150_u64 {
+    for turn in 0..pairs as u64 {
         let tick = 2 * turn + 1;
         let name = format!("chat-tick-{tick}");
         if mark_rendered(cx, window, &name) {
@@ -2300,7 +2304,7 @@ fn the_accent_marks_the_group_holding_the_turn_in_view(cx: &mut TestAppContext) 
         }
     }
     assert!(
-        (0..150_u64)
+        (0..pairs as u64)
             .any(|turn| label(cx, window, &format!("chat-tick-{}", 2 * turn + 1)).contains("more")),
         "the turns crowd into groups, or this test proves nothing about a merged mark"
     );
@@ -2323,6 +2327,140 @@ fn the_accent_marks_the_group_holding_the_turn_in_view(cx: &mut TestAppContext) 
     assert!(
         next > want - 0.6,
         "a mark at {next} sits between the accent and the turn in view at {want}"
+    );
+}
+
+// How many rows the transcript holds: one page at open, more as the person scrolls up.
+fn chat_rows(cx: &mut TestAppContext, kagan: &Entity<crate::kagan::Kagan>) -> usize {
+    chat_state(cx, kagan).0
+}
+
+// The row at the top of the transcript's viewport.
+fn chat_top(cx: &mut TestAppContext, kagan: &Entity<crate::kagan::Kagan>) -> usize {
+    chat_state(cx, kagan).1
+}
+
+fn chat_state(
+    cx: &mut TestAppContext,
+    kagan: &Entity<crate::kagan::Kagan>,
+) -> (usize, usize, bool) {
+    cx.update(|cx| {
+        kagan
+            .read(cx)
+            .chat_view()
+            .expect("chat")
+            .read(cx)
+            .scroller_state(cx)
+    })
+}
+
+// One wheel scroll over the transcript: a positive delta scrolls up, towards the older rows.
+fn scroll_transcript(cx: &mut TestAppContext, window: AnyWindowHandle, by: f32) {
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::scroll_within(
+            window,
+            &ElementId::Name("chat-transcript".into()),
+            None,
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(by))),
+            cx,
+        )
+        .expect("the transcript scrolls");
+    })
+    .unwrap();
+}
+
+// Scrolls up over the page held and every page that joins above it, until `rows` are here.
+fn scroll_back_to(
+    cx: &mut TestAppContext,
+    kagan: &Entity<crate::kagan::Kagan>,
+    window: AnyWindowHandle,
+    rows: usize,
+) {
+    for _ in 0..8 {
+        while chat_top(cx, kagan) > 0 {
+            scroll_transcript(cx, window, 20_000.);
+        }
+        if chat_rows(cx, kagan) >= rows {
+            return;
+        }
+        // The oldest row held is in view, so the page above it is on its way.
+        let held = chat_rows(cx, kagan);
+        wait_until(cx, |cx| chat_rows(cx, kagan) > held);
+    }
+    panic!(
+        "the pages above did not join: {rows} rows wanted, {} here",
+        chat_rows(cx, kagan)
+    );
+}
+
+// A chat opens on its newest page rather than reading its whole log: 600 events fold 200 rows,
+// and the newest answer is the one on screen.
+#[gpui_kit::test]
+fn a_chat_opens_on_its_newest_page(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = show_chat_with(cx, turns(300));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-600"));
+    assert_eq!(
+        chat_rows(cx, &kagan),
+        kg_domain::EVENTS_PAGE as usize,
+        "one page of rows, not the whole log"
+    );
+}
+
+// The person scrolls up to the oldest row held, and the page above it joins.
+#[gpui_kit::test]
+fn scrolling_to_the_top_loads_the_page_above(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = show_chat_with(cx, turns(300));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-600"));
+    scroll_back_to(cx, &kagan, window, 600);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    assert_eq!(
+        chat_rows(cx, &kagan),
+        600,
+        "every page the person scrolled through is here"
+    );
+}
+
+// A chat shown again keeps the fold it had: the pages it loaded, and the rows the person opened.
+#[gpui_kit::test]
+fn a_chat_shown_again_keeps_its_fold(cx: &mut TestAppContext) {
+    let rows = 601;
+    let mut events = turns(300);
+    events.push(tool(
+        "t1",
+        ToolKind::Read,
+        ToolStatus::Completed,
+        "Read file auth.spec.ts",
+        Some(serde_json::json!({"file_path": "auth.spec.ts"})),
+        Some("one\ntwo"),
+    ));
+    let (kagan, window, data) = open(cx);
+    let id = seed_thread(data.path(), events);
+    let sibling = seed_sibling(data.path(), "thr_elsewhere");
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-work-601"));
+    click(cx, window, "chat-work-601");
+    wait_until(cx, |cx| shows(cx, window, "chat-work-body-601"));
+    scroll_back_to(cx, &kagan, window, rows);
+
+    wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", sibling.0)));
+    click(cx, window, &format!("thread-{}", sibling.0));
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)) == Some(sibling.clone())
+    });
+    click(cx, window, "thread-thr_chat");
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).shown_thread(cx) == Some(ThreadId("thr_chat".into())))
+    });
+    wait_until(cx, |cx| shows(cx, window, "chat-work-601"));
+    assert_eq!(
+        value_of(cx, window, "chat-work-601").as_deref(),
+        Some("expanded · done"),
+        "the row the person opened stays open"
+    );
+    assert_eq!(
+        chat_rows(cx, &kagan),
+        rows,
+        "the pages the chat loaded are still here, not read again"
     );
 }
 
