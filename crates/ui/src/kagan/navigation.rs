@@ -156,6 +156,11 @@ impl Kagan {
                 window.focus(&focus, cx);
                 true
             }
+            Center::Design(page) => {
+                let focus = page.read(cx).focus();
+                window.focus(&focus, cx);
+                true
+            }
         }
     }
 

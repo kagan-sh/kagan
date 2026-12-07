@@ -8,15 +8,15 @@ use gpui_kit::{
     Task, Window, px,
 };
 use kg_domain::{
-    Appearance, Look, Op, OpError, OpResult, Palette, PreferenceOp, Space, ThemeFile, ThemeOp,
-    ThemeSettings, prefs,
+    Appearance, DEFAULT_THEME, Look, Op, OpError, OpResult, Palette, PreferenceOp, Space,
+    ThemeFile, ThemeOp, ThemeSettings, prefs,
 };
 use kg_plugins::PluginHost;
 
 use kg_core::{Workspace, WorkspaceEvent};
 
 use super::colors::{Families, apply};
-use super::palette::{builtins, fjord, palette, reserved};
+use super::palette::{builtins, default_theme, palette, reserved};
 use crate::theme::token_color;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Source {
@@ -138,35 +138,47 @@ impl ThemeState {
         cx.global::<ThemeOwner>().0.clone()
     }
 
-    fn new(dir: PathBuf, cx: &mut Context<Self>) -> Self {
-        let file = fjord();
-        let settings = ThemeSettings::default();
-        let system = ThemeMode::Dark;
-        let mode = resolve(settings.mode, system);
-        let palette = palette(&file, mode).clone();
-        apply(&file, mode, &Families::default(), cx);
-        let folder = dir.clone();
-        let watch = cx.spawn(async move |this, cx| {
+    // Reads the user folder only when its files change, so an idle window does no theme work
+    // between edits.
+    fn watch(folder: PathBuf, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
             if this.update(cx, Self::load_settings).is_err() {
                 return;
             }
+            let mut seen = None;
             loop {
-                let folder = folder.clone();
-                let user = cx.background_spawn(async move { read_user(&folder) }).await;
-                if this
-                    .update(cx, |this, cx| {
-                        this.user = user;
-                        this.refresh(this.settings.clone(), cx);
-                    })
-                    .is_err()
-                {
-                    break;
+                let probe = folder.clone();
+                let signature = cx.background_spawn(async move { signature(&probe) }).await;
+                if seen.as_ref() != Some(&signature) {
+                    seen = Some(signature);
+                    let read = folder.clone();
+                    let user = cx.background_spawn(async move { read_user(&read) }).await;
+                    if this
+                        .update(cx, |this, cx| {
+                            this.user = user;
+                            this.refresh(this.settings.clone(), cx);
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
                 }
                 cx.background_executor()
                     .timer(Duration::from_millis(500))
                     .await;
             }
-        });
+        })
+    }
+
+    fn new(dir: PathBuf, cx: &mut Context<Self>) -> Self {
+        let settings = ThemeSettings::default();
+        let file = default_theme();
+        let applied_id = Some(DEFAULT_THEME.into());
+        let system = ThemeMode::Dark;
+        let mode = resolve(settings.mode, system);
+        let palette = palette(&file, mode).clone();
+        apply(&file, mode, &Families::default(), cx);
+        let watch = Self::watch(dir.clone(), cx);
         let changed = cx.subscribe(&Workspace::global(cx), |this, _, event, cx| {
             if matches!(event, WorkspaceEvent::Changed) {
                 this.load_settings(cx);
@@ -190,7 +202,7 @@ impl ThemeState {
             user: Vec::new(),
             plugins: Vec::new(),
             applied: file,
-            applied_id: Some("fjord".into()),
+            applied_id,
             warned: None,
             system,
             mode,
@@ -242,7 +254,7 @@ impl ThemeState {
     }
 
     // A font the person picked wins over the theme's, when the system has it; otherwise the default.
-    fn families(&self) -> Families {
+    pub(crate) fn families(&self) -> Families {
         let pick_mono = |chosen: &str, fallback: &str| {
             if self.monospace_fonts.iter().any(|font| font == chosen) {
                 SharedString::from(chosen.to_owned())
@@ -350,9 +362,9 @@ impl ThemeState {
                 None,
                 Some(problem.clone()),
             ),
-            Some(Err(problem)) => (fjord(), None, None, Some(problem.clone())),
+            Some(Err(problem)) => (default_theme(), None, None, Some(problem.clone())),
             None => (
-                fjord(),
+                default_theme(),
                 None,
                 Some(format!(
                     "Theme {id} is missing. Using Kagan until it returns."
@@ -464,6 +476,10 @@ impl ThemeState {
 
     pub(crate) fn look(&self) -> Look {
         self.density.scale(self.applied.look)
+    }
+
+    pub(crate) fn applied_name(&self) -> &str {
+        &self.applied.name
     }
 
     fn copy(&self, id: &str, from: Option<&str>) -> Result<ThemeFile, OpError> {
@@ -642,6 +658,26 @@ pub(crate) fn copy_id(cx: &App) -> String {
 pub(crate) fn init_in(dir: PathBuf, cx: &mut App) {
     let state = cx.new(|cx| ThemeState::new(dir, cx));
     cx.set_global(ThemeOwner(state));
+}
+
+// What the folder held last time: names, sizes and times. A stat is far cheaper than reading and
+// parsing every file on the half-second timer, and one changed file is enough to read them again.
+pub(super) fn signature(
+    dir: &Path,
+) -> Vec<(std::ffi::OsString, Option<std::time::SystemTime>, u64)> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<_> = entries
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+        .filter_map(|entry| {
+            let meta = entry.metadata().ok()?;
+            Some((entry.file_name(), meta.modified().ok(), meta.len()))
+        })
+        .collect();
+    files.sort();
+    files
 }
 
 pub(super) fn read_user(dir: &Path) -> Vec<CatalogEntry> {

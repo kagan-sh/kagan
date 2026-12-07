@@ -59,7 +59,7 @@ The list stays in memory and is gone when kagan quits. A question or a finished 
 
 The center is the selected thread's terminal: scrollback, mouse, copy, and paste.
 
-The header menu has **Pin**, **Archive**, **Rename…**, and **Save diagnostics**. A plugin can put a command button on that title bar with `"header": true`. When the program ends, the line under the terminal says why and shows **Start again**. Start again picks up a Claude Code or Codex conversation where you left it, when kagan can find it.
+The header menu has **Pin**, **Archive**, **Rename…**, **Copy thread ID**, and **Save diagnostics**. A plugin can put a command button on that title bar with `"header": true`. When the program ends, the line under the terminal says why and shows **Start again**. Start again picks up a Claude Code or Codex conversation where you left it, when kagan can find it.
 
 A program can rename its thread once. A title you set stays.
 

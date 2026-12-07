@@ -113,6 +113,7 @@ const LAYOUT: &[(&str, Kind)] = &[
     (prefs::RIGHT_SIDEBAR, Kind::Flag),
     (prefs::RIGHT_WIDTH, Kind::RightWidth),
     (prefs::REVIEW_WRAP, Kind::Flag),
+    (prefs::REVIEW_SPLIT, Kind::Flag),
 ];
 
 fn kind(key: &str) -> Option<Kind> {

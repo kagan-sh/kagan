@@ -2,7 +2,7 @@
 
 Read the root `AGENTS.md` first. These rules add to it.
 
-- Colors and spacing come from the Workbench theme tokens in `docs/look.md`, never literals in a view. Check: `scripts/view-colors.sh`, outside `src/theme.rs`.
+- Colors and spacing come from the Workbench theme tokens in `docs/look.md`, never literals in a view. Views read them through `crate::design`; `src/theme/` is the reader behind it. Check: `scripts/view-colors.sh`, outside `src/theme/` and `src/design/`, against `.config/design-baseline.txt`, which may only go down.
 - Views implement `Render`; stateless pieces implement `RenderOnce`. No I/O and no heavy work in `render`. Check: review.
 - Shared UI state lives in GPUI entities (`Entity<T>`, `cx.notify()`, events), never `Arc<Mutex<T>>`. Check: `disallowed-types` in `crates/ui/clippy.toml`, which replaces the root `clippy.toml` for this crate, so a shared key changes in both files.
 - Retained state (inputs, lists, subscriptions, tasks) is owned by an entity and kept alive by a field. Drop a `Task` or `Subscription` only to cancel it. Check: review.

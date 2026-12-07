@@ -1,5 +1,7 @@
 use super::super::controls::{bound_keys, control};
-use super::{FindInDiff, Kagan, NextChange, NextFile, PrevChange, PrevFile, Review, ToggleWrap};
+use super::{
+    FindInDiff, Kagan, NextChange, NextFile, PrevChange, PrevFile, Review, ToggleSplit, ToggleWrap,
+};
 use crate::ui_registry::Facts;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -86,14 +88,14 @@ impl Kagan {
             .child(control(
                 "review-wrap",
                 Facts {
-                    selected: Some(self.layout.review_wrap),
+                    selected: Some(self.layout.review.wrap),
                     ..Facts::button("Wrap lines")
                 },
                 Button::new("button-review-wrap")
                     .ghost()
                     .small()
                     .icon(IconName::TextWrap)
-                    .selected(self.layout.review_wrap)
+                    .selected(self.layout.review.wrap)
                     .accessibility_label("Wrap lines")
                     .tooltip(format!("Wrap lines ({})", bound_keys(&ToggleWrap, cx)))
                     .on_click({
@@ -104,8 +106,44 @@ impl Kagan {
                         }
                     }),
             ))
+            .children((!self.review_narrow()).then(|| split_control(self, focus, cx)))
             .into_any_element()
     }
+}
+fn split_control(kagan: &Kagan, focus: &FocusHandle, cx: &mut Context<Kagan>) -> AnyElement {
+    let keys = bound_keys(&ToggleSplit, cx);
+    let (label, tooltip) = if !kagan.layout.review.split {
+        ("Side by side", format!("Side by side ({keys})"))
+    } else if kagan.review_side_by_side(cx) {
+        ("Inline", format!("Inline ({keys})"))
+    } else {
+        (
+            "Inline",
+            format!("Too narrow for side by side, showing inline ({keys})"),
+        )
+    };
+    control(
+        "review-split",
+        Facts {
+            selected: Some(kagan.layout.review.split),
+            ..Facts::button(label)
+        },
+        Button::new("button-review-split")
+            .ghost()
+            .small()
+            .icon(IconName::Columns2)
+            .selected(kagan.layout.review.split)
+            .accessibility_label(label)
+            .tooltip(tooltip)
+            .on_click({
+                let focus = focus.clone();
+                move |_, window, cx| {
+                    window.focus(&focus, cx);
+                    window.dispatch_action(Box::new(ToggleSplit), cx);
+                }
+            }),
+    )
+    .into_any_element()
 }
 
 fn preview_button(cx: &mut Context<Kagan>) -> AnyElement {

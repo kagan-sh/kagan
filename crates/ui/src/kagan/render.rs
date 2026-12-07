@@ -139,7 +139,8 @@ impl Kagan {
                 | screen::Center::Archived(_)
                 | screen::Center::Skills(..)
                 | screen::Center::Project(..)
-                | screen::Center::Automations(..) => {}
+                | screen::Center::Automations(..)
+                | screen::Center::Design(..) => {}
             }
         }
         ids
@@ -243,6 +244,7 @@ impl Render for Kagan {
             .on_action(cx.listener(Self::save_saved_program))
             .on_action(cx.listener(Self::open_thread_actions))
             .on_action(cx.listener(Self::begin_rename))
+            .on_action(cx.listener(Self::copy_shown_thread_id))
             .on_action(cx.listener(Self::close_settings))
             .on_action(cx.listener(settings::next_control))
             .on_action(cx.listener(settings::previous_control))
@@ -412,6 +414,7 @@ impl Kagan {
             screen::Center::Skills(open) => open.page.clone().into_any_element(),
             screen::Center::Project(page) => page.clone().into_any_element(),
             screen::Center::Automations(page) => page.clone().into_any_element(),
+            screen::Center::Design(page) => page.clone().into_any_element(),
             screen::Center::Work(Shown::Thread(view)) => {
                 self.render_thread(view, cx).into_any_element()
             }

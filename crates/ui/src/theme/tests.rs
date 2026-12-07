@@ -49,6 +49,11 @@ fn the_built_in_themes_all_load() {
 }
 
 #[test]
+fn the_default_theme_is_night_engraving() {
+    assert_eq!(default_theme().name, "Night Engraving");
+}
+
+#[test]
 fn fjord_keeps_its_dark_terminal_in_both_modes() {
     let fjord = fjord();
     let light = palette(&fjord, ThemeMode::Light).terminal();
@@ -449,4 +454,24 @@ fn each_thread_state_draws_its_own_shape() {
             "{shape:?} is drawn for two thread states"
         );
     }
+}
+
+#[test]
+fn the_watcher_sees_a_new_or_changed_theme_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let empty = super::catalog::signature(dir.path());
+    std::fs::write(dir.path().join("ocean.json"), "{}").unwrap();
+    let added = super::catalog::signature(dir.path());
+    assert_ne!(empty, added, "a new theme file is a change");
+    std::fs::write(dir.path().join("ocean.json"), "{\"name\":\"x\"}").unwrap();
+    assert_ne!(
+        added,
+        super::catalog::signature(dir.path()),
+        "a longer theme file is a change"
+    );
+    assert_eq!(
+        super::catalog::signature(dir.path()),
+        super::catalog::signature(dir.path()),
+        "an untouched folder reads the same"
+    );
 }

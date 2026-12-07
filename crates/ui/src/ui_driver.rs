@@ -25,6 +25,14 @@ pub(crate) fn install(cx: &mut App) {
             UiJob::Op(UiOp::Screenshot { window, path }) => {
                 cx.spawn(async move |cx| capture_after_present(window, path, cx).await)
             }
+            UiJob::Op(UiOp::Design) => {
+                let shown = crate::kagan::show_design(cx);
+                Task::ready(
+                    shown
+                        .map(|()| OpResult::Done)
+                        .map_err(|error| OpError::Failed(error.to_string())),
+                )
+            }
             UiJob::Op(op) => cx.spawn(async move |cx| drive(op, cx)),
             UiJob::Surface(op) => cx.spawn(async move |cx| drive_surface(op, cx)),
         }));
@@ -229,6 +237,8 @@ fn window_index(op: &UiOp) -> u32 {
         | UiOp::Drag { window, .. }
         | UiOp::Drop { window }
         | UiOp::Screenshot { window, .. } => *window,
+        // Design opens the front window itself, before `drive` runs.
+        UiOp::Design => 0,
     }
 }
 
@@ -324,7 +334,7 @@ fn run_op(op: UiOp, window: &mut gpui_kit::Window, cx: &mut App) -> Result<OpRes
             flush(window, cx);
             Ok(OpResult::Done)
         }
-        UiOp::Screenshot { .. } => Err(OpError::Failed(UI_UNAVAILABLE.into())),
+        UiOp::Screenshot { .. } | UiOp::Design => Err(OpError::Failed(UI_UNAVAILABLE.into())),
     }
 }
 

@@ -97,7 +97,7 @@ fn a_failed_creation_rolls_back_the_thread_metadata_events_and_retirement() {
     );
     assert!(
         store
-            .events_after(&record.id, None, None, Order::Asc)
+            .events_after(&record.id, None, None, Order::Asc, None)
             .unwrap()
             .is_empty()
     );
@@ -170,7 +170,7 @@ fn put_thread_updates_in_place_and_keeps_history() {
     assert_eq!(store.thread(&record.id).unwrap(), Some(record.clone()));
     assert_eq!(
         store
-            .events_after(&record.id, None, None, Order::Asc)
+            .events_after(&record.id, None, None, Order::Asc, None)
             .unwrap()
             .len(),
         1
@@ -392,7 +392,7 @@ fn archive_takes_lifecycle_dependents_and_unarchive_does_not() {
     );
     let last = |store: &Store, name| {
         store
-            .events_after(&id(name), None, None, Order::Asc)
+            .events_after(&id(name), None, None, Order::Asc, None)
             .unwrap()
             .pop()
             .map(|event| event.kind)
@@ -468,7 +468,7 @@ fn delete_removes_dependents_and_history() {
     assert_eq!(store.thread(&id("thr_2")).unwrap(), None);
     assert!(
         store
-            .events_after(&id("thr_2"), None, None, Order::Asc)
+            .events_after(&id("thr_2"), None, None, Order::Asc, None)
             .unwrap()
             .is_empty()
     );

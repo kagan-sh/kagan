@@ -142,6 +142,52 @@ pub(crate) trait TypeScale: Styled {
 
 impl<E: Styled> TypeScale for E {}
 
+/// The density-aware spacing steps, so a view never writes `gap(px(space(..)))` or `gap_2()`.
+pub(crate) trait SpaceScale: Styled {
+    fn gap_sm(self, cx: &App) -> Self {
+        self.gap(px(space(SpaceStep::Sm, cx)))
+    }
+
+    fn gap_xl(self, cx: &App) -> Self {
+        self.gap(px(space(SpaceStep::Xl, cx)))
+    }
+
+    fn p_xl(self, cx: &App) -> Self {
+        self.p(px(space(SpaceStep::Xl, cx)))
+    }
+
+    fn px_sm(self, cx: &App) -> Self {
+        self.px(px(space(SpaceStep::Sm, cx)))
+    }
+
+    fn h_control(self, cx: &App) -> Self {
+        self.h(px(control_height(cx)))
+    }
+
+    fn min_h_row(self, cx: &App) -> Self {
+        self.min_h(px(row_height(cx)))
+    }
+}
+
+impl<E: Styled> SpaceScale for E {}
+
+/// The palette the window paints with, for the one page that shows every token.
+pub(crate) fn palette_tokens(cx: &App) -> kg_domain::Palette {
+    ThemeState::global(cx).read(cx).palette.clone()
+}
+
+/// The live theme's name, the mode it resolved to, and the chosen density.
+pub(crate) fn theme_summary(cx: &App) -> (String, &'static str, &'static str) {
+    let state = ThemeState::global(cx);
+    let state = state.read(cx);
+    let mode = if state.mode == gpui_kit::component::ThemeMode::Dark {
+        "dark"
+    } else {
+        "light"
+    };
+    (state.applied_name().to_owned(), mode, state.density.id())
+}
+
 /// The monospace face, with installed Nerd Fonts after it for glyphs the face lacks, such as
 /// the icons a shell prints.
 pub(crate) fn mono_font(cx: &App) -> Font {
@@ -178,6 +224,9 @@ pub(crate) fn token_color(color: Color) -> Hsla {
 mod catalog;
 mod colors;
 mod palette;
+mod tokens;
+
+pub(crate) use tokens::{FOCUS_WIDTH, disabled_ink, fixed, scrim};
 
 #[cfg(test)]
 pub(crate) use catalog::follow_system;
@@ -192,13 +241,13 @@ pub(crate) use catalog::{
 #[cfg(test)]
 use colors::config;
 pub(crate) use colors::{
-    Tone, added, brand_color, cursor_color, quiet_ink, terminal_color, terminal_selection,
+    Families, Tone, added, brand_color, cursor_color, quiet_ink, terminal_color, terminal_selection,
 };
 #[cfg(test)]
 use gpui_kit::component::ThemeMode;
 #[cfg(test)]
 use kg_domain::ThemeFile;
 #[cfg(test)]
-use palette::{FJORD, builtins, fjord, palette};
+use palette::{FJORD, builtins, default_theme, fjord, palette};
 #[cfg(test)]
 mod tests;

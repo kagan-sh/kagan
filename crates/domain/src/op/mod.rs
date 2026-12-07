@@ -50,10 +50,10 @@ pub use check::check;
 pub use config::ConfigOp;
 pub use diagnostics::DiagnosticsOp;
 pub use diff::{DiffOp, DiffQuery, DiffScope};
-pub use env::EnvOp;
+pub use env::{EnvOp, refused_env_name};
 pub use environment::{
     BranchList, EnvironmentOp, EnvironmentSpec, FOLDER_IN_USE, PinnedSetup, ProjectBranch,
-    SetupFile,
+    SetupConsent, SetupFile,
 };
 pub use guide::GuideChapter;
 pub use index::IndexOp;
@@ -80,7 +80,9 @@ pub use surface::{Slot, SlotChoice, SlotChoiceError, SurfaceItem, SurfaceOp, Sur
 pub use terminal::{
     ExtraTerminal, SCREEN_MAX_BYTES, SelectMode, TERMINAL_COLS, TERMINAL_ROWS, TerminalOp,
 };
-pub use theme::{Appearance, ThemeOp, ThemeSettings, valid_theme_choice, valid_theme_id};
+pub use theme::{
+    Appearance, DEFAULT_THEME, ThemeOp, ThemeSettings, valid_theme_choice, valid_theme_id,
+};
 pub use thread::{
     Metadata, OptionChoice, Order, Run, SEARCH_DEFAULT, SEARCH_LIMIT, SEARCH_TEXT_MAX, TEXT_MAX,
     ThreadOp, WaitOutcome, branch_slug, valid_branch,
@@ -155,7 +157,7 @@ pub enum Op {
     /// Keyboard shortcuts: built-in ones and plugin commands
     #[command(subcommand)]
     Keymap(KeymapOp),
-    /// Read or save a preference: confirm-archive, agent-integration, notify, plugin-status, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-sidebar`, `<window>.right-width` and `<window>.review-wrap`, where `<window>` is a window id such as main
+    /// Read or save a preference: confirm-archive, agent-integration, notify, plugin-status, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-sidebar`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
     #[command(subcommand)]
     Preference(PreferenceOp),
     /// Agent rules: the global rules, or one project's, that a thread's program is told

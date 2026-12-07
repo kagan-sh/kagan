@@ -10,6 +10,7 @@ plugins/**/jsconfig.json
 /AGENTS.local.md
 /.claude/
 /.playwright-mcp/
+/setup-shot-*/
 
 .superpowers/
 

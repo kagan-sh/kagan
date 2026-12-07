@@ -195,6 +195,7 @@ impl Card {
                 after_seq: None,
                 limit: Some(EVENTS),
                 order: Some(Order::Desc),
+                kind: None,
             }),
             cx,
         );

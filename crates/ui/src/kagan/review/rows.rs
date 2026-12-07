@@ -14,6 +14,68 @@ pub(in crate::kagan) enum ReviewRow {
     },
 }
 
+/// One drawn row of the side-by-side view: a pair of canonical rows, by index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SplitRow {
+    Fold(usize),
+    Pair {
+        old: Option<usize>,
+        new: Option<usize>,
+    },
+}
+
+/// Pairs each run of removed rows with the added run that follows it, row by row, and puts
+/// unchanged rows on both sides. A shorter block keeps empty filler rows opposite its lines.
+#[must_use]
+pub(super) fn split_rows(rows: &[ReviewRow]) -> Vec<SplitRow> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < rows.len() {
+        match &rows[at] {
+            ReviewRow::Fold { .. } => {
+                out.push(SplitRow::Fold(at));
+                at += 1;
+            }
+            ReviewRow::Line { line, .. } if line.kind == DiffLineKind::Remove => {
+                let removed = at;
+                while at < rows.len() && kind_is(rows, at, DiffLineKind::Remove) {
+                    at += 1;
+                }
+                let added = at;
+                while at < rows.len() && kind_is(rows, at, DiffLineKind::Add) {
+                    at += 1;
+                }
+                let count = (removed..added).count().max((added..at).count());
+                for offset in 0..count {
+                    out.push(SplitRow::Pair {
+                        old: (removed + offset < added).then_some(removed + offset),
+                        new: (added + offset < at).then_some(added + offset),
+                    });
+                }
+            }
+            ReviewRow::Line { line, .. } if line.kind == DiffLineKind::Add => {
+                out.push(SplitRow::Pair {
+                    old: None,
+                    new: Some(at),
+                });
+                at += 1;
+            }
+            ReviewRow::Line { .. } => {
+                out.push(SplitRow::Pair {
+                    old: Some(at),
+                    new: Some(at),
+                });
+                at += 1;
+            }
+        }
+    }
+    out
+}
+
+fn kind_is(rows: &[ReviewRow], at: usize, kind: DiffLineKind) -> bool {
+    matches!(rows.get(at), Some(ReviewRow::Line { line, .. }) if line.kind == kind)
+}
+
 #[must_use]
 pub(super) fn review_rows(view: &DiffFileView) -> Vec<ReviewRow> {
     let file: Vec<&str> = view.file.as_deref().unwrap_or("").lines().collect();

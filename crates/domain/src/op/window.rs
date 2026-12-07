@@ -37,6 +37,8 @@ pub enum WindowOp {
     FocusTerminal,
     /// Toggle wrapping in the open diff review
     ToggleReviewWrap,
+    /// Toggle side by side in the open diff review
+    ToggleReviewSplit,
     /// Show or hide the activity log at the bottom of the window
     ToggleActivityLog,
     /// Open the command list

@@ -14,7 +14,7 @@ use kg_domain::Op;
 use super::{
     AddComment, CONTEXT, CloseReview, ExtendNextLine, ExtendPrevLine, FindInDiff, NextChange,
     NextFile, NextLine, NextMatch, Pane, PrevChange, PrevFile, PrevLine, PrevMatch, Review,
-    SendReview, ToggleViewed, ToggleWrap, change_position, review_title,
+    SendReview, ToggleSplit, ToggleViewed, ToggleWrap, change_position, review_title,
 };
 use crate::kagan::Kagan;
 use crate::ui_observe::UiObserveExt as _;
@@ -29,13 +29,7 @@ impl Kagan {
         let Some(review) = self.screen.review() else {
             return div().into_any_element();
         };
-        let narrow = f32::from(self.viewport)
-            - if self.panes.left {
-                f32::from(self.layout.left_width)
-            } else {
-                0.
-            }
-            < 640.;
+        let narrow = self.review_narrow();
         v_flex()
             .id("review")
             .ui_observe_as(Facts::button(review.path.clone()))
@@ -61,6 +55,9 @@ impl Kagan {
             .on_action(cx.listener(|this, _: &ToggleViewed, _, cx| this.toggle_viewed(cx)))
             .on_action(cx.listener(|_, _: &ToggleWrap, _, cx| {
                 dispatch::logged(Op::Window(kg_domain::WindowOp::ToggleReviewWrap), cx);
+            }))
+            .on_action(cx.listener(|_, _: &ToggleSplit, _, cx| {
+                dispatch::logged(Op::Window(kg_domain::WindowOp::ToggleReviewSplit), cx);
             }))
             .on_action(cx.listener(|this, _: &SendReview, window, cx| {
                 if this.draft_focused(window, cx) {
@@ -242,8 +239,8 @@ impl Kagan {
     }
 
     fn review_body(&self, review: &Review, cx: &mut Context<Self>) -> AnyElement {
-        match &review.notice {
-            Some(notice) => div()
+        if let Some(notice) = &review.notice {
+            return div()
                 .id("review-notice")
                 .ui_observe_as(Facts {
                     role: Role::Label,
@@ -253,35 +250,42 @@ impl Kagan {
                 .type_small(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(notice.clone())
-                .into_any_element(),
-            None => div()
-                .relative()
-                .size_full()
-                .min_h_0()
-                .child(
-                    div()
-                        .id("review-rows")
-                        .ui_container()
-                        .size_full()
-                        .when(
-                            self.layout.review_wrap,
-                            gpui_kit::StatefulInteractiveElement::overflow_y_scroll,
-                        )
-                        .when(
-                            !self.layout.review_wrap,
-                            gpui_kit::StatefulInteractiveElement::overflow_scroll,
-                        )
-                        .track_scroll(&review.scroll)
-                        .children(
-                            review
-                                .rows
-                                .iter()
-                                .enumerate()
-                                .map(|(index, row)| self.review_row(index, row, cx))
-                                .collect::<Vec<_>>(),
-                        ),
-                )
-                .into_any_element(),
+                .into_any_element();
         }
+        let side_by_side = self.review_side_by_side(cx);
+        let rows: Vec<AnyElement> = if side_by_side {
+            super::rows::split_rows(&review.rows)
+                .into_iter()
+                .map(|row| self.review_split_row(&review.rows, row, cx))
+                .collect()
+        } else {
+            review
+                .rows
+                .iter()
+                .enumerate()
+                .map(|(index, row)| self.review_row(index, row, cx))
+                .collect()
+        };
+        div()
+            .relative()
+            .size_full()
+            .min_h_0()
+            .child(
+                div()
+                    .id("review-rows")
+                    .ui_container()
+                    .size_full()
+                    .when(
+                        self.layout.review.wrap || side_by_side,
+                        gpui_kit::StatefulInteractiveElement::overflow_y_scroll,
+                    )
+                    .when(
+                        !self.layout.review.wrap && !side_by_side,
+                        gpui_kit::StatefulInteractiveElement::overflow_scroll,
+                    )
+                    .track_scroll(&review.scroll)
+                    .children(rows),
+            )
+            .into_any_element()
     }
 }

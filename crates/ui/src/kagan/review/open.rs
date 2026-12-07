@@ -186,7 +186,7 @@ impl Kagan {
                 review.revision.clone_from(&view.revision);
                 review.rows = review_rows(&view);
                 if review.cursor.is_none() {
-                    review.cursor = super::page::line_keys(&review.rows).first().copied();
+                    review.cursor = super::lines::line_keys(&review.rows).first().copied();
                     review.anchor = review.cursor;
                 }
                 if let Some(syntax) = syntax {

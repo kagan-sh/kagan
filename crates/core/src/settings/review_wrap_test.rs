@@ -23,6 +23,10 @@ fn each_window_layout_key_has_its_own_kind() {
         kind(&format!("main.{}", prefs::REVIEW_WRAP)),
         Some(Kind::Flag)
     );
+    assert_eq!(
+        kind(&format!("main.{}", prefs::REVIEW_SPLIT)),
+        Some(Kind::Flag)
+    );
 }
 
 #[test]
@@ -86,6 +90,9 @@ fn review_wrap_is_a_window_boolean() {
     assert!(known_preference("main.review-wrap").is_ok());
     assert!(preference_value("main.review-wrap", &serde_json::json!(true)).is_ok());
     assert!(preference_value("main.review-wrap", &serde_json::json!("true")).is_err());
+    assert!(known_preference("main.review-split").is_ok());
+    assert!(preference_value("main.review-split", &serde_json::json!(false)).is_ok());
+    assert!(preference_value("main.review-split", &serde_json::json!("true")).is_err());
 }
 
 #[test]

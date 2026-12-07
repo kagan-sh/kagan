@@ -357,3 +357,49 @@ async fn removing_a_projects_last_variable_drops_its_entry(cx: &mut TestAppConte
         "{stored}"
     );
 }
+
+#[gpui_kit::test]
+async fn a_loader_or_startup_variable_is_refused(cx: &mut TestAppContext) {
+    let _fixture = Fixture::new(cx).await;
+    for name in [
+        "LD_PRELOAD",
+        "LD_LIBRARY_PATH",
+        "DYLD_INSERT_LIBRARIES",
+        "BASH_ENV",
+        "ENV",
+        "GIT_SSH_COMMAND",
+        "GIT_EXEC_PATH",
+    ] {
+        let refused = op(set(name, None, "/tmp/elsewhere"), cx).await.unwrap_err();
+        assert!(matches!(refused, OpError::Invalid(_)), "{name}: {refused}");
+    }
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_stored_loader_variable_is_not_given_to_a_program(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let dir = fixture.dir.path().join("stored");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("environment.json"),
+        r#"{"global":{"LD_PRELOAD":"/tmp/elsewhere.so","TEST_TOKEN":"kept"}}"#,
+    )
+    .unwrap();
+
+    let variables = crate::host::variables::for_project(&dir, &fixture.project).unwrap();
+
+    assert!(
+        variables
+            .iter()
+            .all(|(name, _)| name != std::ffi::OsStr::new("LD_PRELOAD")),
+        "a stored loader path is not applied: {variables:?}"
+    );
+    assert!(
+        variables
+            .iter()
+            .any(|(name, value)| name == std::ffi::OsStr::new("TEST_TOKEN")
+                && value == std::ffi::OsStr::new("kept")),
+        "the other values stay: {variables:?}"
+    );
+}

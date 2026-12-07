@@ -218,8 +218,14 @@ impl Grant {
         let mut lines = Vec::new();
         for program in &powers.run {
             lines.push(match program.env {
-                Some(Env::Inherit) => format!("runs {} with your environment", program.program),
-                None => format!("runs {}", program.program),
+                Some(Env::Inherit) => format!(
+                    "runs {} with your environment, your files and this app's access",
+                    program.program
+                ),
+                None => format!(
+                    "runs {} with your files and this app's access",
+                    program.program
+                ),
             });
         }
         let mut local_ports = BTreeSet::new();

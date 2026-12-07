@@ -14,6 +14,9 @@ const CHEVRON_WIDTH: f32 = 12.;
 const ROW_GAP: f32 = 4.;
 const FILE_INSET: f32 = FOLDER_INSET + CHEVRON_WIDTH + ROW_GAP;
 
+/// The file column's fixed width beside the patch, and the room it takes from the body.
+pub(in crate::kagan) const WIDTH: f32 = 224.;
+
 #[derive(Default)]
 struct Folder<'a> {
     folders: BTreeMap<&'a str, Folder<'a>>,

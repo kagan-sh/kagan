@@ -30,7 +30,7 @@ From left to right:
 - **Review.** The diff of files the thread changed, with comments you paste back into the terminal. [Review changes](review.md).
 - **Plugins.** The way you extend kagan. Install one, or write a folder of JavaScript. [Plugins](plugins.md), [Build a plugin](build-plugin.md).
 - **Skills.** Instructions an agent can load for one kind of task. [Skills](skills.md).
-- **Themes.** `fjord` is the default. You can write your own, and a plugin can ship one. [Themes](themes.md).
+- **Themes.** `night` is the default. You can write your own, and a plugin can ship one. [Themes](themes.md).
 - **Your computer.** kagan has no account and sends no telemetry. Update checks stay off until you turn them on. [Your data and privacy](data.md).
 
 Only you can approve a plugin, or approve deleting a thread. An agent cannot do either.

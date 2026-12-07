@@ -55,6 +55,7 @@ pub(super) enum ThreadPick {
     Notify(ThreadNotify),
     Archive,
     Rename,
+    CopyId,
     NewAutomation,
     SaveDiagnostics,
 }
@@ -93,6 +94,8 @@ pub(super) fn thread_menu(
             .item(item(ThreadPick::Archive, "thread-archive", "Archive"))
             .separator()
             .item(item(ThreadPick::Rename, "thread-rename", "Rename…"))
+            .separator()
+            .item(item(ThreadPick::CopyId, "thread-copy-id", "Copy thread ID"))
             .separator()
             .submenu("Notifications", window, cx, move |menu, _, _| {
                 NOTIFY_CHOICES

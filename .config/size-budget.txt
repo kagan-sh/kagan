@@ -24,21 +24,38 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 108805
+ceiling 110961
+# Cost: setup script consent adds 316 product lines on top of the merged 110645 (110961): the setup script's consent card, the hash-bound answer, the start that refuses without one, and the script's truncation flag. `crates/core/src/environment/mod.rs` is listed at 607. Decision 385 records it.
+# Cost: plugin power grants add 114 product lines on top of the merged 110531 (110645): a granted program's env, its working folder and the kg refusal. Decision 384 records it.
+# Cost: the small cache caps add 120 product lines on top of the merged 110411 (110531): the diff cache's byte cap, the theme watcher's stat gate and the MCP line cap. Decision 383 records it.
+# Cost: the terminal history budget adds 15 product lines on top of the merged 110396 (110411): the cell budget is set before the resize, on whichever grid holds the history, so a full-screen program does not escape it. Decision 382 records it.
+# Cost: the socket mode and caps add 93 product lines on top of the merged 110303 (110396): the socket is 0600, its folder under the data folder is checked, and connections and their requests are capped. `crates/kg/src/socket.rs` is listed at 665. Decision 381 records it.
+# Cost: the environment denylist adds 22 product lines on top of the merged 110281 (110303): a variable that changes what the loader, a shell or git runs is refused, and a stored one is filtered out. Decision 380 records it.
+# Cost: the note once adds 66 product lines on top of the merged 110215 (110281): the session's note fact on the ACP run, the one predicate that decides which channel carries the note, the instructions that filter an empty part, and the call sites that name no note. Decision 379 records it.
+# Cost: the bounded child read adds 39 product lines on top of the merged 110176 (110215): one event type on `Events`, the `Log` a read asks with, the kind clause the log read filters by, the child message's pointer, and the call sites that name no kind. Decision 378 records it.
+# Cost: the release profile builds fat LTO with one codegen unit, and the app embeds its own Windows manifest: 8 product lines on top of the merged 110168 (110176), all in `crates/kg/build.rs`. Decisions 376 and 377 record them.
+# Cost: the copy-id lane adds 24 product lines on top of the merged 110144 (110168): the `CopyThreadId` action, its shortcut row and binding, the row and title-bar menu item, and the one copy helper with its `Copied` toast. Decision 375 records it.
+# Cost: side-by-side review adds 527 product lines on top of the merged 109617 (110144): the split row pairing, the two-column cell and fold rendering, the toggle's action, Op, preference and key, the canonical-to-drawn row mapping for change, search and cursor scrolling, and the line rendering moved into `review/lines.rs`. Decision 374 records it.
+# Cost: Night Engraving as the fresh default adds 15 product lines on top of the merged 109602 (109617): the shared default id in `kg-domain`, the window's default file and fallback, and the first frame it paints. Decision 373 records it.
+# Cost: the plugin theme CSS adds 53 product lines on top of the merged 109549 (109602): the five semantic tokens a plugin page gets and the base layer under them in `crates/ui/src/web.rs`. Decision 372 records it.
+# Cost: the design foundation adds 744 product lines on top of main's 108805 (109549): the design door, the spacing and fixed-size tokens, the gallery page with its keyboard walk, the `kg ui design` op and the layout ratchet. Decision 371 records it.
 # Cost: product Rust went from main's 108403 to 108420 (+17): a message's time and Copy overlay the row so they take no height, and one guard moves a chat group's end. `crates/ui/src/kagan/chat/part.rs` is listed at 858. Decision 367 records it.
 # Cost: the merged tree is 108714 product lines, 158 above main's 108556: this round adds the confirm footer's focus ring drawn two points inside its fill, and the rest are the lane's earlier rounds. Decision 370 records it.
 allow_expect 12
 crates/plugins/src/runtime/ui_host.rs 630
-crates/ui/src/theme/catalog.rs 737
-crates/ui/src/kagan/chat.rs 1007
+crates/ui/src/theme/catalog.rs 773
+crates/ui/src/kagan/chat.rs 1008
 crates/domain/src/event.rs 627
-crates/domain/src/op/thread.rs 614
+crates/domain/src/op/thread.rs 617
 crates/ui/src/kagan/chat/part.rs 884
 crates/ui/src/kagan/chat/attach.rs 867
 crates/ui/src/kagan/chat/mode.rs 709
-crates/ui/src/kagan/threads.rs 619
+crates/ui/src/kagan/threads.rs 637
+crates/kg/src/socket.rs 665
+crates/plugins/src/authoring/manifest/mod.rs 603
+crates/core/src/environment/mod.rs 607
 crates/ui/src/kagan/ask_card.rs 662
-crates/ui/src/kagan/shown.rs 613
+crates/ui/src/kagan/shown.rs 616
 crates/ui/src/kagan/commands.rs 646
 crates/ui/src/kagan/chat/option_menu.rs 824
 crates/ui/src/kagan/chat/composer.rs 733
@@ -49,9 +66,9 @@ crates/ui/src/kagan/automations/mod.rs 639
 # Cost: product Rust went from main's 95678 to 95754 (+76): the chat guard's note in a claude chat's session and the two tools it refuses, the option menu's one left edge and its row insets, and the tests that hold them. Decisions 303 and 304 record it.
 # Cost: product Rust went from main's 95754 to 95857 (+103): the Linux Browser asks a page for its address again while the view is idle, until the load commits or a newer address replaces it, and the page reports its requests, its commit and its navigations in flight. Decision 164 records it.
 # Cost: product Rust went from main's 95768 to 96014 (+246): the fieldless skill Start and its event, the shared build-thread start that the plugin entry now calls, the Skills page's new-skill row and first message, the creator skill's project and finish lines, and the review rounds' one-line prompt, Escape focus, row heights, copy, escape-over-detail with the keyboard back in the box, the row's one filled button, and the one-Create-at-a-time guard. Decision 315 records it.
-crates/core/src/thread/acp/client.rs 623
+crates/core/src/thread/acp/client.rs 626
 crates/core/src/thread/interaction.rs 705
-crates/core/src/thread/acp/mod.rs 772
+crates/core/src/thread/acp/mod.rs 776
 # Cost: the pickers lane adds 1443 product lines on top of the merged 96014 (97457), with its own command events, the thread's file list, the two prompt lists and their keys, the mention reader, the message's file chip, the rows' groups and marks, the scroll, the whole-token pick, the thread, project and folder targets of a mention, and the tests that hold them. Decision 316 records it.
 # Cost: the scroll-map lane adds 161 product lines on top of the merged 97457 (97618), with the marks on the bar's track, their merged bands, the track height kept from the rows' prepaint, the quiet rest that reveals after a scroll, the measured 12-point band, and the tests that hold them. Decision 317 records it.
 # Cost: the model-popover lane adds 520 product lines on top of the merged 97618 (98138): one model chip with its one popover, the model search and its rows, the effort pills and every other group's named section, the list that scrolls with its cursor, keeps its opened height and comes to rest past the row the keyboard lands on in the direction it moved, a long mode's ceiling, the card that reads the composer's column every frame and redraws when it moves, and the row tooltip and hover. Decision 318 records it.

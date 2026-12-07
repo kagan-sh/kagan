@@ -3,9 +3,11 @@ pub(crate) mod tests;
 use crate::theme::TypeScale as _;
 mod actions;
 mod comment;
+mod lines;
 mod page;
 mod rows;
 mod search;
+mod split;
 mod syntax;
 mod text;
 pub(super) mod tree;
@@ -48,6 +50,7 @@ actions!(
         PrevFile,
         ToggleViewed,
         ToggleWrap,
+        ToggleSplit,
         SendReview,
         NextLine,
         PrevLine,

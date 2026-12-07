@@ -570,19 +570,16 @@ fn bounds(
 }
 
 #[gpui_kit::test]
-fn show_script_starts_on_the_spine_of_the_note_above_it(cx: &mut TestAppContext) {
+fn the_consent_script_starts_on_the_spine_of_the_note_above_it(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
     commit_setup(&repo, "echo from-commit\n");
     click(cx, window, &format!("project-new-{}", project.id.0));
     scroll_form_to_end(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "setup-disclose"));
-    let (note_x, _, _, _) = bounds(cx, window, "setup-script").unwrap();
-    let (disclose_x, _, _, _) = bounds(cx, window, "setup-disclose").unwrap();
-    assert!(
-        (disclose_x - note_x).abs() < 0.5,
-        "{disclose_x} vs {note_x}"
-    );
+    wait_until(cx, |cx| shows(cx, window, "setup-consent-script"));
+    let (note_x, _, _, _) = bounds(cx, window, "setup-consent-note").unwrap();
+    let (script_x, _, _, _) = bounds(cx, window, "setup-consent-script").unwrap();
+    assert!((script_x - note_x).abs() < 0.5, "{script_x} vs {note_x}");
 }
 
 #[gpui_kit::test]

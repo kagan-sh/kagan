@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 
 use gpui_kit::{App, AppContext as _, AsyncApp, Entity, WeakEntity};
 use kg_domain::{EnvironmentId, ProjectId, ThreadId};
@@ -47,6 +48,19 @@ impl Workspace {
     #[must_use]
     pub fn environment(&self, id: &EnvironmentId) -> Option<&Entity<Environment>> {
         self.environments.get(id)
+    }
+    /// The folders kagan works in: each project's, and each environment's.
+    #[must_use]
+    pub fn folders(&self, cx: &App) -> Vec<PathBuf> {
+        self.projects
+            .values()
+            .map(|project| project.read(cx).record().path.clone())
+            .chain(
+                self.environments
+                    .values()
+                    .map(|environment| environment.read(cx).record().path.clone()),
+            )
+            .collect()
     }
     pub(crate) async fn refresh(this: &WeakEntity<Self>, cx: &mut AsyncApp) -> Result<()> {
         let database = crate::workspace::database(this, cx)?;

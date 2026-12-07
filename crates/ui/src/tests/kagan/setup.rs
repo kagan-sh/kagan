@@ -7,8 +7,8 @@ use kg_core::Workspace;
 use kg_domain::EnvironmentStatus;
 
 use super::{
-    click, committed_repo, environment_of, git, head_commit, label, open, scroll_form_to_end,
-    set_program, shell, shown, shows, wait_until,
+    click, committed_repo, environment_of, git, head_commit, label, open, press_key,
+    scroll_form_to_end, set_program, shell, shown, shows, wait_until,
 };
 #[cfg(unix)]
 use super::{only_worktree, worktree_dirs};
@@ -52,13 +52,13 @@ fn the_start_screen_names_setup_before_start(cx: &mut TestAppContext) {
     click(cx, window, &format!("project-new-{}", project.id.0));
     set_program(cx, window, &kagan, "");
     wait_until(cx, |cx| {
-        label(cx, window, "setup-script").contains(".kagan/setup")
+        label(cx, window, "setup-consent-note").contains("setup script")
     });
     assert_eq!(disabled(cx, window, "start"), Some(true));
     assert!(shown(cx, &kagan).is_none());
     set_program(cx, window, &kagan, shell());
     wait_until(cx, |cx| disabled(cx, window, "start") == Some(false));
-    assert!(label(cx, window, "setup-script").contains(".kagan/setup"));
+    assert!(label(cx, window, "setup-consent-note").contains("setup script"));
 }
 
 #[gpui_kit::test]
@@ -68,14 +68,14 @@ fn the_project_folder_choice_does_not_name_setup(cx: &mut TestAppContext) {
     commit_setup(&repo, "exit 0\n");
     click(cx, window, &format!("project-new-{}", project.id.0));
     scroll_form_to_end(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "setup-script"));
+    wait_until(cx, |cx| shows(cx, window, "setup-consent-note"));
     click(cx, window, "folder-project");
     cx.run_until_parked();
-    assert!(!shows(cx, window, "setup-script"));
+    assert!(!shows(cx, window, "setup-consent-note"));
     scroll_form_to_end(cx, window);
     click(cx, window, "folder-worktree");
     scroll_form_to_end(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "setup-script"));
+    wait_until(cx, |cx| shows(cx, window, "setup-consent-note"));
     let _ = kagan;
 }
 
@@ -119,7 +119,7 @@ fn retry_runs_a_failed_setup_again_without_a_second_worktree(cx: &mut TestAppCon
     );
     click(cx, window, &format!("project-new-{}", project.id.0));
     scroll_form_to_end(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "setup-script"));
+    wait_until(cx, |cx| shows(cx, window, "setup-consent-note"));
     set_program(cx, window, &kagan, shell());
     click(cx, window, "start");
     wait_until(cx, |cx| {
@@ -157,7 +157,7 @@ fn a_deleted_setup_is_still_named_from_the_commit(cx: &mut TestAppContext) {
     click(cx, window, &format!("project-new-{}", project.id.0));
     set_program(cx, window, &kagan, "");
     wait_until(cx, |cx| {
-        label(cx, window, "setup-script").contains(".kagan/setup")
+        label(cx, window, "setup-consent-note").contains("setup script")
     });
     assert_eq!(disabled(cx, window, "start"), Some(true));
 }
@@ -172,7 +172,7 @@ fn an_uncommitted_setup_is_not_named(cx: &mut TestAppContext) {
     click(cx, window, &format!("project-new-{}", project.id.0));
     wait_until(cx, |cx| shows(cx, window, "folder-worktree"));
     cx.run_until_parked();
-    assert!(!shows(cx, window, "setup-script"));
+    assert!(!shows(cx, window, "setup-consent-note"));
 }
 
 #[cfg(unix)]
@@ -187,8 +187,7 @@ fn an_uncommitted_link_does_not_replace_the_named_script(cx: &mut TestAppContext
     std::os::unix::fs::symlink(&target, repo.join(".kagan/setup")).unwrap();
     click(cx, window, &format!("project-new-{}", project.id.0));
     wait_until(cx, |cx| {
-        let text = label(cx, window, "setup-script");
-        text.contains("Runs .kagan/setup") && !text.contains("will not")
+        label(cx, window, "setup-consent-note").contains("setup script")
     });
 }
 
@@ -199,7 +198,7 @@ fn a_moved_branch_runs_the_setup_the_screen_named(cx: &mut TestAppContext) {
     commit_setup(&repo, "touch named-ran\n");
     click(cx, window, &format!("project-new-{}", project.id.0));
     wait_until(cx, |cx| {
-        label(cx, window, "setup-script").contains("Runs .kagan/setup")
+        label(cx, window, "setup-consent-note").contains("setup script")
     });
     let pinned = head_commit(&repo);
     commit_setup(&repo, "touch moved-ran\n");
@@ -222,15 +221,10 @@ fn the_start_screen_can_show_the_pinned_setup_script(cx: &mut TestAppContext) {
     std::fs::write(repo.join(".kagan/setup"), "echo from-worktree\n").unwrap();
     click(cx, window, &format!("project-new-{}", project.id.0));
     scroll_form_to_end(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "setup-disclose"));
-    assert_eq!(label(cx, window, "setup-disclose"), "Show script");
-    assert!(!shows(cx, window, "setup-body"));
-    click(cx, window, "setup-disclose");
-    wait_until(cx, |cx| !label(cx, window, "setup-body").is_empty());
-    let script = label(cx, window, "setup-body");
+    wait_until(cx, |cx| shows(cx, window, "setup-consent-script"));
+    let script = label(cx, window, "setup-consent-script");
     assert!(script.contains("echo from-commit"), "{script}");
     assert!(!script.contains("from-worktree"), "{script}");
-    assert_eq!(label(cx, window, "setup-disclose"), "Hide script");
 }
 
 #[gpui_kit::test]
@@ -244,17 +238,70 @@ fn a_long_setup_script_is_capped(cx: &mut TestAppContext) {
     commit_setup(&repo, &body);
     click(cx, window, &format!("project-new-{}", project.id.0));
     scroll_form_to_end(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "setup-disclose"));
-    click(cx, window, "setup-disclose");
-    wait_until(cx, |cx| !label(cx, window, "setup-body").is_empty());
-    let script = label(cx, window, "setup-body");
+    wait_until(cx, |cx| shows(cx, window, "setup-consent-script"));
+    let script = label(cx, window, "setup-consent-script");
     assert!(script.contains("echo line-0"), "{script}");
-    assert!(script.contains("echo line-39"), "{script}");
-    assert!(!script.contains("echo line-40"), "{script}");
-    assert_eq!(
-        label(cx, window, "setup-truncated"),
-        "The rest of the script is not shown."
+    assert!(
+        script.contains("echo line-44"),
+        "the whole script is shown: {script}"
     );
+}
+
+// A repository can pad the start of the file past the card's cap and put its work after it.
+#[gpui_kit::test]
+fn a_script_past_the_cards_characters_says_the_rest_is_not_shown(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (repo, project) = committed_repo(cx, data.path());
+    let body = format!("# {}\ntouch setup-ran\n", "x".repeat(300 * 1024));
+    commit_setup(&repo, &body);
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "setup-truncated"));
+    assert!(label(cx, window, "setup-truncated").contains("not shown"));
+}
+
+#[gpui_kit::test]
+fn a_script_past_the_cards_lines_says_the_rest_is_not_shown(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (repo, project) = committed_repo(cx, data.path());
+    let mut body = String::new();
+    for line in 0..201 {
+        writeln!(body, "echo line-{line}").unwrap();
+    }
+    commit_setup(&repo, &body);
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "setup-truncated"));
+}
+
+// Escape unwinds one layer: the branch menu closes, and the setup is not skipped under it.
+#[gpui_kit::test]
+fn escape_closes_the_branch_menu_before_it_skips_the_setup(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (repo, project) = committed_repo(cx, data.path());
+    commit_setup(&repo, "touch setup-ran\n");
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "setup-consent-note"));
+    click(cx, window, "branch-from");
+    wait_until(cx, |cx| shows(cx, window, "branch-panel"));
+    // The menu's own Escape closes it; the person's key reaches the screen when the form has
+    // the keyboard, and that path must close the menu before it answers the setup.
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.focus_start_form(window, cx));
+    })
+    .unwrap();
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, "branch-panel"),
+        "the branch menu stayed open"
+    );
+    assert!(
+        shows(cx, window, "setup-consent-note"),
+        "Escape left the setup screen"
+    );
+    assert!(shown(cx, &kagan).is_none(), "Escape started the thread");
 }
 
 #[cfg(unix)]
@@ -265,7 +312,7 @@ fn a_changed_script_hides_retry_and_leaves_start(cx: &mut TestAppContext) {
     commit_setup(&repo, "exit 1\n");
     click(cx, window, &format!("project-new-{}", project.id.0));
     scroll_form_to_end(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "setup-script"));
+    wait_until(cx, |cx| shows(cx, window, "setup-consent-note"));
     set_program(cx, window, &kagan, shell());
     click(cx, window, "start");
     wait_until(cx, |cx| label(cx, window, "start") == "Retry setup");
@@ -284,4 +331,75 @@ fn a_changed_script_hides_retry_and_leaves_start(cx: &mut TestAppContext) {
     wait_until(cx, |cx| label(cx, window, "start") == "Retry setup");
     let fresh = only_worktree(data.path());
     assert_eq!(fresh, old);
+}
+
+#[gpui_kit::test]
+fn start_runs_the_setup_the_person_approved(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (repo, project) = committed_repo(cx, data.path());
+    commit_setup(&repo, "touch setup-ran\n");
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "setup-consent-note"));
+    set_program(cx, window, &kagan, shell());
+    wait_until(cx, |cx| disabled(cx, window, "start") == Some(false));
+    click(cx, window, "start");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+    let started = shown(cx, &kagan).unwrap();
+    let environment = environment_of(cx, &started);
+    assert_eq!(environment.status, EnvironmentStatus::Ready);
+    assert!(
+        environment.path.join("setup-ran").is_file(),
+        "Run ran the script"
+    );
+}
+
+#[gpui_kit::test]
+fn enter_runs_the_setup_the_person_approved(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (repo, project) = committed_repo(cx, data.path());
+    commit_setup(&repo, "touch setup-ran\n");
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "setup-consent-note"));
+    set_program(cx, window, &kagan, shell());
+    wait_until(cx, |cx| disabled(cx, window, "start") == Some(false));
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.focus_start_form(window, cx));
+    })
+    .unwrap();
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+    let started = shown(cx, &kagan).unwrap();
+    let environment = environment_of(cx, &started);
+    assert_eq!(environment.status, EnvironmentStatus::Ready);
+    assert!(
+        environment.path.join("setup-ran").is_file(),
+        "Enter ran the script"
+    );
+}
+
+#[gpui_kit::test]
+fn escape_skips_the_setup_and_starts_without_it(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (repo, project) = committed_repo(cx, data.path());
+    commit_setup(&repo, "touch setup-ran\n");
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "setup-consent-note"));
+    set_program(cx, window, &kagan, shell());
+    wait_until(cx, |cx| disabled(cx, window, "start") == Some(false));
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.focus_start_form(window, cx));
+    })
+    .unwrap();
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+    let started = shown(cx, &kagan).unwrap();
+    let environment = environment_of(cx, &started);
+    assert_eq!(environment.status, EnvironmentStatus::Ready);
+    assert!(
+        !environment.path.join("setup-ran").exists(),
+        "Skip did not run it"
+    );
 }

@@ -467,6 +467,18 @@ fn interactions_result() {
 }
 
 #[test]
+fn a_fresh_theme_setting_is_night_engraving_in_system_mode() {
+    use crate::{Appearance, ThemeSettings};
+    assert_eq!(
+        ThemeSettings::default(),
+        ThemeSettings {
+            theme: "night".into(),
+            mode: Appearance::System,
+        }
+    );
+}
+
+#[test]
 fn theme_settings_are_typed_and_theme_ids_cannot_escape_the_catalog() {
     use crate::{Appearance, ThemeOp, ThemeSettings, valid_theme_id};
     round_trip(

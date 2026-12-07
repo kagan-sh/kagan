@@ -88,6 +88,12 @@ pub(crate) fn show_skills(cx: &mut App) -> gpui_kit::Result<()> {
     Ok(())
 }
 
+pub(crate) fn show_design(cx: &mut App) -> gpui_kit::Result<()> {
+    show(cx)?;
+    with_front(cx, Kagan::open_design);
+    Ok(())
+}
+
 pub(crate) fn show_automations(project: Option<ProjectId>, cx: &mut App) -> gpui_kit::Result<()> {
     show(cx)?;
     with_front(cx, move |kagan, window, cx| {

@@ -11,6 +11,9 @@ pub enum Appearance {
     System,
 }
 
+/// The theme a fresh setting names, and the one the window paints without a chosen theme.
+pub const DEFAULT_THEME: &str = "night";
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThemeSettings {
@@ -21,7 +24,7 @@ pub struct ThemeSettings {
 impl Default for ThemeSettings {
     fn default() -> Self {
         Self {
-            theme: "fjord".into(),
+            theme: DEFAULT_THEME.into(),
             mode: Appearance::System,
         }
     }

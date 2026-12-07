@@ -26,28 +26,38 @@ pub(super) const FILE_LIMIT: u64 = 1024 * 1024;
 
 // Scopes kept at once. Past this the cache starts over, since git can rebuild every diff.
 const MAX_ENTRIES: usize = 64;
+// Bytes of cached file views kept across every scope. A scope of wide files is a patch view of
+// each one, so the entry count alone does not bound the memory; past this it starts over too.
+const MAX_BYTES: usize = 16 * 1024 * 1024;
 
 struct Entry {
     left: String,
     right: String,
     list: Option<DiffList>,
     files: HashMap<String, DiffFileView>,
+    bytes: usize,
 }
 
 pub(crate) struct Cache {
-    entries: Mutex<HashMap<String, Entry>>,
+    inner: Mutex<CacheInner>,
+}
+
+#[derive(Default)]
+struct CacheInner {
+    entries: HashMap<String, Entry>,
+    bytes: usize,
 }
 
 impl Cache {
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
-            entries: Mutex::new(HashMap::new()),
+            inner: Mutex::new(CacheInner::default()),
         })
     }
 
     #[cfg(test)]
     fn len(&self) -> usize {
-        self.entries.lock().map_or(0, |entries| entries.len())
+        self.inner.lock().map_or(0, |inner| inner.entries.len())
     }
 }
 
@@ -89,25 +99,51 @@ fn cached<T>(
     f: impl FnOnce(&mut Entry) -> T,
 ) -> T {
     let mut guard = cache
-        .entries
+        .inner
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if guard.len() >= MAX_ENTRIES && !guard.contains_key(key) {
-        guard.clear();
+    if guard.entries.len() >= MAX_ENTRIES && !guard.entries.contains_key(key) {
+        guard.entries.clear();
+        guard.bytes = 0;
     }
-    let entry = guard.entry(key.to_owned()).or_insert_with(|| Entry {
-        left: left.to_owned(),
-        right: right.to_owned(),
-        list: None,
-        files: HashMap::new(),
-    });
-    if entry.left != left || entry.right != right {
-        left.clone_into(&mut entry.left);
-        right.clone_into(&mut entry.right);
-        entry.list = None;
-        entry.files.clear();
+    let (answer, before, after) = {
+        let entry = guard
+            .entries
+            .entry(key.to_owned())
+            .or_insert_with(|| Entry {
+                left: left.to_owned(),
+                right: right.to_owned(),
+                list: None,
+                files: HashMap::new(),
+                bytes: 0,
+            });
+        if entry.left != left || entry.right != right {
+            left.clone_into(&mut entry.left);
+            right.clone_into(&mut entry.right);
+            entry.list = None;
+            entry.files.clear();
+        }
+        let before = entry.bytes;
+        let answer = f(entry);
+        entry.bytes = entry.files.values().map(view_bytes).sum();
+        (answer, before, entry.bytes)
+    };
+    guard.bytes = guard.bytes - before + after;
+    if guard.bytes > MAX_BYTES {
+        guard.entries.clear();
+        guard.bytes = 0;
     }
-    f(entry)
+    answer
+}
+
+fn view_bytes(view: &DiffFileView) -> usize {
+    view.file.as_ref().map_or(0, String::len)
+        + view
+            .hunks
+            .iter()
+            .flat_map(|hunk| &hunk.lines)
+            .map(|line| line.text.len())
+            .sum::<usize>()
 }
 
 fn files(cache: &Cache, root: &Path, hint: Option<&str>, query: &DiffQuery) -> Result<DiffList> {

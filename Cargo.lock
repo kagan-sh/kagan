@@ -4057,7 +4057,6 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-macros",
  "gpui-pre-platform",
- "gpui-pre-web",
 ]
 
 [[package]]
@@ -4067,7 +4066,6 @@ source = "git+https://github.com/kagan-sh/gpui-kit?rev=c65b50dbfbd94d889dc02a68f
 dependencies = [
  "anyhow",
  "gpui-fast",
- "gpui-pre",
  "gpui-pre-reqwest",
  "log",
  "rust-embed",
@@ -4451,7 +4449,6 @@ dependencies = [
  "futures",
  "parking_lot",
  "rand 0.9.5",
- "wasm_thread",
  "web-time",
 ]
 
@@ -4514,7 +4511,6 @@ dependencies = [
  "uuid",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "wasm_thread",
  "web-sys",
  "web-time",
 ]

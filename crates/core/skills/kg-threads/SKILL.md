@@ -48,13 +48,13 @@ A thread whose link is `acp` draws a chat instead of a terminal: its transcript 
 
 ## Read it back
 
-- `kg thread events <id> --json` is the transcript: messages, each tool call with its command and output, `turn.ended` with its outcome, and waiting states. `--after-seq` pages it.
+- `kg thread events <id> --json` is the transcript: messages, each tool call with its command and output, `turn.ended` with its outcome, and waiting states. `--after-seq` pages it, and `--limit` with `--order desc` bounds it to the newest rows; `--kind <type>` narrows it to one type, such as `message` for the replies alone.
 - `kg thread wait <id> --timeout-ms <ms>` blocks until a reply ends, the program ends, or the time is up, and returns `waiting`, `exited`, `failed`, `not-busy` or `timeout`.
 - `kg thread wait-event <id> --kind <kind> --timeout-ms <ms>` blocks on one event.
 - `kg thread screen <id> --scrollback` is a terminal thread's kept text. Read it after the turn ends: `send` then reading at once races the output.
 - Do not poll with sleeps or repeated status reads.
 
-A parent hears every child without polling: kagan sends one short `[kagan]` message into this conversation when a child's turn ends, it asks, it fails with the agent's error, or its program exits, with the child's title, its id and `kg thread events <id>`; children that end within two seconds come as one message. A terminal parent is typed a line instead. A stop or cancel the person asked for sends nothing, and `--quiet` on `kg thread run` turns it off for that child. `kg thread wait` is still there when this thread has to block on one child.
+A parent hears every child without polling: kagan sends one short `[kagan]` message into this conversation when a child's turn ends, it asks, it fails with the agent's error, or its program exits, with the child's title, its id and the child's last replies (`kg thread events <id> --kind message --limit 20 --order desc`); children that end within two seconds come as one message. Follow that read, not the whole log: a child's tool output is what floods this context, and `--after-seq` pages back for anything else. A terminal parent is typed a line instead. A stop or cancel the person asked for sends nothing, and `--quiet` on `kg thread run` turns it off for that child. `kg thread wait` is still there when this thread has to block on one child.
 
 ## While it replies, stop, and read the row
 

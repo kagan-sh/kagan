@@ -19,7 +19,7 @@ use crate::ui_registry::Facts;
 
 use super::{
     CONTEXT, Down, End, FILE_INSET, FOLDER_INSET, Folder, Home, Left, Open, Right, TreeKey,
-    TreeRow, Up, compact_folder, folder_tree, ordered_files, tree_order,
+    TreeRow, Up, WIDTH, compact_folder, folder_tree, ordered_files, tree_order,
 };
 use crate::kagan::Kagan;
 
@@ -160,7 +160,7 @@ impl Kagan {
         };
         v_flex()
             .h_full()
-            .w_56()
+            .w(gpui_kit::px(WIDTH))
             .flex_shrink_0()
             .min_h_0()
             .border_l_1()
