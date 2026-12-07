@@ -10,12 +10,17 @@ const APP_ID: &str = "kagan.kg";
 
 const MARK_BLACK: &str = "brand/kagan-mark-black.svg";
 const MARK_WHITE: &str = "brand/kagan-mark-white.svg";
+const MARK_RINGS: &str = "brand/kagan-mark-rings.svg";
 const WORDMARK_BLACK: &str = "brand/kagan-logo-black.svg";
 const WORDMARK_WHITE: &str = "brand/kagan-logo-white.svg";
 const APP_ICON: &str = "brand/png/kagan-app-icon-256.png";
+pub(crate) const SEAL_WORKING: &str = "brand/seal-working.svg";
+pub(crate) const SEAL_FAILED: &str = "brand/seal-failed.svg";
+pub(crate) const SEAL_ENDED: &str = "brand/seal-ended.svg";
 
-pub(crate) fn mark(color: Hsla, size: f32) -> impl IntoElement {
-    svg().path(MARK_BLACK).size(px(size)).text_color(color)
+/// The welcome mark: the kg outline filled with concentric engraved rings.
+pub(crate) fn ringed_mark(color: Hsla, size: f32) -> impl IntoElement {
+    svg().path(MARK_RINGS).size(px(size)).text_color(color)
 }
 
 pub(crate) fn app_icon(size: f32) -> impl IntoElement {
@@ -30,6 +35,22 @@ const BRAND: &[(&str, &[u8])] = &[
     (
         MARK_WHITE,
         include_bytes!("../../../assets/brand/kagan-mark-white.svg"),
+    ),
+    (
+        MARK_RINGS,
+        include_bytes!("../../../assets/brand/kagan-mark-rings.svg"),
+    ),
+    (
+        SEAL_WORKING,
+        include_bytes!("../../../assets/brand/seal-working.svg"),
+    ),
+    (
+        SEAL_FAILED,
+        include_bytes!("../../../assets/brand/seal-failed.svg"),
+    ),
+    (
+        SEAL_ENDED,
+        include_bytes!("../../../assets/brand/seal-ended.svg"),
     ),
     (
         WORDMARK_BLACK,

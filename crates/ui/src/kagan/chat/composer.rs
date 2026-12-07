@@ -5,6 +5,7 @@ use gpui_kit::component::input::Textarea;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable as _, Icon, Placement, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Focusable as _, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _,
@@ -20,7 +21,7 @@ use super::embed;
 use crate::design::note::ComposerNote;
 use crate::kagan::SaveDiagnostics;
 use crate::kagan::controls::{control, dispatch, menu_item, reported};
-use crate::theme::TypeScale as _;
+use crate::theme::{SpaceScale as _, TypeScale as _};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -163,6 +164,7 @@ pub(super) fn composer(
     let queued = super::queue::rows(view, cx);
     let asked = view.asked(cx);
     let question = view.question(cx);
+    let revealed = controls_revealed(view, window, cx);
     // The popover belongs to the control it covers: the model card and the mode card go when
     // that control goes, and a question's card takes the box, so every menu over it goes too.
     // The draft takes the keyboard back unless the question's card owns it.
@@ -191,7 +193,7 @@ pub(super) fn composer(
             view.picker = None;
             crate::kagan::ask_card::card(&asked, &draft, collapsed, &view.kagan, window, cx)
         }
-        _ => boxed(view, &shown, &hint, window, cx),
+        _ => boxed(view, &shown, &hint, revealed, window, cx),
     };
     let picker = super::picker::card(view, &cx.weak_entity(), cx);
     // The box reads its column at paint. A restored draft or a sidebar that moved rewraps the
@@ -260,6 +262,7 @@ fn boxed(
     view: &mut ChatView,
     shown: &Shown,
     hint: &str,
+    revealed: bool,
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
@@ -291,6 +294,7 @@ fn boxed(
         });
     v_flex()
         .id("chat-box")
+        .group("chat-box")
         .ui_container()
         .w_full()
         .px_3()
@@ -352,7 +356,7 @@ fn boxed(
             )
             .into_any_element()
         }))
-        .child(toolbar(view, shown, window, cx))
+        .child(toolbar(view, shown, revealed, window, cx))
         .into_any_element()
 }
 
@@ -394,6 +398,7 @@ fn area(
 fn toolbar(
     view: &mut ChatView,
     shown: &Shown,
+    revealed: bool,
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
@@ -407,13 +412,44 @@ fn toolbar(
         .items_center()
         .gap_2()
         .min_w_0()
-        .children(super::attach::plus(view, shown, window, cx))
-        .children(super::mode::controls(view, shown, window, cx))
-        .children(crate::kagan::header::prompt(window, cx))
-        .children(menu)
+        .child(
+            div()
+                .id("chat-controls")
+                .flex()
+                .items_center()
+                .gap_sm(cx)
+                .min_w_0()
+                .when(!revealed, |row| row.opacity(0.))
+                .group_hover("chat-box", |row| row.opacity(1.))
+                .children(super::attach::plus(view, shown, window, cx))
+                .children(super::mode::controls(view, shown, window, cx))
+                .children(crate::kagan::header::prompt(window, cx))
+                .children(menu)
+                .ui_observe_as(Facts {
+                    role: Role::Group,
+                    value: Some(if revealed { "shown" } else { "hidden" }.into()),
+                    ..Facts::button("Composer controls")
+                }),
+        )
         .child(div().flex_1())
         .children(action)
         .into_any_element()
+}
+
+// Attach, mode and model wait for the pointer or for focus inside the box; Send never does.
+fn controls_revealed(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView>) -> bool {
+    if view.picker.is_some() || view.composer_menu.is_some() || view.option_menu.is_some() {
+        return true;
+    }
+    let mut held = vec![
+        crate::kagan::tab_stop(window, cx, "chat-attach-focus"),
+        crate::kagan::tab_stop(window, cx, "chat-model-chip-focus"),
+    ];
+    held.extend(view.transcript.options.iter().map(|option| {
+        crate::kagan::tab_stop(window, cx, format!("chat-option-{}-focus", option.id))
+    }));
+    view.prompt.read(cx).focus_handle(cx).is_focused(window)
+        || held.iter().any(|focus| focus.is_focused(window))
 }
 
 fn more(view: &ChatView, cx: &App) -> Option<AnyElement> {

@@ -3,22 +3,22 @@
 
 pub(crate) use crate::theme::{
     FOCUS_WIDTH, SpaceScale, SpaceStep, TypeScale, disabled_ink, fixed, palette_tokens, radius,
-    scrim, sky, space, theme_summary, token_color,
+    scrim, sky, space, terminal_ground, theme_summary, token_color,
 };
 
 pub(crate) mod choice;
 mod icon_button;
-mod mark;
 pub(crate) mod note;
 pub(crate) mod overlay;
 mod page;
 pub(crate) mod popover;
 mod row;
+mod seal;
 
 pub(crate) use icon_button::IconButton;
-pub(crate) use mark::Mark;
 pub(crate) use page::{Empty, PageClose, PageHeader};
 pub(crate) use row::Row;
+pub(crate) use seal::{Glyph, Seal};
 
 /// A control's own label at body size, so a kit button never falls back to its 14 pt `text_sm`.
 pub(crate) fn control_label(

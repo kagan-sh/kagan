@@ -19,20 +19,20 @@ pub(crate) fn spin() -> Animation {
         .with_easing(ease_in_out)
 }
 
-// The phase each drawn busy mark reported, 0 at the top of the turn, so a test can watch it turn.
+// The phase each drawn working seal reported, 0 at the top of its turn, so a test can watch it turn.
 #[cfg(test)]
 thread_local! {
-    static BUSY_MARK_PHASE: Cell<Option<f32>> = const { Cell::new(None) };
+    static WORKING_SEAL_PHASE: Cell<Option<f32>> = const { Cell::new(None) };
 }
 
 #[cfg(test)]
-pub(crate) fn drew_busy_mark(phase: f32) {
-    BUSY_MARK_PHASE.with(|drawn| drawn.set(Some(phase)));
+pub(crate) fn drew_working_seal(phase: f32) {
+    WORKING_SEAL_PHASE.with(|drawn| drawn.set(Some(phase)));
 }
 
 #[cfg(all(test, unix))]
-pub(crate) fn busy_mark_phase() -> Option<f32> {
-    BUSY_MARK_PHASE.with(Cell::get)
+pub(crate) fn working_seal_phase() -> Option<f32> {
+    WORKING_SEAL_PHASE.with(Cell::get)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -234,7 +234,8 @@ pub(crate) use catalog::{
 #[cfg(test)]
 use colors::config;
 pub(crate) use colors::{
-    Families, Tone, added, brand_color, cursor_color, quiet_ink, terminal_color, terminal_selection,
+    Families, Tone, added, brand_color, cursor_color, quiet_ink, terminal_color, terminal_ground,
+    terminal_selection,
 };
 #[cfg(test)]
 use gpui_kit::component::ThemeMode;
