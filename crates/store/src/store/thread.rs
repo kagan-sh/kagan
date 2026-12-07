@@ -302,12 +302,12 @@ impl super::Store {
     /// `Archived` event per thread it archived.
     pub fn archive_thread(&mut self, id: &ThreadId, at: Timestamp) -> Result<Vec<Event>> {
         let tx = self.conn.transaction()?;
-        let found: i64 = tx.query_row(
+        let count: i64 = tx.query_row(
             &format!("{ARCHIVED_THREADS} SELECT COUNT(*) FROM archived"),
             [Text(id)],
             |row| row.get(0),
         )?;
-        if found == 0 {
+        if count == 0 {
             return Err(not_found("thread", id));
         }
         let mut statement = tx.prepare(&format!(
