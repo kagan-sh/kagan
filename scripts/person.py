@@ -238,6 +238,11 @@ class Person(Kagan):
     def clear_overlays(self) -> None:
         for _ in range(3):
             snapshot = self.settled()
+            # A toast takes its own clicks where it sits, and Escape reaches it only while the
+            # stack has the keyboard, so a scenario starts by dismissing it as a person would.
+            if snapshot.visible("toast"):
+                self.click("toast-dismiss")
+                continue
             if not any(
                 name_of(element) in ("command-list", "overlay-scrim")
                 or name_of(element).startswith("saved-prompt-")
