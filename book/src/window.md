@@ -109,7 +109,7 @@ Type to filter. Each row shows its key. Enter runs the selected command. A comma
 
 **Search threads…** (Cmd+Shift+F) finds threads by title and terminal text. Enter opens the thread at the matching line. After an archived thread's 10 seconds end, search finds it only by title. `kg thread search` gives the same results.
 
-**Saved prompts** (Cmd+Shift+I) lists stored text the person can send. The field searches the title and the body. Cmd+D stars the selected row and Cmd+Alt+Backspace deletes it (off macOS, press Ctrl+Shift+K and then D or Backspace). Enter sends its body into the shown thread and presses Enter. **New saved prompt** (Cmd+Alt+N, or Ctrl+Shift+K then N off macOS) writes one in the same list; Cmd+Alt+S (Ctrl+Shift+K then S off macOS) saves it and Escape drops it. `kg saved-prompt` does the same.
+**Saved prompts** (Cmd+Shift+I) lists stored text the person can send. The field searches the title and the body. Cmd+D stars the selected row and Cmd+Alt+Backspace deletes it (off macOS, press Ctrl+Shift+K and then D or Backspace). Enter sends its body to the shown thread: a terminal gets it typed and submitted, a chat gets it as a prompt. **New saved prompt** (Cmd+Alt+N, or Ctrl+Shift+K then N off macOS) writes one in the same list; Cmd+Alt+S (Ctrl+Shift+K then S off macOS) saves it and Escape drops it. `kg saved-prompt` does the same.
 
 ## Settings
 

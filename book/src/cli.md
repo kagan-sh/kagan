@@ -2794,7 +2794,7 @@ Commands:
   search  Saved prompts whose title or body contains this text. An empty search lists them all
   star    Star or unstar a saved prompt
   delete  Delete a saved prompt after the person approves it in kagan
-  send    Type a saved prompt into a thread and press Enter
+  send    Send a saved prompt to a thread
   help    Print this message or the help of the given subcommand(s)
 
 Options:
@@ -2903,7 +2903,7 @@ Options:
 ## `kg saved-prompt send`
 
 ```text
-Type a saved prompt into a thread and press Enter
+Send a saved prompt to a thread
 
 Usage: kg saved-prompt send <ID> <THREAD_ID>
 

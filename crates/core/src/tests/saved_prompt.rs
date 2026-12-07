@@ -1,7 +1,7 @@
 use gpui_kit::TestAppContext;
 use kg_domain::*;
 
-use super::{Fixture, op};
+use super::{Fixture, op, wait_for_status};
 #[cfg(unix)]
 use super::{events, screen_with, sent_text, started};
 
@@ -119,6 +119,113 @@ async fn send_uses_the_same_path_as_thread_send(cx: &mut TestAppContext) {
     let frame = screen_with(&id, "got:hello", cx).await;
     assert!(frame.contains("got:hello"), "{frame}");
     assert_eq!(sent_text(&events(&id, cx).await), ["hello"]);
+}
+
+#[gpui_kit::test]
+async fn send_reaches_a_chat_threads_agent(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = super::acp::Agent::new(
+        &["ses_saved"],
+        &[serde_json::json!({ "chunks": ["hi"], "stopReason": "end_turn" })],
+    );
+    let id = super::acp::started(&fixture, &agent, cx).await;
+    let prompt = added("Greet", "hello", cx).await;
+    op(
+        Op::SavedPrompt(SavedPromptOp::Send {
+            id: prompt.id.clone(),
+            thread_id: id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let kinds = super::acp::wait_for(
+        &id,
+        |kinds| {
+            kinds.iter().any(|kind| {
+                matches!(
+                    kind,
+                    EventKind::Message {
+                        role: Role::Agent,
+                        ..
+                    }
+                )
+            })
+        },
+        cx,
+    )
+    .await;
+    assert_eq!(super::acp::agent_said(&kinds), "hi", "{kinds:?}");
+    assert!(
+        kinds.iter().any(|kind| matches!(kind, EventKind::Message { role: Role::User, text, .. } if text == "hello")),
+        "the prompt is the person's message: {kinds:?}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+// The person sees why a chat thread takes no prompt, not that an existing thread is missing.
+#[gpui_kit::test]
+async fn send_says_why_when_a_chat_threads_agent_is_not_running(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = super::acp::Agent::new(
+        &["ses_gone"],
+        &[serde_json::json!({ "chunks": ["bye"], "stopReason": "end_turn", "quit": true })],
+    );
+    let id = super::acp::started(&fixture, &agent, cx).await;
+    op(
+        Op::Thread(ThreadOp::Send {
+            id: id.clone(),
+            text: "go".into(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    super::acp::wait_for(
+        &id,
+        |kinds| {
+            kinds
+                .iter()
+                .any(|kind| matches!(kind, EventKind::TurnEnded { .. }))
+        },
+        cx,
+    )
+    .await;
+    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    let prompt = added("Late", "hello", cx).await;
+    let refused = op(
+        Op::SavedPrompt(SavedPromptOp::Send {
+            id: prompt.id,
+            thread_id: id,
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(refused, OpError::Invalid(ref message) if message.contains("start the thread again")),
+        "{refused}"
+    );
+}
+
+#[gpui_kit::test]
+async fn send_to_a_missing_thread_names_the_thread(cx: &mut TestAppContext) {
+    let _fixture = Fixture::new(cx).await;
+    let prompt = added("Greet", "hello", cx).await;
+    let missing = ThreadId("thr_missing".into());
+    let refused = op(
+        Op::SavedPrompt(SavedPromptOp::Send {
+            id: prompt.id,
+            thread_id: missing.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(refused, OpError::NotFound(ref message) if message.contains(missing.0.as_str())),
+        "{refused}"
+    );
 }
 
 #[gpui_kit::test]

@@ -633,7 +633,7 @@ A saved prompt is stored text the person can send, with a title, a body, and a s
 ### `Send`
 
 - **Allowed when**: the saved prompt exists and `thread_id` names a thread. The CLI reads `thread_id` from `KG_THREAD_ID` when it is not given. The window passes the thread it shows, and shows "No thread is shown." when Settings covers it [decision 234].
-- **Changes**: types the body into that thread and presses Enter, through the same path as `ThreadOp::Send` [decision 234].
+- **Changes**: types the body into that thread and presses Enter, through the same path as `ThreadOp::Send` [decision 234]. A chat thread takes the body as a prompt, which waits behind a running turn [decision 300].
 - **Refused when**: a missing saved prompt — `not-found`. A missing thread — `not-found`. An id or thread id that is not a plain identifier — `invalid`. The same refusals as `ThreadOp::Send` [op/].
 
 ## Diff
