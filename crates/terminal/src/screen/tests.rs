@@ -606,3 +606,26 @@ fn growing_the_window_trims_the_scrollback_to_the_cell_budget() {
 
     assert!(screen.term.grid().history_size() <= 2000);
 }
+
+// While a full-screen program holds the alternate screen, the grid with history is the inactive
+// primary one; a resize there must still put the cell budget in place.
+#[test]
+fn a_resize_under_a_full_screen_program_keeps_the_cell_budget() {
+    let mut text = String::new();
+    for line in 0..2500 {
+        use std::fmt::Write as _;
+        write!(text, "line {line}\r\n").unwrap();
+    }
+    let mut screen = Screen::new(80, 4);
+    screen.feed(text.as_bytes());
+    screen.feed(b"\x1b[?1049h");
+    screen.apply(Edit::Resize(1000, 4));
+    screen.feed(b"\x1b[?1049l");
+    screen.feed(text.as_bytes());
+
+    let history = screen.term.grid().history_size();
+    assert!(
+        history * 1000 <= SCROLLBACK_CELLS,
+        "{history} lines of 1000 cells"
+    );
+}

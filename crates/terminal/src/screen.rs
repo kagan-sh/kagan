@@ -182,9 +182,14 @@ impl Screen {
     pub(crate) fn apply(&mut self, edit: Edit) {
         match edit {
             Edit::Resize(cols, rows) => {
+                // The budget goes in before the resize: `Term::resize` reflows the grid that
+                // holds history, which is the inactive primary grid while a program holds the
+                // alternate screen, and `set_options` sets the limit on exactly that grid.
+                self.term.set_options(Config {
+                    scrolling_history: scrollback(cols),
+                    ..Config::default()
+                });
                 self.term.resize(size(cols, rows));
-                // Resize puts the configured 10,000 back, so the cell budget is set after it.
-                self.term.grid_mut().update_history(scrollback(cols));
             }
             Edit::Scroll(lines) => self.term.scroll_display(Scroll::Delta(lines)),
             Edit::Bottom => self.term.scroll_display(Scroll::Bottom),
