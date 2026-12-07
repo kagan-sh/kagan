@@ -24,7 +24,7 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-# Cost: the copy-id lane adds 24 product lines on top of main's 108556: the `CopyThreadId` action, its shortcut row and binding, the menu item under Rename…, and the one copy helper with its `Copied` toast. `crates/ui/src/kagan/shown.rs` is listed at 616 and `crates/ui/src/kagan/threads.rs` at 637. Decision D-copyid records it.
+# Cost: the copy-id lane adds 24 product lines on top of main's 108556: the `CopyThreadId` action, its shortcut row and binding, the menu item under Rename…, and the one copy helper with its `Copied` toast. `crates/ui/src/kagan/shown.rs` is listed at 616 and `crates/ui/src/kagan/threads.rs` at 637. Decision 369 records it.
 ceiling 108580
 # Cost: product Rust went from main's 108403 to 108420 (+17): a message's time and Copy overlay the row so they take no height, and one guard moves a chat group's end. `crates/ui/src/kagan/chat/part.rs` is listed at 858. Decision 367 records it.
 allow_expect 12
