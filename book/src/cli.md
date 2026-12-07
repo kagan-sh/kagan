@@ -368,8 +368,8 @@ Commands:
   get           Show a thread
   list          List threads
   run           Start a thread that runs a program in its folder
-  stop          Stop the program
-  cancel        Cancel the agent's reply; an ACP thread's agent keeps running
+  stop          Stop the program (`--self` for the thread that runs it)
+  cancel        Cancel the agent's reply; an ACP thread's agent keeps running (`--self` for the thread that runs it)
   input         Type into the program's terminal, or send a prompt to a chat's agent
   resize        Resize the program's terminal
   screen        The program's screen as ANSI escape sequences; use `--scrollback` for plain text
@@ -387,9 +387,9 @@ Commands:
   details       The thread's folder, program, branch, base branch and last commits, read from git without fetching
   links         http and https links printed in the thread's terminals: the program's, then each extra one. A link printed again moves to the end
   option        Choose one of the agent's modes or options, as the thread lists them
-  archive       Archive a thread
+  archive       Archive a thread (`--self` for the thread that runs it)
   unarchive     Bring back an archived thread
-  delete        Delete a thread and its history for good
+  delete        Delete a thread and its history for good (`--self` for the thread that runs it)
   set-pinned    Pin or unpin a thread
   notify        When this thread posts a system notification: default follows the global level, all, asks (only when it asks you), or muted
   rename        Rename a thread
@@ -515,15 +515,20 @@ Options:
 ## `kg thread stop`
 
 ```text
-Stop the program
+Stop the program (`--self` for the thread that runs it)
 
-Usage: kg thread stop <ID>
+Usage: kg thread stop [OPTIONS] <ID>
 
 Arguments:
   <ID>
+          The thread. Required unless `--self` is given
+          
           [env: KG_THREAD_ID=]
 
 Options:
+      --self
+          Act on the thread that runs this command, from KG_THREAD_ID
+
   -h, --help
           Print help
 ```
@@ -531,15 +536,20 @@ Options:
 ## `kg thread cancel`
 
 ```text
-Cancel the agent's reply; an ACP thread's agent keeps running
+Cancel the agent's reply; an ACP thread's agent keeps running (`--self` for the thread that runs it)
 
-Usage: kg thread cancel <ID>
+Usage: kg thread cancel [OPTIONS] <ID>
 
 Arguments:
   <ID>
+          The thread. Required unless `--self` is given
+          
           [env: KG_THREAD_ID=]
 
 Options:
+      --self
+          Act on the thread that runs this command, from KG_THREAD_ID
+
   -h, --help
           Print help
 ```
@@ -1008,15 +1018,20 @@ Options:
 ## `kg thread archive`
 
 ```text
-Archive a thread
+Archive a thread (`--self` for the thread that runs it)
 
-Usage: kg thread archive <ID>
+Usage: kg thread archive [OPTIONS] <ID>
 
 Arguments:
   <ID>
+          The thread. Required unless `--self` is given
+          
           [env: KG_THREAD_ID=]
 
 Options:
+      --self
+          Act on the thread that runs this command, from KG_THREAD_ID
+
   -h, --help
           Print help
 ```
@@ -1040,12 +1055,14 @@ Options:
 ## `kg thread delete`
 
 ```text
-Delete a thread and its history for good
+Delete a thread and its history for good (`--self` for the thread that runs it)
 
 Usage: kg thread delete [OPTIONS] <ID>
 
 Arguments:
   <ID>
+          The thread. Required unless `--self` is given
+          
           [env: KG_THREAD_ID=]
 
 Options:
@@ -1053,6 +1070,9 @@ Options:
           The thread where a person approves this delete
           
           [env: KG_THREAD_ID=]
+
+      --self
+          Act on the thread that runs this command, from KG_THREAD_ID
 
   -h, --help
           Print help

@@ -15,8 +15,9 @@ mod usage;
 use std::{ffi::OsString, io, process::ExitCode};
 
 use clap::error::{ContextKind, ContextValue, ErrorKind};
-use clap::{Arg, CommandFactory, Parser, Subcommand};
-use kg_domain::{Op, OpError, PluginOp, ProjectId, ThreadId, invalid_json};
+use clap::parser::ValueSource;
+use clap::{Arg, CommandFactory, FromArgMatches, Parser, Subcommand};
+use kg_domain::{OWN_THREAD, Op, OpError, PluginOp, ProjectId, ThreadId, invalid_json};
 
 use crate::socket::Client;
 
@@ -84,6 +85,44 @@ fn plugin_cli(arguments: Vec<OsString>) -> Result<Op, OpError> {
     }))
 }
 
+// A refusal says both ways to name the thread, so an empty id never reads as "this thread".
+const SELF_HINT: &str = "pass the id, or --self to act on the thread that runs this command";
+const NO_CALLER: &str =
+    "--self needs KG_THREAD_ID, which a command outside a kagan thread does not have";
+
+// `--self` belongs to those four commands only. It is on the command line, never on the op,
+// because the op the app receives always names a thread.
+fn command() -> clap::Command {
+    kg_domain::with_self(Cli::command())
+}
+
+// An id that only `KG_THREAD_ID` filled is refused, so an empty variable can never name the
+// caller; `--self` is how a person says that this thread is the one meant.
+fn thread_target(matches: &clap::ArgMatches) -> Result<(), OpError> {
+    let Some(thread) = matches.subcommand_matches("thread") else {
+        return Ok(());
+    };
+    let Some((verb, leaf)) = OWN_THREAD
+        .into_iter()
+        .find_map(|verb| thread.subcommand_matches(verb).map(|leaf| (verb, leaf)))
+    else {
+        return Ok(());
+    };
+    let named = leaf.value_source("id") == Some(ValueSource::CommandLine);
+    match (named, leaf.get_flag("self_thread")) {
+        (true, true) => Err(OpError::Invalid(format!(
+            "kg thread {verb} takes a thread id or --self, not both"
+        ))),
+        (false, false) => Err(OpError::Invalid(format!(
+            "kg thread {verb} needs a thread id; {SELF_HINT}"
+        ))),
+        (false, true) if !leaf.get_one::<ThreadId>("id").is_some_and(ThreadId::plain) => {
+            Err(OpError::Invalid(NO_CALLER.into()))
+        }
+        _ => Ok(()),
+    }
+}
+
 fn id_hint(error: &clap::Error, argv: &[String]) -> Option<String> {
     if error.kind() != ErrorKind::MissingRequiredArgument {
         return None;
@@ -91,7 +130,18 @@ fn id_hint(error: &clap::Error, argv: &[String]) -> Option<String> {
     let ContextValue::Strings(missing) = error.get(ContextKind::InvalidArg)? else {
         return None;
     };
-    let command = named_command(argv);
+    let (path, command) = named_command(argv);
+    let own_thread = path.first().is_some_and(|word| word == "thread")
+        && path
+            .get(1)
+            .is_some_and(|word| OWN_THREAD.contains(&word.as_str()));
+    if own_thread {
+        return Some(if argv.iter().any(|word| word == "--self") {
+            NO_CALLER.into()
+        } else {
+            SELF_HINT.into()
+        });
+    }
     let variables = missing
         .iter()
         .map(|shown| {
@@ -111,16 +161,20 @@ fn id_hint(error: &clap::Error, argv: &[String]) -> Option<String> {
 }
 
 // Walks the subcommands from the front and skips flags, so `kg --json thread get` names `get`.
-fn named_command(argv: &[String]) -> clap::Command {
+fn named_command(argv: &[String]) -> (Vec<String>, clap::Command) {
     let mut command = Cli::command();
     command.build();
+    let mut path = Vec::new();
     for word in argv.iter().skip(1).filter(|word| !word.starts_with('-')) {
         match command.find_subcommand(word).cloned() {
-            Some(next) => command = next,
+            Some(next) => {
+                path.push(word.clone());
+                command = next;
+            }
             None => break,
         }
     }
-    command
+    (path, command)
 }
 
 // A guessed verb another group spells differently names the command that exists, so `kg thread
@@ -192,37 +246,14 @@ fn json_error(error: &clap::Error, argv: &[String]) -> String {
 }
 
 fn main() -> ExitCode {
-    let cli = match Cli::try_parse() {
+    let matches = match command().try_get_matches() {
+        Ok(matches) => matches,
+        Err(error) if is_display(&error) => error.exit(),
+        Err(error) => return refuse(&error),
+    };
+    let cli = match Cli::from_arg_matches(&matches) {
         Ok(cli) => cli,
-        Err(error)
-            if matches!(
-                error.kind(),
-                clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
-            ) =>
-        {
-            error.exit()
-        }
-        Err(error) => {
-            let argv = argv_words(std::env::args_os());
-            if argv.iter().any(|word| word == "--json") {
-                let _ = out::line(json_error(&error, &argv));
-            } else {
-                eprint!("{error}");
-                if let Some(note) = hint(&error, &argv) {
-                    eprintln!("{note}");
-                }
-                if error.kind() == ErrorKind::MissingRequiredArgument
-                    && argv
-                        .iter()
-                        .skip(1)
-                        .map(String::as_str)
-                        .eq(["plugin", "new"])
-                {
-                    eprintln!("Try: kg plugin new hello");
-                }
-            }
-            return ExitCode::FAILURE;
-        }
+        Err(error) => return refuse(&error),
     };
     if cli.headless || cli.offscreen {
         let presentation = if cli.offscreen {
@@ -237,6 +268,9 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         };
+    }
+    if let Err(error) = thread_target(&matches) {
+        return report(&error, cli.json);
     }
     let reply = match cli.command.unwrap_or(Command::Op(Box::new(Op::Open))) {
         Command::Mcp { thread } => socket::location()
@@ -263,13 +297,44 @@ fn main() -> ExitCode {
     };
     match reply {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            if cli.json {
-                let _ = out::line(serde_json::json!(error));
-            } else {
-                eprintln!("kg: {error}");
-            }
-            ExitCode::FAILURE
+        Err(error) => report(&error, cli.json),
+    }
+}
+
+fn report(error: &OpError, json: bool) -> ExitCode {
+    if json {
+        let _ = out::line(serde_json::json!(error));
+    } else {
+        eprintln!("kg: {error}");
+    }
+    ExitCode::FAILURE
+}
+
+fn is_display(error: &clap::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
+    )
+}
+
+fn refuse(error: &clap::Error) -> ExitCode {
+    let argv = argv_words(std::env::args_os());
+    if argv.iter().any(|word| word == "--json") {
+        let _ = out::line(json_error(error, &argv));
+    } else {
+        eprint!("{error}");
+        if let Some(note) = hint(error, &argv) {
+            eprintln!("{note}");
+        }
+        if error.kind() == ErrorKind::MissingRequiredArgument
+            && argv
+                .iter()
+                .skip(1)
+                .map(String::as_str)
+                .eq(["plugin", "new"])
+        {
+            eprintln!("Try: kg plugin new hello");
         }
     }
+    ExitCode::FAILURE
 }
