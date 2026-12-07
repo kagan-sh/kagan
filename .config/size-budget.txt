@@ -24,15 +24,16 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-# Cost: the review-4 fixes add 36 product lines on top of the merged 108676: the confirm footer's inset focus ring and the two-colour commit it is drawn from, and the archive title that asks only once. Decision 367 records it.
-ceiling 108712
+# Cost: product Rust went from main's 108403 to 108420 (+17): a message's time and Copy overlay the row so they take no height, and one guard moves a chat group's end. `crates/ui/src/kagan/chat/part.rs` is listed at 858. Decision 367 records it.
+# Cost: the merged tree is 108739 product lines, 183 above main's 108556; this round adds 36 of them, the confirm footer's inset focus ring and the two-colour commit it is drawn from and the archive title that asks once, and the rest are the lane's earlier rounds. Decision 369 records it.
+ceiling 108739
 allow_expect 12
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 737
 crates/ui/src/kagan/chat.rs 962
 crates/domain/src/event.rs 627
 crates/domain/src/op/thread.rs 614
-crates/ui/src/kagan/chat/part.rs 850
+crates/ui/src/kagan/chat/part.rs 858
 crates/ui/src/kagan/chat/attach.rs 867
 crates/ui/src/kagan/chat/mode.rs 709
 crates/ui/src/kagan/threads.rs 619
@@ -90,4 +91,7 @@ crates/core/src/thread/acp/mod.rs 772
 # Cost: product Rust went from main's 108299 to 108317 (+18): a deleted thread's draft and files leave the draft map on the refresh that drops it.
 # Cost: product Rust went from main's 108403 to 108437 (+34): the known agents' versions are probed at the same time and kept for the app run. Decision 366 records it.
 # Cost: audit batch 1 (data folder, queue guard, title cap, draft prune, picker versions) together: product Rust went from main's 108403 to 108534 (+131). Decisions 365 and 366 record the two that needed one.
-# Cost: product Rust went from main's 108534 to 108676 (+142): the archive question and its keyboard in their own `crates/ui/src/kagan/archive_prompt.rs`, the checkbox row at the 24-point control height, the record update that replaces the archive's reload, the read mark that updates its thread in place, and the settings read that treats an unset `confirm-archive` as on. Decision 367 records it.
+# Cost: product Rust went from main's 108534 to 108676 (+142): the archive question and its keyboard in their own `crates/ui/src/kagan/archive_prompt.rs`, the checkbox row at the 24-point control height, the record update that replaces the archive's reload, the read mark that updates its thread in place, and the settings read that treats an unset `confirm-archive` as on. Decision 369 records it.
+# Cost: the chat time order on top of the audit batch: product Rust went from main's 108530 to 108547 (+17). Decision 367 records it.
+# Cost: product Rust went from main's 108403 to 108412 (+9) for the new-thread card selection: a click selects a program card instead of starting it, Space selects it from the grid, and the tests that hold them. Decision 368 records it.
+# Cost: the card selection on top of the time order: product Rust went from main's 108547 to 108556 (+9). Decision 368 records it.
