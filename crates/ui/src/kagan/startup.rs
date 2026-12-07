@@ -7,7 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::resizable::{ResizablePanelEvent, ResizableState};
-use gpui_kit::{AnyElement, AppContext as _, Context, Entity, Subscription, Task, Window};
+use gpui_kit::{
+    AnyElement, AppContext as _, Context, Entity, IntoElement as _, Subscription, Task, Window,
+};
 use kg_core::{Updater, Workspace, WorkspaceEvent};
 use kg_domain::ProjectId;
 
@@ -100,6 +102,7 @@ impl Kagan {
             _poll: changes::poll_open_changes(cx),
             commands: None,
             focus_row_on_paint: None,
+            return_row: None,
             focus_panel_on_paint: None,
             focus_walk: None,
         };
@@ -145,8 +148,8 @@ impl Kagan {
                     self.focus_row_on_paint = Some(row);
                 }
             }
-            // With no thread, the Threads icon is the named control that is always drawn.
-            None => self.focus_row_on_paint = Some("threads-home".into()),
+            // With no thread, the list is the named control that is always drawn.
+            None => self.focus_threads_icon(window, cx),
         }
     }
 
@@ -169,15 +172,22 @@ impl Kagan {
         let shows = self.shows(cx);
         let tool = surface::tool_region(self, window, cx);
         let threads = self.replaced_body(kg_domain::Slot::Threads, window, cx);
+        let banner = self.needs_banner(cx);
+        let activity = self.activity_strip(window, cx).into_any_element();
         self.sidebar.update(cx, |sidebar, cx| {
-            sidebar::list(sidebar, &shows, threads, tool, window, cx)
+            sidebar::list(
+                sidebar,
+                &shows,
+                threads,
+                tool,
+                sidebar::Shell {
+                    banner,
+                    activity: Some(activity),
+                },
+                window,
+                cx,
+            )
         })
-    }
-
-    pub(super) fn rail_side(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let shows = self.shows(cx);
-        self.sidebar
-            .update(cx, |sidebar, cx| sidebar::rail(sidebar, &shows, window, cx))
     }
 
     pub(super) fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {

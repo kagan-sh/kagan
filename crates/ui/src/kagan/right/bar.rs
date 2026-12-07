@@ -10,7 +10,7 @@ use gpui_kit::{
 use kg_core::Workspace;
 use kg_domain::{Op, SurfaceOp};
 
-use crate::theme::{SpaceStep, radius_md, space};
+use crate::theme::{SpaceStep, radius, space};
 
 use super::tabs::{self, CloseTab};
 use super::{ActivatePanelHeader, BUILT_IN, Fill, Tab, plugin_body};
@@ -128,9 +128,6 @@ pub(super) fn tab_bar(
         )
         .child(overflow_button(kagan, cx))
         .child(plus_button(kagan, cx))
-        .when(kagan.panes.right, |bar| {
-            bar.child(full_button(kagan, window, cx))
-        })
         .into_any_element()
 }
 
@@ -146,8 +143,7 @@ const RAIL: f32 = 48.;
 
 fn tab_width(title: &str, tab: &Tab, window: &mut Window, cx: &App) -> f32 {
     let family = cx.theme().font_family.clone();
-    // A small button paints its label at the kit's `text_sm`, 0.875 of the theme's font size.
-    let size = f32::from(cx.theme().font_size) * 0.875;
+    let size = crate::theme::type_body(cx);
     let label = text_width(title, &family, size, FontWeight::NORMAL, window);
     label + TAB_PAD + if tab.closes() { TAB_CLOSE } else { 0. } + TAB_SLACK
 }
@@ -165,10 +161,9 @@ fn room(kagan: &Kagan, window: &mut Window, cx: &App) -> f32 {
     } else if kagan.right.fill == Fill::Window && kagan.panes.right {
         f32::from(window.viewport_size().width) - RAIL
     } else {
-        f32::from(kagan.right_fit(kagan.panes.left))
+        super::WIDTH
     };
-    let buttons = if kagan.panes.right { 3 } else { 2 };
-    tab_room(pane, buttons, space(SpaceStep::Sm, cx))
+    tab_room(pane, 2, space(SpaceStep::Sm, cx))
 }
 
 // The run of whole tabs the row draws. The chosen tab is always in it, and the tabs before and
@@ -203,30 +198,6 @@ fn run(widths: &[f32], room: f32, chosen: Option<usize>, cx: &App) -> std::ops::
         end += 1;
     }
     start..end.max(start + usize::from(start < widths.len()))
-}
-
-fn full_button(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> impl IntoElement {
-    let (icon, label) = match kagan.right.fill {
-        Fill::Column => (IconName::Maximize, "Full screen"),
-        Fill::Window => (IconName::Minimize, "Exit full screen"),
-    };
-    let focus = tab_stop(window, cx, "right-full-focus");
-    super::super::controls::reported(
-        "right-full",
-        Facts {
-            selected: Some(kagan.right.fill == Fill::Window),
-            focus: Some(focus.clone()),
-            ..Facts::button(label)
-        },
-        Button::new("right-full-button")
-            .small()
-            .ghost()
-            .icon(icon)
-            .accessibility_label(label)
-            .tooltip(label)
-            .track_focus(&focus)
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_fill(cx))),
-    )
 }
 
 fn built_in_tab(
@@ -305,7 +276,7 @@ fn overflow_button(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
         .track_focus(&focus)
         .tab_stop(true)
         .key_context("PanelHeader")
-        .rounded(px(radius_md(cx)))
+        .rounded(px(radius(cx)))
         .focus(|add| add.border_1().border_color(cx.theme().ring))
         .on_action(cx.listener(|this, _: &ActivatePanelHeader, window, cx| {
             this.open_right_overflow(window, cx);
@@ -354,7 +325,7 @@ fn plus_button(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
         .track_focus(&focus)
         .tab_stop(true)
         .key_context("PanelHeader")
-        .rounded(px(radius_md(cx)))
+        .rounded(px(radius(cx)))
         .focus(|add| add.border_1().border_color(cx.theme().ring))
         .on_action(cx.listener(|this, _: &ActivatePanelHeader, window, cx| {
             this.open_right_menu(window, cx);

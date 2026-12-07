@@ -1,7 +1,7 @@
 //! The page for one project: its environment variables, its default program, and the spot where
 //! its agent rules, which are the same editor the project menu opens. It lists the way Settings does.
 
-use crate::theme::{SpaceStep, TypeScale as _, radius_md, space};
+use crate::theme::{SpaceStep, TypeScale as _, radius, space};
 
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
@@ -178,7 +178,7 @@ impl Page {
             column = column.child(
                 div()
                     .id("project-program-missing")
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(cx.theme().muted_foreground)
                     .ui_observe_as(Facts {
                         role: Role::Label,
@@ -283,7 +283,7 @@ impl Render for Page {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let groups = self.groups(cx);
-        let radius = px(radius_md(cx));
+        let radius = px(radius(cx));
         v_flex()
             .key_context(CONTEXT)
             .track_focus(&self.focus)
@@ -301,7 +301,7 @@ impl Render for Page {
                             .child(div().type_title(cx).child("Project settings"))
                             .child(
                                 div()
-                                    .type_small(cx)
+                                    .type_caption(cx)
                                     .text_color(muted)
                                     .child(self.name.clone()),
                             ),
@@ -327,7 +327,7 @@ impl Render for Page {
             )
             .children(self.note.clone().map(|note| {
                 div()
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(cx.theme().danger)
                     .child(note)
             }))

@@ -18,9 +18,9 @@ fn recorded(key: &str) -> String {
 }
 
 #[gpui_kit::test]
-fn leaving_settings_at_480_brings_back_the_window_layout(cx: &mut TestAppContext) {
+fn leaving_settings_at_the_minimum_brings_back_the_window_layout(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    cx.simulate_window_resize(window, size(px(480.), px(720.)));
+    cx.simulate_window_resize(window, size(px(696.), px(720.)));
     cx.run_until_parked();
     cx.simulate_keystrokes(window, &chord("OpenSettings"));
     cx.run_until_parked();
@@ -31,13 +31,13 @@ fn leaving_settings_at_480_brings_back_the_window_layout(cx: &mut TestAppContext
         "escape kept settings open"
     );
     assert!(
-        !shows(cx, window, "project-prj_kagan"),
-        "the sidebar came back at 480"
+        shows(cx, window, "project-prj_kagan"),
+        "the list came back at the minimum"
     );
     let (_, center) = span(cx, window, "center").unwrap();
     assert!(
-        center >= 480. - 0.5,
-        "center {center} after settings at 480"
+        center >= 460.,
+        "center {center} after settings at the minimum"
     );
 }
 

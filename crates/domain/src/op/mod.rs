@@ -45,7 +45,7 @@ pub use automation::{
     Automation, AutomationOp, AutomationRun, AutomationTime, Clock, FAILED_RUNS_LIMIT,
     INTERVAL_MAX, RunKind, link_valid,
 };
-pub use browser::{BrowserControl, BrowserOp, BrowserSnapshot, BrowserView};
+pub use browser::{BrowserControl, BrowserOp, BrowserSnapshot, BrowserView, PageAction};
 pub use check::check;
 pub use config::ConfigOp;
 pub use diagnostics::DiagnosticsOp;
@@ -76,7 +76,9 @@ pub use saved_prompt::SavedPromptOp;
 pub use section::SectionOp;
 pub use settings::SettingsOp;
 pub use skill::{Skill, SkillOp, SkillSource, SkillTemplate};
-pub use surface::{Slot, SlotChoice, SlotChoiceError, SurfaceItem, SurfaceOp, SurfacePlacement};
+pub use surface::{
+    Slot, SlotChoice, SlotChoiceError, SurfaceAct, SurfaceItem, SurfaceOp, SurfacePlacement,
+};
 pub use terminal::{
     ExtraTerminal, SCREEN_MAX_BYTES, SelectMode, TERMINAL_COLS, TERMINAL_ROWS, TerminalOp,
 };
@@ -306,6 +308,8 @@ pub enum OpResult {
     Ui(UiSnapshot),
     Browser(BrowserView),
     BrowserSnapshot(BrowserSnapshot),
+    /// The controls and text a web panel's page showed a surface snapshot.
+    SurfaceSnapshot(BrowserSnapshot),
     Diff(crate::DiffList),
     DiffFile(crate::DiffFileView),
     Preview(crate::PreviewFile),

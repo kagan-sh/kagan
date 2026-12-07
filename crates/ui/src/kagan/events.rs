@@ -1,4 +1,4 @@
-use super::screen::{Activation, Center, Side};
+use super::screen::Center;
 use super::sidebar::{Event, Shows};
 use super::surface::ClosePage;
 use super::{FocusSidebar, FocusWalk, Kagan, OpenSettings};
@@ -120,12 +120,6 @@ impl Kagan {
                 automations: matches!(self.screen.current(), Center::Automations(_)),
             },
             in_settings: self.in_settings(),
-            waiting: self
-                .slots
-                .replaced
-                .chosen(kg_domain::Slot::Threads)
-                .map(|_| self.waiting_count(cx))
-                .filter(|count| *count > 0),
         }
     }
 
@@ -144,6 +138,11 @@ impl Kagan {
             window.defer(cx, move |window, cx| {
                 kagan.update(cx, |this, cx| this.focus_sidebar(&FocusSidebar, window, cx));
             });
+            return;
+        }
+        // A hidden list has one obvious door: show it and land on its row.
+        if !self.panes.left {
+            self.focus_sidebar_row(window, cx);
             return;
         }
         // The key walks the sidebar, the terminal and the panels in turn, so the right panel is
@@ -196,7 +195,8 @@ impl Kagan {
 
     fn focus_sidebar_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.panes.left {
-            self.open_overlay(Side::Left, Activation::SidebarRow, window, cx);
+            self.show_left(window, cx);
+            self.focus_row_on_paint = self.sidebar_target(cx);
             return;
         }
         self.focus_shown_row(window, cx);

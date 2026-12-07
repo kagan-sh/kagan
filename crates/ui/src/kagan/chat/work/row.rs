@@ -99,7 +99,7 @@ fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx:
     } else {
         cx.theme().font_family.clone()
     };
-    let size = crate::theme::type_small(cx);
+    let size = crate::theme::type_caption(cx);
     let room = room(face, width, window, cx);
     let full = text_width(title, &family, size, FontWeight::NORMAL, window);
     if full <= room {
@@ -125,7 +125,7 @@ fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx:
 // its label, its badge and its right-hand slot, and the 8-point gap in front of each.
 fn room(face: &Face, width: f32, window: &mut Window, cx: &App) -> f32 {
     let ui = cx.theme().font_family.clone();
-    let small = crate::theme::type_small(cx);
+    let small = crate::theme::type_caption(cx);
     let caption = crate::theme::type_caption(cx);
     let mut spare = width - face.indent - INSET - LEAD - GAP;
     if let Some(label) = face.label.as_deref() {
@@ -378,7 +378,7 @@ fn content(
         line = line.child(
             div()
                 .flex_none()
-                .type_small(cx)
+                .type_caption(cx)
                 .font_weight(face.weight)
                 .whitespace_nowrap()
                 .text_color(label_color)
@@ -398,9 +398,9 @@ fn content(
         let title = if face.title_mono {
             title
                 .font_family(cx.theme().mono_font_family.clone())
-                .type_small(cx)
+                .type_caption(cx)
         } else {
-            title.type_small(cx)
+            title.type_caption(cx)
         };
         line = line.child(title);
     }

@@ -1,4 +1,4 @@
-use crate::theme::{SpaceStep, TypeScale as _, radius_md, space};
+use crate::theme::{SpaceStep, TypeScale as _, radius, space};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{IconName, Selectable as _, Sizable as _, h_flex};
@@ -475,7 +475,7 @@ pub(super) fn tab(
         .small()
         .ghost()
         .selected(selected)
-        .label(label.clone())
+        .child(crate::design::control_label(label.clone(), cx))
         .when(focus.is_some(), |button| button.tab_stop(false))
         .on_click(cx.listener(move |this, _, window, cx| on_select(this, window, cx)));
     let close = close.map(|(close_id, close)| {
@@ -494,8 +494,8 @@ pub(super) fn tab(
     let tab = h_flex()
         .flex_none()
         .items_center()
-        .rounded(px(radius_md(cx)))
-        .type_small(cx)
+        .rounded(px(radius(cx)))
+        .type_caption(cx)
         .child(control(
             id,
             Facts {

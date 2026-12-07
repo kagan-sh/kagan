@@ -12,7 +12,7 @@ use gpui_kit::{
 use kg_domain::ThreadId;
 
 use crate::kagan::controls::control;
-use crate::theme::{SpaceStep, TypeScale as _, fixed, radius_md, radius_sm, space, type_mono};
+use crate::theme::{SpaceStep, TypeScale as _, fixed, radius, space, type_mono};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use crate::web;
@@ -297,7 +297,7 @@ fn frame(fence: &Fence, placed: &Placed, cx: &mut App) -> AnyElement {
         .gap(px(space(SpaceStep::Xs, cx)))
         .child(
             v_flex()
-                .rounded(px(radius_md(cx)))
+                .rounded(px(radius(cx)))
                 .border_1()
                 .border_color(cx.theme().border)
                 .overflow_hidden()
@@ -399,7 +399,7 @@ fn over_limit(fence: &Fence, text: &str, cx: &App) -> AnyElement {
             div()
                 .id(element_id(&fence.key(), "note"))
                 .ui_container()
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(OVER_LIMIT),
         )
@@ -417,7 +417,7 @@ fn source_block(id: ElementId, text: &str, cx: &App) -> AnyElement {
         .w_full()
         .min_w_0()
         .p(px(space(SpaceStep::Sm, cx)))
-        .rounded(px(radius_sm(cx)))
+        .rounded(px(radius(cx)))
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().secondary)
@@ -437,7 +437,7 @@ fn sentence(id: ElementId, text: String, cx: &App) -> AnyElement {
         .items_center()
         .justify_center()
         .p(px(space(SpaceStep::Md, cx)))
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()

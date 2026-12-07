@@ -52,7 +52,7 @@ pub(super) fn automation_row(
                             format!("automation-next-{}", automation.id).into(),
                         ))
                         .flex_shrink_0()
-                        .type_small(cx)
+                        .type_caption(cx)
                         .text_color(if automation.paused {
                             muted
                         } else {
@@ -68,7 +68,7 @@ pub(super) fn automation_row(
                         ))
                         .flex_1()
                         .min_w_0()
-                        .type_small(cx)
+                        .type_caption(cx)
                         .text_color(if failed {
                             Tone::Failed.color(cx)
                         } else {
@@ -114,7 +114,7 @@ fn identity(page: &Page, automation: &Automation, cx: &Context<Page>) -> AnyElem
         )
         .child(
             div()
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(muted)
                 .overflow_hidden()
                 .text_ellipsis()
@@ -126,7 +126,7 @@ fn identity(page: &Page, automation: &Automation, cx: &Context<Page>) -> AnyElem
                 .id(gpui_kit::ElementId::Name(
                     format!("automation-text-{}", automation.id).into(),
                 ))
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(muted)
                 .overflow_hidden()
                 .text_ellipsis()
@@ -311,7 +311,7 @@ fn history_rows(automation: &Automation, cx: &mut Context<Page>) -> AnyElement {
             h_flex()
                 .w_full()
                 .gap(px(space(SpaceStep::Sm, cx)))
-                .type_small(cx)
+                .type_caption(cx)
                 .child(
                     div()
                         .id(gpui_kit::ElementId::Name(

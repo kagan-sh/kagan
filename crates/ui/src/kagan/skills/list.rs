@@ -85,7 +85,7 @@ pub(super) fn render(page: &Page, window: &mut Window, cx: &mut Context<Page>) -
         .children(page.errors.iter().enumerate().map(|(index, error)| {
             div()
                 .id(("skills-error", index))
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().danger)
                 .child(format!("Skipped: {error}"))
         }))
@@ -556,7 +556,7 @@ fn row(skill: &Skill, window: &mut Window, cx: &mut Context<Page>) -> impl IntoE
                 )
                 .child(
                     div()
-                        .type_small(cx)
+                        .type_caption(cx)
                         .min_w_0()
                         .overflow_hidden()
                         .text_ellipsis()

@@ -523,7 +523,7 @@ fn file_card(
                     div()
                         .min_w_0()
                         .text_ellipsis()
-                        .type_small(cx)
+                        .type_caption(cx)
                         .child(name.to_owned()),
                 )
                 .child(

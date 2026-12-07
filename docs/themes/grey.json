@@ -2,6 +2,7 @@
   "name": "Neutral grey",
   "light": {
     "bg": "#ffffff",
+    "sky": "#f3f3f5",
     "surface": "#f6f6f7",
     "raised": "#ececee",
     "ink": "#1d1e23",
@@ -19,6 +20,7 @@
   },
   "dark": {
     "bg": "#1e1f24",
+    "sky": "#16171a",
     "surface": "#191a1e",
     "raised": "#2b2c32",
     "ink": "#e4e5e9",

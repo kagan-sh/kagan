@@ -244,11 +244,13 @@ fn an_update_does_not_add_a_banner_to_the_page_or_move_it(cx: &mut TestAppContex
     );
     assert_eq!(rect(cx, window, "settings-close"), close);
     assert_eq!(rect(cx, window, "settings-title"), title);
+    crate::tests::kagan::press_key(cx, window, "escape");
+    cx.run_until_parked();
     let strip = rect(cx, window, "activity-strip");
     let button = rect(cx, window, "activity-update");
     assert!(
         button.0 >= strip.0 && button.1 >= strip.1 && button.1 + button.3 <= strip.1 + strip.3,
-        "the update button sits inside the strip"
+        "the update line sits inside the list's foot"
     );
 }
 

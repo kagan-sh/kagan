@@ -123,7 +123,7 @@ impl Kagan {
                 div()
                     .id("folder-caption")
                     .ui_container()
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(muted)
                     .aria_label("Runs in")
                     .child("Runs in"),
@@ -242,7 +242,7 @@ impl Kagan {
                             div()
                                 .min_w_0()
                                 .text_ellipsis()
-                                .type_small(cx)
+                                .type_caption(cx)
                                 .text_color(muted)
                                 .child(format!("· {detail}"))
                         })),

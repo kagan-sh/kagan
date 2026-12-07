@@ -124,19 +124,8 @@ impl WebPage {
         epoch
     }
 
-    pub(crate) fn eval(
-        &self,
-        script: &str,
-        reply: async_channel::Sender<Option<String>>,
-        cx: &App,
-    ) -> Result<(), String> {
-        self.view
-            .read(cx)
-            .raw()
-            .evaluate_script_with_callback(script, move |value| {
-                let _ = reply.try_send(Some(value)); // The caller may have stopped waiting; then no one reads the reply.
-            })
-            .map_err(|error| error.to_string())
+    pub(crate) fn view(&self) -> &Entity<gpui_webview::WebView> {
+        &self.view
     }
 
     pub(crate) fn url(&self, cx: &App) -> String {
@@ -192,6 +181,21 @@ impl Render for WebPage {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         self.view.clone()
     }
+}
+
+// A page's own answer to one script, for the Browser tab and a plugin web panel alike.
+pub(crate) fn eval_script(
+    view: &Entity<gpui_webview::WebView>,
+    script: &str,
+    reply: async_channel::Sender<Option<String>>,
+    cx: &App,
+) -> Result<(), String> {
+    view.read(cx)
+        .raw()
+        .evaluate_script_with_callback(script, move |value| {
+            let _ = reply.try_send(Some(value)); // The caller may have stopped waiting; then no one reads the reply.
+        })
+        .map_err(|error| error.to_string())
 }
 
 pub(crate) fn open(

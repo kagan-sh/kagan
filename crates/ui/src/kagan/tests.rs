@@ -4,7 +4,6 @@ use gpui_kit::{App, Context, Entity, Window};
 pub(crate) use super::archive_prompt::archive_line;
 pub(crate) use super::keys::{chord_for, is_chord};
 pub(crate) use super::layout::read as layout_read;
-pub(crate) use super::layout::tests as layout_read;
 pub(crate) use super::replace::tests as replace_read;
 pub(crate) use super::review::tests as review_read;
 pub(crate) use super::screen::tests as screen_read;
@@ -62,23 +61,13 @@ impl Kagan {
         self.prefs.read(cx).agent_integration
     }
 
-    pub(crate) fn right_width_now(&self, cx: &App) -> f32 {
-        self.columns
-            .read(cx)
-            .sizes()
-            .get(layout::right_index(self.panes.left))
-            .map_or(0., |width| f32::from(*width))
+    pub(crate) fn right_width_now(&self, _cx: &App) -> f32 {
+        if self.right_drawn() { right::WIDTH } else { 0. }
     }
 
     pub(crate) fn resize_left(&self, width: gpui_kit::Pixels, window: &mut Window, cx: &mut App) {
         self.columns
             .update(cx, |state, cx| state.resize_panel(0, width, window, cx));
-    }
-
-    pub(crate) fn resize_right(&self, width: gpui_kit::Pixels, window: &mut Window, cx: &mut App) {
-        self.columns.update(cx, |state, cx| {
-            state.resize_panel(layout::right_index(self.panes.left), width, window, cx);
-        });
     }
 
     pub(crate) fn picker_entity(&self) -> Entity<picker::Picker> {

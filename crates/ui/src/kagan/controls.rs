@@ -66,7 +66,7 @@ impl MenuKey {
     pub(super) fn new(keys: &[Keystroke], cx: &App) -> Self {
         Self {
             text: keys_text(keys.iter()).into(),
-            size: crate::theme::type_small(cx),
+            size: crate::theme::type_caption(cx),
             color: cx.theme().muted_foreground,
         }
     }
@@ -233,7 +233,7 @@ pub(super) fn segment(id: impl Into<gpui_kit::ElementId>, selected: Selected, cx
         .checked(selected)
         .h_5()
         .px(px(space(SpaceStep::Sm, cx)))
-        .type_small(cx)
+        .type_caption(cx)
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .rounded(cx.theme().radius / 2.)
         .text_color(if selected {
@@ -262,7 +262,7 @@ pub(super) fn note(
         .id(id)
         .ui_container()
         .aria_label(text.clone())
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(color)
         .child(text)
         .into_any_element()

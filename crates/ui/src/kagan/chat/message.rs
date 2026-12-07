@@ -92,9 +92,7 @@ pub(super) fn message_view(
         v_flex()
             .gap_1()
             .when(bare, |column| {
-                column
-                    .relative()
-                    .child(ring(crate::theme::radius_sm(cx), cx))
+                column.relative().child(ring(crate::theme::radius(cx), cx))
             })
             .children(cards)
             .when_some(wording, gpui_kit::ParentElement::child)
@@ -159,7 +157,7 @@ fn words(
             .text_color(cx.theme().foreground)
             .child(words_view(id, text, thread, blocks, cx))
             .when(focused && !user, |words| {
-                words.child(ring(crate::theme::radius_sm(cx), cx))
+                words.child(ring(crate::theme::radius(cx), cx))
             })
             .ui_container()
             .into_any_element(),
@@ -223,7 +221,7 @@ fn bubble(
     focused: bool,
     cx: &App,
 ) -> AnyElement {
-    let radius = crate::theme::radius_lg(cx);
+    let radius = crate::theme::radius(cx);
     let bubble = div()
         .id(work::named("message-bubble", id))
         .relative()
@@ -309,7 +307,7 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
         .bottom_0()
         .gap_2()
         .items_center()
-        .rounded(px(crate::theme::radius_sm(cx)));
+        .rounded(px(crate::theme::radius(cx)));
     chip = match (place, user) {
         // A person's bubble is right-aligned, so its free space is at its left.
         (Chip::Margin, true) => chip.right(relative(1.)).pr(gap),
@@ -407,7 +405,7 @@ fn chip(index: usize, id: u64, name: &str, kind: &str, icon: IconName, cx: &App)
         .max_w(px(280.))
         .px_2()
         .h(px(crate::theme::control_height(cx)))
-        .rounded(px(crate::theme::radius_xs(cx)))
+        .rounded(px(crate::theme::radius(cx)))
         .bg(cx.theme().background)
         .child(Icon::new(icon).xsmall().text_color(muted))
         .child(
@@ -426,7 +424,7 @@ pub(super) fn notice_view(id: u64, text: &str, cx: &mut App) -> AnyElement {
     div()
         .id(work::named("notice", id))
         .ui_observe_as(Facts::label(text.to_owned(), text.to_owned()))
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(quiet_ink(cx))
         .child(
             SelectableText::new(

@@ -12,6 +12,7 @@ pub(super) fn palette(file: &ThemeFile, mode: ThemeMode) -> &Palette {
 
 struct Swatch {
     bg: u32,
+    sky: Option<u32>,
     surface: u32,
     raised: u32,
     ink: u32,
@@ -31,6 +32,7 @@ impl Swatch {
     fn palette(self) -> Palette {
         Palette {
             bg: Color::new(self.bg),
+            sky: self.sky.map(Color::new),
             surface: Color::new(self.surface),
             raised: Color::new(self.raised),
             ink: Color::new(self.ink),
@@ -79,6 +81,7 @@ pub(super) fn fjord() -> ThemeFile {
         name: "Ember Fjord".into(),
         light: Swatch {
             bg: 0xee_f1f5,
+            sky: Some(0xe7_eb_f1),
             surface: 0xe4_e8ee,
             raised: 0xd8_dee7,
             ink: 0x26_2b36,
@@ -96,6 +99,7 @@ pub(super) fn fjord() -> ThemeFile {
         .palette(),
         dark: Swatch {
             bg: 0x22_262f,
+            sky: Some(0x1a_1d24),
             surface: 0x1c_1f27,
             raised: 0x2f_3440,
             ink: 0xe5_e9f0,

@@ -15,7 +15,9 @@ use super::Kagan;
 use super::screen::{Center, FocusReturn};
 use crate::design::choice::ChoiceExt as _;
 use crate::design::note::ComposerNote;
-use crate::design::{self, FOCUS_WIDTH, SpaceScale as _, TypeScale as _, fixed, prose, space};
+use crate::design::{
+    self, FOCUS_WIDTH, SpaceScale as _, TypeScale as _, fixed, prose, radius, space,
+};
 use crate::kagan::controls::control;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::{self, Facts};
@@ -231,9 +233,9 @@ impl Page {
     fn type_section(cx: &mut Context<Self>) -> AnyElement {
         let rows = [
             ("caption", "Caption", "11 px", FontWeight::NORMAL),
-            ("small", "Small", "12 px", FontWeight::NORMAL),
             ("body", "Body", "13 px", FontWeight::NORMAL),
             ("title", "Title", "15 px", FontWeight::SEMIBOLD),
+            ("display", "Display", "28 px", FontWeight::NORMAL),
             (
                 "semibold",
                 "Semibold",
@@ -246,8 +248,8 @@ impl Page {
             let mut sample = div().font_weight(weight).child(label);
             sample = match name {
                 "caption" => sample.type_caption(cx),
-                "small" => sample.type_small(cx),
                 "title" => sample.type_title(cx),
+                "display" => sample.type_display(cx),
                 _ => sample.type_body(cx),
             };
             children.push(control(
@@ -311,6 +313,51 @@ impl Page {
         )
     }
 
+    fn radius_section(cx: &mut Context<Self>) -> AnyElement {
+        let value = radius(cx);
+        let samples = [
+            ("row", "design-radius-row"),
+            ("button", "design-radius-button"),
+            ("card", "design-radius-card"),
+        ];
+        let children: Vec<AnyElement> = samples
+            .into_iter()
+            .map(|(name, id)| {
+                control(
+                    id,
+                    Facts::label(format!("Radius {name}"), format!("{value} px")),
+                    h_flex()
+                        .min_h_row(cx)
+                        .items_center()
+                        .gap_sm(cx)
+                        .child(
+                            div()
+                                .type_caption(cx)
+                                .w(px(design::gallery::LABEL))
+                                .text_color(cx.theme().muted_foreground)
+                                .child(name),
+                        )
+                        .child(
+                            div()
+                                .w(px(design::gallery::SWATCH))
+                                .h_control(cx)
+                                .rounded(px(value))
+                                .border_1()
+                                .border_color(cx.theme().border),
+                        )
+                        .child(div().type_caption(cx).child(format!("{value} px"))),
+                )
+                .into_any_element()
+            })
+            .collect();
+        section(
+            "design-radius",
+            "Radius",
+            v_flex().gap_sm(cx).children(children),
+            cx,
+        )
+    }
+
     // The chat's own prose, at the reading measure, so a heading's weight and the room around it
     // are checked on the page rather than in one thread.
     fn prose_section(cx: &mut Context<Self>) -> AnyElement {
@@ -357,8 +404,9 @@ impl Page {
 
     fn palette_section(cx: &mut Context<Self>) -> AnyElement {
         let palette = design::palette_tokens(cx);
-        let tokens: [(&str, Color); 15] = [
+        let tokens: [(&str, Color); 16] = [
             ("bg", palette.bg),
+            ("sky", palette.sky()),
             ("surface", palette.surface),
             ("raised", palette.raised),
             ("hover", palette.hover.unwrap_or(palette.raised)),
@@ -479,7 +527,7 @@ impl Page {
                     .child(div().type_title(cx).font_semibold().child("Overlay"))
                     .child(
                         div()
-                            .type_small(cx)
+                            .type_caption(cx)
                             .text_color(muted)
                             .child("560 · one layer"),
                     ),
@@ -528,9 +576,9 @@ impl Page {
             .items_center()
             .gap_sm(cx)
             .px_sm(cx)
-            .child(div().type_small(cx).text_color(muted).child("Off"))
+            .child(div().type_caption(cx).text_color(muted).child("Off"))
             .child(design::popover::switch(design::popover::Switch::Off, cx))
-            .child(div().type_small(cx).text_color(muted).child("On"))
+            .child(div().type_caption(cx).text_color(muted).child("On"))
             .child(design::popover::switch(design::popover::Switch::On, cx));
         let menu = design::popover::card(
             "design-popover",
@@ -782,7 +830,7 @@ impl Page {
                             div()
                                 .absolute()
                                 .inset_0()
-                                .rounded(px(crate::theme::radius_sm(cx)))
+                                .rounded(px(crate::theme::radius(cx)))
                                 .border_1()
                                 .border_color(cx.theme().ring),
                         )
@@ -804,7 +852,13 @@ impl Page {
                                 .text_color(cx.theme().muted_foreground)
                                 .child(name),
                         )
-                        .child(div().flex_1().min_w_0().bg(cx.theme().sidebar).child(row)),
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .bg(crate::design::sky(cx))
+                                .child(row),
+                        ),
                 )
                 .into_any_element()
             })
@@ -936,6 +990,7 @@ impl Render for Page {
             .child(Self::type_section(cx))
             .child(Self::prose_section(cx))
             .child(Self::space_section(cx))
+            .child(Self::radius_section(cx))
             .child(Self::palette_section(cx))
             .child(self.buttons_section(cx))
             .child(Self::rows_section(cx))

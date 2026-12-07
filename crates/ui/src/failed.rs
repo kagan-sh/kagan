@@ -59,7 +59,7 @@ impl Render for StartFailed {
             .child(
                 div()
                     .id("start-failed-message")
-                    .type_small(cx)
+                    .type_caption(cx)
                     .child(self.message.clone())
                     .ui_observe_as(Facts {
                         role: Role::Label,

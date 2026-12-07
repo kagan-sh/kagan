@@ -2,6 +2,7 @@
   "name": "Ocean",
   "light": {
     "bg": "#f2f2f2",
+    "sky": "#e9e9e9",
     "surface": "#e7eaf2",
     "raised": "#dae0ef",
     "hover": "#e0e5f0",
@@ -18,6 +19,7 @@
   },
   "dark": {
     "bg": "#0a1238",
+    "sky": "#060c28",
     "surface": "#0f1c57",
     "raised": "#1b2f86",
     "hover": "#152a6f",
@@ -42,16 +44,13 @@
       "xxl": 32
     },
     "radius": {
-      "xs": 2,
-      "sm": 2,
-      "md": 2,
-      "lg": 4
+      "radius": 8
     },
     "type": {
       "caption": 11,
-      "small": 12,
       "body": 13,
       "title": 15,
+      "display": 28,
       "mono": 12
     },
     "row": 26,

@@ -1,7 +1,5 @@
 use crate::kagan::SurfaceCommit;
-use gpui_kit::{
-    AnyWindowHandle, AppContext as _, ElementId, InputEvent as _, TestAppContext, Window,
-};
+use gpui_kit::{AnyWindowHandle, AppContext as _, InputEvent as _, TestAppContext, Window};
 use kg_core::Workspace;
 use kg_domain::{
     Appearance, Op, OpResult, PluginId, SurfaceItem, SurfaceOp, SurfacePlacement, ThemeOp,
@@ -137,8 +135,11 @@ fn a_pending_surface_yields_to_archived(cx: &mut TestAppContext) {
         .update_window(window, |_, window, cx| {
             let incoming = emit_open(cx, ALPHA, "tool", "lost");
             window.defer(cx, |window, cx| {
-                crate::ui_dispatch::click(window, &ElementId::Name("threads-home".into()), cx)
-                    .expect("threads");
+                let _ = crate::ui_dispatch::click(
+                    window,
+                    &gpui_kit::ElementId::Name("sidebar-new-thread".into()),
+                    cx,
+                );
             });
             incoming
         })

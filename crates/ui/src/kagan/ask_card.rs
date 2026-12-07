@@ -165,7 +165,7 @@ pub(super) fn card(
             }
         })
         .w_full()
-        .rounded(px(crate::theme::radius_lg(cx)))
+        .rounded(px(crate::theme::radius(cx)))
         .border_1()
         .border_color(if parts.body.is_focused(window) {
             cx.theme().ring
@@ -197,7 +197,7 @@ fn head(collapsed: bool, parts: &Parts, flip: &Flip, cx: &App) -> AnyElement {
         .track_focus(&parts.header)
         .tab_stop(true)
         .key_context(HEADER)
-        .rounded(px(crate::theme::radius_lg(cx)))
+        .rounded(px(crate::theme::radius(cx)))
         .focus_visible(|row| row.border_1().border_color(cx.theme().ring))
         .on_click({
             let flip = flip.clone();
@@ -216,7 +216,7 @@ fn head(collapsed: bool, parts: &Parts, flip: &Flip, cx: &App) -> AnyElement {
         )
         .child(
             div()
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().foreground)
                 .child("Question"),
         )
@@ -416,7 +416,7 @@ fn row(spot: &Spot, chosen: bool, line: &Line, number: usize, cx: &mut App) -> A
                         .ui_observe_as(Facts::label("Description", description.to_owned()))
                         .w_full()
                         .min_w_0()
-                        .type_small(cx)
+                        .type_caption(cx)
                         .text_color(cx.theme().muted_foreground)
                         .child(description.to_owned())
                 })),

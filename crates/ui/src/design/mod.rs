@@ -2,8 +2,8 @@
 //! view paints. `theme` reads the theme file behind it and is not a second door.
 
 pub(crate) use crate::theme::{
-    FOCUS_WIDTH, SpaceScale, SpaceStep, TypeScale, disabled_ink, fixed, palette_tokens, scrim,
-    space, theme_summary, token_color,
+    FOCUS_WIDTH, SpaceScale, SpaceStep, TypeScale, disabled_ink, fixed, palette_tokens, radius,
+    scrim, sky, space, theme_summary, token_color,
 };
 
 pub(crate) mod choice;
@@ -19,6 +19,17 @@ pub(crate) use icon_button::IconButton;
 pub(crate) use mark::Mark;
 pub(crate) use page::{Empty, PageClose, PageHeader};
 pub(crate) use row::Row;
+
+/// A control's own label at body size, so a kit button never falls back to its 14 pt `text_sm`.
+pub(crate) fn control_label(
+    text: impl Into<gpui_kit::SharedString>,
+    cx: &gpui_kit::App,
+) -> gpui_kit::Div {
+    use gpui_kit::{ParentElement as _, Styled as _};
+    gpui_kit::div()
+        .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+        .child(text.into())
+}
 
 /// A one-line row in a menu or a layer.
 pub(crate) const ROW_ONE_LINE: f32 = 28.;
@@ -41,7 +52,7 @@ pub(crate) mod prose {
     };
 
     use super::{SpaceStep, space};
-    use crate::theme::{radius_md, type_body, type_title};
+    use crate::theme::{radius, type_body, type_title};
 
     /// The widest a line of agent prose runs inside the transcript's column: about 95 characters.
     pub(crate) const MEASURE: f32 = 640.;
@@ -101,7 +112,7 @@ pub(crate) mod prose {
         let body = type_body(cx);
         let above = space(SpaceStep::Lg, cx);
         let below = space(SpaceStep::Sm, cx);
-        let radius = radius_md(cx);
+        let radius = radius(cx);
         let corners = StyleRefinement::default().rounded(px(radius));
         let block = match blocks {
             Blocks::Column(width) => corners.clone().w(px(width)),

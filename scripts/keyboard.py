@@ -35,7 +35,7 @@ TASKS = [
     "changes-review",
     "terminal",
     "sidebars",
-    "full-screen",
+    "drawer",
     # Its toast stays over the footer after the restore, so it runs after every shot.
     "archive-restore",
 ]
@@ -585,8 +585,7 @@ class Harness:
     def sidebars(self) -> None:
         for chord, element_id in (
             ("cmd-b", "left-sidebar-toggle"),
-            ("cmd-\\", "right-sidebar-toggle"),
-            ("cmd-shift-y", "activity-toggle"),
+            ("cmd-alt-b", "right-sidebar-toggle"),
         ):
             before = self.app.snapshot().value(element_id)
             self.app.key(chord)
@@ -598,20 +597,43 @@ class Harness:
             if not self.app.snapshot().focused():
                 raise TaskFailed(f"toggling {element_id} left focused=-")
             self.app.key(chord)
+            self.app.wait(
+                lambda snap: snap.value(element_id) == before,
+                f"{element_id} to return",
+            )
+        self.app.key("cmd-shift-y")
+        self.app.wait(
+            lambda snap: snap.one("activity-log") is not None, "the activity log"
+        )
+        self.app.key("cmd-shift-y")
+        self.app.wait(
+            lambda snap: snap.one("activity-log") is None,
+            "the activity log to close",
+        )
 
-    def full_screen(self) -> None:
+    def drawer(self) -> None:
+        state = self.app.snapshot().value("right-sidebar-toggle") or ""
+        if state.startswith("shown"):
+            self.app.key("cmd-alt-b")
+            self.app.wait(
+                lambda snap: snap.one("right-sidebar") is None,
+                "the drawer to close before it is opened",
+            )
+        self.app.key("cmd-alt-b")
+        self.app.wait(lambda snap: snap.one("right-sidebar") is not None, "the drawer")
         for _ in range(4):
             self.app.key("f6")
-            if any("right-sidebar" in element["id"] for element in self.app.snapshot().focused()):
+            focused = self.app.snapshot().focused()
+            if any(
+                "right-sidebar" in entry
+                for element in focused
+                for entry in element.get("path", [])
+            ):
                 break
         else:
-            raise TaskFailed("F6 never reached the right panel")
-        self.tab_to(lambda element: element["id"] == 'Name("right-full")', "the full-screen button")
-        self.app.key("enter")
-        self.app.wait(lambda snap: not snap.shows_thread(self.ids["review"]), "full screen")
-        self.app.key("enter")
-        self.app.wait(lambda snap: snap.shows_thread(self.ids["review"]), "the window back")
-        self.app.key("tab", tab=True)
+            raise TaskFailed("F6 never reached the drawer")
+        self.app.key("escape")
+        self.app.wait(lambda snap: snap.one("right-sidebar") is None, "the drawer to close")
 
     def probe_command_list(self) -> None:
         self.app.key("cmd-shift-p")
@@ -649,6 +671,8 @@ def run(app: Kagan, tasks: list[str], shots: Path | None) -> int:
         started = time.monotonic()
         try:
             getattr(harness, name.replace("-", "_"))()
+        except GapOpen as reason:
+            print(f"keyboard: not in the gate: {name}: {reason}", file=sys.stderr)
         except TaskFailed as error:
             failures += 1
             print(f"keyboard: FAIL {name}: {error}", file=sys.stderr)

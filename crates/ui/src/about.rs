@@ -168,7 +168,7 @@ impl AboutWindow {
                 Button::new(SharedString::from(format!("{id}-button")))
                     .link()
                     .accessibility_label(name)
-                    .child(div().type_small(cx).child(name))
+                    .child(div().type_caption(cx).child(name))
                     .on_click({
                         let target = target.clone();
                         move |_, _, cx| cx.open_url(&target)
@@ -224,7 +224,7 @@ impl AboutWindow {
                         Button::new("about-copy-button")
                             .link()
                             .accessibility_label("Copy diagnostics")
-                            .child(div().type_small(cx).child(copy_label))
+                            .child(div().type_caption(cx).child(copy_label))
                             .on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
                     )
                     .ui_observe_as(Facts {
@@ -280,7 +280,7 @@ impl Render for AboutWindow {
                 div()
                     .id("about-tagline")
                     .mt_3()
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(theme.muted_foreground)
                     .child(TAGLINE)
                     .ui_observe_as(label(TAGLINE)),
@@ -290,7 +290,7 @@ impl Render for AboutWindow {
                     .id("about-links")
                     .mt_5()
                     .gap_2()
-                    .type_small(cx)
+                    .type_caption(cx)
                     .child(Self::link("about-github", "GitHub", REPO.into(), cx))
                     .child(separator())
                     .child(Self::link("about-docs", "Docs", DOCS.into(), cx))

@@ -177,7 +177,7 @@ fn git_facts(git: &GitDetails, cx: &App) -> AnyElement {
             })
             .gap_2()
             .min_w_0()
-            .type_small(cx)
+            .type_caption(cx)
             .child(
                 div()
                     .flex_none()

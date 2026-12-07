@@ -255,7 +255,7 @@ impl Render for RulesEditor {
                         .small(),
                 ),
             )
-            .child(div().type_small(cx).text_color(muted).child(PROGRAMS))
+            .child(div().type_caption(cx).text_color(muted).child(PROGRAMS))
             .child(
                 h_flex()
                     .gap(px(space(SpaceStep::Sm, cx)))
@@ -266,7 +266,7 @@ impl Render for RulesEditor {
                             .id("agent-rules-status")
                             .ui_container()
                             .aria_label(status.clone())
-                            .type_small(cx)
+                            .type_caption(cx)
                             .text_color(status_color)
                             .child(status),
                     )
@@ -278,7 +278,7 @@ impl Render for RulesEditor {
                         .id("agent-rules-notice")
                         .ui_container()
                         .aria_label(notice.clone())
-                        .type_small(cx)
+                        .type_caption(cx)
                         .text_color(muted)
                         .child(notice),
                 )

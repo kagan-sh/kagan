@@ -271,8 +271,8 @@ pub(super) fn config(file: &ThemeFile, mode: ThemeMode, families: &Families) -> 
     config.mono_font_size = Some(f32::from(file.look.type_sizes.mono));
     config.font_family = Some(families.ui.clone());
     config.mono_font_family = Some(families.mono.clone());
-    config.radius = Some(usize::from(file.look.radius.md));
-    config.radius_lg = Some(usize::from(file.look.radius.lg));
+    config.radius = Some(usize::from(file.look.radius.radius));
+    config.radius_lg = Some(usize::from(file.look.radius.radius));
     config.shadow = Some(false);
     config.highlight = Some(highlight);
     config.colors = colors;

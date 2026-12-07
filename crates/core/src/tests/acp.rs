@@ -1990,7 +1990,7 @@ async fn acp_quit_leaves_the_turn_to_resume(cx: &mut TestAppContext) {
     )
     .await;
     let quitting = cx.update(Workspace::stop_for_quit);
-    finish_quit(cx, &id, quitting).await;
+    finish_quit(cx, quitting).await;
     assert_quit_leaves_the_turn(&kinds_of(&id, cx).await);
     let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
     assert!(
@@ -2032,7 +2032,7 @@ async fn a_quit_while_a_tool_runs_closes_the_turn_at_the_next_open(cx: &mut Test
     )
     .await;
     let quitting = cx.update(Workspace::stop_for_quit);
-    finish_quit(cx, &id, quitting).await;
+    finish_quit(cx, quitting).await;
     assert_quit_leaves_the_turn(&kinds_of(&id, cx).await);
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(60));
@@ -2156,7 +2156,7 @@ async fn a_parent_hears_a_child_was_interrupted_by_a_restart(cx: &mut TestAppCon
     )
     .await;
     let quitting = cx.update(Workspace::stop_for_quit);
-    finish_quit(cx, &started.id, quitting).await;
+    finish_quit(cx, quitting).await;
     let fixture = fixture.restart(cx, |_| {}).await;
     wait_for_status(&started.id, ThreadStatus::Active, cx).await;
     let heard = events(&parent, cx).await.into_iter().any(|event| {

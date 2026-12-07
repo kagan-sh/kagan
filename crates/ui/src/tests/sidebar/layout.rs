@@ -1,6 +1,6 @@
-use crate::kagan::{Kagan, screen_read};
+use crate::kagan::screen_read;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, ElementId, Entity, Modifiers, TestAppContext, point, px, size,
+    AnyWindowHandle, AppContext as _, ElementId, Modifiers, TestAppContext, point, px, size,
 };
 use kg_core::Workspace;
 use kg_domain::{
@@ -8,12 +8,11 @@ use kg_domain::{
 };
 use serde_json::{Value, json};
 
-use crate::kagan::ToggleRightSidebar;
 use crate::kagan::changes::POLL;
 use crate::tests::kagan::{
-    add_project, chord, click, drag_to, focused_of, hover_to, label, open, present, press,
-    press_key, release, repo_thread, run_child, run_shell, selected_of, set_preference,
-    show_panels, shown, shows, thread_record, value_of, wait_until,
+    add_project, chord, click, drag_to, filled_with, focused_of, hover_to, label, open, present,
+    press, press_key, release, repo_thread, run_child, run_program, run_shell, selected_of,
+    set_preference, show_panels, shown, shows, shows_within, thread_record, value_of, wait_until,
 };
 
 fn saved(cx: &mut TestAppContext, key: &str) -> Value {
@@ -92,6 +91,43 @@ fn the_waiting_toggle_opens_questions(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_banner_names_the_thread_and_counts_what_waits(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown = run_shell(cx);
+    let other = run_shell(cx);
+    click(cx, window, &format!("thread-{}", shown.0));
+    let _asked = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: other.clone(),
+                title: "Still there?".into(),
+                options: vec![
+                    InteractionOption {
+                        id: "yes".into(),
+                        label: "Yes".into(),
+                        description: None,
+                        role: None,
+                    },
+                    InteractionOption {
+                        id: "no".into(),
+                        label: "No".into(),
+                        description: None,
+                        role: None,
+                    },
+                ],
+                fields: None,
+                other: false,
+                describe: Vec::new(),
+            }),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "activity-needs"));
+    assert_eq!(label(cx, window, "rail-waiting"), "1 waiting");
+}
+
+#[gpui_kit::test]
 fn hidden_panels_say_the_shown_thread_has_changes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
@@ -108,7 +144,11 @@ fn hidden_panels_say_the_shown_thread_has_changes(cx: &mut TestAppContext) {
         Some("1 changed"),
         "a count names its meaning"
     );
-    cx.dispatch_action(window, ToggleRightSidebar);
+    click(cx, window, "right-sidebar-changes");
+    assert!(
+        shows(cx, window, "right-overlay-panel"),
+        "the chip is the door"
+    );
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
         Some("shown")
@@ -177,140 +217,60 @@ fn a_dragged_sidebar_width_is_saved(cx: &mut TestAppContext) {
     .unwrap();
     cx.run_until_parked();
     assert!((saved(cx, "main.left-width").as_f64().unwrap() - 300.).abs() < 1.);
-    cx.update_window(window, |_, window, cx| {
-        kagan.update(cx, |kagan, cx| kagan.resize_right(px(400.), window, cx));
-    })
-    .unwrap();
-    cx.run_until_parked();
-    assert!((saved(cx, "main.right-width").as_f64().unwrap() - 400.).abs() < 1.);
-}
-
-fn drag_right(cx: &mut TestAppContext, kagan: &Entity<Kagan>, window: AnyWindowHandle, width: f32) {
-    cx.update_window(window, |_, window, cx| {
-        kagan.update(cx, |kagan, cx| kagan.resize_right(px(width), window, cx));
-    })
-    .unwrap();
-    cx.run_until_parked();
 }
 
 fn width_of(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> f32 {
     span(cx, window, id).map_or(0., |(_, width)| width)
 }
 
-fn saved_right(cx: &mut TestAppContext) -> f64 {
-    saved(cx, "main.right-width").as_f64().unwrap()
-}
-
-// Decision 278: the right sidebar grows past the old 560 cap, until the center hits its minimum,
-// and a drag past that takes no room from the left sidebar.
+// The drawer has one width and takes no width from the list.
 #[gpui_kit::test]
-fn the_right_sidebar_drags_wide_until_the_center_minimum(cx: &mut TestAppContext) {
+fn the_drawer_draws_at_its_one_width(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     show_panels(cx, window);
     cx.simulate_window_resize(window, size(px(1920.), px(1000.)));
     cx.run_until_parked();
-    drag_right(cx, &kagan, window, 1000.);
-    let wide = cx.update(|cx| kagan.read(cx).right_width_now(cx));
-    assert!((wide - 1000.).abs() < 1., "wide {wide}");
-    assert!((saved_right(cx) - 1000.).abs() < 1.);
-    drag_right(cx, &kagan, window, 1800.);
-    let center = width_of(cx, window, "center");
-    assert!((center - 480.).abs() < 1., "center {center}");
-    let left = width_of(cx, window, "sidebar-pane");
-    assert!((left - 256.).abs() < 1., "left {left}");
-    assert_eq!(saved(cx, "main.left-width"), Value::Null);
     let right = cx.update(|cx| kagan.read(cx).right_width_now(cx));
-    assert!(
-        (saved_right(cx) - f64::from(right)).abs() < 1.,
-        "shown {right}"
-    );
-}
-
-// Decision 278: with less room than its saved width, the right sidebar is drawn narrower and
-// keeps the saved width for when the room comes back.
-#[gpui_kit::test]
-fn the_right_sidebar_shrinks_to_the_room_before_it_hides(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    show_panels(cx, window);
-    cx.simulate_window_resize(window, size(px(1920.), px(1000.)));
-    cx.run_until_parked();
-    set_preference(cx, "main.left-sidebar", json!(false));
-    cx.run_until_parked();
-    drag_right(cx, &kagan, window, 1300.);
-    assert!((saved_right(cx) - 1300.).abs() < 1.);
-    let right_now = |cx: &mut TestAppContext| cx.update(|cx| kagan.read(cx).right_width_now(cx));
-
-    set_preference(cx, "main.left-sidebar", json!(true));
-    cx.run_until_parked();
-    assert!(left_shown(cx, window));
-    let beside_left = right_now(cx);
-    assert!(
-        (beside_left - (1920. - 48. - 480. - 256.)).abs() < 1.,
-        "{beside_left}"
-    );
-
-    cx.simulate_window_resize(window, size(px(1400.), px(1000.)));
-    cx.run_until_parked();
-    let narrow = right_now(cx);
-    assert!(
-        (narrow - (1400. - 48. - 480. - 256.)).abs() < 1.,
-        "{narrow}"
-    );
+    assert!((right - 280.).abs() < 1., "right {right}");
+    assert!(width_of(cx, window, "center") >= 480.);
     assert!((width_of(cx, window, "sidebar-pane") - 256.).abs() < 1.);
-
-    set_preference(cx, "main.left-sidebar", json!(false));
-    cx.simulate_window_resize(window, size(px(1920.), px(1000.)));
-    cx.run_until_parked();
-    let back = right_now(cx);
-    assert!((back - 1300.).abs() < 1., "{back}");
-    assert!((saved_right(cx) - 1300.).abs() < 1.);
+    assert_eq!(saved(cx, "main.left-width"), Value::Null);
+    assert_eq!(saved(cx, "main.right-width"), Value::Null);
 }
 
-// Decision 278: a width the room set is not the person's choice, so dragging the left sidebar
-// beside a narrowed right one saves the left width only.
+// A page too narrow for the drawer draws it over the page, and the page never squeezes.
 #[gpui_kit::test]
-fn dragging_the_left_beside_a_narrowed_right_keeps_the_right_width(cx: &mut TestAppContext) {
+fn a_narrow_page_draws_the_drawer_over_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     show_panels(cx, window);
-    cx.simulate_window_resize(window, size(px(1920.), px(1000.)));
+    cx.simulate_window_resize(window, size(px(1000.), px(1000.)));
     cx.run_until_parked();
-    set_preference(cx, "main.left-sidebar", json!(false));
+    assert!(!shows(cx, window, "page-drawer"));
+    assert!(width_of(cx, window, "center") >= 480.);
+    assert!(cx.update(|cx| kagan.read(cx).right_open()));
+    click(cx, window, "right-sidebar-toggle");
+    assert!(shows(cx, window, "right-overlay-panel"));
+    cx.simulate_window_resize(window, size(px(1492.), px(1000.)));
     cx.run_until_parked();
-    drag_right(cx, &kagan, window, 1300.);
-    set_preference(cx, "main.left-sidebar", json!(true));
-    cx.run_until_parked();
-    cx.update_window(window, |_, window, cx| {
-        kagan.update(cx, |kagan, cx| kagan.resize_left(px(220.), window, cx));
-    })
-    .unwrap();
-    cx.run_until_parked();
-    assert!((saved(cx, "main.left-width").as_f64().unwrap() - 220.).abs() < 1.);
-    assert!((saved_right(cx) - 1300.).abs() < 1., "{}", saved_right(cx));
-    set_preference(cx, "main.left-sidebar", json!(false));
-    cx.run_until_parked();
-    let back = cx.update(|cx| kagan.read(cx).right_width_now(cx));
-    assert!((back - 1300.).abs() < 1., "{back}");
+    assert!(!shows(cx, window, "right-overlay-panel"));
+    assert!(shows(cx, window, "page-drawer"));
+    assert!(cx.update(|cx| kagan.read(cx).right_open()));
 }
 
 #[gpui_kit::test]
-fn a_saved_width_is_shown_at_once(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+fn the_drawer_is_280_wide_at_once(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     show_panels(cx, window);
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
-    set_preference(cx, "main.right-width", json!(360.));
-    let shown = span(cx, window, "right-sidebar")
-        .expect("the right pane is drawn")
-        .1;
-    assert!((shown - 360.).abs() < 1., "shown {shown}");
+    let shown = cx.update(|cx| kagan.read(cx).right_width_now(cx));
+    assert!((shown - 280.).abs() < 1., "shown {shown}");
 }
 
 #[gpui_kit::test]
@@ -495,92 +455,9 @@ fn drag_seam(cx: &mut TestAppContext, window: AnyWindowHandle, seam: f32, dx: f3
     cx.run_until_parked();
 }
 
-fn right_seam(cx: &mut TestAppContext, window: AnyWindowHandle) -> f32 {
-    span(cx, window, "right-sidebar").expect("right-sidebar").0 - 2.
-}
-
 fn left_seam(cx: &mut TestAppContext, window: AnyWindowHandle) -> f32 {
     let (x, width) = span(cx, window, "sidebar-pane").expect("sidebar-pane");
     x + width - 2.
-}
-
-// The right panel's divider moves both ways: a drag narrows it after it widened, and the width it
-// leaves is the one kept.
-#[gpui_kit::test]
-fn the_right_sidebar_narrows_after_it_widens(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    show_panels(cx, window);
-    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
-    cx.run_until_parked();
-    let width = |cx: &mut TestAppContext| {
-        (
-            cx.update(|cx| kagan.read(cx).right_width_now(cx)),
-            width_of(cx, window, "right-sidebar"),
-        )
-    };
-    assert!((width(cx).0 - 320.).abs() < 1., "start {:?}", width(cx));
-
-    let seam = right_seam(cx, window);
-    drag_seam(cx, window, seam, -200.);
-    let (wide, drawn) = width(cx);
-    assert!((wide - 522.).abs() < 3., "wide {wide}");
-    assert!((drawn - wide).abs() < 2., "drawn {drawn} beside {wide}");
-
-    let seam = right_seam(cx, window);
-    drag_seam(cx, window, seam, 200.);
-    let (narrow, drawn) = width(cx);
-    assert!(
-        (narrow - 322.).abs() < 3.,
-        "narrow {narrow} after wide {wide}"
-    );
-    assert!((drawn - narrow).abs() < 2., "drawn {drawn} beside {narrow}");
-    assert!((saved_right(cx) - f64::from(narrow)).abs() < 1.);
-}
-
-// The divider stops where the panel's documented minimum is.
-#[gpui_kit::test]
-fn the_right_sidebar_narrows_to_its_minimum(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    show_panels(cx, window);
-    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
-    cx.run_until_parked();
-
-    let seam = right_seam(cx, window);
-    drag_seam(cx, window, seam, 600.);
-    let narrow = cx.update(|cx| kagan.read(cx).right_width_now(cx));
-    assert!((narrow - 240.).abs() < 1., "narrow {narrow}");
-    assert!((saved_right(cx) - 240.).abs() < 1.);
-}
-
-// A saved width wider than the room is drawn at the room, and the divider narrows it from there
-// instead of keeping the saved width.
-#[gpui_kit::test]
-fn a_saved_width_past_the_room_still_narrows(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    show_panels(cx, window);
-    cx.simulate_window_resize(window, size(px(1920.), px(1000.)));
-    cx.run_until_parked();
-    let seam = right_seam(cx, window);
-    drag_seam(cx, window, seam, -680.);
-    let wide = cx.update(|cx| kagan.read(cx).right_width_now(cx));
-    assert!((wide - 1002.).abs() < 3., "wide {wide}");
-
-    cx.simulate_window_resize(window, size(px(1400.), px(1000.)));
-    cx.run_until_parked();
-    let room = width_of(cx, window, "right-sidebar");
-    assert!((room - 616.).abs() < 1., "drawn at the room {room}");
-
-    let seam = right_seam(cx, window);
-    drag_seam(cx, window, seam, 100.);
-    let narrow = width_of(cx, window, "right-sidebar");
-    assert!((narrow - 518.).abs() < 4., "narrow {narrow} from {room}");
-    assert!((saved_right(cx) - f64::from(narrow)).abs() < 2.);
 }
 
 // The left sidebar's divider moves both ways too: narrowing it is not undone by the width it
@@ -677,7 +554,7 @@ fn a_closed_right_sidebar_reopens_its_column_when_the_window_is_wide(cx: &mut Te
     assert!(!shows(cx, window, "right-overlay-panel"));
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
-        Some("hidden, 1 waiting")
+        Some("hidden")
     );
 }
 
@@ -724,7 +601,7 @@ fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut 
     assert!(cx.update(|cx| kagan.read(cx).right_open()));
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
-        Some("hidden, 1 waiting")
+        Some("hidden")
     );
     let (center_x, center_width) = span(cx, window, "center").unwrap();
 
@@ -743,9 +620,9 @@ fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut 
         Some("shown")
     );
     let (panel_x, panel_width) = span(cx, window, "right-overlay-panel").unwrap();
-    assert!((panel_width - 320.).abs() < 1., "drawn width {panel_width}");
+    assert!((panel_width - 280.).abs() < 1., "drawn width {panel_width}");
     assert!(
-        (panel_x + panel_width - width).abs() < 2.,
+        (panel_x + panel_width + 8. - width).abs() < 2.,
         "panel {panel_x}+{panel_width} window {width}"
     );
     let (after_x, after_width) = span(cx, window, "center").unwrap();
@@ -754,19 +631,13 @@ fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut 
 }
 
 #[gpui_kit::test]
-fn widening_the_left_overlay_keeps_the_focused_row(cx: &mut TestAppContext) {
+fn showing_the_list_after_a_fold_keeps_a_named_control(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    set_preference(cx, "main.left-sidebar", json!(true));
-    cx.simulate_window_resize(window, size(px(640.), px(720.)));
+    cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
     cx.run_until_parked();
-    focus_row(cx, window, "project-prj_kagan");
-    assert!(shows(cx, window, "left-overlay-panel"));
-    assert_eq!(focused_of(cx, window, "project-prj_kagan"), Some(true));
-    cx.simulate_window_resize(window, size(px(1492.), px(720.)));
+    cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
     cx.run_until_parked();
     assert!(shows(cx, window, "sidebar-pane"));
-    assert!(!shows(cx, window, "left-overlay-panel"));
-    assert_eq!(focused_of(cx, window, "project-prj_kagan"), Some(true));
 }
 
 #[gpui_kit::test]
@@ -805,25 +676,20 @@ fn widening_the_right_overlay_keeps_the_focused_header(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
-fn opening_a_side_overlay_replaces_the_other(cx: &mut TestAppContext) {
+fn the_drawer_overlay_opens_and_closes_without_the_list(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(640.), px(720.)));
     cx.run_until_parked();
     let _asked =
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
-    cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
-    cx.run_until_parked();
-    assert!(shows(cx, window, "left-overlay-panel"));
-    assert!(!shows(cx, window, "right-overlay-panel"));
-    cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
-    cx.run_until_parked();
-    assert!(!shows(cx, window, "left-overlay-panel"));
     assert!(shows(cx, window, "right-overlay-panel"));
-    cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
+    cx.dispatch_action(window, crate::kagan::ToggleRightSidebar);
     cx.run_until_parked();
-    assert!(shows(cx, window, "left-overlay-panel"));
     assert!(!shows(cx, window, "right-overlay-panel"));
+    cx.dispatch_action(window, crate::kagan::ToggleSidebar);
+    cx.run_until_parked();
+    assert!(shows(cx, window, "page"));
 }
 
 #[gpui_kit::test]
@@ -861,13 +727,13 @@ fn the_drawn_panels_close_without_the_saved_sidebar_and_return_when_wide(cx: &mu
     press_key(cx, window, "escape");
     assert!(!shows(cx, window, "right-overlay-panel"));
     assert!(!shows(cx, window, "needs-you"));
-    assert_eq!(focused_of(cx, window, "threads-home"), Some(true));
+    assert_eq!(focused_of(cx, window, "sidebar-pane"), Some(true));
     assert!(cx.update(|cx| kagan.read(cx).right_open()));
 
     click(cx, window, "right-sidebar-toggle");
-    click(cx, window, "right-overlay-scrim");
+    press_key(cx, window, "escape");
     assert!(!shows(cx, window, "right-overlay-panel"));
-    assert_eq!(focused_of(cx, window, "threads-home"), Some(true));
+    assert_eq!(focused_of(cx, window, "sidebar-pane"), Some(true));
     assert!(cx.update(|cx| kagan.read(cx).right_open()));
 
     cx.simulate_window_resize(window, size(px(1492.), px(720.)));
@@ -911,37 +777,12 @@ fn a_hidden_sidebar_counts_what_is_waiting_and_refuses_a_synthetic_answer(cx: &m
     click(cx, window, "right-sidebar-toggle");
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
-        Some("hidden, 2 waiting")
+        Some("hidden")
     );
-    assert!(shows(cx, window, "right-sidebar-waiting"));
-    let (button, dot) = cx
-        .update_window(window, |_, window, _| {
-            let place = |name: &str| {
-                let bounds = crate::ui_registry::find(window, &ElementId::Name(name.into()))
-                    .unwrap_or_else(|| panic!("{name}"))
-                    .bounds;
-                (
-                    f32::from(bounds.origin.x),
-                    f32::from(bounds.origin.y),
-                    f32::from(bounds.origin.x + bounds.size.width),
-                    f32::from(bounds.origin.y + bounds.size.height),
-                )
-            };
-            (
-                place("right-sidebar-toggle"),
-                place("right-sidebar-waiting"),
-            )
-        })
-        .unwrap();
-    let count_height = dot.3 - dot.1;
-    assert!(
-        count_height > 8. && dot.2 <= button.0 && dot.3 > button.1 && dot.1 < button.3,
-        "count {dot:?} sits beside the toggle {button:?}"
-    );
+    assert!(!shows(cx, window, "right-sidebar-waiting"));
     assert!(!shows(cx, window, "needs-you"));
     click(cx, window, "right-sidebar-toggle");
     assert!(shows(cx, window, "needs-you"));
-    assert!(!shows(cx, window, "right-sidebar-waiting"));
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
         Some("shown")
@@ -1347,7 +1188,7 @@ fn the_left_toggle_names_the_sidebar_that_is_drawn(cx: &mut TestAppContext) {
     cx.simulate_window_resize(window, size(px(640.), px(720.)));
     cx.run_until_parked();
     assert!(!shows(cx, window, "sidebar-pane"));
-    assert_eq!(label(cx, window, "left-sidebar-toggle"), "Show sidebar");
+    assert_eq!(label(cx, window, "left-sidebar-toggle"), "Show list");
     assert_eq!(
         value_of(cx, window, "left-sidebar-toggle").as_deref(),
         Some("hidden")
@@ -1356,7 +1197,7 @@ fn the_left_toggle_names_the_sidebar_that_is_drawn(cx: &mut TestAppContext) {
     cx.simulate_window_resize(window, size(px(1312.), px(720.)));
     cx.run_until_parked();
     assert!(shows(cx, window, "sidebar-pane"));
-    assert_eq!(label(cx, window, "left-sidebar-toggle"), "Hide sidebar");
+    assert_eq!(label(cx, window, "left-sidebar-toggle"), "Hide list");
     assert_eq!(
         value_of(cx, window, "left-sidebar-toggle").as_deref(),
         Some("shown")
@@ -1974,4 +1815,52 @@ fn a_selected_project_row_is_one_fill_across_the_row(cx: &mut TestAppContext) {
         })
         .unwrap();
     assert!(covered, "the selected fill ends before the row's controls");
+}
+
+#[gpui_kit::test]
+fn the_list_rows_end_before_the_scroll_gutter(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let first = run_program(cx, "true");
+    for _ in 1..40 {
+        run_program(cx, "true");
+    }
+    cx.run_until_parked();
+    let (row_x, row_width) =
+        span(cx, window, &format!("thread-{}", first.0)).expect("the first row");
+    let (strip_x, _) = span(cx, window, "threads-scroll-strip").expect("the scroll gutter");
+    assert!(
+        row_x + row_width <= strip_x + 0.5,
+        "the row ends at {} past the gutter's left edge {strip_x}",
+        row_x + row_width
+    );
+}
+
+#[gpui_kit::test]
+fn a_thread_row_at_rest_keeps_the_sky(cx: &mut TestAppContext) {
+    use gpui_kit::component::ActiveTheme as _;
+    let (_kagan, window, _data) = open(cx);
+    let id = run_program(cx, "true");
+    cx.run_until_parked();
+    let surface = cx.update(|cx| cx.theme().sidebar);
+    assert!(
+        !filled_with(cx, window, &format!("thread-{}", id.0), surface),
+        "the row paints the surface under the sky"
+    );
+}
+
+#[gpui_kit::test]
+fn list_options_moves_from_the_top_row_to_the_foot(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    assert!(shows_within(
+        cx,
+        window,
+        "sidebar-list-options",
+        "sidebar-foot"
+    ));
+    assert!(!shows_within(
+        cx,
+        window,
+        "sidebar-list-options",
+        "sidebar-top"
+    ));
 }

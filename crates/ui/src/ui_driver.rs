@@ -34,6 +34,9 @@ pub(crate) fn install(cx: &mut App) {
                 )
             }
             UiJob::Op(op) => cx.spawn(async move |cx| drive(op, cx)),
+            UiJob::Surface(op) if op.act().is_some() => {
+                cx.spawn(async move |cx| crate::kagan::web_panel::agent::run(op, cx).await)
+            }
             UiJob::Surface(op) => cx.spawn(async move |cx| drive_surface(op, cx)),
         }));
     });

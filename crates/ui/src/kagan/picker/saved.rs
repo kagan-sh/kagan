@@ -159,7 +159,7 @@ pub(super) fn notice(text: SharedString, cx: &gpui_kit::App) -> impl IntoElement
     div()
         .id("saved-program-notice")
         .ui_container()
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(cx.theme().danger)
         .aria_label(text.clone())
         .child(text)

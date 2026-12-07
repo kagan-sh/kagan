@@ -188,7 +188,7 @@ fn selecting_a_thread_leaves_settings(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| kagan.read(cx).shown_thread(cx)), Some(id));
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
-        Some("hidden, 1 waiting"),
+        Some("hidden"),
         "the question waits in that thread's own panel"
     );
 }

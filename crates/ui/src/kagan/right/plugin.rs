@@ -1,4 +1,4 @@
-use crate::theme::{SpaceStep, TypeScale as _, radius_sm, space};
+use crate::theme::{SpaceStep, TypeScale as _, radius, space};
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
@@ -83,14 +83,14 @@ fn failed_plugin(
         .track_focus(&focus)
         .tab_stop(true)
         .key_context("PluginRow")
-        .rounded(px(radius_sm(cx)))
+        .rounded(px(radius(cx)))
         .focus(|card| card.border_1().border_color(cx.theme().ring))
         .flex_col()
         .gap(px(space(SpaceStep::Xs, cx)))
         .child(div().type_body(cx).child(format!("Could not show {title}")))
         .child(
             div()
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(reason),
         );
@@ -131,7 +131,7 @@ fn failed_plugin(
                     value: Some(error.to_owned().into()),
                     ..Facts::button("Error")
                 })
-                .type_small(cx)
+                .type_caption(cx)
                 .child(error.to_owned()),
         );
     }

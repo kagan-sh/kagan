@@ -10,7 +10,6 @@ use gpui_kit::{
 use kg_core::Workspace;
 use kg_domain::{PluginId, Project, ProjectId, ProjectKind, Thread, ThreadId};
 
-mod brand_menu;
 mod menu;
 mod options;
 mod order;
@@ -97,7 +96,6 @@ pub(super) struct Shows {
     pub(super) tool: Option<PluginId>,
     pub(super) pages: Pages,
     pub(super) in_settings: bool,
-    pub(super) waiting: Option<usize>,
 }
 
 pub(super) fn surface_event(page: bool, selected: bool, open: &OpenSurface) -> Event {
@@ -116,7 +114,6 @@ pub(super) struct Sidebar {
     closed: BTreeSet<ProjectId>,
     closed_threads: BTreeSet<ThreadId>,
     focus: FocusHandle,
-    rail_focus: FocusHandle,
     thread_scroll: ScrollHandle,
     scroll_thread: Option<String>,
     // The left tool row to focus after its body closes, when that row is still shown.
@@ -131,8 +128,6 @@ pub(super) struct Sidebar {
     pub(super) rail_menu: Option<(Entity<PopupMenu>, Subscription, String)>,
     list_focus: FocusHandle,
     list_menu: Option<(Entity<PopupMenu>, Subscription)>,
-    brand_focus: FocusHandle,
-    brand_menu: Option<(Entity<PopupMenu>, Subscription)>,
     drag: Option<ProjectId>,
     drop: Option<(ProjectId, Place)>,
     drag_keys: Option<Subscription>,
@@ -150,7 +145,6 @@ impl Sidebar {
             closed: BTreeSet::new(),
             closed_threads: BTreeSet::new(),
             focus: cx.focus_handle(),
-            rail_focus: cx.focus_handle(),
             thread_scroll: ScrollHandle::default(),
             scroll_thread: None,
             return_tool: None,
@@ -162,8 +156,6 @@ impl Sidebar {
             rail_menu: None,
             list_focus: cx.focus_handle().tab_stop(true),
             list_menu: None,
-            brand_focus: cx.focus_handle().tab_stop(true),
-            brand_menu: None,
             drag: None,
             drop: None,
             usage: cx.new(|_| crate::kagan::usage::Usage::default()),
@@ -213,7 +205,6 @@ impl Sidebar {
     /// Whether the keyboard is anywhere in this list: its own focus, the rail, or one of its rows.
     pub(super) fn holds_focus(&self, window: &Window, cx: &App) -> bool {
         self.focus.contains_focused(window, cx)
-            || self.rail_focus.contains_focused(window, cx)
             || self
                 .row_focus
                 .values()
@@ -224,8 +215,12 @@ impl Sidebar {
         self.row_focus.get(id)
     }
 
-    pub(super) fn remember_row(&mut self, id: &str, focus: FocusHandle) {
-        self.row_focus.insert(id.to_owned(), focus);
+    pub(super) fn row_for_focus(&self, focus: Option<&FocusHandle>) -> Option<String> {
+        let focus = focus?;
+        self.row_focus
+            .iter()
+            .find(|(_, handle)| *handle == focus)
+            .map(|(id, _)| id.clone())
     }
 
     pub(super) fn set_return_tool(&mut self, row: Option<String>) {
@@ -498,8 +493,9 @@ pub(in crate::kagan) use marks::{parent_suffixes, project_name};
 
 use list::{sidebar_rows, thread_scroll_index};
 
+pub(in crate::kagan) use list::Shell;
 pub(super) use list::list;
-pub(super) use rail::{archived_footer, rail};
+pub(super) use rail::archived_footer;
 #[cfg(test)]
 mod options_test;
 #[cfg(test)]

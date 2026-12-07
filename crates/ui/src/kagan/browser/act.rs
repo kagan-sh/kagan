@@ -1,4 +1,4 @@
-use kg_domain::BrowserOp;
+use kg_domain::PageAction;
 
 // A file input is refused before any event, because it would open the person's chooser.
 pub(super) const FILE_REFUSAL: &str = "a page cannot choose a file; the person uploads it";
@@ -51,15 +51,14 @@ fn quoted(text: &str) -> String {
     serde_json::Value::String(text.to_owned()).to_string()
 }
 
-pub(super) fn script(op: &BrowserOp) -> Result<String, String> {
-    Ok(match op {
-        BrowserOp::Click { ref_id, .. } => click(*ref_id),
-        BrowserOp::Fill { ref_id, text, .. } => fill(*ref_id, text.as_deref().unwrap_or_default()),
-        BrowserOp::Type { text, .. } => type_text(text),
-        BrowserOp::Press { key, .. } => press(key)?,
-        BrowserOp::Select { ref_id, option, .. } => select(*ref_id, option),
-        BrowserOp::Scroll { dy, .. } => scroll(*dy),
-        _ => return Err("this browser verb does not act on the page".into()),
+pub(crate) fn script(action: &PageAction<'_>) -> Result<String, String> {
+    Ok(match action {
+        PageAction::Click { ref_id } => click(*ref_id),
+        PageAction::Fill { ref_id, text } => fill(*ref_id, text),
+        PageAction::Type { text } => type_text(text),
+        PageAction::Press { key } => press(key)?,
+        PageAction::Select { ref_id, option } => select(*ref_id, option),
+        PageAction::Scroll { dy } => scroll(*dy),
     })
 }
 

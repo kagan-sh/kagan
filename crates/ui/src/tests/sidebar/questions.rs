@@ -143,10 +143,10 @@ fn closing_the_last_question_restores_focus_from_the_panels(cx: &mut TestAppCont
 }
 
 #[gpui_kit::test]
-fn a_question_replaces_the_left_overlay_and_restores_focus(cx: &mut TestAppContext) {
+fn a_question_draws_the_drawer_and_keeps_the_typing_focus(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
-    cx.simulate_window_resize(window, size(px(528.), px(720.)));
+    cx.simulate_window_resize(window, size(px(696.), px(720.)));
     cx.run_until_parked();
     let picker = cx.update(|cx| kagan.read(cx).picker_entity());
     cx.update_window(window, |_, window, cx| {
@@ -154,10 +154,9 @@ fn a_question_replaces_the_left_overlay_and_restores_focus(cx: &mut TestAppConte
     })
     .unwrap();
     cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
-    wait_until(cx, |cx| shows(cx, window, "left-overlay-panel"));
+    wait_until(cx, |cx| !shows(cx, window, "sidebar"));
     let asked = ask_install(cx);
     wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
-    assert!(!shows(cx, window, "left-overlay-panel"));
     assert_eq!(focused_of(cx, window, "program-search"), Some(true));
     decline(cx, asked);
 }
@@ -183,7 +182,7 @@ fn a_question_that_arrives_in_review_shows_when_the_review_closes(cx: &mut TestA
 #[gpui_kit::test]
 fn a_question_that_arrives_in_settings_shows_when_settings_closes(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    cx.simulate_window_resize(window, size(px(528.), px(720.)));
+    cx.simulate_window_resize(window, size(px(696.), px(720.)));
     cx.run_until_parked();
     click(cx, window, "settings-gear");
     let asked = ask_install(cx);
@@ -617,7 +616,7 @@ fn a_field_in_the_ask_card_keeps_its_own_text_across_threads(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn an_ask_form_arriving_in_full_screen_questions_shows_its_card(cx: &mut TestAppContext) {
+fn an_ask_form_arriving_in_the_questions_pane_shows_its_card(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(1280.), px(800.)));
     cx.run_until_parked();
@@ -625,8 +624,6 @@ fn an_ask_form_arriving_in_full_screen_questions_shows_its_card(cx: &mut TestApp
     click(cx, window, &format!("thread-{}", id.0));
     show_panels(cx, window);
     let asked = ask_install(cx);
-    cx.run_until_parked();
-    click(cx, window, "right-full");
     cx.run_until_parked();
     let interaction = ask_fields(
         cx,

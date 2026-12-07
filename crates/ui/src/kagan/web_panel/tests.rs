@@ -164,6 +164,36 @@ fn placed(window: &gpui_kit::Window, name: &str) -> Option<(f32, f32)> {
     )
 }
 
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn a_surface_verb_finds_the_panel_it_names(cx: &mut gpui_kit::TestAppContext) {
+    use kg_domain::{OpError, PluginId};
+
+    let (_kagan, _window, _data) = crate::tests::kagan::open(cx);
+    let plugin = PluginId("dev.example.board".into());
+    let page = |plugin: &PluginId, panel: &str, cx: &mut gpui_kit::TestAppContext| {
+        let plugin = plugin.clone();
+        let panel = panel.to_owned();
+        cx.read(move |cx| super::native::page(&plugin, &panel, cx))
+    };
+
+    assert_eq!(
+        page(&plugin, "board", cx),
+        Err(OpError::NotFound(
+            "the web panel is not open; open it with kg surface open".into()
+        ))
+    );
+    cx.update(|cx| super::testing_page(&plugin, "board", "surface-board", true, cx));
+    assert_eq!(
+        page(&plugin, "board", cx),
+        Err(OpError::Failed("the web panel has no page".into()))
+    );
+    assert!(matches!(
+        page(&plugin, "stage", cx),
+        Err(OpError::NotFound(_))
+    ));
+}
+
 #[gpui_kit::test]
 fn a_warning_alone_fills_the_panel(cx: &mut gpui_kit::TestAppContext) {
     let (_themes, mut visual) = drawn(cx, Some("Saving page data needs macOS 14 or later."), false);

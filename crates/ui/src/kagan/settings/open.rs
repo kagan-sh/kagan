@@ -41,6 +41,10 @@ impl Kagan {
     pub(crate) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.in_settings() {
             self.screen.remember_center(window, cx);
+            self.return_row = self
+                .sidebar
+                .read(cx)
+                .row_for_focus(window.focused(cx).as_ref());
         }
         self.open_center(crate::kagan::screen::Center::Settings, window, cx);
         self.dismiss_thread_menus(cx);
@@ -102,7 +106,10 @@ impl Kagan {
         let work = self.screen.shown().clone();
         self.open_center(crate::kagan::screen::Center::Work(work), window, cx);
         self.announce_questions(window, cx);
-        self.return_focus(crate::kagan::screen::FocusReturn::Center, window, cx);
+        match self.return_row.take() {
+            Some(row) => self.focus_row_on_paint = Some(row),
+            None => self.return_focus(crate::kagan::screen::FocusReturn::Center, window, cx),
+        }
         cx.notify();
     }
 }

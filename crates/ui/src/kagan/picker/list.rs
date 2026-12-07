@@ -81,7 +81,7 @@ pub(super) fn custom_field(
             v_flex()
                 .w_full()
                 .gap_2()
-                .child(div().type_small(cx).text_color(muted).child(title))
+                .child(div().type_caption(cx).text_color(muted).child(title))
                 .child(
                     Input::new(input)
                         .focus_ring(false)

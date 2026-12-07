@@ -145,12 +145,12 @@ fn link(
         .gap(px(space(SpaceStep::Xs, cx)))
         .h(px(crate::theme::control_height(cx)))
         .px(px(space(SpaceStep::Sm, cx)))
-        .rounded(px(crate::theme::radius_sm(cx)))
+        .rounded(px(crate::theme::radius(cx)))
         .track_focus(&focus)
         .tab_stop(true)
         .hover(|link| link.bg(cx.theme().list_hover))
         .focus_visible(|link| link.border_1().border_color(cx.theme().ring))
-        .type_small(cx)
+        .type_body(cx)
         .text_color(cx.theme().foreground)
         .child(label)
         .child(
@@ -260,7 +260,7 @@ pub(super) fn plan_body(row: u64, entries: &[PlanEntry], cx: &mut App) -> impl I
             ),
         };
         let mut text = div()
-            .type_small(cx)
+            .type_caption(cx)
             .text_color(cx.theme().foreground)
             .child(entry.text.clone());
         if entry.status == PlanStatus::Completed {
@@ -326,7 +326,7 @@ fn args(
         .map(|(key, value)| {
             h_flex()
                 .gap(px(6.))
-                .type_small(cx)
+                .type_caption(cx)
                 .font_family(mono.clone())
                 .child(
                     div()
@@ -707,7 +707,7 @@ fn diff_header(
                 .flex_none()
                 .whitespace_nowrap()
                 .font_family(cx.theme().mono_font_family.clone())
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
                 .when(!dir.is_empty(), |header| {
                     header.child(format!("{dir}{}", std::path::MAIN_SEPARATOR))
@@ -724,7 +724,7 @@ fn diff_header(
                 .text_ellipsis()
                 .whitespace_nowrap()
                 .font_family(cx.theme().mono_font_family.clone())
-                .type_small(cx)
+                .type_caption(cx)
                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .child(name.to_owned())
                 .ui_container(),

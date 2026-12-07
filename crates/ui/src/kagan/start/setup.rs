@@ -161,7 +161,7 @@ impl Kagan {
             .when(truncated, |card| card.child(setup_not_shown(cx)))
             .child(
                 div()
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(muted)
                     .child("It runs with your environment values. kagan asks again only when the script changes."),
             )
@@ -273,7 +273,7 @@ fn setup_not_shown(cx: &mut Context<Kagan>) -> AnyElement {
         .id("setup-truncated")
         .ui_container()
         .aria_label("The rest of the script is not shown.")
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .child("The rest of the script is not shown.")
         .into_any_element()
@@ -290,7 +290,7 @@ fn script_body<'a>(
         .children(lines.into_iter().map(|line| {
             let shown = if line.is_empty() { " " } else { line };
             div()
-                .type_small(cx)
+                .type_caption(cx)
                 .font(gpui_kit::font(cx.theme().mono_font_family.clone()))
                 .text_color(*ink)
                 .child(shown.to_owned())

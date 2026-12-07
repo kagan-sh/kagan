@@ -54,7 +54,7 @@ fn a_draft_survives_leaving_and_reopening_settings(cx: &mut TestAppContext) {
     click(cx, window, "agent-rules-text");
     cx.simulate_input(window, "draft rule");
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    crate::tests::kagan::press_key(cx, window, "escape");
     open_general(cx, window);
     cx.run_until_parked();
     assert!(

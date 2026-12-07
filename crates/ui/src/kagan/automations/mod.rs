@@ -515,7 +515,7 @@ impl Render for Page {
             .children(note.map(|note| {
                 div()
                     .id("automation-note")
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(cx.theme().danger)
                     .ui_observe_as(Facts::label("Automation note", note.clone()))
                     .child(note)

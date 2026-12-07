@@ -1,17 +1,11 @@
-#[cfg(test)]
-pub(crate) mod tests;
 use std::future::Future;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Disableable as _, IconName, Sizable as _};
-use gpui_kit::{Action, App, ElementId, Hsla, IntoElement, Pixels, Role, SharedString, Window, px};
+use gpui_kit::{App, Pixels, px};
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, PreferenceOp};
 use serde::{Serialize, de::DeserializeOwned};
 
 use super::right;
-use crate::ui_registry::Facts;
 
 const WINDOW: &str = "main";
 
@@ -23,12 +17,6 @@ pub(super) const RAIL_WIDTH: f32 = 48.;
 
 pub(super) const RIGHT_OVERLAY: &str = "RightOverlay";
 pub(super) const LEFT_OVERLAY: &str = "LeftOverlay";
-
-const LEFT_SCRIM: f32 = 0.5;
-
-fn left_scrim(cx: &App) -> Hsla {
-    cx.theme().background.opacity(LEFT_SCRIM)
-}
 
 pub(super) fn clamp_width(width: Pixels, range: (f32, f32)) -> Pixels {
     px(f32::from(width).clamp(range.0, range.1))
@@ -66,10 +54,6 @@ impl Default for Layout {
 pub(super) struct Panes {
     pub(super) left: bool,
     pub(super) right: bool,
-}
-
-pub(super) fn right_index(left_open: bool) -> usize {
-    if left_open { 2 } else { 1 }
 }
 
 pub(super) fn key(name: &str) -> String {
@@ -113,61 +97,6 @@ pub(super) fn save(key: &str, value: impl Serialize, cx: &mut App) {
     }
 }
 
-struct ToggleFace {
-    open: bool,
-    disabled: bool,
-    icons: (IconName, IconName),
-}
-
-fn toggle(
-    id: &'static str,
-    name: &'static str,
-    face: ToggleFace,
-    action: impl Action + Clone,
-    window: &mut Window,
-    cx: &mut App,
-) -> impl IntoElement {
-    let ToggleFace {
-        open,
-        disabled,
-        icons,
-    } = face;
-    let icon = if open { icons.0 } else { icons.1 };
-    let focus = super::tab_stop(window, cx, SharedString::from(format!("{id}-focus")));
-    let button = bar_button(id, name.into(), icon, disabled, action, cx).track_focus(&focus);
-    let facts = Facts {
-        role: Role::Button,
-        name: name.into(),
-        value: Some(if open { "shown" } else { "hidden" }.into()),
-        disabled,
-        selected: None,
-        hint: None,
-        focus: Some(focus),
-    };
-    super::controls::reported(id, facts, button)
-}
-
-pub(super) fn bar_button(
-    id: &str,
-    name: SharedString,
-    icon: IconName,
-    disabled: bool,
-    action: impl Action + Clone,
-    cx: &App,
-) -> Button {
-    let tip = super::controls::tip(&name, &action, cx);
-    Button::new(ElementId::Name(SharedString::from(format!("{id}-button"))))
-        .small()
-        .ghost()
-        .icon(icon)
-        .accessibility_label(name)
-        .tooltip(tip)
-        .disabled(disabled)
-        .on_click(move |_, window, cx| window.dispatch_action(Box::new(action.clone()), cx))
-}
-
-mod button;
-mod chrome;
 mod fit;
 mod layer;
 mod panels;

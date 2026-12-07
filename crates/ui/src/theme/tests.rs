@@ -102,6 +102,41 @@ fn the_night_theme_ships_and_is_reserved() {
 }
 
 #[test]
+fn every_built_in_theme_has_a_sky_a_step_below_its_ground() {
+    for entry in builtins() {
+        let file = entry.file.clone().unwrap();
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let p = palette(&file, mode);
+            let sky = p
+                .sky
+                .unwrap_or_else(|| panic!("{} has no sky in {mode:?}", entry.id));
+            assert_ne!(sky, p.bg, "{} sky is its bg in {mode:?}", entry.id);
+            let (ink, muted) = (contrast(p.ink, sky), contrast(p.muted, sky));
+            assert!(
+                ink >= 4.5 && muted >= 4.5,
+                "{} {mode:?}: ink {ink:.2}:1 and muted {muted:.2}:1 on sky",
+                entry.id
+            );
+        }
+    }
+}
+
+#[test]
+fn the_window_has_one_radius_and_three_text_sizes() {
+    let look = kg_domain::Look::default();
+    assert_eq!(look.radius.radius, 8);
+    assert_eq!(
+        (
+            look.type_sizes.caption,
+            look.type_sizes.body,
+            look.type_sizes.title
+        ),
+        (11, 13, 15)
+    );
+    assert_eq!(look.type_sizes.display, 28);
+}
+
+#[test]
 fn night_text_tokens_measure_at_least_4_5_to_1() {
     let night = catalog_file("night");
     for mode in [ThemeMode::Light, ThemeMode::Dark] {
@@ -244,7 +279,7 @@ fn a_default_look_projects_the_numbers_the_window_had_before() {
     assert_eq!(config.font_size, Some(16.));
     assert_eq!(config.mono_font_size, Some(12.));
     assert_eq!(config.radius, Some(8));
-    assert_eq!(config.radius_lg, Some(12));
+    assert_eq!(config.radius_lg, Some(8));
     assert_eq!(config.colors.selection.as_deref(), Some("#9a4116"));
     assert_eq!(config.colors.input.as_deref(), Some("#d3d9e2"));
 }
@@ -328,17 +363,12 @@ fn a_terminal_selection_changes_the_terminal_fill() {
 fn a_custom_look_projects_its_numbers() {
     let mut file = fjord();
     file.look = kg_domain::Look {
-        radius: kg_domain::Radius {
-            xs: 0,
-            sm: 0,
-            md: 2,
-            lg: 4,
-        },
+        radius: kg_domain::Radius { radius: 4 },
         type_sizes: kg_domain::TypeSizes {
             caption: 10,
-            small: 11,
             body: 12,
             title: 14,
+            display: 26,
             mono: 11,
         },
         row: 24,
@@ -347,8 +377,8 @@ fn a_custom_look_projects_its_numbers() {
     };
     let config = config(&file, ThemeMode::Dark, &Families::default());
     assert_eq!(config.mono_font_size, Some(11.));
-    assert_eq!(config.radius, Some(2));
-    assert_eq!(config.radius_lg, Some(4));
+    assert_eq!(file.look.radius.radius, 4);
+    assert_eq!(config.radius, Some(4));
 }
 
 #[test]

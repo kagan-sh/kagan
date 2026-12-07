@@ -3,7 +3,7 @@ use std::path::Component;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex};
+use gpui_kit::component::{IconName, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
@@ -349,17 +349,6 @@ pub(super) fn row_marks(
         ),
         Kind::Project { .. } => (None, None, None),
     }
-}
-
-pub(super) fn row_glyph(icon: impl Into<Icon>, cx: &App) -> AnyElement {
-    div()
-        .w_4()
-        .flex()
-        .flex_shrink_0()
-        .justify_center()
-        .text_color(cx.theme().muted_foreground)
-        .child(Icon::new(icon).small())
-        .into_any_element()
 }
 
 pub(super) fn row_text(

@@ -191,7 +191,7 @@ pub(crate) fn window_options(cx: &mut App) -> WindowOptions {
                 ..TitleBar::title_bar_options()
             }),
             window_min_size: Some(size(
-                px(layout::CENTER_MIN + layout::RAIL_WIDTH),
+                px(layout::CENTER_MIN + layout::LEFT_RANGE.0),
                 px(MIN_HEIGHT),
             )),
             ..TitleBar::window_options()

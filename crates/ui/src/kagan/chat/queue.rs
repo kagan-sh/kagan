@@ -96,7 +96,7 @@ fn line(row: &QueuedMessage, cx: &mut Context<ChatView>) -> AnyElement {
                 .flex_1()
                 .min_w_0()
                 .text_ellipsis()
-                .type_small(cx)
+                .type_caption(cx)
                 .child(text),
         )
         .child(action(
@@ -163,7 +163,7 @@ fn editor(view: &mut ChatView, cx: &mut Context<ChatView>) -> AnyElement {
             Textarea::new(&editing.text)
                 .bordered(false)
                 .appearance(false)
-                .text_size(px(crate::theme::type_small(cx)))
+                .text_size(px(crate::theme::type_caption(cx)))
                 .small(),
         )
         .child(

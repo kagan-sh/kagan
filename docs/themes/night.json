@@ -2,6 +2,7 @@
   "name": "Night Engraving",
   "light": {
     "bg": "#f4f1e8",
+    "sky": "#ebe7db",
     "surface": "#ebe7dc",
     "raised": "#e0dbcf",
     "hover": "#e6e2d7",
@@ -40,6 +41,7 @@
   },
   "dark": {
     "bg": "#121a28",
+    "sky": "#0b111c",
     "surface": "#0d141f",
     "raised": "#1e2839",
     "hover": "#17202e",

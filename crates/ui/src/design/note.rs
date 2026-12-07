@@ -86,7 +86,7 @@ pub(crate) fn line(id: &str, note: &ComposerNote, cx: &App) -> AnyElement {
         .w_full()
         .min_w_0()
         .text_ellipsis()
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(note.tone.color(cx))
         .child(note.text.clone())
         .into_any_element()

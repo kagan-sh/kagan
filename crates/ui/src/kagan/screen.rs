@@ -18,7 +18,6 @@ pub(super) enum Side {
 #[derive(Clone, Copy)]
 pub(super) enum Activation {
     Focus,
-    SidebarRow,
     Quiet,
 }
 

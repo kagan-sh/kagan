@@ -689,7 +689,7 @@ fn context_row(view: &ChatView, cx: &App) -> Option<AnyElement> {
             .items_center()
             .gap_2()
             .px_1()
-            .type_small(cx)
+            .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
             .children(branch.map(|branch| {
                 h_flex()

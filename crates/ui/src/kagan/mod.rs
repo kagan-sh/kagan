@@ -41,6 +41,7 @@ mod screen;
 pub(crate) mod search;
 mod settings;
 mod setup_guide;
+mod shell;
 mod shown;
 mod sidebar;
 mod skills;
@@ -50,7 +51,7 @@ mod tabs;
 mod update;
 mod usage;
 mod variables;
-mod web_panel;
+pub(crate) mod web_panel;
 pub(crate) use web_panel::drop_plugin as drop_web_panel;
 
 mod events;
@@ -250,6 +251,8 @@ pub(crate) struct Kagan {
     commands: Option<commands::CommandList>,
     // The first frame focuses this named row, once the sidebar or rail has drawn it.
     focus_row_on_paint: Option<String>,
+    // The list row that opened Settings, so closing it puts the keyboard back there.
+    return_row: Option<String>,
     // The frame that first draws an opened right panel gives its selected tab the keyboard.
     focus_panel_on_paint: Option<()>,
     focus_walk: Option<FocusWalk>,

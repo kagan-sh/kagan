@@ -35,8 +35,12 @@ impl super::Store {
             .optional()?)
     }
 
-    pub fn delete_project(&self, id: &ProjectId, at: Timestamp) -> Result<Vec<(Event, ProjectId)>> {
-        let tx = self.conn.unchecked_transaction()?;
+    pub fn delete_project(
+        &mut self,
+        id: &ProjectId,
+        at: Timestamp,
+    ) -> Result<Vec<(Event, ProjectId)>> {
+        let tx = self.conn.transaction()?;
         let ids: Vec<ThreadId> = {
             let mut statement = tx.prepare("SELECT id FROM threads WHERE project_id = ?1")?;
             statement
@@ -70,7 +74,7 @@ impl super::Store {
         Ok(())
     }
 
-    pub fn reorder_project(&self, id: &ProjectId, before: Option<&ProjectId>) -> Result<()> {
+    pub fn reorder_project(&mut self, id: &ProjectId, before: Option<&ProjectId>) -> Result<()> {
         let mut projects = self.projects()?;
         let Some(index) = projects.iter().position(|project| &project.id == id) else {
             return Err(not_found("project", id));
@@ -95,7 +99,7 @@ impl super::Store {
             }
         };
         standard.insert(at, moved);
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = self.conn.transaction()?;
         for (sort, project) in standard.iter_mut().enumerate() {
             project.sort = i64::try_from(sort).unwrap_or(i64::MAX);
             tx.execute(

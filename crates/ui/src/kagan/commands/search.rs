@@ -212,14 +212,14 @@ fn found_item(found: Found, suffix: Option<String>) -> CommandItem {
                         .child(
                             div()
                                 .flex_shrink_0()
-                                .type_small(cx)
+                                .type_caption(cx)
                                 .text_color(muted)
                                 .child(project),
                         ),
                 )
                 .children(found.snippet.as_ref().map(|snippet| {
                     div()
-                        .type_small(cx)
+                        .type_caption(cx)
                         .text_color(muted)
                         .text_ellipsis()
                         .child(snippet.text.clone())

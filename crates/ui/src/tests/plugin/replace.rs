@@ -13,9 +13,11 @@ use crate::kagan::review_read;
 use crate::kagan::{Kagan, replace_read};
 #[cfg(unix)]
 use crate::tests::kagan::repo_thread;
+#[cfg(unix)]
+use crate::tests::kagan::show_panels;
 use crate::tests::kagan::{
-    chord, click, label, open_with_plugins_then, pending, plugin_log, present, run_shell,
-    show_panels, shows, wait_until,
+    chord, click, label, open_with_plugins_then, pending, plugin_log, present, run_shell, shows,
+    wait_until,
 };
 
 const SWAP: &str = "dev.test.swap";
@@ -406,10 +408,9 @@ fn a_sidebar_plugin_draws_only_the_list_and_the_host_keeps_questions(cx: &mut Te
     choose(cx, Slot::Threads, SWAP);
     wait_until(cx, |cx| shows(cx, window, "swap-row-0"));
     assert!(shows(cx, window, "fake-approval"));
-    assert!(shows(cx, window, "threads-home"));
+    assert!(shows(cx, window, "skills-rail"));
     assert!(shows(cx, window, "settings-gear"));
     assert!(shows(cx, window, "sidebar-new-thread"));
-    assert!(shows(cx, window, "kagan-menu"));
     assert!(!shows(cx, window, &format!("thread-{}", thread.0)));
 
     let asking = cx.update(|cx| {
@@ -447,8 +448,6 @@ fn a_sidebar_plugin_draws_only_the_list_and_the_host_keeps_questions(cx: &mut Te
     }
     wait_until(cx, |cx| shows(cx, window, &card));
     let list = bounds(cx, window, "replaced-threads");
-    assert_eq!(label(cx, window, "rail-waiting"), "1 waiting");
-    assert!(!list.intersects(&bounds(cx, window, "rail-waiting")));
     let real = bounds(cx, window, &card);
     assert!(
         !list.intersects(&real),
@@ -573,7 +572,7 @@ fn settings_picks_the_review_and_the_key_takes_it_back(cx: &mut TestAppContext) 
     wait_until(cx, |cx| saved(cx, Slot::Review) == json!(SWAP));
     wait_until(cx, |cx| label(cx, window, "slot-review") == "Swap");
     wait_until(cx, |cx| filled(cx, &kagan, Slot::Review));
-    click(cx, window, "settings-gear");
+    crate::tests::kagan::press_key(cx, window, "escape");
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     click(cx, window, "change-notes.txt");
     wait_until(cx, |cx| label(cx, window, "swap-diff-path") == "notes.txt");

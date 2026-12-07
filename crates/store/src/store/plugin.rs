@@ -74,8 +74,8 @@ impl super::Store {
         found(changed, "plugin", id)
     }
 
-    pub fn delete_plugin(&self, id: &PluginId) -> Result<()> {
-        let transaction = self.conn.unchecked_transaction()?;
+    pub fn delete_plugin(&mut self, id: &PluginId) -> Result<()> {
+        let transaction = self.conn.transaction()?;
         transaction.execute(
             "DELETE FROM plugin_values WHERE plugin_id = ?1",
             params![Text(id)],
