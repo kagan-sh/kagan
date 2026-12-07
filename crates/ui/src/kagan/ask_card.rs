@@ -18,7 +18,7 @@ use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId};
 
 use super::Kagan;
 use super::ask_form::{self, Draft};
-use crate::design::choice::Chosen as _;
+use crate::design::choice::ChoiceExt as _;
 use crate::theme::{SpaceStep, TypeScale as _, control_height, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -172,7 +172,7 @@ pub(super) fn card(
         } else {
             cx.theme().border
         })
-        .bg(cx.theme().secondary)
+        .bg(cx.theme().muted)
         .child(head(collapsed, &parts, &flip, cx))
         .when(!collapsed, |card| {
             card.child(body(asked, &parts, reason, rows, extra, moves, cx))
@@ -374,6 +374,9 @@ fn row(spot: &Spot, chosen: bool, line: &Line, number: usize, cx: &mut App) -> A
         .px(px(space(SpaceStep::Sm, cx)))
         .py(px(space(SpaceStep::Xs, cx)))
         .rounded(cx.theme().radius)
+        // The border is drawn at rest, transparent, so choosing a row never changes its height.
+        .border_1()
+        .border_color(cx.theme().transparent)
         .on_click(move |_, window, cx| pick(window, cx))
         .ui_observe_as(Facts {
             role: Role::RadioButton,

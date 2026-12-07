@@ -604,7 +604,7 @@ impl ChatView {
                 Err(reason) => refused = Some(reason),
             }
         }
-        self.notice = refused.map(ComposerNote::failed);
+        self.notice = refused.map(ComposerNote::needs);
         if added {
             self.keep_draft(cx);
         }
@@ -613,7 +613,7 @@ impl ChatView {
 
     pub(super) fn attach_image(&mut self, image: &Image, cx: &mut Context<Self>) {
         if self.attachments.len() >= ATTACHMENT_LIMIT {
-            self.notice = Some(ComposerNote::failed(format!(
+            self.notice = Some(ComposerNote::needs(format!(
                 "A message carries up to {ATTACHMENT_LIMIT} files."
             )));
             cx.notify();
@@ -621,7 +621,7 @@ impl ChatView {
         }
         let size = image.bytes.len() as u64;
         if size > ATTACHMENT_MAX_BYTES {
-            self.notice = Some(ComposerNote::failed(format!(
+            self.notice = Some(ComposerNote::needs(format!(
                 "Pasted image is {}; the limit is {} MB per file.",
                 kg_core::human_size(size),
                 ATTACHMENT_MAX_BYTES >> 20

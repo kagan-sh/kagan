@@ -16,7 +16,7 @@ const CHECK: f32 = 16.;
 
 /// The fill and the one `line` hairline a chosen row, card, tile or segment wears. Call it on the
 /// element that fills, never on a wrapper whose padding would carry the fill outward.
-pub(crate) trait Chosen: Styled + Sized {
+pub(crate) trait ChoiceExt: Styled + Sized {
     fn chosen(self, cx: &App) -> Self {
         self.bg(cx.theme().secondary)
             .border_1()
@@ -24,16 +24,16 @@ pub(crate) trait Chosen: Styled + Sized {
     }
 }
 
-impl<E: Styled> Chosen for E {}
+impl<E: Styled> ChoiceExt for E {}
 
 /// The slot a check sits in, drawn whether or not the item is chosen, so choosing never moves
 /// the item's neighbours.
-pub(crate) fn slot(check: Option<AnyElement>) -> AnyElement {
+pub(crate) fn slot(mark: Option<AnyElement>) -> AnyElement {
     div()
         .w(px(CHECK))
         .flex()
         .flex_shrink_0()
-        .children(check)
+        .children(mark)
         .into_any_element()
 }
 

@@ -1329,6 +1329,26 @@ fn the_chosen_card_is_quiet_and_the_focus_ring_is_separate(cx: &mut TestAppConte
         shows(cx, window, "program-check-codex"),
         "the chosen card ends with a check"
     );
+    let shell = bin.join("fixture-shell").display().to_string();
+    let other = format!("program-{shell}");
+    assert!(
+        !filled_with(cx, window, &other, raised),
+        "a card nobody chose takes no raised fill"
+    );
+    assert!(
+        !shows(cx, window, &format!("program-check-{shell}")),
+        "a card nobody chose carries no check"
+    );
+    let (chosen_height, other_height) = (
+        bounds(cx, window, "program-codex")
+            .expect("the chosen card")
+            .3,
+        bounds(cx, window, &other).expect("the other card").3,
+    );
+    assert_eq!(
+        chosen_height, other_height,
+        "choosing a card moves nothing on the grid"
+    );
     let rest = painted_borders(cx, window, "program-codex");
     assert!(!rest.contains(&ring), "no focus ring without the keyboard");
     assert!(
@@ -1341,7 +1361,6 @@ fn the_chosen_card_is_quiet_and_the_focus_ring_is_separate(cx: &mut TestAppConte
     );
     // The grid takes the keyboard, so the chosen card draws the ring as well.
     focus_grid(cx, window, &kagan);
-    let shell = bin.join("fixture-shell").display().to_string();
     cx.simulate_keystrokes(window, "right");
     wait_until(cx, |cx| {
         label(cx, window, &format!("program-name-{shell}")) == "Shell, selected"
@@ -1355,6 +1374,10 @@ fn the_chosen_card_is_quiet_and_the_focus_ring_is_separate(cx: &mut TestAppConte
     assert!(
         !shows(cx, window, "program-check-codex"),
         "the card left behind keeps no check"
+    );
+    assert!(
+        !filled_with(cx, window, "program-codex", raised),
+        "the card left behind keeps no raised fill"
     );
     let (x, y, width, height) = bounds(cx, window, &card).expect("the chosen card");
     let ring_bounds = (x - 2., y - 2., width + 4., height + 4.);

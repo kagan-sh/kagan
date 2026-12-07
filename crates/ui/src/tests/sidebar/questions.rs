@@ -871,8 +871,8 @@ fn the_ask_card_is_reachable_by_tab_and_its_header_collapses_it(cx: &mut TestApp
     );
 }
 
-// The picked answer is the quiet choice: the row fills with `raised`, takes one `line` hairline
-// and a 16-point ink check, never the brand's ember.
+// The picked answer is the quiet choice: the row fills with `raised` on the card's `surface`,
+// takes one `line` hairline and a 16-point ink check, and choosing never moves a row.
 #[gpui_kit::test]
 fn the_picked_answer_is_a_quiet_choice(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -884,22 +884,47 @@ fn the_picked_answer_is_a_quiet_choice(cx: &mut TestAppContext) {
         shows(cx, window, &format!("ask-card-{interaction}"))
     });
     focus_card(cx, window, &interaction);
+    let no = format!("ask-option-{interaction}-no");
+    let no_before = bounds(cx, window, &no)[3];
     press_key(cx, window, "1");
     let yes = format!("ask-option-{interaction}-yes");
     wait_until(cx, |cx| {
         shows(cx, window, &format!("ask-check-{interaction}-yes"))
     });
-    let (raised, line, brand) = cx.update(|cx| {
+    let (card_fill, raised, line, brand) = cx.update(|cx| {
         use gpui_kit::component::ActiveTheme as _;
         (
+            cx.theme().muted,
             cx.theme().secondary,
             cx.theme().border,
             crate::theme::brand_color(cx),
         )
     });
+    assert_ne!(raised, card_fill, "the pick must read on the card's ground");
+    let card = format!("ask-card-{interaction}");
+    assert!(
+        filled_with(cx, window, &card, card_fill),
+        "the card's ground is the surface token"
+    );
+    assert!(
+        !filled_with(
+            cx,
+            window,
+            &card,
+            cx.update(|cx| {
+                use gpui_kit::component::ActiveTheme as _;
+                cx.theme().background
+            })
+        ),
+        "the card paints its own ground, not the window behind it"
+    );
     assert!(
         filled_with(cx, window, &yes, raised),
-        "the picked row fills with the raised token"
+        "only the picked row fills with the raised token"
+    );
+    assert!(
+        !filled_with(cx, window, &no, raised),
+        "a row nobody picked takes no raised fill"
     );
     assert!(
         ringed_with(cx, window, &yes, line),
@@ -912,6 +937,16 @@ fn the_picked_answer_is_a_quiet_choice(cx: &mut TestAppContext) {
     assert!(
         !shows(cx, window, &format!("ask-check-{interaction}-no")),
         "a row nobody picked has no check"
+    );
+    assert_eq!(
+        bounds(cx, window, &yes)[3],
+        bounds(cx, window, &no)[3],
+        "the picked row keeps its height, so no row below it moves"
+    );
+    assert_eq!(
+        bounds(cx, window, &no)[3],
+        no_before,
+        "choosing the row above never moved this one"
     );
 }
 

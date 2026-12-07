@@ -27,6 +27,21 @@ const NAMES: [Ansi; 16] = [
     Ansi::BrightWhite,
 ];
 
+// The themes kagan ships: the four built-ins, plus the `ocean` example this lane also sets, so a
+// theme file added here cannot skip the checks below.
+fn shipped() -> Vec<(String, ThemeFile)> {
+    let mut themes: Vec<(String, ThemeFile)> = builtins()
+        .into_iter()
+        .map(|entry| (entry.id, entry.file.expect("a built-in theme parses")))
+        .collect();
+    themes.push((
+        "ocean".to_owned(),
+        ThemeFile::parse(include_bytes!("../../../../docs/themes/ocean.json"))
+            .expect("the ocean example parses"),
+    ));
+    themes
+}
+
 fn catalog_file(id: &str) -> ThemeFile {
     let catalog = builtins();
     let entry = catalog.iter().find(|entry| entry.id == id).unwrap();
@@ -109,32 +124,26 @@ fn night_text_tokens_measure_at_least_4_5_to_1() {
 }
 
 #[test]
-fn every_built_in_theme_fills_the_commit_button_with_its_action() {
-    for entry in builtins() {
-        let file = entry.file.as_ref().expect("a built-in theme parses");
+fn every_shipped_theme_fills_the_commit_button_with_its_action() {
+    for (id, file) in shipped() {
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
-            let p = palette(file, mode);
-            let action = p
-                .action
-                .unwrap_or_else(|| panic!("{} has no action", entry.id));
-            let config = config(file, mode, &Families::default());
+            let p = palette(&file, mode);
+            let action = p.action.unwrap_or_else(|| panic!("{id} has no action"));
+            let config = config(&file, mode, &Families::default());
             assert_eq!(
                 config.colors.button_primary.as_deref(),
                 Some(action.hex().as_str()),
-                "{} {mode:?}",
-                entry.id
+                "{id} {mode:?}"
             );
             assert_eq!(
                 config.colors.button_primary_foreground.as_deref(),
                 Some(p.primary_foreground.hex().as_str()),
-                "{} {mode:?}",
-                entry.id
+                "{id} {mode:?}"
             );
             let ratio = contrast(p.primary_foreground, action);
             assert!(
                 ratio >= 4.5,
-                "{} {mode:?}: the commit label on its fill is {ratio:.2}:1",
-                entry.id
+                "{id} {mode:?}: the commit label on its fill is {ratio:.2}:1"
             );
         }
     }
@@ -143,13 +152,12 @@ fn every_built_in_theme_fills_the_commit_button_with_its_action() {
 // A chosen row and a hovered row are different fills in every theme kagan ships, so a working
 // pointer never reads as a choice.
 #[test]
-fn a_hovered_row_and_a_chosen_row_differ_in_every_built_in_theme() {
-    for entry in builtins() {
-        let file = entry.file.as_ref().expect("a built-in theme parses");
+fn a_hovered_row_and_a_chosen_row_differ_in_every_shipped_theme() {
+    for (id, file) in shipped() {
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
-            let p = palette(file, mode);
+            let p = palette(&file, mode);
             let hover = p.hover.unwrap_or(p.raised);
-            assert_ne!(hover, p.raised, "{} {mode:?}", entry.id);
+            assert_ne!(hover, p.raised, "{id} {mode:?}");
         }
     }
 }

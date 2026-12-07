@@ -14,7 +14,7 @@ use serde_json::json;
 
 use super::row::{Group, Row, group, row, save};
 use super::{ActivateItem, ITEM, Kagan};
-use crate::design::choice::Chosen as _;
+use crate::design::choice::ChoiceExt as _;
 use crate::kagan::controls::{chosen, control};
 use crate::theme::{CatalogEntry, Density, Source, ThemeState, swatches};
 use crate::ui_observe::UiObserveExt as _;

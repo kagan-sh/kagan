@@ -13,7 +13,7 @@ use kg_domain::Color;
 
 use super::Kagan;
 use super::screen::{Center, FocusReturn};
-use crate::design::choice::Chosen as _;
+use crate::design::choice::ChoiceExt as _;
 use crate::design::note::ComposerNote;
 use crate::design::{self, FOCUS_WIDTH, SpaceScale as _, TypeScale as _, fixed, space};
 use crate::kagan::controls::{control, reported};
@@ -414,6 +414,8 @@ impl Page {
                 .gap_sm(cx)
                 .px_sm(cx)
                 .rounded(cx.theme().radius)
+                .border_1()
+                .border_color(cx.theme().transparent)
                 .child(div().type_body(cx).child(label))
                 .child(div().flex_1())
                 .child(design::choice::slot(

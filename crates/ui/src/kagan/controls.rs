@@ -15,7 +15,7 @@ use gpui_kit::{
 use kg_domain::{PluginId, Program, ProgramSource};
 
 use super::Kagan;
-use crate::design::choice::Chosen as _;
+use crate::design::choice::ChoiceExt as _;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -167,14 +167,10 @@ pub(super) fn segment(id: impl Into<gpui_kit::ElementId>, selected: Selected, cx
         })
         // Both halves carry the border, so the selected one's edge never changes its width.
         .border_1()
-        .border_color(if selected {
-            cx.theme().border
-        } else {
-            cx.theme().transparent
-        })
+        .border_color(cx.theme().transparent)
         .when(selected, |button| {
             button
-                .bg(cx.theme().secondary)
+                .chosen(cx)
                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
         })
 }

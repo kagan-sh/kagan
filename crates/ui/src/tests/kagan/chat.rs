@@ -15,7 +15,7 @@ use kg_domain::{
 
 use super::{
     bounds_of, chord, click, click_through_driver, disabled, drag_to, filled_with, focused_name,
-    focused_of, git, hint_of, hover_to, label, open, pending, press, press_key, release,
+    focused_of, git, hint_of, hover_to, label, open, painted, pending, press, press_key, release,
     ringed_with, row_top, run_shell, selected_of, set_preference, shown, shows, shows_within,
     thread_record, value_of, wait_until,
 };
@@ -7027,7 +7027,11 @@ fn a_pasted_image_over_the_limit_is_refused_in_the_box(cx: &mut TestAppContext) 
     wait_until(cx, |cx| shows(cx, window, "chat-note"));
     let notice = value_of(cx, window, "chat-note").unwrap_or_default();
     assert!(notice.contains("the limit is 8 MB"), "{notice}");
-    assert_eq!(label(cx, window, "chat-note"), "Failed");
+    assert_eq!(
+        label(cx, window, "chat-note"),
+        "Needs",
+        "a refused file leaves the box able to send, so it is a Need"
+    );
     assert!(
         !shows(cx, window, "chat-attach-item-0"),
         "the box holds no copy of an image it refuses"
@@ -7424,6 +7428,66 @@ fn saving_an_empty_waiting_message_says_it_needs_text_or_a_file(cx: &mut TestApp
     click(cx, window, "chat-queue-delete-1");
     wait_until(cx, |cx| waiting(&id, cx).is_empty());
     wait_until(cx, |cx| value_of(cx, window, "chat-note").is_none());
+}
+
+// Editing a waiting message is a field, not a second commit: the composer's Send is the one
+// action fill on screen while the editor is open, and the editor's Save is outlined.
+#[gpui_kit::test]
+fn editing_a_waiting_message_keeps_send_the_one_action(cx: &mut TestAppContext) {
+    use gpui_kit::component::ActiveTheme as _;
+    let (kagan, window, _data, _id) = answering_chat(cx);
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("the chat on screen");
+    for text in ["two", "three"] {
+        cx.update_window(window, |_, window, cx| {
+            chat.update(cx, |chat, cx| chat.set_draft(text.into(), window, cx));
+        })
+        .unwrap();
+        wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
+        click(cx, window, "chat-send");
+    }
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-2"));
+    // A draft again, so the composer's Send is filled while the editor is open.
+    cx.update_window(window, |_, window, cx| {
+        chat.update(cx, |chat, cx| chat.set_draft("four".into(), window, cx));
+    })
+    .unwrap();
+    click(cx, window, "chat-queue-edit-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-edit"));
+    let (action, line) = cx.update(|cx| (cx.theme().button_primary, cx.theme().border));
+    assert!(
+        filled_with(cx, window, "chat-send", action),
+        "Send keeps the action fill"
+    );
+    assert!(
+        !filled_with(cx, window, "chat-queue-save", action),
+        "the editor's Save is not a second action"
+    );
+    assert!(
+        ringed_with(cx, window, "chat-queue-edit", line),
+        "the editor's box is a field in the line token"
+    );
+    // One control can paint its fill as several quads; the distinct rectangles are the controls.
+    let mut fills: Vec<[u32; 4]> = painted(cx, window)
+        .into_iter()
+        .filter(|quad| quad.background == action.into())
+        .map(|quad| {
+            [
+                quad.bounds.origin.x.as_f32().to_bits(),
+                quad.bounds.origin.y.as_f32().to_bits(),
+                quad.bounds.size.width.as_f32().to_bits(),
+                quad.bounds.size.height.as_f32().to_bits(),
+            ]
+        })
+        .collect();
+    fills.sort_unstable();
+    fills.dedup();
+    assert_eq!(
+        fills.len(),
+        1,
+        "the chat draws exactly one action fill while a waiting message is edited"
+    );
 }
 
 #[gpui_kit::test]

@@ -156,7 +156,7 @@ fn editor(view: &mut ChatView, cx: &mut Context<ChatView>) -> AnyElement {
         .gap_1()
         .p_2()
         .border_1()
-        .border_color(cx.theme().accent)
+        .border_color(cx.theme().border)
         .rounded(cx.theme().radius)
         .bg(cx.theme().secondary)
         .child(
@@ -185,7 +185,7 @@ fn editor(view: &mut ChatView, cx: &mut Context<ChatView>) -> AnyElement {
                     Facts::button("Save"),
                     Button::new("chat-queue-save-button")
                         .small()
-                        .primary()
+                        .outline()
                         .label("Save")
                         .tooltip("Send this text when the reply ends")
                         .on_click(cx.listener(|this, _, window, cx| this.save_edit(window, cx))),
@@ -280,6 +280,11 @@ impl ChatView {
         let focus = text.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         let watch = cx.subscribe_in(&text, window, |this, _, event, window, cx| {
+            // The first keystroke clears the note the editor earned, as it does in the prompt.
+            if matches!(event, InputEvent::Change) {
+                this.notice = None;
+                cx.notify();
+            }
             if let InputEvent::PressEnter {
                 shift: false,
                 secondary: false,

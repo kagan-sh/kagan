@@ -1,4 +1,4 @@
-use crate::design::choice::Chosen as _;
+use crate::design::choice::ChoiceExt as _;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use gpui_kit::Focusable as _;
 use gpui_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
