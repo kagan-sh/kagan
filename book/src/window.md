@@ -59,7 +59,7 @@ The list stays in memory and is gone when kagan quits. A question or a finished 
 
 The center is the selected thread's terminal: scrollback, mouse, copy, and paste.
 
-The header menu has **Pin**, **Archive**, **Rename…**, **Copy thread ID**, and **Save diagnostics**. A plugin can put a command button on that title bar with `"header": true`. When the program ends, the line under the terminal says why and shows **Start again**. Start again picks up a Claude Code or Codex conversation where you left it, when kagan can find it.
+The header menu has **Pin**, **Archive**, **Rename…**, **Copy thread ID**, and **Save diagnostics**. A plugin can put a command button on that title bar with `"header": true`. When the program ends, the line under the terminal says why, in full, and shows **Start again**; the `…` beside it holds **Save diagnostics** after a failure. Start again picks up a Claude Code or Codex conversation where you left it, when kagan can find it.
 
 A program can rename its thread once. A title you set stays.
 
@@ -109,7 +109,7 @@ Type to filter. Each row shows its key. Enter runs the selected command. A comma
 
 **Search threads…** (Cmd+Shift+F) finds threads by title and terminal text. Enter opens the thread at the matching line. After an archived thread's 10 seconds end, search finds it only by title. `kg thread search` gives the same results.
 
-**Saved prompts** (Cmd+Shift+I) lists stored text the person can send. The field searches the title and the body. Cmd+D stars the selected row and Cmd+Alt+Backspace deletes it (off macOS, press Ctrl+Shift+K and then D or Backspace). Enter sends its body into the shown thread and presses Enter. **New saved prompt** (Cmd+Alt+N, or Ctrl+Shift+K then N off macOS) writes one in the same list; Cmd+Alt+S (Ctrl+Shift+K then S off macOS) saves it and Escape drops it. `kg saved-prompt` does the same.
+**Saved prompts** (Cmd+Shift+I) lists stored text the person can send. The field searches the title and the body. Cmd+D stars the selected row and Cmd+Alt+Backspace deletes it (off macOS, press Ctrl+Shift+K and then D or Backspace). Enter sends its body to the shown thread: a terminal gets it typed and submitted, a chat gets it as a prompt. **New saved prompt** (Cmd+Alt+N, or Ctrl+Shift+K then N off macOS) writes one in the same list; Cmd+Alt+S (Ctrl+Shift+K then S off macOS) saves it and Escape drops it. `kg saved-prompt` does the same.
 
 ## Settings
 

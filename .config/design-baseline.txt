@@ -11,7 +11,7 @@ crates/ui/src/kagan/activity/plugins.rs: 1
 crates/ui/src/kagan/activity/summary.rs: 4
 crates/ui/src/kagan/archive_prompt.rs: 2
 crates/ui/src/kagan/archived.rs: 7
-crates/ui/src/kagan/ask_card.rs: 13
+crates/ui/src/kagan/ask_card.rs: 10
 crates/ui/src/kagan/ask_form.rs: 6
 crates/ui/src/kagan/automations/form/mod.rs: 3
 crates/ui/src/kagan/automations/row.rs: 2
@@ -23,10 +23,10 @@ crates/ui/src/kagan/chat/above.rs: 7
 crates/ui/src/kagan/chat/attach.rs: 10
 crates/ui/src/kagan/chat/body.rs: 15
 crates/ui/src/kagan/chat/card.rs: 3
-crates/ui/src/kagan/chat/composer.rs: 23
+crates/ui/src/kagan/chat/composer.rs: 17
 crates/ui/src/kagan/chat/embed.rs: 2
 crates/ui/src/kagan/chat/kind.rs: 2
-crates/ui/src/kagan/chat/message.rs: 10
+crates/ui/src/kagan/chat/message.rs: 9
 crates/ui/src/kagan/chat/mode.rs: 8
 crates/ui/src/kagan/chat/option_menu.rs: 21
 crates/ui/src/kagan/chat/part/diff.rs: 1
@@ -48,7 +48,7 @@ crates/ui/src/kagan/needs.rs: 2
 crates/ui/src/kagan/picker.rs: 4
 crates/ui/src/kagan/picker/list.rs: 1
 crates/ui/src/kagan/picker/mark.rs: 1
-crates/ui/src/kagan/picker/render.rs: 13
+crates/ui/src/kagan/picker/render.rs: 10
 crates/ui/src/kagan/plugin_actions.rs: 1
 crates/ui/src/kagan/preview/render.rs: 10
 crates/ui/src/kagan/replace.rs: 1

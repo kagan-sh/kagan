@@ -171,7 +171,7 @@ impl Last {
                 }
             }
             EventKind::Tool(call) => {
-                let (label, title) = step(call);
+                let (label, title) = step(call, None);
                 self.step = Some(Step::Work(label, title));
             }
             EventKind::Thought { .. } => self.step = Some(Step::Thinking),

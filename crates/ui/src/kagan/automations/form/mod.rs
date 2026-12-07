@@ -16,6 +16,7 @@ use kg_domain::{
 
 use super::Page;
 use crate::kagan::controls::{CONTROL_HEIGHT, control, focused_choice_trigger};
+use crate::kagan::sidebar::{parent_suffixes, project_name};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -510,7 +511,7 @@ impl Form {
             let project_control = section("Project", cx)
                 .child(focused_choice_trigger(
                     "automation-project",
-                    project_name(projects, &self.project),
+                    project_name(projects, &parent_suffixes(projects), &self.project),
                     &self.project_focus,
                     project_menu(cx, projects, self.project.clone()),
                 ))
@@ -572,5 +573,3 @@ fn field(
 }
 
 mod parts;
-
-pub(in crate::kagan) use parts::project_name;

@@ -219,20 +219,70 @@ pub(crate) fn panel(text: &str, window: &mut Window, cx: &mut App) -> AnyElement
 }
 
 fn document(theme: &str, page: &str) -> String {
-    format!(
+    let head = format!(
         concat!(
-            "<!DOCTYPE html><html><head>",
             "<meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\">",
             "<meta charset=\"utf-8\">",
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
-            "<style>{theme}{css}</style>",
-            "</head><body>{page}</body></html>"
+            "<style>{theme}{css}</style>"
         ),
         csp = CSP,
         theme = theme,
         css = PAGE_CSS,
-        page = page,
-    )
+    );
+    let lower = page.to_ascii_lowercase();
+    let Some(at) = head_insertion(&lower) else {
+        return format!("<!DOCTYPE html><html><head>{head}</head><body>{page}</body></html>");
+    };
+    // An agent's full page keeps its own doctype, head and body: kagan's entries go just after
+    // its doctype or first tag, where its own CSS follows them and still wins where it is more
+    // specific, and text that only looks like a tag can never take them.
+    let (before, after) = page.split_at(at);
+    format!("{before}{head}{after}")
+}
+
+// The view opens on `about:blank`, and the HTML string kagan gives it is the page that loads
+// there. Every later navigation is refused, so a link or a form cannot take the frame elsewhere.
+fn is_own_load(target: &str) -> bool {
+    target == "about:blank"
+}
+
+// Where kagan's head entries go: past a page's own comments, doctype or `<html>` tag, which
+// the parser reads as the head's first. `None` when the fence is a fragment.
+fn head_insertion(lower: &str) -> Option<usize> {
+    let mut at = 0;
+    loop {
+        let rest = &lower[at..];
+        let trimmed = rest.trim_start();
+        at += rest.len() - trimmed.len();
+        let rest = &lower[at..];
+        if let Some(comment) = rest.strip_prefix("<!--") {
+            at += 4 + comment.find("-->")? + 3;
+        } else {
+            let end = tag_end(rest, "<!doctype").or_else(|| tag_end(rest, "<html"))?;
+            return Some(at + end);
+        }
+    }
+}
+
+// The tag's length including its `>`, when `rest` opens with it and a tag boundary follows.
+fn tag_end(rest: &str, open: &str) -> Option<usize> {
+    let after = rest.strip_prefix(open)?;
+    let boundary = after.chars().next()?;
+    if !(matches!(boundary, '>' | '/') || boundary.is_ascii_whitespace()) {
+        return None;
+    }
+    let mut quote = None;
+    for (at, c) in after.char_indices() {
+        if let Some(q) = quote {
+            quote = (c != q).then_some(q);
+        } else if matches!(c, '"' | '\'') {
+            quote = Some(c);
+        } else if c == '>' {
+            return Some(open.len() + at + 1);
+        }
+    }
+    None
 }
 
 fn frame(fence: &Fence, placed: &Placed, cx: &mut App) -> AnyElement {
@@ -559,7 +609,7 @@ fn build(
         builder
             .with_transparent(true)
             .with_html(html)
-            .with_navigation_handler(|_| false)
+            .with_navigation_handler(|target| is_own_load(&target))
             .with_file_dialog(false)
             .with_drag_drop_handler(|_| true)
     }) {

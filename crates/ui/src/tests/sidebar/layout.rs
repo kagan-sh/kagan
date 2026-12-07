@@ -3,7 +3,9 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, ElementId, Modifiers, TestAppContext, point, px, size,
 };
 use kg_core::Workspace;
-use kg_domain::{DropSide, InteractionOption, Op, OpError, OpResult, PreferenceOp, ThreadOp, UiOp};
+use kg_domain::{
+    DropSide, InteractionOption, Op, OpError, OpResult, PreferenceOp, ProjectId, ThreadOp, UiOp,
+};
 use serde_json::{Value, json};
 
 use crate::kagan::changes::POLL;
@@ -260,7 +262,7 @@ fn a_narrow_page_draws_the_drawer_over_it(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_saved_width_is_shown_at_once(cx: &mut TestAppContext) {
+fn the_drawer_is_280_wide_at_once(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
@@ -437,6 +439,46 @@ fn the_center_keeps_its_room_while_a_sidebar_is_dragged(cx: &mut TestAppContext)
         "the drag did not move the left sidebar: {left}"
     );
     assert!(center >= 480. - 0.5, "center {center} during the drag");
+}
+
+/// Presses `seam`, drags it `dx` points with a frame at each step, and lets go there. A drag
+/// reads the seam where the panel's edge is now, so the caller names it each time.
+fn drag_seam(cx: &mut TestAppContext, window: AnyWindowHandle, seam: f32, dx: f32) {
+    let at = |shift: f32| point(px(seam + shift), px(300.));
+    press(cx, window, at(0.), 1, Modifiers::default());
+    redraw(cx, window);
+    drag_to(cx, window, at(dx * 0.5));
+    redraw(cx, window);
+    drag_to(cx, window, at(dx));
+    redraw(cx, window);
+    release(cx, window, at(dx), 1, Modifiers::default());
+    cx.run_until_parked();
+}
+
+fn left_seam(cx: &mut TestAppContext, window: AnyWindowHandle) -> f32 {
+    let (x, width) = span(cx, window, "sidebar-pane").expect("sidebar-pane");
+    x + width - 2.
+}
+
+// The left sidebar's divider moves both ways too: narrowing it is not undone by the width it
+// had saved.
+#[gpui_kit::test]
+fn the_left_sidebar_narrows_after_it_widens(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    let start = width_of(cx, window, "sidebar-pane");
+    assert!((start - 256.).abs() < 1., "start {start}");
+
+    let seam = left_seam(cx, window);
+    drag_seam(cx, window, seam, 100.);
+    let wide = width_of(cx, window, "sidebar-pane");
+    assert!(wide > start + 90., "wide {wide} from {start}");
+
+    let seam = left_seam(cx, window);
+    drag_seam(cx, window, seam, -100.);
+    let narrow = width_of(cx, window, "sidebar-pane");
+    assert!(narrow < wide - 90., "narrow {narrow} after wide {wide}");
 }
 
 #[gpui_kit::test]
@@ -1361,6 +1403,40 @@ fn rename_on_a_focused_row_renames_that_row(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(window, "enter");
     wait_until(cx, |cx| thread_record(cx, &row).title == "Notes");
     assert_ne!(thread_record(cx, &shown).title, "Notes");
+}
+
+#[gpui_kit::test]
+fn move_on_a_focused_row_files_that_row_without_showing_it(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let shown_thread = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown_thread.0));
+    focus_row(cx, window, &format!("thread-{}", row.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "thread-move-personal"));
+    cx.simulate_keystrokes(window, "down enter");
+    wait_until(cx, |cx| {
+        thread_record(cx, &row).project_id == ProjectId::personal()
+    });
+    assert_eq!(shown(cx, &kagan), Some(shown_thread));
+}
+
+#[gpui_kit::test]
+fn the_row_menus_move_item_files_its_row_without_opening_it(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let shown_thread = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown_thread.0));
+    hover_row(cx, window, &format!("thread-{row}"));
+    click(cx, window, &format!("thread-actions-{row}"));
+    cx.run_until_parked();
+    // Move to project is the fifth command in the row menu; Right opens its submenu.
+    cx.simulate_keystrokes(window, "down down down down down right down enter");
+    wait_until(cx, |cx| {
+        thread_record(cx, &row).project_id == ProjectId::personal()
+    });
+    assert_eq!(shown(cx, &kagan), Some(shown_thread));
 }
 
 pub(crate) fn focus_row(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) {

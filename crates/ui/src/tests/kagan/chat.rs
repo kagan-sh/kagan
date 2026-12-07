@@ -16,9 +16,9 @@ use kg_domain::{
 
 use super::{
     bounds_of, chord, click, click_through_driver, disabled, drag_to, filled_with, focused_name,
-    focused_of, git, hint_of, hover_to, label, open, pending, press, press_key, release,
-    ringed_with, row_top, run_shell, selected_of, set_preference, show_panels, shown, shows,
-    shows_within, thread_record, value_of, wait_until,
+    focused_of, git, hint_of, hover_to, label, open, painted, pending, press, press_key, release,
+    ringed_box, ringed_with, row_top, run_shell, selected_of, set_preference, show_panels, shown,
+    shows, shows_within, thread_record, value_of, wait_until,
 };
 use crate::tests::sidebar::layout::span;
 
@@ -468,7 +468,7 @@ fn an_acp_thread_shows_its_transcript_and_prompt_box(cx: &mut TestAppContext) {
         "an empty stopped box says how it ended where the draft would be"
     );
     assert!(
-        !shows(cx, window, "chat-stopped"),
+        !shows(cx, window, "chat-note"),
         "the line shows only when a draft hides the hint"
     );
     assert!(!shows(cx, window, "ended"), "no second bar under the box");
@@ -2866,7 +2866,7 @@ fn a_failed_load_says_why_and_a_second_showing_reads_again(cx: &mut TestAppConte
         .into();
     cx.run_until_parked();
     assert!(
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text.contains("Could not read this chat's log")),
         "the box says why the log is missing"
     );
@@ -2882,7 +2882,7 @@ fn a_failed_load_says_why_and_a_second_showing_reads_again(cx: &mut TestAppConte
     })
     .unwrap();
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_none_or(|text| !text.contains("Could not read this chat's log"))
     });
     wait_until(cx, |cx| {
@@ -3166,11 +3166,16 @@ fn a_stopped_box_with_a_draft_shows_how_it_ended_under_it(cx: &mut TestAppContex
         chat.update(cx, |chat, cx| chat.set_draft("one more".into(), window, cx));
     })
     .unwrap();
-    wait_until(cx, |cx| shows(cx, window, "chat-stopped"));
+    wait_until(cx, |cx| shows(cx, window, "chat-note"));
     assert_eq!(
-        value_of(cx, window, "chat-stopped").as_deref(),
+        value_of(cx, window, "chat-note").as_deref(),
         Some("OpenCode stopped (exit 1)."),
         "the draft hides the hint, so the line keeps the news"
+    );
+    assert_eq!(
+        label(cx, window, "chat-note"),
+        "Needs",
+        "how the run ended is a Need: the person must start it again"
     );
 }
 
@@ -3380,7 +3385,7 @@ fn an_archived_chat_offers_no_way_on(cx: &mut TestAppContext) {
         hint_of(cx, window, "chat-prompt").as_deref() == Some("This thread is archived")
     });
     assert!(
-        !shows(cx, window, "chat-stopped"),
+        !shows(cx, window, "chat-note"),
         "the archived box says it once, in its hint"
     );
     assert!(!shows(cx, window, "chat-start-again"));
@@ -3566,7 +3571,7 @@ fn a_mode_is_picked_from_the_keyboard_alone(cx: &mut TestAppContext) {
     // The seeded chat has no live agent to take the change, so the refusal naming Plan is the
     // proof the row was chosen rather than the card closed.
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text.contains("Could not change Mode to Plan"))
     });
     assert!(!shows(cx, window, "chat-option-mode-plan"));
@@ -3649,8 +3654,7 @@ fn a_risky_mode_picked_from_the_keyboard_hands_the_chip_back(cx: &mut TestAppCon
     );
     wait_until(cx, |cx| !dialog(cx, window));
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
-            .is_some_and(|text| text.contains("Could not change Mode"))
+        value_of(cx, window, "chat-note").is_some_and(|text| text.contains("Could not change Mode"))
     });
     assert_eq!(
         focused_name(cx, window).as_deref(),
@@ -3963,15 +3967,12 @@ fn a_risky_mode_asks_once_and_cancel_keeps_it(cx: &mut TestAppContext) {
     click(cx, window, "chat-option-mode-bypassPermissions");
     wait_until(cx, |cx| dialog(cx, window));
     assert!(
-        !shows(cx, window, "chat-notice"),
+        !shows(cx, window, "chat-note"),
         "a risky mode reaches the agent only after the person confirms"
     );
     cx.dispatch_action(window, gpui_kit::base::actions::Cancel);
     wait_until(cx, |cx| !dialog(cx, window));
-    assert!(
-        !shows(cx, window, "chat-notice"),
-        "cancel dispatches nothing"
-    );
+    assert!(!shows(cx, window, "chat-note"), "cancel dispatches nothing");
     assert_eq!(
         value_of(cx, window, "chat-option-mode").as_deref(),
         Some("Manual")
@@ -3987,9 +3988,9 @@ fn a_risky_mode_asks_once_and_cancel_keeps_it(cx: &mut TestAppContext) {
         window,
         gpui_kit::base::actions::Confirm { secondary: false },
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
+    wait_until(cx, |cx| shows(cx, window, "chat-note"));
     assert!(
-        value_of(cx, window, "chat-notice").is_some_and(|text| text
+        value_of(cx, window, "chat-note").is_some_and(|text| text
             .contains("Could not change Mode")
             && text.contains("not running")),
         "the confirmed mode is the one the agent is asked for"
@@ -4089,9 +4090,9 @@ fn choosing_another_mode_sends_it_and_a_refusal_stays_in_the_box(cx: &mut TestAp
     click(cx, window, "chat-option-mode");
     wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
     click(cx, window, "chat-option-mode-plan");
-    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
+    wait_until(cx, |cx| shows(cx, window, "chat-note"));
     assert!(
-        value_of(cx, window, "chat-notice").is_some_and(|text| text
+        value_of(cx, window, "chat-note").is_some_and(|text| text
             .contains("Could not change Mode")
             && text.contains("not running")),
         "a thread with no running agent says why the mode did not change"
@@ -4111,9 +4112,9 @@ fn choosing_a_model_names_it_in_the_refusal(cx: &mut TestAppContext) {
     click(cx, window, "chat-model-chip");
     wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-opus"));
     click(cx, window, "chat-option-row-model-opus");
-    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
+    wait_until(cx, |cx| shows(cx, window, "chat-note"));
     assert!(
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text.contains("Could not change Model to Opus 5.5")),
         "the refusal names the option and the value the person chose, not the mode"
     );
@@ -4354,7 +4355,7 @@ fn picking_an_effort_sends_it_and_leaves_the_popover_open(cx: &mut TestAppContex
     wait_until(cx, |cx| shows(cx, window, "chat-group-thought_level-low"));
     click(cx, window, "chat-group-thought_level-low");
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text.contains("Could not change Effort to Low"))
     });
     assert!(
@@ -4383,7 +4384,7 @@ fn kg_ui_opens_the_chip_and_picks_a_model(cx: &mut TestAppContext) {
         Ok(())
     );
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text.contains("Could not change Model to Sonnet 5.5"))
     });
 }
@@ -4430,7 +4431,7 @@ fn the_popover_searches_the_models_and_a_pick_closes_it(cx: &mut TestAppContext)
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text.contains("Could not change Model"))
     });
     assert!(
@@ -4779,7 +4780,7 @@ fn the_up_keys_keep_the_row_they_move_to_on_screen(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text.contains("Could not change Model to Model 14"))
     });
 }
@@ -4928,7 +4929,7 @@ fn a_thread_with_no_model_names_its_first_group_and_tabs_to_a_pill(cx: &mut Test
     press_key(cx, window, "tab");
     press_key(cx, window, "enter");
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text.contains("Could not change Effort to Low"))
     });
 }
@@ -5135,7 +5136,7 @@ fn an_off_and_on_group_is_a_row_with_a_switch_in_the_popover(cx: &mut TestAppCon
     );
     click(cx, window, "chat-toggle-fast_mode");
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text.contains("Could not change Fast mode to On"))
     });
 }
@@ -5173,15 +5174,12 @@ fn a_risky_switch_asks_once_before_it_turns_on(cx: &mut TestAppContext) {
     click(cx, window, "chat-option-mode");
     wait_until(cx, |cx| dialog(cx, window));
     assert!(
-        !shows(cx, window, "chat-notice"),
+        !shows(cx, window, "chat-note"),
         "a risky mode reaches the agent only after the person confirms"
     );
     cx.dispatch_action(window, gpui_kit::base::actions::Cancel);
     wait_until(cx, |cx| !dialog(cx, window));
-    assert!(
-        !shows(cx, window, "chat-notice"),
-        "cancel dispatches nothing"
-    );
+    assert!(!shows(cx, window, "chat-note"), "cancel dispatches nothing");
     assert_eq!(
         value_of(cx, window, "chat-option-mode").as_deref(),
         Some("Off"),
@@ -5194,9 +5192,9 @@ fn a_risky_switch_asks_once_before_it_turns_on(cx: &mut TestAppContext) {
         window,
         gpui_kit::base::actions::Confirm { secondary: false },
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
+    wait_until(cx, |cx| shows(cx, window, "chat-note"));
     assert!(
-        value_of(cx, window, "chat-notice").is_some_and(|text| text
+        value_of(cx, window, "chat-note").is_some_and(|text| text
             .contains("Could not change Mode")
             && text.contains("not running")),
         "the confirmed value is the one the agent is asked for"
@@ -5204,20 +5202,20 @@ fn a_risky_switch_asks_once_before_it_turns_on(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn send_is_quiet_until_there_is_something_to_say(cx: &mut TestAppContext) {
+fn send_is_a_line_ring_until_there_is_something_to_say(cx: &mut TestAppContext) {
     use gpui_kit::component::ActiveTheme as _;
     let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
     wait_until(cx, |cx| shows(cx, window, "chat-send"));
-    let (box_fill, quiet, ready) = cx.update(|cx| {
+    let (box_fill, ring, ready) = cx.update(|cx| {
         (
             cx.theme().secondary,
-            cx.theme().muted_foreground,
+            cx.theme().border,
             cx.theme().button_primary,
         )
     });
     assert!(
-        ringed_with(cx, window, "chat-send", quiet),
-        "an empty box keeps a quiet Send: a ring in the muted ink"
+        ringed_with(cx, window, "chat-send", ring),
+        "an empty box keeps a quiet Send: a 1-point line ring"
     );
     assert!(
         !filled_with(cx, window, "chat-send", box_fill),
@@ -5232,6 +5230,28 @@ fn send_is_quiet_until_there_is_something_to_say(cx: &mut TestAppContext) {
     cx.simulate_input(window, "hello");
     cx.run_until_parked();
     wait_until(cx, |cx| filled_with(cx, window, "chat-send", ready));
+}
+
+// One note in one tone: an empty send is a Hint, not a failure, and the first keystroke clears it
+// because it was about the box as it stood before the person typed.
+#[gpui_kit::test]
+fn an_empty_send_says_its_hint_once_and_typing_clears_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
+    wait_until(cx, |cx| shows(cx, window, "chat-send"));
+    click(cx, window, "chat-prompt");
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "chat-note"));
+    assert_eq!(label(cx, window, "chat-note"), "Hint");
+    assert_eq!(
+        value_of(cx, window, "chat-note").as_deref(),
+        Some("Type a prompt or add a file.")
+    );
+    cx.simulate_input(window, "h");
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, "chat-note"),
+        "the first keystroke cleared the note"
+    );
 }
 
 #[gpui_kit::test]
@@ -6523,7 +6543,7 @@ fn a_slash_lists_the_agents_commands_and_enter_picks_one(cx: &mut TestAppContext
         Some("What should it keep?"),
         "the command's own hint is the box's hint"
     );
-    assert!(shows(cx, window, "chat-command-hint"));
+    assert!(shows(cx, window, "chat-note"));
 }
 
 // A list longer than the card scrolls, so the pick never leaves the card it was chosen in.
@@ -7357,7 +7377,7 @@ fn a_file_over_the_limit_is_refused_with_its_size(cx: &mut TestAppContext) {
     click(cx, window, "chat-attach-files");
     cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
     cx.run_until_parked();
-    let notice = value_of(cx, window, "chat-notice").unwrap_or_default();
+    let notice = value_of(cx, window, "chat-note").unwrap_or_default();
     assert!(notice.contains("the limit is 8 MB"), "{notice}");
     assert!(!shows(cx, window, "chat-attach-item-0"));
 }
@@ -7412,9 +7432,14 @@ fn a_pasted_image_over_the_limit_is_refused_in_the_box(cx: &mut TestAppContext) 
     click(cx, window, "chat-prompt");
     press_key(cx, window, "secondary-v");
     cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
-    let notice = value_of(cx, window, "chat-notice").unwrap_or_default();
+    wait_until(cx, |cx| shows(cx, window, "chat-note"));
+    let notice = value_of(cx, window, "chat-note").unwrap_or_default();
     assert!(notice.contains("the limit is 8 MB"), "{notice}");
+    assert_eq!(
+        label(cx, window, "chat-note"),
+        "Needs",
+        "a refused file leaves the box able to send, so it is a Need"
+    );
     assert!(
         !shows(cx, window, "chat-attach-item-0"),
         "the box holds no copy of an image it refuses"
@@ -7759,9 +7784,9 @@ fn removing_a_file_clears_the_refusal(cx: &mut TestAppContext) {
     click(cx, window, "chat-attach-files");
     cx.simulate_path_prompt_response(move |_| Some(files.clone()));
     cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
+    wait_until(cx, |cx| shows(cx, window, "chat-note"));
     click(cx, window, "chat-attach-remove-0");
-    wait_until(cx, |cx| !shows(cx, window, "chat-notice"));
+    wait_until(cx, |cx| !shows(cx, window, "chat-note"));
 }
 
 #[gpui_kit::test]
@@ -7784,7 +7809,7 @@ fn saving_an_empty_waiting_message_says_it_needs_text_or_a_file(cx: &mut TestApp
     }
     click(cx, window, "chat-queue-save");
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text == "A message needs text or a file.")
     });
     assert_eq!(
@@ -7793,9 +7818,13 @@ fn saving_an_empty_waiting_message_says_it_needs_text_or_a_file(cx: &mut TestApp
         "a save with no text keeps the message as it was"
     );
     cx.simulate_keystrokes(window, "fixed");
+    assert!(
+        !shows(cx, window, "chat-note"),
+        "the first keystroke cleared the note"
+    );
     click(cx, window, "chat-queue-save");
     wait_until(cx, |cx| waiting(&id, cx) == ["fixed"]);
-    wait_until(cx, |cx| value_of(cx, window, "chat-notice").is_none());
+    wait_until(cx, |cx| value_of(cx, window, "chat-note").is_none());
     click(cx, window, "chat-queue-edit-1");
     wait_until(cx, |cx| shows(cx, window, "chat-queue-edit"));
     for _ in 0..5 {
@@ -7803,14 +7832,74 @@ fn saving_an_empty_waiting_message_says_it_needs_text_or_a_file(cx: &mut TestApp
     }
     click(cx, window, "chat-queue-save");
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text == "A message needs text or a file.")
     });
     click(cx, window, "chat-queue-cancel");
     wait_until(cx, |cx| !shows(cx, window, "chat-queue-edit"));
     click(cx, window, "chat-queue-delete-1");
     wait_until(cx, |cx| waiting(&id, cx).is_empty());
-    wait_until(cx, |cx| value_of(cx, window, "chat-notice").is_none());
+    wait_until(cx, |cx| value_of(cx, window, "chat-note").is_none());
+}
+
+// Editing a waiting message is a field, not a second commit: the composer's Send is the one
+// action fill on screen while the editor is open, and the editor's Save is outlined.
+#[gpui_kit::test]
+fn editing_a_waiting_message_keeps_send_the_one_action(cx: &mut TestAppContext) {
+    use gpui_kit::component::ActiveTheme as _;
+    let (kagan, window, _data, _id) = answering_chat(cx);
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("the chat on screen");
+    for text in ["two", "three"] {
+        cx.update_window(window, |_, window, cx| {
+            chat.update(cx, |chat, cx| chat.set_draft(text.into(), window, cx));
+        })
+        .unwrap();
+        wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
+        click(cx, window, "chat-send");
+    }
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-2"));
+    // A draft again, so the composer's Send is filled while the editor is open.
+    cx.update_window(window, |_, window, cx| {
+        chat.update(cx, |chat, cx| chat.set_draft("four".into(), window, cx));
+    })
+    .unwrap();
+    click(cx, window, "chat-queue-edit-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-edit"));
+    let (action, line) = cx.update(|cx| (cx.theme().button_primary, cx.theme().border));
+    assert!(
+        filled_with(cx, window, "chat-send", action),
+        "Send keeps the action fill"
+    );
+    assert!(
+        !filled_with(cx, window, "chat-queue-save", action),
+        "the editor's Save is not a second action"
+    );
+    assert!(
+        ringed_with(cx, window, "chat-queue-edit", line),
+        "the editor's box is a field in the line token"
+    );
+    // One control can paint its fill as several quads; the distinct rectangles are the controls.
+    let mut fills: Vec<[u32; 4]> = painted(cx, window)
+        .into_iter()
+        .filter(|quad| quad.background == action.into())
+        .map(|quad| {
+            [
+                quad.bounds.origin.x.as_f32().to_bits(),
+                quad.bounds.origin.y.as_f32().to_bits(),
+                quad.bounds.size.width.as_f32().to_bits(),
+                quad.bounds.size.height.as_f32().to_bits(),
+            ]
+        })
+        .collect();
+    fills.sort_unstable();
+    fills.dedup();
+    assert_eq!(
+        fills.len(),
+        1,
+        "the chat draws exactly one action fill while a waiting message is edited"
+    );
 }
 
 #[gpui_kit::test]
@@ -7846,7 +7935,7 @@ fn the_eleventh_file_is_refused_by_count(cx: &mut TestAppContext) {
     click(cx, window, "chat-attach-files");
     cx.simulate_path_prompt_response(move |_| Some(files.clone()));
     cx.run_until_parked();
-    let notice = value_of(cx, window, "chat-notice").unwrap_or_default();
+    let notice = value_of(cx, window, "chat-note").unwrap_or_default();
     assert!(notice.contains("up to 10 files"), "{notice}");
     assert!(shows(cx, window, "chat-attach-item-9"));
     assert!(!shows(cx, window, "chat-attach-item-10"));
@@ -8173,5 +8262,438 @@ fn a_short_message_keeps_its_own_width(cx: &mut TestAppContext) {
         "the bubble is as wide as its words: {} of {}",
         bubble.size.width.as_f32(),
         column.size.width.as_f32()
+    );
+}
+
+// The keyboard alone reaches a message: from the box, Shift+Tab walks the transcript's rows.
+fn focus_message(cx: &mut TestAppContext, window: AnyWindowHandle, row: u64) {
+    click(cx, window, "chat-prompt");
+    let id = format!("chat-message-{row}");
+    for _ in 0..40 {
+        cx.simulate_keystrokes(window, "shift-tab");
+        cx.run_until_parked();
+        if focused_of(cx, window, &id) == Some(true) {
+            return;
+        }
+    }
+    panic!("the keyboard never reached {id} from the box");
+}
+
+// The prose keeps a 640 measure inside the 760 column, so a line reads at about 95 characters.
+#[gpui_kit::test]
+fn agent_prose_keeps_a_readable_measure_in_a_wide_transcript(cx: &mut TestAppContext) {
+    let text = "The hero pins itself to the viewport, so the copy and the land compete for the \
+                same space. A shorter minimum height lets the copy stay above the fold. "
+        .repeat(3);
+    let (window, _data) = chat_window(
+        cx,
+        vec![EventKind::Message {
+            role: Role::Agent,
+            text,
+            message_id: None,
+            attachments: Vec::new(),
+        }],
+    );
+    cx.simulate_window_resize(window, gpui_kit::size(px(1200.), px(700.)));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    let message = bounds_of(cx, window, "chat-message-1");
+    let words = bounds_of(cx, window, "chat-message-words-1");
+    assert_eq!(
+        message.size.width.as_f32(),
+        760.,
+        "the transcript column is whole"
+    );
+    assert_eq!(
+        words.size.width.as_f32(),
+        640.,
+        "the prose keeps its measure inside the column"
+    );
+}
+
+// The copy chip sits in the free margin beside the prose once the column is whole, on the last
+// line, and keyboard focus shows it: the message is its own Tab stop.
+#[gpui_kit::test]
+fn a_focused_message_shows_its_chip_beside_the_prose(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![EventKind::Message {
+            role: Role::Agent,
+            text: "The hero pins itself to the viewport, so the copy and the land compete.".into(),
+            message_id: None,
+            attachments: Vec::new(),
+        }],
+    );
+    cx.simulate_window_resize(window, gpui_kit::size(px(1200.), px(700.)));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    assert!(
+        !shows(cx, window, "chat-copy-1"),
+        "the chip waits for the pointer or the keyboard"
+    );
+    focus_message(cx, window, 1);
+    wait_until(cx, |cx| shows(cx, window, "chat-copy-1"));
+    let words = bounds_of(cx, window, "chat-message-words-1");
+    let message = bounds_of(cx, window, "chat-message-1");
+    let copy = bounds_of(cx, window, "chat-copy-1");
+    assert!(
+        copy.origin.x >= words.origin.x + words.size.width,
+        "the chip sits in the margin right of the prose: {} of {}",
+        copy.origin.x,
+        words.origin.x + words.size.width
+    );
+    assert!(
+        (copy.origin.y + copy.size.height - (message.origin.y + message.size.height))
+            .abs()
+            .as_f32()
+            <= 2.,
+        "the chip is bottom-aligned with the last line: copy {copy:?} message {message:?}"
+    );
+}
+
+// Without a margin the chip overlays the words' end on the message's own fill, and takes no
+// height: focusing it moves nothing.
+#[gpui_kit::test]
+fn a_narrow_column_overlays_the_chip_and_moves_nothing(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![EventKind::Message {
+            role: Role::Agent,
+            text: "The hero pins itself to the viewport, so the copy and the land compete.".into(),
+            message_id: None,
+            attachments: Vec::new(),
+        }],
+    );
+    cx.simulate_window_resize(window, gpui_kit::size(px(900.), px(700.)));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    let before = bounds_of(cx, window, "chat-message-1");
+    focus_message(cx, window, 1);
+    wait_until(cx, |cx| shows(cx, window, "chat-copy-1"));
+    let after = bounds_of(cx, window, "chat-message-1");
+    let copy = bounds_of(cx, window, "chat-copy-1");
+    let message = after;
+    assert!(
+        (message.origin.y + message.size.height - (before.origin.y + before.size.height))
+            .abs()
+            .as_f32()
+            <= 2.,
+        "the chip reserves no height"
+    );
+    assert!(
+        (copy.origin.x + copy.size.width - (message.origin.x + message.size.width))
+            .abs()
+            .as_f32()
+            <= 2.,
+        "the chip overlays the words' own end"
+    );
+    assert!(
+        shows(cx, window, "chat-copy-fade-1"),
+        "the pill fades into the text under it"
+    );
+}
+
+// A row whose title already opens with its own verb draws the title alone, and keeps the kind in
+// the row's name and on its icon.
+#[gpui_kit::test]
+fn a_work_row_drops_the_label_its_title_already_says(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Read,
+            ToolStatus::Completed,
+            "Read src/app.css",
+            Some(serde_json::json!({"uri": "src/app.css"})),
+            Some("one line"),
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    let row = bounds_of(cx, window, "chat-work-1");
+    let title = bounds_of(cx, window, "chat-row-title-1");
+    assert_eq!(
+        title.origin.x.as_f32() - row.origin.x.as_f32(),
+        24.,
+        "the title starts on the icon's spine, where the label would be"
+    );
+    assert!(
+        label(cx, window, "chat-work-1").starts_with("Read file Read src/app.css"),
+        "the row still says its kind to a reader: {}",
+        label(cx, window, "chat-work-1")
+    );
+}
+
+// An edit names the file from the thread's folder, not the whole path the agent sent.
+#[gpui_kit::test]
+fn an_edit_names_the_file_from_the_threads_folder(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let path = data.path().join("src/app.css").display().to_string();
+    let id = seed_thread(
+        data.path(),
+        vec![tool(
+            "t1",
+            ToolKind::Edit,
+            ToolStatus::Completed,
+            "Edited file",
+            Some(serde_json::json!({ "file_path": path })),
+            None,
+        )],
+    );
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    let name = label(cx, window, "chat-work-1");
+    assert!(
+        name.starts_with("Edited file src/app.css"),
+        "the row names the file from the folder: {name}"
+    );
+    assert!(
+        !name.contains(data.path().to_str().unwrap_or_default()),
+        "the row never prints the whole path: {name}"
+    );
+}
+
+// The diff in chat draws a file header of its own and drops the patch's raw --- and +++ lines.
+#[gpui_kit::test]
+fn a_shared_diff_draws_one_file_header_and_no_raw_patch_header(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let path = data.path().join("src/app.css").display().to_string();
+    let id = seed_thread(
+        data.path(),
+        vec![EventKind::Tool(ToolCall {
+            id: "t1".into(),
+            name: None,
+            kind: Some(ToolKind::Edit),
+            title: Some("Edited file".into()),
+            status: Some(ToolStatus::Completed),
+            input: Some(serde_json::json!({ "file_path": path })),
+            output: None,
+            diff: vec![kg_domain::ToolDiff {
+                path,
+                old: Some("one\ntwo\n".into()),
+                new: "one\nthree\n".into(),
+            }],
+            locations: Vec::new(),
+            approval: None,
+        })],
+    );
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-diff-head-1-0"));
+    assert!(
+        shows(cx, window, "chat-diff-copy-1-0"),
+        "the header carries the path's own Copy"
+    );
+    let header = bounds_of(cx, window, "chat-diff-head-1-0");
+    assert_eq!(
+        header.size.height.as_f32(),
+        28.,
+        "the file header takes a row's height"
+    );
+    let folder = bounds_of(cx, window, "chat-diff-folder-1-0");
+    let name = bounds_of(cx, window, "chat-diff-name-1-0");
+    assert!(
+        (folder.origin.x.as_f32() + folder.size.width.as_f32() - name.origin.x.as_f32()).abs()
+            <= 0.5,
+        "the path is one run, with no gap between its parts: {folder:?} {name:?}"
+    );
+    assert_eq!(
+        label(cx, window, "chat-diff-head-1-0"),
+        "src/app.css",
+        "the header says one path"
+    );
+    assert!(
+        shows(cx, window, "chat-link-review-1"),
+        "the step to the review sits under the patch"
+    );
+    let link = bounds_of(cx, window, "chat-link-review-1");
+    let body = bounds_of(cx, window, "chat-work-body-1");
+    assert!(
+        link.size.width.as_f32() < body.size.width.as_f32() / 2.,
+        "the link sizes to its words: {} of {}",
+        link.size.width.as_f32(),
+        body.size.width.as_f32()
+    );
+}
+
+// A message whose last block is a fence takes the whole column, so the chip has no margin and
+// overlays the block's end on a pill with a fade. Both fence markers draw one.
+#[gpui_kit::test]
+fn a_message_that_ends_in_a_block_overlays_its_chip(cx: &mut TestAppContext) {
+    let said = |id: &str, text: &str| EventKind::Message {
+        role: Role::Agent,
+        text: text.into(),
+        message_id: Some(id.into()),
+        attachments: Vec::new(),
+    };
+    let said_ =
+        "The change lands in one file.\n\n```sh\nkg plugin install ./examples/plugins/chat\n```\n";
+    let said_tilde =
+        "The change lands in one file.\n\n~~~sh\nkg plugin install ./examples/plugins/chat\n~~~\n";
+    let (_kagan, window, _data) =
+        show_chat_with(cx, vec![said("m1", said_), said("m2", said_tilde)]);
+    cx.simulate_window_resize(window, gpui_kit::size(px(1200.), px(700.)));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    for row in [2, 1] {
+        focus_message(cx, window, row);
+        let copy = format!("chat-copy-{row}");
+        let fade = format!("chat-copy-fade-{row}");
+        wait_until(cx, |cx| shows(cx, window, &copy));
+        assert!(
+            shows(cx, window, &fade),
+            "row {row}: a block fills the margin, so the chip takes a pill and a fade"
+        );
+    }
+    let copy = bounds_of(cx, window, "chat-copy-1");
+    let message = bounds_of(cx, window, "chat-message-1");
+    assert!(
+        copy.origin.x + copy.size.width
+            <= message.origin.x + message.size.width + gpui_kit::px(0.5),
+        "the chip overlays the block's own end, inside the row"
+    );
+}
+
+// A person's block is inside the bubble, so the free space at the bubble's left stays free: the
+// chip sits there, with no pill and no fade.
+#[gpui_kit::test]
+fn a_persons_message_that_ends_in_a_block_keeps_the_chip_at_its_left(cx: &mut TestAppContext) {
+    let text =
+        "The change lands in one file.\n\n```sh\nkg plugin install ./examples/plugins/chat\n```\n";
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![EventKind::Message {
+            role: Role::User,
+            text: text.into(),
+            message_id: None,
+            attachments: Vec::new(),
+        }],
+    );
+    cx.simulate_window_resize(window, gpui_kit::size(px(1200.), px(700.)));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    focus_message(cx, window, 1);
+    wait_until(cx, |cx| shows(cx, window, "chat-copy-1"));
+    assert!(
+        !shows(cx, window, "chat-copy-fade-1"),
+        "a bubble's block leaves the space at its left free"
+    );
+    let copy = bounds_of(cx, window, "chat-copy-1");
+    let bubble = bounds_of(cx, window, "chat-message-bubble-1");
+    let gap = bubble.origin.x.as_f32() - (copy.origin.x.as_f32() + copy.size.width.as_f32());
+    assert!(
+        (0. ..=16.).contains(&gap),
+        "the chip sits at the bubble's left, one gap clear of it: {copy:?} {bubble:?}"
+    );
+}
+
+// The keyboard's ring hugs the box the row draws — the bubble for a person, the prose for an agent —
+// four points outside it, and focusing moves nothing.
+#[gpui_kit::test]
+fn the_keyboard_ring_hugs_the_box_it_marks(cx: &mut TestAppContext) {
+    let said = |role: Role, text: &str| EventKind::Message {
+        role,
+        text: text.into(),
+        message_id: None,
+        attachments: Vec::new(),
+    };
+    let long = "The hero pins itself to the viewport, so the copy and the land compete.";
+    let (_kagan, window, _data) =
+        show_chat_with(cx, vec![said(Role::User, long), said(Role::Agent, long)]);
+    cx.simulate_window_resize(window, gpui_kit::size(px(1200.), px(700.)));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    let ring = cx.update(|cx| cx.theme().ring);
+    // The ring sits on the design's four-point step outside the box.
+    let gap = cx.update(|cx| crate::design::space(crate::design::SpaceStep::Xs, cx));
+    let scale = cx
+        .update_window(window, |_, window, _| window.scale_factor())
+        .unwrap();
+    for (row, boxed) in [(1, "chat-message-bubble-1"), (2, "chat-message-words-2")] {
+        let before = bounds_of(cx, window, boxed);
+        focus_message(cx, window, row);
+        wait_until(cx, |cx| shows(cx, window, &format!("chat-copy-{row}")));
+        let after = bounds_of(cx, window, boxed);
+        assert!(
+            (before.size.width.as_f32() - after.size.width.as_f32()).abs() <= 0.5
+                && (before.size.height.as_f32() - after.size.height.as_f32()).abs() <= 0.5,
+            "row {row}: focusing moved {boxed}: {before:?} then {after:?}"
+        );
+        let painted =
+            ringed_box(cx, window, &format!("chat-message-{row}"), ring).expect("the ring");
+        let want = (
+            after.origin.x.as_f32(),
+            after.origin.y.as_f32(),
+            after.origin.x.as_f32() + after.size.width.as_f32(),
+            after.origin.y.as_f32() + after.size.height.as_f32(),
+        );
+        for (painted, want, edge, out) in [
+            (painted.0 / scale, want.0, "left", -gap),
+            (painted.1 / scale, want.1, "top", -gap),
+            (painted.2 / scale, want.2, "right", gap),
+            (painted.3 / scale, want.3, "bottom", gap),
+        ] {
+            assert!(
+                (painted - (want + out)).abs() <= 2.,
+                "row {row}: the ring's {edge} is {painted}, not {boxed}'s {want} {out} out"
+            );
+        }
+    }
+}
+
+// The keyboard walks every message, not only the first: each row is its own stop, and its Copy
+// shows with it. The walk is Shift+Tab from the box, because the list builds its rows newest first.
+#[gpui_kit::test]
+fn tab_from_one_message_reaches_the_next(cx: &mut TestAppContext) {
+    let said = |id: &str, text: &str| EventKind::Message {
+        role: Role::Agent,
+        text: text.into(),
+        message_id: Some(id.into()),
+        attachments: Vec::new(),
+    };
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![said("m1", "one"), said("m2", "two"), said("m3", "three")],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-message-3"));
+    click(cx, window, "chat-prompt");
+    for row in [3, 2, 1] {
+        cx.simulate_keystrokes(window, "shift-tab");
+        cx.run_until_parked();
+        let id = format!("chat-message-{row}");
+        assert_eq!(
+            focused_of(cx, window, &id),
+            Some(true),
+            "Shift+Tab from the box reaches {id}"
+        );
+        wait_until(cx, |cx| shows(cx, window, &format!("chat-copy-{row}")));
+    }
+    assert!(
+        !shows(cx, window, "chat-copy-3"),
+        "only the row the keyboard is on shows its chip"
+    );
+}
+
+// Enter on the message the keyboard is on copies it, so the Copy never needs the pointer.
+#[gpui_kit::test]
+fn enter_on_a_focused_message_copies_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![EventKind::Message {
+            role: Role::Agent,
+            text: "say hi".into(),
+            message_id: None,
+            attachments: Vec::new(),
+        }],
+    );
+    cx.write_to_clipboard(ClipboardItem::new_string("before".into()));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    focus_message(cx, window, 1);
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|item| item.text()),
+        Some("say hi".to_owned()),
+        "Enter on the focused message copies its words"
     );
 }

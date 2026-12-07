@@ -59,7 +59,16 @@ impl Kagan {
             Event::Threads => self.run_surface(SurfaceOp::Threads, window, cx),
             Event::ManagePlugins => self.manage_plugins(window, cx),
             Event::Settings => self.toggle_settings(&OpenSettings, window, cx),
-            Event::RowPick(id, pick) => self.thread_pick(id, *pick, window, cx),
+            Event::RowPick(id, pick) => self.thread_pick(id, pick.clone(), window, cx),
+            Event::MoveThread(id) => {
+                let thread = self
+                    .record(id, cx)
+                    .filter(|thread| thread.archived_at.is_none())
+                    .cloned();
+                if let Some(thread) = thread {
+                    self.open_move_menu_for(&thread, window, cx);
+                }
+            }
             Event::Archived => self.show_archived(window, cx),
             Event::Automations => self.show_automations(None, window, cx),
         }

@@ -20,6 +20,7 @@ use kg_domain::{ThreadOption, ThreadOptionValue};
 use super::ChatView;
 use super::mode;
 use crate::design;
+use crate::design::choice::ChoiceExt as _;
 use crate::kagan::controls::reported;
 use crate::kagan::search::Search;
 use crate::theme::{SpaceStep, TypeScale as _, space};
@@ -703,8 +704,7 @@ fn row(
         .items_center()
         .gap_2()
         .when(selected || chosen, |row| {
-            row.bg(design::popover::chosen(cx))
-                .rounded(cx.theme().radius)
+            row.chosen(cx).rounded(cx.theme().radius)
         })
         .hover(|row| row.bg(cx.theme().list_hover))
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))

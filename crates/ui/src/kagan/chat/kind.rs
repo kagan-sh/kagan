@@ -128,17 +128,25 @@ pub(super) fn command(call: &ToolCall) -> Option<&str> {
     probe(call, &["command", "cmd"])
 }
 
-pub(super) fn title(kind: &WorkKind, call: &ToolCall) -> Option<String> {
+// A path from the thread's folder up, so an edit names the file rather than the temp folder it
+// sits in. A path outside the folder stays whole; the row's tooltip keeps the whole one either way.
+pub(super) fn from_folder(path: &str, folder: Option<&Path>) -> String {
+    folder
+        .and_then(|folder| Path::new(path).strip_prefix(folder).ok())
+        .map_or_else(|| path.to_owned(), |rest| rest.display().to_string())
+}
+
+pub(super) fn title(kind: &WorkKind, call: &ToolCall, folder: Option<&Path>) -> Option<String> {
     let named = match kind {
         WorkKind::Read => probe(call, &["file_path", "path"]).map(str::to_owned),
         WorkKind::Search => probe(call, &["pattern", "query", "glob"]).map(str::to_owned),
         WorkKind::Execute => command(call).map(str::to_owned),
         WorkKind::Edit | WorkKind::Delete | WorkKind::Move => probe(call, &["file_path", "path"])
-            .map(str::to_owned)
+            .map(|path| from_folder(path, folder))
             .or_else(|| {
                 call.diff
                     .first()
-                    .map(|diff| file_name(&diff.path).to_owned())
+                    .map(|diff| from_folder(&diff.path, folder))
             }),
         WorkKind::Fetch => probe(call, &["url"]).map(str::to_owned),
         WorkKind::Skill { name } => Some(name.clone()),
@@ -149,6 +157,33 @@ pub(super) fn title(kind: &WorkKind, call: &ToolCall) -> Option<String> {
         .or_else(|| call.title.clone())
         .filter(|title| Some(title.as_str()) != call.name.as_deref())
         .map(|title| one_line(&title))
+}
+
+// The verb a row would lead with in the infinitive, which is the word an agent's own title uses.
+fn action(kind: &WorkKind) -> Option<&'static str> {
+    match kind {
+        WorkKind::Read => Some("Read"),
+        WorkKind::Search => Some("Search"),
+        WorkKind::Execute => Some("Run"),
+        WorkKind::Edit => Some("Edit"),
+        WorkKind::Delete => Some("Delete"),
+        WorkKind::Move => Some("Move"),
+        WorkKind::Fetch => Some("Fetch"),
+        WorkKind::Think => Some("Think"),
+        WorkKind::Skill { .. } => Some("Load"),
+        WorkKind::Mcp { .. } | WorkKind::Other => None,
+    }
+}
+
+// A title that opens with the row's own verb says what the row says: the row draws it alone.
+pub(super) fn leads_with_verb(title: &str, kind: &WorkKind) -> bool {
+    let Some(action) = action(kind) else {
+        return false;
+    };
+    title
+        .split_whitespace()
+        .next()
+        .is_some_and(|word| word.eq_ignore_ascii_case(action))
 }
 
 // A row's title is one line. A command may carry a heredoc, and a newline in the title would draw
@@ -208,16 +243,16 @@ pub(super) fn of(call: &ToolCall) -> WorkKind {
     )
 }
 
-pub(super) fn title_of(tool: &ToolRow) -> Option<String> {
-    title(&of(&tool.call), &tool.call)
+pub(super) fn title_of(tool: &ToolRow, folder: Option<&Path>) -> Option<String> {
+    title(&of(&tool.call), &tool.call, folder)
 }
 
 // The word and the name a compact chat card shows for the work in progress.
-pub(crate) fn step(call: &ToolCall) -> (String, Option<String>) {
+pub(crate) fn step(call: &ToolCall, folder: Option<&Path>) -> (String, Option<String>) {
     let kind = of(call);
     (
         label(&kind, call, stage_of(call.status)),
-        title(&kind, call),
+        title(&kind, call, folder),
     )
 }
 
@@ -244,13 +279,6 @@ pub(super) fn tell(
         ToolStage::Running => now_word,
         ToolStage::Settled => done_word,
     }
-}
-
-fn file_name(path: &str) -> &str {
-    Path::new(path)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or(path)
 }
 
 // An agent may wrap a command's output in a markdown fence. A block is already mono, so its fence

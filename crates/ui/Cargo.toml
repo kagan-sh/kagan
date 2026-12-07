@@ -25,6 +25,7 @@ dunce.workspace = true
 tree-sitter = "=0.26.13"
 jiff = "=1.1.0"
 similar = "=3.2.1"
+markdown = "=1.0.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 image = { version = "=0.25.10", default-features = false, features = ["png"] }

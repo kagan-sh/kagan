@@ -63,6 +63,7 @@ pub(super) enum Event {
     Project(ProjectId),
     Start(ProjectId),
     ThreadActions(ThreadId),
+    MoveThread(ThreadId),
     RemoveProject(ProjectId),
     AgentRules(ProjectId),
     Reorder {
@@ -380,10 +381,12 @@ impl Sidebar {
         }
         let sidebar = cx.entity().downgrade();
         let id = thread.id.clone();
+        let projects = self.listing.projects.clone();
         let row = format!("{THREAD_ROW}{}", thread.id);
         let focus = self.row_focus.get(&row).cloned();
         let menu = thread_menu(
             thread,
+            &projects,
             move |pick, _, cx| {
                 _ = sidebar.update(cx, |_, cx| cx.emit(Event::RowPick(id.clone(), pick)));
             },
@@ -486,7 +489,7 @@ mod marks;
 mod rail;
 mod rows;
 
-pub(in crate::kagan) use marks::parent_suffixes;
+pub(in crate::kagan) use marks::{parent_suffixes, project_name};
 
 use list::{sidebar_rows, thread_scroll_index};
 

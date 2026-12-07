@@ -92,7 +92,21 @@ fn a_screen_outside_the_bound_is_not_returned() {
         .execute(
             "INSERT INTO terminal_screens \
                 (thread_id, started_seq, cols, rows, replay, history_dropped, screen_kept) \
-             VALUES ('thr_tall', ?1, 80, 0, ?2, 4, 1)",
+             VALUES ('thr_tall', ?1, 80, 0, X'00', 4, 1)",
+            [started[0].seq],
+        )
+        .unwrap();
+    let big = ThreadId("thr_big".into());
+    store.put_thread(&thread("thr_big", 2)).unwrap();
+    let started = store
+        .append_events(&big, Timestamp(2), [EventKind::Started])
+        .unwrap();
+    store
+        .conn
+        .execute(
+            "INSERT INTO terminal_screens \
+                (thread_id, started_seq, cols, rows, replay, history_dropped, screen_kept) \
+             VALUES ('thr_big', ?1, 80, 24, ?2, 4, 1)",
             rusqlite::params![started[0].seq, over],
         )
         .unwrap();
@@ -105,6 +119,13 @@ fn a_screen_outside_the_bound_is_not_returned() {
     assert!(tall.replay.is_empty(), "{}", tall.replay.len());
     assert_eq!(tall.history_dropped, 0);
     assert!((1..=500).contains(&tall.rows));
+    let big = rows
+        .iter()
+        .find(|row| row.thread_id.0 == "thr_big")
+        .unwrap();
+    assert!(!big.screen_kept);
+    assert!(big.replay.is_empty(), "{}", big.replay.len());
+    assert_eq!(big.history_dropped, 0);
 }
 
 #[test]

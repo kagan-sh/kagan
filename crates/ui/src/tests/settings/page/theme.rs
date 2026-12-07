@@ -36,6 +36,21 @@ fn a_fresh_app_starts_on_night_and_settings_shows_it(cx: &mut TestAppContext) {
     assert_eq!(selected_of(cx, window, "theme-night"), Some(true));
 }
 
+// The chosen tile is the quiet choice: it carries the same ink check as every other chosen thing,
+// and a theme nobody chose carries none. The fill and hairline are the shared `choice` component,
+// drawn and checked in the gallery.
+#[gpui_kit::test]
+fn the_chosen_theme_tile_is_a_quiet_choice(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-appearance");
+    assert!(shows(cx, window, "theme-check-night"));
+    assert!(
+        !shows(cx, window, "theme-check-ember"),
+        "a theme nobody chose has no check"
+    );
+}
+
 #[gpui_kit::test]
 fn a_saved_theme_missing_at_start_says_nothing_and_paints_night(cx: &mut TestAppContext) {
     let _data = setup(cx);

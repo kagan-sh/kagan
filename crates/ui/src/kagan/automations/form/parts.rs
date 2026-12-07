@@ -10,6 +10,7 @@ use kg_domain::{
 use super::super::Page;
 use super::{Folder, Kind};
 use crate::kagan::controls::choice_item;
+use crate::kagan::sidebar::{parent_suffixes, project_name};
 
 // Each menu picks into its own field, so each one is named for it rather than for the shape of a
 // row it draws.
@@ -122,6 +123,7 @@ pub(super) fn project_menu(
     current: ProjectId,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let page = cx.entity().downgrade();
+    let suffixes = parent_suffixes(projects);
     let projects = projects.to_vec();
     move |menu, _, _| {
         let projects = projects.clone();
@@ -132,7 +134,7 @@ pub(super) fn project_menu(
                 let id = project.id.clone();
                 let chosen = id.clone();
                 let selected = id == current;
-                let label = project_name(&projects, &id);
+                let label = project_name(&projects, &suffixes, &id);
                 menu.item(
                     choice_item(format!("automation-project-{id}"), label, selected).on_click(
                         move |_, _, cx| {
@@ -198,16 +200,6 @@ pub(super) fn when_label(kind: Kind) -> &'static str {
         Kind::Every | Kind::Once => "Minutes",
         Kind::Daily | Kind::Weekdays => "Time, HH:MM",
         Kind::Cron => "Expression",
-    }
-}
-
-pub(in crate::kagan) fn project_name(projects: &[Project], id: &ProjectId) -> String {
-    let Some(project) = projects.iter().find(|project| &project.id == id) else {
-        return id.0.clone();
-    };
-    match crate::kagan::sidebar::parent_suffixes(projects).remove(id) {
-        Some(suffix) => format!("{} · {suffix}", project.name),
-        None => project.name.clone(),
     }
 }
 

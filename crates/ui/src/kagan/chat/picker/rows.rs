@@ -240,7 +240,12 @@ fn row(
                 .text_color(muted)
                 .child(hint)
         }))
-        .children(selected.then(|| design::popover::check(cx)))
+        .children(selected.then(|| {
+            design::choice::check(
+                format!("chat-{}-check-{}", choice.kind.prefix(), choice.key),
+                cx,
+            )
+        }))
         .ui_observe_as(Facts {
             role: Role::MenuItem,
             selected: Some(selected),

@@ -9,8 +9,8 @@ use crate::kagan::Kagan;
 use crate::tests::kagan::{add_project, click, label, open, shows, wait_until};
 #[cfg(unix)]
 use crate::tests::kagan::{
-    committed_repo, focused_of, role_of, scroll_form_to_end, selected_of, shown, thread_record,
-    threads_in, value_of,
+    committed_repo, filled_with, focused_of, ringed_with, role_of, scroll_form_to_end, selected_of,
+    shown, thread_record, threads_in, value_of,
 };
 #[cfg(unix)]
 use gpui_kit::Entity;
@@ -1297,45 +1297,93 @@ fn painted_borders(
     painted_borders_at(cx, window, bounds)
 }
 
-// The chosen card keeps a 1-point brand-accent edge at rest; keyboard focus adds its own 2-point
-// ring just outside that edge, so a person never reads the choice as the focus box.
+// The chosen card fills with `raised`, takes one `line` hairline and an ink check; keyboard focus
+// draws its own 2-point ring just outside, so a person never reads the choice as the focus box.
 #[cfg(unix)]
 #[gpui_kit::test]
-fn the_selected_card_is_not_the_focused_card(cx: &mut TestAppContext) {
+fn the_chosen_card_is_quiet_and_the_focus_ring_is_separate(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let bin = fixture_programs(cx, data.path(), &["codex"]);
     start_in_plain_folder(cx, window, data.path());
-    let (brand, fill, ring) = cx.update(|cx| {
+    let (raised, line, ring, brand) = cx.update(|cx| {
         use gpui_kit::component::ActiveTheme as _;
         (
-            crate::theme::brand_color(cx),
             cx.theme().secondary,
+            cx.theme().border,
             cx.theme().ring,
+            crate::theme::brand_color(cx),
         )
     });
-    assert_ne!(brand, fill, "the edge must differ from the chosen fill");
+    assert_ne!(raised, line, "the chosen fill and its hairline must differ");
     // The search keeps the keyboard, so the chosen card shows no focus ring.
     search(cx, window, &kagan, "");
+    assert!(
+        filled_with(cx, window, "program-codex", raised),
+        "the chosen card fills with the raised token"
+    );
+    assert!(
+        ringed_with(cx, window, "program-codex", line),
+        "the chosen card takes one line hairline"
+    );
+    assert!(
+        shows(cx, window, "program-check-codex"),
+        "the chosen card ends with a check"
+    );
+    let shell = bin.join("fixture-shell").display().to_string();
+    let other = format!("program-{shell}");
+    assert!(
+        !filled_with(cx, window, &other, raised),
+        "a card nobody chose takes no raised fill"
+    );
+    assert!(
+        !shows(cx, window, &format!("program-check-{shell}")),
+        "a card nobody chose carries no check"
+    );
+    let (chosen_height, other_height) = (
+        bounds(cx, window, "program-codex")
+            .expect("the chosen card")
+            .3,
+        bounds(cx, window, &other).expect("the other card").3,
+    );
+    assert_eq!(
+        chosen_height, other_height,
+        "choosing a card moves nothing on the grid"
+    );
     let rest = painted_borders(cx, window, "program-codex");
-    assert!(rest.contains(&brand), "the chosen card has its accent edge");
     assert!(!rest.contains(&ring), "no focus ring without the keyboard");
+    assert!(
+        !rest.contains(&brand),
+        "the choice is never drawn in the brand's ember"
+    );
+    assert!(
+        !filled_with(cx, window, "program-codex", brand),
+        "the chosen card is not filled with the action colour"
+    );
     // The grid takes the keyboard, so the chosen card draws the ring as well.
     focus_grid(cx, window, &kagan);
-    let shell = bin.join("fixture-shell").display().to_string();
     cx.simulate_keystrokes(window, "right");
     wait_until(cx, |cx| {
         label(cx, window, &format!("program-name-{shell}")) == "Shell, selected"
     });
     let card = format!("program-{shell}");
     assert!(
-        painted_borders(cx, window, &card).contains(&brand),
-        "the focused chosen card keeps its accent edge"
+        filled_with(cx, window, &card, raised),
+        "the focused chosen card keeps its quiet fill"
+    );
+    assert!(shows(cx, window, &format!("program-check-{shell}")));
+    assert!(
+        !shows(cx, window, "program-check-codex"),
+        "the card left behind keeps no check"
+    );
+    assert!(
+        !filled_with(cx, window, "program-codex", raised),
+        "the card left behind keeps no raised fill"
     );
     let (x, y, width, height) = bounds(cx, window, &card).expect("the chosen card");
     let ring_bounds = (x - 2., y - 2., width + 4., height + 4.);
     assert!(
         painted_borders_at(cx, window, ring_bounds).contains(&ring),
-        "the focus ring is its own frame just outside the accent edge"
+        "the focus ring is its own frame just outside the card"
     );
 }
 

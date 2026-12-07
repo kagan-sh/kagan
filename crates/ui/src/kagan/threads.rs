@@ -378,6 +378,25 @@ impl Kagan {
         self.run(Op::Thread(pin), "change the pin", cx);
     }
 
+    pub(super) fn move_thread(&self, id: &ThreadId, project: ProjectId, cx: &mut Context<Self>) {
+        let op = ThreadOp::Move {
+            id: id.clone(),
+            project_id: project,
+        };
+        // Filing a thread is not opening it: a row's menu leaves the shown thread as it is.
+        self.run_then(
+            Op::Thread(op),
+            cx,
+            |this, result, window, cx| match result {
+                Ok(_) => {
+                    this.note = None;
+                    this.refresh(window, cx);
+                }
+                Err(error) => this.finish(Err(error), "move the thread", window, cx),
+            },
+        );
+    }
+
     pub(super) fn thread_pick(
         &mut self,
         id: &ThreadId,
@@ -403,6 +422,7 @@ impl Kagan {
                 self.begin_rename(&RenameThread, window, cx);
             }
             ThreadPick::CopyId => self.copy_thread_id(id, cx),
+            ThreadPick::Move(project) => self.move_thread(id, project, cx),
             ThreadPick::NewAutomation => self.new_automation_from_thread(id, window, cx),
             ThreadPick::SaveDiagnostics => self.save_diagnostics(&SaveDiagnostics, window, cx),
         }

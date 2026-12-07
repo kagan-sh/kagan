@@ -80,8 +80,14 @@ pub(super) fn row_actions<
         this.focus_row(true, window, cx);
     }))
     .when_some(menu, |line, id| {
-        let (archive, pin, rename, copy, actions) =
-            (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
+        let (archive, pin, rename, copy, move_row, actions) = (
+            id.clone(),
+            id.clone(),
+            id.clone(),
+            id.clone(),
+            id.clone(),
+            id.clone(),
+        );
         line.on_action(cx.listener(move |_, _: &ThreadActions, _, cx| {
             cx.emit(Event::ThreadActions(actions.clone()));
         }))
@@ -96,6 +102,9 @@ pub(super) fn row_actions<
         }))
         .on_action(cx.listener(move |_, _: &CopyThreadId, _, cx| {
             cx.emit(Event::RowPick(copy.clone(), ThreadPick::CopyId));
+        }))
+        .on_action(cx.listener(move |_, _: &crate::kagan::MoveThread, _, cx| {
+            cx.emit(Event::MoveThread(move_row.clone()));
         }))
     })
     .when_some(fold, |line, fold| {
@@ -437,4 +446,18 @@ pub(super) fn suffix_of(parts: &[String], length: usize) -> String {
         return String::new();
     }
     parts[parts.len() - length..].join("/")
+}
+
+pub(in crate::kagan) fn project_name(
+    projects: &[Project],
+    suffixes: &BTreeMap<ProjectId, String>,
+    id: &ProjectId,
+) -> String {
+    let Some(project) = projects.iter().find(|project| &project.id == id) else {
+        return id.0.clone();
+    };
+    match suffixes.get(id) {
+        Some(suffix) => format!("{} · {suffix}", project.name),
+        None => project.name.clone(),
+    }
 }

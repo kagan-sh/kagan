@@ -89,7 +89,18 @@ kg thread unarchive <id>
 kg thread delete <id>
 ```
 
-`archive`, `stop`, `delete` and `cancel` need the id you name, or `--self` to act on the thread that runs the command; the environment's thread id is not used by them.
+`archive`, `stop`, `delete`, `cancel` and `move` need the id you name, or `--self` to act on the thread that runs the command; the environment's thread id is not used by them.
+
+## Move to another project
+
+A thread can be filed under another project without leaving its folder. Open the thread's menu and choose **Move to project**, or run:
+
+```bash
+kg thread move <id> --project-id <project>
+kg thread move --self --project-id <project>
+```
+
+Only the filing changes: the title, transcript, folder, branch, child threads and a running program stay as they are. The folder still belongs to the project that made it, so archiving the thread removes that worktree in that project. A project cannot be removed while a thread filed elsewhere still runs in one of its folders; move the thread back or delete it first.
 
 After the last thread of a worktree stays archived for 10 seconds, kagan removes the worktree:
 

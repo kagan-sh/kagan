@@ -15,7 +15,8 @@ use gpui_kit::{
 use kg_domain::{PluginId, Program, ProgramSource};
 
 use super::Kagan;
-use crate::theme::{SpaceStep, TypeScale as _, space};
+use crate::design::choice::ChoiceExt as _;
+use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -117,15 +118,28 @@ pub(super) fn menu_item_with_keys(
 }
 
 pub(super) fn choice_item(id: String, label: String, selected: bool) -> PopupMenuItem {
+    let whole = label.clone();
     PopupMenuItem::element(move |_, _| {
-        div()
-            .id(ElementId::Name(id.clone().into()))
-            .ui_observe_as(Facts {
+        let tip = whole.clone();
+        control(
+            ElementId::Name(id.clone().into()),
+            Facts {
                 role: Role::MenuItem,
                 selected: Some(selected),
                 ..Facts::button(label.clone())
-            })
-            .child(label.clone())
+            },
+            div()
+                .id(ElementId::Name(format!("{id}-label").into()))
+                .max_w(px(fixed::MENU_LABEL))
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .child(label.clone()),
+        )
+        .flex_1()
+        .min_w_0()
     })
     .checked(selected)
 }
@@ -229,14 +243,10 @@ pub(super) fn segment(id: impl Into<gpui_kit::ElementId>, selected: Selected, cx
         })
         // Both halves carry the border, so the selected one's edge never changes its width.
         .border_1()
-        .border_color(if selected {
-            cx.theme().border
-        } else {
-            cx.theme().transparent
-        })
+        .border_color(cx.theme().transparent)
         .when(selected, |button| {
             button
-                .bg(cx.theme().secondary)
+                .chosen(cx)
                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
         })
 }
@@ -505,13 +515,13 @@ pub(super) fn text_width(
 }
 
 // A chosen choice among a short fixed set draws the "Run as" segment look, never the action fill,
-// so a choice cannot be mistaken for the one commit button.
+// so a choice cannot be mistaken for the one commit button. A check has no room in a segment, so
+// the semibold label carries the choice.
 pub(super) fn chosen(button: Button, cx: &App) -> Button {
     button
         .with_variant(ButtonVariant::Secondary)
-        .border_1()
-        .border_color(cx.theme().border)
         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+        .chosen(cx)
 }
 
 // The footer a confirm dialog opens on. The filled commit holds the keyboard, so its focus ring is

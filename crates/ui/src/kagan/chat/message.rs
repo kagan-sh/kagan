@@ -4,71 +4,60 @@ use gpui_kit::assets::IconName;
 use gpui_kit::base::SelectableText;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::text::TextView;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClipboardItem, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
-    div, px, relative,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px, relative,
 };
-use kg_domain::{Attachment, MentionOf, Role, Timestamp};
+use kg_domain::{Attachment, MentionOf, Role, ThreadId, Timestamp};
 
-use super::{ChatView, work};
+use super::composer;
+use super::work;
+use crate::design::{SpaceStep, prose, space};
 use crate::kagan::controls::control;
+use crate::theme::FOCUS_WIDTH;
 use crate::theme::{TypeScale as _, quiet_ink};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
+// What a message row carries: its own content, and the time and author its accessible name uses.
+#[derive(Clone, Copy)]
+pub(super) struct Said<'a> {
+    pub(super) id: u64,
+    pub(super) role: Role,
+    pub(super) text: &'a str,
+    pub(super) attachments: &'a [Attachment],
+    pub(super) at: Timestamp,
+    pub(super) who: &'a str,
+    pub(super) thread: &'a ThreadId,
+    pub(super) ending: prose::Ending,
+}
+
 pub(super) fn message_view(
-    id: u64,
-    role: Role,
-    text: &str,
-    attachments: &[Attachment],
-    at: Timestamp,
-    chat: &WeakEntity<ChatView>,
+    said: Said<'_>,
+    available: Option<f32>,
+    window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let Said {
+        id,
+        role,
+        text,
+        attachments,
+        at,
+        who,
+        ending,
+        ..
+    } = said;
     let user = role == Role::User;
     let element = work::named("message", id);
-    let Ok((thread, who)) = chat.read_with(cx, |this, cx| {
-        (this.thread.clone(), ChatView::who(this, cx))
-    }) else {
-        return div().into_any_element();
-    };
-    let label = if user {
-        "You".to_owned()
-    } else {
-        who.to_string()
-    };
-    let wording = (!text.trim().is_empty()).then(|| {
-        let view = TextView::markdown(
-            SharedString::from(format!("chat-message-md-{id}")),
-            text.to_owned(),
-        )
-        .selection_order(super::order(id, 0, 0));
-        // Only an agent's reply can hold a prototype; the person's own words stay words.
-        let view = if user {
-            view
-        } else {
-            view.markdown_block_parser(move |node, parse| {
-                super::prototype::claim(node, parse, &thread, id)
-            })
-            .markdown_block_renderer(super::prototype::NAME, super::prototype::draw)
-        };
-        div()
-            .id(work::named("message-words", id))
-            .ui_container()
-            // The column sizes this box to the bubble's width, never to the paragraph's longest
-            // line: a width only the content decides would let a long line paint past the bubble.
-            .w_full()
-            .min_w_0()
-            .type_body(cx)
-            .line_height(relative(1.5))
-            .text_color(cx.theme().foreground)
-            .child(view)
-    });
+    let focus = crate::kagan::tab_stop(window, cx, element.clone());
+    let focused = focus.is_focused(window);
+    let copied = text.to_owned();
+    let wording = words(said, available, focused, cx);
     let files = file_chips(id, attachments, cx);
     let cards = super::attach::sent(
         &attachments
@@ -84,59 +73,251 @@ pub(super) fn message_view(
             .collect::<Vec<_>>(),
         cx,
     );
-    let hover = hover_actions(id, at, text.to_owned(), cx);
+    let hover = hover_actions(
+        id,
+        Hover {
+            at,
+            text: text.to_owned(),
+            place: Chip::of(available, ending),
+            user,
+            focused,
+        },
+        cx,
+    );
     let body = if user {
-        v_flex().items_end().child(
-            div()
-                .id(work::named("message-bubble", id))
-                .ui_container()
-                .max_w(relative(0.8))
-                .bg(cx.theme().secondary)
-                .rounded(px(crate::theme::radius(cx)))
-                .px_3()
-                .py_2()
-                .child(
-                    v_flex()
-                        .gap_2()
-                        .items_start()
-                        .children(cards)
-                        .when_some(wording, gpui_kit::ParentElement::child)
-                        .children(files),
-                ),
-        )
+        bubble(id, cards, wording, files, hover, focused, cx)
     } else {
+        // A message with no words marks its body, its cards and files alone.
+        let bare = wording.is_none() && focused;
         v_flex()
             .gap_1()
+            .when(bare, |column| {
+                column.relative().child(ring(crate::theme::radius(cx), cx))
+            })
             .children(cards)
             .when_some(wording, gpui_kit::ParentElement::child)
             .children(files)
+            .child(hover)
+            .into_any_element()
     };
     div()
         .id(element)
         .relative()
         .group("chat-message")
-        .ui_observe_as(Facts::label(
-            format!("{label}, {}", clock(at)),
-            text.to_owned(),
-        ))
+        .track_focus(&focus)
+        .tab_stop(true)
+        // Enter or Space on a message the keyboard is on copies it, as its chip's Copy does.
+        .on_key_down(move |event: &gpui_kit::KeyDownEvent, _, cx| {
+            if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+            }
+        })
+        .ui_observe_as(Facts {
+            focus: Some(focus),
+            ..Facts::label(format!("{who}, {}", clock(at)), text.to_owned())
+        })
         .child(body)
-        .child(hover)
         .into_any_element()
 }
 
-// The time and Copy that overlay a message's end, so they take no height: a message keeps the
-// transcript's 8 pt gap under it, and showing them on hover moves nothing.
-fn hover_actions(id: u64, at: Timestamp, text: String, cx: &mut App) -> AnyElement {
-    h_flex()
+// The prose keeps a readable measure; a code block or a table takes the whole column. A person's
+// bubble is narrower than the measure, so its blocks keep the bubble's own width.
+fn words(
+    said: Said<'_>,
+    available: Option<f32>,
+    focused: bool,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let Said {
+        id,
+        role,
+        text,
+        thread,
+        ..
+    } = said;
+    if text.trim().is_empty() {
+        return None;
+    }
+    let user = role == Role::User;
+    let (width, blocks) = match available.map(|width| width.min(composer::COLUMN)) {
+        Some(width) if !user => (prose::MEASURE.min(width), prose::Blocks::Column(width)),
+        _ => (prose::MEASURE, prose::Blocks::Box),
+    };
+    Some(
+        div()
+            .id(work::named("message-words", id))
+            // The column sizes this box to the bubble's width, never to the paragraph's longest
+            // line: a width only the content decides would let a long line paint past the bubble.
+            .relative()
+            .w_full()
+            .min_w_0()
+            .when(!user, |words| words.max_w(px(width)))
+            .type_body(cx)
+            .line_height(relative(prose::LINE_HEIGHT))
+            .text_color(cx.theme().foreground)
+            .child(words_view(id, text, thread, blocks, cx))
+            .when(focused && !user, |words| {
+                words.child(ring(crate::theme::radius(cx), cx))
+            })
+            .ui_container()
+            .into_any_element(),
+    )
+}
+
+// An agent's words can hold a prototype fence; the person's own words stay words.
+fn words_view(
+    id: u64,
+    text: &str,
+    thread: &ThreadId,
+    blocks: prose::Blocks,
+    cx: &App,
+) -> AnyElement {
+    let view = prose::view(
+        format!("chat-message-md-{id}"),
+        text.to_owned(),
+        super::order(id, 0, 0),
+        blocks,
+        cx,
+    );
+    let column = match blocks {
+        // A person's words are a bubble's text, not a reply that can hold a page.
+        prose::Blocks::Box => return view.into_any_element(),
+        prose::Blocks::Column(width) => width,
+    };
+    let thread = thread.clone();
+    view.markdown_block_parser(move |node, parse| super::prototype::claim(node, parse, &thread, id))
+        .markdown_block_renderer(super::prototype::NAME, move |node, window, cx| {
+            // A frame is a block, so it keeps the transcript's column while the prose holds its
+            // own measure.
+            div()
+                .w(px(column))
+                .child(super::prototype::draw(node, window, cx))
+        })
+        .into_any_element()
+}
+
+// The keyboard's ring, drawn outside the box on a four-point gap, so focusing a message neither
+// re-wraps its words nor touches them. It hugs whatever the row draws: the bubble, the prose, or
+// the body.
+fn ring(radius: f32, cx: &App) -> AnyElement {
+    let gap = space(SpaceStep::Xs, cx);
+    div()
         .absolute()
-        .right_0()
+        .inset(px(-gap))
+        .border(px(FOCUS_WIDTH))
+        .border_color(cx.theme().ring)
+        .rounded(px(radius + gap))
+        .into_any_element()
+}
+
+// A person's message: a bubble on the right at most 80% of the column, with the chip in the free
+// space at its left when the column is whole.
+fn bubble(
+    id: u64,
+    cards: Option<AnyElement>,
+    wording: Option<AnyElement>,
+    files: Option<AnyElement>,
+    hover: AnyElement,
+    focused: bool,
+    cx: &App,
+) -> AnyElement {
+    let radius = crate::theme::radius(cx);
+    let bubble = div()
+        .id(work::named("message-bubble", id))
+        .relative()
+        .bg(cx.theme().secondary)
+        .rounded(px(radius))
+        .px_3()
+        .py_2()
+        .child(
+            v_flex()
+                .gap_2()
+                .items_start()
+                .children(cards)
+                .when_some(wording, gpui_kit::ParentElement::child)
+                .children(files),
+        )
+        .when(focused, |bubble| bubble.child(ring(radius, cx)))
+        .ui_container();
+    v_flex()
+        .items_end()
+        .child(
+            div()
+                .relative()
+                .max_w(relative(0.8))
+                .child(bubble)
+                .child(hover),
+        )
+        .into_any_element()
+}
+
+// Where the time and Copy sit: in the free space beside the prose once the transcript's column
+// is whole, else over the words' own end.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Chip {
+    Margin,
+    Overlay,
+}
+
+impl Chip {
+    // The column is 760 wide and the prose 640, so everything below the full column has no room;
+    // a last block that takes the column leaves none either, because it fills the margin.
+    fn of(available: Option<f32>, ending: prose::Ending) -> Self {
+        match available {
+            Some(width)
+                if width + 2. * super::ROW_INSET >= composer::COLUMN
+                    && ending == prose::Ending::Words =>
+            {
+                Self::Margin
+            }
+            _ => Self::Overlay,
+        }
+    }
+}
+
+// The time and Copy that sit at a message's end, so they take no height: a message keeps the
+// transcript's 8 pt gap under it, and showing them on hover or focus moves nothing. The message
+// is its own Tab stop, and the chip reads that focus rather than tracking the handle a second
+// time: two elements on one handle stall the Tab chain.
+struct Hover {
+    at: Timestamp,
+    text: String,
+    place: Chip,
+    user: bool,
+    focused: bool,
+}
+
+fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
+    let Hover {
+        at,
+        text,
+        place,
+        user,
+        focused,
+    } = hover;
+    let surface = if user {
+        cx.theme().secondary
+    } else {
+        cx.theme().background
+    };
+    let gap = px(space(SpaceStep::Sm, cx));
+    let mut chip = h_flex()
+        .id(format!("chat-message-chip-{id}"))
+        .absolute()
         .bottom_0()
-        .pl_2()
         .gap_2()
         .items_center()
-        .rounded(px(crate::theme::radius(cx)))
-        .bg(cx.theme().secondary)
-        .invisible()
+        .rounded(px(crate::theme::radius(cx)));
+    chip = match (place, user) {
+        // A person's bubble is right-aligned, so its free space is at its left.
+        (Chip::Margin, true) => chip.right(relative(1.)).pr(gap),
+        (Chip::Margin, false) => chip.right_0(),
+        (Chip::Overlay, _) => chip.right_0().pl(gap).bg(surface),
+    };
+    if place == Chip::Overlay {
+        chip = chip.child(fade(id, surface, cx));
+    }
+    chip.when(!focused, gpui_kit::Styled::invisible)
         .group_hover("chat-message", gpui_kit::Styled::visible)
         .child(
             div()
@@ -155,6 +336,25 @@ fn hover_actions(id: u64, at: Timestamp, text: String, cx: &mut App) -> AnyEleme
                 .on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                 }),
+        ))
+        .into_any_element()
+}
+
+// The pill's left edge dissolves into the words under it, so a full line does not end on a cut.
+fn fade(id: u64, surface: gpui_kit::Hsla, cx: &App) -> AnyElement {
+    let width = px(space(SpaceStep::Lg, cx));
+    div()
+        .id(format!("chat-copy-fade-{id}"))
+        .ui_container()
+        .absolute()
+        .left(px(-space(SpaceStep::Lg, cx)))
+        .top_0()
+        .bottom_0()
+        .w(width)
+        .bg(gpui_kit::linear_gradient(
+            90.,
+            gpui_kit::linear_color_stop(surface.opacity(0.), 0.),
+            gpui_kit::linear_color_stop(surface, 1.),
         ))
         .into_any_element()
 }

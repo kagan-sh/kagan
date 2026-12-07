@@ -15,6 +15,7 @@ use kg_core::Workspace;
 use kg_domain::{Op, QueuedMessage, ThreadOp};
 
 use super::{ChatView, Editing};
+use crate::design::note::ComposerNote;
 use crate::kagan::controls::control;
 use crate::theme::{TypeScale as _, row_height};
 use crate::ui_observe::UiObserveExt as _;
@@ -155,7 +156,7 @@ fn editor(view: &mut ChatView, cx: &mut Context<ChatView>) -> AnyElement {
         .gap_1()
         .p_2()
         .border_1()
-        .border_color(cx.theme().accent)
+        .border_color(cx.theme().border)
         .rounded(cx.theme().radius)
         .bg(cx.theme().secondary)
         .child(
@@ -184,7 +185,7 @@ fn editor(view: &mut ChatView, cx: &mut Context<ChatView>) -> AnyElement {
                     Facts::button("Save"),
                     Button::new("chat-queue-save-button")
                         .small()
-                        .primary()
+                        .outline()
                         .label("Save")
                         .tooltip("Send this text when the reply ends")
                         .on_click(cx.listener(|this, _, window, cx| this.save_edit(window, cx))),
@@ -204,7 +205,7 @@ impl ChatView {
         let text = self.prompt.read(cx).value().trim().to_owned();
         let attachments = self.attachments();
         if text.is_empty() && attachments.is_empty() {
-            self.notice = Some("Type a prompt or add a file.".into());
+            self.notice = Some(ComposerNote::hint("Type a prompt or add a file."));
             cx.notify();
             return;
         }
@@ -224,7 +225,7 @@ impl ChatView {
                         .update(cx, |prompt, cx| prompt.set_value("", window, cx));
                     this.clear_attachments(cx);
                 }
-                Err(error) => this.notice = Some(format!("{error}").into()),
+                Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
             },
         );
     }
@@ -241,7 +242,7 @@ impl ChatView {
             cx,
             |this, result, _, _| match result {
                 Ok(_) => this.notice = None,
-                Err(error) => this.notice = Some(format!("{error}").into()),
+                Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
             },
         );
     }
@@ -256,7 +257,7 @@ impl ChatView {
             cx,
             |this, result, _, _| match result {
                 Ok(_) => this.notice = None,
-                Err(error) => this.notice = Some(format!("{error}").into()),
+                Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
             },
         );
     }
@@ -279,6 +280,11 @@ impl ChatView {
         let focus = text.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         let watch = cx.subscribe_in(&text, window, |this, _, event, window, cx| {
+            // The first keystroke clears the note the editor earned, as it does in the prompt.
+            if matches!(event, InputEvent::Change) {
+                this.notice = None;
+                cx.notify();
+            }
             if let InputEvent::PressEnter {
                 shift: false,
                 secondary: false,
@@ -313,7 +319,7 @@ impl ChatView {
             .find(|row| row.id == message)
             .is_some_and(|row| !row.attachments.is_empty());
         if text.is_empty() && !holds_files {
-            self.notice = Some("A message needs text or a file.".into());
+            self.notice = Some(ComposerNote::hint("A message needs text or a file."));
             cx.notify();
             return;
         }
@@ -331,7 +337,7 @@ impl ChatView {
                     this.editing = None;
                     cx.notify();
                 }
-                Err(error) => this.notice = Some(format!("{error}").into()),
+                Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
             },
         );
     }

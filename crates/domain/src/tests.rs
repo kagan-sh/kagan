@@ -1762,11 +1762,6 @@ fn a_setup_revision_may_not_start_with_a_dash() {
 }
 
 #[test]
-fn a_saved_screen_keeps_four_mebibytes_at_most() {
-    assert_eq!(crate::SCREEN_MAX_BYTES, 4_194_304);
-}
-
-#[test]
 fn surface_ids_and_window_indexes_match_the_documented_checks() {
     use crate::{SurfaceOp, WindowOp};
     let open = |id: &str| {

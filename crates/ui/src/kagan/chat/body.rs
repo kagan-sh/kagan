@@ -3,15 +3,18 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, WeakEntity, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_domain::{PlanEntry, PlanStatus};
 
+use crate::design::{SpaceStep, space};
 use crate::kagan::chat::ChatView;
 use crate::kagan::chat::kind;
 use crate::kagan::chat::part::ToolRow;
+use crate::kagan::controls::control;
 use crate::theme::{
     Tone, TypeScale as _, added, quiet_ink, terminal_color, terminal_selection, type_mono,
 };
@@ -23,11 +26,20 @@ const OUTPUT_LINES: usize = 40;
 const ARG_LINES: usize = 3;
 const BODY_MAX: f32 = 240.;
 
+// Where a block keeps its Copy: on a chip over its top right, or on the header a diff draws.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CopyChip {
+    Overlay,
+    Header,
+}
+
 pub(super) fn work_body(
     row: u64,
     tool: &ToolRow,
     kind: &WorkKind,
+    folder: Option<&std::path::Path>,
     weak: &WeakEntity<ChatView>,
+    window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
     let more = weak
@@ -36,15 +48,17 @@ pub(super) fn work_body(
     let output = match kind {
         WorkKind::Execute => terminal_out(row, tool.call.output.as_deref(), tool.running(), cx),
         WorkKind::Edit | WorkKind::Delete | WorkKind::Move => {
-            diff_out(row, tool, tool.call.output.as_deref(), cx)
+            diff_out(row, tool, tool.call.output.as_deref(), folder, cx)
         }
         WorkKind::Think => thought_text(row, tool.call.output.as_deref().unwrap_or_default(), cx),
         WorkKind::Mcp { .. } => mcp_out(row, tool, cx),
         _ => plain_out(row, tool.call.output.as_deref(), cx),
     };
     let link = match kind {
-        WorkKind::Edit | WorkKind::Delete | WorkKind::Move => review_link(row, tool, weak, cx),
-        WorkKind::Skill { .. } => Some(skill_link(row)),
+        WorkKind::Edit | WorkKind::Delete | WorkKind::Move => {
+            review_link(row, tool, weak, window, cx)
+        }
+        WorkKind::Skill { .. } => Some(skill_link(row, window, cx)),
         _ => None,
     };
     let args = matches!(
@@ -82,6 +96,7 @@ fn review_link(
     row: u64,
     tool: &ToolRow,
     weak: &WeakEntity<ChatView>,
+    window: &mut Window,
     cx: &mut App,
 ) -> Option<AnyElement> {
     if !tool.call.diff.is_empty() && tool.running() {
@@ -89,36 +104,65 @@ fn review_link(
     }
     let path = tool.call.diff.first()?.path.clone();
     let kagan = weak.read_with(cx, |this, _| this.kagan.clone()).ok()?;
-    Some(link(row, "review", "Open in review", move |window, cx| {
-        _ = kagan.update(cx, |kagan, cx| {
-            kagan.open_review(path.clone(), window, cx);
-        });
-    }))
+    Some(link(
+        row,
+        "review",
+        "Open in review",
+        window,
+        cx,
+        move |window, cx| {
+            _ = kagan.update(cx, |kagan, cx| {
+                kagan.open_review(path.clone(), window, cx);
+            });
+        },
+    ))
 }
 
-fn skill_link(row: u64) -> AnyElement {
-    link(row, "skill", "Open skill", |_, cx| {
+fn skill_link(row: u64, window: &mut Window, cx: &mut App) -> AnyElement {
+    link(row, "skill", "Open skill", window, cx, |_, cx| {
         _ = crate::kagan::show_skills(cx);
     })
 }
 
+// A small ghost link that goes somewhere, with the chevron that says so at its right. It sizes to
+// its words: a full-width bar would read as the row's own commit.
 fn link(
     row: u64,
     name: &'static str,
     label: &'static str,
+    window: &mut Window,
+    cx: &mut App,
     action: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let id = format!("chat-link-{name}-{row}");
+    let focus = crate::kagan::tab_stop(window, cx, id.clone());
+    let muted = cx.theme().muted_foreground;
     div()
-        .id(gpui_kit::ElementId::Name(id.clone().into()))
-        .ui_observe_as(Facts::button(label))
+        .id(gpui_kit::ElementId::Name(id.into()))
+        .flex()
+        .self_start()
+        .items_center()
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .h(px(crate::theme::control_height(cx)))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .rounded(px(crate::theme::radius(cx)))
+        .track_focus(&focus)
+        .tab_stop(true)
+        .hover(|link| link.bg(cx.theme().list_hover))
+        .focus_visible(|link| link.border_1().border_color(cx.theme().ring))
+        .type_body(cx)
+        .text_color(cx.theme().foreground)
+        .child(label)
         .child(
-            Button::new(SharedString::from(format!("{id}-button")))
-                .small()
-                .ghost()
-                .label(label)
-                .on_click(move |_, window, cx| action(window, cx)),
+            Icon::new(gpui_kit::assets::IconName::ChevronRight)
+                .xsmall()
+                .text_color(muted),
         )
+        .on_click(move |_, window, cx| action(window, cx))
+        .ui_observe_as(Facts {
+            focus: Some(focus),
+            ..Facts::button(label)
+        })
         .into_any_element()
 }
 
@@ -183,15 +227,15 @@ pub(super) fn thought_body(row: u64, text: &str, cx: &mut App) -> impl IntoEleme
                     format!("chat-thought-{row}-scroll").into(),
                 ))
                 .type_body(cx)
-                .line_height(gpui_kit::relative(1.5))
+                .line_height(gpui_kit::relative(crate::design::prose::LINE_HEIGHT))
                 .text_color(quiet_ink(cx))
-                .child(
-                    gpui_kit::component::text::TextView::markdown(
-                        SharedString::from(format!("chat-thought-md-{row}")),
-                        text.to_owned(),
-                    )
-                    .selection_order(super::order(row, 0, 0)),
-                ),
+                .child(crate::design::prose::view(
+                    format!("chat-thought-md-{row}"),
+                    text.to_owned(),
+                    super::order(row, 0, 0),
+                    crate::design::prose::Blocks::Box,
+                    cx,
+                )),
         )
 }
 
@@ -367,6 +411,8 @@ struct Block<'a> {
     more: bool,
     // A command's output fills with the terminal's colours rather than the window's.
     terminal: bool,
+    // Where the block's Copy sits, when it has one.
+    copy: CopyChip,
 }
 
 // A block states its text as its value and copies the same text, so neither can drift from what
@@ -380,6 +426,7 @@ fn output_block(block: Block<'_>, lines: Vec<Line>, text: String, cx: &mut App) 
         place,
         more,
         terminal,
+        copy,
     } = block;
     let id = gpui_kit::ElementId::Name(name.to_owned().into());
     // A body taller than the block scrolls on its own, and its thumb shows where it is. The
@@ -440,7 +487,9 @@ fn output_block(block: Block<'_>, lines: Vec<Line>, text: String, cx: &mut App) 
         .relative()
         .ui_observe_as(output_fact(&text, word))
         .child(block)
-        .child(copy_block(name, text, word, cx))
+        .when(copy == CopyChip::Overlay, |block| {
+            block.child(copy_block(name, text, word, cx))
+        })
         .into_any_element()
 }
 
@@ -488,6 +537,7 @@ fn command_out(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
             place: 0,
             more: false,
             terminal: false,
+            copy: CopyChip::Overlay,
         },
         lines,
         command.to_owned(),
@@ -515,6 +565,7 @@ fn plain_out(row: u64, output: Option<&str>, cx: &mut App) -> Option<AnyElement>
             place: 0,
             more: false,
             terminal: false,
+            copy: CopyChip::Overlay,
         },
         lines,
         text,
@@ -542,6 +593,7 @@ fn terminal_out(row: u64, output: Option<&str>, live: bool, cx: &mut App) -> Opt
             place: 1,
             more: false,
             terminal: true,
+            copy: CopyChip::Overlay,
         },
         lines
             .into_iter()
@@ -556,39 +608,144 @@ fn thought_text(row: u64, text: &str, cx: &mut App) -> Option<AnyElement> {
     (!text.trim().is_empty()).then(|| thought_body(row, text, cx).into_any_element())
 }
 
-fn diff_out(row: u64, tool: &ToolRow, output: Option<&str>, cx: &mut App) -> Option<AnyElement> {
+// A diff reads as one card per file: its 28-point header names the file and copies its path, and
+// the patch under it holds only the hunks, because the header already says which file they are.
+fn diff_out(
+    row: u64,
+    tool: &ToolRow,
+    output: Option<&str>,
+    folder: Option<&std::path::Path>,
+    cx: &mut App,
+) -> Option<AnyElement> {
     let Some(body) = tool.diff_body.as_ref() else {
         return plain_out(row, output, cx);
     };
     let foreground = terminal_color(kg_core::Color::Foreground, cx);
-    let mut lines: Vec<Line> = Vec::with_capacity(body.lines.len());
-    let mut copied = String::new();
-    for line in &body.lines {
-        let color = if line.starts_with("+++") || line.starts_with("---") || line.starts_with("@@")
-        {
-            cx.theme().muted_foreground
-        } else if line.starts_with('+') {
-            added(cx)
-        } else if line.starts_with('-') {
-            Tone::Failed.color(cx)
-        } else {
-            foreground
-        };
-        lines.push((line.clone(), Some(color)));
-        copied.push_str(line);
-        copied.push('\n');
-    }
-    Some(output_block(
-        Block {
-            name: &format!("chat-diff-{row}"),
-            word: "Diff",
-            row,
-            place: 0,
-            more: body.more,
-            terminal: true,
-        },
-        lines,
-        copied,
-        cx,
-    ))
+    let blocks = body
+        .files
+        .iter()
+        .enumerate()
+        .map(|(index, file)| {
+            let lines: Vec<Line> = file
+                .lines
+                .iter()
+                .map(|line| {
+                    let color = if line.starts_with("@@") {
+                        cx.theme().muted_foreground
+                    } else if line.starts_with('+') {
+                        added(cx)
+                    } else if line.starts_with('-') {
+                        Tone::Failed.color(cx)
+                    } else {
+                        foreground
+                    };
+                    (line.clone(), Some(color))
+                })
+                .collect();
+            div()
+                .id(gpui_kit::ElementId::Name(
+                    format!("chat-diff-file-{row}-{index}").into(),
+                ))
+                .flex()
+                .flex_col()
+                .gap(px(crate::design::fixed::GAP_TIGHT))
+                .child(diff_header(row, index, &file.path, folder, cx))
+                .child(output_block(
+                    Block {
+                        name: &format!("chat-diff-{row}-{index}"),
+                        word: "Diff",
+                        row,
+                        place: u32::try_from(index).unwrap_or(u32::MAX),
+                        more: body.more && index + 1 == body.files.len(),
+                        terminal: true,
+                        copy: CopyChip::Header,
+                    },
+                    lines,
+                    file.lines.join("\n"),
+                    cx,
+                ))
+                .into_any_element()
+        })
+        .collect::<Vec<_>>();
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(crate::design::fixed::GAP_ICON))
+            .children(blocks)
+            .into_any_element(),
+    )
+}
+
+// The file above its patch: its folder in muted type, its name in semibold, and the path's own
+// Copy, which stays on the line instead of over the first hunk.
+fn diff_header(
+    row: u64,
+    index: usize,
+    path: &str,
+    folder: Option<&std::path::Path>,
+    cx: &App,
+) -> AnyElement {
+    let shown = kind::from_folder(path, folder);
+    let (dir, name) = shown
+        .rsplit_once(['/', '\\'])
+        .map_or(("", shown.as_str()), |(dir, name)| (dir, name));
+    let full = path.to_owned();
+    // The path is one run: the folder and the name sit flush, and only their colour differs.
+    h_flex()
+        .id(gpui_kit::ElementId::Name(
+            format!("chat-diff-head-{row}-{index}").into(),
+        ))
+        .h(px(crate::theme::row_height(cx)))
+        .items_center()
+        .px(px(space(SpaceStep::Sm, cx)))
+        .child(
+            div()
+                .id(gpui_kit::ElementId::Name(
+                    format!("chat-diff-folder-{row}-{index}").into(),
+                ))
+                .flex_none()
+                .whitespace_nowrap()
+                .font_family(cx.theme().mono_font_family.clone())
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .when(!dir.is_empty(), |header| {
+                    header.child(format!("{dir}{}", std::path::MAIN_SEPARATOR))
+                })
+                .ui_container(),
+        )
+        .child(
+            div()
+                .id(gpui_kit::ElementId::Name(
+                    format!("chat-diff-name-{row}-{index}").into(),
+                ))
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .font_family(cx.theme().mono_font_family.clone())
+                .type_caption(cx)
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                .child(name.to_owned())
+                .ui_container(),
+        )
+        .child(
+            div().ml_auto().flex_none().child(control(
+                format!("chat-diff-copy-{row}-{index}"),
+                Facts::button("Copy path"),
+                Button::new(SharedString::from(format!(
+                    "chat-diff-copy-{row}-{index}-button"
+                )))
+                .xsmall()
+                .ghost()
+                .icon(gpui_kit::assets::IconName::Copy)
+                .accessibility_label("Copy path")
+                .tooltip("Copy path")
+                .on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(full.clone()));
+                }),
+            )),
+        )
+        .ui_observe_as(Facts::label(shown.clone(), path.to_owned()))
+        .into_any_element()
 }

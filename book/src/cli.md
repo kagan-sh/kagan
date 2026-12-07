@@ -393,6 +393,7 @@ Commands:
   set-pinned    Pin or unpin a thread
   notify        When this thread posts a system notification: default follows the global level, all, asks (only when it asks you), or muted
   rename        Rename a thread
+  move          Move a thread to another project; its folder, history, and children stay as they are
   mark-read     Mark a thread read
   metadata      A plugin's metadata on a thread
   set-metadata  Set a plugin's metadata on a thread
@@ -1131,6 +1132,28 @@ Arguments:
           
 
 Options:
+  -h, --help
+          Print help
+```
+
+## `kg thread move`
+
+```text
+Move a thread to another project; its folder, history, and children stay as they are
+
+Usage: kg thread move [OPTIONS] --project-id <PROJECT_ID> <ID>
+
+Arguments:
+  <ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+      --project-id <PROJECT_ID>
+          [env: KG_PROJECT_ID=]
+
+      --self
+          Act on the thread that runs this command, from KG_THREAD_ID
+
   -h, --help
           Print help
 ```
@@ -2800,7 +2823,7 @@ Commands:
   search  Saved prompts whose title or body contains this text. An empty search lists them all
   star    Star or unstar a saved prompt
   delete  Delete a saved prompt after the person approves it in kagan
-  send    Type a saved prompt into a thread and press Enter
+  send    Send a saved prompt to a thread
   help    Print this message or the help of the given subcommand(s)
 
 Options:
@@ -2909,7 +2932,7 @@ Options:
 ## `kg saved-prompt send`
 
 ```text
-Type a saved prompt into a thread and press Enter
+Send a saved prompt to a thread
 
 Usage: kg saved-prompt send <ID> <THREAD_ID>
 

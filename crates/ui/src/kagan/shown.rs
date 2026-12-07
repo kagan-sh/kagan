@@ -3,7 +3,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -12,16 +12,17 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
 };
 use kg_core::{Color, Workspace};
-use kg_domain::{Op, Thread, ThreadId, ThreadNotify, ThreadOp};
+use kg_domain::{Op, Project, ProjectId, Thread, ThreadId, ThreadNotify, ThreadOp};
 use kg_plugins::RunCommand;
 
 use super::controls::{
-    MenuKey, bound_keys, bound_strokes, control, dispatch, menu_item_with_keys, menu_popup,
-    reported, state_mark, tip,
+    MenuKey, bound_keys, bound_strokes, choice_item, control, dispatch, menu_item,
+    menu_item_with_keys, menu_popup, reported, state_mark, tip,
 };
+use super::sidebar::{parent_suffixes, project_name};
 use super::{
-    AddProject, ArchiveThread, CopyThreadId, Kagan, NewThread, RenameThread, SaveDiagnostics,
-    StartAgain, StopThread, ThreadActions, TogglePinned,
+    AddProject, ArchiveThread, CopyThreadId, Kagan, MoveThread, NewThread, RenameThread,
+    SaveDiagnostics, StartAgain, StopThread, ThreadActions, TogglePinned,
 };
 use crate::design::Empty;
 use crate::terminal::TerminalView;
@@ -51,12 +52,13 @@ pub(super) struct TitleState {
     pub(super) rename_watch: Option<Subscription>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) enum ThreadPick {
     Pin,
     Notify(ThreadNotify),
     Archive,
     Rename,
+    Move(ProjectId),
     CopyId,
     NewAutomation,
     SaveDiagnostics,
@@ -76,6 +78,7 @@ const NOTIFY_CHOICES: [(ThreadNotify, &str, &str); 4] = [
 // The title bar and a sidebar row show the same menu. `tail` adds items after Rename.
 pub(super) fn thread_menu(
     thread: &Thread,
+    projects: &[Project],
     on_pick: impl Fn(ThreadPick, &mut Window, &mut App) + Clone + 'static,
     tail: impl FnOnce(PopupMenu) -> PopupMenu + 'static,
     window: &mut Window,
@@ -83,18 +86,24 @@ pub(super) fn thread_menu(
 ) -> Entity<PopupMenu> {
     let pin = if thread.pinned { "Unpin" } else { "Pin" };
     let notify = thread.notify;
+    let current = thread.project_id.clone();
+    let projects = projects.to_vec();
     PopupMenu::build(window, cx, move |menu, window, cx| {
         let height = crate::theme::row_height(cx);
         let gap = crate::theme::space(crate::theme::SpaceStep::Lg, cx);
         let no_key = MenuKey::new(&[], cx);
         let on_notify = on_pick.clone();
+        let on_move = on_pick.clone();
         let item = move |pick: ThreadPick, id: &'static str, label: &'static str, key: MenuKey| {
             let on_pick = on_pick.clone();
             PopupMenuItem::element(move |_, _| {
                 menu_item_with_keys(id, label, key.clone(), height, gap)
             })
-            .on_click(move |_, window, cx| on_pick(pick, window, cx))
+            .on_click(move |_, window, cx| on_pick(pick.clone(), window, cx))
         };
+        let move_sub = move_picks(projects, current, move |project, window, cx| {
+            on_move(ThreadPick::Move(project), window, cx);
+        });
         let menu = menu
             .item(item(
                 ThreadPick::Pin,
@@ -120,6 +129,8 @@ pub(super) fn thread_menu(
                 "Copy thread ID",
                 MenuKey::new(&bound_strokes(&CopyThreadId, cx), cx),
             ))
+            .separator()
+            .submenu("Move to project", window, cx, move_sub)
             .separator()
             .submenu("Notifications", window, cx, move |menu, _, _| {
                 NOTIFY_CHOICES
@@ -155,6 +166,32 @@ pub(super) fn thread_menu(
     })
 }
 
+// The project rows a move offers, shared by the thread menu's submenu and the action's menu.
+fn move_picks(
+    projects: Vec<Project>,
+    current: ProjectId,
+    on_pick: impl Fn(ProjectId, &mut Window, &mut App) + Clone + 'static,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let suffixes = parent_suffixes(&projects);
+    move |menu, _, _| {
+        if projects.iter().all(|project| project.id == current) {
+            return menu.item(PopupMenuItem::label("Add a project to move threads"));
+        }
+        projects
+            .iter()
+            .filter(|project| project.id != current)
+            .fold(menu.scrollable(true), |menu, project| {
+                let on_pick = on_pick.clone();
+                let target = project.id.clone();
+                let label = project_name(&projects, &suffixes, &project.id);
+                menu.item(
+                    choice_item(format!("thread-move-{}", project.id.0), label, false)
+                        .on_click(move |_, window, cx| on_pick(target.clone(), window, cx)),
+                )
+            })
+    }
+}
+
 impl Kagan {
     pub(super) fn shown_open_thread(&self, cx: &App) -> Option<Thread> {
         let id = self.shown_thread(cx)?;
@@ -181,9 +218,11 @@ impl Kagan {
         let kagan = cx.entity().downgrade();
         let id = thread.id.clone();
         let focus = self.focus.clone();
+        let projects = self.sidebar.read(cx).listing.projects.clone();
         let plugin_commands = super::header::menu(cx);
         let menu = thread_menu(
             &thread,
+            &projects,
             move |pick, window, cx| {
                 _ = kagan.update(cx, |kagan, cx| kagan.thread_pick(&id, pick, window, cx));
             },
@@ -209,6 +248,49 @@ impl Kagan {
             window,
             cx,
         );
+        self.show_title_menu(menu, window, cx);
+    }
+
+    pub(super) fn open_move_menu(
+        &mut self,
+        _: &MoveThread,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(thread) = self.shown_open_thread(cx) else {
+            self.say("Open a thread first.", cx);
+            return;
+        };
+        self.open_move_menu_for(&thread, window, cx);
+    }
+
+    pub(super) fn open_move_menu_for(
+        &mut self,
+        thread: &Thread,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dismiss_thread_menus(cx);
+        let projects = self.sidebar.read(cx).listing.projects.clone();
+        let kagan = cx.entity().downgrade();
+        let id = thread.id.clone();
+        let picks = move_picks(
+            projects,
+            thread.project_id.clone(),
+            move |project, _window, cx| {
+                _ = kagan.update(cx, |kagan, cx| kagan.move_thread(&id, project, cx));
+            },
+        );
+        let menu = PopupMenu::build(window, cx, picks);
+        self.show_title_menu(menu, window, cx);
+    }
+
+    fn show_title_menu(
+        &mut self,
+        menu: Entity<PopupMenu>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let dismiss = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, window, cx| {
             this.close_thread_actions(window, cx);
         });
@@ -390,17 +472,33 @@ impl Kagan {
         let recovery = Workspace::global(cx).read(cx).recovery(id);
         // Offered only where the new-thread screen can run in the folder, by the same test.
         let reusable = crate::kagan::start::Reuse::of(id, cx).is_some();
+        let tip = line.clone();
         h_flex()
             .id("ended")
             .w_full()
             .bg(terminal_color(Color::Background, cx))
-            .gap_3()
+            .gap_2()
             .px_4()
             .h_9()
             .type_body(cx)
-            .text_color(cx.theme().foreground)
+            // The bar sits on the terminal's own dark ground in both modes, so it reads in the
+            // terminal's ink rather than the window's.
+            .text_color(terminal_color(Color::Foreground, cx))
             .ui_observe_as(Facts::label("Ended", line.clone()))
-            .child(div().min_w_0().flex_1().text_ellipsis().child(line))
+            // The exit sentence is short enough to read whole beside the steps, and the tooltip
+            // keeps the whole line for the one that is not.
+            .child(
+                div()
+                    .id("ended-text")
+                    .min_w_0()
+                    .flex_1()
+                    .text_ellipsis()
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    })
+                    .child(line)
+                    .ui_container(),
+            )
             .when(!archived, |row| {
                 row.child(control(
                     "start-again",
@@ -426,15 +524,28 @@ impl Kagan {
                         })),
                 ))
             })
+            // Saving the diagnostics is the rare step, so it waits behind the bar's own menu and
+            // appears only after a failure, where it can help.
             .when(recovery, |row| {
                 row.child(control(
-                    "save-diagnostics-ended",
-                    Facts::button("Save diagnostics"),
-                    Button::new("save-diagnostics-ended-button")
+                    "ended-more",
+                    Facts::button("More actions"),
+                    Button::new("ended-more-button")
                         .small()
-                        .outline()
-                        .label("Save diagnostics")
-                        .on_click(dispatch(SaveDiagnostics)),
+                        .ghost()
+                        .icon(gpui_kit::assets::IconName::Ellipsis)
+                        .accessibility_label("More actions")
+                        .tooltip("More actions")
+                        .dropdown_menu(|menu, _, _| {
+                            menu.item(
+                                PopupMenuItem::element(|_, _| {
+                                    menu_item("save-diagnostics-ended", "Save diagnostics")
+                                })
+                                .on_click(|_, window, cx| {
+                                    window.dispatch_action(Box::new(SaveDiagnostics), cx);
+                                }),
+                            )
+                        }),
                 ))
             })
     }
