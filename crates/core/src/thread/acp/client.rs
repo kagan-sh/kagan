@@ -62,7 +62,7 @@ pub(super) enum AcpEvent {
         id: String,
         restored: Restored,
         options: Vec<ThreadOption>,
-        files: FileSupport,
+        support: SessionSupport,
     },
     /// Every mode and option the agent offers, whole.
     Options(Vec<ThreadOption>),
@@ -102,6 +102,14 @@ pub(super) enum AcpEvent {
 pub(super) struct FileSupport {
     pub(super) images: bool,
     pub(super) embedded: bool,
+}
+
+/// What a session's handshake settled: the files the agent takes, and whether its request carried
+/// the note, so the `kg mcp` instructions leave the note out.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct SessionSupport {
+    pub(super) files: FileSupport,
+    pub(super) note: bool,
 }
 
 #[derive(Debug)]
@@ -312,7 +320,11 @@ async fn talk(
             let (session, options) = new.await?;
             (session, Restored::New, options)
         };
-        Ok::<_, AcpError>((session, restored, options, files))
+        let support = SessionSupport {
+            files,
+            note: prompt.is_some(),
+        };
+        Ok::<_, AcpError>((session, restored, options, support))
     };
     let setup =
         match futures::future::select(Box::pin(handshake), Box::pin(executor.timer(STARTUP))).await
@@ -320,14 +332,14 @@ async fn talk(
             futures::future::Either::Left((result, _)) => result?,
             futures::future::Either::Right(_) => return Err(AcpError::Handshake(STARTUP)),
         };
-    let (mut session, restored, options, files) = setup;
+    let (mut session, restored, options, support) = setup;
     let id = session.session_id().to_string();
     if events
         .send(AcpEvent::Session {
             id,
             restored,
             options: options.list.clone(),
-            files,
+            support,
         })
         .await
         .is_err()
