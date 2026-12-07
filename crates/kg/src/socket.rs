@@ -183,19 +183,26 @@ fn open_unix(location: &std::ffi::OsStr) -> io::Result<Option<Listener>> {
         return Ok(None);
     }
     reclaim_stale(path)?;
-    let listener = bind(bound)?;
+    let listener = {
+        let _umask = Umask::owner_only();
+        bind(bound)?
+    };
     if listener.is_some() {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
     }
     Ok(listener)
 }
 
-// An explicit socket under the data folder must sit in a folder only this user can open. The
-// folder is created when it is missing; an existing one is checked, because a folder another
-// user can list is a folder another user can connect into.
+// A socket the person named under the data folder must sit in a folder only this user can open.
+// The folder is created when it is missing; an existing one is checked, because a folder another
+// user can list is a folder another user can connect into. The data folder's own mode is the data
+// folder's job, so a socket derived from `KG_DATA_DIR` is not checked here.
 #[cfg(unix)]
 fn socket_folder(parent: &std::path::Path) -> io::Result<()> {
     ensure_directory(parent)?;
+    if non_empty(std::env::var_os("KG_SOCKET")).is_none() {
+        return Ok(());
+    }
     let Some(data) = non_empty(std::env::var_os("KG_DATA_DIR")) else {
         return Ok(());
     };

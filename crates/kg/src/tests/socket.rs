@@ -88,10 +88,47 @@ fn a_socket_folder_under_the_data_folder_must_be_private() {
     std::fs::create_dir(&run).unwrap();
     std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
     let _data = set_env("KG_DATA_DIR", data.as_os_str());
+    let _socket = set_env("KG_SOCKET", run.join("kg.sock").as_os_str());
 
     let error = socket::open(run.join("kg.sock").as_os_str()).unwrap_err();
 
     assert!(error.to_string().contains("not private"), "{error}");
+}
+
+// The data folder is kagan's own and its mode is the data folder's job (decision 365), so the
+// default `<data folder>/kg.sock` must start whatever that folder's mode is, even through a link.
+#[cfg(unix)]
+#[test]
+fn a_socket_beside_the_data_folder_is_not_refused_for_the_data_folder() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    std::fs::create_dir(&data).unwrap();
+    std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let _socket = unset_env("KG_SOCKET");
+    let _data = set_env("KG_DATA_DIR", data.as_os_str());
+    let location = socket::location().unwrap_or_else(|error| panic!("{error}"));
+    assert!(
+        socket::open(&location)
+            .unwrap_or_else(|error| panic!("{error}"))
+            .is_some(),
+        "the data folder's mode refused its own socket"
+    );
+
+    let real = dir.path().join("real");
+    std::fs::create_dir(&real).unwrap();
+    std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let _linked = set_env("KG_DATA_DIR", link.as_os_str());
+    let location = socket::location().unwrap_or_else(|error| panic!("{error}"));
+    assert!(
+        socket::open(&location)
+            .unwrap_or_else(|error| panic!("{error}"))
+            .is_some(),
+        "a linked data folder refused its own socket"
+    );
 }
 
 #[cfg(unix)]
