@@ -49,14 +49,13 @@ pub(super) struct Sidebar {
 // One thread's right panel. Only its descriptors are kept while another thread is shown: the
 // mounted views go with the thread, so no view is ever handed another thread's context, and a
 // thread that comes back mounts its tabs again with its own.
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct Panel {
     open: bool,
     tab: Option<Tab>,
     tabs: Vec<OpenPanel>,
 }
 
-#[derive(Clone)]
 struct OpenPanel {
     plugin: PluginId,
     contribution: String,
