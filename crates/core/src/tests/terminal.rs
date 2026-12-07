@@ -1200,18 +1200,25 @@ async fn a_selected_word_copies_its_text(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn a_report_reaches_a_running_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let (id, _reap) = started(&fixture, program(), cx).await;
-    let answered = op(
+    let line = script(
+        fixture.dir.path(),
+        "report.sh",
+        "stty raw -echo\nprintf 'ready'\nreply=$(dd bs=1 count=3 2>/dev/null | od -An -c | tr -d ' \\n')\nprintf 'got:%s:end' \"$reply\"\nsleep 30",
+    );
+    let (id, _reap) = started(&fixture, &line, cx).await;
+    screen_with(&id, "ready", cx).await;
+    op(
         Op::Thread(ThreadOp::Report {
             id: id.clone(),
             terminal: None,
-            bytes: b"\x1b[0n".to_vec(),
+            bytes: b"abc".to_vec(),
         }),
         cx,
     )
     .await
     .unwrap();
-    assert!(matches!(answered, OpResult::Done), "{answered:?}");
+    let frame = screen_with(&id, ":end", cx).await;
+    assert!(frame.contains("got:abc:end"), "{frame:?}");
 }
 
 #[cfg(unix)]
