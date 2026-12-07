@@ -724,6 +724,20 @@ fn the_working_line_and_a_live_group_never_show_together() {
     );
 }
 
+// A message ends the group above it, but a step in that group that has not finished still counts:
+// the ticker must find it inside the closed group, or its time freezes where the message landed.
+#[test]
+fn a_running_step_in_a_closed_group_still_counts() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::InProgress));
+    transcript.absorb(&said(3, Role::Agent, "one moment"));
+    assert!(
+        transcript.ticking(),
+        "the step is still running, though a message closed its group"
+    );
+}
+
 #[test]
 fn a_turn_end_settles_only_its_last_group() {
     let mut transcript = Transcript::default();

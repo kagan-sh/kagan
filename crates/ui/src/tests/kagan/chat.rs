@@ -4644,18 +4644,23 @@ fn a_cancelled_turn_says_it_stopped(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_state_word_sits_at_the_rows_right_end(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(
+    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
+    let start = now(cx).0 - 1_000;
+    emit(
         cx,
-        vec![tool(
-            "t1",
-            ToolKind::Execute,
-            ToolStatus::InProgress,
-            "Run the tests",
-            Some(serde_json::json!({"command": "npm test -- login"})),
-            None,
-        )],
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 1,
+            at: Timestamp(start),
+            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
+        },
     );
     wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    assert_eq!(
+        value_of(cx, window, "chat-row-meta-1").as_deref(),
+        Some("1 s"),
+        "the running row carries its time at the right end"
+    );
     let (row_x, row_w) = span(cx, window, "chat-work-1").expect("the row");
     let (word_x, word_w) = span(cx, window, "chat-row-word-1").expect("the state word");
     assert!(
@@ -5376,12 +5381,13 @@ fn a_group_a_mid_turn_message_closed_does_not_read_stopped(cx: &mut TestAppConte
         "nothing live is last, so the line is the transcript's one working mark"
     );
     // A message is a boundary: the work after it opens a group below it and is the live last row.
+    let at = now(cx);
     emit(
         cx,
         Event {
             thread_id: ThreadId("thr_chat".into()),
             seq: 4,
-            at: Timestamp(4),
+            at,
             kind: call_again("t2", "cargo test one", ToolStatus::InProgress),
         },
     );

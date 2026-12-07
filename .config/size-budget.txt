@@ -24,15 +24,15 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 108556
+ceiling 108647
 # Cost: product Rust went from main's 108403 to 108420 (+17): a message's time and Copy overlay the row so they take no height, and one guard moves a chat group's end. `crates/ui/src/kagan/chat/part.rs` is listed at 858. Decision 367 records it.
 allow_expect 12
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 737
-crates/ui/src/kagan/chat.rs 962
+crates/ui/src/kagan/chat.rs 1007
 crates/domain/src/event.rs 627
 crates/domain/src/op/thread.rs 614
-crates/ui/src/kagan/chat/part.rs 858
+crates/ui/src/kagan/chat/part.rs 884
 crates/ui/src/kagan/chat/attach.rs 867
 crates/ui/src/kagan/chat/mode.rs 709
 crates/ui/src/kagan/threads.rs 619
@@ -93,3 +93,4 @@ crates/core/src/thread/acp/mod.rs 772
 # Cost: the chat time order on top of the audit batch: product Rust went from main's 108530 to 108547 (+17). Decision 367 records it.
 # Cost: product Rust went from main's 108403 to 108412 (+9) for the new-thread card selection: a click selects a program card instead of starting it, Space selects it from the grid, and the tests that hold them. Decision 368 records it.
 # Cost: the card selection on top of the time order: product Rust went from main's 108547 to 108556 (+9). Decision 368 records it.
+# Cost: product Rust went from main's 108556 to 108647 (+91) with the chat fixes: one ticker for a transcript's live times, a step's or group's span counted to the workspace clock while it runs wherever the step sits, and the message column that sizes a bubble's words to the bubble. `crates/ui/src/kagan/chat.rs` is listed at 1007 and `crates/ui/src/kagan/chat/part.rs` at 884. Decision D-chatbugs records it.

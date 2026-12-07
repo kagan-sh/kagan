@@ -33,7 +33,6 @@ pub(super) fn message_view(
     let user = role == Role::User;
     let element = work::named("message", id);
     let label = who.to_owned();
-    let copy = text.to_owned();
     let wording = (!text.trim().is_empty()).then(|| {
         div()
             .id(work::named("message-words", id))
@@ -68,37 +67,7 @@ pub(super) fn message_view(
             .collect::<Vec<_>>(),
         cx,
     );
-    // The time and Copy overlay the row's end, so they take no height: a message keeps the
-    // transcript's 8 pt gap under it, and showing them on hover moves nothing.
-    let hover = h_flex()
-        .absolute()
-        .right_0()
-        .bottom_0()
-        .pl_2()
-        .gap_2()
-        .items_center()
-        .rounded(px(crate::theme::radius_sm(cx)))
-        .bg(cx.theme().secondary)
-        .invisible()
-        .group_hover("chat-message", gpui_kit::Styled::visible)
-        .child(
-            div()
-                .type_caption(cx)
-                .text_color(cx.theme().muted_foreground)
-                .child(clock(at)),
-        )
-        .child(control(
-            format!("chat-copy-{id}"),
-            Facts::button("Copy"),
-            Button::new(SharedString::from(format!("chat-copy-{id}-button")))
-                .small()
-                .ghost()
-                .icon(gpui_kit::assets::IconName::Copy)
-                .tooltip("Copy the message")
-                .on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                }),
-        ));
+    let hover = hover_actions(id, at, text.to_owned(), cx);
     let body = if user {
         v_flex().items_end().child(
             div()
@@ -135,6 +104,41 @@ pub(super) fn message_view(
         ))
         .child(body)
         .child(hover)
+        .into_any_element()
+}
+
+// The time and Copy that overlay a message's end, so they take no height: a message keeps the
+// transcript's 8 pt gap under it, and showing them on hover moves nothing.
+fn hover_actions(id: u64, at: Timestamp, text: String, cx: &mut App) -> AnyElement {
+    h_flex()
+        .absolute()
+        .right_0()
+        .bottom_0()
+        .pl_2()
+        .gap_2()
+        .items_center()
+        .rounded(px(crate::theme::radius_sm(cx)))
+        .bg(cx.theme().secondary)
+        .invisible()
+        .group_hover("chat-message", gpui_kit::Styled::visible)
+        .child(
+            div()
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child(clock(at)),
+        )
+        .child(control(
+            format!("chat-copy-{id}"),
+            Facts::button("Copy"),
+            Button::new(SharedString::from(format!("chat-copy-{id}-button")))
+                .small()
+                .ghost()
+                .icon(gpui_kit::assets::IconName::Copy)
+                .tooltip("Copy the message")
+                .on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                }),
+        ))
         .into_any_element()
 }
 

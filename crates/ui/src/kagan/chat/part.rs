@@ -710,15 +710,22 @@ impl Transcript {
     }
 
     // Whether a row shows a time that is still counting: a running step or the group of a turn
-    // that is still open. A waiting step has no time yet and a finished one keeps the time it
-    // took, so neither counts. The view says whether the thread can still answer, because a
-    // group or a step a stopped thread left open is over.
+    // that is still open, wherever it sits, because a message can close a group while a step in
+    // it still runs. A waiting step has no time yet and a finished one keeps the time it took, so
+    // neither counts. The view says whether the thread can still answer, because a group or a
+    // step a stopped thread left open is over.
     pub(super) fn ticking(&self) -> bool {
-        self.rows.iter().any(|row| match &row.kind {
-            RowKind::Work(tool) => tool.stage() == ToolStage::Running,
-            RowKind::Turn(turn) => turn.state == GroupState::Open,
-            _ => false,
-        })
+        fn counts(row: &Row) -> bool {
+            match &row.kind {
+                RowKind::Work(tool) => tool.stage() == ToolStage::Running,
+                RowKind::Turn(turn) => {
+                    turn.state == GroupState::Open || turn.members.iter().any(|row| counts(row))
+                }
+                RowKind::Bundle(members) => members.iter().any(|row| counts(row)),
+                _ => false,
+            }
+        }
+        self.rows.iter().any(|row| counts(row))
     }
 
     pub(super) fn auto_open(&self, index: usize, answering: bool) -> bool {
