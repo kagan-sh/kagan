@@ -266,8 +266,9 @@ fn a_program_that_asks_for_mouse_gets_the_click_and_shift_selects_instead(cx: &m
     press(cx, window, shifted, 1, shift);
     let dragged = cell_point(cx, window, &kagan, 6, 24);
     drag_to(cx, window, dragged);
-    release(cx, window, dragged, 1, shift);
     wait_for_screen(cx, &kagan, |cx| !selection(cx, &kagan).is_empty());
+    release(cx, window, dragged, 1, shift);
+    wait_for_screen(cx, &kagan, |cx| selection(cx, &kagan).is_empty());
 }
 
 #[gpui_kit::test]
@@ -287,9 +288,16 @@ fn a_press_in_the_left_half_and_a_drag_into_the_right_half_selects_the_character
     press(cx, window, left, 1, Modifiers::default());
     let right = cell_point_at(cx, window, &kagan, row, 2, 0.8);
     drag_to(cx, window, right);
-    release(cx, window, right, 1, Modifiers::default());
     wait_for_screen(cx, &kagan, |cx| !selection(cx, &kagan).is_empty());
     assert_eq!(selection(cx, &kagan), vec![(row, 2..3)]);
+    release(cx, window, right, 1, Modifiers::default());
+    wait_for_screen(cx, &kagan, |cx| selection(cx, &kagan).is_empty());
+    assert_eq!(
+        cx.update(|cx| cx.read_from_clipboard())
+            .and_then(|item| item.text()),
+        Some("c".to_owned()),
+        "the release copied the character and took the highlight"
+    );
 }
 
 #[gpui_kit::test]
@@ -310,7 +318,13 @@ fn the_release_is_where_a_selection_ends(cx: &mut TestAppContext) {
     // selection ends with that character.
     let end = cell_point_at(cx, window, &kagan, row, 4, 0.8);
     release(cx, window, end, 1, Modifiers::default());
-    wait_for_screen(cx, &kagan, |cx| selection(cx, &kagan) == vec![(row, 0..5)]);
+    wait_for_screen(cx, &kagan, |cx| {
+        cx.update(|cx| cx.read_from_clipboard())
+            .and_then(|item| item.text())
+            .as_deref()
+            == Some("picke")
+    });
+    wait_for_screen(cx, &kagan, |cx| selection(cx, &kagan).is_empty());
 }
 
 #[gpui_kit::test]
