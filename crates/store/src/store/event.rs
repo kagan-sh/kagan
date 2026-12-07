@@ -39,6 +39,15 @@ impl SeqRange {
     }
 }
 
+/// A turn no `turn.ended` follows: when the thread was last seen, and the calls still open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenTurn {
+    /// The time of the thread's newest event.
+    pub last_at: Timestamp,
+    /// The ids of the calls whose newest `tool` event leaves them pending or in progress.
+    pub calls: Vec<String>,
+}
+
 impl super::Store {
     pub fn last_started(&self, id: &ThreadId) -> Result<Option<Timestamp>> {
         Ok(self
@@ -152,26 +161,29 @@ impl super::Store {
         Ok(events)
     }
 
-    /// The tool calls a turn with no end still leaves open, or `None` when no turn is open.
+    /// The turn no `turn.ended` follows, with the calls it left open; `None` when it ended.
     /// A quit writes neither the turn's end nor the end of its calls, so the next open closes
     /// them.
-    pub fn open_turn(&self, thread_id: &ThreadId) -> Result<Option<Vec<String>>> {
-        let newest = |kind: &str| -> Result<Option<u64>> {
+    pub fn open_turn(&self, thread_id: &ThreadId) -> Result<Option<OpenTurn>> {
+        let newest = |kind: Option<&str>| -> Result<Option<Event>> {
             Ok(self
-                .events(thread_id, SeqRange::ALL, Some(1), Order::Desc, Some(kind))?
-                .first()
-                .map(|event| event.seq))
+                .events(thread_id, SeqRange::ALL, Some(1), Order::Desc, kind)?
+                .into_iter()
+                .next())
         };
-        let Some(start) = newest("turn.started")? else {
+        let Some(last) = newest(None)? else {
             return Ok(None);
         };
-        if newest("turn.ended")?.is_some_and(|end| end > start) {
+        let Some(start) = newest(Some("turn.started"))? else {
+            return Ok(None);
+        };
+        if newest(Some("turn.ended"))?.is_some_and(|end| end.seq > start.seq) {
             return Ok(None);
         }
         let mut statuses = std::collections::BTreeMap::new();
         for event in self.events(
             thread_id,
-            SeqRange::after(start),
+            SeqRange::after(start.seq),
             None,
             Order::Asc,
             Some("tool"),
@@ -182,14 +194,17 @@ impl super::Store {
                 statuses.insert(call.id, status);
             }
         }
-        let open = statuses
+        let calls = statuses
             .into_iter()
             .filter(|(id, status)| {
                 !id.is_empty() && matches!(status, ToolStatus::Pending | ToolStatus::InProgress)
             })
             .map(|(id, _)| id)
             .collect();
-        Ok(Some(open))
+        Ok(Some(OpenTurn {
+            last_at: last.at,
+            calls,
+        }))
     }
 
     /// Newest ending events of the current run, four at most, newest first.

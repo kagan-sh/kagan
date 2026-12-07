@@ -4,6 +4,7 @@ use kg_domain::{EventKind, Order, Role, Timestamp, TurnOutcome};
 use serde_json::json;
 
 use super::{id, store, thread};
+use crate::OpenTurn;
 use crate::store::SeqRange;
 
 #[test]
@@ -188,7 +189,10 @@ fn open_turn_is_the_turn_no_end_follows_with_its_unfinished_calls() {
         .unwrap();
     assert_eq!(
         store.open_turn(&thread.id).unwrap(),
-        Some(vec!["three".to_owned(), "two".to_owned()])
+        Some(OpenTurn {
+            last_at: Timestamp(1),
+            calls: vec!["three".to_owned(), "two".to_owned()],
+        })
     );
     store
         .append_events(

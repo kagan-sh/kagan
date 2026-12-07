@@ -1,13 +1,16 @@
 use std::collections::BTreeSet;
 
 use gpui_kit::{AsyncApp, WeakEntity};
-use kg_domain::{EventKind, OpResult, ThreadId, ThreadStatus, ToolCall, ToolStatus, TurnOutcome};
+use kg_domain::{
+    EventKind, OpResult, Thread, ThreadId, ThreadStatus, Timestamp, ToolCall, ToolStatus,
+    TurnOutcome,
+};
 use serde_json::Value;
 
 use crate::host::database::Result;
 use crate::thread::clear_pending;
 use crate::workspace::clock::{closed, now};
-use kg_store::Store;
+use kg_store::{OpenTurn, Store};
 
 use super::{Request, Workspace};
 
@@ -92,28 +95,59 @@ pub(super) fn interrupted(store: &mut Store) -> kg_store::Result<()> {
     let at = now();
     let resume = resume_threads(store)?;
     for mut record in store.all_threads()? {
-        // A thread the last process ran, or one the quit asked to start again, may have left a turn.
-        let may_have_left_a_turn = record.status.running() || resume.contains(&record.id);
-        if may_have_left_a_turn && record.archived_at.is_none() {
-            close_stale_turn(store, &record, at)?;
+        let kept = record.archived_at.is_none() && left_running(&record, &resume);
+        let fails = record.status.running() && !kept;
+        if record.status.running() || resume.contains(&record.id) {
+            close_stale_turn(
+                store,
+                &record,
+                if fails { Tell::Nobody } else { Tell::Parent },
+            )?;
         }
-        close_left_turn(store, &mut record, at, &resume)?;
+        if fails {
+            let starting = record.status == ThreadStatus::Starting;
+            fail_left(store, &mut record, at, starting)?;
+        }
         clear_pending(store, &record.id)?;
     }
     close_left_environments(store)
 }
 
+/// Whether this open starts the thread's program again, so its turn's end is not its failure.
+fn left_running(record: &Thread, resume: &BTreeSet<ThreadId>) -> bool {
+    record.status.live() || (record.status == ThreadStatus::Stopping && resume.contains(&record.id))
+}
+
+/// Who hears that the turn a quit left open has ended.
+enum Tell {
+    /// The parent: the thread's program starts again, or it stays idle, so only its turn stopped.
+    Parent,
+    /// No one extra: the same open fails the thread, and its failure notice says what happened.
+    Nobody,
+}
+
 // A quit writes no turn's end, so the next open closes the turn it left open, the calls that
 // turn ran, and tells a parent why.
-fn close_stale_turn(
-    store: &mut Store,
-    record: &kg_domain::Thread,
-    at: kg_domain::Timestamp,
-) -> kg_store::Result<()> {
+fn close_stale_turn(store: &mut Store, record: &Thread, tell: Tell) -> kg_store::Result<()> {
     let Some(open) = store.open_turn(&record.id)? else {
         return Ok(());
     };
-    let calls = open.into_iter().map(|id| {
+    let notice = match tell {
+        Tell::Nobody => None,
+        Tell::Parent => notice_to_parent(
+            store,
+            record,
+            format!(
+                "Child thread \"{}\" was interrupted by a restart.",
+                record.title
+            ),
+        )?,
+    };
+    store.recover_thread(record, open.last_at, interrupted_turn(open), notice)
+}
+
+fn interrupted_turn(open: OpenTurn) -> impl Iterator<Item = EventKind> {
+    let calls = open.calls.into_iter().map(|id| {
         EventKind::Tool(ToolCall {
             id,
             status: Some(ToolStatus::Interrupted),
@@ -124,12 +158,7 @@ fn close_stale_turn(
         outcome: TurnOutcome::Interrupted,
         error: None,
     });
-    let text = format!(
-        "Child thread \"{}\" was interrupted by a restart.",
-        record.title
-    );
-    let notice = notice_to_parent(store, record, text)?;
-    store.recover_thread(record, at, calls.chain(end), notice)
+    calls.chain(end)
 }
 
 /// Starts again every thread the last process left running, in the order they were created.
@@ -240,30 +269,10 @@ async fn note_unresumed(
     .map_err(closed)
 }
 
-fn close_left_turn(
-    store: &mut Store,
-    record: &mut kg_domain::Thread,
-    at: kg_domain::Timestamp,
-    resume: &BTreeSet<ThreadId>,
-) -> kg_store::Result<()> {
-    let left_running = record.status.live()
-        || (record.status == ThreadStatus::Stopping && resume.contains(&record.id));
-    if record.archived_at.is_none() && left_running {
-        return Ok(());
-    }
-    match record.status {
-        ThreadStatus::Starting | ThreadStatus::Active | ThreadStatus::Stopping => {
-            let starting = record.status == ThreadStatus::Starting;
-            fail_left(store, record, at, starting).map(|_| ())
-        }
-        ThreadStatus::Pending | ThreadStatus::Idle | ThreadStatus::Error => Ok(()),
-    }
-}
-
 fn fail_left(
     store: &mut Store,
-    record: &mut kg_domain::Thread,
-    at: kg_domain::Timestamp,
+    record: &mut Thread,
+    at: Timestamp,
     starting: bool,
 ) -> kg_store::Result<crate::end::End> {
     let (error, end) = if starting {
@@ -308,19 +317,19 @@ fn close_left_environments(store: &mut Store) -> kg_store::Result<()> {
 // The notice a parent gets when a child fails at startup, if it has a live parent.
 fn parent_notice(
     store: &Store,
-    child: &kg_domain::Thread,
+    child: &Thread,
     error: &str,
     before_turn: bool,
-) -> kg_store::Result<Option<(ThreadId, kg_domain::EventKind)>> {
+) -> kg_store::Result<Option<(ThreadId, EventKind)>> {
     let text = crate::thread::child_notice(&child.title, Some(error), before_turn);
     notice_to_parent(store, child, text)
 }
 
 fn notice_to_parent(
     store: &Store,
-    child: &kg_domain::Thread,
+    child: &Thread,
     text: String,
-) -> kg_store::Result<Option<(ThreadId, kg_domain::EventKind)>> {
+) -> kg_store::Result<Option<(ThreadId, EventKind)>> {
     let Some(parent_id) = &child.parent_thread_id else {
         return Ok(None);
     };
