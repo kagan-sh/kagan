@@ -53,7 +53,8 @@ pub use op::{
     TEXT_MAX, TerminalOp, ThemeOp, ThemeSettings, ThreadOp, TurnOp, UI_PERSON_ONLY,
     UI_SCREENSHOT_UNAVAILABLE, UI_UNAVAILABLE, UiBounds, UiElement, UiOp, UiSnapshot, UpdateTarget,
     WaitOutcome, WindowOp, branch_slug, check, conflict, default_chord, expand_secondary,
-    invalid_json, link_valid, overlaps, valid_branch, valid_theme_choice, valid_theme_id,
+    invalid_json, link_valid, overlaps, refused_env_name, valid_branch, valid_theme_choice,
+    valid_theme_id,
 };
 pub use preview::{PreviewCut, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp};
 pub use program::{
