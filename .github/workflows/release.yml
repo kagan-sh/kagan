@@ -66,7 +66,8 @@ jobs:
 
   package:
     needs: tag
-    timeout-minutes: 60
+    # Fat LTO with one codegen unit: the Linux ARM package took 65 minutes for v0.19.0.
+    timeout-minutes: 90
     permissions:
       contents: read
     strategy:
@@ -161,6 +162,12 @@ jobs:
             Linux)
               formats=deb,appimage
               export RUSTFLAGS="-C link-arg=-fuse-ld=lld"
+              # Fat LTO with one codegen unit runs the ARM runner out of memory (v0.19.0: shut
+              # down at 69 minutes). The size budget is the macOS universal binary, so ARM Linux
+              # keeps thin LTO.
+              if [ "$RUNNER_ARCH" = ARM64 ]; then
+                export CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+              fi
               ;;
             Windows) formats=nsis ;;
             *) echo "no installer for $RUNNER_OS" >&2; exit 1 ;;

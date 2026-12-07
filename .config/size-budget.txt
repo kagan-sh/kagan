@@ -24,7 +24,7 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 111914
+ceiling 112009
 # Cost: setup script consent adds 316 product lines on top of the merged 110645 (110961): the setup script's consent card, the hash-bound answer, the start that refuses without one, and the script's truncation flag. `crates/core/src/environment/mod.rs` is listed at 607. Decision 385 records it.
 # Cost: plugin power grants add 114 product lines on top of the merged 110531 (110645): a granted program's env, its working folder and the kg refusal. Decision 384 records it.
 # Cost: the small cache caps add 120 product lines on top of the merged 110411 (110531): the diff cache's byte cap, the theme watcher's stat gate and the MCP line cap. Decision 383 records it.
@@ -46,7 +46,7 @@ crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 773
 crates/ui/src/kagan/chat.rs 1008
 crates/domain/src/event.rs 627
-crates/domain/src/op/thread.rs 617
+crates/domain/src/op/thread.rs 647
 crates/ui/src/kagan/chat/part.rs 884
 crates/ui/src/kagan/chat/attach.rs 877
 crates/ui/src/kagan/chat/mode.rs 711
@@ -116,4 +116,6 @@ crates/core/src/thread/acp/mod.rs 776
 # Cost: the card selection on top of the time order: product Rust went from main's 108547 to 108556 (+9). Decision 368 records it.
 # Cost: product Rust went from main's 108556 to 108647 (+91) with the chat fixes: one ticker for a transcript's live times, a step's or group's span counted to the workspace clock while it runs wherever the step sits, and the message column that sizes a bubble's words to the bubble. `crates/ui/src/kagan/chat.rs` is listed at 1007 and `crates/ui/src/kagan/chat/part.rs` at 884. Decision 369 records it.
 # Cost: the archive confirm and fast archive on top of main's 108647 (108805, +158). Decision 370 records it.
-# Cost: product Rust went from main's 110961 to 111914 (+953): one Overlay shape for thread search, commands, keys and saved prompts with its window scrim and footer; one Popover shell for the composer's five menus; the saved-prompt draft in the layer with a `…` row menu; the simpler toast; and the tests and gallery entries that hold them. Decision D-overlay records it.
+# Cost: product Rust went from main's 110961 to 111056 (+95): the `--self` flag on the four thread commands and the refusal of an id that only KG_THREAD_ID filled, with the command line built to carry it and the one error reporter both refusals use. `crates/domain/src/op/thread.rs` is listed at 647. Decision 386 records it.
+# Cost: product Rust went from main's 110961 to 111914 (+953): one Overlay shape for thread search, commands, keys and saved prompts with its window scrim and footer; one Popover shell for the composer's five menus; the saved-prompt draft in the layer with a `…` row menu; the simpler toast; and the tests and gallery entries that hold them. Decision 387 records it.
+# Cost: one overlay shape and scrim for every layer, on top of main's 111056 (112009, +953). Decision 387 records it.

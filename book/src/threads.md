@@ -84,9 +84,12 @@ When a thread has child threads, the window asks first with one line, `Also arch
 
 ```bash
 kg thread archive <id>
+kg thread archive --self
 kg thread unarchive <id>
 kg thread delete <id>
 ```
+
+`archive`, `stop`, `delete` and `cancel` need the id you name, or `--self` to act on the thread that runs the command; the environment's thread id is not used by them.
 
 After the last thread of a worktree stays archived for 10 seconds, kagan removes the worktree:
 

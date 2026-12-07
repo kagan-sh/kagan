@@ -5,7 +5,7 @@ description: "Create or operate a kagan thread. Use this when you would spawn a 
 
 # Threads
 
-`kg status --json` is this thread, and `cli` in it is the binary that talks to the open app. `KG_THREAD_ID`, `KG_PROJECT_ID` and `KG_ENVIRONMENT_ID` fill the matching arguments. `kg thread <command> --help` has the live flags; `kg guide threads` has the flag list and what `waiting`, `idle` and `busy` mean. Pass `--json` when the output decides the next command. A nonzero exit is a failure, and its error often names the command to run instead.
+`kg status --json` is this thread, and `cli` in it is the binary that talks to the open app. `KG_THREAD_ID`, `KG_PROJECT_ID` and `KG_ENVIRONMENT_ID` fill the matching arguments, except for `archive`, `stop`, `delete` and `cancel`: those four need the id you name, or `--self` for the thread that runs the command. `kg thread <command> --help` has the live flags; `kg guide threads` has the flag list and what `waiting`, `idle` and `busy` mean. Pass `--json` when the output decides the next command. A nonzero exit is a failure, and its error often names the command to run instead.
 
 A helper, reviewer, or parallel worker is another kagan thread. Task, Agent, and this program's subagent tool are the wrong tool. One task stays in this thread.
 
@@ -60,10 +60,10 @@ A parent hears every child without polling: kagan sends one short `[kagan]` mess
 
 - `kg thread queue <id>` lists what waits; `kg thread unqueue <id> <n>` drops one by its number; `kg thread edit-queued` changes its text. A queue that is empty has already sent its messages: read them in `events`.
 - `kg thread steer <id> <text>`, or `--message <n>`, cancels the running reply and sends this next. Use it when the plan is wrong; a plain send waits its turn.
-- `kg thread cancel <id>` interrupts the reply and keeps the agent. `kg thread stop <id>` ends the agent now. Stop is not archive, and cancel is not archive either.
+- `kg thread cancel <id>` interrupts the reply and keeps the agent. `kg thread stop <id>` ends the agent now. Stop is not archive, and cancel is not archive either. Both take the id you name; `--self` is this thread.
 - `kg thread get <id> --json` is the row. `status` is the run state, so an archived thread still reads `idle`: check `archivedAt` before treating one as live.
 - `kg thread list --archived true --json` lists only archived rows; `--archived false` lists only live ones, and leaving it out lists both.
-- `kg thread archive <id>` retires the thread after a short undo grace and keeps its history; `unarchive` brings it back. Archive only the id you were given, and only once its work is done.
+- `kg thread archive <id>` retires the thread after a short undo grace and keeps its history; `unarchive` brings it back. Archive only the id you were given, and only once its work is done; `kg thread archive --self` retires this thread.
 - `kg thread start-again <id>` runs a stopped program again in the same folder. Only the person asking for that runs it.
 
 ## The person approves
