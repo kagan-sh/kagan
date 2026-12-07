@@ -1205,16 +1205,22 @@ Arguments:
 
 Options:
       --after-seq <AFTER_SEQ>
-          
+          Read only events after this seq
+
+      --before-seq <BEFORE_SEQ>
+          Read only events before this seq; with `--order desc`, the page above it
 
       --limit <LIMIT>
-          
+          How many events to read: 200 by default, 1000 at most
 
       --order <ORDER>
           [possible values: asc, desc]
 
       --kind <KIND>
           Only this event type, such as `message` or `turn.ended`
+
+      --all
+          Read the whole log instead of one page
 
   -h, --help
           Print help

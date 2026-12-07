@@ -114,20 +114,38 @@ impl Kagan {
         if self.start.build_thread.as_ref() != Some(&id) {
             self.cancel_build_start();
         }
+        // A chat of a thread that is gone is not shown again, so it is let go here.
+        let stale: Vec<ThreadId> = self
+            .chats
+            .keys()
+            .filter(|id| self.record(id, cx).is_none())
+            .cloned()
+            .collect();
+        for id in stale {
+            self.chats.remove(&id);
+        }
         let chat = self
             .record(&id, cx)
             .is_some_and(|thread| thread.link == kg_domain::Link::Acp);
         if chat {
             let entity = cx.entity().downgrade();
-            let view = cx.new(|cx| {
-                crate::kagan::chat::ChatView::new(
-                    id.clone(),
-                    entity,
-                    crate::kagan::chat::Place::Center,
-                    window,
-                    cx,
-                )
-            });
+            let cached = self.chats.get(&id).cloned();
+            let view = if let Some(view) = cached {
+                view.update(cx, |view, cx| view.reshown(window, cx));
+                view
+            } else {
+                let view = cx.new(|cx| {
+                    crate::kagan::chat::ChatView::new(
+                        id.clone(),
+                        entity,
+                        crate::kagan::chat::Place::Center,
+                        window,
+                        cx,
+                    )
+                });
+                self.chats.insert(id.clone(), view.clone());
+                view
+            };
             self.show_work(Shown::Chat(view), window, cx);
             self.typed_watch = None;
         } else {

@@ -53,6 +53,7 @@ use serde_json::json;
 use crate::Workspace;
 
 use crate::host::database::Result;
+use kg_store::SeqRange;
 
 struct Fixture {
     dir: tempfile::TempDir,
@@ -194,9 +195,11 @@ async fn events(id: &ThreadId, cx: &mut TestAppContext) -> Vec<Event> {
         Op::Thread(ThreadOp::Events {
             id: id.clone(),
             after_seq: None,
+            before_seq: None,
             limit: None,
             order: None,
             kind: None,
+            all: false,
         }),
         cx,
     )
@@ -2333,7 +2336,7 @@ async fn a_missing_thread_writes_no_tool_events(cx: &mut TestAppContext) {
     let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
     assert!(
         store
-            .events_after(&missing, None, None, Order::Asc, None)
+            .events(&missing, SeqRange::ALL, None, Order::Asc, None)
             .unwrap()
             .is_empty()
     );

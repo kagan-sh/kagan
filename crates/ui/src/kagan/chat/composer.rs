@@ -278,7 +278,10 @@ fn boxed(
             end_line(view, cx)
         }
     });
-    let notice = view.notice.clone();
+    let notice = view
+        .notice
+        .clone()
+        .or_else(|| view.page_problem().map(Into::into));
     // A picked command's hint, one muted line under the draft that leads with it.
     let command_hint = view
         .command_hint(&view.prompt.read(cx).value())

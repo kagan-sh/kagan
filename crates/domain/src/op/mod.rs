@@ -84,8 +84,9 @@ pub use theme::{
     Appearance, DEFAULT_THEME, ThemeOp, ThemeSettings, valid_theme_choice, valid_theme_id,
 };
 pub use thread::{
-    Metadata, OWN_THREAD, OptionChoice, Order, Run, SEARCH_DEFAULT, SEARCH_LIMIT, SEARCH_TEXT_MAX,
-    TEXT_MAX, ThreadOp, WaitOutcome, branch_slug, valid_branch, with_self,
+    EVENTS_PAGE, EVENTS_PAGE_MAX, Metadata, OWN_THREAD, OptionChoice, Order, Run, SEARCH_DEFAULT,
+    SEARCH_LIMIT, SEARCH_TEXT_MAX, TEXT_MAX, ThreadOp, WaitOutcome, branch_slug, valid_branch,
+    with_self,
 };
 pub use turn::TurnOp;
 pub use ui::{

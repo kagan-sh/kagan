@@ -96,9 +96,11 @@ async fn events_read_takes_one_kind_and_the_thread_prefix(cx: &mut TestAppContex
         Op::Thread(ThreadOp::Events {
             id: ThreadId("thr_kind".into()),
             after_seq: None,
+            before_seq: None,
             limit: None,
             order: None,
             kind: Some("thread.message".into()),
+            all: false,
         }),
         cx,
     )
@@ -123,4 +125,88 @@ async fn wait_event_for_a_missing_thread_is_not_found(cx: &mut TestAppContext) {
         .await
         .unwrap_err();
     assert!(matches!(error, OpError::NotFound(_)), "{error}");
+}
+
+async fn read_events(
+    id: &ThreadId,
+    before_seq: Option<u64>,
+    limit: Option<u32>,
+    order: Option<Order>,
+    all: bool,
+    cx: &mut TestAppContext,
+) -> Result<OpResult> {
+    op(
+        Op::Thread(ThreadOp::Events {
+            id: id.clone(),
+            after_seq: None,
+            before_seq,
+            limit,
+            order,
+            kind: None,
+            all,
+        }),
+        cx,
+    )
+    .await
+}
+
+#[gpui_kit::test]
+async fn an_events_read_answers_one_page_and_all_when_it_asks(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let project = fixture.project.clone();
+    fixture
+        .restart(cx, move |store| {
+            let record = idle_thread("thr_page", project);
+            store.put_thread(&record).unwrap();
+            store
+                .append_events(
+                    &ThreadId("thr_page".into()),
+                    Timestamp(1),
+                    (0..500).map(|_| EventKind::Idle),
+                )
+                .unwrap();
+        })
+        .await;
+    let id = ThreadId("thr_page".into());
+    let seqs = |result: Result<OpResult>| {
+        let OpResult::Events(events) = result.unwrap() else {
+            panic!("events")
+        };
+        events.iter().map(|event| event.seq).collect::<Vec<_>>()
+    };
+
+    assert_eq!(
+        seqs(read_events(&id, None, None, None, false, cx).await),
+        (1..=u64::from(EVENTS_PAGE)).collect::<Vec<_>>(),
+        "a read with no limit is one page, oldest first"
+    );
+    assert_eq!(
+        seqs(read_events(&id, None, Some(3), None, false, cx).await),
+        [1, 2, 3]
+    );
+    assert_eq!(
+        seqs(read_events(&id, Some(201), Some(3), Some(Order::Desc), false, cx).await),
+        [200, 199, 198],
+        "the page above a seq is read newest first"
+    );
+    assert_eq!(
+        seqs(read_events(&id, None, None, None, true, cx).await),
+        (1..=500).collect::<Vec<_>>(),
+        "--all reads the whole log"
+    );
+    let error = read_events(&id, None, Some(5000), None, false, cx)
+        .await
+        .unwrap_err();
+    let refusal = format!("at most {EVENTS_PAGE_MAX} events a read");
+    assert!(
+        matches!(error, OpError::Invalid(ref message) if message.contains(&refusal)),
+        "{error}"
+    );
+    let error = read_events(&id, None, Some(5000), None, true, cx)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, OpError::Invalid(_)),
+        "a read takes --all or --limit, not both: {error}"
+    );
 }

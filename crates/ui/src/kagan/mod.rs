@@ -80,7 +80,7 @@ pub(crate) use window::{
     with_front,
 };
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::terminal::TerminalView;
 
@@ -195,6 +195,8 @@ pub(crate) struct Kagan {
     note: Option<SharedString>,
     // A prompt the program did not take, with the thread it belongs to, for the person to copy.
     prompt_notice: Option<(ThreadId, String)>,
+    // The chats this window opened, so a thread shown again keeps its folded transcript.
+    chats: BTreeMap<ThreadId, Entity<ChatView>>,
     focus: FocusHandle,
     center_focus: FocusHandle,
     surface_close_focus: FocusHandle,

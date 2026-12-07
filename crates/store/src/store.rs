@@ -20,6 +20,7 @@ mod section;
 mod setting;
 mod thread;
 
+pub use event::SeqRange;
 pub use screen::ScreenRow;
 
 use crate::{Error, Result};

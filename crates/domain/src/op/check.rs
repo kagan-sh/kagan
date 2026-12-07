@@ -5,9 +5,9 @@ use super::browser::browser_check;
 use super::env::{shell_name, variable_name, variable_value};
 use super::instructions::InstructionsOp;
 use super::{
-    DiffOp, EnvOp, EnvironmentOp, Op, PluginOp, PluginPreviewOp, PreviewOp, ProgramOp, ProjectOp,
-    SEARCH_LIMIT, SEARCH_TEXT_MAX, SavedPromptOp, SectionOp, SurfaceOp, TERMINAL_COLS,
-    TERMINAL_ROWS, TEXT_MAX, TerminalOp, ThreadOp, TurnOp, WindowOp,
+    DiffOp, EVENTS_PAGE_MAX, EnvOp, EnvironmentOp, Op, PluginOp, PluginPreviewOp, PreviewOp,
+    ProgramOp, ProjectOp, SEARCH_LIMIT, SEARCH_TEXT_MAX, SavedPromptOp, SectionOp, SurfaceOp,
+    TERMINAL_COLS, TERMINAL_ROWS, TEXT_MAX, TerminalOp, ThreadOp, TurnOp, WindowOp,
 };
 use crate::{
     ACP_COMMANDS, ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment, Link, TITLE_MAX, acp_command,
@@ -20,7 +20,8 @@ use crate::{
 ///
 /// Returns an error when a thread id is not a plain identifier (at most 128 ASCII letters,
 /// digits, `_`, or `-`), when a surface id is empty or holds a control character, when a search
-/// is longer than [`SEARCH_TEXT_MAX`] or names a limit outside [`SEARCH_LIMIT`], when a
+/// is longer than [`SEARCH_TEXT_MAX`] or names a limit outside [`SEARCH_LIMIT`], when an events
+/// read names a limit over [`EVENTS_PAGE_MAX`] and not `all` (or both), when a
 /// resize is outside [`TERMINAL_COLS`] and [`TERMINAL_ROWS`], when input or a report is longer
 /// than [`TEXT_MAX`], when a steer or an edit of a queued message holds no text or a text over
 /// [`TEXT_MAX`], when a run names one of the agent's options twice, when a prompt carries more
@@ -47,6 +48,7 @@ pub fn check(op: &Op) -> Result<(), String> {
                 {
                     Err("an option needs a name and a value".into())
                 }
+                ThreadOp::Events { limit, all, .. } => events_page(*limit, *all),
                 ThreadOp::Paste { text, file, .. } => carried_text(text.as_ref(), file.as_ref()),
                 ThreadOp::Input { text, .. } if text.len() > TEXT_MAX => Err(over_cap()),
                 ThreadOp::Report { bytes, .. } if bytes.len() > TEXT_MAX => Err(over_cap()),
@@ -178,6 +180,17 @@ pub(super) fn carried_text<P>(text: Option<&String>, file: Option<&P>) -> Result
 
 fn over_cap() -> String {
     format!("text is over {} MiB", TEXT_MAX >> 20)
+}
+
+// One read answers one page, and a caller that wants the whole log has to say so.
+fn events_page(limit: Option<u32>, all: bool) -> Result<(), String> {
+    match (limit, all) {
+        (Some(_), true) => Err("a read takes --all or --limit, not both".into()),
+        (Some(limit), false) if limit > EVENTS_PAGE_MAX => Err(format!(
+            "at most {EVENTS_PAGE_MAX} events a read; use --all for the whole log"
+        )),
+        _ => Ok(()),
+    }
 }
 
 // A steer names the text to send or the waiting message to send, never both and never neither.

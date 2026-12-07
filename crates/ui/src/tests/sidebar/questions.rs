@@ -418,9 +418,11 @@ fn answered_fields(
                 Op::Thread(ThreadOp::Events {
                     id: thread.clone(),
                     after_seq: None,
+                    before_seq: None,
                     limit: None,
                     order: None,
                     kind: None,
+                    all: false,
                 }),
                 cx,
             )
