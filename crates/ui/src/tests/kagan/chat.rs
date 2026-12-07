@@ -2420,6 +2420,38 @@ fn scrolling_to_the_top_loads_the_page_above(cx: &mut TestAppContext) {
     );
 }
 
+// A page starts at its oldest turn's first event, so a turn cut by a page boundary does not change
+// shape when the page above joins: a 260-event turn opens as the one row the whole log folds to.
+#[gpui_kit::test]
+fn a_page_ends_at_the_turn_that_holds_its_first_event(cx: &mut TestAppContext) {
+    let mut events = vec![EventKind::TurnStarted];
+    events.extend((1..=260).map(|step| {
+        tool(
+            &format!("t{step}"),
+            ToolKind::Read,
+            ToolStatus::Completed,
+            &format!("Read file {step}.ts"),
+            Some(serde_json::json!({"file_path": format!("{step}.ts")})),
+            None,
+        )
+    }));
+    events.push(EventKind::TurnEnded {
+        outcome: kg_domain::TurnOutcome::Completed,
+        error: None,
+    });
+    let (kagan, window, _data) = show_chat_with(cx, events);
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
+    assert_eq!(
+        chat_rows(cx, &kagan),
+        1,
+        "the newest page holds the whole turn, so it folds to the row the whole log folds to"
+    );
+    assert!(
+        !shows(cx, window, "chat-work-2"),
+        "the turn's steps fold under its row"
+    );
+}
+
 // A chat shown again keeps the fold it had: the pages it loaded, and the rows the person opened.
 #[gpui_kit::test]
 fn a_chat_shown_again_keeps_its_fold(cx: &mut TestAppContext) {
@@ -2707,6 +2739,47 @@ fn a_load_that_fails_still_draws_the_events_after_it(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!shows(cx, window, "chat-message-1"), "nothing was read");
     emit(cx, agent_said(&id, 1, "the first word"));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-message-1").as_deref() == Some("the first word")
+    });
+}
+
+// A load that fails says why under the box, and showing the chat again reads the log once the
+// workspace knows the thread.
+#[gpui_kit::test]
+fn a_failed_load_says_why_and_a_second_showing_reads_again(cx: &mut TestAppContext) {
+    let (kagan, _window, data) = open(cx);
+    // The store holds this thread and the workspace has never heard of it, so its load fails.
+    let id = seed_thread(data.path(), vec![message("a1", "the first word")]);
+    let view = kagan.downgrade();
+    let window = cx
+        .add_window(|window, cx| {
+            crate::kagan::chat::ChatView::new(
+                id.clone(),
+                view,
+                crate::kagan::chat::Place::Center,
+                window,
+                cx,
+            )
+        })
+        .into();
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "chat-page-problem"),
+        "the box says why the log is missing"
+    );
+    let chat = cx
+        .update_window(window, |root, _, _| {
+            root.downcast::<crate::kagan::chat::ChatView>().ok()
+        })
+        .unwrap()
+        .expect("the chat is the window's root");
+    refresh(cx, &id);
+    cx.update_window(window, |_, window, cx| {
+        chat.update(cx, |chat, cx| chat.reshown(window, cx));
+    })
+    .unwrap();
+    wait_until(cx, |cx| !shows(cx, window, "chat-page-problem"));
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-message-1").as_deref() == Some("the first word")
     });

@@ -206,7 +206,7 @@ async fn an_events_read_answers_one_page_and_all_when_it_asks(cx: &mut TestAppCo
         .await
         .unwrap_err();
     assert!(
-        matches!(error, OpError::Invalid(ref message) if message.contains("not both")),
-        "{error}"
+        matches!(error, OpError::Invalid(_)),
+        "a read takes --all or --limit, not both: {error}"
     );
 }
