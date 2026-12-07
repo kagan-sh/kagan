@@ -8,7 +8,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
+    AnyElement, App, ClipboardItem, ElementId, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     px, relative,
 };
@@ -50,6 +50,7 @@ pub(super) fn message_view(
     let user = role == Role::User;
     let element = work::named("message", id);
     let focus = crate::kagan::tab_stop(window, cx, element.clone());
+    let focused = focus.is_focused(window);
     let wording = words(id, role, text, available, cx);
     let files = file_chips(id, attachments, cx);
     let cards = super::attach::sent(
@@ -71,9 +72,9 @@ pub(super) fn message_view(
         Hover {
             at,
             text: text.to_owned(),
-            place: Chip::of(available),
+            place: Chip::of(available, text),
             user,
-            focus: focus.clone(),
+            focused,
         },
         cx,
     );
@@ -194,24 +195,42 @@ enum Chip {
 }
 
 impl Chip {
-    // The column is 760 wide and the prose 640, so everything below the full column has no room.
-    fn of(available: Option<f32>) -> Self {
+    // The column is 760 wide and the prose 640, so everything below the full column has no room;
+    // a message that ends in a fence or a table has none either, because the block takes it.
+    fn of(available: Option<f32>, text: &str) -> Self {
         match available {
-            Some(width) if width + 2. * super::ROW_INSET >= composer::COLUMN => Self::Margin,
+            Some(width) if width + 2. * super::ROW_INSET >= composer::COLUMN => {
+                if ends_in_a_block(text) {
+                    Self::Overlay
+                } else {
+                    Self::Margin
+                }
+            }
             _ => Self::Overlay,
         }
     }
 }
 
+// Whether the last thing a message draws is a fence or a table: both take the whole column, so the
+// chip has no margin to sit in. Read from the source the row is drawn from, one block deep.
+fn ends_in_a_block(text: &str) -> bool {
+    let Some(last) = text.lines().rev().find(|line| !line.trim().is_empty()) else {
+        return false;
+    };
+    let last = last.trim_start();
+    last.starts_with("```") || last.starts_with('|')
+}
+
 // The time and Copy that sit at a message's end, so they take no height: a message keeps the
 // transcript's 8 pt gap under it, and showing them on hover or focus moves nothing. The message
-// is its own Tab stop, so the keyboard reaches the chip without a second stop of its own.
+// is its own Tab stop, and the chip reads that focus rather than tracking the handle a second
+// time: two elements on one handle stall the Tab chain.
 struct Hover {
     at: Timestamp,
     text: String,
     place: Chip,
     user: bool,
-    focus: FocusHandle,
+    focused: bool,
 }
 
 fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
@@ -220,7 +239,7 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
         text,
         place,
         user,
-        focus,
+        focused,
     } = hover;
     let surface = if user {
         cx.theme().secondary
@@ -244,10 +263,8 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
     if place == Chip::Overlay {
         chip = chip.child(fade(id, surface, cx));
     }
-    chip.track_focus(&focus)
-        .invisible()
+    chip.when(!focused, gpui_kit::Styled::invisible)
         .group_hover("chat-message", gpui_kit::Styled::visible)
-        .focus(gpui_kit::Styled::visible)
         .child(
             div()
                 .type_caption(cx)

@@ -691,17 +691,19 @@ fn diff_header(
         .rsplit_once(['/', '\\'])
         .map_or(("", shown.as_str()), |(dir, name)| (dir, name));
     let full = path.to_owned();
+    // The path is one run: the folder and the name sit flush, and only their colour differs.
     h_flex()
         .id(gpui_kit::ElementId::Name(
             format!("chat-diff-head-{row}-{index}").into(),
         ))
-        .ui_container()
         .h(px(crate::theme::row_height(cx)))
         .items_center()
-        .gap(px(space(SpaceStep::Xs, cx)))
         .px(px(space(SpaceStep::Sm, cx)))
         .child(
             div()
+                .id(gpui_kit::ElementId::Name(
+                    format!("chat-diff-folder-{row}-{index}").into(),
+                ))
                 .flex_none()
                 .whitespace_nowrap()
                 .font_family(cx.theme().mono_font_family.clone())
@@ -709,10 +711,14 @@ fn diff_header(
                 .text_color(cx.theme().muted_foreground)
                 .when(!dir.is_empty(), |header| {
                     header.child(format!("{dir}{}", std::path::MAIN_SEPARATOR))
-                }),
+                })
+                .ui_container(),
         )
         .child(
             div()
+                .id(gpui_kit::ElementId::Name(
+                    format!("chat-diff-name-{row}-{index}").into(),
+                ))
                 .min_w_0()
                 .overflow_hidden()
                 .text_ellipsis()
@@ -720,7 +726,8 @@ fn diff_header(
                 .font_family(cx.theme().mono_font_family.clone())
                 .type_small(cx)
                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                .child(name.to_owned()),
+                .child(name.to_owned())
+                .ui_container(),
         )
         .child(
             div().ml_auto().flex_none().child(control(
@@ -739,5 +746,6 @@ fn diff_header(
                 }),
             )),
         )
+        .ui_observe_as(Facts::label(shown.clone(), path.to_owned()))
         .into_any_element()
 }

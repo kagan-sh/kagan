@@ -34,6 +34,10 @@ fn a_clean_exit_marks_the_row_ended_and_names_the_code(cx: &mut TestAppContext) 
     });
     assert!(!shows(cx, window, "save-diagnostics-ended"));
     assert!(
+        !shows(cx, window, "ended-more"),
+        "a clean exit offers no menu"
+    );
+    assert!(
         row_top(cx, window, "ended") > row_top(cx, window, "terminal"),
         "the ended line sits under the terminal"
     );

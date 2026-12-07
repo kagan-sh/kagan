@@ -7762,16 +7762,18 @@ fn a_short_message_keeps_its_own_width(cx: &mut TestAppContext) {
     );
 }
 
-// The keyboard alone reaches a message: Tab walks the transcript's rows until it lands there.
-fn focus_by_tab(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) {
+// The keyboard alone reaches a message: from the box, Shift+Tab walks the transcript's rows.
+fn focus_message(cx: &mut TestAppContext, window: AnyWindowHandle, row: u64) {
+    click(cx, window, "chat-prompt");
+    let id = format!("chat-message-{row}");
     for _ in 0..40 {
-        cx.simulate_keystrokes(window, "tab");
+        cx.simulate_keystrokes(window, "shift-tab");
         cx.run_until_parked();
-        if focused_of(cx, window, name) == Some(true) {
+        if focused_of(cx, window, &id) == Some(true) {
             return;
         }
     }
-    panic!("the keyboard never reached {name}");
+    panic!("the keyboard never reached {id} from the box");
 }
 
 // The prose keeps a 640 measure inside the 760 column, so a line reads at about 95 characters.
@@ -7827,7 +7829,7 @@ fn a_focused_message_shows_its_chip_beside_the_prose(cx: &mut TestAppContext) {
         !shows(cx, window, "chat-copy-1"),
         "the chip waits for the pointer or the keyboard"
     );
-    focus_by_tab(cx, window, "chat-message-1");
+    focus_message(cx, window, 1);
     wait_until(cx, |cx| shows(cx, window, "chat-copy-1"));
     let words = bounds_of(cx, window, "chat-message-words-1");
     let message = bounds_of(cx, window, "chat-message-1");
@@ -7864,7 +7866,7 @@ fn a_narrow_column_overlays_the_chip_and_moves_nothing(cx: &mut TestAppContext) 
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
     let before = bounds_of(cx, window, "chat-message-1");
-    focus_by_tab(cx, window, "chat-message-1");
+    focus_message(cx, window, 1);
     wait_until(cx, |cx| shows(cx, window, "chat-copy-1"));
     let after = bounds_of(cx, window, "chat-message-1");
     let copy = bounds_of(cx, window, "chat-copy-1");
@@ -7986,6 +7988,18 @@ fn a_shared_diff_draws_one_file_header_and_no_raw_patch_header(cx: &mut TestAppC
         28.,
         "the file header takes a row's height"
     );
+    let folder = bounds_of(cx, window, "chat-diff-folder-1-0");
+    let name = bounds_of(cx, window, "chat-diff-name-1-0");
+    assert!(
+        (folder.origin.x.as_f32() + folder.size.width.as_f32() - name.origin.x.as_f32()).abs()
+            <= 0.5,
+        "the path is one run, with no gap between its parts: {folder:?} {name:?}"
+    );
+    assert_eq!(
+        label(cx, window, "chat-diff-head-1-0"),
+        "src/app.css",
+        "the header says one path"
+    );
     assert!(
         shows(cx, window, "chat-link-review-1"),
         "the step to the review sits under the patch"
@@ -7997,5 +8011,72 @@ fn a_shared_diff_draws_one_file_header_and_no_raw_patch_header(cx: &mut TestAppC
         "the link sizes to its words: {} of {}",
         link.size.width.as_f32(),
         body.size.width.as_f32()
+    );
+}
+
+// A message whose last block is a fence takes the whole column, so the chip has no margin and
+// overlays the block's end on a pill with a fade.
+#[gpui_kit::test]
+fn a_message_that_ends_in_a_block_overlays_its_chip(cx: &mut TestAppContext) {
+    let text =
+        "The change lands in one file.\n\n```sh\nkg plugin install ./examples/plugins/chat\n```\n";
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![EventKind::Message {
+            role: Role::Agent,
+            text: text.into(),
+            message_id: None,
+            attachments: Vec::new(),
+        }],
+    );
+    set_preference(cx, "main.right-sidebar", serde_json::json!(false));
+    cx.simulate_window_resize(window, gpui_kit::size(px(1200.), px(700.)));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    focus_message(cx, window, 1);
+    wait_until(cx, |cx| shows(cx, window, "chat-copy-1"));
+    assert!(
+        shows(cx, window, "chat-copy-fade-1"),
+        "a block fills the margin, so the chip takes a pill and a fade"
+    );
+    let copy = bounds_of(cx, window, "chat-copy-1");
+    let message = bounds_of(cx, window, "chat-message-1");
+    assert!(
+        copy.origin.x + copy.size.width
+            <= message.origin.x + message.size.width + gpui_kit::px(0.5),
+        "the chip overlays the block's own end, inside the row"
+    );
+}
+
+// Tab walks every message, not only the first: each row is its own stop, and its Copy shows with
+// it. The box's stops reach the transcript newest first, because the list builds its rows that way.
+#[gpui_kit::test]
+fn tab_from_one_message_reaches_the_next(cx: &mut TestAppContext) {
+    let said = |id: &str, text: &str| EventKind::Message {
+        role: Role::Agent,
+        text: text.into(),
+        message_id: Some(id.into()),
+        attachments: Vec::new(),
+    };
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![said("m1", "one"), said("m2", "two"), said("m3", "three")],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-message-3"));
+    click(cx, window, "chat-prompt");
+    for row in [3, 2, 1] {
+        cx.simulate_keystrokes(window, "shift-tab");
+        cx.run_until_parked();
+        let id = format!("chat-message-{row}");
+        assert_eq!(
+            focused_of(cx, window, &id),
+            Some(true),
+            "Shift+Tab from the box reaches {id}"
+        );
+        wait_until(cx, |cx| shows(cx, window, &format!("chat-copy-{row}")));
+    }
+    assert!(
+        !shows(cx, window, "chat-copy-3"),
+        "only the row the keyboard is on shows its chip"
     );
 }
