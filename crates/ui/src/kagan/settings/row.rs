@@ -15,6 +15,8 @@ pub(super) struct Row {
     /// Words the search matches besides the title and note, such as a shortcut's keys.
     pub(super) keywords: SharedString,
     pub(super) note_content: Option<AnyElement>,
+    /// A mark that stands before the title, such as a plugin's.
+    pub(super) mark: Option<AnyElement>,
     pub(super) control: AnyElement,
     pub(super) wide: bool,
     pub(super) alias: Option<&'static str>,
@@ -38,6 +40,7 @@ pub(super) fn row(id: &str, title: &str, note: &str, control: AnyElement) -> Row
         note: note.to_owned().into(),
         keywords: SharedString::default(),
         note_content: None,
+        mark: None,
         control,
         wide: false,
         alias: None,

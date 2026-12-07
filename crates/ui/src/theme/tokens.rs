@@ -19,6 +19,10 @@ pub(crate) mod fixed {
     pub(crate) const TRAFFIC_LIGHT_INSET: f32 = 80.;
     /// A field or a button in a form.
     pub(crate) const FORM_CONTROL_HEIGHT: f32 = 32.;
+    /// An empty column's mark.
+    pub(crate) const EMPTY_MARK: f32 = 40.;
+    /// An empty column's one line, at its widest.
+    pub(crate) const EMPTY_LINE: f32 = 360.;
 }
 
 /// The ring a focused control draws, in pixels.

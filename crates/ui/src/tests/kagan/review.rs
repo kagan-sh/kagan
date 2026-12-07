@@ -11,8 +11,8 @@ use kg_domain::{EnvironmentSpec, Op, OpResult, Run, ThreadOp};
 use crate::kagan::changes::POLL;
 
 use super::{
-    click, committed_repo, git, open, open_lines, painted, repo_thread, run_shell, selected_of,
-    shell, shows, value_of, wait_until,
+    click, committed_repo, git, label, open, open_lines, painted, repo_thread, run_shell,
+    selected_of, shell, shows, value_of, wait_until,
 };
 use crate::theme::follow_system;
 
@@ -614,4 +614,25 @@ fn a_long_diff_line_scrolls_horizontally(cx: &mut TestAppContext) {
             review_read::review_horizontal_limit(kagan.read(cx)).is_some_and(|limit| limit > 0.)
         })
     });
+}
+
+#[gpui_kit::test]
+fn the_branch_scope_says_what_to_do_with_no_changes(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (_thread, repo) = repo_thread(cx, window, data.path());
+    std::fs::write(repo.join("notes.txt"), "one\n").unwrap();
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "changes-empty"));
+    click(cx, window, "changes-scope-branch");
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "changes-empty"));
+    assert_eq!(
+        label(cx, window, "changes-empty"),
+        "No changes on this branch."
+    );
+    assert_eq!(
+        label(cx, window, "changes-empty-line"),
+        "Commit a change, or switch to Uncommitted to review edits."
+    );
 }

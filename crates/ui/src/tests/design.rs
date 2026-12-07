@@ -50,6 +50,8 @@ fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
         "design-focus-width",
         "design-disabled-ink",
         "design-scrim",
+        "design-sample-title",
+        "design-empty",
     ] {
         assert!(drawn(cx, window, id), "{id} did not draw");
     }
@@ -191,4 +193,13 @@ fn escape_closes_the_gallery(cx: &mut TestAppContext) {
         !shows(cx, window, "design-page"),
         "Escape left the page open"
     );
+}
+
+#[gpui_kit::test]
+fn the_header_close_activates_from_the_keyboard(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    assert_eq!(focused_name(cx, window).as_deref(), Some("design-close"));
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "design-page"), "Enter did not close");
 }

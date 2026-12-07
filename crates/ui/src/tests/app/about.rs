@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Role, TestAppContext};
 
-use crate::about::{BOOK, LICENSE, NOTICES_ONLINE, REPO, notices, version};
+use crate::about::{DOCS, LICENSE, NOTICES_ONLINE, REPO, notices, version};
 use crate::kagan::menus::{About, Close};
 
 use crate::tests::kagan::{click, label, open, press_key, role_of, value_of};
@@ -40,7 +40,7 @@ fn about_opens_its_own_window_with_the_name_version_and_footer(cx: &mut TestAppC
     assert_eq!(label(cx, about, "about-name"), "kagan");
     assert_eq!(
         label(cx, about, "about-version"),
-        format!("Version {}", version(option_env!("KG_COMMIT")))
+        format!("Version {}", env!("CARGO_PKG_VERSION"))
     );
     assert_eq!(
         label(cx, about, "about-tagline"),
@@ -65,25 +65,22 @@ fn a_second_about_focuses_the_open_one(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn clicking_the_version_copies_it_and_says_copied_for_a_moment(cx: &mut TestAppContext) {
+fn copy_diagnostics_copies_the_build_and_says_copied_for_a_moment(cx: &mut TestAppContext) {
     let (_kagan, main, _data) = open(cx);
     let about = open_about(cx, main);
 
-    click(cx, about, "about-version");
+    click(cx, about, "about-copy");
 
     let copied = cx.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(
         copied.as_deref(),
         Some(format!("kagan {}", version(option_env!("KG_COMMIT"))).as_str())
     );
-    assert_eq!(
-        value_of(cx, about, "about-version").as_deref(),
-        Some("Copied")
-    );
+    assert_eq!(value_of(cx, about, "about-copy").as_deref(), Some("Copied"));
 
     cx.executor().advance_clock(Duration::from_secs(2));
     cx.run_until_parked();
-    assert_eq!(value_of(cx, about, "about-version"), None);
+    assert_eq!(value_of(cx, about, "about-copy"), None);
 }
 
 #[gpui_kit::test]
@@ -131,7 +128,7 @@ fn each_link_opens_its_target(cx: &mut TestAppContext) {
 
     for (id, target) in [
         ("about-github", REPO),
-        ("about-book", BOOK),
+        ("about-docs", DOCS),
         ("about-license", LICENSE),
         ("about-acknowledgements", NOTICES_ONLINE),
     ] {
@@ -162,7 +159,7 @@ fn acknowledgements_open_the_bundled_notices() {
 }
 
 #[gpui_kit::test]
-fn tab_reaches_the_version_and_each_link_and_enter_uses_it(cx: &mut TestAppContext) {
+fn tab_reaches_copy_diagnostics_and_each_link_and_enter_uses_it(cx: &mut TestAppContext) {
     let (_kagan, main, _data) = open(cx);
     let about = open_about(cx, main);
 
@@ -174,7 +171,7 @@ fn tab_reaches_the_version_and_each_link_and_enter_uses_it(cx: &mut TestAppConte
         Some(format!("kagan {}", version(option_env!("KG_COMMIT"))).as_str())
     );
 
-    for target in [REPO, BOOK, LICENSE, NOTICES_ONLINE] {
+    for target in [REPO, DOCS, LICENSE, NOTICES_ONLINE] {
         press_key(cx, about, "tab");
         press_key(cx, about, "enter");
         assert_eq!(cx.opened_url().as_deref(), Some(target));
