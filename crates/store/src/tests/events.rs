@@ -4,8 +4,8 @@ use kg_domain::{EventKind, Order, Role, Timestamp, TurnOutcome};
 use serde_json::json;
 
 use super::{id, store, thread};
-use crate::OpenTurn;
 use crate::store::SeqRange;
+use crate::{OpenTurn, Store};
 
 #[test]
 fn last_started_is_the_newest_started_event() {
@@ -479,6 +479,174 @@ fn a_five_thousand_event_log_reads_in_under_a_budget() {
     assert!(
         read < Duration::from_millis(300),
         "a 5,000-event log read in {read:?}"
+    );
+}
+
+// A busy install's log: many chat threads whose replies stream in, one long chat thread, four
+// terminal threads, and a rewind in each chat thread. Every row goes through `append_events`, so
+// the numbering and the shapes are the store's own.
+const LOG_THREADS: usize = 40;
+const LOG_EVENTS: usize = 2_000;
+const LONG_EVENTS: usize = 6_000;
+const TERMINAL_THREADS: usize = 4;
+const TERMINAL_EVENTS: usize = 500;
+// The long thread's clock is later than every other thread's, so a choice it holds is the
+// newest one a provider has.
+const LONG_AT: i64 = 10_000;
+const CHUNK: &str = "a streamed reasoning step, the line the agent is working through now. ";
+
+fn long_chunk() -> String {
+    "a long line the agent streamed back, with what the command printed. ".repeat(120)
+}
+
+// One chat thread's run: a start, thoughts, an option every quarter of the log, a rewind that
+// takes the last quarter's choices back, and the run's stop, idle and failure. A rewind opens at
+// its `beforeSeq` and closes at its own seq, so the choices at `3/4` are hidden and the one at
+// `1/2` is the newest a reader sees.
+fn chat_events(events: usize, chunk: &str) -> Vec<EventKind> {
+    let hidden_from = events / 2 + 1;
+    (1..=events)
+        .map(|seq| match seq {
+            1 => EventKind::Started,
+            seq if seq == events - 2 => EventKind::Stopped,
+            seq if seq == events - 1 => EventKind::Idle,
+            seq if seq == events => EventKind::Failed {
+                error: Some("boom".into()),
+            },
+            seq if seq == events - 3 => EventKind::Rewound {
+                before_seq: hidden_from as u64,
+            },
+            seq if seq.is_multiple_of(events / 4) => model(&format!("model-{seq}")),
+            _ => EventKind::Thought {
+                text: chunk.to_owned(),
+                message_id: Some(format!("th{seq}")),
+            },
+        })
+        .collect()
+}
+
+// A terminal thread's run, ends included, so a read that spans every kind still sees one.
+fn terminal_events(events: usize) -> Vec<EventKind> {
+    (1..=events)
+        .map(|seq| match seq {
+            1 => EventKind::Started,
+            seq if seq == events => EventKind::Exited {
+                code: Some(0),
+                signal: None,
+            },
+            _ => EventKind::Idle,
+        })
+        .collect()
+}
+
+fn busy_log() -> Store {
+    let mut store = store();
+    for index in 0..LOG_THREADS {
+        let thread_id = format!("thr_chat_{index:03}");
+        store.put_thread(&thread(&thread_id, 1)).unwrap();
+        store
+            .append_events(
+                &id(&thread_id),
+                Timestamp(1),
+                chat_events(LOG_EVENTS, CHUNK),
+            )
+            .unwrap();
+    }
+    store.put_thread(&thread("thr_long", 1)).unwrap();
+    store
+        .append_events(
+            &id("thr_long"),
+            Timestamp(LONG_AT),
+            chat_events(LONG_EVENTS, &long_chunk()),
+        )
+        .unwrap();
+    for index in 0..TERMINAL_THREADS {
+        let thread_id = format!("thr_term_{index}");
+        store.put_thread(&thread(&thread_id, 1)).unwrap();
+        store
+            .append_events(
+                &id(&thread_id),
+                Timestamp(1),
+                terminal_events(TERMINAL_EVENTS),
+            )
+            .unwrap();
+    }
+    store
+}
+
+#[test]
+fn endings_of_a_large_log_read_in_under_a_budget() {
+    let store = busy_log();
+    let started = Instant::now();
+    let endings = store.endings().unwrap();
+    let read = started.elapsed();
+    assert_eq!(endings.len(), LOG_THREADS + 1 + TERMINAL_THREADS);
+    assert_eq!(
+        endings[0].1,
+        [
+            EventKind::Failed {
+                error: Some("boom".into()),
+            },
+            EventKind::Stopped,
+        ],
+        "a chat thread's newest ends, newest first"
+    );
+    assert_eq!(
+        endings.last().unwrap().1,
+        [EventKind::Exited {
+            code: Some(0),
+            signal: None,
+        }],
+        "a terminal thread's end is still there"
+    );
+    assert!(
+        read < Duration::from_millis(20),
+        "the endings of a {LOG_THREADS}-thread log read in {read:?}"
+    );
+}
+
+#[test]
+fn the_latest_start_of_a_long_thread_reads_in_under_a_budget() {
+    let store = busy_log();
+    let started = Instant::now();
+    let latest = store.last_started(&id("thr_long")).unwrap();
+    let read = started.elapsed();
+    assert_eq!(latest, Some(Timestamp(LONG_AT)));
+    assert!(
+        read < Duration::from_millis(4),
+        "the latest start of a {LONG_EVENTS}-event thread read in {read:?}"
+    );
+}
+
+#[test]
+fn the_last_options_of_a_long_thread_read_in_under_a_budget() {
+    let store = busy_log();
+    let started = Instant::now();
+    let options = store.last_options(&id("thr_long")).unwrap().unwrap();
+    let read = started.elapsed();
+    assert_eq!(
+        options[0].value, "model-3000",
+        "the choice the rewind took back is not the last one"
+    );
+    assert!(
+        read < Duration::from_millis(5),
+        "the last options of a {LONG_EVENTS}-event thread read in {read:?}"
+    );
+}
+
+#[test]
+fn the_latest_options_across_a_large_log_read_in_under_a_budget() {
+    let store = busy_log();
+    let started = Instant::now();
+    let options = store.latest_options("claude-code").unwrap().unwrap();
+    let read = started.elapsed();
+    assert_eq!(
+        options[0].value, "model-3000",
+        "the newest choice the provider's threads still show"
+    );
+    assert!(
+        read < Duration::from_millis(20),
+        "the latest options across {LOG_THREADS} threads and a long one read in {read:?}"
     );
 }
 
