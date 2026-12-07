@@ -244,11 +244,11 @@ fn asked_card(
     if total > 1 {
         asked.title = format!("{} · 1 of {total}", asked.title);
     }
-    let (title, worktree) = view.approval_detail(&asked.id, cx);
+    let (title, runs_in) = view.approval_detail(&asked.id, cx);
     card::approval_card(
         &asked,
         title.as_deref(),
-        worktree,
+        runs_in,
         &cx.weak_entity(),
         window,
         cx,

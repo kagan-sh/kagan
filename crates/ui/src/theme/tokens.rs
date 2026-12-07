@@ -33,6 +33,8 @@ pub(crate) mod fixed {
     pub(crate) const SCROLL_THUMB_HOVER: f32 = 3.;
     /// A field or a button in a form.
     pub(crate) const FORM_CONTROL_HEIGHT: f32 = 32.;
+    /// One state mark's slot in a row.
+    pub(crate) const MARK_SLOT: f32 = 16.;
     /// An empty column's mark.
     pub(crate) const EMPTY_MARK: f32 = 40.;
     /// An empty column's one line, at its widest.

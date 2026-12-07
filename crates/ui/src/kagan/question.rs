@@ -174,7 +174,7 @@ fn body(
         .gap(px(space(SpaceStep::Sm, cx)))
         .rounded(px(crate::theme::radius(cx)))
         .border_1()
-        .border_color(cx.theme().warning)
+        .border_color(cx.theme().border)
         .bg(cx.theme().muted)
         .child(
             div()
@@ -188,7 +188,12 @@ fn body(
         )
         .children(detail)
         .children(parts)
-        .child(h_flex().gap(px(space(SpaceStep::Sm, cx))).children(buttons))
+        .child(
+            h_flex()
+                .justify_end()
+                .gap(px(space(SpaceStep::Sm, cx)))
+                .children(buttons),
+        )
 }
 
 // One focusable answer per option, with the number that picks it and Enter that answers.
@@ -251,10 +256,11 @@ fn answer_buttons(
                 .small()
                 .tab_stop(false)
                 .label(option.label.clone());
+                // The one commit carries the action fill and sits last; every other answer is a
+                // plain ghost, so Deny reads as the safe answer rather than a failure.
                 button = match option.role {
-                    Some(OptionRole::Destructive) => button.danger(),
                     Some(OptionRole::Primary) => button.primary(),
-                    _ => button.outline(),
+                    _ => button.ghost(),
                 };
                 button.on_click(move |_, _, cx| on_click(cx))
             });
@@ -345,34 +351,7 @@ fn parts(question: &Question, cx: &App) -> Vec<AnyElement> {
                 .into_any_element(),
         );
     }
-    if detail.powers.is_empty() {
-        parts.push(
-            div()
-                .id(id("approval-powers"))
-                .ui_observe_as(Facts::label(
-                    "Powers",
-                    "No extra powers: it cannot run programs or read your other files, but it can read its own files and store data.",
-                ))
-                .type_caption(cx)
-                .text_color(muted)
-                .child("No extra powers: it cannot run programs or read your other files, but it can read its own files and store data.")
-                .into_any_element(),
-        );
-    } else {
-        for (index, power) in detail.powers.iter().enumerate() {
-            parts.push(
-                h_flex()
-                    .id(id(&format!("approval-power-{index}")))
-                    .ui_observe_as(Facts::label("Power", power.clone()))
-                    .type_caption(cx)
-                    .text_color(muted)
-                    .items_start()
-                    .child(div().w(px(space(SpaceStep::Sm, cx))).child("•"))
-                    .child(div().min_w_0().flex_1().child(power.clone()))
-                    .into_any_element(),
-            );
-        }
-    }
+    parts.extend(power_lines(question, detail, cx));
     if let Some(caution) = &detail.caution {
         parts.push(
             div()
@@ -383,6 +362,73 @@ fn parts(question: &Question, cx: &App) -> Vec<AnyElement> {
                 .child(caution.clone())
                 .into_any_element(),
         );
+    }
+    parts
+}
+
+// What an approval may do: one line per power, five at most, then the count of the rest.
+fn power_lines(
+    question: &Question,
+    detail: &kg_domain::ApprovalDetail,
+    cx: &App,
+) -> Vec<AnyElement> {
+    let id = |part: &str| format!("{part}-{}{}", question.region, question.id.0);
+    let muted = cx.theme().muted_foreground;
+    let mut parts = Vec::new();
+    if detail.powers.is_empty() {
+        parts.push(
+        div()
+            .id(id("approval-powers"))
+            .ui_observe_as(Facts::label(
+                "Powers",
+                "No extra powers: it cannot run programs or read your other files, but it can read its own files and store data.",
+            ))
+            .type_caption(cx)
+            .text_color(muted)
+            .child("No extra powers: it cannot run programs or read your other files, but it can read its own files and store data.")
+            .into_any_element(),
+    );
+    } else {
+        let shown = detail.powers.len().min(crate::design::POWERS);
+        for (index, power) in detail.powers[..shown].iter().enumerate() {
+            let tip = power.clone();
+            parts.push(
+                h_flex()
+                    .id(id(&format!("approval-power-{index}")))
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .ui_observe_as(Facts::label("Power", power.clone()))
+                    .type_caption(cx)
+                    .text_color(muted)
+                    .items_start()
+                    .child(div().w(px(space(SpaceStep::Sm, cx))).child("•"))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .text_ellipsis()
+                            .child(power.clone()),
+                    )
+                    .into_any_element(),
+            );
+        }
+        let more = detail.powers.len() - shown;
+        if more > 0 {
+            let line = format!("{more} more");
+            let rest = detail.powers[shown..].join("\n");
+            parts.push(
+                div()
+                    .id(id("approval-powers-more"))
+                    .tooltip(move |window, cx| Tooltip::new(rest.clone()).build(window, cx))
+                    .ui_observe_as(Facts {
+                        hint: Some(detail.powers[shown..].join(" ").into()),
+                        ..Facts::label("Powers", line.clone())
+                    })
+                    .type_caption(cx)
+                    .text_color(muted)
+                    .child(line)
+                    .into_any_element(),
+            );
+        }
     }
     parts
 }

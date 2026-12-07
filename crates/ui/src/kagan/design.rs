@@ -188,6 +188,58 @@ impl Page {
             .into_any_element()
     }
 
+    // The log the list foot opens, with one row per kind of thing it says happened.
+    fn activity_section(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        use super::activity::{Entry, Subject, What};
+        let now = super::activity::now();
+        let rows: [(Subject, What, i64); 4] = [
+            (
+                Subject::Named("Rename the Kanban columns".into()),
+                What::NeedsYou,
+                0,
+            ),
+            (
+                Subject::Named("Check the deploy script".into()),
+                What::Failed("exit 1".into()),
+                120_000,
+            ),
+            (
+                Subject::Named("Hero clipping on short windows".into()),
+                What::Finished,
+                180_000,
+            ),
+            (
+                Subject::Named("Compact chat".into()),
+                What::Installed("Compact chat".into()),
+                840_000,
+            ),
+        ];
+        let entries: Vec<Entry> = rows
+            .into_iter()
+            .enumerate()
+            .map(|(seq, (subject, what, ago))| Entry {
+                seq: seq as u64,
+                at: kg_domain::Timestamp(now.0 - ago),
+                subject,
+                what,
+            })
+            .collect();
+        let card = super::activity::log::card(
+            &entries,
+            now,
+            &ScrollHandle::new(),
+            &self.kagan,
+            window,
+            cx,
+        );
+        section(
+            "design-activity",
+            "Activity log",
+            v_flex().gap_sm(cx).child(card),
+            cx,
+        )
+    }
+
     fn components_section(cx: &mut Context<Self>) -> AnyElement {
         let header = design::PageHeader::new("design-sample-title", "Page title")
             .subtitle("A count or a subtitle in 12 muted")
@@ -984,7 +1036,7 @@ fn section(
 }
 
 impl Render for Page {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = v_flex()
             .gap_xl(cx)
             .child(Self::type_section(cx))
@@ -999,6 +1051,7 @@ impl Render for Page {
             .child(Self::choice_section(cx))
             .child(Self::components_section(cx))
             .child(Self::overlays_section(cx))
+            .child(self.activity_section(window, cx))
             .child(Self::note_section(cx))
             .child(Self::tokens_section(cx));
         v_flex()

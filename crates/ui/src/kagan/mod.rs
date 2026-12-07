@@ -255,6 +255,8 @@ pub(crate) struct Kagan {
     return_row: Option<String>,
     // The frame that first draws an opened right panel gives its selected tab the keyboard.
     focus_panel_on_paint: Option<()>,
+    // The frame that first draws a new approval gives its card the keyboard, on the safe answer.
+    focus_card_on_paint: Option<String>,
     focus_walk: Option<FocusWalk>,
 }
 

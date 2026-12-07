@@ -35,6 +35,8 @@ pub(crate) fn control_label(
 pub(crate) const ROW_ONE_LINE: f32 = 28.;
 /// A row that holds a name over its description.
 pub(crate) const ROW_TWO_LINE: f32 = 44.;
+/// The powers an approval card lists before it counts the rest.
+pub(crate) const POWERS: usize = 5;
 
 /// How much of a toast's message is drawn before its word-boundary cut: 320 points less its
 /// insets and close control hold about this many bytes of body text, which is what `chat::cut`

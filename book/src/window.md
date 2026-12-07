@@ -47,9 +47,9 @@ The strip lives at the foot of the thread list. It is quiet at rest: no line abo
 - **1 working** means one thread's program is busy with a reply; **2 working** means two. Click the line, or press Shift+Cmd+Y, to open the log.
 - **2 needs you** is the banner at the top of the list: other threads want you. Click it, or press Shift+Cmd+J, to open the next one, and Shift+Cmd+K for the previous one. Both cycle through every thread that needs you, the one you are viewing included; the count leaves out the thread you are viewing.
 - **Update available** means a check found a newer kagan. **Not now** in the Update menu hides it here too.
-- **Installing /home/me/plugins/kagan-tools** or **Installing git:github.com/acme/tools@main** means a plugin install is running. The words are the source.
+- **Waiting to install kagan-tools** means a plugin install is running. The name is the plugin's folder, never a raw path.
 
-Press the working line, or press Shift+Cmd+Y, to see the last seven things: turns started and ended, other threads that need you, updates, and plugin installs. A new row is added at the bottom. Press the key again, or press Escape while focus is on the line, to close it.
+Press the working line, or press Shift+Cmd+Y, to open a card above the foot with what happened, newest first: a mark, the thread, what it did, and how long ago. A row says **Finished**, **Stopped**, **Needs you**, **Failed: exit 1** or **Installed** with the plugin's name; a turn starting is never a row. Eight rows show, then the card scrolls. Press Enter on a row to open that thread, **Clear** to empty the list, and Escape, or the key again, to close it and give the keyboard back where it was. The card shows only while a program works, because the working line is its door.
 
 A plugin may add one short piece of plain text after the working line, such as a usage figure. It shows the plugin's own label first, then the text, in a color for quiet, busy, needs you, or failed. You cannot click these, unless the plugin names a command for the line; then the line is a button that runs it. Hovering shows the plugin's tooltip when it sets one. At most four show, and only while the window is at least 720 px wide. Turn **Plugin status** off in Settings → Installed → Activity to hide them all, or turn one plugin off in Installed.
 
