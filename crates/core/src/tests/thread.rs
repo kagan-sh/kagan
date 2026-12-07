@@ -1411,6 +1411,39 @@ async fn sending_to_an_unknown_thread_names_the_thread(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+async fn a_title_longer_than_the_cap_is_refused(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
+        panic!()
+    };
+    let refused = op(
+        Op::Thread(ThreadOp::Rename {
+            id: started.id.clone(),
+            title: "x".repeat(201),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "a thread title is longer than 200 characters"
+    );
+    let OpResult::Thread(held) = op(
+        Op::Thread(ThreadOp::Rename {
+            id: started.id.clone(),
+            title: "x".repeat(200),
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("rename")
+    };
+    assert_eq!(held.title, "x".repeat(200));
+}
+
+#[gpui_kit::test]
 async fn a_rename_drops_bidi_marks_from_the_title(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {

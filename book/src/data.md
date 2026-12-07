@@ -8,7 +8,7 @@ You choose the agents, programs, and plugins that may use the network. A program
 
 The data folder is `~/.kagan`. kagan reads `HOME` first and `USERPROFILE` second, so on Windows it is `%USERPROFILE%\.kagan` unless `HOME` is set. Set `KG_DATA_DIR` to use another folder. `kg` finds the window through [the socket](#the-socket).
 
-That folder holds your projects, threads, and history, the git worktrees and Personal folders, installed skills, your themes, and plugin data. A plugin script reads its own folder there as `process.dataDir`.
+That folder holds your projects, threads, and history, the git worktrees and Personal folders, installed skills, your themes, and plugin data. A plugin script reads its own folder there as `process.dataDir`. The folder and its database are readable only by you: kagan makes them private on every start, including a folder an older version made.
 
 kagan saves each thread's last terminal text without encryption. A password or token you paste can stay on disk. Delete the thread to remove its text.
 

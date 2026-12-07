@@ -287,6 +287,13 @@ pub(crate) fn begin_drain(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut 
 /// store, before the prompt goes, so a crash in between loses the message rather than sending it
 /// twice.
 pub(crate) async fn drain(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) {
+    // The turn that runs owns the next message, and its end drains it. A drain from a session
+    // that opens, or from a turn end that arrives late, must not take a row while a prompt runs.
+    let open = crate::thread::thread(this, id, cx)
+        .is_ok_and(|thread| thread.read_with(cx, |thread, _| thread.turn.open()));
+    if open {
+        return;
+    }
     let next = this
         .update(cx, |workspace, _| {
             workspace.runs.get_mut(id).map(|run| run.queue.take_front())
