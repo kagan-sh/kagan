@@ -303,6 +303,14 @@ fn boxed(
                 }
             }),
         )
+        // The kit's Copy would take the box's words without a word of feedback.
+        .capture_action(
+            cx.listener(|this, _: &gpui_kit::component::input::Copy, _, cx| {
+                if this.copy_selected(cx) {
+                    cx.stop_propagation();
+                }
+            }),
+        )
         .on_drop(
             cx.listener(|this, paths: &gpui_kit::ExternalPaths, window, cx| {
                 this.take_drop(paths, window, cx);

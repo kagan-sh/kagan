@@ -577,6 +577,18 @@ impl ChatView {
         _ = kagan.update(cx, |_, cx| Kagan::copied(text, Some(note), cx));
     }
 
+    // The box's own words, copied from the keyboard. The kit copies them without a word, so this
+    // says the word the release says and keeps the chord to itself.
+    fn copy_selected(&mut self, cx: &mut Context<Self>) -> bool {
+        let text = self.prompt.read(cx).selected_value().to_string();
+        let Some(text) = super::render::copied_words(text) else {
+            return false;
+        };
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+        self.say_copied(cx);
+        true
+    }
+
     // One calm word in the row under the box, so a copy never covers the box's own branch line
     // or a destructive action's Undo.
     pub(super) fn say_copied(&mut self, cx: &mut Context<Self>) {

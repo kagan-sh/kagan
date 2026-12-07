@@ -24,7 +24,8 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 111056
+ceiling 111117
+# Cost: copy feedback adds 58 product lines on top of main's 111056 (111114): the explicit copy that writes and says so, the window's Copy for a live selection, the terminal's release and chord routed through it, and the chat's keyboard copy of its own box; `crates/ui/src/kagan/chat.rs` is listed at 1022 and `chat/composer.rs` at 741. Decision D-copysel records it.
 # Cost: setup script consent adds 316 product lines on top of the merged 110645 (110961): the setup script's consent card, the hash-bound answer, the start that refuses without one, and the script's truncation flag. `crates/core/src/environment/mod.rs` is listed at 607. Decision 385 records it.
 # Cost: plugin power grants add 114 product lines on top of the merged 110531 (110645): a granted program's env, its working folder and the kg refusal. Decision 384 records it.
 # Cost: the small cache caps add 120 product lines on top of the merged 110411 (110531): the diff cache's byte cap, the theme watcher's stat gate and the MCP line cap. Decision 383 records it.
@@ -44,7 +45,7 @@ ceiling 111056
 allow_expect 12
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 773
-crates/ui/src/kagan/chat.rs 1008
+crates/ui/src/kagan/chat.rs 1022
 crates/domain/src/event.rs 627
 crates/domain/src/op/thread.rs 647
 crates/ui/src/kagan/chat/part.rs 884
@@ -58,7 +59,7 @@ crates/ui/src/kagan/ask_card.rs 662
 crates/ui/src/kagan/shown.rs 616
 crates/ui/src/kagan/commands.rs 646
 crates/ui/src/kagan/chat/option_menu.rs 824
-crates/ui/src/kagan/chat/composer.rs 733
+crates/ui/src/kagan/chat/composer.rs 741
 crates/ui/src/kagan/automations/mod.rs 639
 # Cost: product Rust went from main's 92570 to 93081 (+511): the full-QA round's 18 screen fixes and the plugin log's own module. Decision 291 records it.
 # Cost: product Rust went from main's 92570 to 93151 (+581): review round 1's tab release word, the review's sized focus area with its scrolling cursor, the shared mono column model and Preview's per-line fade. Decision 291 records it.

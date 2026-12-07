@@ -6,8 +6,8 @@ use gpui_kit::component::input::{Copy, Input, SelectAll};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    Role, StatefulInteractiveElement as _, Styled as _, Window, div,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use kg_domain::Op;
 
@@ -47,7 +47,7 @@ impl Kagan {
                 if let Some(review) = this.screen.review()
                     && review.selecting.is_some()
                 {
-                    cx.write_to_clipboard(ClipboardItem::new_string(review.shown.clone()));
+                    this.copy(review.shown.clone(), None, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &NextFile, _, cx| this.review_file(true, cx)))

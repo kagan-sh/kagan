@@ -592,6 +592,35 @@ fn a_stale_file_read_does_not_replace_the_open_review(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn copying_a_selected_review_says_the_word(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (_thread, _repo) = repo_thread(cx, window, data.path());
+    wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
+    click(cx, window, "change-notes.txt");
+    wait_until(cx, |cx| shows(cx, window, "review"));
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    cx.dispatch_action(window, gpui_kit::component::input::SelectAll);
+    cx.dispatch_action(window, gpui_kit::component::input::Copy);
+
+    wait_until(cx, |cx| {
+        cx.update(|cx| cx.read_from_clipboard())
+            .and_then(|item| item.text())
+            .is_some_and(|text| text != "before")
+    });
+    let copied = cx
+        .update(|cx| cx.read_from_clipboard())
+        .and_then(|item| item.text())
+        .unwrap_or_default();
+    assert!(copied.contains("two"), "the patch was copied: {copied:?}");
+    assert_eq!(
+        value_of(cx, window, "toast-message").as_deref(),
+        Some("Copied"),
+        "a review copy says so"
+    );
+}
+
+#[gpui_kit::test]
 fn a_long_diff_line_scrolls_horizontally(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
