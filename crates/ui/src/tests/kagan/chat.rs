@@ -137,7 +137,10 @@ fn a_plugin_first_message_waits_in_the_chat_box(cx: &mut TestAppContext) {
 fn refresh(cx: &mut TestAppContext, id: &ThreadId) {
     let read = cx.update(|cx| {
         kg_core::Workspace::dispatch(
-            kg_domain::Op::Thread(kg_domain::ThreadOp::MarkRead { id: id.clone() }),
+            kg_domain::Op::Thread(kg_domain::ThreadOp::SetPinned {
+                id: id.clone(),
+                pinned: false,
+            }),
             cx,
         )
     });
@@ -897,13 +900,17 @@ fn show_approval(
     let store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
     store.put_pending_interaction(&asked).unwrap();
     drop(store);
-    let read = cx.update(|cx| {
+    // The chat and its question were written straight to the store, so read the workspace again.
+    let reload = cx.update(|cx| {
         kg_core::Workspace::dispatch(
-            kg_domain::Op::Thread(kg_domain::ThreadOp::MarkRead { id: id.clone() }),
+            kg_domain::Op::Thread(kg_domain::ThreadOp::SetPinned {
+                id: id.clone(),
+                pinned: false,
+            }),
             cx,
         )
     });
-    let _ = cx.foreground_executor().block_test(read);
+    let _ = cx.foreground_executor().block_test(reload);
     wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", id.0)));
     click(cx, window, &format!("thread-{}", id.0));
     wait_until(cx, |cx| shows(cx, window, "chat-transcript"));

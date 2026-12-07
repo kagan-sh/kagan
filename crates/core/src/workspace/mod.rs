@@ -49,6 +49,7 @@ pub(crate) enum Hold {
     Start,
     Queue,
     Archive,
+    Read,
 }
 
 #[cfg(any(test, feature = "test"))]

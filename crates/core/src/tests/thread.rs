@@ -901,6 +901,27 @@ async fn a_read_running_thread_stays_read_when_a_restart_resumes_it(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+async fn mark_read_updates_the_thread_record_in_place(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (id, _reap) = started(&fixture, program(), cx).await;
+    op(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    let record = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .thread(&id)
+            .expect("thread")
+            .read(cx)
+            .record()
+            .clone()
+    });
+    assert!(record.last_read_at.is_some(), "{record:?}");
+    assert_eq!(record.mark, ThreadMark::None);
+    assert!(!record.unread(), "{record:?}");
+}
+
+#[gpui_kit::test]
 async fn a_restart_adds_no_turn_to_a_terminal_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;

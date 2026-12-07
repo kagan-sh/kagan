@@ -462,7 +462,7 @@ impl Kagan {
     pub(super) fn archive_now(
         &mut self,
         thread: &Thread,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let id = thread.id.clone();
@@ -476,13 +476,6 @@ impl Kagan {
         self.dismiss_thread_menus(cx);
         if shown_leaves {
             self.close_rename();
-            if let Some(next) = next {
-                self.select(next, window, cx);
-            } else {
-                self.cancel_build_start();
-                self.show_work(Shown::Nothing, window, cx);
-                window.focus(&self.focus, cx);
-            }
         }
         self.show_toast(
             Toast {
@@ -492,11 +485,31 @@ impl Kagan {
             },
             cx,
         );
-        self.run(
-            Op::Thread(ThreadOp::Archive { id }),
-            "archive the thread",
-            cx,
-        );
+        if shown_leaves {
+            self.run_then(
+                Op::Thread(ThreadOp::Archive { id }),
+                cx,
+                move |this, result, window, cx| {
+                    let archived = result.is_ok();
+                    this.finish(result, "archive the thread", window, cx);
+                    if archived {
+                        if let Some(next) = next {
+                            this.select(next, window, cx);
+                        } else {
+                            this.cancel_build_start();
+                            this.show_work(Shown::Nothing, window, cx);
+                            window.focus(&this.focus, cx);
+                        }
+                    }
+                },
+            );
+        } else {
+            self.run(
+                Op::Thread(ThreadOp::Archive { id }),
+                "archive the thread",
+                cx,
+            );
+        }
     }
 
     pub(super) fn undo_archive(

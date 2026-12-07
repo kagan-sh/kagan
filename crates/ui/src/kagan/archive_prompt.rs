@@ -109,6 +109,9 @@ impl gpui_kit::Render for ArchivePrompt {
                     .tab_stop(true)
                     .focus(|row| row.border_1().border_color(cx.theme().ring))
                     .rounded(cx.theme().radius)
+                    .h_6()
+                    .flex()
+                    .items_center()
                     .px_1()
                     .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                         if matches!(event.keystroke.key.as_str(), "enter" | "space") {

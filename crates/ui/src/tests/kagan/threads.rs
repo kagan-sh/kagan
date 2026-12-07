@@ -757,6 +757,31 @@ fn archive_removes_the_row_before_the_op_finishes(cx: &mut TestAppContext) {
     wait_until(cx, |_| !agent.exists());
 }
 
+// Selecting the next thread after an archive marks it read, and that reload reads every
+// thread's ending. The archive is dispatched first, so the archived row leaves before it.
+#[gpui_kit::test]
+fn archiving_the_shown_thread_leaves_before_the_next_thread_is_marked_read(
+    cx: &mut TestAppContext,
+) {
+    let (_kagan, window, _data) = open(cx);
+    let keeper = run_shell(cx);
+    let owner = parent_with_child(cx, window);
+    let (release, held) = async_channel::bounded(1);
+    let workspace = cx.update(|cx| Workspace::global(cx));
+    cx.update(|cx| workspace.update(cx, |workspace, _| workspace.hold_read(held)));
+
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| dialog_open(cx, window));
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| !shows(cx, window, &format!("thread-{}", owner.0)));
+    assert!(
+        shows(cx, window, &format!("thread-{}", keeper.0)),
+        "the next thread stays in the list"
+    );
+
+    release.try_send(()).unwrap();
+}
+
 #[gpui_kit::test]
 fn the_archive_prompt_takes_the_keyboard_and_gives_it_back(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -940,9 +965,17 @@ fn idle_chat(cx: &mut TestAppContext, data: &std::path::Path) -> ThreadId {
         })
         .unwrap();
     drop(store);
-    let read =
-        cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx));
-    let _ = cx.foreground_executor().block_test(read);
+    // The row was written straight to the store, so read the workspace again.
+    let reload = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::SetPinned {
+                id: id.clone(),
+                pinned: false,
+            }),
+            cx,
+        )
+    });
+    let _ = cx.foreground_executor().block_test(reload);
     cx.run_until_parked();
     id
 }
