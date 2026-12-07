@@ -28,6 +28,10 @@ LIVE = ("chat-working", "chat-turn-")
 # A list item is the block v0.18.0 sized to its own longest line, so 400 characters runs past.
 LONG_LINE = "- " + "x" * 400
 CHILD_PROGRAM = "sleep 100000"
+# `kg ui key` spells a modifier as the host's keyboard does, and `cmd` is the platform key, which
+# no Linux shortcut uses: the secondary modifier is `ctrl` there.
+SECONDARY = "cmd" if sys.platform == "darwin" else "ctrl"
+
 
 
 class Skipped(Exception):
@@ -340,7 +344,7 @@ def e7_saved_prompt_in_chat(app: Person, project_id: str) -> None:
     prompt = json.loads(
         app.run("saved-prompt", "add", "Person prompt", body, "--json")
     )["saved-prompt"]["id"]
-    app.key("cmd-shift-i")
+    app.key(f"{SECONDARY}-shift-i")
     snapshot = app.until(
         lambda screen: screen.one(f"saved-prompt-{prompt}") is not None,
         "the saved prompts list",
