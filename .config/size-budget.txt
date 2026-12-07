@@ -24,7 +24,8 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 110396
+ceiling 110411
+# Cost: the terminal history budget adds 15 product lines on top of the merged 110396 (110411): the cell budget is set before the resize, on whichever grid holds the history, so a full-screen program does not escape it. Decision 382 records it.
 # Cost: the socket mode and caps add 93 product lines on top of the merged 110303 (110396): the socket is 0600, its folder under the data folder is checked, and connections and their requests are capped. `crates/kg/src/socket.rs` is listed at 665. Decision 381 records it.
 # Cost: the environment denylist adds 22 product lines on top of the merged 110281 (110303): a variable that changes what the loader, a shell or git runs is refused, and a stored one is filtered out. Decision 380 records it.
 # Cost: the note once adds 66 product lines on top of the merged 110215 (110281): the session's note fact on the ACP run, the one predicate that decides which channel carries the note, the instructions that filter an empty part, and the call sites that name no note. Decision 379 records it.
