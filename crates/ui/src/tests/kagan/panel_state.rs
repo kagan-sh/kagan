@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use gpui_kit::TestAppContext;
+use gpui_kit::{TestAppContext, px, size};
 use kg_domain::{Plugin, PluginId};
 
 use super::{click, label, open_surface, open_with_plugins_then, run_shell, shows, wait_until};
@@ -71,6 +71,15 @@ fn thread(id: &kg_domain::ThreadId) -> String {
     format!("thread-{}", id.0)
 }
 
+fn yes() -> kg_domain::InteractionOption {
+    kg_domain::InteractionOption {
+        id: "yes".into(),
+        label: "Yes".into(),
+        description: None,
+        role: None,
+    }
+}
+
 #[gpui_kit::test]
 fn a_threads_panel_and_its_plugin_tab_belong_to_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_side);
@@ -125,14 +134,8 @@ fn a_question_brings_the_panels_forward_and_gives_them_back_when_answered(cx: &m
     let (kagan, window, _data) = open_with_plugins_then(cx, install_side);
     let id = run_shell(cx);
     click(cx, window, &thread(&id));
-    let option = kg_domain::InteractionOption {
-        id: "yes".into(),
-        label: "Yes".into(),
-        description: None,
-        role: None,
-    };
     let asked = cx.update(|cx| {
-        kg_core::Workspace::ask_for_person(Some(&id), None, "Ship it?".into(), vec![option], cx)
+        kg_core::Workspace::ask_for_person(Some(&id), None, "Ship it?".into(), vec![yes()], cx)
     });
     wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
     assert!(
@@ -171,4 +174,31 @@ fn a_plugin_tab_is_never_mounted_with_another_threads_context(cx: &mut TestAppCo
 
     click(cx, window, &thread(&first));
     wait_until(cx, |cx| label(cx, window, "side-thread") == first.0);
+}
+
+#[gpui_kit::test]
+fn a_narrow_panel_the_person_opened_stays_when_a_question_is_answered(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_side);
+    let id = run_shell(cx);
+    click(cx, window, &thread(&id));
+    let asked = cx.update(|cx| {
+        kg_core::Workspace::ask_for_person(Some(&id), None, "Ship it?".into(), vec![yes()], cx)
+    });
+    wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
+    cx.simulate_window_resize(window, size(px(800.), px(720.)));
+    cx.run_until_parked();
+    // The question drew the overlay; the person closes that one and opens their own.
+    click(cx, window, "right-sidebar-toggle");
+    click(cx, window, "right-sidebar-toggle");
+    assert!(shows(cx, window, "right-overlay-panel"));
+
+    let question = super::pending(cx, &id).remove(0).id;
+    let answered = cx.update(|cx| kg_core::Workspace::answer(&id, question, "yes".into(), cx));
+    cx.foreground_executor().block_test(answered).unwrap();
+    cx.foreground_executor().block_test(asked).unwrap();
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "right-overlay-panel"),
+        "the panel the person opened stays after the question is answered"
+    );
 }

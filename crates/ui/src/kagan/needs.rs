@@ -16,7 +16,7 @@ use kg_core::{Approval, Workspace};
 use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId};
 
 use super::changes::line;
-use super::screen::{Activation, Side};
+use super::screen::Side;
 use super::{Kagan, Shown, question};
 
 impl Kagan {
@@ -152,9 +152,12 @@ impl Kagan {
                 .collect()
         };
         self.announced.retain(|id| person.contains(id));
-        // The app brings the panels to the front for a waiting question. Once nothing waits, they
-        // go again, unless the person opened that panel for the thread themselves.
-        if self.screen.drawn(Side::Right) && !self.right.open && self.waiting_count(cx) == 0 {
+        // The app brings the panels to the front for a waiting question. Once nothing waits, the
+        // ones it drew go again; a panel the person opened for the thread stays.
+        if self.screen.drawn_for_question(Side::Right)
+            && !self.right.open
+            && self.waiting_count(cx) == 0
+        {
             self.dismiss_overlay(Side::Right, window, cx);
             return;
         }
@@ -173,7 +176,7 @@ impl Kagan {
         if opening {
             self.select_right_tab(crate::kagan::right::Tab::Questions, cx);
             if !self.screen.drawn(Side::Right) {
-                self.open_overlay(Side::Right, Activation::Quiet, window, cx);
+                self.open_question_overlay(window, cx);
             }
         }
     }
