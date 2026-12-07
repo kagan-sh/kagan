@@ -103,8 +103,8 @@ class Kagan:
         )
 
     def start(self) -> None:
-        self.data.mkdir(parents=True)
-        (self.root / "home").mkdir()
+        self.data.mkdir(parents=True, exist_ok=True)
+        (self.root / "home").mkdir(exist_ok=True)
         log = self.log.open("wb")
         self.app = subprocess.Popen(
             [str(self.binary), "--offscreen"],
