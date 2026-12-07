@@ -2765,7 +2765,8 @@ fn a_failed_load_says_why_and_a_second_showing_reads_again(cx: &mut TestAppConte
         .into();
     cx.run_until_parked();
     assert!(
-        shows(cx, window, "chat-page-problem"),
+        value_of(cx, window, "chat-notice")
+            .is_some_and(|text| text.contains("Could not read this chat's log")),
         "the box says why the log is missing"
     );
     let chat = cx
@@ -2779,7 +2780,10 @@ fn a_failed_load_says_why_and_a_second_showing_reads_again(cx: &mut TestAppConte
         chat.update(cx, |chat, cx| chat.reshown(window, cx));
     })
     .unwrap();
-    wait_until(cx, |cx| !shows(cx, window, "chat-page-problem"));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-notice")
+            .is_none_or(|text| !text.contains("Could not read this chat's log"))
+    });
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-message-1").as_deref() == Some("the first word")
     });

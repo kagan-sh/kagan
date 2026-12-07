@@ -251,11 +251,10 @@ fn asked_card(
     )
 }
 
-// The box is one unit: the text, files, hint, stop line, a page's failure, notice and bar draw in
-// one place.
+// The box is one unit: the text, files, hint, stop line, notice and bar draw in one place.
 #[expect(
     clippy::too_many_lines,
-    reason = "the box draws its text, files, hint, stop line, a page's failure, notice and bar together"
+    reason = "the box draws its text, files, hint, stop line, notice and bar together"
 )]
 fn boxed(
     view: &mut ChatView,
@@ -279,8 +278,10 @@ fn boxed(
             end_line(view, cx)
         }
     });
-    let notice = view.notice.clone();
-    let problem = view.page_problem();
+    let notice = view
+        .notice
+        .clone()
+        .or_else(|| view.page_problem().map(Into::into));
     // A picked command's hint, one muted line under the draft that leads with it.
     let command_hint = view
         .command_hint(&view.prompt.read(cx).value())
@@ -357,19 +358,6 @@ fn boxed(
                 .type_small(cx)
                 .text_color(cx.theme().muted_foreground)
                 .ui_observe_as(Facts::label("Stopped", line.clone()))
-                .child(line)
-        }))
-        .children(problem.map(|line| {
-            div()
-                .id("chat-page-problem")
-                .ui_observe_as(Facts::label("Older events", line))
-                .px_2()
-                .py_1()
-                .w_full()
-                .min_w_0()
-                .text_ellipsis()
-                .type_small(cx)
-                .text_color(cx.theme().muted_foreground)
                 .child(line)
         }))
         .children(notice.map(|notice| {
