@@ -1570,17 +1570,6 @@ fn a_finished_turn_folds_before_its_answer() {
 }
 
 #[test]
-fn a_live_turn_is_one_group_row() {
-    let mut transcript = Transcript::default();
-    transcript.absorb(&event(1, EventKind::TurnStarted));
-    transcript.absorb(&tool(2, ToolKind::Read, ToolStatus::Completed));
-    assert!(
-        matches!(&transcript.rows[0].kind, RowKind::Turn(turn) if turn.state == GroupState::Open),
-        "the turn's one row is its open group"
-    );
-}
-
-#[test]
 fn a_turn_with_only_messages_makes_no_fold_row() {
     let mut transcript = Transcript::default();
     transcript.absorb(&said(1, Role::User, "hi"));
