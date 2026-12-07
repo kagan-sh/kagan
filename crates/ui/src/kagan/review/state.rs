@@ -98,10 +98,11 @@ impl Kagan {
         extend: bool,
         cx: &mut Context<Self>,
     ) {
+        let side_by_side = self.review_side_by_side(cx);
         let Some(review) = self.screen.review_mut() else {
             return;
         };
-        let lines = super::page::line_keys(&review.rows);
+        let lines = super::lines::line_keys(&review.rows);
         if lines.is_empty() {
             return;
         }
@@ -119,7 +120,12 @@ impl Kagan {
         }
         review.cursor = Some(lines[next]);
         // A cursor the person cannot see is no cursor: the row it stands on comes into view.
-        if let Some(row) = super::page::line_row(&review.rows, lines[next]) {
+        if let Some(row) = super::lines::line_row(&review.rows, lines[next]) {
+            let row = if side_by_side {
+                super::split::split_row_of(&review.rows, row).unwrap_or(row)
+            } else {
+                row
+            };
             review.scroll.scroll_to_item(row);
         }
         cx.notify();
@@ -137,7 +143,7 @@ impl Kagan {
             return;
         };
         let anchor = review.anchor.unwrap_or(cursor);
-        let lines = super::page::line_keys(&review.rows);
+        let lines = super::lines::line_keys(&review.rows);
         let at = |key: (kg_domain::DiffSide, u32)| lines.iter().position(|line| *line == key);
         let (start, end) = match (at(anchor), at(cursor)) {
             // A range has one side: stepping onto a line of the other column, a removal under an
@@ -152,12 +158,18 @@ impl Kagan {
     }
 
     fn go_to_change(&mut self, at: usize, cx: &mut Context<Self>) {
+        let side_by_side = self.review_side_by_side(cx);
         let Some(review) = self.screen.review_mut() else {
             return;
         };
         review.at = Some(at);
         let row = review.hunks[at];
-        review.scroll.scroll_to_top_of_item(row as usize);
+        let row = if side_by_side {
+            super::split::split_row_of(&review.rows, row as usize).unwrap_or(row as usize)
+        } else {
+            row as usize
+        };
+        review.scroll.scroll_to_top_of_item(row);
         cx.notify();
     }
 }

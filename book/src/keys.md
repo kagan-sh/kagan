@@ -104,6 +104,7 @@ it, and Ctrl alone goes to the terminal program except the few chords the window
 | Alt+[ | Shift+F8 | Previous change | A review |
 | Cmd+F | Ctrl+F | Find in diff | A review |
 | Alt+Z | Alt+Z | Wrap lines | A review |
+| Alt+S | Alt+S | Side by side | A review |
 | Cmd+G | Ctrl+G | Next match | A review |
 | Cmd+Shift+G | Ctrl+Shift+G | Previous match | A review |
 

@@ -1,6 +1,7 @@
 use kg_domain::{DiffFileView, DiffHunk, DiffLine, DiffLineKind, DiffSide};
 
-use super::rows::{ReviewRow, review_rows};
+use super::rows::{ReviewRow, SplitRow, review_rows, split_rows};
+use super::split::split_row_of;
 
 use crate::kagan::Kagan;
 
@@ -9,6 +10,17 @@ pub(crate) fn review_note_count(kagan: &Kagan) -> usize {
         .screen
         .review()
         .map_or(0, |review| kagan.review_drafts.count(&review.thread))
+}
+
+pub(crate) fn review_note_sides(kagan: &Kagan) -> Vec<(DiffSide, u32)> {
+    kagan
+        .screen
+        .review()
+        .map_or_default(|review| kagan.review_drafts.sides(&review.thread))
+}
+
+pub(crate) fn review_split_choice(kagan: &Kagan) -> bool {
+    kagan.layout.review.split
 }
 
 pub(crate) fn review_matched_text(kagan: &Kagan) -> Option<String> {
@@ -209,4 +221,81 @@ fn leaves_unrelated_replacements_unmarked() {
     let rows = review_rows(&view);
     assert!(matches!(&rows[0], ReviewRow::Line { changed: None, .. }));
     assert!(matches!(&rows[1], ReviewRow::Line { changed: None, .. }));
+}
+
+fn row(kind: DiffLineKind) -> ReviewRow {
+    ReviewRow::Line {
+        line: DiffLine {
+            kind,
+            old: None,
+            new: None,
+            text: String::new(),
+        },
+        changed: None,
+    }
+}
+
+#[test]
+fn split_pairs_a_removed_block_with_its_added_block_and_fills_the_short_side() {
+    let rows = [
+        row(DiffLineKind::Remove),
+        row(DiffLineKind::Remove),
+        row(DiffLineKind::Remove),
+        row(DiffLineKind::Add),
+        row(DiffLineKind::Add),
+    ];
+    assert_eq!(
+        split_rows(&rows),
+        vec![
+            SplitRow::Pair {
+                old: Some(0),
+                new: Some(3)
+            },
+            SplitRow::Pair {
+                old: Some(1),
+                new: Some(4)
+            },
+            SplitRow::Pair {
+                old: Some(2),
+                new: None
+            },
+        ]
+    );
+}
+
+#[test]
+fn split_puts_an_unchanged_line_on_both_sides_and_a_fold_on_one_row() {
+    let rows = [
+        row(DiffLineKind::Context),
+        row(DiffLineKind::Add),
+        ReviewRow::Fold { lines: Vec::new() },
+    ];
+    assert_eq!(
+        split_rows(&rows),
+        vec![
+            SplitRow::Pair {
+                old: Some(0),
+                new: Some(0)
+            },
+            SplitRow::Pair {
+                old: None,
+                new: Some(1)
+            },
+            SplitRow::Fold(2),
+        ]
+    );
+}
+
+#[test]
+fn a_drawn_split_row_answers_for_both_of_its_lines() {
+    let rows = [
+        row(DiffLineKind::Context),
+        row(DiffLineKind::Remove),
+        row(DiffLineKind::Add),
+        ReviewRow::Fold { lines: Vec::new() },
+    ];
+    assert_eq!(split_row_of(&rows, 0), Some(0));
+    assert_eq!(split_row_of(&rows, 1), Some(1));
+    assert_eq!(split_row_of(&rows, 2), Some(1));
+    assert_eq!(split_row_of(&rows, 3), Some(2));
 }

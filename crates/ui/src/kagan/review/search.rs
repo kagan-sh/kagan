@@ -12,6 +12,7 @@ impl Kagan {
     }
 
     pub(super) fn search_match(&mut self, next: bool, cx: &mut Context<Self>) {
+        let side_by_side = self.review_side_by_side(cx);
         let Some(review) = self.screen.review_mut() else {
             return;
         };
@@ -53,7 +54,11 @@ impl Kagan {
         {
             review.expanded.insert(line);
         }
-        review.scroll.scroll_to_top_of_item(row);
+        review.scroll.scroll_to_top_of_item(if side_by_side {
+            super::split::split_row_of(&review.rows, row).unwrap_or(row)
+        } else {
+            row
+        });
         cx.notify();
     }
 }

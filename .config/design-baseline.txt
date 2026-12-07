@@ -55,11 +55,13 @@ crates/ui/src/kagan/preview/render.rs: 10
 crates/ui/src/kagan/replace.rs: 1
 crates/ui/src/kagan/review/actions.rs: 2
 crates/ui/src/kagan/review/comment.rs: 9
-crates/ui/src/kagan/review/page.rs: 11
+crates/ui/src/kagan/review/lines.rs: 6
+crates/ui/src/kagan/review/page.rs: 5
 crates/ui/src/kagan/review/render.rs: 5
+crates/ui/src/kagan/review/split.rs: 2
 crates/ui/src/kagan/review/syntax.rs: 1
-crates/ui/src/kagan/review/tree/mod.rs: 3
-crates/ui/src/kagan/review/tree/view.rs: 14
+crates/ui/src/kagan/review/tree/mod.rs: 4
+crates/ui/src/kagan/review/tree/view.rs: 13
 crates/ui/src/kagan/right.rs: 1
 crates/ui/src/kagan/right/bar.rs: 6
 crates/ui/src/kagan/settings/appearance.rs: 11

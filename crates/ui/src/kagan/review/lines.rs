@@ -1,0 +1,366 @@
+use crate::theme;
+use crate::theme::TypeScale as _;
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, div, px,
+};
+use kg_domain::DiffLineKind;
+
+use super::Kagan;
+use super::rows::ReviewRow;
+
+const LINE_FADE_WIDTH: gpui_kit::Pixels = gpui_kit::px(24.);
+const GUTTER_TINT: f32 = 0.09;
+
+// One line of code, shared by the inline row and the side-by-side halves.
+pub(super) const ROW_HEIGHT: gpui_kit::Rems = gpui_kit::rems(1.125);
+
+pub(super) const GUTTER: gpui_kit::Pixels = gpui_kit::px(60.);
+
+impl Kagan {
+    pub(super) fn review_row(
+        &self,
+        index: usize,
+        row: &ReviewRow,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        match row {
+            ReviewRow::Fold { lines } => match fold_key(lines) {
+                Some(key)
+                    if !self
+                        .screen
+                        .review()
+                        .is_some_and(|review| review.expanded.contains(&key)) =>
+                {
+                    Self::review_fold_closed(key, lines, cx)
+                }
+                _ => self.review_fold_open(index, lines, cx),
+            },
+            ReviewRow::Line { line, changed } => self.review_line(
+                line,
+                changed.as_ref(),
+                self.screen.review().is_some_and(|review| {
+                    review.selecting.is_some() || review.match_row == Some(index)
+                }),
+                cx,
+            ),
+        }
+    }
+
+    pub(super) fn review_fold_closed(
+        key: u32,
+        lines: &[kg_domain::DiffLine],
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        h_flex()
+            .id(ElementId::Name(format!("review-fold-{key}").into()))
+            .ui_observe_as(Facts::button(format!("{} unmodified lines", lines.len())))
+            .w_full()
+            .h_6()
+            .items_center()
+            .bg(cx.theme().secondary.opacity(0.5))
+            .hover(|row| row.bg(cx.theme().secondary))
+            .type_small(cx)
+            .text_color(cx.theme().muted_foreground)
+            .child(
+                h_flex().w(GUTTER).flex_none().justify_center().child(
+                    Icon::new(gpui_kit::assets::IconName::ChevronsUpDown)
+                        .xsmall()
+                        .text_color(cx.theme().muted_foreground),
+                ),
+            )
+            .child(
+                div()
+                    .pl_1()
+                    .child(format!("{} unmodified lines", lines.len())),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if let Some(review) = this.screen.review_mut() {
+                    review.expanded.insert(key);
+                }
+                this.focus_review(window, cx);
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    pub(super) fn review_fold_open(
+        &self,
+        index: usize,
+        lines: &[kg_domain::DiffLine],
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let selected = self
+            .screen
+            .review()
+            .is_some_and(|review| review.selecting.is_some() || review.match_row == Some(index));
+        v_flex()
+            .children(
+                lines
+                    .iter()
+                    .map(|line| self.review_line(line, None, selected, cx))
+                    .collect::<Vec<_>>(),
+            )
+            .into_any_element()
+    }
+
+    fn review_line(
+        &self,
+        line: &kg_domain::DiffLine,
+        changed: Option<&std::ops::Range<usize>>,
+        selected: bool,
+        cx: &mut Context<Kagan>,
+    ) -> AnyElement {
+        let Some((side, number)) = line_key(line) else {
+            return div().into_any_element();
+        };
+        let on_cursor = self
+            .screen
+            .review()
+            .is_some_and(|review| review.cursor == Some((side, number)));
+        let width = line_width(&line.text, cx);
+        let cell = self.review_cell(side, number, line, changed, selected || on_cursor, cx);
+        if self.layout.review.wrap {
+            return v_flex()
+                .w_full()
+                .min_w_0()
+                .child(cell)
+                .child(self.inline_comments(side, number, cx))
+                .into_any_element();
+        }
+        let fade = line_fade(width, self.review_edge(), cx);
+        v_flex()
+            .relative()
+            .min_w(width)
+            .child(cell)
+            .children(fade)
+            .child(self.inline_comments(side, number, cx))
+            .into_any_element()
+    }
+
+    pub(super) fn review_cell(
+        &self,
+        side: kg_domain::DiffSide,
+        number: u32,
+        line: &kg_domain::DiffLine,
+        changed: Option<&std::ops::Range<usize>>,
+        marked: bool,
+        cx: &mut Context<Kagan>,
+    ) -> AnyElement {
+        let color = match line.kind {
+            DiffLineKind::Add => Some(theme::added(cx)),
+            DiffLineKind::Remove => Some(cx.theme().danger),
+            DiffLineKind::Context => None,
+        };
+        let background = color.map(|color| color.opacity(0.10));
+        let width = line_width(&line.text, cx);
+        let wrap = self.layout.review.wrap;
+        let commentable = owns_comment(line, side, number);
+        let mut row = h_flex()
+            .when(!wrap, |row| row.min_w(width))
+            .when(wrap, |row| row.w_full().min_w_0())
+            .font_family(cx.theme().mono_font_family.clone())
+            .group("review-line")
+            .when(!wrap, |row| row.h(ROW_HEIGHT))
+            .text_size(px(crate::theme::type_mono(cx)))
+            .line_height(ROW_HEIGHT)
+            .id(ElementId::Name(
+                format!("review-line-{side:?}-{number}").into(),
+            ))
+            .when(commentable, |row| {
+                row.on_mouse_down(
+                    gpui_kit::MouseButton::Left,
+                    cx.listener(move |this, _, _, _| {
+                        if let Some(review) = this.screen.review_mut() {
+                            review.drag = Some((side, number));
+                        }
+                    }),
+                )
+                .on_mouse_up(
+                    gpui_kit::MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        let start = this
+                            .screen
+                            .review_mut()
+                            .and_then(|review| review.drag.take());
+                        if let Some((anchor_side, anchor)) =
+                            start.filter(|(anchor_side, anchor)| {
+                                *anchor_side == side && *anchor != number
+                            })
+                        {
+                            this.begin_comment(
+                                anchor_side,
+                                anchor.min(number),
+                                anchor.max(number),
+                                window,
+                                cx,
+                            );
+                        }
+                    }),
+                )
+            })
+            .when(!wrap, gpui_kit::Styled::whitespace_nowrap)
+            .items_start()
+            .flex_shrink_0()
+            .when_some(background, gpui_kit::Styled::bg)
+            .when(marked, |row| row.border_1().border_color(cx.theme().ring));
+        row = row.child(Self::review_gutter(side, number, color, commentable, cx));
+        let spans = self.screen.review().map_or(Vec::new(), |review| {
+            review.syntax.spans(side, number).to_vec()
+        });
+        row.child(painted_line(&line.text, &spans, changed, color, wrap, cx))
+            .into_any_element()
+    }
+    fn review_edge(&self) -> gpui_kit::Pixels {
+        self.screen.review().map_or(px(0.), |review| {
+            review.scroll.bounds().size.width - review.scroll.offset().x
+        })
+    }
+    fn review_gutter(
+        side: kg_domain::DiffSide,
+        number: u32,
+        color: Option<gpui_kit::Hsla>,
+        commentable: bool,
+        cx: &mut Context<Kagan>,
+    ) -> AnyElement {
+        let mut gutter = h_flex()
+            .id(ElementId::Name(format!("comment-{side:?}-{number}").into()))
+            .w(GUTTER)
+            .h(ROW_HEIGHT)
+            .flex_shrink_0()
+            .items_center()
+            .pr_2()
+            .text_color(color.unwrap_or(cx.theme().muted_foreground))
+            .when_some(color, |gutter, color| {
+                gutter
+                    // Over the row's 0.10 tint, this reads as 0.18.
+                    .bg(color.opacity(GUTTER_TINT))
+                    .border_l_2()
+                    .border_color(color)
+            });
+        if commentable {
+            gutter = gutter.child(
+                h_flex()
+                    .size_4()
+                    .flex_none()
+                    .justify_center()
+                    .rounded(cx.theme().radius / 2.)
+                    .bg(cx.theme().primary)
+                    .invisible()
+                    .group_hover("review-line", gpui_kit::Styled::visible)
+                    .child(
+                        Icon::new(gpui_kit::assets::IconName::Plus)
+                            .xsmall()
+                            .text_color(cx.theme().primary_foreground),
+                    ),
+            );
+        }
+        let gutter = gutter.child(div().flex_1().text_right().child(number.to_string()));
+        if commentable {
+            gutter
+                .ui_observe_as(Facts::button("Add comment"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.begin_comment(side, number, number, window, cx);
+                }))
+                .into_any_element()
+        } else {
+            gutter
+                .ui_observe_as(Facts::label("Line number", number.to_string()))
+                .into_any_element()
+        }
+    }
+}
+
+pub(super) fn fold_key(lines: &[kg_domain::DiffLine]) -> Option<u32> {
+    lines.first().and_then(|line| line.new.or(line.old))
+}
+
+pub(super) fn line_key(line: &kg_domain::DiffLine) -> Option<(kg_domain::DiffSide, u32)> {
+    match line.kind {
+        DiffLineKind::Remove => line.old.map(|number| (kg_domain::DiffSide::Old, number)),
+        DiffLineKind::Add | DiffLineKind::Context => {
+            line.new.map(|number| (kg_domain::DiffSide::New, number))
+        }
+    }
+}
+
+// A line has one comment target: its canonical side. The other half of a side-by-side unchanged
+// row draws the number and takes no comment, so no note lands where only the two-column view
+// could draw it.
+pub(super) fn owns_comment(
+    line: &kg_domain::DiffLine,
+    side: kg_domain::DiffSide,
+    number: u32,
+) -> bool {
+    line_key(line) == Some((side, number))
+}
+
+pub(super) fn line_keys(rows: &[ReviewRow]) -> Vec<(kg_domain::DiffSide, u32)> {
+    rows.iter()
+        .filter_map(|row| match row {
+            ReviewRow::Line { line, .. } => line_key(line),
+            ReviewRow::Fold { .. } => None,
+        })
+        .collect()
+}
+
+pub(super) fn line_row(rows: &[ReviewRow], key: (kg_domain::DiffSide, u32)) -> Option<usize> {
+    rows.iter()
+        .position(|row| matches!(row, ReviewRow::Line { line, .. } if line_key(line) == Some(key)))
+}
+
+fn painted_line(
+    text: &str,
+    spans: &[(std::ops::Range<usize>, String)],
+    changed: Option<&std::ops::Range<usize>>,
+    tint: Option<gpui_kit::Hsla>,
+    wrap: bool,
+    cx: &Context<Kagan>,
+) -> AnyElement {
+    let theme = cx.theme().highlight_theme.clone();
+    div()
+        .pl_1()
+        .when(wrap, |line| line.flex_1().min_w_0().whitespace_normal())
+        .when(!wrap, |line| line.flex_shrink_0().whitespace_nowrap())
+        .child(super::syntax::line(
+            text,
+            spans,
+            changed,
+            tint,
+            theme.as_ref(),
+        ))
+        .into_any_element()
+}
+
+pub(super) fn line_width(text: &str, cx: &Context<Kagan>) -> gpui_kit::Pixels {
+    // The gutter takes about eight columns on the left of the code.
+    gpui_kit::px(crate::theme::mono_width(
+        crate::theme::mono_columns(text).saturating_add(8),
+        cx,
+    ))
+}
+
+pub(super) fn line_fade(
+    width: gpui_kit::Pixels,
+    edge: gpui_kit::Pixels,
+    cx: &Context<Kagan>,
+) -> Option<AnyElement> {
+    (edge > LINE_FADE_WIDTH && width > edge).then(|| {
+        div()
+            .absolute()
+            .top_0()
+            .left(edge - LINE_FADE_WIDTH)
+            .w(LINE_FADE_WIDTH)
+            .h(ROW_HEIGHT)
+            .bg(gpui_kit::linear_gradient(
+                90.,
+                gpui_kit::linear_color_stop(cx.theme().background.opacity(0.), 0.),
+                gpui_kit::linear_color_stop(cx.theme().background, 1.),
+            ))
+            .into_any_element()
+    })
+}

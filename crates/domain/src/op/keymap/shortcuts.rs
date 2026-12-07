@@ -179,6 +179,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     bind_mac("PrevHunk", "review::PrevChange", "shift-f8", "alt-[", "Previous change", (ShortcutScope::Review, ShortcutWhen::Review, CommandGroup::Review, ShortcutGroup::Review)),
     bind("FindInDiff", "review::FindInDiff", "primary-f", "Find in diff", (ShortcutScope::Review, ShortcutWhen::Review, CommandGroup::Review, ShortcutGroup::Review)),
     bind("ToggleWrap", "review::ToggleWrap", "alt-z", "Wrap lines", (ShortcutScope::Review, ShortcutWhen::Review, CommandGroup::Review, ShortcutGroup::Review)),
+    bind("ToggleSplit", "review::ToggleSplit", "alt-s", "Side by side", (ShortcutScope::Review, ShortcutWhen::Review, CommandGroup::Review, ShortcutGroup::Review)),
     bind("NextMatch", "review::NextMatch", "primary-g", "Next match", (ShortcutScope::Review, ShortcutWhen::Review, CommandGroup::Review, ShortcutGroup::Review)),
     bind("PrevMatch", "review::PrevMatch", "secondary-shift-g", "Previous match", (ShortcutScope::Review, ShortcutWhen::Review, CommandGroup::Review, ShortcutGroup::Review)),
     bind("StartAgain", "kagan::StartAgain", "secondary-shift-s", "Start again", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),

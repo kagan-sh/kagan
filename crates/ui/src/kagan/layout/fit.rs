@@ -14,6 +14,7 @@ impl Kagan {
         let left_width = read::<Pixels>(&key(kg_domain::prefs::LEFT_WIDTH), cx);
         let right_width = read::<Pixels>(&key(kg_domain::prefs::RIGHT_WIDTH), cx);
         let review_wrap = read::<bool>(&key(kg_domain::prefs::REVIEW_WRAP), cx);
+        let review_split = read::<bool>(&key(kg_domain::prefs::REVIEW_SPLIT), cx);
         cx.spawn(async move |this, cx| {
             let defaults = Layout::default();
             let next = Layout {
@@ -27,7 +28,10 @@ impl Kagan {
                     saved_or(right_width.await, defaults.right_width),
                     right::WIDTH_RANGE,
                 ),
-                review_wrap: saved_or(review_wrap.await, false),
+                review: super::ReviewLayout {
+                    wrap: saved_or(review_wrap.await, false),
+                    split: saved_or(review_split.await, false),
+                },
             };
             _ = this.update_in(cx, |this, window, cx| this.apply_layout(next, window, cx));
         })

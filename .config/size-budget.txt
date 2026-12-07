@@ -24,7 +24,8 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 109617
+ceiling 110144
+# Cost: side-by-side review adds 527 product lines on top of the merged 109617 (110144): the split row pairing, the two-column cell and fold rendering, the toggle's action, Op, preference and key, the canonical-to-drawn row mapping for change, search and cursor scrolling, and the line rendering moved into `review/lines.rs`. Decision 374 records it.
 # Cost: Night Engraving as the fresh default adds 15 product lines on top of the merged 109602 (109617): the shared default id in `kg-domain`, the window's default file and fallback, and the first frame it paints. Decision 373 records it.
 # Cost: the plugin theme CSS adds 53 product lines on top of the merged 109549 (109602): the five semantic tokens a plugin page gets and the base layer under them in `crates/ui/src/web.rs`. Decision 372 records it.
 # Cost: the design foundation adds 744 product lines on top of main's 108805 (109549): the design door, the spacing and fixed-size tokens, the gallery page with its keyboard walk, the `kg ui design` op and the layout ratchet. Decision 371 records it.
