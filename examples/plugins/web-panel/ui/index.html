@@ -9,8 +9,13 @@
   <body>
     <main>
       <h1>Web panel</h1>
-      <p id="line">waiting</p>
-      <p id="bg"></p>
+      <p id="line" class="kagan-row">waiting</p>
+      <p id="note">Messages from the plugin show above.</p>
+      <div class="kagan-row">
+        <span>A long thread title that stays inside the panel instead of pushing the chip out</span>
+        <span id="bg" class="kagan-chip"></span>
+      </div>
+      <button id="send" class="kagan-button primary">Send a message</button>
     </main>
     <script src="app.js"></script>
   </body>

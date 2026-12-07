@@ -23,3 +23,6 @@ if (theme) theme.addEventListener("load", paint);
 paint();
 
 window.kagan.post({ from: "page", text: "hello" });
+
+const send = document.getElementById("send");
+if (send) send.addEventListener("click", () => window.kagan.post({ from: "page", text: "again" }));
