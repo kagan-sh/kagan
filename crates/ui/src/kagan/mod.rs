@@ -147,6 +147,7 @@ actions!(
         UseChatLink,
         RetryBranches,
         RetryPrograms,
+        SelectCard,
         ToggleCustomCommand,
         CloseCustomCommand,
         PinSavedProgram,

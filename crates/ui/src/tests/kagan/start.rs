@@ -775,8 +775,8 @@ fn the_plugin_ask_leaves_the_folder_above_the_footer(cx: &mut TestAppContext) {
         label(cx, window, "start-prompt") == format!("New plugin in {}", project.name)
     });
     wait_until(cx, |cx| shows(cx, window, "program-codex"));
-    // No card is clicked: that would confirm the picker, and Build plugin on the empty ask
-    // adds its note, which is not the layout this test measures.
+    // The default program is already selected. Build plugin stays unpressed: its note on the
+    // empty ask is not the layout this test measures.
     wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
     let (_, fields_y, _, fields_height) = bounds(cx, window, "start-fields").unwrap();
     for id in [

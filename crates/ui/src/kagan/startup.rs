@@ -1,6 +1,6 @@
 use super::{Changes, Kagan, Layout, Plugins, Shown, TITLE, window::release_window};
 use super::{
-    activity, archived, attention, browser, changes, details, layout, picker, review, right,
+    activity, archived, attention, browser, changes, chat, details, layout, picker, review, right,
     screen, settings, shown, sidebar, start, surface, tabs,
 };
 use std::collections::BTreeSet;
@@ -184,9 +184,14 @@ impl Kagan {
         self.settings.approvals = approvals;
         self.announce_questions(window, cx);
         let listing = Workspace::global(cx).read(cx).sidebar(cx);
-        let footer = sidebar::archived_footer(&Workspace::global(cx).read(cx).thread_records(cx));
+        let records = Workspace::global(cx).read(cx).thread_records(cx);
+        let footer = sidebar::archived_footer(&records);
         self.sidebar
             .update(cx, |sidebar, _| sidebar.replace(listing, footer));
+        chat::draft::retain(
+            &records.iter().map(|thread| thread.id.clone()).collect(),
+            cx,
+        );
         self.wake_threads_plugin(cx);
         self.wake_chat_plugin(cx);
         self.note_shown(cx);
