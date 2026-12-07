@@ -386,7 +386,7 @@ fn corner_masks(cx: &App) -> AnyElement {
     let mut masks = Vec::new();
     for (top, left) in [(true, true), (true, false), (false, true), (false, false)] {
         let mut row = 0u16;
-        while f32::from(row) * step < r * 2. {
+        while f32::from(row) * step < r {
             let y = f32::from(row) * step;
             let width = r - (r * r - (r - y - step / 2.).powi(2)).max(0.).sqrt();
             row += 1;

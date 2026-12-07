@@ -697,3 +697,42 @@ pub(in crate::tests) fn ringed_box(
     })
     .unwrap()
 }
+
+#[gpui_kit::test]
+fn a_page_corner_mask_paints_only_inside_its_radius(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.run_until_parked();
+    let bounds = bounds_of(cx, window, "page-surface");
+    let scale = cx
+        .update_window(window, |_, window, _| window.scale_factor())
+        .unwrap();
+    let left = bounds.origin.x.as_f32() * scale;
+    let top = bounds.origin.y.as_f32() * scale;
+    let right = left + bounds.size.width.as_f32() * scale;
+    let bottom = top + bounds.size.height.as_f32() * scale;
+    let r = cx.update(|cx| crate::theme::radius(cx)) * scale;
+    let sky = cx.update(|cx| crate::theme::sky(cx));
+    let near = |value: f32, edge: f32| (value - edge).abs() <= r + 1.;
+    for quad in painted(cx, window) {
+        if quad.background != sky.into() {
+            continue;
+        }
+        let q_left = quad.bounds.origin.x.as_f32();
+        let q_top = quad.bounds.origin.y.as_f32();
+        let q_right = q_left + quad.bounds.size.width.as_f32();
+        let q_bottom = q_top + quad.bounds.size.height.as_f32();
+        // A quad that reaches outside the page is under it (the window's own sky), not a mask.
+        if q_left < left - 1. || q_top < top - 1. || q_right > right + 1. || q_bottom > bottom + 1.
+        {
+            continue;
+        }
+        let center = quad.bounds.center();
+        let (px, py) = (center.x.as_f32(), center.y.as_f32());
+        assert!(
+            (near(px, left) || near(px, right)) && (near(py, top) || near(py, bottom)),
+            "a sky mask paints inside the page at {px},{py}"
+        );
+    }
+}
