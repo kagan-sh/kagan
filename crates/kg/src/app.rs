@@ -101,8 +101,7 @@ pub(crate) fn folder_holder(data_dir: &Path) -> Result<Option<String>> {
 }
 
 fn open_lock(data_dir: &Path) -> Result<File> {
-    std::fs::create_dir_all(data_dir)
-        .with_context(|| format!("cannot create {}", data_dir.display()))?;
+    private_data_folder(data_dir)?;
     let path = data_dir.join(LOCK_FILE);
     OpenOptions::new()
         .read(true)
@@ -111,6 +110,36 @@ fn open_lock(data_dir: &Path) -> Result<File> {
         .truncate(false)
         .open(&path)
         .with_context(|| format!("cannot open {}", path.display()))
+}
+
+// The folder holds every thread's log, screen text and attachments, so no other local user may
+// read it. An existing folder is tightened as well: earlier versions made it with the umask.
+#[cfg(unix)]
+fn private_data_folder(data_dir: &Path) -> Result<()> {
+    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, PermissionsExt as _};
+
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(data_dir)
+        .with_context(|| format!("cannot create {}", data_dir.display()))?;
+    let owner = std::fs::metadata(data_dir)
+        .with_context(|| format!("cannot read {}", data_dir.display()))?
+        .uid();
+    if owner != socket::effective_uid() {
+        anyhow::bail!(
+            "the data folder {} belongs to another user",
+            data_dir.display()
+        );
+    }
+    std::fs::set_permissions(data_dir, std::fs::Permissions::from_mode(0o700))
+        .with_context(|| format!("cannot secure {}", data_dir.display()))
+}
+
+#[cfg(not(unix))]
+fn private_data_folder(data_dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(data_dir)
+        .with_context(|| format!("cannot create {}", data_dir.display()))
 }
 
 fn holder_text(data_dir: &Path) -> String {

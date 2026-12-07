@@ -62,7 +62,7 @@ A chat row for something the agent did rather than said: a tool call, an MCP cal
 _Avoid_: Step
 
 **Turn group**:
-The one chat row a turn's work folds into: `Working · 6 steps` while the turn runs, with the step in hand beside it and the steps hidden until the person opens it, and the same row as `Worked for 12 s · 6 steps` once it ends. A message the agent sends stays outside it, and the work after that message joins the same group again, so one turn's steps stay one fold.
+The chat row a turn's run of work folds into: `Working · 6 steps` while the run goes on, with the step in hand beside it and the steps hidden until the person opens it, and the same row as `Worked for 12 s · 6 steps` once it ends. A message the agent sends stays outside it, ends that group, and the work after the message opens a new group below it, so a turn draws its groups in time order and the newest work is the last row.
 _Avoid_: Fold, cluster
 
 **Step**:

@@ -58,3 +58,60 @@ fn a_data_folder_refuses_a_second_owner_until_the_first_lets_go() {
     drop(owner);
     lock_data_dir(dir.path()).unwrap();
 }
+
+#[cfg(unix)]
+fn mode(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+// The umask is process-wide; nextest gives each test its own process, and Drop restores it.
+#[cfg(unix)]
+struct Umask(libc::mode_t);
+
+#[cfg(unix)]
+impl Umask {
+    fn set(mode: libc::mode_t) -> Self {
+        // SAFETY: `umask` only swaps this process's file-creation mask and returns the old one.
+        Self(unsafe { libc::umask(mode) })
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Umask {
+    fn drop(&mut self) {
+        // SAFETY: restores the mask the constructor replaced.
+        unsafe { libc::umask(self.0) };
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_new_data_folder_is_private_under_any_umask() {
+    for mask in [0o022, 0o000] {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let owner = {
+            let _umask = Umask::set(mask);
+            lock_data_dir(&data).unwrap()
+        };
+        assert_eq!(mode(&data), 0o700, "umask {mask:o}");
+        drop(owner);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_existing_data_folder_is_tightened() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    std::fs::create_dir(&data).unwrap();
+    std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let _owner = lock_data_dir(&data).unwrap();
+
+    assert_eq!(mode(&data), 0o700);
+}
