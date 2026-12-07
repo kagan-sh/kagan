@@ -8,6 +8,18 @@ use serde::{Deserialize, Serialize};
 use super::check::carried_text;
 use super::{TEXT_MAX, ThreadId};
 
+/// One fixed DOM action on a page, as the Browser tab and a web panel both run it. Its text
+/// borrows the command that named it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PageAction<'a> {
+    Click { ref_id: u32 },
+    Fill { ref_id: u32, text: &'a str },
+    Type { text: &'a str },
+    Press { key: &'a str },
+    Select { ref_id: u32, option: &'a str },
+    Scroll { dy: f32 },
+}
+
 /// What a thread may do with the Browser tab's one page.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Subcommand)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
@@ -128,6 +140,33 @@ impl BrowserOp {
             | Self::Scroll { thread_id, .. }
             | Self::Close { thread_id } => thread_id,
         }
+    }
+
+    /// The page action this verb runs, or `None` for a verb that loads, reads or ends the page.
+    #[must_use]
+    pub fn action(&self) -> Option<PageAction<'_>> {
+        Some(match self {
+            Self::Click { ref_id, .. } => PageAction::Click { ref_id: *ref_id },
+            Self::Fill { ref_id, text, .. } => PageAction::Fill {
+                ref_id: *ref_id,
+                text: text.as_deref().unwrap_or_default(),
+            },
+            Self::Type { text, .. } => PageAction::Type { text },
+            Self::Press { key, .. } => PageAction::Press { key },
+            Self::Select { ref_id, option, .. } => PageAction::Select {
+                ref_id: *ref_id,
+                option,
+            },
+            Self::Scroll { dy, .. } => PageAction::Scroll { dy: *dy },
+            Self::Open { .. }
+            | Self::Status { .. }
+            | Self::Snapshot { .. }
+            | Self::Goto { .. }
+            | Self::Back { .. }
+            | Self::Forward { .. }
+            | Self::Reload { .. }
+            | Self::Close { .. } => return None,
+        })
     }
 }
 

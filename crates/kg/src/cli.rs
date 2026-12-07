@@ -216,7 +216,7 @@ fn print(result: &OpResult, json: bool) -> Result<(), OpError> {
                     .write_all(format_ui_snapshot(snapshot).as_bytes())?;
                 return Ok(());
             }
-            OpResult::BrowserSnapshot(snapshot) => {
+            OpResult::BrowserSnapshot(snapshot) | OpResult::SurfaceSnapshot(snapshot) => {
                 use std::io::Write as _;
                 std::io::stdout()
                     .lock()

@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from keyboard import Kagan, Snapshot, TaskFailed, git
 
 CONTAIN = ("chat-message-words-", "chat-message-bubble-")
-APART = ("threads-scrollbar", "thread-actions-")
+APART = ("threads-scroll-strip", "thread-actions-")
 LIVE = ("chat-working", "chat-turn-")
 # A list item is the block v0.18.0 sized to its own longest line, so 400 characters runs past.
 LONG_LINE = "- " + "x" * 400
@@ -482,9 +482,9 @@ def e10_many_threads(app: Person, project_id: str) -> None:
     buttons = snapshot.prefixed(APART[1])
     if not bars:
         raise Unproven(
-            "40 threads scroll, but threads-scrollbar is not an element in kg ui snapshot "
-            f"({len(buttons)} row action buttons are observed); the kit paints the bar as a raw "
-            "element, so the overlap cannot be measured without observing its thumb"
+            "40 threads scroll, but threads-scroll-strip is not an element in kg ui snapshot "
+            f"({len(buttons)} row action buttons are observed); builds before the scroll gutter "
+            "draw the bar inside the rows, so the overlap cannot be measured"
         )
     ok(buttons, "no row action button is shown to compare with the scroll bar")
     covered = [
@@ -537,7 +537,7 @@ SCENARIOS = [
     ("E3", e3_long_line, None),
     ("E5", e5_copy_in_chat, None),
     ("E11", e11_restart_mid_turn, None),
-    ("E10", e10_many_threads, "no fix yet"),
+    ("E10", e10_many_threads, None),
     ("E8", e8_divider, None),
 ]
 
