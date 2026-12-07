@@ -9,6 +9,11 @@ pub(crate) use crate::theme::{
 pub(crate) mod overlay;
 pub(crate) mod popover;
 
+/// A one-line row in a menu or a layer.
+pub(crate) const ROW_ONE_LINE: f32 = 28.;
+/// A row that holds a name over its description.
+pub(crate) const ROW_TWO_LINE: f32 = 44.;
+
 /// How much of a toast's message is drawn before its word-boundary cut: 320 points less its
 /// insets and close control hold about this many characters of body text.
 pub(crate) const TOAST_TEXT: usize = 36;

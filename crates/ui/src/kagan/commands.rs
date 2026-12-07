@@ -14,7 +14,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Styled as _, Task,
-    WeakEntity, Window, actions, div, px,
+    WeakEntity, Window, actions, div, px, relative,
 };
 use kg_domain::{Found, Link, Op, PluginOp, SHORTCUTS, SettingsOp, ShortcutWhen, WindowOp};
 use kg_plugins::{CommandWhen, RunCommand};
@@ -47,6 +47,11 @@ actions!(
 );
 
 const HEIGHT: f32 = 420.;
+
+// The kit's command row adds 6 points above and below its content, so the overlay's rows take
+// their 28 and 44 from these content heights plus that inset.
+pub(super) const ROW_ONE_CONTENT: f32 = design::ROW_ONE_LINE - 12.;
+pub(super) const ROW_TWO_CONTENT: f32 = design::ROW_TWO_LINE - 12.;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -435,6 +440,12 @@ pub(super) fn key_item(
                 .w_full()
                 .gap_2()
                 .justify_between()
+                .line_height(relative(1.2))
+                .h(px(if off.is_some() {
+                    ROW_TWO_CONTENT
+                } else {
+                    ROW_ONE_CONTENT
+                }))
                 .child(
                     v_flex()
                         .min_w_0()
@@ -450,9 +461,18 @@ pub(super) fn key_item(
                     h_flex()
                         .gap_1()
                         .flex_shrink_0()
-                        .children(keys.iter().cloned().map(Kbd::new)),
+                        .children(keys.iter().cloned().map(key_cap)),
                 )
         })
+}
+
+/// One key's cap. Escape gets its word, because its glyph reads as an undo arrow.
+fn key_cap(stroke: gpui_kit::Keystroke) -> Kbd {
+    if stroke.key == "escape" && !stroke.modifiers.modified() {
+        Kbd::label("Esc")
+    } else {
+        Kbd::new(stroke)
+    }
 }
 
 // Why a command cannot run in the window as it is now, said on its row.

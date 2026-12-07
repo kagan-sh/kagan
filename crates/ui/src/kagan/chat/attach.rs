@@ -156,8 +156,8 @@ fn pick_attachments(weak: &WeakEntity<ChatView>, window: &mut Window, cx: &mut A
     });
 }
 
-// The + card's one row and its caption. Tab or Escape closes it back to the + button, and Enter
-// on the row opens the file dialog, so the menu is never left open behind the keyboard.
+// The + card's one two-line row. Tab or Escape closes it back to the + button, and Enter on the
+// row opens the file dialog, so the menu is never left open behind the keyboard.
 fn attach_menu(
     weak: &WeakEntity<ChatView>,
     row: &FocusHandle,
@@ -169,20 +169,44 @@ fn attach_menu(
     let action_weak = weak.clone();
     let picked = weak.clone();
     let focus = row.clone();
+    let muted = cx.theme().muted_foreground;
     let item = Button::new(ElementId::Name("chat-attach-files-button".into()))
         .ghost()
         .w_full()
         .justify_start()
-        .h(px(design::popover::ROW_ONE_LINE))
+        .h(px(design::ROW_TWO_LINE))
         .px_2()
         .track_focus(&focus)
         .on_click(move |_, window, cx| pick_attachments(&picked, window, cx))
         .child(
             h_flex()
+                .w_full()
                 .items_center()
                 .gap_2()
                 .child(Icon::new(IconName::Paperclip).xsmall())
-                .child("Attach files"),
+                .child(
+                    v_flex()
+                        .min_w_0()
+                        .flex_1()
+                        .line_height(relative(1.2))
+                        .child(
+                            div()
+                                .id("chat-attach-files-name")
+                                .ui_container()
+                                .child("Attach files"),
+                        )
+                        .child(
+                            div()
+                                .id("chat-attach-files-note")
+                                .ui_container()
+                                .type_caption(cx)
+                                .text_color(muted)
+                                .child(format!(
+                                    "Up to {ATTACHMENT_LIMIT} files, {} MB each",
+                                    ATTACHMENT_MAX_BYTES >> 20
+                                )),
+                        ),
+                ),
         );
     design::popover::card(
         "chat-attach-menu",
@@ -210,17 +234,6 @@ fn attach_menu(
         },
         item,
     ))
-    .child(
-        div()
-            .px_2()
-            .pb_1()
-            .type_caption(cx)
-            .text_color(cx.theme().muted_foreground)
-            .child(format!(
-                "Up to {ATTACHMENT_LIMIT} files, {} MB each",
-                ATTACHMENT_MAX_BYTES >> 20
-            )),
-    )
     .ui_container()
     .into_any_element()
 }

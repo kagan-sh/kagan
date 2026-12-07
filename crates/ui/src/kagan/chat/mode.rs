@@ -296,9 +296,9 @@ fn mode_row(
         .justify_start()
         .h_auto()
         .min_h(px(if value.description.is_some() {
-            design::popover::ROW_TWO_LINE
+            design::ROW_TWO_LINE
         } else {
-            design::popover::ROW_ONE_LINE
+            design::ROW_ONE_LINE
         }))
         .px_2()
         .py_1()

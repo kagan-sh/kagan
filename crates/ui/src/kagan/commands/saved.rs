@@ -14,7 +14,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, DismissEvent, ElementId, Entity, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, div, px, relative,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, SavedPrompt, SavedPromptId, SavedPromptOp};
@@ -141,8 +141,12 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let title = cx.new(|cx| InputState::new(window, cx).placeholder("Title"));
-        let body = cx.new(|cx| TextareaState::new(window, cx).placeholder("Write the prompt…"));
+        let title = cx.new(|cx| InputState::new(window, cx));
+        let body = cx.new(|cx| {
+            let mut state = TextareaState::new(window, cx).placeholder("Write the prompt…");
+            state.set_auto_grow(6, 16, cx);
+            state
+        });
         if let Some(prompt) = &prompt {
             title.update(cx, |state, cx| state.set_value(&prompt.title, window, cx));
             body.update(cx, |state, cx| state.set_value(&prompt.body, window, cx));
@@ -544,6 +548,8 @@ fn row(
                 .min_w_0()
                 .gap(gap)
                 .items_center()
+                .line_height(relative(1.2))
+                .h(px(super::ROW_TWO_CONTENT))
                 .child(star)
                 .child(
                     v_flex()
@@ -601,7 +607,6 @@ fn draft_view(list: &CommandList, this: &WeakEntity<Kagan>, cx: &mut Context<Kag
                             focus: Some(body.read(cx).focus_handle(cx)),
                             hint: None,
                         })
-                        .h(px(space(SpaceStep::Xl, cx) * 5.))
                         .child(Textarea::new(&body).small()),
                 ),
         )

@@ -3476,8 +3476,18 @@ fn the_composer_menus_share_one_shell_at_their_own_widths(cx: &mut TestAppContex
     );
     assert_eq!(
         bounds_of(cx, window, "chat-attach-files").size.height,
-        px(28.),
-        "a one-line row is 28 high"
+        px(44.),
+        "the + row is a name over its description"
+    );
+    let name = bounds_of(cx, window, "chat-attach-files-name");
+    let note = bounds_of(cx, window, "chat-attach-files-note");
+    assert!(
+        f32::from(name.left() - note.left()).abs() < 0.5,
+        "the description starts on the name's left edge: {note:?} against {name:?}"
+    );
+    assert!(
+        note.top() >= name.bottom(),
+        "the description sits under the name"
     );
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();

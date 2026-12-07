@@ -184,6 +184,27 @@ fn the_new_saved_prompt_draft_lives_in_the_same_layer(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_saved_prompt_row_is_a_two_line_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let notes = add(cx, "Notes", "remember this");
+    let other = add(cx, "Other", "and this");
+    dispatch(cx, Op::Window(WindowOp::SavedPrompts));
+    cx.run_until_parked();
+    let top = |cx: &mut TestAppContext, id: &SavedPromptId| {
+        cx.update_window(window, |_, window, _| {
+            crate::ui_registry::bounds(window, &row(id)).map(|bounds| bounds.origin.y.as_f32())
+        })
+        .unwrap()
+        .expect("the row has bounds")
+    };
+    assert_eq!(
+        top(cx, &other.id) - top(cx, &notes.id),
+        44.,
+        "a title over its text"
+    );
+}
+
+#[gpui_kit::test]
 fn star_and_delete_act_on_the_selected_row_from_the_keyboard(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let notes = add(cx, "Notes", "remember this");

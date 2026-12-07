@@ -366,7 +366,7 @@ fn toggle_row(
     .child(design::popover::switch(live, cx));
     h_flex()
         .id(format!("chat-toggle-row-{}", option.id))
-        .min_h(px(design::popover::ROW_ONE_LINE))
+        .min_h(px(design::ROW_ONE_LINE))
         .px_2()
         .items_center()
         .gap_2()
@@ -685,9 +685,9 @@ fn row(
     let row = div()
         .id(SharedString::from(id))
         .h(px(if value.description.is_some() {
-            design::popover::ROW_TWO_LINE
+            design::ROW_TWO_LINE
         } else {
-            design::popover::ROW_ONE_LINE
+            design::ROW_ONE_LINE
         }))
         // The list scrolls, so a row keeps its own height and its text: a shrinking row is a cut
         // name.

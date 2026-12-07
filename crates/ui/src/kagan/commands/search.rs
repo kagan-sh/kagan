@@ -5,7 +5,7 @@ use gpui_kit::component::command::{Command, CommandGroup, CommandItem};
 use gpui_kit::component::{ActiveTheme as _, IndexPath, h_flex, v_flex};
 use gpui_kit::{
     Context, ElementId, InteractiveElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px, relative,
 };
 use kg_core::Workspace;
 use kg_domain::{Found, Op, OpResult, SEARCH_DEFAULT, ThreadOp};
@@ -187,6 +187,12 @@ fn found_item(found: Found, suffix: Option<String>) -> CommandItem {
                 })
                 .w_full()
                 .min_w_0()
+                .line_height(relative(1.2))
+                .h(px(if found.snippet.is_some() {
+                    super::ROW_TWO_CONTENT
+                } else {
+                    super::ROW_ONE_CONTENT
+                }))
                 .child(
                     h_flex()
                         .gap(px(space(SpaceStep::Sm, cx)))

@@ -545,6 +545,33 @@ fn rename_thread_shows_its_f2_key(cx: &mut TestAppContext) {
     );
 }
 
+// The layer's rows take the same 28 and 44 points as a sidebar row, not the kit's taller default.
+#[gpui_kit::test]
+fn the_layer_rows_keep_the_28_and_44_point_rhythm(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let top = |cx: &mut TestAppContext, name: &str| {
+        cx.update_window(window, |_, window, _| {
+            crate::ui_registry::bounds(window, name).map(|bounds| bounds.origin.y.as_f32())
+        })
+        .unwrap()
+        .unwrap_or_else(|| panic!("{name} has bounds"))
+    };
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    cx.run_until_parked();
+    // The row heights are the gaps between neighbouring rows' tops: New thread is one line,
+    // Stop thread and Cancel the agent's reply each hold a name over a reason.
+    assert_eq!(
+        top(cx, "command-StopThread") - top(cx, "command-NewThread"),
+        28.,
+        "a one-line row"
+    );
+    assert_eq!(
+        top(cx, "command-CancelTurn") - top(cx, "command-StopThread"),
+        44.,
+        "a name over its reason makes a two-line row"
+    );
+}
+
 #[gpui_kit::test]
 fn the_command_list_lists_itself_and_prints_its_key(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);

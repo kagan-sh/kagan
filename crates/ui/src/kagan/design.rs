@@ -433,12 +433,12 @@ impl Page {
             .child(design::overlay::footer(None, cx))
             .ui_container();
         let one_line = h_flex()
-            .min_h(px(design::popover::ROW_ONE_LINE))
+            .min_h(px(design::ROW_ONE_LINE))
             .items_center()
             .px_sm(cx)
             .child("One line");
         let two_line = h_flex()
-            .min_h(px(design::popover::ROW_TWO_LINE))
+            .min_h(px(design::ROW_TWO_LINE))
             .items_center()
             .justify_between()
             .px_sm(cx)

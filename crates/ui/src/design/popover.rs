@@ -12,11 +12,6 @@ use gpui_kit::{
 
 use super::{SpaceStep, palette_tokens, space, token_color};
 
-/// One line's row.
-pub(crate) const ROW_ONE_LINE: f32 = 28.;
-/// A row that holds a name over its description.
-pub(crate) const ROW_TWO_LINE: f32 = 44.;
-
 /// The two small menus, `+` and the mode list.
 pub(crate) const NARROW: f32 = 320.;
 /// The model list, which needs room for a name and its description.

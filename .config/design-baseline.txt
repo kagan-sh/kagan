@@ -21,7 +21,7 @@ crates/ui/src/kagan/browser/chrome.rs: 3
 crates/ui/src/kagan/changes.rs: 8
 crates/ui/src/kagan/chat.rs: 11
 crates/ui/src/kagan/chat/above.rs: 7
-crates/ui/src/kagan/chat/attach.rs: 12
+crates/ui/src/kagan/chat/attach.rs: 10
 crates/ui/src/kagan/chat/body.rs: 15
 crates/ui/src/kagan/chat/card.rs: 3
 crates/ui/src/kagan/chat/composer.rs: 23
