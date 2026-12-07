@@ -1,5 +1,3 @@
-use gpui_kit::component::ActiveTheme as _;
-
 use crate::kagan::screen_read;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, ElementId, Modifiers, TestAppContext, point, px, size,

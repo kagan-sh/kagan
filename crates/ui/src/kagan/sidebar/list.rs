@@ -247,9 +247,9 @@ fn scroll_port(
                             .viewport_from_layout()
                             .styles(|styles| {
                                 let track = gpui_kit::transparent_black();
-                                let thumb = f32::from(crate::design::fixed::SCROLL_THUMB);
-                                let hover = f32::from(crate::design::fixed::SCROLL_THUMB_HOVER);
-                                let width = f32::from(crate::design::fixed::SCROLL_TRACK);
+                                let thumb = crate::design::fixed::SCROLL_THUMB;
+                                let hover = crate::design::fixed::SCROLL_THUMB_HOVER;
+                                let width = crate::design::fixed::SCROLL_TRACK;
                                 styles
                                     .track(|line| line.bg(track))
                                     .track_hover(|line| line.bg(track))
