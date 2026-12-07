@@ -1391,6 +1391,10 @@ fn releasing_a_drag_over_the_draft_copies_it_and_says_so(cx: &mut TestAppContext
         Some("copy me"),
         "the draft survived the release"
     );
+    cx.simulate_input(window, "!");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me!")
+    });
 }
 
 #[gpui_kit::test]
@@ -1493,11 +1497,11 @@ fn a_drag_across_the_transcript_copies_its_words_in_reading_order(cx: &mut TestA
         Some("Copied")
     );
     assert!(
-        cx.update_window(window, |_, window, cx| TextSelection::has_selection(
+        !cx.update_window(window, |_, window, cx| TextSelection::has_selection(
             window, cx
         ))
         .unwrap(),
-        "the highlight stays, so the person sees what the clipboard took"
+        "the copy took the highlight with its words"
     );
 }
 
@@ -1526,6 +1530,13 @@ fn a_keyboard_copy_of_the_draft_says_the_word(cx: &mut TestAppContext) {
         Some("Copied")
     );
     assert!(!shows(cx, window, "toast"), "the row says it, not a toast");
+
+    // The copy took the highlight: the next keystroke appends at the end of the selection rather
+    // than replacing the words it already took.
+    cx.simulate_input(window, "!");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me!")
+    });
 }
 
 // The kit takes the keyboard to select the transcript's words, so the copy hands it back to the
@@ -1652,6 +1663,13 @@ fn a_keyboard_copy_of_the_transcripts_words_says_the_word(cx: &mut TestAppContex
         Some("Copied")
     );
     assert!(!shows(cx, window, "toast"), "the row says it, not a toast");
+    assert!(
+        !cx.update_window(window, |_, window, cx| TextSelection::has_selection(
+            window, cx
+        ))
+        .unwrap(),
+        "the copy took the highlight with its words"
+    );
 }
 
 // The command's lines all come before its output's, even though the two blocks sit in one row:

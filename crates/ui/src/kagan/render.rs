@@ -106,6 +106,8 @@ impl Kagan {
             return;
         };
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+        // The copy takes the highlight with the words. The gated path has no window, only its id.
+        TextSelection::clear_for_window(self.window.window_id(), cx);
         match note {
             Some(note) => {
                 _ = note.update(cx, ChatView::say_copied);

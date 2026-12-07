@@ -541,10 +541,7 @@ fn copy_on_select_copies_a_drag_only_while_the_switch_is_on(cx: &mut TestAppCont
         Some("Copied"),
         "a release that copied says so"
     );
-    assert!(
-        !selection(cx, &kagan).is_empty(),
-        "the highlight stays, so the person sees what the clipboard took"
-    );
+    wait_for_screen(cx, &kagan, |cx| selection(cx, &kagan).is_empty());
 
     // The first word has had its moment, so the quiet drag below is quiet on its own.
     cx.executor().advance_clock(Duration::from_secs(6));
@@ -715,6 +712,7 @@ fn the_keyboard_copy_says_so_with_copy_on_select_off(cx: &mut TestAppContext) {
         Some("Copied"),
         "the keyboard copy says so"
     );
+    wait_for_screen(cx, &kagan, |cx| selection(cx, &kagan).is_empty());
 }
 
 // The rows the terminal wrapped at the edge (a prompt that fills a row) must read as one line, or

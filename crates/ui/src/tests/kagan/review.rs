@@ -593,7 +593,7 @@ fn a_stale_file_read_does_not_replace_the_open_review(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn copying_a_selected_review_says_the_word(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
+    let (kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     click(cx, window, "change-notes.txt");
@@ -617,6 +617,10 @@ fn copying_a_selected_review_says_the_word(cx: &mut TestAppContext) {
         value_of(cx, window, "toast-message").as_deref(),
         Some("Copied"),
         "a review copy says so"
+    );
+    assert!(
+        !cx.update(|cx| review_read::review_selected(kagan.read(cx))),
+        "the copy took the highlight with its words"
     );
 }
 

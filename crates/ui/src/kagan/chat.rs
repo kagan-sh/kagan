@@ -590,8 +590,13 @@ impl ChatView {
     }
 
     // One calm word in the row under the box, so a copy never covers the box's own branch line
-    // or a destructive action's Undo.
+    // or a destructive action's Undo. The copy takes the box's highlight with it, wherever the
+    // words came from, and the caret stays where the selection ended.
     pub(super) fn say_copied(&mut self, cx: &mut Context<Self>) {
+        self.prompt.update(cx, |prompt, cx| {
+            let end = prompt.selected_range().end;
+            prompt.set_selected_range(end..end, cx);
+        });
         self.copying.said = Some(cx.spawn(async |this, cx| {
             cx.background_executor().timer(COPIED_FOR).await;
             _ = this.update(cx, |this, cx| {
