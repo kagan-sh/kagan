@@ -418,6 +418,48 @@ async fn remove_project_refuses_personal_and_running_programs(cx: &mut TestAppCo
     assert_eq!(thread(&thread_id, cx).await.status, ThreadStatus::Active);
 }
 
+#[gpui_kit::test]
+async fn remove_project_is_refused_while_a_moved_thread_runs_in_its_folder(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let folder = fixture.dir.path().join("Target");
+    std::fs::create_dir(&folder).unwrap();
+    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("project")
+    };
+    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
+        panic!("thread")
+    };
+    op(
+        Op::Thread(ThreadOp::Move {
+            id: started.id.clone(),
+            project_id: target.id,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let refused = op(
+        Op::Project(ProjectOp::Remove {
+            id: fixture.project.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(refused, OpError::Invalid(ref message) if message.contains("move it back")),
+        "{refused}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id: started.id }), cx)
+        .await
+        .unwrap();
+}
+
 #[cfg(unix)]
 #[gpui_kit::test]
 async fn remove_project_removes_worktrees_and_archived_threads(cx: &mut TestAppContext) {

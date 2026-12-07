@@ -169,6 +169,13 @@ A thread is one program running in one environment, with a status (`pending`, `i
 - **Shows**: the thread, with that title, when the title changed [book:cli].
 - **Refused when**: a blank title — `invalid` [op/]. A title over 200 characters — `invalid`, naming the cap. A locked title renamed from the socket — `invalid`, and the title stays [record.rs]. A missing thread — `not-found` [op/].
 
+### `Move`
+
+- **Allowed when**: the thread and the target project exist, and they are different [book:cli].
+- **Changes**: files the thread under another project, so the sidebar draws it in that project's group at once [decision D-movethread]. Only the record's project and the row change: the title, the event log, the environment, the folder, the branch, the parent and lifecycle links, the extra terminals and any running program stay exactly as they were. The environment keeps the project that made it, so removing, restoring or sweeping the folder still uses that project, and the moved thread keeps running in it. Children do not move: each keeps its own project and its parent link [decision D-movethread]. It writes no event.
+- **Shows**: the thread, with its new project [book:cli].
+- **Refused when**: a missing thread, or a missing target project — `not-found` [op/]. The project the thread is already in — `the thread is already in that project` — `invalid`. No thread id, or an id that is not a plain identifier — `invalid` [op/].
+
 ### `MarkRead`
 
 - **Allowed when**: the thread exists [book:cli]. Opening the thread marks it read [decision 22].
@@ -336,6 +343,12 @@ A project is a named body of work, usually one repository, with one folder on th
 - **Allowed when**: the id is a live project [op/]. A program, when given, splits as a command line [op/].
 - **Changes**: sets the program a new thread in that project starts with, or clears it when no program is given [decision 221]. A line that several rows run, such as a saved name and a known command, marks only the first of those rows in the project's menu [decision 240]. The program is used only while it is installed; otherwise the first installed program is the default [decision 221].
 - **Refused when**: a missing id — `not-found` [op/]. A program that does not split, such as one with an unfinished quote — `invalid` [op/].
+
+### `Remove`
+
+- **Allowed when**: a person approves, the project is not Personal, and none of its threads has a running program [op/] [decision 12].
+- **Changes**: removes the project, its threads and their history; the project folder stays on disk [book:cli]. The project's worktree folders are retired [decision 28]. The question names the threads it removes.
+- **Refused when**: Personal — `invalid`. A running program in one of its threads — `invalid`, naming Stop. A thread filed under another project still uses one of this project's folders — `invalid`, naming the thread and saying to move it back [decision D-movethread].
 
 ## Program
 

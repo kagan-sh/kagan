@@ -529,12 +529,16 @@ fn a_command_that_ends_a_thread_refuses_the_id_from_the_environment() {
 }
 
 #[test]
-fn an_empty_thread_id_is_refused_by_each_command_that_ends_one() {
+fn an_empty_thread_id_is_refused_by_each_command_that_changes_one() {
     let _thread = set_env("KG_THREAD_ID", std::ffi::OsStr::new(""));
     for verb in kg_domain::OWN_THREAD {
+        let mut words = vec!["thread", verb];
+        if verb == "move" {
+            words.extend(["--project-id", "p"]);
+        }
         assert!(
             matches!(
-                check_target(&["thread", verb]),
+                check_target(&words),
                 Err(OpError::Invalid(message)) if message == format!("kg thread {verb} needs a thread id; {}", crate::SELF_HINT)
             ),
             "{verb} accepted an empty environment id"
@@ -543,7 +547,7 @@ fn an_empty_thread_id_is_refused_by_each_command_that_ends_one() {
 }
 
 #[test]
-fn a_command_that_ends_a_thread_takes_the_id_it_is_given() {
+fn a_command_that_changes_a_thread_takes_the_id_it_is_given() {
     let _thread = set_env("KG_THREAD_ID", std::ffi::OsStr::new("thr_self"));
     assert_eq!(check_target(&["thread", "archive", "thr_1"]), Ok(()));
     assert_eq!(check_target(&["thread", "get"]), Ok(()));
@@ -559,7 +563,11 @@ fn a_command_that_ends_a_thread_takes_the_id_it_is_given() {
 fn self_names_the_thread_that_runs_the_command() {
     let _thread = set_env("KG_THREAD_ID", std::ffi::OsStr::new("thr_self"));
     for verb in kg_domain::OWN_THREAD {
-        assert_eq!(check_target(&["thread", verb, "--self"]), Ok(()), "{verb}");
+        let mut words = vec!["thread", verb, "--self"];
+        if verb == "move" {
+            words.extend(["--project-id", "p"]);
+        }
+        assert_eq!(check_target(&words), Ok(()), "{verb}");
     }
     let argv = ["kg", "thread", "archive", "--self"].map(String::from);
     let matches = crate::command().try_get_matches_from(argv).unwrap();
@@ -1273,6 +1281,22 @@ fn keymap_check_takes_a_machine() {
         Op::Keymap(KeymapOp::Check {
             platform: Some(KeyPlatform::Windows),
         })
+    );
+}
+
+#[test]
+fn move_takes_the_id_it_is_given_or_self_like_the_other_thread_commands() {
+    assert_eq!(
+        parse(&["thread", "move", "thr_1", "--project-id", "p"]),
+        Op::Thread(ThreadOp::Move {
+            id: ThreadId("thr_1".into()),
+            project_id: ProjectId("p".into()),
+        })
+    );
+    let _held = set_env("KG_THREAD_ID", std::ffi::OsStr::new("thr_self"));
+    assert_eq!(
+        check_target(&["thread", "move", "--self", "--project-id", "p"]),
+        Ok(())
     );
 }
 

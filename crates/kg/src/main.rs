@@ -90,7 +90,7 @@ const SELF_HINT: &str = "pass the id, or --self to act on the thread that runs t
 const NO_CALLER: &str =
     "--self needs KG_THREAD_ID, which a command outside a kagan thread does not have";
 
-// `--self` belongs to those four commands only. It is on the command line, never on the op,
+// `--self` belongs to those five commands only. It is on the command line, never on the op,
 // because the op the app receives always names a thread.
 fn command() -> clap::Command {
     kg_domain::with_self(Cli::command())

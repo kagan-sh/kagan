@@ -12,15 +12,16 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
 };
 use kg_core::{Color, Workspace};
-use kg_domain::{Op, Thread, ThreadId, ThreadNotify, ThreadOp};
+use kg_domain::{Op, Project, ProjectId, Thread, ThreadId, ThreadNotify, ThreadOp};
 use kg_plugins::RunCommand;
 
 use super::controls::{
-    bound_keys, control, dispatch, menu_item, menu_popup, reported, state_mark, tip,
+    bound_keys, choice_item, control, dispatch, menu_item, menu_popup, reported, state_mark, tip,
 };
+use super::sidebar::parent_suffixes;
 use super::{
-    AddProject, Kagan, NewThread, RenameThread, SaveDiagnostics, StartAgain, StopThread,
-    ThreadActions,
+    AddProject, Kagan, MoveThread, NewThread, RenameThread, SaveDiagnostics, StartAgain,
+    StopThread, ThreadActions,
 };
 use crate::terminal::TerminalView;
 use crate::theme::terminal_color;
@@ -49,12 +50,13 @@ pub(super) struct TitleState {
     pub(super) rename_watch: Option<Subscription>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) enum ThreadPick {
     Pin,
     Notify(ThreadNotify),
     Archive,
     Rename,
+    Move(ProjectId),
     CopyId,
     NewAutomation,
     SaveDiagnostics,
@@ -74,6 +76,7 @@ const NOTIFY_CHOICES: [(ThreadNotify, &str, &str); 4] = [
 // The title bar and a sidebar row show the same menu. `tail` adds items after Rename.
 pub(super) fn thread_menu(
     thread: &Thread,
+    projects: &[Project],
     on_pick: impl Fn(ThreadPick, &mut Window, &mut App) + Clone + 'static,
     tail: impl FnOnce(PopupMenu) -> PopupMenu + 'static,
     window: &mut Window,
@@ -81,13 +84,19 @@ pub(super) fn thread_menu(
 ) -> Entity<PopupMenu> {
     let pin = if thread.pinned { "Unpin" } else { "Pin" };
     let notify = thread.notify;
+    let current = thread.project_id.clone();
+    let projects = projects.to_vec();
     let on_notify = on_pick.clone();
+    let on_move = on_pick.clone();
     let item = move |pick: ThreadPick, id: &'static str, label: &'static str| {
         let on_pick = on_pick.clone();
         PopupMenuItem::element(move |_, _| menu_item(id, label))
-            .on_click(move |_, window, cx| on_pick(pick, window, cx))
+            .on_click(move |_, window, cx| on_pick(pick.clone(), window, cx))
     };
     PopupMenu::build(window, cx, move |menu, window, cx| {
+        let move_sub = move_picks(projects, current, move |project, window, cx| {
+            on_move(ThreadPick::Move(project), window, cx);
+        });
         let menu = menu
             .item(item(ThreadPick::Pin, "thread-pin", pin))
             .separator()
@@ -96,6 +105,8 @@ pub(super) fn thread_menu(
             .item(item(ThreadPick::Rename, "thread-rename", "Rename…"))
             .separator()
             .item(item(ThreadPick::CopyId, "thread-copy-id", "Copy thread ID"))
+            .separator()
+            .submenu("Move to project", window, cx, move_sub)
             .separator()
             .submenu("Notifications", window, cx, move |menu, _, _| {
                 NOTIFY_CHOICES
@@ -127,6 +138,40 @@ pub(super) fn thread_menu(
     })
 }
 
+// The project rows a move offers, shared by the thread menu's submenu and the action's menu.
+fn move_picks(
+    projects: Vec<Project>,
+    current: ProjectId,
+    on_pick: impl Fn(ProjectId, &mut Window, &mut App) + Clone + 'static,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let suffixes = parent_suffixes(&projects);
+    move |menu, _, _| {
+        if projects.iter().all(|project| project.id == current) {
+            return menu.item(
+                PopupMenuItem::element(|_, _| menu_item("thread-move-none", "No other project"))
+                    .disabled(true),
+            );
+        }
+        projects
+            .iter()
+            .fold(menu.scrollable(true), |menu, project| {
+                if project.id == current {
+                    return menu;
+                }
+                let on_pick = on_pick.clone();
+                let target = project.id.clone();
+                let label = suffixes.get(&project.id).map_or_else(
+                    || project.name.clone(),
+                    |suffix| format!("{} · {suffix}", project.name),
+                );
+                menu.item(
+                    choice_item(format!("thread-move-{}", project.id.0), label, false)
+                        .on_click(move |_, window, cx| on_pick(target.clone(), window, cx)),
+                )
+            })
+    }
+}
+
 impl Kagan {
     pub(super) fn shown_open_thread(&self, cx: &App) -> Option<Thread> {
         let id = self.shown_thread(cx)?;
@@ -153,9 +198,11 @@ impl Kagan {
         let kagan = cx.entity().downgrade();
         let id = thread.id.clone();
         let focus = self.focus.clone();
+        let projects = self.sidebar.read(cx).listing.projects.clone();
         let plugin_commands = super::header::menu(cx);
         let menu = thread_menu(
             &thread,
+            &projects,
             move |pick, window, cx| {
                 _ = kagan.update(cx, |kagan, cx| kagan.thread_pick(&id, pick, window, cx));
             },
@@ -181,6 +228,36 @@ impl Kagan {
             window,
             cx,
         );
+        self.show_title_menu(menu, window, cx);
+    }
+
+    pub(super) fn open_move_menu(
+        &mut self,
+        _: &MoveThread,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(thread) = self.shown_open_thread(cx) else {
+            self.say("Open a thread first.", cx);
+            return;
+        };
+        self.dismiss_thread_menus(cx);
+        let projects = self.sidebar.read(cx).listing.projects.clone();
+        let kagan = cx.entity().downgrade();
+        let id = thread.id.clone();
+        let picks = move_picks(projects, thread.project_id, move |project, _window, cx| {
+            _ = kagan.update(cx, |kagan, cx| kagan.move_thread(&id, project, cx));
+        });
+        let menu = PopupMenu::build(window, cx, picks);
+        self.show_title_menu(menu, window, cx);
+    }
+
+    fn show_title_menu(
+        &mut self,
+        menu: Entity<PopupMenu>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let dismiss = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, window, cx| {
             this.close_thread_actions(window, cx);
         });

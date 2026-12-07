@@ -243,6 +243,7 @@ impl Render for Kagan {
             .on_action(cx.listener(Self::delete_saved_program))
             .on_action(cx.listener(Self::save_saved_program))
             .on_action(cx.listener(Self::open_thread_actions))
+            .on_action(cx.listener(Self::open_move_menu))
             .on_action(cx.listener(Self::begin_rename))
             .on_action(cx.listener(Self::copy_shown_thread_id))
             .on_action(cx.listener(Self::close_settings))

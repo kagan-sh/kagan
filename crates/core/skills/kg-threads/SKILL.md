@@ -5,7 +5,7 @@ description: "Create or operate a kagan thread. Use this when you would spawn a 
 
 # Threads
 
-`kg status --json` is this thread, and `cli` in it is the binary that talks to the open app. `KG_THREAD_ID`, `KG_PROJECT_ID` and `KG_ENVIRONMENT_ID` fill the matching arguments, except for `archive`, `stop`, `delete` and `cancel`: those four need the id you name, or `--self` for the thread that runs the command. `kg thread <command> --help` has the live flags; `kg guide threads` has the flag list and what `waiting`, `idle` and `busy` mean. Pass `--json` when the output decides the next command. A nonzero exit is a failure, and its error often names the command to run instead.
+`kg status --json` is this thread, and `cli` in it is the binary that talks to the open app. `KG_THREAD_ID`, `KG_PROJECT_ID` and `KG_ENVIRONMENT_ID` fill the matching arguments, except for `archive`, `stop`, `delete`, `cancel` and `move`: those need the id you name, or `--self` for the thread that runs the command. `kg thread <command> --help` has the live flags; `kg guide threads` has the flag list and what `waiting`, `idle` and `busy` mean. Pass `--json` when the output decides the next command. A nonzero exit is a failure, and its error often names the command to run instead.
 
 A helper, reviewer, or parallel worker is another kagan thread. Task, Agent, and this program's subagent tool are the wrong tool. One task stays in this thread.
 
@@ -33,6 +33,10 @@ kg thread run --project-id <id> --program <command> --environment <spec> --title
 - `--parent-thread-id $KG_THREAD_ID` nests the new thread under this one and reports what it does here. `--lifecycle-owner-thread-id` makes it live and die with the owner. `--visibility hidden` keeps it out of the sidebar; it stays reachable by id.
 
 The rest are `kg thread run --help`.
+
+## Move it to another project
+
+`kg thread move <id> --project-id <project>` files the thread under another project; `--self` files the thread that runs the command. Only the filing changes: the title, history, folder, branch, children and any running program stay as they were, and the environment keeps the project that made it. Use it when the work belongs to another project but should continue in this folder. The move is refused when the thread is already there or the project is missing, and an id from `KG_THREAD_ID` alone never names a thread: pass the id, or `--self`.
 
 ## A chat thread
 

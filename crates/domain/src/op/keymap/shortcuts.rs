@@ -201,6 +201,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     bind_mac("PreviousTerminal", "kagan::PreviousTerminal", "ctrl-pageup", "secondary-shift-[", "Previous terminal", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind_mac("OpenLocalLink", "kagan::OpenLocalLink", "ctrl-shift-k o", "secondary-alt-o", "Open local link", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("RenameThread", "kagan::RenameThread", "f2", "Rename thread…", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
+    bind("MoveThread", "kagan::MoveThread", "secondary-shift-e", "Move thread to project…", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
     bind_mac("StarSavedPrompt", "kagan::StarSavedPrompt", "ctrl-shift-k d", "secondary-d", "Star saved prompt", (ShortcutScope::SavedPrompts, ShortcutWhen::SavedPrompts, CommandGroup::Threads, ShortcutGroup::SavedPrompts)),
     bind_mac("NewSavedPrompt", "kagan::NewSavedPrompt", "ctrl-shift-k n", "secondary-alt-n", "New saved prompt", (ShortcutScope::SavedPrompts, ShortcutWhen::SavedPrompts, CommandGroup::Threads, ShortcutGroup::SavedPrompts)),
     bind_mac("DeleteSavedPrompt", "kagan::DeleteSavedPrompt", "ctrl-shift-k backspace", "secondary-alt-backspace", "Delete saved prompt", (ShortcutScope::SavedPrompts, ShortcutWhen::SavedPrompts, CommandGroup::Threads, ShortcutGroup::SavedPrompts)),

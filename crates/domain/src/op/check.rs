@@ -355,6 +355,7 @@ fn thread_ids(op: &ThreadOp) -> Vec<&ThreadId> {
             .collect(),
         ThreadOp::Get { id, .. }
         | ThreadOp::Stop { id, .. }
+        | ThreadOp::Move { id, .. }
         | ThreadOp::Cancel { id }
         | ThreadOp::Option { id, .. }
         | ThreadOp::Input { id, .. }

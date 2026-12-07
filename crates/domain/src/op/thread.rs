@@ -17,10 +17,11 @@ use super::environment::environment_spec;
 use super::json;
 use super::terminal::{SelectMode, TerminalOp};
 
-/// The thread commands that act on a thread's run or record: stop, cancel, archive and delete.
-pub const OWN_THREAD: [&str; 4] = ["archive", "stop", "delete", "cancel"];
+/// The thread commands that act on a thread's run or record: stop, cancel, archive, delete and
+/// move. Each can name the running thread only with `--self`.
+pub const OWN_THREAD: [&str; 5] = ["archive", "stop", "delete", "cancel", "move"];
 
-/// Adds `--self` to those four commands. `kg` adds it to its command line; the op never carries
+/// Adds `--self` to those commands. `kg` adds it to its command line; the op never carries
 /// the flag, because the op `kg` sends always names a thread.
 #[must_use]
 pub fn with_self(root: clap::Command) -> clap::Command {
@@ -295,6 +296,13 @@ pub enum ThreadOp {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
         title: String,
+    },
+    /// Move a thread to another project; its folder, history, and children stay as they are
+    Move {
+        #[arg(env = "KG_THREAD_ID")]
+        id: ThreadId,
+        #[arg(long, env = "KG_PROJECT_ID")]
+        project_id: ProjectId,
     },
     /// Mark a thread read
     MarkRead {

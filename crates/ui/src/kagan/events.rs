@@ -61,7 +61,7 @@ impl Kagan {
             Event::ManagePlugins => self.manage_plugins(window, cx),
             Event::NewPlugin => self.add_plugin(window, cx),
             Event::Settings => self.toggle_settings(&OpenSettings, window, cx),
-            Event::RowPick(id, pick) => self.thread_pick(id, *pick, window, cx),
+            Event::RowPick(id, pick) => self.thread_pick(id, pick.clone(), window, cx),
             Event::RowMenuClosed => self.close_thread_actions(window, cx),
             Event::Archived => self.show_archived(window, cx),
             Event::Automations => self.show_automations(None, window, cx),

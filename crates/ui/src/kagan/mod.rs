@@ -159,6 +159,7 @@ actions!(
         SaveSavedProgram,
         ThreadActions,
         RenameThread,
+        MoveThread,
         Bigger,
         Smaller,
         ActualSize,
