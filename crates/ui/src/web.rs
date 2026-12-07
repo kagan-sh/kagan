@@ -1,10 +1,30 @@
+use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
 use kg_plugins::{PageFileError, SCHEME};
 
-use crate::theme::ThemeState;
+use crate::theme::{Families, ThemeState};
 
 const THEME_FILE: &str = "__kagan/theme.css";
+
+// The page's base layer: no literals beyond structure, so a theme changes the look alone.
+const BASE: &str = r"body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-ui);font-size:var(--text-body);line-height:1.5}
+h1,h2{font-size:var(--text-title)}
+h3{font-size:var(--text-body)}
+h1,h2,h3{margin:0 0 var(--space-sm);font-weight:600;line-height:1.25}
+code{padding:0 var(--space-xs);background:var(--surface);border-radius:var(--radius-xs);font-family:var(--font-mono);font-size:var(--text-mono)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.kagan-button{box-sizing:border-box;display:inline-flex;align-items:center;gap:var(--space-xs);height:var(--control);padding:0 var(--space-md);background:var(--raised);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-md);font-family:var(--font-ui);font-size:var(--text-small);cursor:pointer}
+.kagan-button:hover{background:var(--hover)}
+.kagan-button.primary{background:var(--action);color:var(--action-ink);border-color:var(--action)}
+.kagan-card{padding:var(--space-lg);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg)}
+.kagan-row{display:flex;align-items:center;gap:var(--space-sm);min-height:var(--row);padding:var(--space-xs) var(--space-sm);border-radius:var(--radius-sm);overflow-wrap:anywhere}
+.kagan-row>*{min-width:0}
+.kagan-row:hover{background:var(--hover)}
+.kagan-field{box-sizing:border-box;width:100%;min-height:var(--control);padding:0 var(--space-sm);background:var(--bg);color:var(--ink);border:1px solid var(--input);border-radius:var(--radius-md);font-family:var(--font-ui);font-size:var(--text-small)}
+.kagan-chip{display:inline-flex;flex:none;align-items:center;height:var(--space-xl);padding:0 var(--space-sm);background:var(--raised);border-radius:var(--radius-xs);font-size:var(--text-small);white-space:nowrap}
+.kagan-empty{padding:var(--space-xxl);color:var(--muted);font-size:var(--text-small);text-align:center}
+";
 
 pub(crate) struct Served {
     pub(crate) status: u16,
@@ -91,7 +111,10 @@ pub(crate) fn mime(path: &str) -> &'static str {
 pub(crate) fn theme_css(cx: &gpui_kit::App) -> String {
     let state = ThemeState::global(cx);
     let state = state.read(cx);
-    stylesheet(&tokens(&state.palette, &state.look()), scheme(state.mode))
+    stylesheet(
+        &tokens(&state.palette, &state.look(), &state.families()),
+        scheme(state.mode),
+    )
 }
 
 fn stylesheet(tokens: &[(&'static str, String)], scheme: &str) -> String {
@@ -100,7 +123,7 @@ fn stylesheet(tokens: &[(&'static str, String)], scheme: &str) -> String {
         .map(|(name, value)| format!("{name}:{value}"))
         .collect::<Vec<_>>()
         .join(";");
-    format!(":root{{{declarations};color-scheme:{scheme}}}\n")
+    format!(":root{{{declarations};color-scheme:{scheme}}}\n{BASE}")
 }
 
 fn scheme(mode: gpui_kit::component::ThemeMode) -> &'static str {
@@ -110,7 +133,11 @@ fn scheme(mode: gpui_kit::component::ThemeMode) -> &'static str {
     }
 }
 
-fn tokens(palette: &kg_domain::Palette, look: &kg_domain::Look) -> Vec<(&'static str, String)> {
+fn tokens(
+    palette: &kg_domain::Palette,
+    look: &kg_domain::Look,
+    families: &Families,
+) -> Vec<(&'static str, String)> {
     let hover = palette.hover.unwrap_or(palette.raised);
     let px = |value: u16| format!("{value}px");
     let mut tokens: Vec<(&'static str, String)> = [
@@ -122,6 +149,9 @@ fn tokens(palette: &kg_domain::Palette, look: &kg_domain::Look) -> Vec<(&'static
         ("--muted", palette.muted),
         ("--line", palette.line),
         ("--accent", palette.accent),
+        ("--action", palette.action.unwrap_or(palette.ink)),
+        ("--action-ink", palette.bg),
+        ("--focus", palette.ink),
         ("--needs", palette.needs),
         ("--failed", palette.failed),
         ("--added", palette.added()),
@@ -150,6 +180,8 @@ fn tokens(palette: &kg_domain::Palette, look: &kg_domain::Look) -> Vec<(&'static
         ("--text-mono", px(look.type_sizes.mono)),
         ("--row", px(look.row)),
         ("--control", px(look.control)),
+        ("--font-ui", families.ui.to_string()),
+        ("--font-mono", families.mono.to_string()),
     ]);
     tokens
 }
@@ -265,25 +297,28 @@ pub(crate) fn page_event(message: &str) -> Option<String> {
     ))
 }
 
-pub(crate) const BRIDGE: &str = r#"(function(){function post(message){var text;try{text=JSON.stringify(message);}catch(e){return;}if(typeof text!=="string")return;window.ipc.postMessage(text);}window.kagan=Object.freeze({post:post});var link=document.getElementById("kagan-theme");if(!link){link=document.createElement("link");link.id="kagan-theme";link.rel="stylesheet";link.href=new URL("/__kagan/theme.css",window.location.href).href;(document.head||document.documentElement).appendChild(link);}})();"#;
+pub(crate) const BRIDGE: &str = r#"(function(){function post(message){var text;try{text=JSON.stringify(message);}catch(e){return;}if(typeof text!=="string")return;window.ipc.postMessage(text);}window.kagan=Object.freeze({post:post});var link=document.getElementById("kagan-theme");if(!link){link=document.createElement("link");link.id="kagan-theme";link.rel="stylesheet";link.href=new URL("/__kagan/theme.css",window.location.href).href;var head=document.head||document.documentElement;head.insertBefore(link,head.firstChild);}})();"#;
 
 // Sets the theme tokens, then changes the stylesheet's `?v=` so the view fetches it again.
 pub(crate) fn theme_refresh(cx: &gpui_kit::App) -> String {
     let state = ThemeState::global(cx);
     let state = state.read(cx);
-    refresh(&tokens(&state.palette, &state.look()), scheme(state.mode))
+    refresh(
+        &tokens(&state.palette, &state.look(), &state.families()),
+        scheme(state.mode),
+    )
 }
 
 fn refresh(tokens: &[(&'static str, String)], scheme: &str) -> String {
-    let vars = tokens
+    let vars: BTreeMap<&str, &str> = tokens
         .iter()
-        .map(|(name, value)| format!("'{name}':'{value}'"))
-        .collect::<Vec<_>>()
-        .join(",");
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect();
+    let vars = serde_json::to_string(&vars).unwrap_or_else(|_| "{}".into());
     format!(
         concat!(
             "(function(){{var r=document.documentElement;",
-            "var v={{{vars}}};",
+            "var v={vars};",
             "for(var k in v)r.style.setProperty(k,v[k]);",
             "r.style.colorScheme='{scheme}';",
             "var link=document.getElementById('kagan-theme');",

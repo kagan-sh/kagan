@@ -1,26 +1,12 @@
-body {
-  margin: 0;
-  min-height: 100vh;
-  background: var(--bg);
-  color: var(--ink);
-  font: 16px sans-serif;
+main.kagan-card {
+  margin: var(--space-lg);
+  padding: var(--space-xl);
 }
 
-main {
-  padding: 24px;
+.kagan-card#line {
+  border-left: var(--space-xs) solid var(--accent);
 }
 
-h1 {
-  margin: 0 0 12px;
-  font-size: 20px;
-  font-weight: 600;
-}
-
-#line {
-  margin: 0;
-  padding: 12px 16px;
-  background: var(--surface);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-left: 4px solid var(--accent);
+.kagan-row {
+  margin: var(--space-md) 0;
 }

@@ -7,10 +7,15 @@
     <link rel="stylesheet" href="app.css" />
   </head>
   <body>
-    <main>
+    <main class="kagan-card">
       <h1>Web panel</h1>
-      <p id="line">waiting</p>
-      <p id="bg"></p>
+      <p id="line" class="kagan-card">waiting</p>
+      <div class="kagan-row">
+        <span>A long thread title that stays inside the panel instead of pushing the chip out</span>
+        <span id="bg" class="kagan-chip"></span>
+      </div>
+      <p class="kagan-empty">Messages from the plugin show above.</p>
+      <button id="send" class="kagan-button primary">Send a message</button>
     </main>
     <script src="app.js"></script>
   </body>

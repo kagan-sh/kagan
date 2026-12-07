@@ -242,7 +242,7 @@ impl ThemeState {
     }
 
     // A font the person picked wins over the theme's, when the system has it; otherwise the default.
-    fn families(&self) -> Families {
+    pub(crate) fn families(&self) -> Families {
         let pick_mono = |chosen: &str, fallback: &str| {
             if self.monospace_fonts.iter().any(|font| font == chosen) {
                 SharedString::from(chosen.to_owned())

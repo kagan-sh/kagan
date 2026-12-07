@@ -101,7 +101,7 @@ A few sizes are not on the six-step space scale and stay fixed: 2 px gaps (a set
 }
 ```
 
-Each value is also a CSS custom property on a plugin page: `--space-xs` to `--space-xxl`, `--radius-xs` to `--radius-lg`, `--text-caption`, `--text-small`, `--text-body`, `--text-title`, `--text-mono`, `--row` and `--control`, with `px` already applied. The page also gets `--selection` and `--input`, with the other color tokens.
+Each value is also a CSS custom property on a plugin page: `--space-xs` to `--space-xxl`, `--radius-xs` to `--radius-lg`, `--text-caption`, `--text-small`, `--text-body`, `--text-title`, `--text-mono`, `--row` and `--control`, with `px` already applied. The page also gets `--selection` and `--input` with the other color tokens, `--action` and its `--action-ink`, `--focus`, and the families as `--font-ui` and `--font-mono`. The theme stylesheet also carries a base layer (`body`, headings, `code`, focus, `.kagan-button`, `.kagan-card`, `.kagan-row`, `.kagan-field`, `.kagan-chip`, `.kagan-empty`) built from those properties.
 
 Every text color on the window, surface, and raised backgrounds measures at least 4.5:1 (WCAG relative luminance). Both modes of Ember Fjord use the dark terminal set.
 

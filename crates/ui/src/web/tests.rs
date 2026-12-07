@@ -1,4 +1,5 @@
 use super::{allows_navigation, csp, mime, page_event, page_url, refresh, serve, stylesheet};
+use crate::theme::Families;
 #[cfg(target_os = "macos")]
 use crate::web_page::durable_store;
 
@@ -14,7 +15,7 @@ fn the_stylesheet_and_the_refresh_script_share_every_token() {
     let script = refresh(&tokens, "dark");
     assert!(css.starts_with(":root{--bg:#010203;--ink:#aabbcc;color-scheme:dark}"));
     for (name, value) in &tokens {
-        assert!(script.contains(&format!("'{name}':'{value}'")));
+        assert!(script.contains(&format!("\"{name}\":\"{value}\"")));
     }
     assert!(script.contains("r.style.colorScheme='dark'"));
 }
@@ -43,7 +44,10 @@ fn the_page_gets_the_themes_density_and_type() {
         }
     }"##;
     let file = kg_domain::ThemeFile::parse(json.as_bytes()).unwrap();
-    let css = stylesheet(&super::tokens(&file.light, &file.look), "light");
+    let css = stylesheet(
+        &super::tokens(&file.light, &file.look, &Families::default()),
+        "light",
+    );
     for want in [
         "--space-xs:2px",
         "--space-sm:6px",
@@ -86,7 +90,10 @@ fn a_default_look_keeps_the_numbers_the_page_had_before() {
         }}"##,
     )
     .unwrap();
-    let css = stylesheet(&super::tokens(&file.light, &file.look), "light");
+    let css = stylesheet(
+        &super::tokens(&file.light, &file.look, &Families::default()),
+        "light",
+    );
     for want in [
         "--space-xs:4px",
         "--space-sm:8px",
@@ -368,4 +375,88 @@ fn a_store_id_is_only_durable_on_macos_14() {
     assert_eq!(durable_store(Some(id), 13), None);
     assert_eq!(durable_store(Some(id), 14), Some(id));
     assert_eq!(durable_store(None, 14), None);
+}
+
+#[test]
+fn every_theme_token_reaches_the_page() {
+    let file = kg_domain::ThemeFile::parse(include_bytes!("../../../../docs/themes/night.json"))
+        .expect("night parses");
+    let css = stylesheet(
+        &super::tokens(&file.light, &file.look, &Families::default()),
+        "light",
+    );
+    for token in [
+        "--bg",
+        "--surface",
+        "--raised",
+        "--hover",
+        "--ink",
+        "--muted",
+        "--line",
+        "--accent",
+        "--action",
+        "--action-ink",
+        "--focus",
+        "--needs",
+        "--failed",
+        "--added",
+        "--working",
+        "--selection",
+        "--input",
+        "--space-xs",
+        "--space-sm",
+        "--space-md",
+        "--space-lg",
+        "--space-xl",
+        "--space-xxl",
+        "--radius-xs",
+        "--radius-sm",
+        "--radius-md",
+        "--radius-lg",
+        "--text-caption",
+        "--text-small",
+        "--text-body",
+        "--text-title",
+        "--text-mono",
+        "--row",
+        "--control",
+        "--font-ui",
+        "--font-mono",
+    ] {
+        assert!(
+            css.contains(&format!("{token}:")),
+            "{token} missing from {css}"
+        );
+    }
+}
+
+#[test]
+fn the_page_gets_the_base_layer() {
+    let css = stylesheet(&[], "light");
+    for rule in [
+        "body{",
+        "font-family:var(--font-ui)",
+        "font-size:var(--text-body)",
+        ":focus-visible{outline:2px solid var(--focus)",
+        ".kagan-button{",
+        ".kagan-button.primary{",
+        ".kagan-card{",
+        ".kagan-row{",
+        ".kagan-field{",
+        ".kagan-chip{",
+        ".kagan-empty{",
+    ] {
+        assert!(css.contains(rule), "{rule} missing from {css}");
+    }
+}
+
+#[test]
+fn the_example_panel_uses_the_theme() {
+    let css = include_str!("../../../../examples/plugins/web-panel/ui/app.css");
+    assert!(!css.contains("px"), "app.css keeps a px literal: {css}");
+    assert!(
+        css.contains("var(--"),
+        "app.css uses no theme variable: {css}"
+    );
+    assert!(css.contains(".kagan-"), "app.css uses no base class: {css}");
 }

@@ -24,7 +24,7 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 108403
+ceiling 108438
 allow_expect 12
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 737
@@ -83,3 +83,4 @@ crates/core/src/thread/acp/mod.rs 772
 # Cost: the automations lane adds a page, its time and its runs: 2717 product lines on top of the merged 105482 (108199), the form, the list, the history, the scheduler and its migrations, with `crates/ui/src/kagan/automations/mod.rs` listed at 638. Decisions 355 to 358 record it.
 # Cost: product Rust went from main's 108241 to 108333 (+92): the terminal's Nerd Font fallbacks, chosen from the installed families, and the tests that hold the icon's font and its one-cell width. `crates/ui/src/theme/catalog.rs` is listed at 737. Decision 363 records it.
 # Cost: the termicons polish builds the icon list once and proves it in CI: 12 product lines on top of the merged 108333 (108345). Decision 363 records it.
+# Cost: product Rust went from main's 108403 to 108438 (+35): the five semantic tokens on a plugin page and the base layer under them in crates/ui/src/web.rs. Decision D-plugincss records it.
