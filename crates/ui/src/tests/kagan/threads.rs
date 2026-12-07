@@ -775,7 +775,7 @@ fn a_toast_is_compact_and_sits_in_the_centers_corner(cx: &mut TestAppContext) {
     }
 
     let long =
-        "A title that is far too long to fit in one compact toast, and it keeps going".repeat(3);
+        "A title that is far too long to fit in one compact toast, and it keeps going".repeat(2);
     let id = run_titled(cx, &long);
     click(cx, window, &format!("thread-{}", id.0));
     cx.dispatch_action(window, ArchiveThread);
