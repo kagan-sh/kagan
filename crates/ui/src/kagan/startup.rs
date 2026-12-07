@@ -99,6 +99,7 @@ impl Kagan {
             _poll: changes::poll_open_changes(cx),
             commands: None,
             focus_row_on_paint: None,
+            focus_panel_on_paint: None,
             focus_walk: None,
         };
         this.started(window, cx);

@@ -1,12 +1,15 @@
+use std::collections::BTreeMap;
+
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::{
     Action, App, Context, InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _,
     Styled as _, Window, actions, div,
 };
-use kg_domain::PluginId;
+use kg_domain::{PluginId, ThreadId};
 
 use super::Kagan;
+use super::surface;
 use super::tabs;
 use crate::ui_observe::UiObserveExt as _;
 
@@ -19,6 +22,12 @@ pub(super) const WIDTH_RANGE: (f32, f32) = kg_domain::prefs::RIGHT_WIDTH_RANGE;
 pub(super) struct Sidebar {
     pub(super) slots: Vec<super::surface::Slot>,
     pub(super) tab: Option<Tab>,
+    // Whether the column is drawn for the shown thread. A thread starts closed, and the toggle
+    // opens it for that thread alone.
+    pub(super) open: bool,
+    // The thread the live record belongs to, and the records of the threads left behind.
+    thread: Option<ThreadId>,
+    parked: BTreeMap<Option<ThreadId>, Panel>,
     pub(super) menu: Option<(
         gpui_kit::Entity<gpui_kit::component::menu::PopupMenu>,
         gpui_kit::Subscription,
@@ -37,6 +46,22 @@ pub(super) struct Sidebar {
     pub(super) headers: std::collections::BTreeMap<String, gpui_kit::FocusHandle>,
 }
 
+// One thread's right panel. Only its descriptors are kept while another thread is shown: the
+// mounted views go with the thread, so no view is ever handed another thread's context, and a
+// thread that comes back mounts its tabs again with its own.
+#[derive(Default)]
+struct Panel {
+    open: bool,
+    tab: Option<Tab>,
+    tabs: Vec<OpenPanel>,
+}
+
+struct OpenPanel {
+    plugin: PluginId,
+    contribution: String,
+    details: bool,
+}
+
 pub(super) fn header_focus(id: &str) -> String {
     format!("{id}-header-focus")
 }
@@ -46,6 +71,9 @@ impl Sidebar {
         Self {
             slots: Vec::new(),
             tab: None,
+            open: false,
+            thread: None,
+            parked: BTreeMap::new(),
             menu: None,
             add_focus: cx.focus_handle().tab_stop(true),
             fill: Fill::Column,
@@ -157,6 +185,57 @@ pub(super) fn selected_tab(kagan: &Kagan, cx: &App) -> Option<Tab> {
         Some(want)
     } else {
         kagan.default_right_tab(cx)
+    }
+}
+
+impl Kagan {
+    // Parks the panel of the thread being left and brings back the one belonging to the thread
+    // now shown, mounting its plugin tabs again for that thread. The host names the next thread
+    // after the leaving views are gone and before the next ones mount, so a view that reads
+    // `context()` once in `init` reads its own thread.
+    pub(in crate::kagan) fn switch_panel(
+        &mut self,
+        thread: Option<ThreadId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.right.thread == thread {
+            return;
+        }
+        let leaving = std::mem::replace(&mut self.right.thread, thread);
+        let panel = Panel {
+            open: self.right.open,
+            tab: self.right.tab.clone(),
+            tabs: self
+                .right
+                .slots
+                .iter()
+                .map(|slot| OpenPanel {
+                    plugin: slot.plugin.clone(),
+                    contribution: slot.contribution.clone(),
+                    details: slot.details,
+                })
+                .collect(),
+        };
+        self.right.parked.insert(leaving, panel);
+        let next = self
+            .right
+            .parked
+            .remove(&self.right.thread)
+            .unwrap_or_default();
+        self.right.open = next.open;
+        self.right.tab = next.tab;
+        self.right.slots = Vec::new();
+        self.tell_host(window, cx);
+        self.right.slots = next
+            .tabs
+            .into_iter()
+            .filter_map(|open| {
+                let declared = surface::find_declared(&open.plugin, &open.contribution, cx)?;
+                Some(surface::mount(&declared, open.details, window, cx))
+            })
+            .collect();
+        self.sync_panels(cx);
     }
 }
 

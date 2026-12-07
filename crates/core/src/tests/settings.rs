@@ -110,7 +110,6 @@ async fn the_preference_keys_named_in_help_are_accepted(cx: &mut TestAppContext)
         "terminal-links-browser",
         "density",
         "main.left-sidebar",
-        "main.right-sidebar",
         "main.left-width",
         "main.right-width",
         "main.review-wrap",

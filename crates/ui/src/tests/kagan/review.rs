@@ -12,7 +12,7 @@ use crate::kagan::changes::POLL;
 
 use super::{
     click, committed_repo, git, label, open, open_lines, painted, repo_thread, run_shell,
-    selected_of, shell, shows, value_of, wait_until,
+    selected_of, shell, show_panels, shows, value_of, wait_until,
 };
 use crate::theme::follow_system;
 
@@ -175,6 +175,7 @@ fn a_folder_that_is_not_git_says_so(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let thread = run_shell(cx);
     click(cx, window, &format!("thread-{}", thread.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "changes-not-git"));
     assert!(!shows(cx, window, "changes-error"));
 }
@@ -266,6 +267,7 @@ fn switching_scope_selects_a_file_in_the_new_list(cx: &mut TestAppContext) {
     };
     cx.run_until_parked();
     click(cx, window, &format!("thread-{}", thread.id.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "change-other.txt"));
     click(cx, window, "change-other.txt");
     wait_until(cx, |cx| shows(cx, window, "review"));
@@ -381,6 +383,7 @@ fn a_delayed_list_for_the_old_scope_does_not_replace_the_branch_list(cx: &mut Te
     };
     cx.run_until_parked();
     click(cx, window, &format!("thread-{}", thread.id.0));
+    show_panels(cx, window);
     click(cx, window, "changes-scope-branch");
     cx.executor().advance_clock(POLL);
     cx.run_until_parked();
@@ -467,6 +470,7 @@ fn open_review_after_a_scope_switch_opens_a_listed_file(cx: &mut TestAppContext)
     };
     cx.run_until_parked();
     click(cx, window, &format!("thread-{}", thread.id.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "change-other.txt"));
     click(cx, window, "change-other.txt");
     wait_until(cx, |cx| shows(cx, window, "review"));

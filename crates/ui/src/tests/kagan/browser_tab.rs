@@ -4,11 +4,12 @@
 use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Entity, Pixels, TestAppContext, px};
 
 use crate::kagan::Kagan;
-use crate::tests::kagan::{click, label, open, run_shell, shows};
+use crate::tests::kagan::{click, label, open, run_shell, show_panels, shows};
 
 fn driven_browser(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>) {
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     cx.update(|cx| {
         kagan.update(cx, |kagan, _| {
             kagan.drive_browser_for_test(id.clone(), "http://localhost:1/");
@@ -28,6 +29,7 @@ fn another_threads_browser_is_not_shown_in_this_one(cx: &mut TestAppContext) {
     let driver = run_shell(cx);
     let here = run_shell(cx);
     click(cx, window, &format!("thread-{}", here.0));
+    show_panels(cx, window);
     cx.update(|cx| {
         kagan.update(cx, |kagan, _| {
             kagan.drive_browser_for_test(driver.clone(), "http://localhost:1/");
@@ -178,6 +180,7 @@ fn closing_a_held_browser_tab_leaves_the_drive_running(cx: &mut TestAppContext) 
     let driver = run_shell(cx);
     let here = run_shell(cx);
     click(cx, window, &format!("thread-{}", here.0));
+    show_panels(cx, window);
     cx.update(|cx| {
         kagan.update(cx, |kagan, _| {
             kagan.drive_browser_for_test(driver.clone(), "http://localhost:1/");
@@ -199,6 +202,7 @@ fn a_link_in_a_held_tab_never_reaches_the_other_page(cx: &mut TestAppContext) {
     let driver = run_shell(cx);
     let here = run_shell(cx);
     click(cx, window, &format!("thread-{}", here.0));
+    show_panels(cx, window);
     cx.update(|cx| {
         kagan.update(cx, |kagan, _| {
             kagan.drive_browser_for_test(driver.clone(), "http://localhost:1/");

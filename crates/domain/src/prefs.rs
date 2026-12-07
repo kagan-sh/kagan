@@ -36,7 +36,6 @@ pub const TERMINAL_FONT_DEFAULT: u8 = 12;
 
 pub const LEFT_SIDEBAR: &str = "left-sidebar";
 pub const LEFT_WIDTH: &str = "left-width";
-pub const RIGHT_SIDEBAR: &str = "right-sidebar";
 pub const RIGHT_WIDTH: &str = "right-width";
 pub const REVIEW_WRAP: &str = "review-wrap";
 pub const REVIEW_SPLIT: &str = "review-split";

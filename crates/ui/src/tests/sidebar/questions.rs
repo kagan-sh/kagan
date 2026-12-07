@@ -6,7 +6,7 @@ use kg_domain::{
 
 use crate::tests::app::picker::start_in_plain_folder;
 use crate::tests::kagan::{
-    chord, click, focused_of, open, press_key, repo_thread, run_shell, set_preference, shows,
+    chord, click, focused_of, open, press_key, repo_thread, run_shell, show_panels, shows,
     value_of, wait_until,
 };
 
@@ -199,7 +199,9 @@ fn an_install_card_focuses_cancel(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let asked = ask_install(cx);
     let id = first_approval(cx);
-    set_preference(cx, "main.right-sidebar", serde_json::json!(true));
+    // The question drew the panels over the center; the toggle turns that into the column.
+    click(cx, window, "right-sidebar-toggle");
+    assert!(shows(cx, window, "right-sidebar"));
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
     click(cx, window, "right-sidebar-toggle");
@@ -583,6 +585,7 @@ fn a_field_in_the_ask_card_keeps_its_own_text_across_threads(cx: &mut TestAppCon
     let second = run_shell(cx);
     let number = serde_json::json!([{ "type": "number", "id": "retries", "label": "Retries" }]);
     click(cx, window, &format!("thread-{}", first.0));
+    show_panels(cx, window);
     let first_ask = ask_fields(cx, &first, number.clone());
     wait_until(cx, |cx| shows(cx, window, &format!("ask-card-{first_ask}")));
     let first_field = format!("ask-field-{first_ask}-retries");
@@ -596,6 +599,7 @@ fn a_field_in_the_ask_card_keeps_its_own_text_across_threads(cx: &mut TestAppCon
     );
     let second_ask = ask_fields(cx, &second, number);
     click(cx, window, &format!("thread-{}", second.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| {
         shows(cx, window, &format!("ask-card-{second_ask}"))
     });
@@ -617,8 +621,7 @@ fn an_ask_form_arriving_in_full_screen_questions_shows_its_card(cx: &mut TestApp
     cx.run_until_parked();
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    set_preference(cx, "main.right-sidebar", serde_json::json!(true));
-    cx.run_until_parked();
+    show_panels(cx, window);
     let asked = ask_install(cx);
     cx.run_until_parked();
     click(cx, window, "right-full");

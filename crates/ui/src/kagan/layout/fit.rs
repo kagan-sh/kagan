@@ -10,7 +10,6 @@ use super::{
 impl Kagan {
     pub(in crate::kagan) fn load_layout(cx: &mut Context<Self>) {
         let left_open = read::<bool>(&key(kg_domain::prefs::LEFT_SIDEBAR), cx);
-        let right_open = read::<bool>(&key(kg_domain::prefs::RIGHT_SIDEBAR), cx);
         let left_width = read::<Pixels>(&key(kg_domain::prefs::LEFT_WIDTH), cx);
         let right_width = read::<Pixels>(&key(kg_domain::prefs::RIGHT_WIDTH), cx);
         let review_wrap = read::<bool>(&key(kg_domain::prefs::REVIEW_WRAP), cx);
@@ -19,7 +18,6 @@ impl Kagan {
             let defaults = Layout::default();
             let next = Layout {
                 left_open: saved_or(left_open.await, defaults.left_open),
-                right_open: saved_or(right_open.await, defaults.right_open),
                 left_width: clamp_width(
                     saved_or(left_width.await, defaults.left_width),
                     LEFT_RANGE,
@@ -117,7 +115,7 @@ impl Kagan {
         }
         self.room_panes(
             self.layout.left_open,
-            self.layout.right_open && self.has_right_content(cx) && self.screen.review().is_none(),
+            self.right.open && self.has_right_content(cx) && self.screen.review().is_none(),
         )
     }
 
@@ -128,43 +126,31 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (name, mut next) = (
-            if left {
-                kg_domain::prefs::LEFT_SIDEBAR
-            } else {
-                kg_domain::prefs::RIGHT_SIDEBAR
-            },
-            self.layout,
-        );
-        let shown = if left {
-            &mut next.left_open
-        } else {
-            &mut next.right_open
-        };
-        if *shown == open {
+        if left {
+            let mut next = self.layout;
+            if next.left_open == open {
+                return;
+            }
+            next.left_open = open;
+            if !self.slots.surface_hold {
+                save(&key(kg_domain::prefs::LEFT_SIDEBAR), open, cx);
+            }
+            self.apply_layout(next, window, cx);
             return;
         }
-        *shown = open;
-        if !self.slots.surface_hold {
-            save(&key(name), open, cx);
+        if self.right.open == open {
+            return;
         }
-        self.apply_layout(next, window, cx);
+        self.right.open = open;
         self.sync_panels(cx);
     }
 
-    // Call only after the painted frame has kept these open flags.
+    // Call only after the painted frame has kept the left sidebar's open state.
     pub(in crate::kagan) fn save_open_change(&self, before: Layout, cx: &mut App) {
         if self.layout.left_open != before.left_open {
             save(
                 &key(kg_domain::prefs::LEFT_SIDEBAR),
                 self.layout.left_open,
-                cx,
-            );
-        }
-        if self.layout.right_open != before.right_open {
-            save(
-                &key(kg_domain::prefs::RIGHT_SIDEBAR),
-                self.layout.right_open,
                 cx,
             );
         }
@@ -242,10 +228,10 @@ impl Kagan {
     // has: the sidebar beside a hidden one takes its room, and that is not a width the person
     // chose.
     pub(in crate::kagan) fn hidden_by_width(&self) -> bool {
-        self.room_panes(self.layout.left_open, self.layout.right_open)
+        self.room_panes(self.layout.left_open, self.right.open)
             != Panes {
                 left: self.layout.left_open,
-                right: self.layout.right_open,
+                right: self.right.open,
             }
     }
 }

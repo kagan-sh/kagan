@@ -10,8 +10,8 @@ use crate::kagan::ToggleRightSidebar;
 use crate::kagan::changes::POLL;
 use crate::tests::kagan::{
     add_project, chord, click, drag_to, focused_of, hover_to, label, open, present, press,
-    press_key, release, repo_thread, run_child, run_shell, selected_of, set_preference, shown,
-    shows, value_of, wait_until,
+    press_key, release, repo_thread, run_child, run_shell, selected_of, set_preference,
+    show_panels, shown, shows, value_of, wait_until,
 };
 
 fn saved(cx: &mut TestAppContext, key: &str) -> Value {
@@ -50,7 +50,6 @@ fn empty_panels_do_not_open_from_the_button_or_shortcut(cx: &mut TestAppContext)
             value_of(cx, window, "right-sidebar-toggle").as_deref(),
             Some("hidden")
         );
-        assert_eq!(saved(cx, "main.right-sidebar"), Value::Null);
     }
 }
 
@@ -60,6 +59,7 @@ fn questions_appear_before_changes_and_empty_windows_have_no_column(cx: &mut Tes
     assert!(!shows(cx, window, "right-sidebar"));
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "changes-not-git"));
     assert!(!shows(cx, window, "needs-you"));
     assert!(!shows(cx, window, "changes-scope-uncommitted"));
@@ -143,6 +143,9 @@ fn the_right_sidebar_hides_and_shows_from_its_button(cx: &mut TestAppContext) {
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
     assert!(shows(cx, window, "needs-you"));
+    // The question drew the panels over the center; the toggle turns that into the column.
+    click(cx, window, "right-sidebar-toggle");
+    assert!(shows(cx, window, "right-sidebar"));
     click(cx, window, "right-sidebar-toggle");
     assert!(!shows(cx, window, "needs-you"));
     click(cx, window, "right-sidebar-toggle");
@@ -163,6 +166,7 @@ fn a_dragged_sidebar_width_is_saved(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
     cx.update_window(window, |_, window, cx| {
@@ -202,6 +206,7 @@ fn the_right_sidebar_drags_wide_until_the_center_minimum(cx: &mut TestAppContext
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     cx.simulate_window_resize(window, size(px(1920.), px(1000.)));
     cx.run_until_parked();
     drag_right(cx, &kagan, window, 1000.);
@@ -228,6 +233,7 @@ fn the_right_sidebar_shrinks_to_the_room_before_it_hides(cx: &mut TestAppContext
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     cx.simulate_window_resize(window, size(px(1920.), px(1000.)));
     cx.run_until_parked();
     set_preference(cx, "main.left-sidebar", json!(false));
@@ -269,6 +275,7 @@ fn dragging_the_left_beside_a_narrowed_right_keeps_the_right_width(cx: &mut Test
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     cx.simulate_window_resize(window, size(px(1920.), px(1000.)));
     cx.run_until_parked();
     set_preference(cx, "main.left-sidebar", json!(false));
@@ -294,6 +301,7 @@ fn a_saved_width_is_shown_at_once(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
     set_preference(cx, "main.right-width", json!(360.));
@@ -371,6 +379,7 @@ fn the_center_keeps_its_room_at_every_window_size(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "thread-title"));
     // The narrowest the window may be, a width with only the left sidebar, a normal width, and a
     // wide one. Each row says which sidebars show at that width.
@@ -432,6 +441,7 @@ fn the_center_keeps_its_room_while_a_sidebar_is_dragged(cx: &mut TestAppContext)
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "thread-title"));
     cx.simulate_window_resize(window, size(px(1100.), px(720.)));
     cx.run_until_parked();
@@ -472,6 +482,7 @@ fn a_hidden_sidebar_keeps_its_saved_width(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "thread-title"));
     set_preference(cx, "main.left-width", json!(280.));
     set_preference(cx, "main.right-width", json!(300.));
@@ -528,20 +539,18 @@ fn a_closed_right_sidebar_reopens_its_column_when_the_window_is_wide(cx: &mut Te
     let width = viewport_width(cx, window);
     assert!((width - 1120.).abs() < 1., "viewport {width}");
     click(cx, window, "right-sidebar-toggle");
-    assert!(!shows(cx, window, "needs-you"));
-    assert!(!shows(cx, window, "right-overlay-panel"));
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(false));
-    assert_eq!(
-        value_of(cx, window, "right-sidebar-toggle").as_deref(),
-        Some("hidden, 1 waiting")
-    );
-    click(cx, window, "right-sidebar-toggle");
     assert!(shows(cx, window, "needs-you"));
     assert!(!shows(cx, window, "right-overlay-panel"));
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
         Some("shown")
+    );
+    click(cx, window, "right-sidebar-toggle");
+    assert!(!shows(cx, window, "needs-you"));
+    assert!(!shows(cx, window, "right-overlay-panel"));
+    assert_eq!(
+        value_of(cx, window, "right-sidebar-toggle").as_deref(),
+        Some("hidden, 1 waiting")
     );
 }
 
@@ -551,14 +560,11 @@ fn a_saved_closed_overlay_opens_the_column_on_one_toggle_when_wide(cx: &mut Test
     let _asked =
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
-    set_preference(cx, "main.right-sidebar", json!(false));
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
     let narrow = viewport_width(cx, window);
     assert!((narrow - 800.).abs() < 1., "viewport {narrow}");
-    click(cx, window, "right-sidebar-toggle");
     assert!(shows(cx, window, "right-overlay-panel"));
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(false));
 
     cx.simulate_window_resize(window, size(px(1492.), px(720.)));
     cx.run_until_parked();
@@ -568,7 +574,6 @@ fn a_saved_closed_overlay_opens_the_column_on_one_toggle_when_wide(cx: &mut Test
     click(cx, window, "right-sidebar-toggle");
     assert!(shows(cx, window, "needs-you"));
     assert!(!shows(cx, window, "right-overlay-panel"));
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
         Some("shown")
@@ -577,17 +582,19 @@ fn a_saved_closed_overlay_opens_the_column_on_one_toggle_when_wide(cx: &mut Test
 
 #[gpui_kit::test]
 fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+    let (kagan, window, _data) = open(cx);
     let _asked =
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
-    set_preference(cx, "main.right-sidebar", json!(true));
+    // The question drew the panels over the center; the toggle turns that into the column.
+    click(cx, window, "right-sidebar-toggle");
+    assert!(shows(cx, window, "right-sidebar"));
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
     let width = viewport_width(cx, window);
     assert!((width - 800.).abs() < 1., "viewport {width}");
     assert!(!shows(cx, window, "needs-you"));
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
+    assert!(cx.update(|cx| kagan.read(cx).right_open()));
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
         Some("hidden, 1 waiting")
@@ -603,7 +610,7 @@ fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut 
         Some(true),
         "focus starts on Needs you"
     );
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
+    assert!(cx.update(|cx| kagan.read(cx).right_open()));
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
         Some("shown")
@@ -655,7 +662,9 @@ fn widening_the_right_overlay_keeps_the_focused_header(cx: &mut TestAppContext) 
     let _asked =
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
-    set_preference(cx, "main.right-sidebar", json!(true));
+    // The question drew the panels over the center; the toggle turns that into the column.
+    click(cx, window, "right-sidebar-toggle");
+    assert!(shows(cx, window, "right-sidebar"));
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
     click(cx, window, "right-sidebar-toggle");
@@ -711,11 +720,13 @@ fn closing_the_panels_returns_to_the_focused_sidebar_row(cx: &mut TestAppContext
 
 #[gpui_kit::test]
 fn the_drawn_panels_close_without_the_saved_sidebar_and_return_when_wide(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+    let (kagan, window, _data) = open(cx);
     let _asked =
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
-    set_preference(cx, "main.right-sidebar", json!(true));
+    // The question drew the panels over the center; the toggle turns that into the column.
+    click(cx, window, "right-sidebar-toggle");
+    assert!(shows(cx, window, "right-sidebar"));
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
     click(cx, window, "right-sidebar-toggle");
@@ -724,13 +735,13 @@ fn the_drawn_panels_close_without_the_saved_sidebar_and_return_when_wide(cx: &mu
     assert!(!shows(cx, window, "right-overlay-panel"));
     assert!(!shows(cx, window, "needs-you"));
     assert_eq!(focused_of(cx, window, "threads-home"), Some(true));
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
+    assert!(cx.update(|cx| kagan.read(cx).right_open()));
 
     click(cx, window, "right-sidebar-toggle");
     click(cx, window, "right-overlay-scrim");
     assert!(!shows(cx, window, "right-overlay-panel"));
     assert_eq!(focused_of(cx, window, "threads-home"), Some(true));
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
+    assert!(cx.update(|cx| kagan.read(cx).right_open()));
 
     cx.simulate_window_resize(window, size(px(1492.), px(720.)));
     cx.run_until_parked();
@@ -738,7 +749,7 @@ fn the_drawn_panels_close_without_the_saved_sidebar_and_return_when_wide(cx: &mu
     assert!((wide - 1492.).abs() < 1., "viewport {wide}");
     assert!(shows(cx, window, "needs-you"));
     assert!(!shows(cx, window, "right-overlay-panel"));
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
+    assert!(cx.update(|cx| kagan.read(cx).right_open()));
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
         Some("shown")
@@ -748,7 +759,6 @@ fn the_drawn_panels_close_without_the_saved_sidebar_and_return_when_wide(cx: &mu
 #[gpui_kit::test]
 fn a_hidden_sidebar_counts_what_is_waiting_and_refuses_a_synthetic_answer(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    set_preference(cx, "main.right-sidebar", json!(true));
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
     let options = vec![InteractionOption {
@@ -828,7 +838,6 @@ fn a_hidden_sidebar_counts_what_is_waiting_and_refuses_a_synthetic_answer(cx: &m
         cx.update(|cx| Workspace::global(cx).read(cx).approvals().count()),
         2
     );
-    assert_eq!(saved(cx, "main.right-sidebar"), json!(true));
     drop((first, second));
 }
 

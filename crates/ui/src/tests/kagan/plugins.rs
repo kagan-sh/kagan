@@ -12,8 +12,8 @@ use crate::kagan::Kagan;
 
 use super::{
     approvals_waiting, click, click_through_driver, focused_of, git, host_then, install_twin,
-    label, observed_label, open, open_surface, plugin_log, run_op, run_shell, shell, shows,
-    value_of, wait_until,
+    label, observed_label, open, open_surface, plugin_log, run_op, run_shell, shell, show_panels,
+    shows, value_of, wait_until,
 };
 
 #[gpui_kit::test]
@@ -437,6 +437,7 @@ pub(in crate::tests) fn repo_thread(
     };
     cx.run_until_parked();
     click(cx, window, &format!("thread-{}", thread.id.0));
+    show_panels(cx, window);
     (thread.id, repo)
 }
 

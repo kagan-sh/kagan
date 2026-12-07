@@ -25,6 +25,9 @@ pub(super) enum Activation {
 struct Overlay {
     side: Side,
     activation: Option<Activation>,
+    // The question rule takes its overlay down when nothing waits; any other drawing stays until
+    // it is dismissed.
+    question: bool,
 }
 
 pub(super) enum Center {
@@ -76,6 +79,12 @@ impl Screen {
         self.draw
             .as_ref()
             .is_some_and(|overlay| overlay.side == side)
+    }
+
+    pub(super) fn drawn_for_question(&self, side: Side) -> bool {
+        self.draw
+            .as_ref()
+            .is_some_and(|overlay| overlay.side == side && overlay.question)
     }
 
     pub(super) fn promote(&mut self, side: Side) -> bool {
@@ -267,6 +276,22 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.draw_overlay(side, activation, false, window, cx);
+    }
+
+    // The panels the question rule brings over the center for a waiting question.
+    pub(super) fn open_question_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.draw_overlay(Side::Right, Activation::Quiet, true, window, cx);
+    }
+
+    fn draw_overlay(
+        &mut self,
+        side: Side,
+        activation: Activation,
+        question: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let other = match side {
             Side::Left => Side::Right,
             Side::Right => Side::Left,
@@ -278,6 +303,7 @@ impl Kagan {
         self.screen.draw = Some(Overlay {
             side,
             activation: Some(activation),
+            question,
         });
         if side == Side::Right {
             self.load_changes(cx);
@@ -302,7 +328,7 @@ impl Kagan {
             self.sync_to(
                 Panes {
                     left: self.layout.left_open,
-                    right: self.layout.right_open,
+                    right: self.right.open,
                 },
                 cx,
             );

@@ -16,6 +16,8 @@ use crate::kagan::Kagan;
 use super::shell;
 use crate::terminal::TerminalView;
 
+use super::paint::shows;
+
 pub(in crate::tests) fn host_then(
     cx: &mut TestAppContext,
     install: impl FnOnce(&Path),
@@ -263,6 +265,24 @@ pub(in crate::tests) fn click(cx: &mut TestAppContext, window: AnyWindowHandle, 
             .unwrap_or_else(|error| panic!("{name}: {error}"));
     })
     .unwrap();
+    cx.run_until_parked();
+}
+
+/// Opens the shown thread's right panel when it is closed, the way its toggle does for that thread.
+/// A panel the app drew over the center for a question becomes the column at a width that fits.
+pub(in crate::tests) fn show_panels(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    if shows(cx, window, "right-sidebar") {
+        return;
+    }
+    if shows(cx, window, "right-overlay-panel") {
+        click(cx, window, "right-sidebar-toggle");
+        assert!(
+            shows(cx, window, "right-sidebar"),
+            "the overlay becomes the column"
+        );
+        return;
+    }
+    cx.simulate_keystrokes(window, &super::chord("ToggleRightSidebar"));
     cx.run_until_parked();
 }
 

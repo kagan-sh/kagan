@@ -2,7 +2,7 @@ use gpui_kit::TestAppContext;
 
 use crate::kagan::changes::POLL;
 use crate::tests::kagan::{
-    click, open, present, repo_thread, run_shell, shows, value_of, wait_until,
+    click, open, present, repo_thread, run_shell, show_panels, shows, value_of, wait_until,
 };
 
 fn head(repo: &std::path::Path) -> String {
@@ -60,6 +60,7 @@ fn details_says_when_the_folder_is_not_git(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     click(cx, window, "details-header");
     wait_until(cx, |cx| present(cx, window, "details-not-git"));
     assert!(shows(cx, window, "details"));

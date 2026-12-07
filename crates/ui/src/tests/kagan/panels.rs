@@ -1,7 +1,7 @@
 use super::chord;
 use gpui_kit::{AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
-use kg_domain::{InteractionOption, Op, OpResult, PluginId, PluginOp, PreferenceOp, ProjectId};
+use kg_domain::{InteractionOption, Op, PluginId, PluginOp, ProjectId};
 
 use kg_plugins::HostUi;
 
@@ -10,7 +10,8 @@ use kg_core::TYPING_QUIET;
 
 use super::{
     PAGE, click, focused_of, open, open_lines, open_surface, open_with_plugins, pending,
-    repo_thread, run_hidden_shell, run_shell, set_preference, setup, shows, wait_until,
+    repo_thread, run_hidden_shell, run_shell, set_preference, setup, show_panels, shows,
+    wait_until,
 };
 
 #[gpui_kit::test]
@@ -31,7 +32,14 @@ fn the_right_sidebar_opens_and_closes_from_its_shortcut(cx: &mut TestAppContext)
     let _asked =
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
+    assert!(
+        !cx.update(|cx| kagan.read(cx).right_open()),
+        "a thread starts with its own panel closed"
+    );
+    cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
+    cx.run_until_parked();
     assert!(cx.update(|cx| kagan.read(cx).right_open()));
+    assert!(shows(cx, window, "needs-you"));
     cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
     cx.run_until_parked();
     assert!(!cx.update(|cx| kagan.read(cx).right_open()));
@@ -47,6 +55,7 @@ fn a_question_waits_while_the_person_types(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     cx.simulate_keystrokes(window, "x");
     cx.run_until_parked();
 
@@ -121,6 +130,7 @@ fn questions_from_every_thread_wait_in_needs_you(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         cx.update(|cx| kagan.read(cx).question_titles(cx)).len() == 2
     });
+    show_panels(cx, window);
     let one = pending(cx, &first).remove(0).id.0;
     let two = pending(cx, &second).remove(0).id.0;
     assert!(shows(cx, window, &format!("answer-{one}-yes")));
@@ -131,12 +141,14 @@ fn questions_from_every_thread_wait_in_needs_you(cx: &mut TestAppContext) {
 fn changes_lists_the_files_the_shown_thread_changed(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (thread, _repo) = repo_thread(cx, window, data.path());
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     click(cx, window, "change-notes.txt");
     wait_until(cx, |cx| shows(cx, window, "review"));
 
     let other = run_shell(cx);
     click(cx, window, &format!("thread-{}", other.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "changes-not-git"));
     assert!(!shows(cx, window, "change-notes.txt"));
     click(cx, window, &format!("thread-{}", thread.0));
@@ -147,6 +159,7 @@ fn changes_lists_the_files_the_shown_thread_changed(cx: &mut TestAppContext) {
 fn an_open_diff_follows_the_disk_without_a_click(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     click(cx, window, "change-notes.txt");
     wait_until(cx, |cx| {
@@ -192,6 +205,7 @@ fn exit_full_screen_gives_the_window_back_with_the_terminal_focused(cx: &mut Tes
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| focused_of(cx, window, "terminal") == Some(true));
 
     click(cx, window, "right-full");
@@ -213,6 +227,10 @@ fn the_right_sidebar_keeps_its_width_when_collapsed(cx: &mut TestAppContext) {
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
     cx.run_until_parked();
+    // The question opened the panels over the center; the toggle turns that into the column.
+    cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
+    cx.run_until_parked();
+    assert!(cx.update(|cx| kagan.read(cx).right_open()));
     cx.update_window(window, |_, window, cx| {
         kagan.update(cx, |kagan, cx| kagan.resize_right(px(420.), window, cx));
     })
@@ -229,30 +247,6 @@ fn the_right_sidebar_keeps_its_width_when_collapsed(cx: &mut TestAppContext) {
         (reopened - dragged).abs() < 1.,
         "dragged {dragged}, reopened {reopened}"
     );
-}
-
-#[gpui_kit::test]
-fn the_right_sidebar_open_state_is_saved(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    let _asked =
-        cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
-    cx.run_until_parked();
-    cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
-    cx.run_until_parked();
-    let saved = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Preference(PreferenceOp::Get {
-                key: "main.right-sidebar".into(),
-            }),
-            cx,
-        )
-    });
-    let OpResult::Setting(value) = cx.foreground_executor().block_test(saved).unwrap() else {
-        panic!("setting");
-    };
-    assert_eq!(value, serde_json::json!(false));
 }
 
 #[gpui_kit::test]
@@ -292,6 +286,7 @@ fn a_question_already_on_screen_stays_up_while_the_person_types(cx: &mut TestApp
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     let option = || InteractionOption {
         id: "yes".into(),
         label: "Yes".into(),
@@ -342,6 +337,7 @@ fn a_plugin_panel_is_told_the_shown_thread_and_project(cx: &mut TestAppContext) 
 fn tab_reaches_a_changed_file_and_enter_or_space_opens_it(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     let row = cx
         .update(|cx| kagan.read(cx).change_focus("notes.txt"))
@@ -395,6 +391,7 @@ fn a_question_answered_elsewhere_leaves_needs_you(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     let option = |id: &str| InteractionOption {
         id: id.into(),
         label: id.into(),

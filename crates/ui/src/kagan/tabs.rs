@@ -80,20 +80,13 @@ impl Tabs {
 impl Kagan {
     pub(super) fn sync_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let thread = self.screen.covered_thread(cx);
+        self.switch_panel(thread.clone(), window, cx);
         if self.tabs.thread != thread {
             self.tabs = Tabs {
                 thread: thread.clone(),
                 ..Tabs::default()
             };
             self.browser.leave_thread(window, cx);
-            if self
-                .right
-                .tab
-                .as_ref()
-                .is_some_and(|tab| matches!(tab, Tab::Browser | Tab::Terminal(_) | Tab::Preview))
-            {
-                self.right.tab = None;
-            }
             // A thread's page outlives the switch; the tab comes back with the thread.
             if self
                 .tabs
