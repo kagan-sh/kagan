@@ -33,7 +33,6 @@ CHILD_PROGRAM = "sleep 100000"
 SECONDARY = "cmd" if sys.platform == "darwin" else "ctrl"
 
 
-
 class Skipped(Exception):
     """The gesture or the element the scenario needs does not exist in this build."""
 
