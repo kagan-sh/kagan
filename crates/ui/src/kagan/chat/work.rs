@@ -77,6 +77,8 @@ pub(super) fn row_element(
                 attachments,
                 *at,
                 if *role == Role::User { "You" } else { &who },
+                weak.read_with(cx, |this, _| this.row_width).ok().flatten(),
+                window,
                 cx,
             )
         }

@@ -183,15 +183,15 @@ pub(super) fn thought_body(row: u64, text: &str, cx: &mut App) -> impl IntoEleme
                     format!("chat-thought-{row}-scroll").into(),
                 ))
                 .type_body(cx)
-                .line_height(gpui_kit::relative(1.5))
+                .line_height(gpui_kit::relative(crate::design::prose::LINE_HEIGHT))
                 .text_color(quiet_ink(cx))
-                .child(
-                    gpui_kit::component::text::TextView::markdown(
-                        SharedString::from(format!("chat-thought-md-{row}")),
-                        text.to_owned(),
-                    )
-                    .selection_order(super::order(row, 0, 0)),
-                ),
+                .child(crate::design::prose::view(
+                    format!("chat-thought-md-{row}"),
+                    text.to_owned(),
+                    super::order(row, 0, 0),
+                    crate::design::prose::Blocks::Box,
+                    cx,
+                )),
         )
 }
 

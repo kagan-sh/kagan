@@ -13,7 +13,7 @@ use kg_domain::Color;
 
 use super::Kagan;
 use super::screen::{Center, FocusReturn};
-use crate::design::{self, FOCUS_WIDTH, SpaceScale as _, TypeScale as _, fixed, space};
+use crate::design::{self, FOCUS_WIDTH, SpaceScale as _, TypeScale as _, fixed, prose, space};
 use crate::kagan::controls::{control, reported};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::{self, Facts};
@@ -294,6 +294,40 @@ impl Page {
         )
     }
 
+    // The chat's own prose, at the reading measure, so a heading's weight and the room around it
+    // are checked on the page rather than in one thread.
+    fn prose_section(cx: &mut Context<Self>) -> AnyElement {
+        let sample = "\n\n### A heading at 13 points\n\n#### A fourth-level heading\n\n\
+                      The hero pins itself to the viewport, so at 600 points tall the copy and the \
+                      land compete for the same space. A shorter minimum height lets the copy stay \
+                      above the fold, and the land keeps its clearance on a tall window.\n\n\
+                      ```sh\nkg plugin install ./examples/plugins/chat\n```\n";
+        section(
+            "design-prose",
+            "Prose",
+            v_flex().gap_sm(cx).child(control(
+                "design-prose-measure",
+                Facts::label(
+                    "Prose measure",
+                    format!("{} px, about 95 characters", prose::MEASURE),
+                ),
+                v_flex()
+                    .w(px(prose::MEASURE))
+                    .gap_sm(cx)
+                    .type_body(cx)
+                    .line_height(gpui_kit::relative(prose::LINE_HEIGHT))
+                    .child(prose::view(
+                        "design-prose-sample",
+                        format!("# A heading at 15 points{sample}"),
+                        0,
+                        prose::Blocks::Box,
+                        cx,
+                    )),
+            )),
+            cx,
+        )
+    }
+
     fn palette_section(cx: &mut Context<Self>) -> AnyElement {
         let palette = design::palette_tokens(cx);
         let tokens: [(&str, Color); 15] = [
@@ -518,6 +552,7 @@ impl Render for Page {
         let body = v_flex()
             .gap_xl(cx)
             .child(Self::type_section(cx))
+            .child(Self::prose_section(cx))
             .child(Self::space_section(cx))
             .child(Self::palette_section(cx))
             .child(self.buttons_section(cx))

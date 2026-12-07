@@ -6,6 +6,94 @@ pub(crate) use crate::theme::{
     space, theme_summary, token_color,
 };
 
+/// The chat's prose: one readable measure, and headings that never outrank the page title.
+///
+/// The kit's compatibility style can pin a heading's size but not its weight or the room around
+/// it, so the prose style is built here from the same theme roles that style derives.
+pub(crate) mod prose {
+    use gpui_kit::base::{TextView, TextViewStyle};
+    use gpui_kit::component::ActiveTheme as _;
+    use gpui_kit::{
+        App, ElementId, FontWeight, HighlightStyle, SharedString, StyleRefinement, Styled as _, px,
+    };
+
+    use super::{SpaceStep, space};
+    use crate::theme::{radius_md, type_body, type_title};
+
+    /// The widest a line of agent prose runs inside the transcript's column: about 95 characters.
+    pub(crate) const MEASURE: f32 = 640.;
+
+    /// The body's line box over its size: 20 over 13, as the design names it.
+    pub(crate) const LINE_HEIGHT: f32 = 20. / 13.;
+
+    /// What the fenced blocks in the prose take: the transcript's own column, or the box they
+    /// sit in, as inside a person's bubble.
+    #[derive(Clone, Copy)]
+    pub(crate) enum Blocks {
+        Column(f32),
+        Box,
+    }
+
+    pub(crate) fn view(
+        id: impl Into<ElementId>,
+        text: impl Into<SharedString>,
+        order: u64,
+        blocks: Blocks,
+        cx: &App,
+    ) -> TextView {
+        TextView::markdown(id, text)
+            .style(style(blocks, cx))
+            .selection_order(order)
+    }
+
+    pub(crate) fn style(blocks: Blocks, cx: &App) -> TextViewStyle {
+        let theme = cx.theme();
+        let title = type_title(cx);
+        let body = type_body(cx);
+        let above = space(SpaceStep::Lg, cx);
+        let below = space(SpaceStep::Sm, cx);
+        let radius = radius_md(cx);
+        let corners = StyleRefinement::default().rounded(px(radius));
+        let block = match blocks {
+            Blocks::Column(width) => corners.clone().w(px(width)),
+            Blocks::Box => corners.clone(),
+        };
+        TextViewStyle::default()
+            .with_foreground(theme.foreground)
+            .with_muted_foreground(theme.muted_foreground)
+            .with_link(theme.link)
+            .with_link_hover(theme.link_hover)
+            .with_selection(theme.selection)
+            .with_code_background(theme.muted)
+            .with_border(theme.border)
+            .with_heading(move |level| {
+                let (size, weight) = match level {
+                    1 | 2 => (title, FontWeight::SEMIBOLD),
+                    3 => (body, FontWeight::SEMIBOLD),
+                    _ => (body, FontWeight::MEDIUM),
+                };
+                StyleRefinement::default()
+                    .text_size(px(size))
+                    .font_weight(weight)
+                    .pt(px(above))
+                    .pb(px(below))
+            })
+            .with_code_block(block)
+            .with_table(corners)
+            .with_table_head(
+                StyleRefinement::default()
+                    .bg(theme.table_head)
+                    .text_color(theme.table_head_foreground),
+            )
+            .with_table_row_hover(theme.table_hover)
+            .with_inline_code(HighlightStyle {
+                background_color: Some(theme.accent),
+                ..Default::default()
+            })
+            .with_dark(theme.is_dark())
+    }
+}
+
 /// The gallery page's own columns: page geometry, not a theme size.
 pub(crate) mod gallery {
     /// A row's label column.

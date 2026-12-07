@@ -7761,3 +7761,130 @@ fn a_short_message_keeps_its_own_width(cx: &mut TestAppContext) {
         column.size.width.as_f32()
     );
 }
+
+// The keyboard alone reaches a message: Tab walks the transcript's rows until it lands there.
+fn focus_by_tab(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) {
+    for _ in 0..40 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+        if focused_of(cx, window, name) == Some(true) {
+            return;
+        }
+    }
+    panic!("the keyboard never reached {name}");
+}
+
+// The prose keeps a 640 measure inside the 760 column, so a line reads at about 95 characters.
+#[gpui_kit::test]
+fn agent_prose_keeps_a_readable_measure_in_a_wide_transcript(cx: &mut TestAppContext) {
+    let text = "The hero pins itself to the viewport, so the copy and the land compete for the \
+                same space. A shorter minimum height lets the copy stay above the fold. "
+        .repeat(3);
+    let (window, _data) = chat_window(
+        cx,
+        vec![EventKind::Message {
+            role: Role::Agent,
+            text,
+            message_id: None,
+            attachments: Vec::new(),
+        }],
+    );
+    cx.simulate_window_resize(window, gpui_kit::size(px(1200.), px(700.)));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    let message = bounds_of(cx, window, "chat-message-1");
+    let words = bounds_of(cx, window, "chat-message-words-1");
+    assert_eq!(
+        message.size.width.as_f32(),
+        760.,
+        "the transcript column is whole"
+    );
+    assert_eq!(
+        words.size.width.as_f32(),
+        640.,
+        "the prose keeps its measure inside the column"
+    );
+}
+
+// The copy chip sits in the free margin beside the prose once the column is whole, on the last
+// line, and keyboard focus shows it: the message is its own Tab stop.
+#[gpui_kit::test]
+fn a_focused_message_shows_its_chip_beside_the_prose(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![EventKind::Message {
+            role: Role::Agent,
+            text: "The hero pins itself to the viewport, so the copy and the land compete.".into(),
+            message_id: None,
+            attachments: Vec::new(),
+        }],
+    );
+    set_preference(cx, "main.right-sidebar", serde_json::json!(false));
+    cx.simulate_window_resize(window, gpui_kit::size(px(1200.), px(700.)));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    assert!(
+        !shows(cx, window, "chat-copy-1"),
+        "the chip waits for the pointer or the keyboard"
+    );
+    focus_by_tab(cx, window, "chat-message-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-copy-1"));
+    let words = bounds_of(cx, window, "chat-message-words-1");
+    let message = bounds_of(cx, window, "chat-message-1");
+    let copy = bounds_of(cx, window, "chat-copy-1");
+    assert!(
+        copy.origin.x >= words.origin.x + words.size.width,
+        "the chip sits in the margin right of the prose: {} of {}",
+        copy.origin.x,
+        words.origin.x + words.size.width
+    );
+    assert!(
+        (copy.origin.y + copy.size.height - (message.origin.y + message.size.height))
+            .abs()
+            .as_f32()
+            <= 2.,
+        "the chip is bottom-aligned with the last line: copy {copy:?} message {message:?}"
+    );
+}
+
+// Without a margin the chip overlays the words' end on the message's own fill, and takes no
+// height: focusing it moves nothing.
+#[gpui_kit::test]
+fn a_narrow_column_overlays_the_chip_and_moves_nothing(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![EventKind::Message {
+            role: Role::Agent,
+            text: "The hero pins itself to the viewport, so the copy and the land compete.".into(),
+            message_id: None,
+            attachments: Vec::new(),
+        }],
+    );
+    cx.simulate_window_resize(window, gpui_kit::size(px(900.), px(700.)));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    let before = bounds_of(cx, window, "chat-message-1");
+    focus_by_tab(cx, window, "chat-message-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-copy-1"));
+    let after = bounds_of(cx, window, "chat-message-1");
+    let copy = bounds_of(cx, window, "chat-copy-1");
+    let message = after;
+    assert!(
+        (message.origin.y + message.size.height - (before.origin.y + before.size.height))
+            .abs()
+            .as_f32()
+            <= 2.,
+        "the chip reserves no height"
+    );
+    assert!(
+        (copy.origin.x + copy.size.width - (message.origin.x + message.size.width))
+            .abs()
+            .as_f32()
+            <= 2.,
+        "the chip overlays the words' own end"
+    );
+    assert!(
+        shows(cx, window, "chat-copy-fade-1"),
+        "the pill fades into the text under it"
+    );
+}

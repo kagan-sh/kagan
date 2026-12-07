@@ -27,7 +27,7 @@ crates/ui/src/kagan/chat/card.rs: 3
 crates/ui/src/kagan/chat/composer.rs: 23
 crates/ui/src/kagan/chat/embed.rs: 2
 crates/ui/src/kagan/chat/kind.rs: 2
-crates/ui/src/kagan/chat/message.rs: 10
+crates/ui/src/kagan/chat/message.rs: 9
 crates/ui/src/kagan/chat/mode.rs: 12
 crates/ui/src/kagan/chat/option_menu.rs: 23
 crates/ui/src/kagan/chat/part/diff.rs: 1
