@@ -33,6 +33,9 @@ pub(super) struct Frame {
     live: bool,
     rail: bool,
     indent: f32,
+    // The clock this frame draws at, while the thread can still answer: a running step has no end
+    // event yet, so its time counts to now.
+    now: Option<Timestamp>,
 }
 
 // One match for a row, wherever it is drawn: the transcript's top level, or inside a fold.
@@ -45,11 +48,16 @@ pub(super) fn row_element(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let now = weak
+        .read_with(cx, ChatView::running)
+        .unwrap_or(false)
+        .then(|| kg_core::Workspace::global(cx).read(cx).clock_now(cx));
     let frame = Frame {
         open,
         live,
         rail: indent == 0.,
         indent,
+        now,
     };
     match &row.kind {
         RowKind::Message {
@@ -110,7 +118,7 @@ pub(super) fn work_row(
             name: kind::name(&kind, &tool.call),
             title_mono: kind::mono_title(&kind),
             badge: kind::badge(&kind),
-            meta: kind::meta(&kind, tool),
+            meta: kind::meta(&kind, tool, frame.now),
             icons: Vec::new(),
             word: kind.word(),
             fold: Fold::of(kind::has_body(&kind, tool), frame.open),
@@ -359,7 +367,9 @@ pub(super) fn turn_row(
         state => *state,
     };
     let live = state == GroupState::Open;
-    let span = span_text(kind::span_of(*from, *to));
+    // A live group counts to now; a finished one keeps the time its turn took.
+    let to = frame.now.filter(|_| live).map_or(*to, |now| (*to).max(now));
+    let span = span_text(kind::span_of(*from, to));
     let steps = members.len();
     // Running and done read as the same group: the live row says what it is doing, and the fold
     // says what it did.

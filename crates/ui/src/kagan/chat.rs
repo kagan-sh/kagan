@@ -90,6 +90,9 @@ impl ComposerMenu {
 // How long the row under the box says a copy happened.
 const COPIED_FOR: Duration = Duration::from_millis(1200);
 
+// The interval a running step's time counts in, so it never needs an event to move.
+const TICK: Duration = Duration::from_secs(1);
+
 // The copy gesture: a press in the prompt's text, and the word a copy says under the box for a
 // moment.
 #[derive(Default)]
@@ -113,6 +116,17 @@ struct Ticks {
     at: Option<(usize, f32)>,
     until: Option<Instant>,
     clear: Option<gpui_kit::Task<()>>,
+}
+
+// The one clock a transcript's live times tick on: while a row counts, the task brings a frame a
+// second; when the last one ends it stops, so an idle chat wakes for nothing.
+#[derive(Default)]
+struct Ticker {
+    // Whether a row still counts: read by the task each second, and set by every sync.
+    live: bool,
+    // Whether the task is still looping, so a start after a stop makes a new one.
+    running: bool,
+    task: Option<gpui_kit::Task<()>>,
 }
 
 pub(crate) struct ChatView {
@@ -148,6 +162,7 @@ pub(crate) struct ChatView {
     row_width: Option<f32>,
     track_height: Option<f32>,
     ticks: Ticks,
+    ticker: Ticker,
     // The composer's column width at the last paint, so a card open over a column that moved asks
     // for the frame that redraws it at the new width.
     column: Option<f32>,
@@ -322,6 +337,7 @@ impl ChatView {
             row_width: None,
             track_height: None,
             ticks: Ticks::default(),
+            ticker: Ticker::default(),
             column: None,
             copying: Copying::default(),
             notice: None,
@@ -444,7 +460,36 @@ impl ChatView {
                 .scroller
                 .update(cx, |state, cx| state.splice(desired..current, 0, cx));
         }
+        self.tick(cx);
         cx.notify();
+    }
+
+    // Starts the one ticker when a row begins counting and lets it stop with the last one, so a
+    // running step's time moves every second without an event and an idle chat wakes for nothing.
+    fn tick(&mut self, cx: &mut Context<Self>) {
+        self.ticker.live = self.running(cx) && self.transcript.ticking();
+        if !self.ticker.live || self.ticker.running {
+            return;
+        }
+        self.ticker.running = true;
+        self.ticker.task = Some(cx.spawn(async |this, cx| {
+            loop {
+                cx.background_executor().timer(TICK).await;
+                let more = this
+                    .update(cx, |this, cx| {
+                        if !this.ticker.live {
+                            this.ticker.running = false;
+                            return false;
+                        }
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !more {
+                    break;
+                }
+            }
+        }));
     }
 
     fn row_changed(&mut self, index: usize, cx: &mut Context<Self>) -> bool {
