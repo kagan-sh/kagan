@@ -12,6 +12,7 @@ use gpui_kit::{
 };
 use kg_core::Workspace;
 use kg_domain::{Op, PendingInteraction, ThreadOp, ThreadStatus};
+use std::path::PathBuf;
 
 use super::ChatView;
 use super::card;
@@ -604,6 +605,24 @@ fn send(
 }
 
 impl ChatView {
+    // The folder the run works in, so a row names a file from it rather than by its whole path.
+    pub(super) fn folder(&self, cx: &App) -> Option<PathBuf> {
+        let workspace = Workspace::global(cx);
+        let workspace = workspace.read(cx);
+        let thread = workspace.thread(&self.thread)?;
+        let record = thread.read(cx).record();
+        let path = match record.environment_id.as_ref() {
+            Some(id) => workspace.environment(id)?.read(cx).record().path.clone(),
+            None => workspace
+                .project(&record.project_id)?
+                .read(cx)
+                .record()
+                .path
+                .clone(),
+        };
+        Some(path)
+    }
+
     // Where the run writes, and the branch a worktree names: a personal thread has a folder only.
     fn place(&self, cx: &App) -> Option<(SharedString, Option<SharedString>)> {
         let workspace = Workspace::global(cx);

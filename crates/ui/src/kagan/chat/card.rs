@@ -79,7 +79,7 @@ impl ChatView {
             .thread(&self.thread)
             .is_some_and(|thread| thread.read(cx).record().environment_id.is_some());
         (
-            kind::title_of(tool),
+            kind::title_of(tool, self.folder(cx).as_deref()),
             runs_in_worktree(tool.call.kind, environment),
         )
     }

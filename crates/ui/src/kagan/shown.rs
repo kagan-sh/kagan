@@ -3,7 +3,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -16,8 +16,8 @@ use kg_domain::{Op, Thread, ThreadId, ThreadNotify, ThreadOp};
 use kg_plugins::RunCommand;
 
 use super::controls::{
-    MenuKey, bound_keys, bound_strokes, control, dispatch, menu_item_with_keys, menu_popup,
-    reported, state_mark, tip,
+    MenuKey, bound_keys, bound_strokes, control, dispatch, menu_item, menu_item_with_keys,
+    menu_popup, reported, state_mark, tip,
 };
 use super::{
     AddProject, ArchiveThread, CopyThreadId, Kagan, NewThread, RenameThread, SaveDiagnostics,
@@ -390,17 +390,33 @@ impl Kagan {
         let recovery = Workspace::global(cx).read(cx).recovery(id);
         // Offered only where the new-thread screen can run in the folder, by the same test.
         let reusable = crate::kagan::start::Reuse::of(id, cx).is_some();
+        let tip = line.clone();
         h_flex()
             .id("ended")
             .w_full()
             .bg(terminal_color(Color::Background, cx))
-            .gap_3()
+            .gap_2()
             .px_4()
             .h_9()
             .type_body(cx)
-            .text_color(cx.theme().foreground)
+            // The bar sits on the terminal's own dark ground in both modes, so it reads in the
+            // terminal's ink rather than the window's.
+            .text_color(terminal_color(Color::Foreground, cx))
             .ui_observe_as(Facts::label("Ended", line.clone()))
-            .child(div().min_w_0().flex_1().text_ellipsis().child(line))
+            // The exit sentence is short enough to read whole beside the steps, and the tooltip
+            // keeps the whole line for the one that is not.
+            .child(
+                div()
+                    .id("ended-text")
+                    .min_w_0()
+                    .flex_1()
+                    .text_ellipsis()
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    })
+                    .child(line)
+                    .ui_container(),
+            )
             .when(!archived, |row| {
                 row.child(control(
                     "start-again",
@@ -426,15 +442,28 @@ impl Kagan {
                         })),
                 ))
             })
+            // Saving the diagnostics is the rare step, so it waits behind the bar's own menu and
+            // appears only after a failure, where it can help.
             .when(recovery, |row| {
                 row.child(control(
-                    "save-diagnostics-ended",
-                    Facts::button("Save diagnostics"),
-                    Button::new("save-diagnostics-ended-button")
+                    "ended-more",
+                    Facts::button("More actions"),
+                    Button::new("ended-more-button")
                         .small()
-                        .outline()
-                        .label("Save diagnostics")
-                        .on_click(dispatch(SaveDiagnostics)),
+                        .ghost()
+                        .icon(gpui_kit::assets::IconName::Ellipsis)
+                        .accessibility_label("More actions")
+                        .tooltip("More actions")
+                        .dropdown_menu(|menu, _, _| {
+                            menu.item(
+                                PopupMenuItem::element(|_, _| {
+                                    menu_item("save-diagnostics-ended", "Save diagnostics")
+                                })
+                                .on_click(|_, window, cx| {
+                                    window.dispatch_action(Box::new(SaveDiagnostics), cx);
+                                }),
+                            )
+                        }),
                 ))
             })
     }

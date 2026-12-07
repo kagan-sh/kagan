@@ -9,6 +9,7 @@ mod diff;
 mod ticks;
 
 use super::kind;
+use crate::design::prose;
 use diff::DiffBody;
 pub(in crate::kagan::chat) use ticks::Tick;
 
@@ -45,6 +46,9 @@ pub(super) enum RowKind {
         message_id: Option<String>,
         attachments: Vec<Attachment>,
         at: Timestamp,
+        // What the text's last block is, taken when it arrives: reading it in a frame would parse
+        // the whole message again on every frame.
+        ending: prose::Ending,
     },
     Thought(Box<ThoughtRow>),
     Work(Box<ToolRow>),
@@ -493,9 +497,11 @@ impl Transcript {
                     RowKind::Message {
                         text: joined,
                         attachments: kept,
+                        ending,
                         ..
                     } => {
                         joined.push_str(text);
+                        *ending = prose::ending(joined);
                         if !attachments.is_empty() {
                             kept.clone_from(&attachments);
                         }
@@ -522,12 +528,19 @@ impl Transcript {
                 to: event.at,
             }))
         } else {
+            let ending = match role {
+                // A person's block sits in a bubble at most 80% of the column, so it never takes
+                // the room the chip needs at the bubble's left.
+                Role::User => prose::Ending::Words,
+                Role::Agent => prose::ending(text),
+            };
             RowKind::Message {
                 role,
                 text: text.to_owned(),
                 message_id: message_id.clone(),
                 attachments,
                 at: event.at,
+                ending,
             }
         };
         let top = self.push(Row {
@@ -617,7 +630,21 @@ impl Transcript {
             &mut Rc::make_mut(&mut self.rows[stream.top]).kind,
             stream.member,
         ) {
-            (RowKind::Message { text: joined, .. }, None) => joined.push_str(text),
+            (
+                RowKind::Message {
+                    text: joined,
+                    ending,
+                    role,
+                    ..
+                },
+                None,
+            ) => {
+                joined.push_str(text);
+                *ending = match role {
+                    Role::User => prose::Ending::Words,
+                    Role::Agent => prose::ending(joined),
+                };
+            }
             (RowKind::Turn(turn), Some(member)) => {
                 if let Some(step) = turn.members.get_mut(member)
                     && let RowKind::Thought(seen) = &mut Rc::make_mut(step).kind

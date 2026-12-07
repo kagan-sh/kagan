@@ -4,9 +4,11 @@ use gpui_kit::{AppContext as _, ElementId, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::ThreadStatus;
 
+use gpui_kit::component::ActiveTheme as _;
+
 use super::{
-    click, open, row_top, run_program, run_shell, shows, thread_status, value_of, wait_for_mark,
-    wait_until,
+    bounds_of, click, open, row_top, run_program, run_shell, shows, thread_status, value_of,
+    wait_for_mark, wait_until,
 };
 
 #[gpui_kit::test]
@@ -31,6 +33,10 @@ fn a_clean_exit_marks_the_row_ended_and_names_the_code(cx: &mut TestAppContext) 
         value_of(cx, window, "ended").is_some_and(|value| value.contains("Exited with code 0."))
     });
     assert!(!shows(cx, window, "save-diagnostics-ended"));
+    assert!(
+        !shows(cx, window, "ended-more"),
+        "a clean exit offers no menu"
+    );
     assert!(
         row_top(cx, window, "ended") > row_top(cx, window, "terminal"),
         "the ended line sits under the terminal"
@@ -78,7 +84,41 @@ fn a_failed_exit_keeps_the_failure_mark_and_names_the_code(cx: &mut TestAppConte
     wait_until(cx, |cx| {
         value_of(cx, window, "ended").is_some_and(|value| value.contains("Exited with code 1."))
     });
-    assert!(shows(cx, window, "save-diagnostics-ended"));
+    // The exit sentence is short enough to read whole beside the steps.
+    let line = bounds_of(cx, window, "ended-text");
+    let text = cx
+        .update_window(window, |_, window, cx| {
+            let run = gpui_kit::TextRun {
+                len: "Exited with code 1.".len(),
+                font: gpui_kit::Font {
+                    family: cx.theme().font_family.clone(),
+                    ..Default::default()
+                },
+                color: gpui_kit::black(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let size = gpui_kit::px(crate::theme::type_body(cx));
+            window
+                .text_system()
+                .shape_line(
+                    gpui_kit::SharedString::from("Exited with code 1."),
+                    size,
+                    &[run],
+                    None,
+                )
+                .width()
+                .as_f32()
+        })
+        .unwrap();
+    assert!(
+        line.size.width.as_f32() >= text,
+        "the exit sentence is cut at {line:?}, narrower than its {text} points"
+    );
+    // Saving the diagnostics is the rare step: it waits behind the bar's own menu.
+    click(cx, window, "ended-more");
+    wait_until(cx, |cx| shows(cx, window, "save-diagnostics-ended"));
 }
 
 #[gpui_kit::test]

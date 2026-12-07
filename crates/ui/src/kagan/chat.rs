@@ -1032,6 +1032,8 @@ impl ChatView {
         .with_row_style(StyleRefinement::default().px(px(ROW_INSET)).pb(px(0.)))
         .with_list_style(StyleRefinement::default().pt(px(8.)).pb(px(8.)))
         .with_bottom_fade(cx.theme().background)
+        // The arrow sits on the transcript's own ground, so a line under it never reads through.
+        .with_jump_button_style(StyleRefinement::default().bg(cx.theme().background))
         .with_jump_button_label("Jump to latest");
         v_flex()
             .id("chat-transcript")
