@@ -36,11 +36,8 @@ pub(crate) fn scrim(cx: &App) -> Hsla {
     token_color(ThemeState::global(cx).read(cx).palette.bg).alpha(0.6)
 }
 
-/// `first` at `first_pct` and `second` at `second_pct`, channel by channel.
-///
-/// # Panics
-///
-/// When the two weights do not add up to 100.
+// `first` at `first_pct` and `second` at `second_pct`, channel by channel. Both callers pass 60
+// and 40, so a weight edit that stops adding up to 100 is caught rather than skewing a token.
 fn blend(first: Color, second: Color, first_pct: u32, second_pct: u32) -> Color {
     assert_eq!(
         first_pct + second_pct,

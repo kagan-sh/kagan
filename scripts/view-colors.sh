@@ -132,7 +132,7 @@ for rel, found in counts.items():
         detail = ", ".join(f"{rule} {n}" for rule, n in found.items() if n)
         errors.append(
             f"view-colors: {rel}: {total} layout literal(s), baseline {allowed} ({detail}). "
-            "Use crate::design tokens or a fixed size named in theme::fixed."
+            "Use crate::design tokens or a fixed size named in crate::design::fixed."
         )
     elif total < allowed:
         print(f"lower the baseline for {rel}: {allowed} -> {total}")

@@ -82,9 +82,15 @@ impl Variant {
 
 pub(in crate::kagan) struct Page {
     // Close first, then each ready button in `Variant::ALL` order: exactly the page's Tab stops.
-    stops: Vec<FocusHandle>,
+    stops: Vec<Stop>,
     scroll: ScrollHandle,
     kagan: gpui_kit::WeakEntity<Kagan>,
+}
+
+struct Stop {
+    // The control's reported element id, so its bounds are read by name, not from last frame's focus.
+    name: String,
+    focus: FocusHandle,
 }
 
 impl Page {
@@ -92,9 +98,16 @@ impl Page {
         kagan: gpui_kit::WeakEntity<Kagan>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let stops = (0..=Variant::ALL.len())
-            .map(|_| cx.focus_handle().tab_stop(true))
-            .collect();
+        let stop = |name: String| Stop {
+            name,
+            focus: cx.focus_handle().tab_stop(true),
+        };
+        let mut stops = vec![stop("design-close".into())];
+        stops.extend(
+            Variant::ALL
+                .into_iter()
+                .map(|variant| stop(format!("design-button-{}-normal", variant.id()))),
+        );
         Self {
             scroll: ScrollHandle::new(),
             kagan,
@@ -103,7 +116,7 @@ impl Page {
     }
 
     pub(in crate::kagan) fn focus(&self) -> FocusHandle {
-        self.stops[0].clone()
+        self.stops[0].focus.clone()
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -118,23 +131,21 @@ impl Page {
         let count = self.stops.len();
         let at = window
             .focused(cx)
-            .and_then(|focused| self.stops.iter().position(|stop| stop == &focused));
+            .and_then(|focused| self.stops.iter().position(|stop| stop.focus == focused));
         let target = match (at, next) {
             (Some(at), true) => (at + 1) % count,
             (Some(at), false) => (at + count - 1) % count,
             (None, true) => 0,
             (None, false) => count - 1,
         };
-        window.focus(&self.stops[target], cx);
-        self.reveal_focused(window, cx);
+        let stop = &self.stops[target];
+        window.focus(&stop.focus, cx);
+        self.reveal(window, &stop.name, cx);
     }
 
-    fn reveal_focused(&self, window: &Window, cx: &gpui_kit::App) {
-        let Some(field) = ui_registry::snapshots(window)
-            .into_iter()
-            .find(|element| element.focused == Some(true))
-            .map(|element| element.bounds)
-        else {
+    // The control's bounds came from the frame that drew it, so they are known before it is focused.
+    fn reveal(&self, window: &Window, name: &str, cx: &gpui_kit::App) {
+        let Some(field) = ui_registry::bounds(window, name) else {
             return;
         };
         let viewport = self.scroll.bounds();
@@ -175,13 +186,13 @@ impl Page {
             .child(reported(
                 "design-close",
                 Facts {
-                    focus: Some(self.stops[0].clone()),
+                    focus: Some(self.stops[0].focus.clone()),
                     ..Facts::button("Close")
                 },
                 div()
                     .id("design-close-control")
                     .tab_stop(true)
-                    .track_focus(&self.stops[0])
+                    .track_focus(&self.stops[0].focus)
                     .px_sm(cx)
                     .type_body(cx)
                     .rounded(cx.theme().radius)
@@ -259,7 +270,7 @@ impl Page {
                     .child(
                         div()
                             .type_caption(cx)
-                            .w(px(fixed::TRAFFIC_LIGHT_INSET / 2.))
+                            .w(px(design::gallery::LABEL))
                             .text_color(cx.theme().muted_foreground)
                             .child(name),
                     )
@@ -287,7 +298,7 @@ impl Page {
             ("line", palette.line),
             ("accent", palette.accent),
             ("action", palette.action.unwrap_or(palette.ink)),
-            ("primary_foreground", palette.primary_foreground),
+            ("primaryForeground", palette.primary_foreground),
             ("working", palette.working),
             ("needs", palette.needs),
             ("failed", palette.failed),
@@ -300,7 +311,7 @@ impl Page {
                 format!("design-palette-{name}"),
                 Facts::label(format!("Palette {name}"), color.hex()),
                 v_flex()
-                    .w(px(fixed::TRAFFIC_LIGHT_INSET * 1.5))
+                    .w(px(design::gallery::SWATCH))
                     .gap(px(fixed::GAP_TIGHT))
                     .child(
                         div()
@@ -331,7 +342,7 @@ impl Page {
     fn buttons_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let mut rows = Vec::new();
         for (index, variant) in Variant::ALL.into_iter().enumerate() {
-            let normal = self.stops[index + 1].clone();
+            let normal = self.stops[index + 1].focus.clone();
             let label = format!("Button {}", variant.id());
             let ready = variant
                 .apply(
@@ -355,7 +366,7 @@ impl Page {
                     .child(
                         div()
                             .type_caption(cx)
-                            .w(px(fixed::TRAFFIC_LIGHT_INSET))
+                            .w(px(design::gallery::LABEL))
                             .text_color(cx.theme().muted_foreground)
                             .child(variant.id()),
                     )
@@ -408,7 +419,7 @@ impl Page {
                         .child(
                             div()
                                 .type_caption(cx)
-                                .w(px(fixed::TRAFFIC_LIGHT_INSET * 1.5))
+                                .w(px(design::gallery::SWATCH))
                                 .text_color(cx.theme().muted_foreground)
                                 .child(name),
                         )
@@ -428,7 +439,7 @@ impl Page {
                     .child(
                         div()
                             .type_caption(cx)
-                            .w(px(fixed::TRAFFIC_LIGHT_INSET * 1.5))
+                            .w(px(design::gallery::SWATCH))
                             .text_color(cx.theme().muted_foreground)
                             .child("focus-width"),
                     )
@@ -452,12 +463,17 @@ impl Page {
                 "design-scrim",
                 Facts::label("Scrim", "Wash under a sheet"),
                 div()
-                    .w(px(fixed::TRAFFIC_LIGHT_INSET))
-                    .h(px(fixed::BAR_HEIGHT))
+                    .w(px(design::gallery::LABEL + fixed::GAP_TIGHT * 2.))
+                    .p(px(fixed::GAP_TIGHT))
                     .rounded(cx.theme().radius)
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .bg(design::scrim(cx)),
+                    .bg(cx.theme().secondary)
+                    .child(
+                        div()
+                            .w(px(design::gallery::LABEL))
+                            .h(px(fixed::BAR_HEIGHT))
+                            .rounded(cx.theme().radius)
+                            .bg(design::scrim(cx)),
+                    ),
             )
             .into_any_element(),
         );
@@ -517,6 +533,7 @@ impl Render for Page {
             .child(
                 div()
                     .id("design-scroll")
+                    .ui_container()
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
