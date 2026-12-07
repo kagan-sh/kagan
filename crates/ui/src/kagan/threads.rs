@@ -448,7 +448,8 @@ impl Kagan {
         let Some(thread) = self.record(id, cx).cloned() else {
             return;
         };
-        let children = archive_span(&self.sidebar.read(cx).listing.threads, &thread.id);
+        let records = Workspace::global(cx).read(cx).thread_records(cx);
+        let children = archive_span(&records, &thread.id);
         if children == 0 {
             self.archive_now(&thread, window, cx);
             return;

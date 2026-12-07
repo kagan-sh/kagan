@@ -16,8 +16,8 @@ use crate::tests::settings::page::saved;
 use super::{
     bounds_of, click, contrast, disabled, filled_with, focused_name, focused_of, highlighted_at,
     hover_to, label, open, open_with_plugins, point_at, press_key, quad_at_row, repo_thread,
-    ringed_inside, role_of, row_top, run_child, run_program, run_shell, selected_of,
-    set_preference, shell, shows, thread_record, value_of, wait_until,
+    ringed_inside, role_of, row_top, run_child, run_hidden_child, run_program, run_shell,
+    selected_of, set_preference, shell, shows, thread_record, value_of, wait_until,
 };
 
 #[gpui_kit::test]
@@ -746,6 +746,79 @@ fn the_row_menu_asks_about_the_threads_nested_under_it(cx: &mut TestAppContext) 
     wait_until(cx, |cx| {
         thread_record(cx, &parent).archived_at.is_some()
             && thread_record(cx, &child).archived_at.is_some()
+    });
+}
+
+// The sidebar drops a hidden thread, so its visible child draws at the top level; archiving the
+// top parent still takes that child and must say so.
+#[gpui_kit::test]
+fn the_question_counts_a_visible_thread_under_a_hidden_one(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    set_preference(cx, "confirm-archive", serde_json::json!(true));
+    let parent = run_shell(cx);
+    click(cx, window, &format!("thread-{}", parent.0));
+    let hidden = run_hidden_child(cx, &parent);
+    let visible = run_child(cx, &hidden);
+    assert!(!shows(cx, window, &format!("thread-{}", hidden.0)));
+    assert!(shows(cx, window, &format!("thread-{}", visible.0)));
+
+    click(cx, window, &format!("thread-archive-{}", parent.0));
+    wait_until(cx, |cx| dialog_open(cx, window));
+    assert_eq!(
+        label(cx, window, "archive-children"),
+        "Also archives 1 child thread."
+    );
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        thread_record(cx, &parent).archived_at.is_some()
+            && thread_record(cx, &hidden).archived_at.is_some()
+            && thread_record(cx, &visible).archived_at.is_some()
+    });
+}
+
+// Restoring a child of an archived thread leaves it under that archived thread, out of the
+// sidebar's listing; the parent's question still counts it and the archive still takes it.
+#[gpui_kit::test]
+fn the_question_counts_a_visible_thread_under_an_archived_one(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    set_preference(cx, "confirm-archive", serde_json::json!(true));
+    let parent = run_shell(cx);
+    click(cx, window, &format!("thread-{}", parent.0));
+    let child = run_child(cx, &parent);
+    let grandchild = run_child(cx, &child);
+    click(cx, window, &format!("thread-archive-{}", child.0));
+    wait_until(cx, |cx| dialog_open(cx, window));
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        thread_record(cx, &child).archived_at.is_some()
+            && thread_record(cx, &grandchild).archived_at.is_some()
+    });
+    // The dialog's exit overlay covers the next frame for its quarter second.
+    cx.executor().advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    let restore = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Unarchive {
+                id: grandchild.clone(),
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(restore).unwrap();
+    cx.run_until_parked();
+    assert!(thread_record(cx, &grandchild).archived_at.is_none());
+    assert!(thread_record(cx, &child).archived_at.is_some());
+
+    click(cx, window, &format!("thread-archive-{}", parent.0));
+    wait_until(cx, |cx| dialog_open(cx, window));
+    assert_eq!(
+        label(cx, window, "archive-children"),
+        "Also archives 1 child thread."
+    );
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        thread_record(cx, &parent).archived_at.is_some()
+            && thread_record(cx, &grandchild).archived_at.is_some()
     });
 }
 

@@ -24,7 +24,7 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 111078
+ceiling 111079
 # Cost: setup script consent adds 316 product lines on top of the merged 110645 (110961): the setup script's consent card, the hash-bound answer, the start that refuses without one, and the script's truncation flag. `crates/core/src/environment/mod.rs` is listed at 607. Decision 385 records it.
 # Cost: plugin power grants add 114 product lines on top of the merged 110531 (110645): a granted program's env, its working folder and the kg refusal. Decision 384 records it.
 # Cost: the small cache caps add 120 product lines on top of the merged 110411 (110531): the diff cache's byte cap, the theme watcher's stat gate and the MCP line cap. Decision 383 records it.
@@ -115,4 +115,4 @@ crates/core/src/thread/acp/mod.rs 776
 # Cost: product Rust went from main's 108556 to 108647 (+91) with the chat fixes: one ticker for a transcript's live times, a step's or group's span counted to the workspace clock while it runs wherever the step sits, and the message column that sizes a bubble's words to the bubble. `crates/ui/src/kagan/chat.rs` is listed at 1007 and `crates/ui/src/kagan/chat/part.rs` at 884. Decision 369 records it.
 # Cost: the archive confirm and fast archive on top of main's 108647 (108805, +158). Decision 370 records it.
 # Cost: product Rust went from main's 110961 to 111056 (+95): the `--self` flag on the four thread commands and the refusal of an id that only KG_THREAD_ID filled, with the command line built to carry it and the one error reporter both refusals use. `crates/domain/src/op/thread.rs` is listed at 647. Decision 386 records it.
-# Cost: a parent's archive takes the threads nested under it: product Rust went from main's 111056 to 111078 (+22), the archive traversal in the domain and the store's archive query. Decision D-archivebug records it.
+# Cost: a parent's archive takes the threads nested under it: product Rust went from main's 111056 to 111079 (+23), the archive traversal in the domain and the store's archive query. Decision D-archivebug records it.

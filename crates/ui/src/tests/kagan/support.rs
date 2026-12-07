@@ -182,13 +182,22 @@ pub(in crate::tests) fn run_program(cx: &mut TestAppContext, program: &str) -> T
 
 /// A thread run under `parent`, shown in the sidebar under it.
 pub(in crate::tests) fn run_child(cx: &mut TestAppContext, parent: &ThreadId) -> ThreadId {
+    run_child_with(cx, parent, Visibility::Visible)
+}
+
+/// A thread run under `parent` that the sidebar never draws, as `kg thread run --visibility hidden`.
+pub(in crate::tests) fn run_hidden_child(cx: &mut TestAppContext, parent: &ThreadId) -> ThreadId {
+    run_child_with(cx, parent, Visibility::Hidden)
+}
+
+fn run_child_with(cx: &mut TestAppContext, parent: &ThreadId, visibility: Visibility) -> ThreadId {
     let run = Run {
         link: kg_domain::Link::Terminal,
         project_id: ProjectId("prj_kagan".into()),
         program: shell().into(),
         title: None,
         environment: EnvironmentSpec::Personal,
-        visibility: Some(Visibility::Visible),
+        visibility: Some(visibility),
         parent_thread_id: Some(parent.clone()),
         quiet: false,
         lifecycle_owner_thread_id: None,
