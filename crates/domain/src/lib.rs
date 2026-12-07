@@ -68,7 +68,7 @@ pub use record::{
     EnvironmentStatus, Found, GIT_SOURCE, IndexEntry, InteractionOption, Link, Listing, LogCounts,
     OptionRole, PendingInteraction, Plugin, PluginCommand, PluginLog, Project, ProjectKind,
     SavedPrompt, Section, Sidebar, Snippet, Thread, ThreadMark, ThreadStatus, Visibility,
-    archive_span, is_git_source, newest_first, order_sidebar_projects, owned_thread_ids,
+    archive_span, is_git_source, leaving_thread_ids, newest_first, order_sidebar_projects,
 };
 pub use text::{TITLE_MAX, unsafe_char};
 pub use theme::{

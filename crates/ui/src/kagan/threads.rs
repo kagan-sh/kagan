@@ -596,7 +596,10 @@ impl Kagan {
 // Unarchive fails while the owner is still archived, so the owner is listed first.
 pub(super) fn archived_with(threads: &[Thread], id: &ThreadId) -> Vec<ThreadId> {
     let mut ids = vec![id.clone()];
-    for owned in kg_domain::owned_thread_ids(threads, id).into_iter().skip(1) {
+    for owned in kg_domain::leaving_thread_ids(threads, id)
+        .into_iter()
+        .skip(1)
+    {
         if threads
             .iter()
             .find(|thread| thread.id == owned)

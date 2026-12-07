@@ -81,7 +81,7 @@ _Avoid_: Log entry, message (as a synonym)
 A unit of agent output inside a turn, such as a message, a tool call or a delegation, built from one or more events.
 
 **Parent thread**:
-The thread a thread is nested under in the sidebar. It changes nothing about lifetime.
+The thread a thread is nested under in the sidebar. Archiving it archives the threads nested under it; deleting it does not.
 
 **Child message**:
 A short `[kagan]` message kagan sends into a chat parent's own conversation when a child's turn ends, it asks the person, it fails, or its program exits; children that end within two seconds come as one message. A terminal parent is typed a line instead.

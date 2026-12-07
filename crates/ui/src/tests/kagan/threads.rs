@@ -16,8 +16,8 @@ use crate::tests::settings::page::saved;
 use super::{
     bounds_of, click, contrast, disabled, filled_with, focused_name, focused_of, highlighted_at,
     hover_to, label, open, open_with_plugins, point_at, press_key, quad_at_row, repo_thread,
-    ringed_inside, role_of, row_top, run_program, run_shell, selected_of, set_preference, shell,
-    shows, thread_record, value_of, wait_until,
+    ringed_inside, role_of, row_top, run_child, run_program, run_shell, selected_of,
+    set_preference, shell, shows, thread_record, value_of, wait_until,
 };
 
 #[gpui_kit::test]
@@ -662,6 +662,93 @@ fn archive_asks_about_the_child_threads_and_their_count(cx: &mut TestAppContext)
     wait_until(cx, |cx| thread_record(cx, &owner).archived_at.is_some());
 }
 
+// An agent makes a child with `kg thread run --parent-thread-id`: the sidebar nests it under
+// its parent, and it has no lifecycle owner.
+#[gpui_kit::test]
+fn archive_asks_about_the_threads_nested_under_it_and_undo_restores_them(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    set_preference(cx, "confirm-archive", serde_json::json!(true));
+    let parent = run_shell(cx);
+    click(cx, window, &format!("thread-{}", parent.0));
+    let first = run_child(cx, &parent);
+    let second = run_child(cx, &parent);
+    click(cx, window, &format!("thread-{}", parent.0));
+
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| dialog_open(cx, window));
+    assert_eq!(
+        label(cx, window, "archive-children"),
+        "Also archives 2 child threads."
+    );
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        thread_record(cx, &parent).archived_at.is_some()
+            && thread_record(cx, &first).archived_at.is_some()
+            && thread_record(cx, &second).archived_at.is_some()
+    });
+    // The dialog's exit overlay covers the toast for its quarter-second exit.
+    cx.executor().advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    click(cx, window, "toast-undo");
+    wait_until(cx, |cx| {
+        thread_record(cx, &parent).archived_at.is_none()
+            && thread_record(cx, &first).archived_at.is_none()
+            && thread_record(cx, &second).archived_at.is_none()
+    });
+}
+
+#[gpui_kit::test]
+fn the_row_archive_control_asks_about_the_threads_nested_under_it(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    set_preference(cx, "confirm-archive", serde_json::json!(true));
+    let keeper = run_shell(cx);
+    click(cx, window, &format!("thread-{}", keeper.0));
+    let parent = run_shell(cx);
+    click(cx, window, &format!("thread-{}", parent.0));
+    let child = run_child(cx, &parent);
+    click(cx, window, &format!("thread-{}", keeper.0));
+
+    click(cx, window, &format!("thread-archive-{}", parent.0));
+    wait_until(cx, |cx| dialog_open(cx, window));
+    assert_eq!(
+        label(cx, window, "archive-children"),
+        "Also archives 1 child thread."
+    );
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        thread_record(cx, &parent).archived_at.is_some()
+            && thread_record(cx, &child).archived_at.is_some()
+    });
+    assert_eq!(
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)),
+        Some(keeper),
+        "the question is about another row and leaves the shown thread alone"
+    );
+}
+
+#[gpui_kit::test]
+fn the_row_menu_asks_about_the_threads_nested_under_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    set_preference(cx, "confirm-archive", serde_json::json!(true));
+    let parent = run_shell(cx);
+    click(cx, window, &format!("thread-{}", parent.0));
+    let child = run_child(cx, &parent);
+    crate::tests::sidebar::layout::hover_row(cx, window, &format!("thread-{}", parent.0));
+    click(cx, window, &format!("thread-actions-{}", parent.0));
+    click(cx, window, "thread-archive");
+
+    wait_until(cx, |cx| dialog_open(cx, window));
+    assert_eq!(
+        label(cx, window, "archive-children"),
+        "Also archives 1 child thread."
+    );
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        thread_record(cx, &parent).archived_at.is_some()
+            && thread_record(cx, &child).archived_at.is_some()
+    });
+}
+
 #[gpui_kit::test]
 fn archive_cancel_keeps_the_parent_and_its_children(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -669,7 +756,6 @@ fn archive_cancel_keeps_the_parent_and_its_children(cx: &mut TestAppContext) {
     click(cx, window, &format!("thread-{}", owner.0));
     let child = run_owned(cx, &owner);
     click(cx, window, &format!("thread-{}", owner.0));
-
     cx.dispatch_action(window, ArchiveThread);
     wait_until(cx, |cx| dialog_open(cx, window));
     press_key(cx, window, "escape");
@@ -926,11 +1012,11 @@ fn space_ticks_the_archive_checkbox_and_enter_offers_the_archive(cx: &mut TestAp
     assert_eq!(saved(cx, "confirm-archive"), serde_json::json!(false));
 }
 
-// A parent thread and one thread that lives with it, with the parent shown.
+// A parent thread and one thread nested under it, with the parent shown.
 fn parent_with_child(cx: &mut TestAppContext, window: AnyWindowHandle) -> ThreadId {
     let owner = run_shell(cx);
     click(cx, window, &format!("thread-{}", owner.0));
-    let _child = run_owned(cx, &owner);
+    let _child = run_child(cx, &owner);
     click(cx, window, &format!("thread-{}", owner.0));
     owner
 }
