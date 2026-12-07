@@ -1,6 +1,7 @@
 main {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--space-md);
   padding: var(--space-lg);
 }
@@ -9,6 +10,10 @@ h1,
 .kagan-row,
 #note {
   margin: 0;
+}
+
+.kagan-row {
+  align-self: stretch;
 }
 
 #note {
