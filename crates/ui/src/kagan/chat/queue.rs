@@ -15,6 +15,7 @@ use kg_core::Workspace;
 use kg_domain::{Op, QueuedMessage, ThreadOp};
 
 use super::{ChatView, Editing};
+use crate::design::note::ComposerNote;
 use crate::kagan::controls::control;
 use crate::theme::{TypeScale as _, row_height};
 use crate::ui_observe::UiObserveExt as _;
@@ -204,7 +205,7 @@ impl ChatView {
         let text = self.prompt.read(cx).value().trim().to_owned();
         let attachments = self.attachments();
         if text.is_empty() && attachments.is_empty() {
-            self.notice = Some("Type a prompt or add a file.".into());
+            self.notice = Some(ComposerNote::hint("Type a prompt or add a file."));
             cx.notify();
             return;
         }
@@ -224,7 +225,7 @@ impl ChatView {
                         .update(cx, |prompt, cx| prompt.set_value("", window, cx));
                     this.clear_attachments(cx);
                 }
-                Err(error) => this.notice = Some(format!("{error}").into()),
+                Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
             },
         );
     }
@@ -241,7 +242,7 @@ impl ChatView {
             cx,
             |this, result, _, _| match result {
                 Ok(_) => this.notice = None,
-                Err(error) => this.notice = Some(format!("{error}").into()),
+                Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
             },
         );
     }
@@ -256,7 +257,7 @@ impl ChatView {
             cx,
             |this, result, _, _| match result {
                 Ok(_) => this.notice = None,
-                Err(error) => this.notice = Some(format!("{error}").into()),
+                Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
             },
         );
     }
@@ -313,7 +314,7 @@ impl ChatView {
             .find(|row| row.id == message)
             .is_some_and(|row| !row.attachments.is_empty());
         if text.is_empty() && !holds_files {
-            self.notice = Some("A message needs text or a file.".into());
+            self.notice = Some(ComposerNote::hint("A message needs text or a file."));
             cx.notify();
             return;
         }
@@ -331,7 +332,7 @@ impl ChatView {
                     this.editing = None;
                     cx.notify();
                 }
-                Err(error) => this.notice = Some(format!("{error}").into()),
+                Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
             },
         );
     }

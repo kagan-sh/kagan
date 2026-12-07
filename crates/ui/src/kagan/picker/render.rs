@@ -1,3 +1,4 @@
+use crate::design::choice::Chosen as _;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use gpui_kit::Focusable as _;
 use gpui_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
@@ -45,6 +46,7 @@ struct CardBody {
     name: String,
     label: String,
     caption: Option<(String, String)>,
+    selected: bool,
 }
 
 impl RenderOnce for CardBody {
@@ -87,6 +89,9 @@ impl RenderOnce for CardBody {
                             .child(text)
                     })),
             )
+            .child(crate::design::choice::slot(self.selected.then(|| {
+                crate::design::choice::check(format!("program-check-{}", self.key), cx)
+            })))
     }
 }
 
@@ -143,24 +148,8 @@ impl RenderOnce for ProgramCard {
                     .relative()
                     .rounded(cx.theme().radius_lg)
                     .border_1()
-                    .border_color(if self.selected {
-                        crate::theme::brand_color(cx)
-                    } else {
-                        cx.theme().border
-                    })
-                    .when(self.selected, |card| {
-                        // The chosen card's own bar, inside the corner so it reads as chosen, not
-                        // hovered.
-                        card.bg(cx.theme().secondary).child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .top(px(8.))
-                                .bottom(px(8.))
-                                .w(px(2.))
-                                .bg(crate::theme::brand_color(cx)),
-                        )
-                    })
+                    .border_color(cx.theme().border)
+                    .when(self.selected, |card| card.chosen(cx))
                     .on_click(move |_, window, cx| {
                         _ = picker.update(cx, |this, cx| this.select(index, window, cx));
                     })
@@ -170,11 +159,12 @@ impl RenderOnce for ProgramCard {
                         name,
                         label,
                         caption,
+                        selected: self.selected,
                     })
                     .children(actions),
             )
-            // Its own frame just outside the accent edge, so the chosen card keeps that edge
-            // while the grid has the keyboard.
+            // Its own frame just outside the card, so the quiet choice and the focus never read
+            // alike while the grid has the keyboard.
             .children(self.focused.then(|| {
                 div()
                     .absolute()

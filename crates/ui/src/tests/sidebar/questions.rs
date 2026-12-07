@@ -6,8 +6,8 @@ use kg_domain::{
 
 use crate::tests::app::picker::start_in_plain_folder;
 use crate::tests::kagan::{
-    chord, click, focused_of, open, press_key, repo_thread, run_shell, set_preference, shows,
-    value_of, wait_until,
+    chord, click, filled_with, focused_of, open, press_key, repo_thread, ringed_with, run_shell,
+    set_preference, shows, value_of, wait_until,
 };
 
 fn install_options() -> Vec<InteractionOption> {
@@ -868,6 +868,50 @@ fn the_ask_card_is_reachable_by_tab_and_its_header_collapses_it(cx: &mut TestApp
         focused_of(cx, window, &card),
         Some(true),
         "opening the card again did not give it the keyboard"
+    );
+}
+
+// The picked answer is the quiet choice: the row fills with `raised`, takes one `line` hairline
+// and a 16-point ink check, never the brand's ember.
+#[gpui_kit::test]
+fn the_picked_answer_is_a_quiet_choice(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let (ask, interaction) = ask_card(cx, &id, "Ship it?", yes_no(), false);
+    ask.detach();
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
+    });
+    focus_card(cx, window, &interaction);
+    press_key(cx, window, "1");
+    let yes = format!("ask-option-{interaction}-yes");
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-check-{interaction}-yes"))
+    });
+    let (raised, line, brand) = cx.update(|cx| {
+        use gpui_kit::component::ActiveTheme as _;
+        (
+            cx.theme().secondary,
+            cx.theme().border,
+            crate::theme::brand_color(cx),
+        )
+    });
+    assert!(
+        filled_with(cx, window, &yes, raised),
+        "the picked row fills with the raised token"
+    );
+    assert!(
+        ringed_with(cx, window, &yes, line),
+        "the picked row takes one line hairline"
+    );
+    assert!(
+        !filled_with(cx, window, &yes, brand),
+        "the pick is never drawn in the brand's ember"
+    );
+    assert!(
+        !shows(cx, window, &format!("ask-check-{interaction}-no")),
+        "a row nobody picked has no check"
     );
 }
 

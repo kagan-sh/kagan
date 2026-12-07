@@ -18,7 +18,8 @@ use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId};
 
 use super::Kagan;
 use super::ask_form::{self, Draft};
-use crate::theme::{SpaceStep, TypeScale as _, control_height, space};
+use crate::design::choice::Chosen as _;
+use crate::theme::{SpaceStep, TypeScale as _, control_height, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -364,7 +365,7 @@ fn row(spot: &Spot, chosen: bool, line: &Line, number: usize, cx: &mut App) -> A
     };
     let ask = spot.ask;
     let id = line.id;
-    h_flex()
+    let row = h_flex()
         .id(ElementId::Name(format!("ask-option-{ask}-{id}").into()))
         .w_full()
         .min_w_0()
@@ -373,7 +374,6 @@ fn row(spot: &Spot, chosen: bool, line: &Line, number: usize, cx: &mut App) -> A
         .px(px(space(SpaceStep::Sm, cx)))
         .py(px(space(SpaceStep::Xs, cx)))
         .rounded(cx.theme().radius)
-        .hover(|row| row.bg(cx.theme().list_hover))
         .on_click(move |_, window, cx| pick(window, cx))
         .ui_observe_as(Facts {
             role: Role::RadioButton,
@@ -382,24 +382,17 @@ fn row(spot: &Spot, chosen: bool, line: &Line, number: usize, cx: &mut App) -> A
         })
         .child(
             div()
-                .size(px(14.))
-                .mt(px(2.))
-                .rounded_full()
-                .border_1()
-                .border_color(if chosen {
-                    crate::theme::brand_color(cx)
+                .mt(px(fixed::GAP_TIGHT))
+                .child(crate::design::choice::slot(Some(if chosen {
+                    crate::design::choice::check(format!("ask-check-{ask}-{id}"), cx)
                 } else {
-                    cx.theme().muted_foreground
-                })
-                .when(chosen, |dot| {
-                    dot.child(
-                        div()
-                            .m(px(3.))
-                            .size(px(6.))
-                            .rounded_full()
-                            .bg(crate::theme::brand_color(cx)),
-                    )
-                }),
+                    div()
+                        .size(px(14.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(cx.theme().muted_foreground)
+                        .into_any_element()
+                }))),
         )
         .child(
             v_flex()
@@ -431,8 +424,13 @@ fn row(spot: &Spot, chosen: bool, line: &Line, number: usize, cx: &mut App) -> A
                 .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(number.to_string()),
-        )
-        .into_any_element()
+        );
+    if chosen {
+        row.chosen(cx).into_any_element()
+    } else {
+        row.hover(|row| row.bg(cx.theme().list_hover))
+            .into_any_element()
+    }
 }
 
 fn other_field(asked: &PendingInteraction, draft: &Draft, cx: &mut App) -> AnyElement {

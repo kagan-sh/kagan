@@ -50,6 +50,13 @@ fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
         "design-focus-width",
         "design-disabled-ink",
         "design-scrim",
+        "design-choice-row",
+        "design-choice-rest",
+        "design-choice-tile",
+        "design-choice-segment",
+        "design-note-hint",
+        "design-note-needs",
+        "design-note-failed",
     ] {
         assert!(drawn(cx, window, id), "{id} did not draw");
     }
@@ -78,6 +85,20 @@ fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
             format!("Palette {name}"),
             "{id} is not labelled with the theme file's name"
         );
+    }
+}
+
+// The gallery names each note's tone, so the three the composer draws are on the page a reviewer
+// checks the colours on.
+#[gpui_kit::test]
+fn the_gallery_names_the_three_note_tones(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    for (id, tone) in [
+        ("design-note-hint", "Hint"),
+        ("design-note-needs", "Needs"),
+        ("design-note-failed", "Failed"),
+    ] {
+        assert_eq!(label(cx, window, id), tone, "{id} does not say its tone");
     }
 }
 

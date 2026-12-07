@@ -2,9 +2,8 @@ use crate::theme::TypeScale as _;
 
 use gpui_kit::component::ThemeMode;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -15,6 +14,7 @@ use serde_json::json;
 
 use super::row::{Group, Row, group, row, save};
 use super::{ActivateItem, ITEM, Kagan};
+use crate::design::choice::Chosen as _;
 use crate::kagan::controls::{chosen, control};
 use crate::theme::{CatalogEntry, Density, Source, ThemeState, swatches};
 use crate::ui_observe::UiObserveExt as _;
@@ -39,7 +39,6 @@ pub(super) fn theme_group(window: &mut Window, cx: &mut App) -> Group {
 
 #[derive(Clone, Copy)]
 pub(super) struct CardLook {
-    accent: Hsla,
     line: Hsla,
     radius: Pixels,
     ring: Hsla,
@@ -58,7 +57,6 @@ pub(super) fn theme_cards(window: &mut Window, cx: &mut App) -> AnyElement {
     let catalog = state.catalog.clone();
     let theme = cx.theme();
     let look = CardLook {
-        accent: crate::theme::brand_color(cx),
         line: theme.border,
         radius: theme.radius,
         ring: theme.ring,
@@ -175,8 +173,9 @@ pub(super) fn theme_card(
         .p_2()
         .gap_2()
         .rounded(look.radius)
-        .border_2()
-        .border_color(if selected { look.accent } else { look.line })
+        .border_1()
+        .border_color(look.line)
+        .when(selected, |card| card.chosen(cx))
         .cursor_pointer()
         .child(
             h_flex()
@@ -187,7 +186,9 @@ pub(super) fn theme_card(
                         .gap_1()
                         .children(swatches(file, mode).map(|color| swatch(color, look.line))),
                 )
-                .children(selected.then(|| Icon::new(IconName::Check).text_color(look.accent))),
+                .child(crate::design::choice::slot(selected.then(|| {
+                    crate::design::choice::check(format!("theme-check-{id}"), cx)
+                }))),
         )
         .child(div().type_small(cx).child(file.name.clone()))
         .child(div().type_caption(cx).text_color(look.muted).child(source))

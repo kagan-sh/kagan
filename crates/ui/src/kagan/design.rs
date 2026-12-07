@@ -13,6 +13,8 @@ use kg_domain::Color;
 
 use super::Kagan;
 use super::screen::{Center, FocusReturn};
+use crate::design::choice::Chosen as _;
+use crate::design::note::ComposerNote;
 use crate::design::{self, FOCUS_WIDTH, SpaceScale as _, TypeScale as _, fixed, space};
 use crate::kagan::controls::{control, reported};
 use crate::ui_observe::UiObserveExt as _;
@@ -404,6 +406,112 @@ impl Page {
         )
     }
 
+    fn choice_section(cx: &mut Context<Self>) -> AnyElement {
+        let sample = |id: &'static str, label: &'static str, chosen: bool| {
+            let mut row = h_flex()
+                .min_h_row(cx)
+                .items_center()
+                .gap_sm(cx)
+                .px_sm(cx)
+                .rounded(cx.theme().radius)
+                .child(div().type_body(cx).child(label))
+                .child(div().flex_1())
+                .child(design::choice::slot(
+                    chosen.then(|| design::choice::check(format!("{id}-check"), cx)),
+                ));
+            if chosen {
+                row = row.chosen(cx);
+            }
+            control(
+                id,
+                Facts::label(label, if chosen { "chosen" } else { "at rest" }),
+                row,
+            )
+            .into_any_element()
+        };
+        let chosen_row = sample("design-choice-row", "Chosen row", true);
+        let rest_row = sample("design-choice-rest", "Row at rest", false);
+        let tile = {
+            let mut tile = v_flex()
+                .w(px(design::gallery::SWATCH))
+                .gap_sm(cx)
+                .p_xl(cx)
+                .rounded(cx.theme().radius)
+                .child(
+                    h_flex()
+                        .justify_between()
+                        .items_center()
+                        .child(div().type_body(cx).child("Tile"))
+                        .child(design::choice::slot(Some(design::choice::check(
+                            "design-choice-tile-check".to_owned(),
+                            cx,
+                        )))),
+                );
+            tile = tile.chosen(cx);
+            control(
+                "design-choice-tile",
+                Facts::label("Chosen tile", "chosen"),
+                tile,
+            )
+            .into_any_element()
+        };
+        let segment = {
+            let on = Button::new("design-choice-segment-on-control")
+                .small()
+                .label("Chosen");
+            let off = Button::new("design-choice-segment-off-control")
+                .small()
+                .label("Rest")
+                .outline();
+            control(
+                "design-choice-segment",
+                Facts::label("Chosen segment", "chosen"),
+                h_flex()
+                    .gap_sm(cx)
+                    .child(crate::kagan::controls::chosen(on, cx))
+                    .child(off),
+            )
+            .into_any_element()
+        };
+        section(
+            "design-choice",
+            "Selection",
+            v_flex()
+                .gap_sm(cx)
+                .child(chosen_row)
+                .child(rest_row)
+                .child(tile)
+                .child(segment),
+            cx,
+        )
+    }
+
+    fn note_section(cx: &mut Context<Self>) -> AnyElement {
+        let notes = [
+            (
+                "design-note-hint",
+                ComposerNote::hint("Type a prompt or add a file."),
+            ),
+            (
+                "design-note-needs",
+                ComposerNote::needs("OpenCode stopped (exit 1). Start it again to send."),
+            ),
+            (
+                "design-note-failed",
+                ComposerNote::failed("Could not attach notes.txt: it is a folder."),
+            ),
+        ];
+        let lines = notes.into_iter().map(|(id, note)| {
+            control(
+                id,
+                Facts::label(note.tone().word(), note.text()),
+                design::note::line(&format!("{id}-line"), &note, cx),
+            )
+            .into_any_element()
+        });
+        section("design-notes", "Notes", v_flex().children(lines), cx)
+    }
+
     fn tokens_section(cx: &mut Context<Self>) -> AnyElement {
         let sizes = [
             ("gap-tight", fixed::GAP_TIGHT),
@@ -521,6 +629,8 @@ impl Render for Page {
             .child(Self::space_section(cx))
             .child(Self::palette_section(cx))
             .child(self.buttons_section(cx))
+            .child(Self::choice_section(cx))
+            .child(Self::note_section(cx))
             .child(Self::tokens_section(cx));
         v_flex()
             .id("design-page")

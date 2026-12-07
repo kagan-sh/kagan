@@ -109,41 +109,49 @@ fn night_text_tokens_measure_at_least_4_5_to_1() {
 }
 
 #[test]
-fn the_commit_button_fills_with_the_theme_action() {
-    let night = catalog_file("night");
-    for mode in [ThemeMode::Light, ThemeMode::Dark] {
-        let p = palette(&night, mode);
-        let config = config(&night, mode, &Families::default());
-        let fill = p.action.unwrap_or(p.ink);
-        let label = p.bg;
-        assert_eq!(
-            config.colors.button_primary.as_deref(),
-            Some(fill.hex().as_str())
-        );
-        assert_eq!(
-            config.colors.button_primary_foreground.as_deref(),
-            Some(label.hex().as_str())
-        );
-        let ratio = contrast(label, fill);
-        assert!(
-            ratio >= 4.5,
-            "{mode:?}: the commit label on its fill is {ratio:.2}:1"
-        );
+fn every_built_in_theme_fills_the_commit_button_with_its_action() {
+    for entry in builtins() {
+        let file = entry.file.as_ref().expect("a built-in theme parses");
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let p = palette(file, mode);
+            let action = p
+                .action
+                .unwrap_or_else(|| panic!("{} has no action", entry.id));
+            let config = config(file, mode, &Families::default());
+            assert_eq!(
+                config.colors.button_primary.as_deref(),
+                Some(action.hex().as_str()),
+                "{} {mode:?}",
+                entry.id
+            );
+            assert_eq!(
+                config.colors.button_primary_foreground.as_deref(),
+                Some(p.primary_foreground.hex().as_str()),
+                "{} {mode:?}",
+                entry.id
+            );
+            let ratio = contrast(p.primary_foreground, action);
+            assert!(
+                ratio >= 4.5,
+                "{} {mode:?}: the commit label on its fill is {ratio:.2}:1",
+                entry.id
+            );
+        }
     }
-    let fjord = fjord();
-    let config = config(&fjord, ThemeMode::Dark, &Families::default());
-    assert_eq!(
-        config.colors.button_primary.as_deref(),
-        Some("#e5e9f0"),
-        "fjord keeps its ink commit button"
-    );
-    assert_eq!(
-        config.colors.button_primary_foreground.as_deref(),
-        Some("#22262f")
-    );
-    let p = palette(&fjord, ThemeMode::Dark);
-    let ratio = contrast(p.bg, p.action.unwrap_or(p.ink));
-    assert!(ratio >= 4.5, "fjord's commit label on ink is {ratio:.2}:1");
+}
+
+// A chosen row and a hovered row are different fills in every theme kagan ships, so a working
+// pointer never reads as a choice.
+#[test]
+fn a_hovered_row_and_a_chosen_row_differ_in_every_built_in_theme() {
+    for entry in builtins() {
+        let file = entry.file.as_ref().expect("a built-in theme parses");
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let p = palette(file, mode);
+            let hover = p.hover.unwrap_or(p.raised);
+            assert_ne!(hover, p.raised, "{} {mode:?}", entry.id);
+        }
+    }
 }
 
 #[test]

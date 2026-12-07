@@ -15,6 +15,7 @@ use gpui_kit::{
 use kg_domain::{PluginId, Program, ProgramSource};
 
 use super::Kagan;
+use crate::design::choice::Chosen as _;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -415,13 +416,13 @@ pub(super) fn text_width(
 }
 
 // A chosen choice among a short fixed set draws the "Run as" segment look, never the action fill,
-// so a choice cannot be mistaken for the one commit button.
+// so a choice cannot be mistaken for the one commit button. A check has no room in a segment, so
+// the semibold label carries the choice.
 pub(super) fn chosen(button: Button, cx: &App) -> Button {
     button
         .with_variant(ButtonVariant::Secondary)
-        .border_1()
-        .border_color(cx.theme().border)
         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+        .chosen(cx)
 }
 
 // The footer a confirm dialog opens on. The filled commit holds the keyboard, so its focus ring is

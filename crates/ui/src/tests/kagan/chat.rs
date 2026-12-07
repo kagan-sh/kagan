@@ -467,7 +467,7 @@ fn an_acp_thread_shows_its_transcript_and_prompt_box(cx: &mut TestAppContext) {
         "an empty stopped box says how it ended where the draft would be"
     );
     assert!(
-        !shows(cx, window, "chat-stopped"),
+        !shows(cx, window, "chat-note"),
         "the line shows only when a draft hides the hint"
     );
     assert!(!shows(cx, window, "ended"), "no second bar under the box");
@@ -2850,11 +2850,16 @@ fn a_stopped_box_with_a_draft_shows_how_it_ended_under_it(cx: &mut TestAppContex
         chat.update(cx, |chat, cx| chat.set_draft("one more".into(), window, cx));
     })
     .unwrap();
-    wait_until(cx, |cx| shows(cx, window, "chat-stopped"));
+    wait_until(cx, |cx| shows(cx, window, "chat-note"));
     assert_eq!(
-        value_of(cx, window, "chat-stopped").as_deref(),
+        value_of(cx, window, "chat-note").as_deref(),
         Some("OpenCode stopped (exit 1)."),
         "the draft hides the hint, so the line keeps the news"
+    );
+    assert_eq!(
+        label(cx, window, "chat-note"),
+        "Needs",
+        "how the run ended is a Need: the person must start it again"
     );
 }
 
@@ -3064,7 +3069,7 @@ fn an_archived_chat_offers_no_way_on(cx: &mut TestAppContext) {
         hint_of(cx, window, "chat-prompt").as_deref() == Some("This thread is archived")
     });
     assert!(
-        !shows(cx, window, "chat-stopped"),
+        !shows(cx, window, "chat-note"),
         "the archived box says it once, in its hint"
     );
     assert!(!shows(cx, window, "chat-start-again"));
@@ -3250,7 +3255,7 @@ fn a_mode_is_picked_from_the_keyboard_alone(cx: &mut TestAppContext) {
     // The seeded chat has no live agent to take the change, so the refusal naming Plan is the
     // proof the row was chosen rather than the card closed.
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text.contains("Could not change Mode to Plan"))
     });
     assert!(!shows(cx, window, "chat-option-mode-plan"));
@@ -3333,8 +3338,7 @@ fn a_risky_mode_picked_from_the_keyboard_hands_the_chip_back(cx: &mut TestAppCon
     );
     wait_until(cx, |cx| !dialog(cx, window));
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
-            .is_some_and(|text| text.contains("Could not change Mode"))
+        value_of(cx, window, "chat-note").is_some_and(|text| text.contains("Could not change Mode"))
     });
     assert_eq!(
         focused_name(cx, window).as_deref(),
@@ -3557,15 +3561,12 @@ fn a_risky_mode_asks_once_and_cancel_keeps_it(cx: &mut TestAppContext) {
     click(cx, window, "chat-option-mode-bypassPermissions");
     wait_until(cx, |cx| dialog(cx, window));
     assert!(
-        !shows(cx, window, "chat-notice"),
+        !shows(cx, window, "chat-note"),
         "a risky mode reaches the agent only after the person confirms"
     );
     cx.dispatch_action(window, gpui_kit::base::actions::Cancel);
     wait_until(cx, |cx| !dialog(cx, window));
-    assert!(
-        !shows(cx, window, "chat-notice"),
-        "cancel dispatches nothing"
-    );
+    assert!(!shows(cx, window, "chat-note"), "cancel dispatches nothing");
     assert_eq!(
         value_of(cx, window, "chat-option-mode").as_deref(),
         Some("Manual")
@@ -3581,9 +3582,9 @@ fn a_risky_mode_asks_once_and_cancel_keeps_it(cx: &mut TestAppContext) {
         window,
         gpui_kit::base::actions::Confirm { secondary: false },
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
+    wait_until(cx, |cx| shows(cx, window, "chat-note"));
     assert!(
-        value_of(cx, window, "chat-notice").is_some_and(|text| text
+        value_of(cx, window, "chat-note").is_some_and(|text| text
             .contains("Could not change Mode")
             && text.contains("not running")),
         "the confirmed mode is the one the agent is asked for"
@@ -3683,9 +3684,9 @@ fn choosing_another_mode_sends_it_and_a_refusal_stays_in_the_box(cx: &mut TestAp
     click(cx, window, "chat-option-mode");
     wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
     click(cx, window, "chat-option-mode-plan");
-    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
+    wait_until(cx, |cx| shows(cx, window, "chat-note"));
     assert!(
-        value_of(cx, window, "chat-notice").is_some_and(|text| text
+        value_of(cx, window, "chat-note").is_some_and(|text| text
             .contains("Could not change Mode")
             && text.contains("not running")),
         "a thread with no running agent says why the mode did not change"
@@ -3705,9 +3706,9 @@ fn choosing_a_model_names_it_in_the_refusal(cx: &mut TestAppContext) {
     click(cx, window, "chat-model-chip");
     wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-opus"));
     click(cx, window, "chat-option-row-model-opus");
-    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
+    wait_until(cx, |cx| shows(cx, window, "chat-note"));
     assert!(
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text.contains("Could not change Model to Opus 5.5")),
         "the refusal names the option and the value the person chose, not the mode"
     );
@@ -3948,7 +3949,7 @@ fn picking_an_effort_sends_it_and_leaves_the_popover_open(cx: &mut TestAppContex
     wait_until(cx, |cx| shows(cx, window, "chat-group-thought_level-low"));
     click(cx, window, "chat-group-thought_level-low");
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text.contains("Could not change Effort to Low"))
     });
     assert!(
@@ -3977,7 +3978,7 @@ fn kg_ui_opens_the_chip_and_picks_a_model(cx: &mut TestAppContext) {
         Ok(())
     );
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text.contains("Could not change Model to Sonnet 5.5"))
     });
 }
@@ -4024,7 +4025,7 @@ fn the_popover_searches_the_models_and_a_pick_closes_it(cx: &mut TestAppContext)
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text.contains("Could not change Model"))
     });
     assert!(
@@ -4372,7 +4373,7 @@ fn the_up_keys_keep_the_row_they_move_to_on_screen(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text.contains("Could not change Model to Model 14"))
     });
 }
@@ -4520,7 +4521,7 @@ fn a_thread_with_no_model_names_its_first_group_and_tabs_to_a_pill(cx: &mut Test
     press_key(cx, window, "tab");
     press_key(cx, window, "enter");
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text.contains("Could not change Effort to Low"))
     });
 }
@@ -4727,7 +4728,7 @@ fn an_off_and_on_group_is_a_row_with_a_switch_in_the_popover(cx: &mut TestAppCon
     );
     click(cx, window, "chat-toggle-fast_mode");
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text.contains("Could not change Fast mode to On"))
     });
 }
@@ -4765,15 +4766,12 @@ fn a_risky_switch_asks_once_before_it_turns_on(cx: &mut TestAppContext) {
     click(cx, window, "chat-option-mode");
     wait_until(cx, |cx| dialog(cx, window));
     assert!(
-        !shows(cx, window, "chat-notice"),
+        !shows(cx, window, "chat-note"),
         "a risky mode reaches the agent only after the person confirms"
     );
     cx.dispatch_action(window, gpui_kit::base::actions::Cancel);
     wait_until(cx, |cx| !dialog(cx, window));
-    assert!(
-        !shows(cx, window, "chat-notice"),
-        "cancel dispatches nothing"
-    );
+    assert!(!shows(cx, window, "chat-note"), "cancel dispatches nothing");
     assert_eq!(
         value_of(cx, window, "chat-option-mode").as_deref(),
         Some("Off"),
@@ -4786,9 +4784,9 @@ fn a_risky_switch_asks_once_before_it_turns_on(cx: &mut TestAppContext) {
         window,
         gpui_kit::base::actions::Confirm { secondary: false },
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
+    wait_until(cx, |cx| shows(cx, window, "chat-note"));
     assert!(
-        value_of(cx, window, "chat-notice").is_some_and(|text| text
+        value_of(cx, window, "chat-note").is_some_and(|text| text
             .contains("Could not change Mode")
             && text.contains("not running")),
         "the confirmed value is the one the agent is asked for"
@@ -4796,20 +4794,20 @@ fn a_risky_switch_asks_once_before_it_turns_on(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn send_is_quiet_until_there_is_something_to_say(cx: &mut TestAppContext) {
+fn send_is_a_line_ring_until_there_is_something_to_say(cx: &mut TestAppContext) {
     use gpui_kit::component::ActiveTheme as _;
     let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
     wait_until(cx, |cx| shows(cx, window, "chat-send"));
-    let (box_fill, quiet, ready) = cx.update(|cx| {
+    let (box_fill, ring, ready) = cx.update(|cx| {
         (
             cx.theme().secondary,
-            cx.theme().muted_foreground,
+            cx.theme().border,
             cx.theme().button_primary,
         )
     });
     assert!(
-        ringed_with(cx, window, "chat-send", quiet),
-        "an empty box keeps a quiet Send: a ring in the muted ink"
+        ringed_with(cx, window, "chat-send", ring),
+        "an empty box keeps a quiet Send: a 1-point line ring"
     );
     assert!(
         !filled_with(cx, window, "chat-send", box_fill),
@@ -4824,6 +4822,28 @@ fn send_is_quiet_until_there_is_something_to_say(cx: &mut TestAppContext) {
     cx.simulate_input(window, "hello");
     cx.run_until_parked();
     wait_until(cx, |cx| filled_with(cx, window, "chat-send", ready));
+}
+
+// One note in one tone: an empty send is a Hint, not a failure, and the first keystroke clears it
+// because it was about the box as it stood before the person typed.
+#[gpui_kit::test]
+fn an_empty_send_says_its_hint_once_and_typing_clears_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
+    wait_until(cx, |cx| shows(cx, window, "chat-send"));
+    click(cx, window, "chat-prompt");
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "chat-note"));
+    assert_eq!(label(cx, window, "chat-note"), "Hint");
+    assert_eq!(
+        value_of(cx, window, "chat-note").as_deref(),
+        Some("Type a prompt or add a file.")
+    );
+    cx.simulate_input(window, "h");
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, "chat-note"),
+        "the first keystroke cleared the note"
+    );
 }
 
 #[gpui_kit::test]
@@ -6115,7 +6135,7 @@ fn a_slash_lists_the_agents_commands_and_enter_picks_one(cx: &mut TestAppContext
         Some("What should it keep?"),
         "the command's own hint is the box's hint"
     );
-    assert!(shows(cx, window, "chat-command-hint"));
+    assert!(shows(cx, window, "chat-note"));
 }
 
 // A list longer than the card scrolls, so the pick never leaves the card it was chosen in.
@@ -6949,7 +6969,7 @@ fn a_file_over_the_limit_is_refused_with_its_size(cx: &mut TestAppContext) {
     click(cx, window, "chat-attach-files");
     cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
     cx.run_until_parked();
-    let notice = value_of(cx, window, "chat-notice").unwrap_or_default();
+    let notice = value_of(cx, window, "chat-note").unwrap_or_default();
     assert!(notice.contains("the limit is 8 MB"), "{notice}");
     assert!(!shows(cx, window, "chat-attach-item-0"));
 }
@@ -7004,9 +7024,10 @@ fn a_pasted_image_over_the_limit_is_refused_in_the_box(cx: &mut TestAppContext) 
     click(cx, window, "chat-prompt");
     press_key(cx, window, "secondary-v");
     cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
-    let notice = value_of(cx, window, "chat-notice").unwrap_or_default();
+    wait_until(cx, |cx| shows(cx, window, "chat-note"));
+    let notice = value_of(cx, window, "chat-note").unwrap_or_default();
     assert!(notice.contains("the limit is 8 MB"), "{notice}");
+    assert_eq!(label(cx, window, "chat-note"), "Failed");
     assert!(
         !shows(cx, window, "chat-attach-item-0"),
         "the box holds no copy of an image it refuses"
@@ -7351,9 +7372,9 @@ fn removing_a_file_clears_the_refusal(cx: &mut TestAppContext) {
     click(cx, window, "chat-attach-files");
     cx.simulate_path_prompt_response(move |_| Some(files.clone()));
     cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "chat-notice"));
+    wait_until(cx, |cx| shows(cx, window, "chat-note"));
     click(cx, window, "chat-attach-remove-0");
-    wait_until(cx, |cx| !shows(cx, window, "chat-notice"));
+    wait_until(cx, |cx| !shows(cx, window, "chat-note"));
 }
 
 #[gpui_kit::test]
@@ -7376,7 +7397,7 @@ fn saving_an_empty_waiting_message_says_it_needs_text_or_a_file(cx: &mut TestApp
     }
     click(cx, window, "chat-queue-save");
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text == "A message needs text or a file.")
     });
     assert_eq!(
@@ -7387,7 +7408,7 @@ fn saving_an_empty_waiting_message_says_it_needs_text_or_a_file(cx: &mut TestApp
     cx.simulate_keystrokes(window, "fixed");
     click(cx, window, "chat-queue-save");
     wait_until(cx, |cx| waiting(&id, cx) == ["fixed"]);
-    wait_until(cx, |cx| value_of(cx, window, "chat-notice").is_none());
+    wait_until(cx, |cx| value_of(cx, window, "chat-note").is_none());
     click(cx, window, "chat-queue-edit-1");
     wait_until(cx, |cx| shows(cx, window, "chat-queue-edit"));
     for _ in 0..5 {
@@ -7395,14 +7416,14 @@ fn saving_an_empty_waiting_message_says_it_needs_text_or_a_file(cx: &mut TestApp
     }
     click(cx, window, "chat-queue-save");
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-notice")
+        value_of(cx, window, "chat-note")
             .is_some_and(|text| text == "A message needs text or a file.")
     });
     click(cx, window, "chat-queue-cancel");
     wait_until(cx, |cx| !shows(cx, window, "chat-queue-edit"));
     click(cx, window, "chat-queue-delete-1");
     wait_until(cx, |cx| waiting(&id, cx).is_empty());
-    wait_until(cx, |cx| value_of(cx, window, "chat-notice").is_none());
+    wait_until(cx, |cx| value_of(cx, window, "chat-note").is_none());
 }
 
 #[gpui_kit::test]
@@ -7438,7 +7459,7 @@ fn the_eleventh_file_is_refused_by_count(cx: &mut TestAppContext) {
     click(cx, window, "chat-attach-files");
     cx.simulate_path_prompt_response(move |_| Some(files.clone()));
     cx.run_until_parked();
-    let notice = value_of(cx, window, "chat-notice").unwrap_or_default();
+    let notice = value_of(cx, window, "chat-note").unwrap_or_default();
     assert!(notice.contains("up to 10 files"), "{notice}");
     assert!(shows(cx, window, "chat-attach-item-9"));
     assert!(!shows(cx, window, "chat-attach-item-10"));

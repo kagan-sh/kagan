@@ -6,6 +6,9 @@ pub(crate) use crate::theme::{
     space, theme_summary, token_color,
 };
 
+pub(crate) mod choice;
+pub(crate) mod note;
+
 /// The gallery page's own columns: page geometry, not a theme size.
 pub(crate) mod gallery {
     /// A row's label column.
