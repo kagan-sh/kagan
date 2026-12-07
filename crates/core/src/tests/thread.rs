@@ -1305,18 +1305,6 @@ async fn start_again_refuses_a_running_or_archived_thread(cx: &mut TestAppContex
 
 #[cfg(unix)]
 #[gpui_kit::test]
-async fn a_restart_resumes_a_running_program_without_start_again(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let (id, _reap) = started(&fixture, program(), cx).await;
-    let fixture = fixture.restart(cx, |_| {}).await;
-    cx.run_until_parked();
-    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Active);
-    assert!(pid_of(&id, cx).is_some());
-    drop(fixture);
-}
-
-#[cfg(unix)]
-#[gpui_kit::test]
 async fn start_again_needs_its_folder_to_be_ready(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;

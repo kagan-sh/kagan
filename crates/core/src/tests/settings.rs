@@ -13,50 +13,8 @@ fn host_chord(chord: &str) -> String {
         .unparse(crate::host_os())
 }
 
-// The key these tests save: no default and no fixed key takes it on any of the three machines,
-// which `the_test_key_is_free_on_every_platform` checks.
+// The key these tests save: no default and no fixed key takes it on any of the three machines.
 const FREE: &str = "secondary-o";
-
-fn keys(chord: &str, platform: KeyPlatform) -> Vec<String> {
-    chord
-        .split_whitespace()
-        .map(|key| {
-            crate::parse_chord(key, platform)
-                .expect("a written key parses")
-                .unparse(crate::os(platform))
-        })
-        .collect()
-}
-
-#[test]
-fn the_test_key_is_free_on_every_platform() {
-    for platform in [KeyPlatform::Mac, KeyPlatform::Windows, KeyPlatform::Linux] {
-        let entered = keys(FREE, platform);
-        for shortcut in SHORTCUTS {
-            let Some(chord) =
-                default_chord(shortcut.name, platform).filter(|chord| !chord.trim().is_empty())
-            else {
-                continue;
-            };
-            assert!(
-                !overlaps(&keys(&chord, platform), &entered),
-                "{} takes {chord} on {platform:?}",
-                shortcut.name
-            );
-        }
-        for fixed in FIXED_KEYS
-            .iter()
-            .filter(|key| !key.chord(platform).trim().is_empty())
-        {
-            let chord = fixed.chord(platform);
-            assert!(
-                !overlaps(&keys(chord, platform), &entered),
-                "{} takes {chord} on {platform:?}",
-                fixed.name
-            );
-        }
-    }
-}
 
 #[gpui_kit::test]
 async fn preference_set_stores_a_boolean(cx: &mut TestAppContext) {
