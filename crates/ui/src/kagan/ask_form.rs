@@ -314,7 +314,7 @@ pub(super) fn fields(
                             format!("ask-field-error-{}-{}", asked.id.0, field.id()).into(),
                         ))
                         .ui_container()
-                        .type_small(cx)
+                        .type_caption(cx)
                         .text_color(cx.theme().danger)
                         .child(message.clone())
                 }))
@@ -324,7 +324,7 @@ pub(super) fn fields(
             div()
                 .id(ElementId::Name(format!("ask-error-{}", asked.id.0).into()))
                 .ui_container()
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().danger)
                 .child(message)
         }))
@@ -343,7 +343,7 @@ fn text_field(
         .gap_1()
         .child(
             div()
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(label.to_owned()),
         )
@@ -487,7 +487,7 @@ fn select_field(
         .gap_1()
         .child(
             div()
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(label.to_owned()),
         )

@@ -92,7 +92,7 @@ pub(super) fn message_view(
                 .ui_container()
                 .max_w(relative(0.8))
                 .bg(cx.theme().secondary)
-                .rounded(px(crate::theme::radius_lg(cx)))
+                .rounded(px(crate::theme::radius(cx)))
                 .px_3()
                 .py_2()
                 .child(
@@ -134,7 +134,7 @@ fn hover_actions(id: u64, at: Timestamp, text: String, cx: &mut App) -> AnyEleme
         .pl_2()
         .gap_2()
         .items_center()
-        .rounded(px(crate::theme::radius_sm(cx)))
+        .rounded(px(crate::theme::radius(cx)))
         .bg(cx.theme().secondary)
         .invisible()
         .group_hover("chat-message", gpui_kit::Styled::visible)
@@ -205,7 +205,7 @@ fn chip(index: usize, id: u64, name: &str, kind: &str, icon: IconName, cx: &App)
         .max_w(px(280.))
         .px_2()
         .h(px(crate::theme::control_height(cx)))
-        .rounded(px(crate::theme::radius_xs(cx)))
+        .rounded(px(crate::theme::radius(cx)))
         .bg(cx.theme().background)
         .child(Icon::new(icon).xsmall().text_color(muted))
         .child(
@@ -224,7 +224,7 @@ pub(super) fn notice_view(id: u64, text: &str, cx: &mut App) -> AnyElement {
     div()
         .id(work::named("notice", id))
         .ui_observe_as(Facts::label(text.to_owned(), text.to_owned()))
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(quiet_ink(cx))
         .child(
             SelectableText::new(

@@ -251,7 +251,7 @@ fn note(cx: &App, id: &'static str, text: &'static str) -> AnyElement {
         .ui_container()
         .aria_label(text)
         .py_2()
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()

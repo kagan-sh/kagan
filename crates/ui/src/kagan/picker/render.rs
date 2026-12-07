@@ -78,7 +78,7 @@ impl RenderOnce for CardBody {
                         div()
                             .id(id)
                             .ui_container()
-                            .type_small(cx)
+                            .type_caption(cx)
                             .text_color(cx.theme().muted_foreground)
                             .max_w_full()
                             .whitespace_nowrap()
@@ -141,7 +141,7 @@ impl RenderOnce for ProgramCard {
                     .h(px(CARD_HEIGHT))
                     .items_center()
                     .relative()
-                    .rounded(cx.theme().radius_lg)
+                    .rounded(cx.theme().radius)
                     .border_1()
                     .border_color(if self.selected {
                         crate::theme::brand_color(cx)
@@ -184,7 +184,7 @@ impl RenderOnce for ProgramCard {
                     .bottom(px(-RING))
                     .border_2()
                     .border_color(cx.theme().ring)
-                    .rounded(cx.theme().radius_lg + px(RING))
+                    .rounded(cx.theme().radius + px(RING))
             }))
     }
 }
@@ -220,7 +220,7 @@ fn custom_toggle(open: bool, window: &mut Window, cx: &mut Context<Picker>) -> A
                             Icon::new(gpui_kit::assets::IconName::SquareTerminal)
                                 .with_size(px(14.)),
                         )
-                        .child(div().type_small(cx).child(label)),
+                        .child(div().type_caption(cx).child(label)),
                 )
                 .on_click(dispatch(crate::kagan::ToggleCustomCommand)),
         ))
@@ -275,7 +275,7 @@ impl Picker {
                 div()
                     .id("program-caption")
                     .ui_container()
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(muted)
                     .aria_label("Program")
                     .child("Program"),

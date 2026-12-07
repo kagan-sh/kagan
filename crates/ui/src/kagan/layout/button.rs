@@ -79,7 +79,7 @@ impl Kagan {
                 div()
                     .id("right-sidebar-waiting")
                     .ui_container()
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(crate::theme::Tone::Needs.color(cx))
                     .child(waiting.to_string()),
             )
@@ -91,7 +91,7 @@ impl Kagan {
                 div()
                     .id("right-sidebar-changes")
                     .ui_observe_as(Facts::label("Changed files", format!("{changed} changed")))
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(cx.theme().muted_foreground)
                     .child(format!("{changed} changed")),
             )

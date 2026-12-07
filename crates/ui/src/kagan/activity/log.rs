@@ -22,7 +22,7 @@ pub(super) fn strip_log(rows: Vec<(u64, SharedString)>, cx: &App) -> impl IntoEl
                 .ui_container()
                 .flex_none()
                 .h(px(ROW))
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child("Nothing has happened yet.")
                 .into_any_element(),
@@ -38,7 +38,7 @@ pub(super) fn strip_log(rows: Vec<(u64, SharedString)>, cx: &App) -> impl IntoEl
                     .h(px(ROW))
                     .min_w_0()
                     .items_center()
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(cx.theme().muted_foreground)
                     .child(div().min_w_0().text_ellipsis().child(line))
                     .into_any_element()

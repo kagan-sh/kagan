@@ -65,7 +65,7 @@ impl Kagan {
                     ..Facts::button(shown.clone())
                 })
                 .flex_none()
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(shown)
         });
@@ -93,7 +93,7 @@ impl Kagan {
             .items_center()
             .gap_3()
             .px_3()
-            .type_small(cx)
+            .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
             .child(head)
             .child(
@@ -190,7 +190,7 @@ fn update_part(focus: &FocusHandle, cx: &Context<Kagan>) -> Option<AnyElement> {
             div()
                 .id("activity-update")
                 .ui_container()
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(text)
                 .into_any_element(),

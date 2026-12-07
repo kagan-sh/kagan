@@ -19,7 +19,7 @@ pub(super) fn status(
         .id(ElementId::Name(format!("shortcut-{id}").into()))
         .ui_container()
         .aria_label(label)
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(muted)
         .child(text)
 }

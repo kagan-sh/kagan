@@ -7,7 +7,7 @@ use gpui_kit::{
     ParentElement as _, SharedString, Styled as _, div, linear_color_stop, linear_gradient, px,
 };
 
-use crate::theme::{SpaceStep, radius_sm, row_height, space};
+use crate::theme::{SpaceStep, radius, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 
 /// The room the action's fade takes at the row's end.
@@ -90,7 +90,7 @@ impl Row {
             .gap(px(space(SpaceStep::Sm, cx)))
             .flex()
             .items_center()
-            .rounded(px(radius_sm(cx)))
+            .rounded(px(radius(cx)))
             .bg(fill)
             .when(!self.selected, move |row| {
                 row.hover(move |line| line.bg(hover))

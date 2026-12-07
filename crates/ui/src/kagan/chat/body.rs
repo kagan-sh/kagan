@@ -216,7 +216,7 @@ pub(super) fn plan_body(row: u64, entries: &[PlanEntry], cx: &mut App) -> impl I
             ),
         };
         let mut text = div()
-            .type_small(cx)
+            .type_caption(cx)
             .text_color(cx.theme().foreground)
             .child(entry.text.clone());
         if entry.status == PlanStatus::Completed {
@@ -282,7 +282,7 @@ fn args(
         .map(|(key, value)| {
             h_flex()
                 .gap(px(6.))
-                .type_small(cx)
+                .type_caption(cx)
                 .font_family(mono.clone())
                 .child(
                     div()

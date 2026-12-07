@@ -57,20 +57,8 @@ pub(crate) fn space(step: SpaceStep, cx: &App) -> f32 {
     })
 }
 
-pub(crate) fn radius_xs(cx: &App) -> f32 {
-    f32::from(look(cx).radius.xs)
-}
-
-pub(crate) fn radius_sm(cx: &App) -> f32 {
-    f32::from(look(cx).radius.sm)
-}
-
-pub(crate) fn radius_md(cx: &App) -> f32 {
-    f32::from(look(cx).radius.md)
-}
-
-pub(crate) fn radius_lg(cx: &App) -> f32 {
-    f32::from(look(cx).radius.lg)
+pub(crate) fn radius(cx: &App) -> f32 {
+    f32::from(look(cx).radius.radius)
 }
 
 pub(crate) fn type_title(cx: &App) -> f32 {
@@ -81,12 +69,12 @@ pub(crate) fn type_body(cx: &App) -> f32 {
     f32::from(look(cx).type_sizes.body)
 }
 
-pub(crate) fn type_small(cx: &App) -> f32 {
-    f32::from(look(cx).type_sizes.small)
-}
-
 pub(crate) fn type_caption(cx: &App) -> f32 {
     f32::from(look(cx).type_sizes.caption)
+}
+
+pub(crate) fn type_display(cx: &App) -> f32 {
+    f32::from(look(cx).type_sizes.display)
 }
 
 pub(crate) fn type_mono(cx: &App) -> f32 {
@@ -127,16 +115,16 @@ pub(crate) trait TypeScale: Styled {
         self.text_size(px(type_title(cx)))
     }
 
-    fn type_small(self, cx: &App) -> Self {
-        self.text_size(px(type_small(cx)))
-    }
-
     fn type_caption(self, cx: &App) -> Self {
         self.text_size(px(type_caption(cx)))
     }
 
     fn type_body(self, cx: &App) -> Self {
         self.text_size(px(type_body(cx)))
+    }
+
+    fn type_display(self, cx: &App) -> Self {
+        self.text_size(px(type_display(cx)))
     }
 }
 
@@ -174,6 +162,11 @@ impl<E: Styled> SpaceScale for E {}
 /// The palette the window paints with, for the one page that shows every token.
 pub(crate) fn palette_tokens(cx: &App) -> kg_domain::Palette {
     ThemeState::global(cx).read(cx).palette.clone()
+}
+
+/// The window ground behind the lifted page and the thread list.
+pub(crate) fn sky(cx: &App) -> Hsla {
+    token_color(ThemeState::global(cx).read(cx).palette.sky())
 }
 
 /// The live theme's name, the mode it resolved to, and the chosen density.

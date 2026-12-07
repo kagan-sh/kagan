@@ -136,7 +136,7 @@ impl Kagan {
                 div()
                     .id("title-caption")
                     .ui_container()
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(muted)
                     .aria_label("Title")
                     .child("Title"),
@@ -301,7 +301,7 @@ impl Kagan {
                     div()
                         .id("run-as-caption")
                         .ui_container()
-                        .type_small(cx)
+                        .type_caption(cx)
                         .text_color(cx.theme().muted_foreground)
                         .aria_label("Run as")
                         .child("Run as"),

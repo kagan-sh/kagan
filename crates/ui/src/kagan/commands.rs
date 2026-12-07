@@ -137,7 +137,7 @@ pub(super) fn rail_button(window: &mut Window, cx: &mut App) -> impl IntoElement
         },
         IconButton::new("command-list-open-button", IconName::Search, "Command list")
             .tooltip(tip)
-            .rounded(crate::theme::radius_xs(cx))
+            .rounded(crate::theme::radius(cx))
             .focus(&focus)
             .on_click(|_, _, cx| {
                 super::window::dispatch(WindowOp::CommandList, cx);
@@ -161,7 +161,7 @@ pub(super) fn welcome_hints(cx: &App) -> AnyElement {
     h_flex()
         .id("welcome-keys")
         .ui_observe_as(Facts::label("Welcome keys", text.clone()))
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()
@@ -531,7 +531,7 @@ fn commands(
                 ))
                 .items_center()
                 .gap(px(6.))
-                .child(div().type_small(cx).text_color(muted).child("This list"))
+                .child(div().type_caption(cx).text_color(muted).child("This list"))
                 .children(keys.map(Kbd::new))
                 .into_any_element();
             design::overlay::footer(Some(trailing), fade, cx)
@@ -616,7 +616,9 @@ pub(super) fn key_item(
                                 .when(off.is_some(), |row| row.text_color(muted))
                                 .child(label.clone()),
                         )
-                        .children(off.map(|off| div().type_small(cx).text_color(muted).child(off))),
+                        .children(
+                            off.map(|off| div().type_caption(cx).text_color(muted).child(off)),
+                        ),
                 )
                 .child(
                     h_flex()

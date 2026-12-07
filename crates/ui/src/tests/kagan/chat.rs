@@ -6266,7 +6266,7 @@ fn mono_width(cx: &mut TestAppContext, window: AnyWindowHandle, text: &str) -> f
             underline: None,
             strikethrough: None,
         };
-        let size = gpui_kit::px(crate::theme::type_small(cx));
+        let size = gpui_kit::px(crate::theme::type_caption(cx));
         window
             .text_system()
             .shape_line(gpui_kit::SharedString::from(text), size, &[run], None)

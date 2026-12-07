@@ -80,7 +80,7 @@ pub(super) fn view(
                 .child(div().type_title(cx).font_semibold().child("Shortcut sheet"))
                 .child(
                     div()
-                        .type_small(cx)
+                        .type_caption(cx)
                         .text_color(cx.theme().muted_foreground)
                         .child("Every key that has one, grouped by where it applies."),
                 )

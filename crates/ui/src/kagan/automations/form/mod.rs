@@ -540,7 +540,7 @@ fn pair(
 
 fn caption(text: &str, cx: &gpui_kit::App) -> impl IntoElement {
     div()
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .child(text.to_owned())
 }

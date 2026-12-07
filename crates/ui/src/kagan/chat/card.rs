@@ -151,7 +151,7 @@ fn detail(
                     .rounded(cx.theme().radius)
                     .bg(cx.theme().input)
                     .font_family(mono)
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(cx.theme().foreground)
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .child(title),

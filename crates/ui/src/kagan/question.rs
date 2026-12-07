@@ -172,7 +172,7 @@ fn body(
         .ui_container()
         .p(px(space(SpaceStep::Md, cx)))
         .gap(px(space(SpaceStep::Sm, cx)))
-        .rounded(px(crate::theme::radius_lg(cx)))
+        .rounded(px(crate::theme::radius(cx)))
         .border_1()
         .border_color(cx.theme().warning)
         .bg(cx.theme().muted)
@@ -321,7 +321,7 @@ fn parts(question: &Question, cx: &App) -> Vec<AnyElement> {
             div()
                 .id(id("approval-source"))
                 .ui_observe_as(Facts::label("Where it comes from", source.clone()))
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(muted)
                 .child(source.clone())
                 .into_any_element(),
@@ -339,7 +339,7 @@ fn parts(question: &Question, cx: &App) -> Vec<AnyElement> {
                     hint: Some(full.clone().into()),
                     ..Facts::label("Folder", shown.clone())
                 })
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(muted)
                 .child(shown)
                 .into_any_element(),
@@ -353,7 +353,7 @@ fn parts(question: &Question, cx: &App) -> Vec<AnyElement> {
                     "Powers",
                     "No extra powers: it cannot run programs or read your other files, but it can read its own files and store data.",
                 ))
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(muted)
                 .child("No extra powers: it cannot run programs or read your other files, but it can read its own files and store data.")
                 .into_any_element(),
@@ -364,7 +364,7 @@ fn parts(question: &Question, cx: &App) -> Vec<AnyElement> {
                 h_flex()
                     .id(id(&format!("approval-power-{index}")))
                     .ui_observe_as(Facts::label("Power", power.clone()))
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(muted)
                     .items_start()
                     .child(div().w(px(space(SpaceStep::Sm, cx))).child("•"))
@@ -378,7 +378,7 @@ fn parts(question: &Question, cx: &App) -> Vec<AnyElement> {
             div()
                 .id(id("approval-caution"))
                 .ui_observe_as(Facts::label("Caution", caution.clone()))
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(crate::theme::Tone::Needs.color(cx))
                 .child(caution.clone())
                 .into_any_element(),

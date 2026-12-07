@@ -658,7 +658,7 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
         (card_height - 56.).abs() < 0.5,
         "a program card is {card_height} high, not 56"
     );
-    assert_eq!(cx.update(|cx| cx.theme().radius_lg), px(12.));
+    assert_eq!(cx.update(|cx| cx.theme().radius), px(12.));
     for (left, right) in [
         ("folder-project-button", "folder-worktree-button"),
         ("run-as-terminal-segment", "run-as-chat-segment"),

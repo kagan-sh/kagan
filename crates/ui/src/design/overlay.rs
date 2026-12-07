@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 
 use super::{SpaceStep, TypeScale as _, scrim, space};
-use crate::theme::radius_lg;
+use crate::theme::radius;
 use crate::ui_observe::UiObserveExt as _;
 
 /// The card's one width, narrow enough for the centre column to sit under it.
@@ -22,7 +22,7 @@ pub(crate) fn card(id: &'static str, cx: &App) -> gpui_kit::Stateful<gpui_kit::D
         .w(px(WIDTH))
         .h_auto()
         .bg(cx.theme().popover)
-        .rounded(px(radius_lg(cx)))
+        .rounded(px(radius(cx)))
         .border_1()
         .border_color(cx.theme().border)
 }
@@ -89,7 +89,7 @@ pub(crate) fn footer(trailing: Option<AnyElement>, fade: Fade, cx: &App) -> AnyE
         })
         .child(
             div()
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child("Escape closes"),
         );

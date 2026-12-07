@@ -78,7 +78,7 @@ impl Kagan {
                     .gap_1()
                     .child(
                         div()
-                            .type_small(cx)
+                            .type_caption(cx)
                             .text_color(cx.theme().muted_foreground)
                             .child(thread),
                     )

@@ -21,7 +21,7 @@ use kg_domain::{
 
 use super::controls::control;
 use crate::kagan::picker::mark::command_mark;
-use crate::theme::{SpaceStep, Tone, TypeScale as _, radius_xs, space};
+use crate::theme::{SpaceStep, Tone, TypeScale as _, radius, space};
 use crate::ui_registry::Facts;
 
 const FRESH_FOR: Duration = Duration::from_secs(120);
@@ -174,19 +174,19 @@ fn panel(usage: &Entity<Usage>, cx: &mut App) -> AnyElement {
     let Some(view) = view else {
         let text = failure.unwrap_or_else(|| "Loading usage…".to_owned());
         return body
-            .child(div().type_small(cx).child(text))
+            .child(div().type_caption(cx).child(text))
             .child(refresh_row(usage))
             .into_any_element();
     };
     if !view.enabled {
         return body
-            .child(div().type_small(cx).child("Provider usage is off."))
+            .child(div().type_caption(cx).child("Provider usage is off."))
             .into_any_element();
     }
     if view.accounts.is_empty() {
         body = body.child(
             div()
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child("No signed-in providers found."),
         );
@@ -263,7 +263,7 @@ fn account_block(
             .text_color(muted),
     );
     heading = heading.child(
-        div().type_small(cx).child(
+        div().type_caption(cx).child(
             account
                 .email
                 .clone()
@@ -367,7 +367,7 @@ fn window_row(
         reason = "a percentage is exact in f32"
     )]
     let fraction = (window.percent / 100.0) as f32;
-    let radius = px(radius_xs(cx));
+    let radius = px(radius(cx));
     let track = cx.theme().secondary;
     h_flex()
         .id(ElementId::Name(format!("usage-window-{index}").into()))

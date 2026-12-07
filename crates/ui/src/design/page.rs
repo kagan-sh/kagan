@@ -193,7 +193,7 @@ impl RenderOnce for PageHeader {
                     .child(title),
             )
             .when_some(subtitle, |column, subtitle| {
-                column.child(div().type_small(cx).text_color(muted).child(subtitle))
+                column.child(div().type_caption(cx).text_color(muted).child(subtitle))
             });
         h_flex()
             .id(ElementId::Name(format!("{id}-row").into()))
@@ -272,7 +272,7 @@ impl RenderOnce for Empty {
                     .id(ElementId::Name(format!("{}-line", self.id).into()))
                     .ui_container()
                     .aria_label(self.line)
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(muted)
                     .text_center()
                     .max_w(px(fixed::EMPTY_LINE))

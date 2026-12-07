@@ -52,6 +52,9 @@ impl<'de> Deserialize<'de> for Color {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Palette {
     pub bg: Color,
+    /// The window ground behind the lifted page and the thread list. A theme without it uses `bg`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky: Option<Color>,
     pub surface: Color,
     pub raised: Color,
     pub ink: Color,
@@ -79,6 +82,12 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// The window ground behind the lifted page. A theme without `sky` uses `bg`.
+    #[must_use]
+    pub fn sky(&self) -> Color {
+        self.sky.unwrap_or(self.bg)
+    }
+
     /// The terminal colors. A theme without them keeps the xterm colors that programs expect.
     #[must_use]
     pub fn terminal(&self) -> TerminalColors {
@@ -130,35 +139,29 @@ impl Default for Space {
     }
 }
 
-/// The four corner radii of the window, in pixels.
+/// The one corner radius of the window, in pixels: every surface and control, except pills and
+/// round marks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct Radius {
-    pub xs: u16,
-    pub sm: u16,
-    pub md: u16,
-    pub lg: u16,
+    pub radius: u16,
 }
 
 impl Default for Radius {
     fn default() -> Self {
-        Self {
-            xs: 6,
-            sm: 8,
-            md: 8,
-            lg: 12,
-        }
+        Self { radius: 8 }
     }
 }
 
-/// The five text sizes of the window, in pixels.
+/// The text sizes of the window, in pixels: a caption, body text, a title, and the one display
+/// size the welcome moment draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct TypeSizes {
     pub caption: u16,
-    pub small: u16,
     pub body: u16,
     pub title: u16,
+    pub display: u16,
     pub mono: u16,
 }
 
@@ -166,9 +169,9 @@ impl Default for TypeSizes {
     fn default() -> Self {
         Self {
             caption: 11,
-            small: 12,
             body: 13,
             title: 15,
+            display: 28,
             mono: 12,
         }
     }
@@ -356,19 +359,14 @@ fn check_look(look: &Look) -> Result<(), ThemeFileError> {
     ] {
         in_range(field, value, 0..=64)?;
     }
-    for (field, value) in [
-        ("radius.xs", look.radius.xs),
-        ("radius.sm", look.radius.sm),
-        ("radius.md", look.radius.md),
-        ("radius.lg", look.radius.lg),
-    ] {
+    for (field, value) in [("radius.radius", look.radius.radius)] {
         in_range(field, value, 0..=32)?;
     }
     for (field, value) in [
         ("type.caption", look.type_sizes.caption),
-        ("type.small", look.type_sizes.small),
         ("type.body", look.type_sizes.body),
         ("type.title", look.type_sizes.title),
+        ("type.display", look.type_sizes.display),
         ("type.mono", look.type_sizes.mono),
     ] {
         in_range(field, value, 8..=48)?;

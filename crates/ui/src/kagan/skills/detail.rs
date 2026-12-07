@@ -50,7 +50,7 @@ fn breadcrumb(name: &str, cx: &Context<Page>) -> impl IntoElement {
     h_flex()
         .min_w_0()
         .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .child(
             div()
@@ -102,7 +102,7 @@ fn title(page: &Page, shown: &Shown, editable: bool, cx: &mut Context<Page>) -> 
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
-                        .type_small(cx)
+                        .type_caption(cx)
                         .text_color(cx.theme().muted_foreground)
                         .child(source_line),
                 ),
@@ -257,7 +257,7 @@ fn frontmatter(shown: &Shown, cx: &Context<Page>) -> impl IntoElement {
     }
     v_flex()
         .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
-        .child(div().type_small(cx).child("SKILL.md"))
+        .child(div().type_caption(cx).child("SKILL.md"))
         .child(
             v_flex()
                 .border_1()
@@ -271,7 +271,7 @@ fn frontmatter(shown: &Shown, cx: &Context<Page>) -> impl IntoElement {
                         .child(
                             div()
                                 .w(gpui_kit::px(space(SpaceStep::Xl, cx) * 6.))
-                                .type_small(cx)
+                                .type_caption(cx)
                                 .text_color(cx.theme().muted_foreground)
                                 .child(key),
                         )
@@ -282,7 +282,7 @@ fn frontmatter(shown: &Shown, cx: &Context<Page>) -> impl IntoElement {
                                 ))
                                 .flex_1()
                                 .min_w_0()
-                                .type_small(cx)
+                                .type_caption(cx)
                                 .ui_observe_as(Facts {
                                     role: Role::Status,
                                     ..Facts::button(value.clone())
@@ -326,14 +326,14 @@ fn files(shown: &Shown, cx: &Context<Page>) -> impl IntoElement {
         .collect();
     v_flex()
         .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
-        .child(div().type_small(cx).child("Files"))
+        .child(div().type_caption(cx).child("Files"))
         .children(names.into_iter().enumerate().map(|(index, name)| {
             div()
                 .id(("skills-file", index))
                 .flex()
                 .items_center()
                 .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(Icon::new(IconName::FileText).small())
                 .child(name)

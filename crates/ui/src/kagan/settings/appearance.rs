@@ -104,7 +104,7 @@ pub(super) fn theme_cards(window: &mut Window, cx: &mut App) -> AnyElement {
                 .id("theme-error")
                 .ui_container()
                 .aria_label(SharedString::from(error.clone()))
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(look.danger)
                 .child(error),
         );
@@ -189,7 +189,7 @@ pub(super) fn theme_card(
                 )
                 .children(selected.then(|| Icon::new(IconName::Check).text_color(look.accent))),
         )
-        .child(div().type_small(cx).child(file.name.clone()))
+        .child(div().type_caption(cx).child(file.name.clone()))
         .child(div().type_caption(cx).text_color(look.muted).child(source))
         .on_click(move |_, _, cx| save_theme(clicked.clone(), cx));
     let focused = focus.is_focused(window);
@@ -240,7 +240,7 @@ pub(super) fn broken_card(id: &str, problem: &str, look: CardLook, cx: &App) -> 
                 .rounded(look.radius)
                 .border_2()
                 .border_color(look.line)
-                .child(div().type_small(cx).child(id.to_owned()))
+                .child(div().type_caption(cx).child(id.to_owned()))
                 .child(
                     div()
                         .type_caption(cx)

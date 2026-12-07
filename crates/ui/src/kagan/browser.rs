@@ -330,7 +330,7 @@ impl Kagan {
                     role: Role::Label,
                     ..Facts::button(note.clone())
                 })
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().danger)
                 .child(note)
         });
@@ -351,7 +351,7 @@ impl Kagan {
                         role: Role::Label,
                         ..Facts::button(HINT)
                     })
-                    .type_small(cx)
+                    .type_caption(cx)
                     .child(HINT)
                     .into_any_element(),
             })
@@ -376,7 +376,7 @@ impl Kagan {
                         role: Role::Label,
                         ..Facts::button(text.clone())
                     })
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(cx.theme().muted_foreground)
                     .child(text),
             )
@@ -412,7 +412,7 @@ impl Kagan {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .type_small(cx)
+                            .type_caption(cx)
                             .text_color(cx.theme().muted_foreground)
                             .child(format!("Driven by {thread}")),
                     )
@@ -431,7 +431,7 @@ impl Kagan {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .type_small(cx)
+                            .type_caption(cx)
                             .text_color(cx.theme().muted_foreground)
                             .child(url.clone()),
                     )

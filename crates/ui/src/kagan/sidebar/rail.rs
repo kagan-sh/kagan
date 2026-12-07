@@ -20,7 +20,7 @@ use kg_domain::{PluginId, RailAction, Thread};
 use crate::kagan::surface::{self, OpenSurface};
 
 use crate::kagan::controls::{control, reported, tip};
-use crate::theme::{SpaceStep, Tone, fixed, radius_xs, space};
+use crate::theme::{SpaceStep, Tone, fixed, radius, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -104,7 +104,7 @@ pub(super) fn gear(
     let button = IconButton::new("settings-gear-button", IconName::Settings, "Settings")
         .tooltip(tip.clone())
         .selected(active)
-        .rounded(radius_xs(cx))
+        .rounded(radius(cx))
         .focus(&focus)
         .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::Settings)));
     crate::kagan::controls::reported(
@@ -200,7 +200,7 @@ pub(super) fn rail_tool(
             )
             .tooltip(title.clone())
             .selected(selected)
-            .rounded(radius_xs(cx))
+            .rounded(radius(cx))
             .tab_stop(false)
             .on_click(cx.listener(move |_, _, _, cx| {
                 cx.emit(surface_event(page, selected, &action));
@@ -304,7 +304,7 @@ fn skills_row(active: bool, focus: &FocusHandle, cx: &mut Context<Sidebar>) -> i
             IconButton::new("skills-rail-button", IconName::BookOpen, "Skills")
                 .tooltip(tip("Skills", &OpenSkills, cx))
                 .selected(active)
-                .rounded(radius_xs(cx))
+                .rounded(radius(cx))
                 .tab_stop(false)
                 .on_click(cx.listener(move |_, _, window, cx| {
                     window.focus(&click_focus, cx);
@@ -339,7 +339,7 @@ fn automations_row(
             )
             .tooltip(tip("Automations", &crate::kagan::OpenAutomations, cx))
             .selected(active)
-            .rounded(radius_xs(cx))
+            .rounded(radius(cx))
             .focus(&focus)
             .tab_stop(false)
             .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::Automations))),
@@ -394,7 +394,7 @@ pub(super) fn threads_home(
             )
             .tooltip(tip("Threads", &Threads, cx))
             .selected(current)
-            .rounded(radius_xs(cx))
+            .rounded(radius(cx))
             .focus(&focus)
             .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::Threads))),
         ))
@@ -424,7 +424,7 @@ pub(super) fn manage_row(manage_focus: FocusHandle, cx: &mut Context<Sidebar>) -
                 "Manage plugins",
             )
             .tooltip(tip("Manage plugins", &ManagePlugins, cx))
-            .rounded(radius_xs(cx))
+            .rounded(radius(cx))
             .tab_stop(false)
             .on_click(cx.listener(move |_, _, window, cx| {
                 window.focus(&manage_focus, cx);

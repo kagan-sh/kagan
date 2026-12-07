@@ -113,7 +113,7 @@ pub(super) fn row_element(
                     .id(ElementId::Name(format!("{}-note", row.id).into()))
                     .ui_container()
                     .aria_label(row.note.clone())
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(muted)
                     .child(note),
             )

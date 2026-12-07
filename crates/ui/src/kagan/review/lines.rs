@@ -64,7 +64,7 @@ impl Kagan {
             .items_center()
             .bg(cx.theme().secondary.opacity(0.5))
             .hover(|row| row.bg(cx.theme().secondary))
-            .type_small(cx)
+            .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
             .child(
                 h_flex().w(GUTTER).flex_none().justify_center().child(

@@ -246,7 +246,7 @@ fn add_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
     let slot = div()
         .id("plugin-index-error")
         .h(px(20.))
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(cx.theme().danger)
         .children(error.clone());
     let slot = match error {

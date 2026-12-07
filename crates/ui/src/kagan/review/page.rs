@@ -116,7 +116,7 @@ impl Kagan {
                 h_flex()
                     .pb_2()
                     .gap_2()
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(cx.theme().muted_foreground)
                     .child(div().flex_none().child(files_label(count)))
                     .child(counts(added, removed, cx))

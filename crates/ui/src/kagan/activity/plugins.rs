@@ -31,7 +31,7 @@ pub(super) fn plugin_item(item: StatusItem, focus: Option<&FocusHandle>, cx: &Ap
                 .min_w_0()
                 .max_w(px(PLUGIN_ITEM_MAX / 2.))
                 .text_ellipsis()
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(item.title.clone()),
         )
@@ -39,7 +39,7 @@ pub(super) fn plugin_item(item: StatusItem, focus: Option<&FocusHandle>, cx: &Ap
             div()
                 .min_w_0()
                 .text_ellipsis()
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(color)
                 .child(item.text.clone()),
         );
@@ -131,7 +131,7 @@ pub(super) fn more_part(hidden: &[String], cx: &App) -> Option<AnyElement> {
                 selected: None,
             })
             .flex_none()
-            .type_small(cx)
+            .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             .child(format!("+{count}"))

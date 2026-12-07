@@ -615,7 +615,7 @@ fn row(
                         )
                         .child(
                             div()
-                                .type_small(cx)
+                                .type_caption(cx)
                                 .text_color(muted)
                                 .whitespace_nowrap()
                                 .text_ellipsis()
@@ -845,7 +845,7 @@ fn field_label(id: &'static str, text: &'static str, cx: &App) -> AnyElement {
     div()
         .id(id)
         .ui_observe_as(Facts::label(text, text))
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()

@@ -12,7 +12,7 @@ use super::Kagan;
 use super::pages::set_flag;
 use super::row::{Group, Row, group, row, save, switch};
 use crate::kagan::controls::{chosen, control};
-use crate::theme::radius_md;
+use crate::theme::radius;
 use crate::ui_registry::Facts;
 
 pub(super) fn setup_guide_group(cx: &mut Context<Kagan>) -> Group {
@@ -56,7 +56,7 @@ pub(super) fn branch_group(kagan: &Kagan, cx: &App) -> Group {
         Input::new(&input).small().w(px(220.)),
     );
     let field = div()
-        .rounded(px(radius_md(cx)))
+        .rounded(px(radius(cx)))
         .when(!valid, |frame| frame.border_1().border_color(danger))
         .child(field.into_any_element());
     let mut prefix = row(

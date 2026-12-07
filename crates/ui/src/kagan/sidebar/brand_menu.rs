@@ -75,7 +75,7 @@ pub(super) fn button(sidebar: &Sidebar, cx: &mut Context<Sidebar>) -> impl IntoE
             IconButton::new("kagan-menu-button", crate::brand::mark_icon(), "kagan")
                 .tooltip("kagan")
                 .selected(menu.is_some())
-                .rounded(crate::theme::radius_xs(cx))
+                .rounded(crate::theme::radius(cx))
                 .tab_stop(false)
                 .on_click(cx.listener(|this, _, window, cx| this.open_brand_menu(window, cx))),
         )

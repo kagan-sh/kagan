@@ -135,8 +135,14 @@ impl Render for Variables {
                 .w_full()
                 .gap_2()
                 .items_center()
-                .child(div().flex_1().min_w_0().type_small(cx).child(name.clone()))
-                .child(div().type_small(cx).text_color(muted).child("Set"))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .type_caption(cx)
+                        .child(name.clone()),
+                )
+                .child(div().type_caption(cx).text_color(muted).child("Set"))
                 .child(control(
                     format!("env-remove-{name}"),
                     Facts::button("Remove"),
@@ -186,7 +192,7 @@ impl Render for Variables {
             )
             .children(self.note.clone().map(|note| {
                 div()
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(cx.theme().danger)
                     .child(note)
             }))

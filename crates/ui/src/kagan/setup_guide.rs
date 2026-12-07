@@ -202,7 +202,7 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
                             )
                             .child(
                                 div()
-                                    .type_small(cx)
+                                    .type_caption(cx)
                                     .text_color(cx.theme().muted_foreground)
                                     .child(format!("{finished} of {STEPS} done")),
                             ),
@@ -251,7 +251,7 @@ fn step(
     } else {
         div()
             .w(gpui_kit::px(14.))
-            .type_small(cx)
+            .type_caption(cx)
             .text_color(muted)
             .child(format!("{}", index + 1))
             .into_any_element()
@@ -260,7 +260,7 @@ fn step(
         div()
             .id(format!("setup-guide-done-{}", index + 1))
             .ui_container()
-            .type_small(cx)
+            .type_caption(cx)
             .text_color(muted)
             .child("Done")
             .into_any_element()
@@ -300,7 +300,7 @@ fn step(
         .child(div().child(title.to_owned()))
         .child(
             div()
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(muted)
                 .child(note.to_owned()),
         );

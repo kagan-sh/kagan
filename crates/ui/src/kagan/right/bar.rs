@@ -10,7 +10,7 @@ use gpui_kit::{
 use kg_core::Workspace;
 use kg_domain::{Op, SurfaceOp};
 
-use crate::theme::{SpaceStep, radius_md, space};
+use crate::theme::{SpaceStep, radius, space};
 
 use super::tabs::{self, CloseTab};
 use super::{ActivatePanelHeader, BUILT_IN, Fill, Tab, plugin_body};
@@ -305,7 +305,7 @@ fn overflow_button(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
         .track_focus(&focus)
         .tab_stop(true)
         .key_context("PanelHeader")
-        .rounded(px(radius_md(cx)))
+        .rounded(px(radius(cx)))
         .focus(|add| add.border_1().border_color(cx.theme().ring))
         .on_action(cx.listener(|this, _: &ActivatePanelHeader, window, cx| {
             this.open_right_overflow(window, cx);
@@ -354,7 +354,7 @@ fn plus_button(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
         .track_focus(&focus)
         .tab_stop(true)
         .key_context("PanelHeader")
-        .rounded(px(radius_md(cx)))
+        .rounded(px(radius(cx)))
         .focus(|add| add.border_1().border_color(cx.theme().ring))
         .on_action(cx.listener(|this, _: &ActivatePanelHeader, window, cx| {
             this.open_right_menu(window, cx);
