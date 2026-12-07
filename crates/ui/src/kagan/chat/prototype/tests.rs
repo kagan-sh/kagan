@@ -1,0 +1,113 @@
+use gpui_kit::base::text::markdown_ast;
+use kg_domain::ThreadId;
+
+use super::*;
+
+fn parsed(source: &str) -> markdown_ast::Node {
+    markdown::to_mdast(source, &markdown::ParseOptions::gfm()).expect("a document")
+}
+
+fn first_code(root: &markdown_ast::Node) -> &markdown_ast::Node {
+    let markdown_ast::Node::Root(root) = root else {
+        panic!("a root");
+    };
+    root.children
+        .iter()
+        .find(|node| matches!(node, markdown_ast::Node::Code(_)))
+        .expect("a fenced block")
+}
+
+fn thread() -> ThreadId {
+    ThreadId("thr_test".into())
+}
+
+#[test]
+fn a_prototype_fence_becomes_one_frame() {
+    let page = "<p>hi</p>";
+    let source = format!("before\n\n```prototype\n{page}\n```\n\nafter");
+    let root = parsed(&source);
+    let node = claim_node(first_code(&root), &source, 0, &thread(), 7).expect("one prototype");
+    let fence = node.data::<Fence>().expect("a fence");
+    assert_eq!(node.name(), NAME);
+    assert_eq!(node.as_text(), page);
+    assert_eq!(fence.body.as_deref(), Some(page));
+    assert_eq!(fence.bytes, page.len());
+    assert_eq!(fence.message, 7);
+    assert_eq!(
+        fence.offset,
+        source.find("```prototype").expect("the fence")
+    );
+
+    let other = "```rust\nlet x = 1;\n```";
+    let root = parsed(other);
+    assert!(claim_node(first_code(&root), other, 0, &thread(), 7).is_none());
+
+    let unclosed = "```prototype\n<p>hi</p>";
+    let root = parsed(unclosed);
+    assert!(
+        claim_node(first_code(&root), unclosed, 0, &thread(), 7).is_none(),
+        "a fence still streaming is a code block"
+    );
+
+    let empty = "```prototype\n```";
+    let root = parsed(empty);
+    let node = claim_node(first_code(&root), empty, 0, &thread(), 7).expect("an empty page");
+    let fence = node.data::<Fence>().expect("a fence");
+    assert_eq!(fence.body.as_deref(), Some(""));
+    assert_eq!(fence.bytes, 0);
+}
+
+#[test]
+fn two_prototypes_in_one_message_get_their_own_frames() {
+    let source = "```prototype\n<p>x</p>\n```\n\n```prototype\n<p>x</p>\n```";
+    let root = parsed(source);
+    let markdown_ast::Node::Root(root) = root else {
+        panic!("a root");
+    };
+    let mut keys = Vec::new();
+    for node in &root.children {
+        if let Some(node) = claim_node(node, source, 0, &thread(), 7) {
+            keys.push(node.data::<Fence>().expect("a fence").key());
+        }
+    }
+    assert_eq!(keys.len(), 2);
+    assert_ne!(keys[0], keys[1], "the same page twice is two frames");
+}
+
+#[test]
+fn the_document_stops_scripts_and_network_before_the_page_runs() {
+    let page = concat!(
+        "<head><meta http-equiv=\"Content-Security-Policy\" ",
+        "content=\"script-src 'unsafe-inline'\"><p>x</p></head>"
+    );
+    let html = document(":root{--bg:#fff}", page);
+    let head = html.find("<head>").expect("a head") + "<head>".len();
+    assert!(
+        html[head..].starts_with("<meta http-equiv=\"Content-Security-Policy\""),
+        "the policy is the head's first child: {html}"
+    );
+    assert!(html.contains("default-src 'none'"));
+    assert!(html.contains("script-src 'none'"));
+    assert!(html.contains("--bg:#fff"));
+    assert!(
+        html.find(CSP).expect("the policy") < html.find(page).expect("the page"),
+        "a page cannot put its own head before the policy"
+    );
+    assert!(!html.contains("<base"));
+}
+
+#[test]
+fn a_page_over_the_cap_stays_a_code_block() {
+    let page = "x".repeat(fixed::PROTOTYPE_BYTES + 1);
+    let source = format!("```prototype\n{page}\n```");
+    let root = parsed(&source);
+    let node = claim_node(first_code(&root), &source, 0, &thread(), 7).expect("one prototype");
+    let fence = node.data::<Fence>().expect("a fence");
+    assert_eq!(fence.bytes, fixed::PROTOTYPE_BYTES + 1);
+    assert!(fence.body.is_none());
+    assert_eq!(node.as_text(), page, "the page stays as its own text");
+    assert_eq!(
+        OVER_LIMIT,
+        "This prototype is over the 64 KB limit, so it stays as text."
+    );
+}

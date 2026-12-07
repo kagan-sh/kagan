@@ -19,6 +19,12 @@ pub(crate) mod fixed {
     pub(crate) const TRAFFIC_LIGHT_INSET: f32 = 80.;
     /// A field or a button in a form.
     pub(crate) const FORM_CONTROL_HEIGHT: f32 = 32.;
+    /// A prototype's page in a message: a small page the person scrolls inside.
+    pub(crate) const PROTOTYPE_HEIGHT: f32 = 360.;
+    /// The most HTML one prototype fence may hold, and the number its sentence names.
+    pub(crate) const PROTOTYPE_BYTES: usize = 64 * 1024;
+    /// Live prototype frames held per window, oldest dropped past this.
+    pub(crate) const PROTOTYPE_WARM: usize = 3;
 }
 
 /// The ring a focused control draws, in pixels.

@@ -26,6 +26,7 @@ mod paint;
 mod panels;
 mod plugin_browser;
 mod plugins;
+mod prototype;
 mod remove;
 mod review;
 mod review_comments;
