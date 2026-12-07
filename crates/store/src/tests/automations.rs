@@ -32,7 +32,7 @@ fn saved(time: AutomationTime) -> Automation {
 
 #[test]
 fn an_automation_keeps_its_environment_options_and_runs_and_goes_with_its_project() {
-    let store = store();
+    let mut store = store();
     let automation = saved(AutomationTime::Every { minutes: 15 });
     store.insert_automation(&automation).unwrap();
     store
@@ -71,7 +71,7 @@ fn an_automation_keeps_its_environment_options_and_runs_and_goes_with_its_projec
 
 #[test]
 fn a_manual_run_does_not_move_the_next_run() {
-    let store = store();
+    let mut store = store();
     let automation = saved(AutomationTime::Daily { hour: 9, minute: 0 });
     store.insert_automation(&automation).unwrap();
     store
@@ -145,10 +145,10 @@ fn only_unpaused_automations_that_are_due_are_loaded() {
 // failing automation; a run that did not fail breaks the row, and a resume starts a new streak.
 #[test]
 fn the_failure_streak_is_the_last_three_runs_since_the_last_resume() {
-    let store = store();
+    let mut store = store();
     let automation = saved(AutomationTime::Every { minutes: 15 });
     store.insert_automation(&automation).unwrap();
-    let run = |n: i64, status: ThreadStatus| {
+    let mut run = |n: i64, status: ThreadStatus| {
         let id = format!("thr_{n}");
         store.put_thread(&thread(&id, n)).unwrap();
         store
@@ -188,7 +188,7 @@ fn the_failure_streak_is_the_last_three_runs_since_the_last_resume() {
 
 #[test]
 fn a_failed_start_is_kept_until_a_run_starts() {
-    let store = store();
+    let mut store = store();
     let automation = saved(AutomationTime::Every { minutes: 15 });
     store.insert_automation(&automation).unwrap();
     store
@@ -219,7 +219,7 @@ fn a_failed_start_is_kept_until_a_run_starts() {
 
 #[test]
 fn an_automation_reads_only_its_last_ten_runs() {
-    let store = store();
+    let mut store = store();
     let automation = saved(AutomationTime::Every { minutes: 15 });
     store.insert_automation(&automation).unwrap();
     for minute in 1..=12 {

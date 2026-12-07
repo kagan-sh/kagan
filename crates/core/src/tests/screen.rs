@@ -504,7 +504,7 @@ async fn a_late_save_after_start_again_cannot_replace_the_new_run(cx: &mut TestA
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(50));
         cx.run_until_parked();
-        let store = kg_store::Store::open(&path).unwrap();
+        let mut store = kg_store::Store::open(&path).unwrap();
         let current = store
             .screens()
             .unwrap()
