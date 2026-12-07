@@ -119,6 +119,7 @@ fn left_running(record: &Thread, resume: &BTreeSet<ThreadId>) -> bool {
 }
 
 /// Who hears that the turn a quit left open has ended.
+#[derive(Clone, Copy)]
 enum Tell {
     /// The parent: the thread's program starts again, or it stays idle, so only its turn stopped.
     Parent,
