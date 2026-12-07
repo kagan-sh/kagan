@@ -1196,6 +1196,36 @@ fn threads_output_reads_scrollback_plain_text(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_granted_program_runs_in_a_project_folder_and_not_outside(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (name, args) = shell();
+    let _plugin = forwarding(cx, json!({ "run": [{ "program": name }] }));
+    let project = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .project(&ProjectId("prj_test".into()))
+            .expect("the seeded project")
+            .read(cx)
+            .record()
+            .path
+            .clone()
+    });
+    let output = forward(
+        cx,
+        "process",
+        "run",
+        &json!([name, args, { "cwd": project }]),
+    )
+    .unwrap();
+    assert_eq!(output["exitCode"], 0);
+    let refused = forward(cx, "process", "run", &json!([name, args, { "cwd": "/" }])).unwrap_err();
+    assert!(
+        refused.contains("not the plugin's folder or a project folder"),
+        "{refused}"
+    );
+}
+
+#[gpui_kit::test]
 fn process_run_times_out(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (name, _) = shell();

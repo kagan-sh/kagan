@@ -336,7 +336,7 @@ fn a_grant_grows_only_when_it_asks_for_more() {
     assert_eq!(
         more.lines(),
         vec![
-            "runs gh",
+            "runs gh with your files and this app's access",
             "talks to api.github.com (GET, POST)",
             "writes to your clipboard",
             "reads a folder you choose (Notes)",
@@ -477,7 +477,7 @@ fn program_environment_grants_can_shrink_but_cannot_grow() {
         approved
             .lines()
             .iter()
-            .any(|line| line == "runs git with your environment")
+            .any(|line| line == "runs git with your environment, your files and this app's access")
     );
 }
 
@@ -710,4 +710,14 @@ fn a_status_command_must_be_an_always_command_the_plugin_declares() {
     std::fs::write(dir.path().join(crate::manifest::FILE), value.to_string()).unwrap();
     let changed = Grant::of(&read_manifest(dir.path()).unwrap(), dir.path());
     assert!(!changed.within(&grant), "a changed command asks again");
+}
+
+#[test]
+fn a_grant_of_kg_is_refused() {
+    let dir = plugin_dir();
+    let mut value = sample_manifest();
+    value["powers"]["run"] = json!([{ "program": "kg" }]);
+    std::fs::write(dir.path().join(crate::manifest::FILE), value.to_string()).unwrap();
+    let error = read_manifest(dir.path()).unwrap_err().to_string();
+    assert!(error.contains("kg cannot be granted"), "{error}");
 }

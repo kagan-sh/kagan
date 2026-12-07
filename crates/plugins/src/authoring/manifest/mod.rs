@@ -12,9 +12,9 @@ mod roots;
 mod settings;
 pub(crate) use settings::schema_failure;
 
-pub(crate) use fetch::{Area, Env, Fetch, FetchError, FetchKind, LOCAL_FETCH_CAP, Powers};
 #[cfg(test)]
-pub(crate) use fetch::{Method, Program};
+pub(crate) use fetch::Method;
+pub(crate) use fetch::{Area, Env, Fetch, FetchError, FetchKind, LOCAL_FETCH_CAP, Powers, Program};
 pub(crate) use grant::Grant;
 pub(crate) use roots::{ReadRootError, inside, read_root};
 pub(crate) use settings::Settings;
@@ -86,6 +86,8 @@ pub(crate) enum Error {
     EventsArea,
     #[error("run program must be a name on PATH")]
     RunProgram,
+    #[error("kg cannot be granted: a plugin reaches kagan through the host, not its command line")]
+    KgProgram,
     #[error("at most {0} local fetch entries")]
     LocalFetch(usize),
     #[error("{0}")]
@@ -470,6 +472,11 @@ impl Manifest {
         for program in &self.powers.run {
             if program.program.is_empty() || Path::new(&program.program).components().count() != 1 {
                 return Err(Error::RunProgram);
+            }
+            if program.program.eq_ignore_ascii_case("kg")
+                || program.program.eq_ignore_ascii_case("kg.exe")
+            {
+                return Err(Error::KgProgram);
             }
         }
         Ok(())

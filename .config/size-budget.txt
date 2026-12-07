@@ -24,7 +24,8 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 110531
+ceiling 110645
+# Cost: plugin power grants add 114 product lines on top of the merged 110531 (110645): a granted program's env, its working folder and the kg refusal. Decision 384 records it.
 # Cost: the small cache caps add 120 product lines on top of the merged 110411 (110531): the diff cache's byte cap, the theme watcher's stat gate and the MCP line cap. Decision 383 records it.
 # Cost: the terminal history budget adds 15 product lines on top of the merged 110396 (110411): the cell budget is set before the resize, on whichever grid holds the history, so a full-screen program does not escape it. Decision 382 records it.
 # Cost: the socket mode and caps add 93 product lines on top of the merged 110303 (110396): the socket is 0600, its folder under the data folder is checked, and connections and their requests are capped. `crates/kg/src/socket.rs` is listed at 665. Decision 381 records it.
@@ -50,6 +51,7 @@ crates/ui/src/kagan/chat/attach.rs 867
 crates/ui/src/kagan/chat/mode.rs 709
 crates/ui/src/kagan/threads.rs 637
 crates/kg/src/socket.rs 665
+crates/plugins/src/authoring/manifest/mod.rs 603
 crates/ui/src/kagan/ask_card.rs 662
 crates/ui/src/kagan/shown.rs 616
 crates/ui/src/kagan/commands.rs 646
