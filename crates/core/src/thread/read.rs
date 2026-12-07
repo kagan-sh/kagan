@@ -420,7 +420,7 @@ pub(super) async fn metadata(
         .await
 }
 
-/// How much of a thread's log to read.
+// How much of a thread's log to read.
 pub(super) struct Log {
     pub(super) after_seq: Option<u64>,
     pub(super) limit: Option<u32>,

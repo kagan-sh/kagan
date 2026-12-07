@@ -69,7 +69,7 @@ async fn a_timeout_returns_no_event(cx: &mut TestAppContext) {
 async fn events_read_takes_one_kind_and_the_thread_prefix(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let project = fixture.project.clone();
-    let fixture = fixture
+    fixture
         .restart(cx, move |store| {
             let record = idle_thread("thr_kind", project);
             store.put_thread(&record).unwrap();
@@ -92,7 +92,6 @@ async fn events_read_takes_one_kind_and_the_thread_prefix(cx: &mut TestAppContex
                 .unwrap();
         })
         .await;
-    let _ = &fixture;
     let OpResult::Events(events) = op(
         Op::Thread(ThreadOp::Events {
             id: ThreadId("thr_kind".into()),
