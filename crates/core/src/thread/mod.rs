@@ -258,15 +258,19 @@ pub(crate) async fn dispatch_thread(
         ThreadOp::Events {
             id,
             after_seq,
+            before_seq,
             limit,
             order,
             kind,
+            all,
         } => {
             let log = read::Log {
                 after_seq,
+                before_seq,
                 limit,
                 order,
                 kind,
+                all,
             };
             read::events(this, database, id, log, cx).await
         }

@@ -4,6 +4,7 @@ use kg_domain::{EventKind, Order, Role, Timestamp, TurnOutcome};
 use serde_json::json;
 
 use super::{id, store, thread};
+use crate::store::SeqRange;
 
 #[test]
 fn last_started_is_the_newest_started_event() {
@@ -122,18 +123,18 @@ fn events_number_per_thread_and_read_back() {
     assert_eq!(other[0].seq, 1);
 
     let all = store
-        .events_after(&id("thr_1"), None, None, Order::Asc, None)
+        .events(&id("thr_1"), SeqRange::ALL, None, Order::Asc, None)
         .unwrap();
     assert_eq!(all, [first, second.clone()].concat());
     assert_eq!(
         store
-            .events_after(&id("thr_1"), None, Some(1), Order::Desc, None)
+            .events(&id("thr_1"), SeqRange::ALL, Some(1), Order::Desc, None)
             .unwrap(),
         second
     );
     assert_eq!(
         store
-            .events_after(&id("thr_1"), Some(1), None, Order::Asc, None)
+            .events(&id("thr_1"), SeqRange::after(1), None, Order::Asc, None)
             .unwrap(),
         all[1..]
     );
@@ -196,14 +197,20 @@ fn rewind_keeps_the_log_append_only_and_never_resurrects_discarded_turns() {
         )
         .unwrap();
     let events = store
-        .events_after(&thread.id, None, None, kg_domain::Order::Asc, None)
+        .events(&thread.id, SeqRange::ALL, None, kg_domain::Order::Asc, None)
         .unwrap();
     assert_eq!(
         events.iter().map(|event| event.seq).collect::<Vec<_>>(),
         [1, 7]
     );
     let newest = store
-        .events_after(&thread.id, Some(1), Some(1), kg_domain::Order::Desc, None)
+        .events(
+            &thread.id,
+            SeqRange::after(1),
+            Some(1),
+            kg_domain::Order::Desc,
+            None,
+        )
         .unwrap();
     assert_eq!(
         newest.iter().map(|event| event.seq).collect::<Vec<_>>(),
@@ -250,7 +257,7 @@ fn a_rewind_hides_the_range_between_its_before_seq_and_its_own_seq() {
         )
         .unwrap();
     let events = store
-        .events_after(&thread.id, None, None, Order::Asc, None)
+        .events(&thread.id, SeqRange::ALL, None, Order::Asc, None)
         .unwrap();
     assert_eq!(
         events.iter().map(|event| event.seq).collect::<Vec<_>>(),
@@ -286,7 +293,13 @@ fn a_kind_filter_keeps_one_type_newest_first_and_still_drops_a_rewind() {
         )
         .unwrap();
     let events = store
-        .events_after(&thread.id, None, Some(2), Order::Desc, Some("message"))
+        .events(
+            &thread.id,
+            SeqRange::ALL,
+            Some(2),
+            Order::Desc,
+            Some("message"),
+        )
         .unwrap();
     assert_eq!(
         events
@@ -322,7 +335,7 @@ fn old_experiment_rows_and_the_predict_setting_still_load() {
         .unwrap();
 
     let events = store
-        .events_after(&id("thr_1"), None, None, Order::Asc, None)
+        .events(&id("thr_1"), SeqRange::ALL, None, Order::Asc, None)
         .unwrap();
     assert!(matches!(
         &events[0].kind,
@@ -392,12 +405,35 @@ fn a_five_thousand_event_log_reads_in_under_a_budget() {
         .unwrap();
     let started = Instant::now();
     let events = store
-        .events_after(&id("thr_1"), None, None, Order::Asc, None)
+        .events(&id("thr_1"), SeqRange::ALL, None, Order::Asc, None)
         .unwrap();
     let read = started.elapsed();
     assert_eq!(events.len(), 5_000);
     assert!(
         read < Duration::from_millis(300),
         "a 5,000-event log read in {read:?}"
+    );
+}
+
+#[test]
+fn a_read_before_a_seq_pages_back_from_it() {
+    let mut store = store();
+    store.put_thread(&thread("thr_1", 1)).unwrap();
+    store
+        .append_events(&id("thr_1"), Timestamp(1), (0..6).map(|_| EventKind::Idle))
+        .unwrap();
+    let page = store
+        .events(
+            &id("thr_1"),
+            SeqRange::before(5),
+            Some(2),
+            Order::Desc,
+            None,
+        )
+        .unwrap();
+    assert_eq!(
+        page.iter().map(|event| event.seq).collect::<Vec<_>>(),
+        [4, 3],
+        "the page above the seq, newest first"
     );
 }

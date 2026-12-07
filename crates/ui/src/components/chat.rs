@@ -193,9 +193,11 @@ impl Card {
             Op::Thread(ThreadOp::Events {
                 id: id.clone(),
                 after_seq: None,
+                before_seq: None,
                 limit: Some(EVENTS),
                 order: Some(Order::Desc),
                 kind: None,
+                all: false,
             }),
             cx,
         );
