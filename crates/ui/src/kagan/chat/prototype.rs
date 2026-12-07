@@ -219,20 +219,61 @@ pub(crate) fn panel(text: &str, window: &mut Window, cx: &mut App) -> AnyElement
 }
 
 fn document(theme: &str, page: &str) -> String {
-    format!(
+    let head = format!(
         concat!(
-            "<!DOCTYPE html><html><head>",
             "<meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\">",
             "<meta charset=\"utf-8\">",
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
-            "<style>{theme}{css}</style>",
-            "</head><body>{page}</body></html>"
+            "<style>{theme}{css}</style>"
         ),
         csp = CSP,
         theme = theme,
         css = PAGE_CSS,
-        page = page,
-    )
+    );
+    if !is_document(page) {
+        return format!("<!DOCTYPE html><html><head>{head}</head><body>{page}</body></html>");
+    }
+    // An agent's full page keeps its own doctype, head and body: wrapping it inside a second
+    // document nests a head in a body, and its CSS must follow kagan's rather than replace it.
+    let lower = page.to_ascii_lowercase();
+    let at = after_opening(&lower, "head")
+        .or_else(|| after_opening(&lower, "html"))
+        .or_else(|| opening(&lower, "body"))
+        .or_else(|| doctype_end(&lower))
+        .unwrap_or(0);
+    let (before, after) = page.split_at(at);
+    format!("{before}{head}{after}")
+}
+
+// The view opens on `about:blank`, and the HTML string kagan gives it is the page that loads
+// there. Every later navigation is refused, so a link or a form cannot take the frame elsewhere.
+fn is_own_load(target: &str) -> bool {
+    target == "about:blank"
+}
+
+fn is_document(page: &str) -> bool {
+    let page = page.trim_start();
+    page.get(..9)
+        .is_some_and(|start| start.eq_ignore_ascii_case("<!doctype"))
+        || page
+            .get(..5)
+            .is_some_and(|start| start.eq_ignore_ascii_case("<html"))
+}
+
+fn opening(lower: &str, tag: &str) -> Option<usize> {
+    let at = lower.find(&format!("<{tag}"))?;
+    let after = *lower.as_bytes().get(at + tag.len() + 1)?;
+    matches!(after, b'>' | b'/' | b' ' | b'\t' | b'\n' | b'\r').then_some(at)
+}
+
+fn after_opening(lower: &str, tag: &str) -> Option<usize> {
+    let open = opening(lower, tag)?;
+    lower[open..].find('>').map(|end| open + end + 1)
+}
+
+fn doctype_end(lower: &str) -> Option<usize> {
+    let at = lower.find("<!doctype")?;
+    lower[at..].find('>').map(|end| at + end + 1)
 }
 
 fn frame(fence: &Fence, placed: &Placed, cx: &mut App) -> AnyElement {
@@ -559,7 +600,7 @@ fn build(
         builder
             .with_transparent(true)
             .with_html(html)
-            .with_navigation_handler(|_| false)
+            .with_navigation_handler(|target| is_own_load(&target))
             .with_file_dialog(false)
             .with_drag_drop_handler(|_| true)
     }) {

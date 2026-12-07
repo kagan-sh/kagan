@@ -117,6 +117,10 @@ fn the_frame_is_the_message_width_and_holds_the_page(cx: &mut TestAppContext) {
             .height,
         px(360.)
     );
+    assert!(
+        bounds_of(cx, window, &name(&id, offset, "page")).size.width > px(0.),
+        "the page has the row's width"
+    );
     assert_eq!(
         bounds_of(cx, window, &frame).size.width,
         bounds_of(cx, window, "chat-message-1").size.width,

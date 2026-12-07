@@ -97,6 +97,60 @@ fn the_document_stops_scripts_and_network_before_the_page_runs() {
 }
 
 #[test]
+fn a_full_document_keeps_its_own_head_and_body() {
+    let page = concat!(
+        "<!doctype html>\n<html lang=\"en\"><head><title>Mock</title>",
+        "<style>body{display:grid;background:#101418}</style></head>",
+        "<body><main><h1>Hello</h1></main></body></html>"
+    );
+    let html = document(":root{--bg:#fff}", page);
+    assert_eq!(
+        html.matches("<html").count(),
+        1,
+        "the page is not wrapped again"
+    );
+    assert_eq!(
+        html.matches("<!doctype").count(),
+        1,
+        "its doctype stays single"
+    );
+    assert!(html.contains("<title>Mock</title>"), "{html}");
+    assert!(
+        html.find("<title>").expect("a title") < html.find("<body>").expect("a body"),
+        "the page's head stays in the head: {html}"
+    );
+    assert!(
+        html.find(CSP).expect("the policy") < html.find("<style>body").expect("its own style"),
+        "the policy and theme come before the page's own style: {html}"
+    );
+    assert!(
+        html.contains("style-src 'unsafe-inline'"),
+        "inline CSS is allowed"
+    );
+    assert!(html.contains("<main><h1>Hello</h1></main>"), "{html}");
+}
+
+#[test]
+fn a_fragment_is_wrapped_in_a_document_kagan_builds() {
+    let html = document(":root{--bg:#fff}", "<p>hi</p>");
+    assert!(html.starts_with("<!DOCTYPE html><html><head><meta http-equiv="));
+    assert!(html.contains("</head><body><p>hi</p></body></html>"));
+}
+
+#[test]
+fn the_page_loads_its_own_document_and_refuses_every_later_navigation() {
+    assert!(is_own_load("about:blank"));
+    for target in [
+        "https://example.com/",
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "kagan-plugin://dev/page.html",
+    ] {
+        assert!(!is_own_load(target), "{target} was allowed");
+    }
+}
+
+#[test]
 fn a_page_over_the_cap_stays_a_code_block() {
     let page = "x".repeat(fixed::PROTOTYPE_BYTES + 1);
     let source = format!("```prototype\n{page}\n```");
