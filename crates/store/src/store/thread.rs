@@ -19,6 +19,14 @@ const OWNED_THREADS: &str = "WITH RECURSIVE owned(id) AS ( \
     SELECT id FROM threads WHERE id = ?1 \
     UNION SELECT threads.id FROM threads JOIN owned ON threads.lifecycle_owner_thread_id = owned.id)";
 
+// A parent thread is archived with the threads nested under it, which the sidebar draws, and
+// with its lifecycle dependents. Delete keeps its narrower OWNED_THREADS.
+const ARCHIVED_THREADS: &str = "WITH RECURSIVE archived(id) AS ( \
+    SELECT id FROM threads WHERE id = ?1 \
+    UNION SELECT threads.id FROM threads JOIN archived \
+      ON threads.lifecycle_owner_thread_id = archived.id \
+      OR threads.parent_thread_id = archived.id)";
+
 impl super::Store {
     pub fn put_thread(&self, thread: &Thread) -> Result<()> {
         put_thread(&self.conn, thread)
@@ -290,15 +298,21 @@ impl super::Store {
         found(changed, "thread", id)
     }
 
-    /// Archives the thread and its lifecycle dependents; returns an `Archived` event per thread it archived.
+    /// Archives the thread, its lifecycle dependents and the threads nested under it; returns an
+    /// `Archived` event per thread it archived.
     pub fn archive_thread(&mut self, id: &ThreadId, at: Timestamp) -> Result<Vec<Event>> {
         let tx = self.conn.transaction()?;
-        if owned_threads(&tx, id)?.is_empty() {
+        let count: i64 = tx.query_row(
+            &format!("{ARCHIVED_THREADS} SELECT COUNT(*) FROM archived"),
+            [Text(id)],
+            |row| row.get(0),
+        )?;
+        if count == 0 {
             return Err(not_found("thread", id));
         }
         let mut statement = tx.prepare(&format!(
-            "{OWNED_THREADS} UPDATE threads SET archived_at = ?2
-             WHERE id IN owned AND archived_at IS NULL RETURNING id"
+            "{ARCHIVED_THREADS} UPDATE threads SET archived_at = ?2
+             WHERE id IN archived AND archived_at IS NULL RETURNING id"
         ))?;
         let archived: Vec<ThreadId> = statement
             .query_map(params![Text(id), at.0], |row| {

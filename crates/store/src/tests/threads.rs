@@ -368,7 +368,7 @@ fn threads_filter_and_page_newest_first() {
 }
 
 #[test]
-fn archive_takes_lifecycle_dependents_and_unarchive_does_not() {
+fn archive_takes_lifecycle_dependents_and_nested_threads_and_unarchive_does_not() {
     let mut store = store();
     store.put_thread(&thread("thr_1", 1)).unwrap();
     store.put_thread(&owned("thr_2", "thr_1", 2)).unwrap();
@@ -388,7 +388,7 @@ fn archive_takes_lifecycle_dependents_and_unarchive_does_not() {
     );
     assert_eq!(
         sorted(archived.into_iter().map(|event| event.thread_id).collect()),
-        [id("thr_1"), id("thr_2"), id("thr_3")]
+        [id("thr_1"), id("thr_2"), id("thr_3"), id("thr_4")]
     );
     let last = |store: &Store, name| {
         store
@@ -406,7 +406,7 @@ fn archive_takes_lifecycle_dependents_and_unarchive_does_not() {
     );
     let archived_at = |name| store.thread(&id(name)).unwrap().unwrap().archived_at;
     assert_eq!(archived_at("thr_3"), Some(Timestamp(9)));
-    assert_eq!(archived_at("thr_4"), None);
+    assert_eq!(archived_at("thr_4"), Some(Timestamp(9)));
     assert_eq!(
         store.unarchive_thread(&id("thr_1"), Timestamp(11)).unwrap()[0].kind,
         EventKind::Unarchived
