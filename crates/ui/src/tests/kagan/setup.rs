@@ -355,6 +355,31 @@ fn start_runs_the_setup_the_person_approved(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn enter_runs_the_setup_the_person_approved(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (repo, project) = committed_repo(cx, data.path());
+    commit_setup(&repo, "touch setup-ran\n");
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "setup-consent-note"));
+    set_program(cx, window, &kagan, shell());
+    wait_until(cx, |cx| disabled(cx, window, "start") == Some(false));
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.focus_start_form(window, cx));
+    })
+    .unwrap();
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+    let started = shown(cx, &kagan).unwrap();
+    let environment = environment_of(cx, &started);
+    assert_eq!(environment.status, EnvironmentStatus::Ready);
+    assert!(
+        environment.path.join("setup-ran").is_file(),
+        "Enter ran the script"
+    );
+}
+
+#[gpui_kit::test]
 fn escape_skips_the_setup_and_starts_without_it(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
