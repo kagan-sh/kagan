@@ -140,8 +140,15 @@ pub(in crate::tests) fn grid_focus_and_selection_survive(
     press(cx, window, start, 1, Modifiers::default());
     let end = cell_point(cx, window, kagan, row, 4);
     drag_to(cx, window, end);
-    release(cx, window, end, 1, Modifiers::default());
     wait_until(cx, |cx| !selection(cx, kagan).is_empty());
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+    release(cx, window, end, 1, Modifiers::default());
+    wait_until(cx, |cx| {
+        cx.update(|cx| cx.read_from_clipboard())
+            .and_then(|item| item.text())
+            .as_deref()
+            != Some("before")
+    });
 }
 
 #[cfg(unix)]
