@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Replay a scripted ACP turn for an isolated kagan, with no real agent.
+
+`kg thread run --link acp --program` starts this file, and the first word of each
+prompt picks the script it replays. A script is a list of steps sent as
+`session/update` notifications: a text chunk, a tool call, its end, and a pause.
+`--script <file>` replays one JSON list of the same steps for every prompt.
+A script that ends without `hold` ends the turn; `hold` leaves it open, as an
+agent still working would.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+
+SESSION = f"sess_{os.getpid()}"
+
+STEPS = [
+    {"tool": {"id": "call_1", "title": "Read src/lib.rs", "kind": "read"}},
+    {"sleep": 0.4},
+    {"tool_update": {"id": "call_1", "status": "completed"}},
+    {"message": "The first step is done."},
+    {"tool": {"id": "call_2", "title": "Run the tests", "kind": "execute"}},
+    {"hold": True},
+]
+
+HOLD = [
+    {"tool": {"id": "call_1", "title": "Run the tests", "kind": "execute"}},
+    {"hold": True},
+]
+
+COPY = [{"message": "A line for the copy."}]
+
+SCRIPTS = {"steps": STEPS, "hold": HOLD, "copy": COPY}
+
+
+def send(message: dict) -> None:
+    sys.stdout.write(json.dumps(message) + "\n")
+    sys.stdout.flush()
+
+
+def update(session: str, kind: str, body: dict) -> dict:
+    body["sessionUpdate"] = kind
+    return {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {"sessionId": session, "update": body},
+    }
+
+
+def chunk(session: str, text: str) -> dict:
+    return update(
+        session, "agent_message_chunk", {"content": {"type": "text", "text": text}}
+    )
+
+
+def tool_call(session: str, tool: dict) -> dict:
+    return update(
+        session,
+        "tool_call",
+        {
+            "toolCallId": tool["id"],
+            "title": tool["title"],
+            "name": tool.get("name", tool["kind"]),
+            "kind": tool["kind"],
+            "status": "in_progress",
+        },
+    )
+
+
+def tool_update(session: str, change: dict) -> dict:
+    return update(
+        session, "tool_call_update", {"toolCallId": change["id"], "status": change["status"]}
+    )
+
+
+def play(session: str, script: list[dict]) -> bool:
+    """Replay the steps; True when the turn stays open."""
+    for step in script:
+        if "message" in step:
+            send(chunk(session, step["message"]))
+        elif "tool" in step:
+            send(tool_call(session, step["tool"]))
+        elif "tool_update" in step:
+            send(tool_update(session, step["tool_update"]))
+        elif "sleep" in step:
+            time.sleep(step["sleep"])
+        elif "hold" in step:
+            return True
+    return False
+
+
+def text_of(blocks: list[dict]) -> str:
+    return "".join(block.get("text", "") for block in blocks if block.get("type") == "text")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--script", help="a JSON list of steps, replayed for every prompt")
+    args, _ = parser.parse_known_args()
+    replay = None
+    if args.script:
+        with open(args.script, encoding="utf-8") as file:
+            replay = json.load(file)
+
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        message = json.loads(line)
+        method = message.get("method")
+        rid = message.get("id")
+        if method == "initialize":
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": rid,
+                    "result": {
+                        "protocolVersion": message["params"]["protocolVersion"],
+                        "agentCapabilities": {
+                            "loadSession": True,
+                            "promptCapabilities": {"image": False, "embeddedContext": False},
+                        },
+                        "authMethods": [],
+                        "agentInfo": {"name": "stand-in", "version": "0.0.1"},
+                    },
+                }
+            )
+        elif method == "session/new":
+            send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": SESSION}})
+        elif method == "session/load":
+            # The thread's stored id comes back, so a restart resumes the same conversation.
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": rid,
+                    "result": {"sessionId": message["params"]["sessionId"]},
+                }
+            )
+        elif method == "session/prompt":
+            prompt = text_of(message["params"].get("prompt", []))
+            script = replay
+            if script is None:
+                word = prompt.strip().split(" ")[0].lower() if prompt.strip() else "copy"
+                script = SCRIPTS.get(word, COPY)
+            held = play(SESSION, script)
+            if not held:
+                send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+        elif method in ("session/set_mode", "session/set_config_option"):
+            send({"jsonrpc": "2.0", "id": rid, "result": {}})
+        elif rid is not None:
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": rid,
+                    "error": {"code": -32601, "message": f"no method {method}"},
+                }
+            )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
