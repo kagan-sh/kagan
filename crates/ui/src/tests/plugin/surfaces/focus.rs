@@ -166,7 +166,10 @@ pub(in crate::tests) fn a_hidden_sidebar_does_not_focus_tools(
     focus_tool_button(cx, window);
     click(cx, window, "left-sidebar-toggle");
     let tool = format!("surface-item-{ALPHA}-tool");
-    assert!(shows(cx, window, &tool));
+    assert!(
+        !shows(cx, window, &tool),
+        "the list and its foot are folded"
+    );
     set_plugin(cx, false);
     assert_ne!(focused_of(cx, window, &tool), Some(true));
     click(cx, window, "left-sidebar-toggle");

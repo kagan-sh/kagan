@@ -359,9 +359,7 @@ fn check_look(look: &Look) -> Result<(), ThemeFileError> {
     ] {
         in_range(field, value, 0..=64)?;
     }
-    for (field, value) in [("radius.radius", look.radius.radius)] {
-        in_range(field, value, 0..=32)?;
-    }
+    in_range("radius.radius", look.radius.radius, 0..=32)?;
     for (field, value) in [
         ("type.caption", look.type_sizes.caption),
         ("type.body", look.type_sizes.body),

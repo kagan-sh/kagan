@@ -1,7 +1,7 @@
 //! The built-in Browser tab belongs to the thread that drives it, and its page leaves the screen
 //! in the same step that takes its tab or panel away.
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Entity, Pixels, TestAppContext, px};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Entity, Pixels, TestAppContext};
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{click, label, open, run_shell, show_panels, shows};
@@ -100,11 +100,6 @@ fn the_page_starts_clear_of_the_divider_band(cx: &mut TestAppContext) {
 fn the_stop_button_stays_inside_the_narrowest_panel(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     driven_browser(cx, window, &kagan);
-    let narrow = px(kg_domain::prefs::RIGHT_WIDTH_RANGE.0);
-    cx.update_window(window, |_, window, cx| {
-        kagan.update(cx, |kagan, cx| kagan.resize_right(narrow, window, cx));
-    })
-    .unwrap();
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::render_frame(window, cx);
     })

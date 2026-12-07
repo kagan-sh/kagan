@@ -47,13 +47,13 @@ fn cmd_b_hides_the_list_and_the_page_fills_the_sky(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
     narrow(cx, window);
-    assert!(shows(cx, window, "sidebar"));
+    assert!(shows(cx, window, "project-prj_kagan"));
     cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
-    wait_until(cx, |cx| !shows(cx, window, "sidebar"));
+    wait_until(cx, |cx| !shows(cx, window, "project-prj_kagan"));
     assert!(shows(cx, window, "page"));
     assert_eq!(saved(cx, "main.left-sidebar"), false);
     cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
-    wait_until(cx, |cx| shows(cx, window, "sidebar"));
+    wait_until(cx, |cx| shows(cx, window, "project-prj_kagan"));
     assert_eq!(saved(cx, "main.left-sidebar"), true);
     assert_eq!(cx.update(|cx| kagan.read(cx).shown_thread(cx)), None);
 }

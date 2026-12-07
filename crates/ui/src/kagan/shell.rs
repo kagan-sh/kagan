@@ -67,8 +67,8 @@ impl Kagan {
                 .items_center()
                 .gap_sm(cx)
                 .px(px(space(SpaceStep::Md, cx)))
-                .h(px(super::layout::HEADER_HEIGHT))
-                .when(!self.panes.left, |row| row.child(self.show_list(cx)))
+                .h(px(crate::design::fixed::HEADER_HEIGHT))
+                .when(!self.panes.left, |row| row.child(Self::show_list(cx)))
                 .child(heading)
                 .child(self.drawer_doors(changed, cx))
                 .children(controls)
@@ -77,7 +77,7 @@ impl Kagan {
     }
 
     // The door back to the list while it is hidden, so the key is not the only way.
-    fn show_list(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn show_list(cx: &mut Context<Self>) -> AnyElement {
         let focus = cx.focus_handle().tab_stop(true);
         div()
             .id("left-sidebar-toggle")
@@ -254,6 +254,15 @@ impl Kagan {
                 .flex()
                 .items_center()
                 .gap(px(space(SpaceStep::Sm, cx)))
+                .child(
+                    div()
+                        .id("rail-waiting")
+                        .aria_label(format!("{count} waiting"))
+                        .flex_none()
+                        .type_caption(cx)
+                        .text_color(amber)
+                        .child(format!("{count} waiting")),
+                )
                 .child(div().flex_1().min_w_0().text_ellipsis().child(next))
                 .when(!keys.is_empty(), |row| {
                     row.child(
@@ -274,7 +283,7 @@ impl Kagan {
                     disabled: false,
                     selected: None,
                     focus: None,
-                    hint: hint,
+                    hint,
                 })
                 .into_any_element(),
         )

@@ -364,8 +364,9 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let layout = self.layout;
-        let room = (f32::from(self.viewport) - layout::CENTER_MIN - layout::PAGE_INSET * 2.)
-            .max(layout::LEFT_RANGE.0);
+        let room =
+            (f32::from(self.viewport) - layout::CENTER_MIN - crate::design::fixed::PAGE_INSET * 2.)
+                .max(layout::LEFT_RANGE.0);
         let width = px(f32::from(layout.left_width).min(room));
         h_resizable("columns")
             .with_state(&self.columns)

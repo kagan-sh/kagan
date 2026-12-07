@@ -17,6 +17,10 @@ pub(crate) mod fixed {
     pub(crate) const BAR_HEIGHT: f32 = 36.;
     /// The left inset the macOS traffic lights need.
     pub(crate) const TRAFFIC_LIGHT_INSET: f32 = 80.;
+    /// The sky around the lifted page's top, right and bottom edges, and between it and the list.
+    pub(crate) const PAGE_INSET: f32 = 8.;
+    /// The lifted page's header row.
+    pub(crate) const HEADER_HEIGHT: f32 = 36.;
     /// A field or a button in a form.
     pub(crate) const FORM_CONTROL_HEIGHT: f32 = 32.;
     /// An empty column's mark.

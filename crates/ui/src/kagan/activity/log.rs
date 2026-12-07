@@ -45,7 +45,7 @@ pub(super) fn strip_log(rows: Vec<(u64, SharedString)>, cx: &App) -> impl IntoEl
         .id("activity-log")
         .ui_container()
         .flex_none()
-        .h(px(super::ROWS as f32 * ROW))
+        .h(px(f32::from(super::ROWS) * ROW))
         .min_h_0()
         .overflow_hidden()
         .children(rows)

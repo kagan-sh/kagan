@@ -211,11 +211,6 @@ impl Kagan {
         self.activity.focus_of(part)
     }
 
-    #[cfg(test)]
-    pub(crate) fn activity_plugin_focus(&self, id: &PluginId) -> Option<FocusHandle> {
-        self.activity.plugin_focus(id)
-    }
-
     pub(super) fn toggle_log(&mut self, cx: &mut Context<Self>) {
         self.activity.toggle();
         cx.notify();

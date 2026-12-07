@@ -1,4 +1,4 @@
-use super::screen::{Activation, Center, Side};
+use super::screen::Center;
 use super::sidebar::{Event, Shows};
 use super::surface::ClosePage;
 use super::{FocusSidebar, FocusWalk, Kagan, OpenSettings};

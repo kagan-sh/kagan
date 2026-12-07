@@ -8,7 +8,7 @@ use crate::kagan::screen::{Activation, Side};
 use crate::kagan::{Kagan, ToggleRightSidebar, right};
 use crate::ui_observe::UiObserveExt as _;
 
-use super::PAGE_INSET;
+use crate::design::fixed::PAGE_INSET;
 
 impl Kagan {
     pub(in crate::kagan) fn toggle_sidebar(
@@ -91,7 +91,7 @@ impl Kagan {
             .id("right-overlay")
             .ui_container()
             .absolute()
-            .top(px(PAGE_INSET + super::HEADER_HEIGHT))
+            .top(px(PAGE_INSET + crate::design::fixed::HEADER_HEIGHT))
             .bottom(px(PAGE_INSET))
             .right(px(PAGE_INSET))
             .left(px(left))
@@ -136,7 +136,7 @@ impl Kagan {
     }
 
     pub(in crate::kagan) fn center_drawn(&self) -> bool {
-        true
+        self.right.fill != right::Fill::Window
     }
 
     pub(in crate::kagan) fn right_drawn(&self) -> bool {

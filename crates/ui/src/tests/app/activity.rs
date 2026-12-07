@@ -1,6 +1,4 @@
-use gpui_kit::{
-    AnyWindowHandle, AppContext as _, ElementId, FocusHandle, TestAppContext, px, size,
-};
+use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use kg_core::{Target, Updater, Workspace};
 use kg_domain::{
     InteractionOption, Op, OpResult, Plugin, PluginId, PluginOp, ThreadId, ThreadOp, UpdateState,

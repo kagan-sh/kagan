@@ -14,10 +14,6 @@ pub(super) const LEFT_RANGE: (f32, f32) = kg_domain::prefs::LEFT_WIDTH_RANGE;
 
 pub(super) const CENTER_MIN: f32 = 480.;
 pub(super) const RAIL_WIDTH: f32 = 48.;
-/// The sky around the lifted page's top, right and bottom edges, and between it and the list.
-pub(super) const PAGE_INSET: f32 = 8.;
-/// The lifted page's header row.
-pub(super) const HEADER_HEIGHT: f32 = 36.;
 
 pub(super) const RIGHT_OVERLAY: &str = "RightOverlay";
 pub(super) const LEFT_OVERLAY: &str = "LeftOverlay";

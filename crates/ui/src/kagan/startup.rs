@@ -102,6 +102,7 @@ impl Kagan {
             _poll: changes::poll_open_changes(cx),
             commands: None,
             focus_row_on_paint: None,
+            return_row: None,
             focus_panel_on_paint: None,
             focus_walk: None,
         };
@@ -179,8 +180,10 @@ impl Kagan {
                 &shows,
                 threads,
                 tool,
-                banner,
-                Some(activity),
+                sidebar::Shell {
+                    banner,
+                    activity: Some(activity),
+                },
                 window,
                 cx,
             )

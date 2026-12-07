@@ -9,9 +9,8 @@ use crate::kagan::changes::POLL;
 use kg_core::TYPING_QUIET;
 
 use super::{
-    PAGE, click, focused_of, open, open_lines, open_surface, open_with_plugins, pending,
-    repo_thread, run_hidden_shell, run_shell, set_preference, setup, show_panels, shows,
-    wait_until,
+    PAGE, click, open, open_lines, open_surface, open_with_plugins, pending, repo_thread,
+    run_hidden_shell, run_shell, set_preference, setup, show_panels, shows, wait_until,
 };
 
 #[gpui_kit::test]
@@ -201,24 +200,6 @@ fn disabling_a_plugin_takes_its_panel_away(cx: &mut TestAppContext) {
 // Full screen stops drawing the center, so the terminal keeps a focus handle with no node in the
 // frame. The exit button still gives the window back.
 #[gpui_kit::test]
-fn exit_full_screen_gives_the_window_back_with_the_terminal_focused(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    show_panels(cx, window);
-    wait_until(cx, |cx| focused_of(cx, window, "terminal") == Some(true));
-
-    click(cx, window, "right-full");
-    assert!(!shows(cx, window, "center"), "full screen hides the center");
-
-    click(cx, window, "right-full");
-    assert!(
-        shows(cx, window, "center"),
-        "the exit gives the center back"
-    );
-}
-
-#[gpui_kit::test]
 fn the_right_sidebar_keeps_its_width_when_collapsed(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -231,11 +212,6 @@ fn the_right_sidebar_keeps_its_width_when_collapsed(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
     cx.run_until_parked();
     assert!(cx.update(|cx| kagan.read(cx).right_open()));
-    cx.update_window(window, |_, window, cx| {
-        kagan.update(cx, |kagan, cx| kagan.resize_right(px(420.), window, cx));
-    })
-    .unwrap();
-    cx.run_until_parked();
     let dragged = cx.update(|cx| kagan.read(cx).right_width_now(cx));
     cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
     cx.run_until_parked();

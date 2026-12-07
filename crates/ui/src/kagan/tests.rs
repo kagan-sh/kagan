@@ -70,15 +70,6 @@ impl Kagan {
             .update(cx, |state, cx| state.resize_panel(0, width, window, cx));
     }
 
-    // The drawer has one width, so a test that names one changes nothing.
-    pub(crate) fn resize_right(
-        &self,
-        _width: gpui_kit::Pixels,
-        _window: &mut Window,
-        _cx: &mut App,
-    ) {
-    }
-
     pub(crate) fn picker_entity(&self) -> Entity<picker::Picker> {
         self.picker.clone()
     }

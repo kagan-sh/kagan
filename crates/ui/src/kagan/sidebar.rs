@@ -214,6 +214,14 @@ impl Sidebar {
         self.row_focus.get(id)
     }
 
+    pub(super) fn row_for_focus(&self, focus: Option<&FocusHandle>) -> Option<String> {
+        let focus = focus?;
+        self.row_focus
+            .iter()
+            .find(|(_, handle)| *handle == focus)
+            .map(|(id, _)| id.clone())
+    }
+
     pub(super) fn set_return_tool(&mut self, row: Option<String>) {
         self.return_tool = row;
     }
@@ -482,6 +490,7 @@ pub(in crate::kagan) use marks::parent_suffixes;
 
 use list::{sidebar_rows, thread_scroll_index};
 
+pub(in crate::kagan) use list::Shell;
 pub(super) use list::list;
 pub(super) use rail::archived_footer;
 #[cfg(test)]

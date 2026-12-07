@@ -22,13 +22,18 @@ use super::rows::{project_line, row_line};
 use super::{Kind, Row, Shows, Sidebar};
 use crate::design::IconButton;
 
+/// The host's own lines in the list: the needs banner and the activity foot.
+pub(in crate::kagan) struct Shell {
+    pub(in crate::kagan) banner: Option<AnyElement>,
+    pub(in crate::kagan) activity: Option<AnyElement>,
+}
+
 pub(in crate::kagan) fn list(
     sidebar: &mut Sidebar,
     shows: &Shows,
     threads: Option<AnyElement>,
     tool: Option<AnyElement>,
-    banner: Option<AnyElement>,
-    activity: Option<AnyElement>,
+    shell: Shell,
     window: &mut Window,
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
@@ -56,7 +61,7 @@ pub(in crate::kagan) fn list(
                 .pt(px(space(SpaceStep::Sm, cx)))
                 .px(px(space(SpaceStep::Md, cx)))
                 .child(top_row(sidebar, window, cx))
-                .children(banner)
+                .children(shell.banner)
                 .child(
                     v_flex()
                         .id("sidebar-split")
@@ -85,7 +90,7 @@ pub(in crate::kagan) fn list(
                             .child(tool),
                     )
                 })
-                .child(foot(sidebar, shows, activity, window, cx)),
+                .child(foot(sidebar, shows, shell.activity, window, cx)),
         )
         .into_any_element()
 }

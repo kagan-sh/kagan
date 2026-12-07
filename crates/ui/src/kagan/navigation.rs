@@ -1,7 +1,7 @@
 use gpui_kit::{App, Context, Focusable as _, Window, actions};
 use kg_domain::WindowOp;
 
-use super::screen::{Activation, Center, Side};
+use super::screen::Center;
 use super::{Kagan, Shown, right, window};
 
 actions!(
