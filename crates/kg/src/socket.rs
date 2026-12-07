@@ -296,7 +296,7 @@ fn reclaim_stale(path: &std::path::Path) -> io::Result<()> {
 }
 
 #[cfg(unix)]
-fn effective_uid() -> u32 {
+pub(crate) fn effective_uid() -> u32 {
     // SAFETY: `geteuid` only reads this process's credential and cannot fail.
     unsafe { libc::geteuid() }
 }

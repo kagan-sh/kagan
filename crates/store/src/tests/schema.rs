@@ -561,3 +561,32 @@ fn a_database_with_a_rebuilt_automations_table_is_left_alone() {
         .unwrap();
     assert_eq!(every.time, kg_domain::AutomationTime::Every { minutes: 30 });
 }
+
+#[cfg(unix)]
+#[test]
+fn opening_a_database_keeps_it_and_its_wal_private() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kagan.sqlite3");
+    std::fs::write(&path, []).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+    let store = Store::open(&path).unwrap();
+    // A write makes SQLite create the WAL and shm files beside the database.
+    store
+        .set_setting("probe", &serde_json::json!(true))
+        .unwrap();
+
+    for suffix in ["", "-wal", "-shm"] {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        let file = std::path::PathBuf::from(name);
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600,
+            "{}",
+            file.display()
+        );
+    }
+}

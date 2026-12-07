@@ -184,6 +184,44 @@ fn only_installed_known_agents_get_a_version() {
 }
 
 #[cfg(unix)]
+#[test]
+fn a_version_is_probed_once_per_app_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let calls = dir.path().join("calls");
+    fake_program(
+        dir.path(),
+        "claude",
+        &format!("echo x >> '{}'; echo 'claude 1.0'", calls.display()),
+    );
+    let discovered = || {
+        crate::host::program::discover(Some(dir.path().as_os_str()), None, None, None, &[], None)
+    };
+    let mut first = discovered();
+    crate::host::program::versions(&mut first);
+    let version = |list: &kg_domain::ProgramList| {
+        list.programs
+            .iter()
+            .find(|program| program.command == "claude")
+            .and_then(|program| program.version.clone())
+    };
+    assert_eq!(version(&first).as_deref(), Some("claude 1.0"));
+
+    let mut second = discovered();
+    crate::host::program::versions(&mut second);
+
+    assert_eq!(
+        version(&second).as_deref(),
+        Some("claude 1.0"),
+        "a later list reads the cache"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&calls).unwrap().lines().count(),
+        1,
+        "the program was asked once"
+    );
+}
+
+#[cfg(unix)]
 #[gpui_kit::test]
 async fn a_projects_installed_program_is_its_new_thread_default(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
