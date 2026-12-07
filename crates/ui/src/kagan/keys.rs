@@ -26,8 +26,17 @@ fn contextual_bindings() -> Vec<KeyBinding> {
         // The list keeps the keyboard until Escape: Tab must not walk out and leave it open.
         .chain(super::ask_card::bindings())
         .chain([
-            KeyBinding::new("tab", NoAction, Some("CommandList")),
-            KeyBinding::new("shift-tab", NoAction, Some("CommandList")),
+            KeyBinding::new(
+                "enter",
+                super::commands::SavedPromptEnter,
+                Some(super::commands::saved::CONTEXT),
+            ),
+            KeyBinding::new("tab", super::commands::LayerNext, Some("CommandList")),
+            KeyBinding::new(
+                "shift-tab",
+                super::commands::LayerPrevious,
+                Some("CommandList"),
+            ),
             KeyBinding::new("tab", NoAction, Some(CHAT_MENU)),
             KeyBinding::new("shift-tab", NoAction, Some(CHAT_MENU)),
             KeyBinding::new("enter", super::chat::PickComposerRow, Some(CHAT_MENU)),

@@ -1041,7 +1041,7 @@ fn idle_chat(cx: &mut TestAppContext, data: &std::path::Path) -> ThreadId {
     id
 }
 
-// A toast is content-sized up to 380 points, in the center's top-right corner, clear of the
+// A toast is content-sized up to 320 points, in the center's top-right corner, clear of the
 // right panel that owns the window's right edge.
 #[gpui_kit::test]
 fn a_toast_is_compact_and_sits_in_the_centers_corner(cx: &mut TestAppContext) {
@@ -1054,7 +1054,7 @@ fn a_toast_is_compact_and_sits_in_the_centers_corner(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "toast"));
     let toast = bounds_of(cx, window, "toast");
     assert!(
-        toast.size.width.as_f32() <= 380.5,
+        toast.size.width.as_f32() <= 320.5,
         "width {}",
         toast.size.width
     );
@@ -1092,7 +1092,7 @@ fn a_toast_is_compact_and_sits_in_the_centers_corner(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "toast"));
     let toast = bounds_of(cx, window, "toast");
     assert!(
-        toast.size.width.as_f32() <= 380.5,
+        toast.size.width.as_f32() <= 320.5,
         "a long title is capped: {}",
         toast.size.width
     );
