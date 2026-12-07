@@ -371,7 +371,9 @@ impl Kagan {
             .px_4()
             .h_9()
             .type_body(cx)
-            .text_color(cx.theme().foreground)
+            // The bar sits on the terminal's own dark ground in both modes, so it reads in the
+            // terminal's ink rather than the window's.
+            .text_color(terminal_color(Color::Foreground, cx))
             .ui_observe_as(Facts::label("Ended", line.clone()))
             // The exit sentence is short enough to read whole beside the steps, and the tooltip
             // keeps the whole line for the one that is not.

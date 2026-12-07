@@ -72,12 +72,14 @@ pub(super) fn row_element(
                 .read_with(cx, ChatView::who)
                 .unwrap_or_else(|_| "Agent".into());
             super::message_view(
-                row.id,
-                *role,
-                text,
-                attachments,
-                *at,
-                if *role == Role::User { "You" } else { &who },
+                super::message::Said {
+                    id: row.id,
+                    role: *role,
+                    text,
+                    attachments,
+                    at: *at,
+                    who: if *role == Role::User { "You" } else { &who },
+                },
                 weak.read_with(cx, |this, _| this.row_width).ok().flatten(),
                 window,
                 cx,

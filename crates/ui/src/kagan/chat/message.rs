@@ -22,29 +22,110 @@ use crate::theme::{TypeScale as _, quiet_ink};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
+// What a message row carries: its own content, and the time and author its accessible name uses.
+#[derive(Clone, Copy)]
+pub(super) struct Said<'a> {
+    pub(super) id: u64,
+    pub(super) role: Role,
+    pub(super) text: &'a str,
+    pub(super) attachments: &'a [Attachment],
+    pub(super) at: Timestamp,
+    pub(super) who: &'a str,
+}
+
 pub(super) fn message_view(
-    id: u64,
-    role: Role,
-    text: &str,
-    attachments: &[Attachment],
-    at: Timestamp,
-    who: &str,
+    said: Said<'_>,
     available: Option<f32>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let Said {
+        id,
+        role,
+        text,
+        attachments,
+        at,
+        who,
+    } = said;
     let user = role == Role::User;
     let element = work::named("message", id);
-    let label = who.to_owned();
-    let place = Chip::of(available);
-    let column = available.map(|width| width.min(composer::COLUMN));
-    let wording = (!text.trim().is_empty()).then(|| {
-        // The prose keeps a readable measure; a code block or a table takes the whole column. A
-        // person's bubble is narrower than the measure, so its blocks keep the bubble's own width.
-        let (width, blocks) = match column {
-            Some(width) if !user => (prose::MEASURE.min(width), prose::Blocks::Column(width)),
-            _ => (prose::MEASURE, prose::Blocks::Box),
-        };
+    let focus = crate::kagan::tab_stop(window, cx, element.clone());
+    let wording = words(id, role, text, available, cx);
+    let files = file_chips(id, attachments, cx);
+    let cards = super::attach::sent(
+        &attachments
+            .iter()
+            .filter(|attachment| match attachment {
+                Attachment::Image { .. } => true,
+                // A file the person attached is a card; a file the prompt named is a chip.
+                Attachment::File { uri, .. } => !uri.starts_with("file://"),
+                Attachment::Mention { .. } => false,
+            })
+            .cloned()
+            .map(super::attach::Staged::new)
+            .collect::<Vec<_>>(),
+        cx,
+    );
+    let hover = hover_actions(
+        id,
+        Hover {
+            at,
+            text: text.to_owned(),
+            place: Chip::of(available),
+            user,
+            focus: focus.clone(),
+        },
+        cx,
+    );
+    let body = if user {
+        bubble(id, cards, wording, files, hover, cx)
+    } else {
+        v_flex()
+            .gap_1()
+            .children(cards)
+            .when_some(wording, gpui_kit::ParentElement::child)
+            .children(files)
+            .child(hover)
+            .into_any_element()
+    };
+    div()
+        .id(element)
+        .relative()
+        .group("chat-message")
+        .track_focus(&focus)
+        .tab_stop(true)
+        .focus_visible(|message| {
+            message
+                .border_1()
+                .border_color(cx.theme().ring)
+                .rounded(px(crate::theme::radius_sm(cx)))
+        })
+        .ui_observe_as(Facts {
+            focus: Some(focus),
+            ..Facts::label(format!("{who}, {}", clock(at)), text.to_owned())
+        })
+        .child(body)
+        .into_any_element()
+}
+
+// The prose keeps a readable measure; a code block or a table takes the whole column. A person's
+// bubble is narrower than the measure, so its blocks keep the bubble's own width.
+fn words(
+    id: u64,
+    role: Role,
+    text: &str,
+    available: Option<f32>,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    if text.trim().is_empty() {
+        return None;
+    }
+    let user = role == Role::User;
+    let (width, blocks) = match available.map(|width| width.min(composer::COLUMN)) {
+        Some(width) if !user => (prose::MEASURE.min(width), prose::Blocks::Column(width)),
+        _ => (prose::MEASURE, prose::Blocks::Box),
+    };
+    Some(
         div()
             .id(work::named("message-words", id))
             .ui_container()
@@ -63,82 +144,44 @@ pub(super) fn message_view(
                 blocks,
                 cx,
             ))
-    });
-    let files = file_chips(id, attachments, cx);
-    let cards = super::attach::sent(
-        &attachments
-            .iter()
-            .filter(|attachment| match attachment {
-                Attachment::Image { .. } => true,
-                // A file the person attached is a card; a file the prompt named is a chip.
-                Attachment::File { uri, .. } => !uri.starts_with("file://"),
-                Attachment::Mention { .. } => false,
-            })
-            .cloned()
-            .map(super::attach::Staged::new)
-            .collect::<Vec<_>>(),
-        cx,
-    );
-    let focus = crate::kagan::tab_stop(window, cx, element.clone());
-    let hover = hover_actions(
-        id,
-        Hover {
-            at,
-            text: text.to_owned(),
-            place,
-            user,
-            focus: focus.clone(),
-        },
-        cx,
-    );
-    let body = if user {
-        let bubble = div()
-            .id(work::named("message-bubble", id))
-            .ui_container()
-            .bg(cx.theme().secondary)
-            .rounded(px(crate::theme::radius_lg(cx)))
-            .px_3()
-            .py_2()
-            .child(
-                v_flex()
-                    .gap_2()
-                    .items_start()
-                    .children(cards)
-                    .when_some(wording, gpui_kit::ParentElement::child)
-                    .children(files),
-            );
-        v_flex().items_end().child(
+            .into_any_element(),
+    )
+}
+
+// A person's message: a bubble on the right at most 80% of the column, with the chip in the free
+// space at its left when the column is whole.
+fn bubble(
+    id: u64,
+    cards: Option<AnyElement>,
+    wording: Option<AnyElement>,
+    files: Option<AnyElement>,
+    hover: AnyElement,
+    cx: &App,
+) -> AnyElement {
+    let bubble = div()
+        .id(work::named("message-bubble", id))
+        .ui_container()
+        .bg(cx.theme().secondary)
+        .rounded(px(crate::theme::radius_lg(cx)))
+        .px_3()
+        .py_2()
+        .child(
+            v_flex()
+                .gap_2()
+                .items_start()
+                .children(cards)
+                .when_some(wording, gpui_kit::ParentElement::child)
+                .children(files),
+        );
+    v_flex()
+        .items_end()
+        .child(
             div()
                 .relative()
                 .max_w(relative(0.8))
                 .child(bubble)
                 .child(hover),
         )
-    } else {
-        v_flex()
-            .gap_1()
-            .children(cards)
-            .when_some(wording, gpui_kit::ParentElement::child)
-            .children(files)
-            .child(hover)
-    };
-    div()
-        .id(element)
-        .relative()
-        .group("chat-message")
-        .track_focus(&focus)
-        .tab_stop(true)
-        .focus_visible(|message| {
-            message
-                .border_1()
-                .border_color(cx.theme().ring)
-                .rounded(px(crate::theme::radius_sm(cx)))
-        })
-        .ui_observe_as(Facts {
-            focus: Some(focus),
-            ..Facts::label(format!("{label}, {}", clock(at)), text.to_owned())
-        })
-        .child(body)
         .into_any_element()
 }
 

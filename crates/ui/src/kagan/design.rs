@@ -312,10 +312,20 @@ impl Page {
                     format!("{} px, about 95 characters", prose::MEASURE),
                 ),
                 v_flex()
-                    .w(px(prose::MEASURE))
+                    .w_full()
+                    .max_w(px(prose::MEASURE))
                     .gap_sm(cx)
                     .type_body(cx)
                     .line_height(gpui_kit::relative(prose::LINE_HEIGHT))
+                    .child(
+                        div()
+                            .type_caption(cx)
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!(
+                                "The measure: {} px, about 95 characters",
+                                prose::MEASURE
+                            )),
+                    )
                     .child(prose::view(
                         "design-prose-sample",
                         format!("# A heading at 15 points{sample}"),
