@@ -35,6 +35,7 @@ fn bounds_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> (f
     .unwrap()
 }
 
+#[cfg(unix)]
 fn height_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> f32 {
     bounds_of(cx, window, name).3
 }
@@ -256,6 +257,7 @@ fn terminal_focused(
     .unwrap()
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_foot_is_quiet_until_an_agent_works(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -301,6 +303,7 @@ fn assert_open_strip_clears_center(cx: &mut TestAppContext, window: AnyWindowHan
     assert!(shows(cx, window, "activity-log"));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_working_line_is_status_and_its_only_door(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -407,6 +410,7 @@ fn a_waiting_question_shows_and_its_click_opens_the_next_thread_needing_you(
     drop(asked);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_log_button_opens_the_log_and_escape_closes_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
@@ -469,6 +473,7 @@ fn start_install(
     })
 }
 
+#[cfg(unix)]
 fn assert_log_toggle_inside(cx: &mut TestAppContext, window: AnyWindowHandle) {
     assert!(
         shows(cx, window, "activity-toggle"),
@@ -765,6 +770,7 @@ fn the_activity_log_op_shows_and_hides_the_log(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "activity-log"));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn long_plugin_command_items_keep_the_log_toggle_inside_the_window(cx: &mut TestAppContext) {
     let long = "word ".repeat(24);
@@ -793,6 +799,7 @@ fn long_plugin_command_items_keep_the_log_toggle_inside_the_window(cx: &mut Test
     assert_log_toggle_inside(cx, window);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_long_install_source_keeps_the_log_toggle_inside_the_window(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, |_| {});

@@ -191,7 +191,10 @@ async fn act(
     let page = on_window(kagan, handle, cx, |kagan, window, cx| {
         kagan.require(op.thread(), Instant::now(), window, cx)
     })??;
-    let script = super::act::script(&op).map_err(OpError::Invalid)?;
+    let action = op
+        .action()
+        .ok_or_else(|| OpError::Invalid("this browser verb does not act on the page".into()))?;
+    let script = super::act::script(&action).map_err(OpError::Invalid)?;
     let text = super::chrome::evaluate(&page, &script, handle, WAIT, cx).await?;
     parse_info(&text)?; // Checks the answer's shape; its value is not used.
     touch(kagan, handle, &page, cx)?;

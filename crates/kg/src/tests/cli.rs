@@ -528,7 +528,11 @@ fn a_missing_id_names_the_variable_that_would_fill_it() {
 fn a_command_that_ends_a_thread_refuses_the_id_from_the_environment() {
     let _thread = set_env("KG_THREAD_ID", std::ffi::OsStr::new("thr_self"));
     for verb in kg_domain::OWN_THREAD {
-        let Err(OpError::Invalid(message)) = check_target(&["thread", verb]) else {
+        let mut words = vec!["thread", verb];
+        if verb == "move" {
+            words.extend(["--project-id", "p"]);
+        }
+        let Err(OpError::Invalid(message)) = check_target(&words) else {
             panic!("{verb} accepted the environment's id");
         };
         assert_eq!(
