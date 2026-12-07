@@ -2,12 +2,13 @@ use std::path::Path;
 use std::time::Duration;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, ClipboardItem, Context, FocusHandle, FontWeight,
-    Global, InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Role,
-    SharedString, Styled as _, Subscription, Task, TitlebarOptions, Window, WindowBounds,
-    WindowOptions, actions, div, point, px, size,
+    AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, ClipboardItem, Context, FocusHandle,
+    FontWeight, Global, InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _,
+    Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
+    TitlebarOptions, Window, WindowBounds, WindowOptions, actions, div, point, px, size,
 };
 
 use crate::kagan::menus::Close;
@@ -21,7 +22,7 @@ const COMMIT: Option<&str> = option_env!("KG_COMMIT");
 const TAGLINE: &str = "An agentic IDE for coding agents.";
 const FOOTER: &str = "© 2026 Altynbek Orumbayev (MakerX). Apache-2.0 License.";
 pub(crate) const REPO: &str = "https://github.com/kagan-sh/kagan";
-pub(crate) const BOOK: &str = "https://docs.kagan.sh/";
+pub(crate) const DOCS: &str = "https://docs.kagan.sh/";
 pub(crate) const LICENSE: &str = "https://github.com/kagan-sh/kagan/blob/main/LICENSE";
 pub(crate) const NOTICES_ONLINE: &str =
     "https://github.com/kagan-sh/kagan/blob/main/assets/THIRD-PARTY-NOTICES.txt";
@@ -179,22 +180,64 @@ impl AboutWindow {
     }
 }
 
-fn label(text: &'static str) -> Facts {
+fn label(text: impl Into<SharedString>) -> Facts {
     Facts {
         role: Role::Label,
         ..Facts::button(text)
     }
 }
 
+impl AboutWindow {
+    // What this build is, and the one control that copies it for a bug report.
+    fn build(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let version = format!("Version {VERSION}");
+        let copy_label = if self.copied.is_some() {
+            "Copied"
+        } else {
+            "Copy diagnostics"
+        };
+        v_flex()
+            .items_center()
+            .child({
+                let line = div()
+                    .id("about-version")
+                    .mt_1()
+                    .type_caption(cx)
+                    .text_color(theme.muted_foreground)
+                    .child(version.clone());
+                let line = match COMMIT {
+                    Some(commit) => line.tooltip(move |window, cx| {
+                        Tooltip::new(format!("Commit {commit}")).build(window, cx)
+                    }),
+                    None => line,
+                };
+                line.ui_observe_as(label(version))
+            })
+            .child(
+                div()
+                    .id("about-copy")
+                    .mt(px(crate::theme::space(crate::theme::SpaceStep::Xs, cx)))
+                    .child(
+                        Button::new("about-copy-button")
+                            .link()
+                            .accessibility_label("Copy diagnostics")
+                            .child(div().type_small(cx).child(copy_label))
+                            .on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
+                    )
+                    .ui_observe_as(Facts {
+                        value: self.copied.is_some().then(|| "Copied".into()),
+                        ..Facts::button("Copy diagnostics")
+                    }),
+            )
+            .into_any_element()
+    }
+}
+
 impl Render for AboutWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let build = self.build(cx);
         let theme = cx.theme();
-        let version = format!("Version {}", version(COMMIT));
-        let shown = if self.copied.is_some() {
-            "Copied".to_owned()
-        } else {
-            version.clone()
-        };
         let separator = || div().text_color(theme.muted_foreground).child("·");
         v_flex()
             .id("about")
@@ -230,23 +273,7 @@ impl Render for AboutWindow {
                     .child("kagan")
                     .ui_observe_as(label("kagan")),
             )
-            .child(
-                div()
-                    .id("about-version")
-                    .mt_1()
-                    .child(
-                        Button::new("about-version-button")
-                            .text()
-                            .accessibility_label(version.clone())
-                            .text_color(theme.muted_foreground)
-                            .child(div().type_caption(cx).child(shown))
-                            .on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
-                    )
-                    .ui_observe_as(Facts {
-                        value: self.copied.is_some().then(|| "Copied".into()),
-                        ..Facts::button(version)
-                    }),
-            )
+            .child(build)
             .child(
                 div()
                     .id("about-tagline")
@@ -264,7 +291,7 @@ impl Render for AboutWindow {
                     .type_small(cx)
                     .child(Self::link("about-github", "GitHub", REPO.into(), cx))
                     .child(separator())
-                    .child(Self::link("about-book", "Book", BOOK.into(), cx))
+                    .child(Self::link("about-docs", "Docs", DOCS.into(), cx))
                     .child(separator())
                     .child(Self::link("about-license", "License", LICENSE.into(), cx))
                     .child(separator())
@@ -280,6 +307,8 @@ impl Render for AboutWindow {
                 div()
                     .id("about-footer")
                     .mt_auto()
+                    .w_full()
+                    .text_center()
                     .type_caption(cx)
                     .text_color(theme.muted_foreground)
                     .child(FOOTER)

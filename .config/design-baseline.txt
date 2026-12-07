@@ -11,7 +11,7 @@ crates/ui/src/kagan/activity/log.rs: 1
 crates/ui/src/kagan/activity/plugins.rs: 1
 crates/ui/src/kagan/activity/summary.rs: 6
 crates/ui/src/kagan/archive_prompt.rs: 2
-crates/ui/src/kagan/archived.rs: 15
+crates/ui/src/kagan/archived.rs: 8
 crates/ui/src/kagan/ask_card.rs: 13
 crates/ui/src/kagan/ask_form.rs: 6
 crates/ui/src/kagan/automations/form/mod.rs: 3
@@ -78,7 +78,7 @@ crates/ui/src/kagan/settings/project.rs: 1
 crates/ui/src/kagan/settings/render.rs: 1
 crates/ui/src/kagan/settings/suggested.rs: 1
 crates/ui/src/kagan/setup_guide.rs: 5
-crates/ui/src/kagan/shown.rs: 10
+crates/ui/src/kagan/shown.rs: 9
 crates/ui/src/kagan/sidebar/marks.rs: 6
 crates/ui/src/kagan/sidebar/order.rs: 2
 crates/ui/src/kagan/sidebar/rail.rs: 2

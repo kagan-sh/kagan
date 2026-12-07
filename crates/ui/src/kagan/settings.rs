@@ -1,4 +1,5 @@
-use crate::theme::{SpaceStep, TypeScale as _, radius_md, space};
+use crate::design::{PageClose, PageHeader};
+use crate::theme::{SpaceStep, space};
 
 mod appearance;
 mod command;
@@ -21,12 +22,10 @@ mod slots;
 mod suggested;
 mod updates;
 
-use crate::ui_registry::Facts;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{SelectEvent, SelectState};
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
@@ -113,6 +112,7 @@ pub(super) struct SettingsState {
     pub(super) approvals: usize,
     pub(super) drafts: Drafts,
     pub(super) keyboard: Recorder,
+    pub(super) advanced: bool,
     section: Category,
     pub(super) cursor: usize,
     pub(super) query: Entity<InputState>,
@@ -192,6 +192,7 @@ impl SettingsState {
             approvals: 0,
             drafts: Drafts::default(),
             keyboard: Recorder::default(),
+            advanced: false,
             section: Category::default(),
             marked: None,
             cursor: 0,
@@ -503,37 +504,8 @@ fn plugin_view(kagan: &Kagan, section: &Category) -> Option<AnyElement> {
 
 fn settings_header(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
     let close = super::tab_stop(window, cx, "settings-close-focus");
-    let radius = px(radius_md(cx));
-    h_flex()
-        .justify_between()
-        .items_center()
-        .child(
-            div()
-                .id("settings-title")
-                .ui_container()
-                .type_title(cx)
-                .font_semibold()
-                .child("Settings"),
-        )
-        .child(
-            div()
-                .id("settings-close")
-                .key_context(CLOSE)
-                .track_focus(&close)
-                .px(px(space(SpaceStep::Sm, cx)))
-                .py(px(space(SpaceStep::Xs, cx)))
-                .rounded(radius)
-                .type_body(cx)
-                .focus(|close| close.border_1().border_color(cx.theme().ring))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.leave_settings(window, cx);
-                }))
-                .child("Close")
-                .ui_observe_as(Facts {
-                    focus: Some(close.clone()),
-                    ..Facts::button("Close")
-                }),
-        )
+    PageHeader::new("settings-title", "Settings")
+        .close(PageClose::action("settings-close", close, CloseSettings))
         .into_any_element()
 }
 

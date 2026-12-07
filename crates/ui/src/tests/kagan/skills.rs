@@ -345,11 +345,15 @@ fn yours_with_no_skills_says_so_and_points_at_new_skill(cx: &mut TestAppContext)
     wait_until(cx, |cx| shows(cx, window, "skills-empty"));
     assert_eq!(
         label(cx, window, "skills-empty"),
-        "You have no skills yet. Make one with New skill."
+        "No skills of your own yet."
+    );
+    assert_eq!(
+        label(cx, window, "skills-empty-line"),
+        "Make one with New skill."
     );
     click(cx, window, "skills-new");
     wait_until(cx, |cx| {
-        label(cx, window, "skills-empty") == "Describe the first one above."
+        label(cx, window, "skills-empty-line") == "Describe the first one above."
     });
 }
 

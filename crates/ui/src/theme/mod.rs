@@ -156,10 +156,6 @@ pub(crate) trait SpaceScale: Styled {
         self.p(px(space(SpaceStep::Xl, cx)))
     }
 
-    fn px_sm(self, cx: &App) -> Self {
-        self.px(px(space(SpaceStep::Sm, cx)))
-    }
-
     fn h_control(self, cx: &App) -> Self {
         self.h(px(control_height(cx)))
     }

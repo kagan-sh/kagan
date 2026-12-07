@@ -79,6 +79,7 @@ pub(super) fn row_element(
 ) -> AnyElement {
     let show_text = !row.bare;
     let alias = row.alias;
+    let mark = row.mark;
     let note = row
         .note_content
         .unwrap_or_else(|| row.note.clone().into_any_element());
@@ -126,6 +127,7 @@ pub(super) fn row_element(
             .items_center()
     };
     let body = frame
+        .when_some(mark, gpui_kit::ParentElement::child)
         .when(
             show_text && (!row.title.is_empty() || !row.note.is_empty()),
             |frame| frame.child(text),

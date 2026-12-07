@@ -9,9 +9,10 @@ use gpui_kit::{
 };
 use kg_domain::{Skill, SkillSource, SkillTemplate};
 
-use super::{New, Page, Save, Sort};
+use super::{Back, New, Page, Save, Sort};
+use crate::design::{Empty, PageClose, PageHeader};
 use crate::kagan::controls::{hint, note, reported};
-use crate::theme::{SpaceStep, TypeScale as _, space};
+use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui_kit::component::ActiveTheme as _;
@@ -19,34 +20,25 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 
 pub(super) fn render(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> AnyElement {
     let skills = page.visible(cx);
+    let muted = cx.theme().muted_foreground;
     let body = if page.listing.is_none() {
-        note(
-            "skills-loading",
-            "Loading skills…",
-            cx.theme().muted_foreground,
-            cx,
-        )
+        note("skills-loading", "Loading skills…", muted, cx)
     } else if page.listing.as_ref().is_some_and(Vec::is_empty) {
-        note(
-            "skills-empty",
-            "No skills yet. Make one with New skill.",
-            cx.theme().muted_foreground,
-            cx,
-        )
+        Empty::new("skills-empty", "No skills yet.", "Make one with New skill.").into_any_element()
     } else if skills.is_empty() && page.query_is_empty(cx) && page.yours_is_empty() {
-        let text = if page.new.is_some() {
+        let line = if page.new.is_some() {
             "Describe the first one above."
         } else {
-            "You have no skills yet. Make one with New skill."
+            "Make one with New skill."
         };
-        note("skills-empty", text, cx.theme().muted_foreground, cx)
+        Empty::new("skills-empty", "No skills of your own yet.", line).into_any_element()
     } else if skills.is_empty() {
-        note(
-            "skills-none-match",
-            "No skills match. Clear the search or the filter.",
-            cx.theme().muted_foreground,
-            cx,
+        Empty::new(
+            "skills-empty",
+            "No skills match.",
+            "Clear the search or the filter.",
         )
+        .into_any_element()
     } else {
         v_flex()
             .id("skills-list")
@@ -66,9 +58,9 @@ pub(super) fn render(page: &Page, window: &mut Window, cx: &mut Context<Page>) -
         .id("skills-page")
         .size_full()
         .min_h_0()
-        .p(gpui_kit::px(space(SpaceStep::Lg, cx)))
+        .p_xl(cx)
         .gap(gpui_kit::px(space(SpaceStep::Md, cx)))
-        .child(header(cx))
+        .child(header(window, cx))
         .child(toolbar(page, window, cx))
         .when_some(page.new.clone(), |this, new| match new {
             New::Ask(input) => this.child(ask_row(page, &input, window, cx)),
@@ -88,24 +80,14 @@ pub(super) fn render(page: &Page, window: &mut Window, cx: &mut Context<Page>) -
         .into_any_element()
 }
 
-fn header(cx: &Context<Page>) -> impl IntoElement {
-    v_flex()
-        .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
-        .child(
-            div()
-                .type_small(cx)
-                .text_color(cx.theme().muted_foreground)
-                .child("Skills"),
+fn header(window: &mut Window, cx: &mut Context<Page>) -> impl IntoElement {
+    let close = crate::kagan::tab_stop(window, cx, "skills-close-focus");
+    PageHeader::new("skills-title", "Skills")
+        .subtitle(
+            "The skills kagan gives every agent: built into kagan, from plugins, and the ones you \
+             wrote. A thread gets this same list.",
         )
-        .child(
-            div()
-                .type_body(cx)
-                .text_color(cx.theme().muted_foreground)
-                .child(
-                    "The skills kagan gives every agent: built into kagan, from plugins, and the \
-                     ones you wrote. A thread gets this same list.",
-                ),
-        )
+        .close(PageClose::action("skills-close", close, Back))
 }
 
 const FILTERS: [Option<SkillSource>; 5] = [

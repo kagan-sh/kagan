@@ -919,7 +919,7 @@ The macOS menu bar. These shortcuts are not keymap overrides. Quit asks when a p
 ### `About`
 
 - **Allowed when**: always. The kagan mark's menu on the rail runs it, and the same menu runs `SettingsOp::Open` for Settings… [decision 108].
-- **Shows**: its own window with the app icon, kagan, the version with the short commit of the build, a tagline, the GitHub, Book, License and Acknowledgements links, and the copyright. A second About focuses the open window. Escape, Cmd+W, or a click in another window closes it [decision 99] [docs:look].
+- **Shows**: its own window with the app icon, kagan, `Version 0.18.0`, a tagline, a `Copy diagnostics` control, the GitHub, Docs, License and Acknowledgements links, and the copyright centred in 11 px muted. The short commit of the build is in the version's tooltip and in what `Copy diagnostics` copies, never in the version line. A second About focuses the open window. Escape, Cmd+W, or a click in another window closes it [decision 99] [docs:look].
 
 ### `NotifyOp::Test`
 

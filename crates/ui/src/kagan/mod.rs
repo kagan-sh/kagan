@@ -178,6 +178,10 @@ enum Shown {
     Chat(Entity<ChatView>),
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one panel's own one-frame state"
+)]
 pub(crate) struct Kagan {
     screen: screen::Screen,
     terminal_font_size: u8,
@@ -221,6 +225,8 @@ pub(crate) struct Kagan {
     open_thread: Option<Thread>,
     retired_load: Task<()>,
     archive_query: Entity<InputState>,
+    // The first frame with archived rows moves the keyboard from Close into the search.
+    archive_focus: bool,
     _archive_watch: Subscription,
     browser: browser::Browser,
     _subscriptions: [Subscription; 5],

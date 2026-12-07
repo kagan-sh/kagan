@@ -17,6 +17,7 @@ use kg_domain::{DiffFile, DiffOp, DiffQuery, DiffScope, DiffStatus, Op, OpResult
 
 use super::Kagan;
 use super::controls::{Selected, control};
+use crate::design::Empty;
 use crate::theme;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -371,22 +372,20 @@ impl Kagan {
             return line("changes-error", error.clone(), cx.theme().danger, cx).into_any_element();
         }
         if !self.changes.repository {
-            return line(
+            return Empty::new(
                 "changes-not-git",
                 "Not a git folder.",
-                cx.theme().muted_foreground,
-                cx,
+                "Add this folder to a git repository to see changes.",
             )
             .into_any_element();
         }
         if self.changes.files.is_empty() {
-            return line(
-                "changes-empty",
-                "No changes.",
-                cx.theme().muted_foreground,
-                cx,
-            )
-            .into_any_element();
+            let title = match self.changes.scope {
+                DiffScope::Uncommitted => "No uncommitted changes in this worktree.",
+                DiffScope::Branch | DiffScope::Commit => "No changes on this branch.",
+            };
+            return Empty::new("changes-empty", title, "Edit a file to review it here.")
+                .into_any_element();
         }
         let added: u32 = self.changes.files.iter().map(|file| file.added).sum();
         let removed: u32 = self.changes.files.iter().map(|file| file.removed).sum();

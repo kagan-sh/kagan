@@ -80,6 +80,7 @@ impl Kagan {
             retired_load: Task::ready(()),
             _archive_watch: archived::watch(&archive_query, cx),
             archive_query,
+            archive_focus: false,
             browser: browser::Browser::new(window, cx),
             _subscriptions: subscriptions,
             _sidebar_watch: sidebar_watch,
