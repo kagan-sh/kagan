@@ -60,9 +60,11 @@ fn items(
     dispatch(Op::Thread(ThreadOp::Events {
         id,
         after_seq,
+        before_seq: None,
         limit: Some(limit.unwrap_or(ITEMS)),
         order,
         kind: None,
+        all: false,
     }))
 }
 
@@ -130,9 +132,11 @@ fn wait_in(
                     Op::Thread(ThreadOp::Events {
                         id: id.clone(),
                         after_seq: Some(after_seq),
+                        before_seq: None,
                         limit: Some(1),
                         order: Some(Order::Asc),
                         kind: None,
+                        all: false,
                     }),
                     cx,
                 )

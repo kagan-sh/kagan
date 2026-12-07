@@ -12,10 +12,6 @@ fn each_window_layout_key_has_its_own_kind() {
         Some(Kind::LeftWidth)
     );
     assert_eq!(
-        kind(&format!("main.{}", prefs::RIGHT_SIDEBAR)),
-        Some(Kind::Flag)
-    );
-    assert_eq!(
         kind(&format!("main.{}", prefs::RIGHT_WIDTH)),
         Some(Kind::RightWidth)
     );

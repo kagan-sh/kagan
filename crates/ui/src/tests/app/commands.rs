@@ -281,6 +281,174 @@ fn the_command_list_filters_runs_a_command_and_closes(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn every_list_layer_is_one_card_over_the_window_scrim(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let viewport = cx
+        .update_window(window, |_, window, _| window.viewport_size())
+        .unwrap();
+    for (op, card) in [
+        (WindowOp::CommandList, "command-list"),
+        (WindowOp::SearchThreads, "command-list"),
+        (WindowOp::ShortcutSheet, "shortcut-sheet"),
+        (WindowOp::SavedPrompts, "command-list"),
+    ] {
+        dispatch(cx, Op::Window(op));
+        cx.run_until_parked();
+        assert!(shows(cx, window, "overlay-scrim"), "{card}: no scrim");
+        let scrim = cx
+            .update_window(window, |_, window, _| {
+                crate::ui_registry::bounds(window, "overlay-scrim")
+            })
+            .unwrap()
+            .expect("the scrim has bounds");
+        assert_eq!(scrim.size, viewport, "{card}: the scrim covers the window");
+        let bounds = cx
+            .update_window(window, |_, window, _| {
+                crate::ui_registry::bounds(window, card)
+            })
+            .unwrap()
+            .unwrap_or_else(|| panic!("{card} has bounds"));
+        let center = cx
+            .update_window(window, |_, window, _| {
+                crate::ui_registry::bounds(window, "center")
+            })
+            .unwrap()
+            .expect("the center has bounds");
+        assert_eq!(bounds.size.width, px(560.), "{card} is 560 wide");
+        assert_eq!(
+            bounds.origin.y,
+            center.origin.y + px(48.),
+            "{card} sits 48 below the window's top band"
+        );
+        let centre = f32::from(bounds.origin.x) + f32::from(bounds.size.width) / 2.;
+        assert!(
+            (centre - f32::from(viewport.width) / 2.).abs() < 0.5,
+            "{card} is centred on the window: {centre} in {}",
+            viewport.width
+        );
+        press_key(cx, window, "escape");
+        cx.run_until_parked();
+        assert!(
+            !shows(cx, window, "overlay-scrim"),
+            "{card}: Escape did not close the layer"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn the_overlay_keeps_its_width_and_centre_in_the_narrowest_window(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.simulate_window_resize(window, gpui_kit::size(px(528.), px(720.)));
+    cx.run_until_parked();
+    dispatch(cx, Op::Window(WindowOp::SearchThreads));
+    cx.run_until_parked();
+    let card = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_registry::bounds(window, "command-list")
+        })
+        .unwrap()
+        .expect("the card has bounds");
+    let viewport = cx
+        .update_window(window, |_, window, _| window.viewport_size())
+        .unwrap();
+    assert_eq!(
+        card.size.width,
+        px(528.),
+        "at the narrowest window the card gives up its last 32 points rather than clipping"
+    );
+    let centre = f32::from(card.origin.x) + f32::from(card.size.width) / 2.;
+    assert!(
+        (centre - f32::from(viewport.width) / 2.).abs() < 0.5,
+        "the card stays centred on the narrow window"
+    );
+    assert!(
+        shows(cx, window, "command-threads-empty"),
+        "the list still draws inside the card"
+    );
+}
+
+// The scrim takes the click: it closes the layer and the control under it never runs.
+#[gpui_kit::test]
+fn a_click_on_the_scrim_closes_the_layer_and_leaves_the_control_beneath(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    assert_eq!(
+        value_of(cx, window, "left-sidebar-toggle").as_deref(),
+        Some("shown")
+    );
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    cx.run_until_parked();
+    click(cx, window, "left-sidebar-toggle");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "command-list"), "the layer closed");
+    assert_eq!(
+        value_of(cx, window, "left-sidebar-toggle").as_deref(),
+        Some("shown"),
+        "the toggle under the scrim did not run"
+    );
+}
+
+// A list that runs past its cap fades the row it cuts at the footer's top edge.
+#[gpui_kit::test]
+fn the_list_footer_fades_the_row_it_cuts(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "overlay-fade"), "the cut row fades");
+    let fade = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_registry::bounds(window, "overlay-fade")
+        })
+        .unwrap()
+        .expect("the fade has bounds");
+    let footer = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_registry::bounds(window, "overlay-footer")
+        })
+        .unwrap()
+        .expect("the footer has bounds");
+    assert_eq!(
+        fade.bottom(),
+        footer.top(),
+        "the fade ends where the footer starts"
+    );
+}
+
+// A toast is a window transient: it draws over the layer and takes its own clicks.
+#[gpui_kit::test]
+fn a_toast_stays_above_the_layer_and_takes_its_click(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    press_key(cx, window, &chord("NextThreadNeedingYou"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "toast"));
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "toast"),
+        "the toast is drawn over the layer"
+    );
+    click(cx, window, "toast-dismiss");
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, "toast"),
+        "the toast's close took the click"
+    );
+    assert!(shows(cx, window, "command-list"), "the layer stayed open");
+}
+
+#[gpui_kit::test]
+fn the_command_list_opens_the_new_plugin_ask(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    cx.simulate_keystrokes(window, &chord("OpenCommandList"));
+    cx.run_until_parked();
+    query(cx, window, &kagan, "new plugin");
+    assert!(shows(cx, window, "command-NewPlugin"));
+    press_key(cx, window, "enter");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "command-list"));
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+}
+
+#[gpui_kit::test]
 fn the_rail_and_the_op_open_the_command_list(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     click(cx, window, "command-list-open");
@@ -462,6 +630,33 @@ fn rename_thread_shows_its_f2_key(cx: &mut TestAppContext) {
     assert_eq!(
         value_of(cx, window, "command-RenameThread"),
         Some(keys(&chord("RenameThread")))
+    );
+}
+
+// The layer's rows take the same 28 and 44 points as a sidebar row, not the kit's taller default.
+#[gpui_kit::test]
+fn the_layer_rows_keep_the_28_and_44_point_rhythm(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let top = |cx: &mut TestAppContext, name: &str| {
+        cx.update_window(window, |_, window, _| {
+            crate::ui_registry::bounds(window, name).map(|bounds| bounds.origin.y.as_f32())
+        })
+        .unwrap()
+        .unwrap_or_else(|| panic!("{name} has bounds"))
+    };
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    cx.run_until_parked();
+    // The row heights are the gaps between neighbouring rows' tops: New thread is one line,
+    // Stop thread and Cancel the agent's reply each hold a name over a reason.
+    assert_eq!(
+        top(cx, "command-StopThread") - top(cx, "command-NewThread"),
+        28.,
+        "a one-line row"
+    );
+    assert_eq!(
+        top(cx, "command-CancelTurn") - top(cx, "command-StopThread"),
+        44.,
+        "a name over its reason makes a two-line row"
     );
 }
 

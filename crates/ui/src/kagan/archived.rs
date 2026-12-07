@@ -1,4 +1,5 @@
-use crate::theme::TypeScale as _;
+use crate::design::{Empty, PageClose, PageHeader};
+use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
@@ -8,7 +9,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, KeyBinding, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{
@@ -21,7 +22,7 @@ use super::controls::control;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-actions!(archived, [OpenArchivedRow]);
+actions!(archived, [OpenArchivedRow, CloseArchived]);
 
 pub(in crate::kagan) fn in_archived_list(thread: &Thread) -> bool {
     thread.visibility == Visibility::Visible && thread.archived_at.is_some()
@@ -36,6 +37,8 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("enter", OpenArchivedRow, Some("ArchivedRow")),
         KeyBinding::new("space", OpenArchivedRow, Some("ArchivedRow")),
+        // The empty page draws no search, so its Escape cannot be the input's.
+        KeyBinding::new("escape", CloseArchived, Some("ArchivedClose")),
     ]
 }
 
@@ -55,7 +58,9 @@ impl Kagan {
         self.close_rename();
         self.open_center(super::screen::Center::Archived(List::Loading), window, cx);
         self.load_retired(cx);
-        window.focus(&self.archive_query.focus_handle(cx), cx);
+        // Once the rows arrive, an empty list keeps the keyboard on Close; a filled one moves it
+        // into the search, which only exists while there is something to search.
+        self.archive_focus = true;
         cx.notify();
     }
 
@@ -79,7 +84,16 @@ impl Kagan {
                 if !this.shows_archived() {
                     return;
                 }
+                let was_empty = matches!(
+                    this.screen.current(),
+                    super::screen::Center::Archived(List::Listed(listed)) if listed.is_empty()
+                );
+                let now_empty = threads.is_empty();
                 this.screen.list_archived(threads);
+                // The row that had the keyboard is gone; Close is the page's only control left.
+                if now_empty && !was_empty {
+                    this.archive_focus = true;
+                }
                 cx.notify();
             });
         });
@@ -99,81 +113,76 @@ impl Kagan {
 }
 
 pub(super) fn list(
-    kagan: &Kagan,
+    kagan: &mut Kagan,
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> impl IntoElement {
     let query = kagan.archive_query.read(cx).value().trim().to_lowercase();
-    let threads = match kagan.screen.current() {
-        super::screen::Center::Archived(List::Listed(threads)) => threads.as_slice(),
-        _ => &[],
+    let listed = match kagan.screen.current() {
+        super::screen::Center::Archived(List::Listed(threads)) => Some(threads.as_slice()),
+        _ => None,
     };
-    let matched: Vec<&Thread> = threads
-        .iter()
-        .filter(|thread| query.is_empty() || thread.title.to_lowercase().contains(&query))
-        .collect();
-    let shown = kagan.shown_thread(cx);
-    let rows: Vec<AnyElement> = matched
-        .iter()
-        .map(|thread| {
-            retired_row(thread, shown.as_ref() == Some(&thread.id), window, cx).into_any_element()
-        })
-        .collect();
-    let ready = matches!(
-        kagan.screen.current(),
-        super::screen::Center::Archived(List::Listed(_))
-    );
-    let body = if !ready {
-        div().into_any_element()
-    } else if threads.is_empty() {
-        note(cx, "archived-empty", "No archived threads.")
-    } else if matched.is_empty() {
-        note(cx, "archived-empty", "No archived threads match.")
-    } else {
-        v_flex().px_4().gap_0p5().children(rows).into_any_element()
-    };
+    let count = listed.map_or(0, <[Thread]>::len);
+    let empty = listed.is_some_and(<[Thread]>::is_empty);
+    let close = kagan.archive_close_focus.clone();
+    let opened = listed.is_some() && std::mem::take(&mut kagan.archive_focus);
+    if opened {
+        let target = if empty {
+            close.clone()
+        } else {
+            kagan.archive_query.focus_handle(cx)
+        };
+        window.focus(&target, cx);
+    }
+    if listed.is_some() {
+        // A search or a row that held the keyboard was just removed; the page's one control left
+        // is Close. `window.focused` can still name the removed handle, so the count decides.
+        if empty && !kagan.archive_was_empty && !opened {
+            window.focus(&close, cx);
+        }
+        kagan.archive_was_empty = empty;
+    }
+    let body = archived_body(kagan, &query, listed, window, cx);
     v_flex()
         .size_full()
         .min_h_0()
+        .p_xl(cx)
+        .gap(px(space(SpaceStep::Sm, cx)))
         .on_action(cx.listener(|this, _: &Escape, window, cx| {
             this.close_archived(window, cx);
         }))
+        .on_action(cx.listener(|this, _: &CloseArchived, window, cx| {
+            this.close_archived(window, cx);
+        }))
         .child(
-            h_flex().justify_end().px_4().pt_2().child(control(
-                "archived-close",
-                Facts::button("Close"),
-                Button::new("archived-close-control")
-                    .small()
-                    .ghost()
-                    .label("Close")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.close_archived(window, cx);
-                    })),
-            )),
-        )
-        .child(
-            div()
-                .id("archived-search")
-                .ui_observe_as(Facts::input(
-                    "Search archived threads",
-                    &kagan.archive_query,
-                    cx,
-                ))
-                .px_4()
-                .pt_4()
-                .pb_2()
-                .max_w(gpui_kit::rems(40.))
-                .child(
-                    Input::new(&kagan.archive_query)
-                        .text_size(gpui_kit::px(crate::theme::type_body(cx)))
-                        .prefix(IconName::Search),
+            PageHeader::new("archived-title", "Archived")
+                .subtitle(archived_count(count))
+                .close(
+                    PageClose::action("archived-close", close, CloseArchived)
+                        .context("ArchivedClose"),
                 ),
         )
-        .child(note(
-            cx,
-            "archived-note",
-            "Restoring brings the thread back. The program stays stopped.",
-        ))
+        .when(!(listed.is_some() && empty), |page| {
+            page.child(
+                div()
+                    .id("archived-search")
+                    .ui_observe_as(Facts::input(
+                        "Search archived threads",
+                        &kagan.archive_query,
+                        cx,
+                    ))
+                    .child(
+                        Input::new(&kagan.archive_query)
+                            .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+                            .prefix(IconName::Search),
+                    ),
+            )
+            .child(note(
+                cx,
+                "archived-note",
+                "Restoring brings the thread back. The program stays stopped.",
+            ))
+        })
         .child(
             div()
                 .flex_1()
@@ -181,9 +190,59 @@ pub(super) fn list(
                 .ui_container()
                 .overflow_y_scrollbar()
                 .id("archived-list")
-                .py_2()
                 .child(body),
         )
+}
+
+// What the list column shows: nothing while loading, the two empty states, or the rows.
+fn archived_body(
+    kagan: &Kagan,
+    query: &str,
+    listed: Option<&[Thread]>,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> AnyElement {
+    let Some(threads) = listed else {
+        return div().into_any_element();
+    };
+    let matched: Vec<&Thread> = threads
+        .iter()
+        .filter(|thread| query.is_empty() || thread.title.to_lowercase().contains(query))
+        .collect();
+    if threads.is_empty() {
+        return Empty::new(
+            "archived-empty",
+            "No archived threads.",
+            "Archive a thread from its menu; Restore brings it back.",
+            gpui_kit::assets::IconName::Archive,
+        )
+        .into_any_element();
+    }
+    if matched.is_empty() {
+        return Empty::new(
+            "archived-empty",
+            "No archived threads match.",
+            "Clear the search to see them all.",
+            gpui_kit::assets::IconName::Search,
+        )
+        .into_any_element();
+    }
+    let shown = kagan.shown_thread(cx);
+    let rows: Vec<AnyElement> = matched
+        .iter()
+        .map(|thread| {
+            retired_row(thread, shown.as_ref() == Some(&thread.id), window, cx).into_any_element()
+        })
+        .collect();
+    v_flex().gap_0p5().children(rows).into_any_element()
+}
+
+fn archived_count(count: usize) -> String {
+    if count == 1 {
+        "1 thread".to_owned()
+    } else {
+        format!("{count} threads")
+    }
 }
 
 fn note(cx: &App, id: &'static str, text: &'static str) -> AnyElement {
@@ -191,7 +250,6 @@ fn note(cx: &App, id: &'static str, text: &'static str) -> AnyElement {
         .id(id)
         .ui_container()
         .aria_label(text)
-        .px_4()
         .py_2()
         .type_small(cx)
         .text_color(cx.theme().muted_foreground)

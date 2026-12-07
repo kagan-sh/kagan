@@ -71,6 +71,13 @@ const BUNDLED: &[(&str, &[(&str, &str)])] = &[
         )],
     ),
     (
+        "kg-prototype",
+        &[(
+            "SKILL.md",
+            include_str!("../../skills/kg-prototype/SKILL.md"),
+        )],
+    ),
+    (
         "kg-threads",
         &[("SKILL.md", include_str!("../../skills/kg-threads/SKILL.md"))],
     ),

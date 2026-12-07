@@ -3,12 +3,14 @@ use std::time::Duration;
 
 use gpui_kit::{App, AsyncApp, Entity, Task, WeakEntity};
 use kg_domain::{
-    EventKind, OpError, OpResult, Order, ThreadId, ThreadStatus, ToolOutcome, WaitOutcome,
+    EVENTS_PAGE, EventKind, OpError, OpResult, Order, ThreadId, ThreadStatus, ToolOutcome,
+    WaitOutcome,
 };
 
 use crate::host::database::{Database, Result};
 use crate::workspace::{closed, missing};
 use crate::{PluginRequest, Workspace};
+use kg_store::SeqRange;
 
 use crate::dispatch::forward;
 
@@ -105,7 +107,16 @@ fn wait_event_in(
                         id: lookup.to_string(),
                     });
                 }
-                store.events_after(&lookup, after_seq, None, Order::Asc, None)
+                store.events(
+                    &lookup,
+                    SeqRange {
+                        after: after_seq,
+                        ..SeqRange::ALL
+                    },
+                    None,
+                    Order::Asc,
+                    None,
+                )
             })
             .await?;
         let mut after = after_seq;
@@ -423,9 +434,11 @@ pub(super) async fn metadata(
 // How much of a thread's log to read.
 pub(super) struct Log {
     pub(super) after_seq: Option<u64>,
+    pub(super) before_seq: Option<u64>,
     pub(super) limit: Option<u32>,
     pub(super) order: Option<Order>,
     pub(super) kind: Option<String>,
+    pub(super) all: bool,
 }
 
 pub(super) async fn events(
@@ -438,15 +451,23 @@ pub(super) async fn events(
     thread(this, &id, cx)?;
     let Log {
         after_seq,
+        before_seq,
         limit,
         order,
         kind,
+        all,
     } = log;
     let order = order.unwrap_or(Order::Asc);
+    // One read is one page; only a caller that asks for the whole log says `all`.
+    let limit = (!all).then(|| limit.unwrap_or(EVENTS_PAGE));
     // `wait-event` takes the same names, so both accept a `thread.` prefix.
     let kind = kind.map(|kind| kind.strip_prefix("thread.").unwrap_or(&kind).to_owned());
+    let seq = SeqRange {
+        after: after_seq,
+        before: before_seq,
+    };
     let events = database
-        .call(move |store| store.events_after(&id, after_seq, limit, order, kind.as_deref()))
+        .call(move |store| store.events(&id, seq, limit, order, kind.as_deref()))
         .await?;
     Ok(OpResult::Events(events))
 }

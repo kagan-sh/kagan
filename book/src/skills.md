@@ -53,6 +53,7 @@ The same name twice in one place: kagan uses neither, and `kg skill list` shows 
 - `kg-cli`: threads, projects, and folders.
 - `kg-threads`: create and operate a thread. The note names it before a child thread. A new thread's program receives this skill.
 - `kg-plugin-authoring`: make a plugin.
+- `kg-prototype`: show an HTML prototype inline in a reply.
 - `kg-skill-creator`: write a skill.
 - `kg-ui`: operate the open window from `kg`.
 - `kg-plugin-commands`: the `kg` commands that running plugins add. Only when a plugin adds one.

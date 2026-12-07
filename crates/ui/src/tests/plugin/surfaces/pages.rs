@@ -7,8 +7,8 @@ use kg_domain::{
 };
 
 use super::{
-    body, close_surface, height_of, install_broken, install_pair, item, open_surface, run, saved,
-    screen, set_mode, surfaces, wide, width_of,
+    body, close_surface, height_of, install_broken, install_pair, item, open_surface, run, screen,
+    set_mode, surfaces, wide, width_of,
 };
 use crate::tests::kagan::{
     click, focused_of, label, open_with_plugins_then, press_key, run_shell, selected_of, shows,
@@ -99,16 +99,16 @@ pub(in crate::tests) fn open_and_close_the_page(cx: &mut TestAppContext, window:
 
 #[gpui_kit::test]
 fn a_narrow_window_still_opens_a_page_after_a_right_panel(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
+    let (kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
     cx.simulate_window_resize(window, size(px(528.), px(800.)));
     cx.run_until_parked();
-    let right = saved(cx, "main.right-sidebar");
+    let right = kagan.read_with(cx, |kagan, _| kagan.right_open());
 
     open_surface(cx, ALPHA, "side").unwrap();
     wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "side")));
     assert!(shows(cx, window, "right-overlay-panel"));
-    assert_eq!(saved(cx, "main.right-sidebar"), right);
+    assert_eq!(kagan.read_with(cx, |kagan, _| kagan.right_open()), right);
 
     open_surface(cx, ALPHA, "page").unwrap();
     wait_until(cx, |cx| shows(cx, window, "surface-page"));

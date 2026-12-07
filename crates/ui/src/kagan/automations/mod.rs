@@ -19,7 +19,8 @@ use kg_domain::{
 
 use super::Kagan;
 use super::screen::{Center, FocusReturn};
-use crate::kagan::controls::{control, reported};
+use crate::design::{Empty, PageClose, PageHeader};
+use crate::kagan::controls::control;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::{Facts, bounds};
@@ -390,59 +391,28 @@ fn environment_label(environment: &EnvironmentSpec) -> &'static str {
 impl Page {
     // The page's one title line and the two things a person does from it.
     fn header(&self, cx: &mut Context<Page>) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
-        h_flex()
-            .w_full()
-            .justify_between()
-            .items_center()
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().type_title(cx).child("Automations"))
-                    .child(
-                        div()
-                            .type_small(cx)
-                            .text_color(muted)
-                            .child("A named text, a program, and a time. A due one starts a thread while kagan is open."),
-                    ),
+        PageHeader::new("automations-title", "Automations")
+            .subtitle(
+                "A named text, a program, and a time. A due one starts a thread while kagan is open.",
             )
-            .child(
-                h_flex()
-                    .flex_shrink_0()
-                    .gap(px(space(SpaceStep::Sm, cx)))
-                    .child(control(
-                        "automation-new",
-                        Facts::button("New automation"),
-                        Button::new("button-automation-new")
-                            .small()
-                            .outline()
-                            .label("New automation")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.new_form(window, cx);
-                            })),
-                    ))
-                    .child(reported(
-                        "automations-close",
-                        Facts {
-                            focus: Some(self.close_focus.clone()),
-                            ..Facts::button("Close")
-                        },
-                        div()
-                            .id("automations-close-control")
-                            .tab_stop(true)
-                            .track_focus(&self.close_focus)
-                            .px(px(space(SpaceStep::Sm, cx)))
-                            .py(px(space(SpaceStep::Xs, cx)))
-                            .rounded(cx.theme().radius)
-                            .type_body(cx)
-                            .focus(|close| close.border_1().border_color(cx.theme().ring))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.close(window, cx);
-                            }))
-                            .child("Close"),
-                    )),
+            .actions(
+                control(
+                    "automation-new",
+                    Facts::button("New automation"),
+                    Button::new("button-automation-new")
+                        .small()
+                        .outline()
+                        .label("New automation")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.new_form(window, cx);
+                        })),
+                ),
             )
+            .close(PageClose::action(
+                "automations-close",
+                self.close_focus.clone(),
+                Close,
+            ))
             .into_any_element()
     }
 
@@ -453,7 +423,6 @@ impl Page {
         rows: Vec<gpui_kit::AnyElement>,
         cx: &mut Context<Page>,
     ) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
         div()
             .relative()
             .w_full()
@@ -473,16 +442,13 @@ impl Page {
                             .gap(px(space(SpaceStep::Xl, cx)))
                             .children(form)
                             .child(if self.rows.is_empty() {
-                                div()
-                                    .id("automations-empty")
-                                    .ui_observe_as(Facts::label(
-                                        "Automations empty",
-                                        "No automations yet.",
-                                    ))
-                                    .type_small(cx)
-                                    .text_color(muted)
-                                    .child("No automations yet. New automation starts one at a time you choose.")
-                                    .into_any_element()
+                                Empty::new(
+                                    "automations-empty",
+                                    "No automations yet.",
+                                    "New automation starts one at a time you choose.",
+                                    gpui_kit::assets::IconName::Clock,
+                                )
+                                .into_any_element()
                             } else {
                                 v_flex()
                                     .w_full()

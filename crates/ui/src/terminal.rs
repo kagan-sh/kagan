@@ -7,11 +7,11 @@ use std::rc::Rc;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
-    App, AppContext as _, BorderStyle, Bounds, ClipboardItem, Context, EventEmitter, FocusHandle,
-    Focusable, Font, FontStyle, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
-    MouseButton, ParentElement as _, Pixels, Render, Role, SharedString, StrikethroughStyle,
-    Styled as _, Subscription, Task, TextAlign, TextRun, UnderlineStyle, Window, actions, canvas,
-    div, fill, outline, point, px, size,
+    App, AppContext as _, BorderStyle, Bounds, Context, EventEmitter, FocusHandle, Focusable, Font,
+    FontStyle, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
+    ParentElement as _, Pixels, Render, Role, SharedString, StrikethroughStyle, Styled as _,
+    Subscription, Task, TextAlign, TextRun, UnderlineStyle, Window, actions, canvas, div, fill,
+    outline, point, px, size,
 };
 use kg_core::{Cell, Color, Grid, Weight, Workspace, WorkspaceEvent};
 use kg_domain::{Op, OpResult, TERMINAL_COLS, TERMINAL_ROWS, ThreadId, ThreadOp};
@@ -204,8 +204,12 @@ impl TerminalView {
             cx,
         );
         cx.spawn(async move |_, cx| {
-            if let Ok(OpResult::Text(text)) = copied.await {
-                cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
+            if let Ok(OpResult::Text(text)) = copied.await
+                && !text.is_empty()
+            {
+                cx.update(|cx| {
+                    crate::kagan::with_front(cx, |kagan, _, cx| kagan.copy(text, None, cx));
+                });
             }
         })
         .detach();

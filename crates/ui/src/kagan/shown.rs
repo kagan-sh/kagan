@@ -16,12 +16,14 @@ use kg_domain::{Op, Thread, ThreadId, ThreadNotify, ThreadOp};
 use kg_plugins::RunCommand;
 
 use super::controls::{
-    bound_keys, control, dispatch, menu_item, menu_popup, reported, state_mark, tip,
+    MenuKey, bound_keys, bound_strokes, control, dispatch, menu_item_with_keys, menu_popup,
+    reported, state_mark, tip,
 };
 use super::{
-    AddProject, Kagan, NewThread, RenameThread, SaveDiagnostics, StartAgain, StopThread,
-    ThreadActions,
+    AddProject, ArchiveThread, CopyThreadId, Kagan, NewThread, RenameThread, SaveDiagnostics,
+    StartAgain, StopThread, ThreadActions, TogglePinned,
 };
+use crate::design::Empty;
 use crate::terminal::TerminalView;
 use crate::theme::terminal_color;
 use crate::ui_observe::UiObserveExt as _;
@@ -81,33 +83,58 @@ pub(super) fn thread_menu(
 ) -> Entity<PopupMenu> {
     let pin = if thread.pinned { "Unpin" } else { "Pin" };
     let notify = thread.notify;
-    let on_notify = on_pick.clone();
-    let item = move |pick: ThreadPick, id: &'static str, label: &'static str| {
-        let on_pick = on_pick.clone();
-        PopupMenuItem::element(move |_, _| menu_item(id, label))
-            .on_click(move |_, window, cx| on_pick(pick, window, cx))
-    };
     PopupMenu::build(window, cx, move |menu, window, cx| {
+        let height = crate::theme::row_height(cx);
+        let gap = crate::theme::space(crate::theme::SpaceStep::Lg, cx);
+        let no_key = MenuKey::new(&[], cx);
+        let on_notify = on_pick.clone();
+        let item = move |pick: ThreadPick, id: &'static str, label: &'static str, key: MenuKey| {
+            let on_pick = on_pick.clone();
+            PopupMenuItem::element(move |_, _| {
+                menu_item_with_keys(id, label, key.clone(), height, gap)
+            })
+            .on_click(move |_, window, cx| on_pick(pick, window, cx))
+        };
         let menu = menu
-            .item(item(ThreadPick::Pin, "thread-pin", pin))
-            .separator()
-            .item(item(ThreadPick::Archive, "thread-archive", "Archive"))
-            .separator()
-            .item(item(ThreadPick::Rename, "thread-rename", "Rename…"))
-            .separator()
-            .item(item(ThreadPick::CopyId, "thread-copy-id", "Copy thread ID"))
+            .item(item(
+                ThreadPick::Pin,
+                "thread-pin",
+                pin,
+                MenuKey::new(&bound_strokes(&TogglePinned, cx), cx),
+            ))
+            .item(item(
+                ThreadPick::Archive,
+                "thread-archive",
+                "Archive",
+                MenuKey::new(&bound_strokes(&ArchiveThread, cx), cx),
+            ))
+            .item(item(
+                ThreadPick::Rename,
+                "thread-rename",
+                "Rename…",
+                MenuKey::new(&bound_strokes(&RenameThread, cx), cx),
+            ))
+            .item(item(
+                ThreadPick::CopyId,
+                "thread-copy-id",
+                "Copy thread ID",
+                MenuKey::new(&bound_strokes(&CopyThreadId, cx), cx),
+            ))
             .separator()
             .submenu("Notifications", window, cx, move |menu, _, _| {
                 NOTIFY_CHOICES
                     .into_iter()
                     .fold(menu, |menu, (level, id, label)| {
                         let on_pick = on_notify.clone();
+                        let key = no_key.clone();
                         menu.item(
-                            PopupMenuItem::element(move |_, _| menu_item(id, label))
-                                .checked(level == notify)
-                                .on_click(move |_, window, cx| {
-                                    on_pick(ThreadPick::Notify(level), window, cx);
-                                }),
+                            PopupMenuItem::element(move |_, _| {
+                                menu_item_with_keys(id, label, key.clone(), height, gap)
+                            })
+                            .checked(level == notify)
+                            .on_click(move |_, window, cx| {
+                                on_pick(ThreadPick::Notify(level), window, cx);
+                            }),
                         )
                     })
             });
@@ -117,12 +144,13 @@ pub(super) fn thread_menu(
                 ThreadPick::NewAutomation,
                 "thread-new-automation",
                 "New automation…",
+                MenuKey::new(&[], cx),
             ))
-            .separator()
             .item(item(
                 ThreadPick::SaveDiagnostics,
                 "save-diagnostics",
                 "Save diagnostics",
+                MenuKey::new(&[], cx),
             ))
     })
 }
@@ -480,7 +508,7 @@ impl Kagan {
     ) -> AnyElement {
         let id = view.read(cx).thread().clone();
         let Some(thread) = self.record(&id, cx).cloned() else {
-            return Self::render_empty("This thread is gone.", cx);
+            return Self::missing_thread();
         };
         let archived = thread.archived_at.is_some();
         let live = thread.status.running();
@@ -503,7 +531,7 @@ impl Kagan {
     ) -> AnyElement {
         let id = view.read(cx).thread().clone();
         if self.record(&id, cx).is_none() {
-            return Self::render_empty("This thread is gone.", cx);
+            return Self::missing_thread();
         }
         let strip = self.render_strip(cx);
         let body = self.replaced_body(kg_domain::Slot::Chat, window, cx);
@@ -581,22 +609,14 @@ impl Kagan {
             .into_any_element()
     }
 
-    pub(super) fn render_empty(text: &'static str, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .flex_1()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_3()
-            .type_body(cx)
-            .text_color(cx.theme().muted_foreground)
-            .child(crate::brand::mark(
-                cx.theme().muted_foreground.opacity(WELCOME_MARK_FADE),
-                40.,
-            ))
-            .child(text)
-            .into_any_element()
+    fn missing_thread() -> AnyElement {
+        Empty::new(
+            "thread-missing",
+            "This thread is gone.",
+            "Its folder or thread file was removed.",
+            gpui_kit::assets::IconName::FileX,
+        )
+        .into_any_element()
     }
 }
 

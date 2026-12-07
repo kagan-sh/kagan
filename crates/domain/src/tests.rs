@@ -1355,7 +1355,7 @@ fn no_two_default_shortcuts_share_a_key_on_any_platform() {
 }
 
 #[test]
-fn archive_span_counts_a_visible_thread_under_a_hidden_or_archived_owner() {
+fn archive_span_counts_the_visible_unarchived_threads_that_leave() {
     use crate::archive_span;
     let owner = sample("thr_owner", None, Visibility::Visible, None);
     let dependent = sample(
@@ -1402,7 +1402,7 @@ fn archive_span_counts_a_visible_thread_under_a_hidden_or_archived_owner() {
         under_archived,
         child,
     ];
-    assert_eq!(archive_span(&threads, &ThreadId("thr_owner".into())), 3);
+    assert_eq!(archive_span(&threads, &ThreadId("thr_owner".into())), 4);
 }
 
 fn sample(

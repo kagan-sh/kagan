@@ -116,6 +116,7 @@ it, and Ctrl alone goes to the terminal program except the few chords the window
 | Cmd+D | Ctrl+Shift+K, D | Star saved prompt | The saved prompts list |
 | Cmd+Alt+N | Ctrl+Shift+K, N | New saved prompt | The saved prompts list |
 | Cmd+Alt+Backspace | Ctrl+Shift+K, Backspace | Delete saved prompt | The saved prompts list |
+| Cmd+E | Ctrl+Shift+K, E | Edit saved prompt | The saved prompts list |
 | Cmd+Alt+S | Ctrl+Shift+K, S | Save saved prompt draft | The saved prompts list |
 
 Every saved built-in key lives in `<dataDir>/keymap.json`, one map per context, so the window, a

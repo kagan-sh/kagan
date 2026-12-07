@@ -6,19 +6,35 @@ use kg_domain::{Appearance, Op, Plugin, PluginId, PluginOp, ThemeOp};
 use serde_json::{Value, json};
 
 use super::{aria_label, install_plugins, run_op};
-use crate::tests::kagan::{click, open, open_with_plugins_then, present, shows};
+use crate::tests::kagan::{click, label, open, open_with_plugins_then, present, shows};
 
 const PREFS: &str = "dev.test.prefs";
 
 #[gpui_kit::test]
-fn installed_names_how_to_make_a_plugin_when_none_are_installed(cx: &mut TestAppContext) {
+fn installed_names_what_a_plugin_adds_and_the_two_ways_to_get_one(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-installed");
-    let note = aria_label(cx, window, "setting-row-none-note").unwrap_or_default();
-    assert!(note.contains("kg plugin new <name>"), "{note}");
-    assert!(note.contains("pages"), "{note}");
+    cx.run_until_parked();
+    assert_eq!(label(cx, window, "installed-empty"), "No plugins yet.");
+    assert_eq!(
+        label(cx, window, "installed-empty-line"),
+        "Plugins add panels, pages, commands and tools."
+    );
     assert!(present(cx, window, "plugin-install-open"));
+    assert!(present(cx, window, "plugin-empty-make"));
+}
+
+#[gpui_kit::test]
+fn plugin_indexes_wait_behind_advanced(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-installed");
+    cx.run_until_parked();
+    assert!(!present(cx, window, "setting-row-index-add"));
+    click(cx, window, "plugin-indexes-toggle");
+    cx.run_until_parked();
+    assert!(present(cx, window, "setting-row-index-add"));
 }
 
 #[gpui_kit::test]

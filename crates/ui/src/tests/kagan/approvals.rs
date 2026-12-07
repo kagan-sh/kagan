@@ -5,7 +5,9 @@ use kg_domain::{ApprovalDetail, InteractionOption, Op, OpError, OpResult, UI_PER
 
 use crate::kagan::AddProject;
 
-use super::{click, focused_of, hint_of, open, run_shell, thread_record, value_of, wait_until};
+use super::{
+    click, focused_of, hint_of, open, run_shell, show_panels, thread_record, value_of, wait_until,
+};
 
 #[gpui_kit::test]
 fn add_project_opens_the_picker_and_lists_the_folder(cx: &mut TestAppContext) {
@@ -74,6 +76,7 @@ fn unrelated_input_succeeds_once_while_an_approval_waits(cx: &mut TestAppContext
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     cx.run_until_parked();
     let options = vec![InteractionOption {
         id: "yes".into(),

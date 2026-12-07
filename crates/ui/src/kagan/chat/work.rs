@@ -7,7 +7,7 @@ use gpui_kit::{
     AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, WeakEntity, Window, div, px,
 };
-use kg_domain::{Role, Timestamp, TurnOutcome, WorkKind};
+use kg_domain::{Timestamp, TurnOutcome, WorkKind};
 
 use crate::kagan::chat::ChatView;
 use crate::kagan::chat::body;
@@ -66,20 +66,7 @@ pub(super) fn row_element(
             attachments,
             at,
             ..
-        } => {
-            let who = weak
-                .read_with(cx, ChatView::who)
-                .unwrap_or_else(|_| "Agent".into());
-            super::message_view(
-                row.id,
-                *role,
-                text,
-                attachments,
-                *at,
-                if *role == Role::User { "You" } else { &who },
-                cx,
-            )
-        }
+        } => super::message_view(row.id, *role, text, attachments, *at, weak, cx),
         RowKind::Thought(thought) => thought_row(row, thought, frame, weak, window, cx),
         RowKind::Work(tool) => work_row(row, tool, frame, weak, window, cx),
         RowKind::Bundle(members) => bundle_row(row, members, frame, weak, window, cx),

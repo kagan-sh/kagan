@@ -2,7 +2,7 @@
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::{
     AnyElement, AppContext as _, Context, FocusHandle, FontWeight, InteractiveElement as _,
@@ -14,7 +14,7 @@ use kg_domain::Color;
 use super::Kagan;
 use super::screen::{Center, FocusReturn};
 use crate::design::{self, FOCUS_WIDTH, SpaceScale as _, TypeScale as _, fixed, space};
-use crate::kagan::controls::{control, reported};
+use crate::kagan::controls::control;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::{self, Facts};
 
@@ -173,42 +173,57 @@ impl Page {
     }
 
     fn header(&self, cx: &mut Context<Self>) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
         let (theme, mode, density) = design::theme_summary(cx);
-        h_flex()
-            .w_full()
-            .justify_between()
-            .items_center()
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().type_title(cx).font_semibold().child("Design"))
-                    .child(
-                        div()
-                            .type_small(cx)
-                            .text_color(muted)
-                            .child(format!("{theme} · {mode} · {density} density")),
-                    ),
-            )
-            .child(reported(
+        design::PageHeader::new("design-title", "Design")
+            .subtitle(format!("{theme} · {mode} · {density} density"))
+            .close(design::PageClose::action(
                 CLOSE_ID,
-                Facts {
-                    focus: Some(self.stops[0].focus.clone()),
-                    ..Facts::button("Close")
-                },
-                div()
-                    .id("design-close-control")
-                    .tab_stop(true)
-                    .track_focus(&self.stops[0].focus)
-                    .px_sm(cx)
-                    .type_body(cx)
-                    .rounded(cx.theme().radius)
-                    .focus(|close| close.border(px(FOCUS_WIDTH)).border_color(cx.theme().ring))
-                    .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
-                    .child("Close"),
+                self.stops[0].focus.clone(),
+                Close,
             ))
             .into_any_element()
+    }
+
+    fn components_section(cx: &mut Context<Self>) -> AnyElement {
+        let header = design::PageHeader::new("design-sample-title", "Page title")
+            .subtitle("A count or a subtitle in 12 muted")
+            .actions(
+                Button::new("design-sample-action")
+                    .small()
+                    .outline()
+                    .label("Action"),
+            )
+            .close(design::PageClose::run(
+                "design-sample-close",
+                cx.focus_handle(),
+                |_, _| {},
+            ));
+        let empty = design::Empty::new(
+            "design-empty",
+            "Nothing here yet.",
+            "One line says why, and what to do about it.",
+            gpui_kit::assets::IconName::FileDiff,
+        )
+        .action(Button::new("design-empty-action").small().label("Action"));
+        section(
+            "design-components",
+            "Components",
+            v_flex()
+                .gap_sm(cx)
+                .child(
+                    div()
+                        .rounded(cx.theme().radius)
+                        .p(px(space(design::SpaceStep::Md, cx)))
+                        .child(header),
+                )
+                .child(
+                    div()
+                        .rounded(cx.theme().radius)
+                        .p(px(space(design::SpaceStep::Md, cx)))
+                        .child(empty),
+                ),
+            cx,
+        )
     }
 
     fn type_section(cx: &mut Context<Self>) -> AnyElement {
@@ -404,6 +419,100 @@ impl Page {
         )
     }
 
+    fn overlays_section(cx: &mut Context<Self>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let overlay = design::overlay::card("design-overlay", cx)
+            .flex()
+            .flex_col()
+            .child(
+                h_flex()
+                    .justify_between()
+                    .items_center()
+                    .px_sm(cx)
+                    .pt(px(space(design::SpaceStep::Sm, cx)))
+                    .child(div().type_title(cx).font_semibold().child("Overlay"))
+                    .child(
+                        div()
+                            .type_small(cx)
+                            .text_color(muted)
+                            .child("560 · one layer"),
+                    ),
+            )
+            .child(
+                div()
+                    .px_sm(cx)
+                    .py(px(space(design::SpaceStep::Sm, cx)))
+                    .type_body(cx)
+                    .child("Thread search, commands, keys and saved prompts."),
+            )
+            .child(design::overlay::footer(
+                None,
+                design::overlay::Fade::None,
+                cx,
+            ))
+            .ui_container();
+        let one_line = h_flex()
+            .min_h(px(design::ROW_ONE_LINE))
+            .items_center()
+            .px_sm(cx)
+            .child("One line");
+        let two_line = h_flex()
+            .min_h(px(design::ROW_TWO_LINE))
+            .items_center()
+            .justify_between()
+            .px_sm(cx)
+            .bg(design::popover::chosen(cx))
+            .rounded(cx.theme().radius)
+            .child(
+                v_flex()
+                    .gap(px(design::fixed::GAP_TIGHT))
+                    .child(div().type_body(cx).child("Chosen"))
+                    .child(
+                        div()
+                            .type_caption(cx)
+                            .text_color(muted)
+                            .child("name · description"),
+                    ),
+            )
+            .child(design::popover::check(cx));
+        let switches = h_flex()
+            .items_center()
+            .gap_sm(cx)
+            .px_sm(cx)
+            .child(div().type_small(cx).text_color(muted).child("Off"))
+            .child(design::popover::switch(design::popover::Switch::Off, cx))
+            .child(div().type_small(cx).text_color(muted).child("On"))
+            .child(design::popover::switch(design::popover::Switch::On, cx));
+        let menu = design::popover::card(
+            "design-popover",
+            design::popover::Width::At(design::popover::NARROW),
+            cx,
+        )
+        .flex()
+        .flex_col()
+        .child(one_line)
+        .child(two_line)
+        .child(switches)
+        .ui_container();
+        section(
+            "design-overlays",
+            "Overlay and Popover",
+            v_flex()
+                .gap_sm(cx)
+                .child(control(
+                    "design-overlay-card",
+                    Facts::label("Overlay", "560 point layer"),
+                    overlay,
+                ))
+                .child(control(
+                    "design-popover-card",
+                    Facts::label("Popover", "320 point menu"),
+                    menu,
+                )),
+            cx,
+        )
+    }
+
     fn tokens_section(cx: &mut Context<Self>) -> AnyElement {
         let sizes = [
             ("gap-tight", fixed::GAP_TIGHT),
@@ -413,6 +522,8 @@ impl Page {
             ("bar-height", fixed::BAR_HEIGHT),
             ("traffic-light-inset", fixed::TRAFFIC_LIGHT_INSET),
             ("form-control-height", fixed::FORM_CONTROL_HEIGHT),
+            ("empty-mark", fixed::EMPTY_MARK),
+            ("empty-line", fixed::EMPTY_LINE),
         ];
         let mut children: Vec<AnyElement> = sizes
             .into_iter()
@@ -492,6 +603,154 @@ impl Page {
             cx,
         )
     }
+
+    fn rows_section(cx: &mut Context<Self>) -> AnyElement {
+        let long = "A title long enough that the row has to end it with an ellipsis, not a jump";
+        let rows = [
+            ("rest", "A thread at rest", false, false, false),
+            ("hover", "A hovered thread", false, false, true),
+            ("selected", "The chosen thread", true, false, false),
+            ("focused", "A focused thread", false, true, false),
+            ("long", long, false, false, false),
+        ];
+        let children: Vec<AnyElement> = rows
+            .into_iter()
+            .map(|(name, title, selected, focused, hovered)| {
+                let row = sample_row(name, title, selected, focused, hovered, cx);
+                let row = if focused {
+                    div()
+                        .relative()
+                        .child(row)
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .rounded(px(crate::theme::radius_sm(cx)))
+                                .border_1()
+                                .border_color(cx.theme().ring),
+                        )
+                        .into_any_element()
+                } else {
+                    row
+                };
+                control(
+                    format!("design-row-{name}"),
+                    Facts::label(format!("Row {name}"), title),
+                    h_flex()
+                        .min_h_row(cx)
+                        .items_center()
+                        .gap_sm(cx)
+                        .child(
+                            div()
+                                .type_caption(cx)
+                                .w(px(design::gallery::LABEL))
+                                .text_color(cx.theme().muted_foreground)
+                                .child(name),
+                        )
+                        .child(div().flex_1().min_w_0().bg(cx.theme().sidebar).child(row)),
+                )
+                .into_any_element()
+            })
+            .collect();
+        section(
+            "design-rows",
+            "Rows",
+            v_flex().gap_sm(cx).children(children),
+            cx,
+        )
+    }
+
+    fn icon_buttons_section(cx: &mut Context<Self>) -> AnyElement {
+        let samples = [("normal", false), ("selected", true)];
+        let buttons = samples.into_iter().map(|(name, selected)| {
+            let id = format!("design-icon-button-{name}");
+            control(
+                id.clone(),
+                Facts::label(format!("IconButton {name}"), "Thread actions"),
+                h_flex()
+                    .min_h_row(cx)
+                    .items_center()
+                    .gap_sm(cx)
+                    .child(
+                        design::IconButton::new(id.clone(), IconName::Ellipsis, "Thread actions")
+                            .tab_stop(false)
+                            .selected(selected),
+                    )
+                    .child(
+                        div()
+                            .type_caption(cx)
+                            .text_color(cx.theme().muted_foreground)
+                            .child(name),
+                    ),
+            )
+        });
+        section(
+            "design-icon-buttons",
+            "IconButton",
+            h_flex().flex_wrap().gap_xl(cx).children(buttons),
+            cx,
+        )
+    }
+
+    fn marks_section(cx: &mut Context<Self>) -> AnyElement {
+        let marks = [
+            ("busy", crate::theme::Tone::Busy),
+            ("waiting", crate::theme::Tone::Waiting),
+            ("needs", crate::theme::Tone::Needs),
+            ("failed", crate::theme::Tone::Failed),
+            ("done", crate::theme::Tone::Done),
+            ("idle", crate::theme::Tone::Idle),
+            ("ended", crate::theme::Tone::Ended),
+        ];
+        let samples = marks.into_iter().map(|(name, tone)| {
+            control(
+                format!("design-mark-{name}"),
+                Facts::label(format!("Mark {name}"), tone.word()),
+                h_flex()
+                    .min_h_row(cx)
+                    .items_center()
+                    .gap_sm(cx)
+                    .child(design::Mark::new(name, tone).build(cx))
+                    .child(
+                        div()
+                            .type_caption(cx)
+                            .text_color(cx.theme().muted_foreground)
+                            .child(name),
+                    ),
+            )
+        });
+        section(
+            "design-marks",
+            "Marks",
+            h_flex().flex_wrap().gap_xl(cx).children(samples),
+            cx,
+        )
+    }
+}
+
+fn sample_row(
+    name: &str,
+    title: &str,
+    selected: bool,
+    focused: bool,
+    hovered: bool,
+    cx: &mut Context<Page>,
+) -> AnyElement {
+    let id = format!("design-row-{name}");
+    design::Row::new(
+        id.clone(),
+        div().min_w_0().text_ellipsis().child(title.to_owned()),
+    )
+    .leading(design::Mark::new(name, crate::theme::Tone::Idle).build(cx))
+    .trailing(
+        design::IconButton::new(format!("{id}-action"), IconName::Ellipsis, "Thread actions")
+            .tab_stop(false),
+    )
+    .selected(selected)
+    .focused(focused)
+    .hovered(hovered)
+    .build(cx)
+    .into_any_element()
 }
 
 fn section(
@@ -521,7 +780,12 @@ impl Render for Page {
             .child(Self::space_section(cx))
             .child(Self::palette_section(cx))
             .child(self.buttons_section(cx))
-            .child(Self::tokens_section(cx));
+            .child(Self::rows_section(cx))
+            .child(Self::icon_buttons_section(cx))
+            .child(Self::marks_section(cx))
+            .child(Self::tokens_section(cx))
+            .child(Self::components_section(cx))
+            .child(Self::overlays_section(cx));
         v_flex()
             .id("design-page")
             .ui_container()

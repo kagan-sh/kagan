@@ -59,9 +59,23 @@ fn the_rail_has_one_icon_per_plugin_above_the_plugin_buttons(cx: &mut TestAppCon
     assert!(!shows(cx, window, "surface-item-dev.test.many-t1"));
     let tool_y = origin_y(cx, window, tool);
     assert!(origin_y(cx, window, "plugins-manage") > tool_y);
-    assert!(origin_y(cx, window, "plugins-add") > origin_y(cx, window, "plugins-manage"));
     assert_eq!(label(cx, window, "plugins-manage"), "Manage plugins");
-    assert_eq!(label(cx, window, "plugins-add"), "New plugin…");
+    assert!(
+        !shows(cx, window, "plugins-add"),
+        "the puzzle is the one plugin door, so no bare + sits under it"
+    );
+    run(cx, Op::Settings(SettingsOp::Plugins)).unwrap();
+    wait_until(cx, |cx| shows(cx, window, "settings-new-plugin"));
+}
+
+#[gpui_kit::test]
+fn the_installed_header_opens_the_new_plugin_ask(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
+    wide(cx, window);
+    run(cx, Op::Settings(SettingsOp::Plugins)).unwrap();
+    wait_until(cx, |cx| shows(cx, window, "settings-new-plugin"));
+    click(cx, window, "settings-new-plugin");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
 }
 
 #[gpui_kit::test]

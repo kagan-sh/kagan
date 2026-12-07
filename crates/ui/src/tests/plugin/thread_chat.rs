@@ -324,9 +324,9 @@ fn emit(cx: &mut TestAppContext, id: &str, seq: u64, kind: EventKind) {
 #[gpui_kit::test]
 fn a_right_panel_draws_a_chats_transcript_and_its_box(cx: &mut TestAppContext) {
     let (window, _data) = opened(cx, side);
-    open_surface(cx, PLUGIN, "side").unwrap();
     // The center shows a terminal thread, so the embed owns the only prompt box.
     click(cx, window, &format!("thread-{SHELL}"));
+    open_surface(cx, PLUGIN, "side").unwrap();
     wait_until(cx, |cx| {
         shows_within(cx, window, "chat-prompt", &body(PLUGIN, "side"))
     });
@@ -349,11 +349,11 @@ fn a_right_panel_draws_a_chats_transcript_and_its_box(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn an_embed_whose_thread_is_centered_says_reply_in_the_center(cx: &mut TestAppContext) {
     let (window, _data) = opened(cx, writer);
-    open_surface(cx, PLUGIN, "writer").unwrap();
     click(cx, window, &format!("thread-{CHAT}"));
     wait_until(cx, |cx| {
         shows_within(cx, window, "chat-transcript", "center")
     });
+    open_surface(cx, PLUGIN, "writer").unwrap();
     wait_until(cx, |cx| {
         shows_within(cx, window, "chat-reply-in-center", &body(PLUGIN, "writer"))
     });
@@ -420,8 +420,8 @@ fn an_overlay_cannot_paint_a_chat(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_draft_from_a_panel_reaches_the_box_that_is_on_screen(cx: &mut TestAppContext) {
     let (window, _data) = opened(cx, writer);
-    open_surface(cx, PLUGIN, "writer").unwrap();
     click(cx, window, &format!("thread-{SHELL}"));
+    open_surface(cx, PLUGIN, "writer").unwrap();
     wait_until(cx, |cx| {
         shows_within(cx, window, "chat-prompt", &body(PLUGIN, "writer"))
     });
@@ -435,6 +435,7 @@ fn a_draft_from_a_panel_reaches_the_box_that_is_on_screen(cx: &mut TestAppContex
     wait_until(cx, |cx| {
         shows_within(cx, window, "chat-transcript", "center")
     });
+    open_surface(cx, PLUGIN, "writer").unwrap();
     click(cx, window, "write-draft");
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-prompt").as_deref() == Some("from the panel")
@@ -458,8 +459,8 @@ fn a_terminal_thread_answers_with_one_line(cx: &mut TestAppContext) {
     let (window, _data) = opened(cx, |data| {
         install(data, &["chat"], &[panel("shell", "Shell", "right", None)]);
     });
-    open_surface(cx, PLUGIN, "shell").unwrap();
     click(cx, window, &format!("thread-{SHELL}"));
+    open_surface(cx, PLUGIN, "shell").unwrap();
     wait_until(cx, |cx| shows(cx, window, "thread-chat-refused"));
     assert_eq!(
         label(cx, window, "thread-chat-refused"),
@@ -473,8 +474,8 @@ fn without_the_chat_area_the_component_says_what_it_needs(cx: &mut TestAppContex
     let (window, _data) = opened(cx, |data| {
         install(data, &[], &[panel("side", "Side", "right", None)]);
     });
-    open_surface(cx, PLUGIN, "side").unwrap();
     click(cx, window, &format!("thread-{SHELL}"));
+    open_surface(cx, PLUGIN, "side").unwrap();
     wait_until(cx, |cx| shows(cx, window, "thread-chat-refused"));
     assert_eq!(
         label(cx, window, "thread-chat-refused"),

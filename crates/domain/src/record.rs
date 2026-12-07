@@ -215,9 +215,10 @@ impl Thread {
     }
 }
 
-/// `id` first, then every thread whose lifecycle owner is already in the list.
+/// `id` first, then every thread archived with it: the ones nested under it in the sidebar and
+/// the ones whose lifecycle owner is already in the list.
 #[must_use]
-pub fn owned_thread_ids(threads: &[Thread], id: &ThreadId) -> Vec<ThreadId> {
+pub fn leaving_thread_ids(threads: &[Thread], id: &ThreadId) -> Vec<ThreadId> {
     let mut placed = BTreeSet::from([id.clone()]);
     let mut ids = vec![id.clone()];
     loop {
@@ -226,11 +227,15 @@ pub fn owned_thread_ids(threads: &[Thread], id: &ThreadId) -> Vec<ThreadId> {
             if placed.contains(&thread.id) {
                 continue;
             }
-            if thread
-                .lifecycle_owner_thread_id
+            let below = thread
+                .parent_thread_id
                 .as_ref()
-                .is_some_and(|owner| placed.contains(owner))
-            {
+                .is_some_and(|parent| placed.contains(parent))
+                || thread
+                    .lifecycle_owner_thread_id
+                    .as_ref()
+                    .is_some_and(|owner| placed.contains(owner));
+            if below {
                 placed.insert(thread.id.clone());
                 ids.push(thread.id.clone());
                 progressed = true;
@@ -243,16 +248,16 @@ pub fn owned_thread_ids(threads: &[Thread], id: &ThreadId) -> Vec<ThreadId> {
     ids
 }
 
-/// Visible, unarchived threads archived with `id` because it owns their lifetime.
-/// A hidden or archived owner is not counted, and still links its visible descendants.
+/// Visible, unarchived threads archived with `id`.
+/// A hidden or archived thread is not counted, and still links its visible descendants.
 #[must_use]
 pub fn archive_span(threads: &[Thread], id: &ThreadId) -> usize {
-    let owned = owned_thread_ids(threads, id);
+    let leaving = leaving_thread_ids(threads, id);
     threads
         .iter()
         .filter(|thread| {
             thread.id != *id
-                && owned.contains(&thread.id)
+                && leaving.contains(&thread.id)
                 && thread.archived_at.is_none()
                 && thread.visibility == Visibility::Visible
         })

@@ -7,14 +7,16 @@ use std::time::{Duration, Instant};
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext};
 use kg_core::{Grid, Workspace};
 use kg_domain::{
-    EnvironmentSpec, Op, OpResult, PreferenceOp, Project, ProjectId, ProjectKind, Run, ThreadId,
-    ThreadOp, ThreadStatus, Visibility,
+    EnvironmentSpec, Op, OpResult, PluginOp, PreferenceOp, Project, ProjectId, ProjectKind, Run,
+    ThreadId, ThreadOp, ThreadStatus, Visibility,
 };
 
 use crate::kagan::Kagan;
 
 use super::shell;
 use crate::terminal::TerminalView;
+
+use super::paint::shows;
 
 pub(in crate::tests) fn host_then(
     cx: &mut TestAppContext,
@@ -158,6 +160,13 @@ pub(crate) fn run_shell(cx: &mut TestAppContext) -> ThreadId {
     run_program(cx, shell())
 }
 
+// The command-list door to a new plugin, which the sidebar no longer carries a `+` for.
+pub(crate) fn start_plugin(cx: &mut TestAppContext) {
+    let start = cx.update(|cx| Workspace::dispatch(Op::Plugin(PluginOp::Start), cx));
+    cx.foreground_executor().block_test(start).unwrap();
+    cx.run_until_parked();
+}
+
 pub(in crate::tests) fn run_program(cx: &mut TestAppContext, program: &str) -> ThreadId {
     let run = Run {
         link: kg_domain::Link::Terminal,
@@ -182,13 +191,22 @@ pub(in crate::tests) fn run_program(cx: &mut TestAppContext, program: &str) -> T
 
 /// A thread run under `parent`, shown in the sidebar under it.
 pub(in crate::tests) fn run_child(cx: &mut TestAppContext, parent: &ThreadId) -> ThreadId {
+    run_child_with(cx, parent, Visibility::Visible)
+}
+
+/// A thread run under `parent` that the sidebar never draws, as `kg thread run --visibility hidden`.
+pub(in crate::tests) fn run_hidden_child(cx: &mut TestAppContext, parent: &ThreadId) -> ThreadId {
+    run_child_with(cx, parent, Visibility::Hidden)
+}
+
+fn run_child_with(cx: &mut TestAppContext, parent: &ThreadId, visibility: Visibility) -> ThreadId {
     let run = Run {
         link: kg_domain::Link::Terminal,
         project_id: ProjectId("prj_kagan".into()),
         program: shell().into(),
         title: None,
         environment: EnvironmentSpec::Personal,
-        visibility: Some(Visibility::Visible),
+        visibility: Some(visibility),
         parent_thread_id: Some(parent.clone()),
         quiet: false,
         lifecycle_owner_thread_id: None,
@@ -254,6 +272,24 @@ pub(in crate::tests) fn click(cx: &mut TestAppContext, window: AnyWindowHandle, 
             .unwrap_or_else(|error| panic!("{name}: {error}"));
     })
     .unwrap();
+    cx.run_until_parked();
+}
+
+/// Opens the shown thread's right panel when it is closed, the way its toggle does for that thread.
+/// A panel the app drew over the center for a question becomes the column at a width that fits.
+pub(in crate::tests) fn show_panels(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    if shows(cx, window, "right-sidebar") {
+        return;
+    }
+    if shows(cx, window, "right-overlay-panel") {
+        click(cx, window, "right-sidebar-toggle");
+        assert!(
+            shows(cx, window, "right-sidebar"),
+            "the overlay becomes the column"
+        );
+        return;
+    }
+    cx.simulate_keystrokes(window, &super::chord("ToggleRightSidebar"));
     cx.run_until_parked();
 }
 

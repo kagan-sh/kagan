@@ -6,7 +6,8 @@ use kg_domain::ThreadId;
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
     chord, click, focused_name, focused_of, label, open, open_empty, role_of, run_shell,
-    set_preference, setup, shown, shows, thread_record, visible_of, wait_for_mark, wait_until,
+    set_preference, setup, shown, shows, start_plugin, thread_record, visible_of, wait_for_mark,
+    wait_until,
 };
 
 fn open_with_a_thread(cx: &mut TestAppContext) -> (Entity<Kagan>, ThreadId) {
@@ -75,10 +76,6 @@ fn a_focused_row_shows_its_actions(cx: &mut TestAppContext) {
     let window = cx.update(|cx| cx.windows()[0]);
     let row = format!("thread-{}", id.0);
     assert_eq!(focused_of(cx, window, &row), Some(true));
-    assert_eq!(
-        visible_of(cx, window, &format!("thread-archive-{}", id.0)),
-        Some(true)
-    );
     assert_eq!(
         visible_of(cx, window, &format!("thread-actions-{}", id.0)),
         Some(true)
@@ -381,7 +378,7 @@ fn f6_returns_to_the_new_thread_screen_on_its_title(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn f6_on_the_plugin_ask_lands_on_its_own_field(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_empty(cx);
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     cx.simulate_keystrokes(window, "f6");
     cx.run_until_parked();

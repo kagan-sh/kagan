@@ -10,12 +10,12 @@ use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClipboardItem, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
-    relative,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
+    div, px, relative,
 };
 use kg_domain::{Attachment, MentionOf, Role, Timestamp};
 
-use super::work;
+use super::{ChatView, work};
 use crate::kagan::controls::control;
 use crate::theme::{TypeScale as _, quiet_ink};
 use crate::ui_observe::UiObserveExt as _;
@@ -27,13 +27,36 @@ pub(super) fn message_view(
     text: &str,
     attachments: &[Attachment],
     at: Timestamp,
-    who: &str,
+    chat: &WeakEntity<ChatView>,
     cx: &mut App,
 ) -> AnyElement {
     let user = role == Role::User;
     let element = work::named("message", id);
-    let label = who.to_owned();
+    let Ok((thread, who)) = chat.read_with(cx, |this, cx| {
+        (this.thread.clone(), ChatView::who(this, cx))
+    }) else {
+        return div().into_any_element();
+    };
+    let label = if user {
+        "You".to_owned()
+    } else {
+        who.to_string()
+    };
     let wording = (!text.trim().is_empty()).then(|| {
+        let view = TextView::markdown(
+            SharedString::from(format!("chat-message-md-{id}")),
+            text.to_owned(),
+        )
+        .selection_order(super::order(id, 0, 0));
+        // Only an agent's reply can hold a prototype; the person's own words stay words.
+        let view = if user {
+            view
+        } else {
+            view.markdown_block_parser(move |node, parse| {
+                super::prototype::claim(node, parse, &thread, id)
+            })
+            .markdown_block_renderer(super::prototype::NAME, super::prototype::draw)
+        };
         div()
             .id(work::named("message-words", id))
             .ui_container()
@@ -44,13 +67,7 @@ pub(super) fn message_view(
             .type_body(cx)
             .line_height(relative(1.5))
             .text_color(cx.theme().foreground)
-            .child(
-                TextView::markdown(
-                    SharedString::from(format!("chat-message-md-{id}")),
-                    text.to_owned(),
-                )
-                .selection_order(super::order(id, 0, 0)),
-            )
+            .child(view)
     });
     let files = file_chips(id, attachments, cx);
     let cards = super::attach::sent(

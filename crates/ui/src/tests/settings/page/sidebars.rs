@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::{aria_label, pane_width, run_op, saved, write_plugin};
 use crate::tests::kagan::{
-    chord, click, open, open_with_plugins_then, run_shell, set_preference, shows,
+    chord, click, open, open_with_plugins_then, run_shell, set_preference, shows, value_of,
 };
 
 #[gpui_kit::test]
@@ -67,6 +67,9 @@ fn entering_settings_hides_both_sidebars(cx: &mut TestAppContext) {
     let _asked =
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
+    // The question drew the panels over the center; the toggle turns that into the column.
+    click(cx, window, "right-sidebar-toggle");
+    assert!(shows(cx, window, "right-sidebar"));
     assert!(shows(cx, window, "project-prj_kagan"));
     assert!(shows(cx, window, "needs-you"));
     click(cx, window, "settings-gear");
@@ -87,6 +90,9 @@ fn leaving_settings_restores_both_sidebars(cx: &mut TestAppContext) {
     let _asked =
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
+    // The question drew the panels over the center; the toggle turns that into the column.
+    click(cx, window, "right-sidebar-toggle");
+    assert!(shows(cx, window, "right-sidebar"));
     click(cx, window, "settings-gear");
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
@@ -100,7 +106,9 @@ fn the_right_sidebar_comes_back_as_it_was(cx: &mut TestAppContext) {
     let _asked =
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
-    assert!(shows(cx, window, "needs-you"));
+    // The question drew the panels over the center; the toggle turns that into the column.
+    click(cx, window, "right-sidebar-toggle");
+    assert!(shows(cx, window, "right-sidebar"));
     click(cx, window, "right-sidebar-toggle");
     assert!(!shows(cx, window, "needs-you"));
     click(cx, window, "settings-gear");
@@ -118,17 +126,15 @@ fn sidebar_toggles_do_nothing_in_settings(cx: &mut TestAppContext) {
     let _asked =
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
+    // The question drew the panels over the center; the toggle turns that into the column.
+    click(cx, window, "right-sidebar-toggle");
+    assert!(shows(cx, window, "right-sidebar"));
     click(cx, window, "settings-gear");
     cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
     cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
     cx.run_until_parked();
     assert_eq!(
         saved(cx, "main.left-sidebar"),
-        Value::Null,
-        "nothing is saved"
-    );
-    assert_eq!(
-        saved(cx, "main.right-sidebar"),
         Value::Null,
         "nothing is saved"
     );
@@ -167,6 +173,9 @@ fn selecting_a_thread_leaves_settings(cx: &mut TestAppContext) {
     let _asked =
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
+    // The question drew the panels over the center; the toggle turns that into the column.
+    click(cx, window, "right-sidebar-toggle");
+    assert!(shows(cx, window, "right-sidebar"));
     let id = run_shell(cx);
     click(cx, window, "settings-gear");
     let select = id.clone();
@@ -176,8 +185,12 @@ fn selecting_a_thread_leaves_settings(cx: &mut TestAppContext) {
     .unwrap();
     cx.run_until_parked();
     assert!(!shows(cx, window, "settings-page"));
-    assert!(shows(cx, window, "needs-you"));
     assert_eq!(cx.update(|cx| kagan.read(cx).shown_thread(cx)), Some(id));
+    assert_eq!(
+        value_of(cx, window, "right-sidebar-toggle").as_deref(),
+        Some("hidden, 1 waiting"),
+        "the question waits in that thread's own panel"
+    );
 }
 
 #[gpui_kit::test]

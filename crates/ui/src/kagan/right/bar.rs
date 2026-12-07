@@ -36,7 +36,7 @@ pub(super) fn tab_body(
             let view = kagan.tabs.view(*number)?.clone();
             return Some(div().size_full().child(view).into_any_element());
         }
-        Tab::Preview => return Some(kagan.tabs.preview.as_ref()?.render(cx)),
+        Tab::Preview => return Some(kagan.tabs.preview.as_ref()?.render(window, cx)),
         Tab::Plugin(_) => None,
     };
     if let Some(body) = body {

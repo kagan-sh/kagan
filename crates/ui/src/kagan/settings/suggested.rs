@@ -2,14 +2,16 @@ use std::sync::OnceLock;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex};
-use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, div};
+use gpui_kit::{
+    AnyElement, App, Context, IntoElement as _, ParentElement as _, Styled as _, div, px,
+};
 use kg_plugins::PluginHost;
 use serde::Deserialize;
 
 use super::Kagan;
 use super::row::{Group, Row, group as row_group, row};
 use crate::kagan::controls::control;
-use crate::theme::TypeScale as _;
+use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_registry::Facts;
 
 #[derive(Deserialize)]
@@ -65,18 +67,32 @@ pub(super) fn group(cx: &mut Context<Kagan>) -> Option<Group> {
         .filter(|suggested| !installed.contains(&suggested.id))
         .map(|suggested| {
             let state = install_state(&suggested.kagan, kg_plugins::KAGAN_VERSION);
-            row(
-                &suggested.id,
-                &suggested.name,
-                &suggested.description,
-                install_control(suggested, &state, cx),
-            )
+            Row {
+                mark: Some(plugin_mark(cx)),
+                ..row(
+                    &suggested.id,
+                    &suggested.name,
+                    &suggested.description,
+                    install_control(suggested, &state, cx),
+                )
+            }
         })
         .collect();
     if rows.is_empty() {
         return None;
     }
     Some(row_group("suggested", "Suggested plugins", rows))
+}
+
+// The one plugin mark every plugin named without its own icon carries.
+pub(in crate::kagan) fn plugin_mark(cx: &App) -> AnyElement {
+    let size = px(space(SpaceStep::Lg, cx));
+    div()
+        .w(size)
+        .h(size)
+        .text_color(cx.theme().muted_foreground)
+        .child(gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Puzzle).size(size))
+        .into_any_element()
 }
 
 fn install_control(suggested: &Suggested, state: &Install, cx: &mut Context<Kagan>) -> AnyElement {

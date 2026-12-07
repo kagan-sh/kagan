@@ -40,21 +40,21 @@ pub use op::SOCKET_PATH_MAX;
 pub use op::{
     Appearance, Automation, AutomationOp, AutomationRun, AutomationTime, BranchList,
     BrowserControl, BrowserOp, BrowserSnapshot, BrowserView, Clock, CommandGroup, ConfigOp,
-    DEFAULT_THEME, DiagnosticsOp, DiffOp, DiffQuery, DiffScope, DropSide, EnvOp, EnvironmentOp,
-    EnvironmentSpec, ExtraTerminal, FAILED_RUNS_LIMIT, FIXED_KEYS, FOLDER_IN_USE, FixedKey,
-    GuideChapter, INSTRUCTIONS_MAX, INTERVAL_MAX, IndexOp, InstructionsOp, KEYMAP_VERSION,
-    KeyContext, KeyPlatform, Keymap, KeymapAction, KeymapOp, Metadata, NotifyOp, OWN_THREAD, Op,
-    OpError, OpResult, OptionChoice, Order, OutdatedPlugin, PinnedSetup, PluginKeymap, PluginOp,
-    PluginPreview, PluginPreviewOp, PreferenceOp, ProgramOp, ProjectBranch, ProjectOp, RailAction,
-    Run, RunKind, SCREEN_MAX_BYTES, SEARCH_DEFAULT, SEARCH_LIMIT, SEARCH_TEXT_MAX, SHORTCUTS,
-    SavedPromptOp, SectionOp, SelectMode, SettingsOp, SetupConsent, SetupFile, Shortcut,
-    ShortcutGroup, ShortcutScope, ShortcutWhen, Skill, SkillOp, SkillSource, SkillTemplate, Slot,
-    SlotChoice, SlotChoiceError, SurfaceItem, SurfaceOp, SurfacePlacement, TERMINAL_COLS,
-    TERMINAL_ROWS, TEXT_MAX, TerminalOp, ThemeOp, ThemeSettings, ThreadOp, TurnOp, UI_PERSON_ONLY,
-    UI_SCREENSHOT_UNAVAILABLE, UI_UNAVAILABLE, UiBounds, UiElement, UiOp, UiSnapshot, UpdateTarget,
-    WaitOutcome, WindowOp, branch_slug, check, conflict, default_chord, expand_secondary,
-    invalid_json, link_valid, overlaps, refused_env_name, valid_branch, valid_theme_choice,
-    valid_theme_id, with_self,
+    DEFAULT_THEME, DiagnosticsOp, DiffOp, DiffQuery, DiffScope, DropSide, EVENTS_PAGE,
+    EVENTS_PAGE_MAX, EnvOp, EnvironmentOp, EnvironmentSpec, ExtraTerminal, FAILED_RUNS_LIMIT,
+    FIXED_KEYS, FOLDER_IN_USE, FixedKey, GuideChapter, INSTRUCTIONS_MAX, INTERVAL_MAX, IndexOp,
+    InstructionsOp, KEYMAP_VERSION, KeyContext, KeyPlatform, Keymap, KeymapAction, KeymapOp,
+    Metadata, NotifyOp, OWN_THREAD, Op, OpError, OpResult, OptionChoice, Order, OutdatedPlugin,
+    PinnedSetup, PluginKeymap, PluginOp, PluginPreview, PluginPreviewOp, PreferenceOp, ProgramOp,
+    ProjectBranch, ProjectOp, RailAction, Run, RunKind, SCREEN_MAX_BYTES, SEARCH_DEFAULT,
+    SEARCH_LIMIT, SEARCH_TEXT_MAX, SHORTCUTS, SavedPromptOp, SectionOp, SelectMode, SettingsOp,
+    SetupConsent, SetupFile, Shortcut, ShortcutGroup, ShortcutScope, ShortcutWhen, Skill, SkillOp,
+    SkillSource, SkillTemplate, Slot, SlotChoice, SlotChoiceError, SurfaceItem, SurfaceOp,
+    SurfacePlacement, TERMINAL_COLS, TERMINAL_ROWS, TEXT_MAX, TerminalOp, ThemeOp, ThemeSettings,
+    ThreadOp, TurnOp, UI_PERSON_ONLY, UI_SCREENSHOT_UNAVAILABLE, UI_UNAVAILABLE, UiBounds,
+    UiElement, UiOp, UiSnapshot, UpdateTarget, WaitOutcome, WindowOp, branch_slug, check, conflict,
+    default_chord, expand_secondary, invalid_json, link_valid, overlaps, refused_env_name,
+    valid_branch, valid_theme_choice, valid_theme_id, with_self,
 };
 pub use preview::{PreviewCut, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp};
 pub use program::{
@@ -68,7 +68,7 @@ pub use record::{
     EnvironmentStatus, Found, GIT_SOURCE, IndexEntry, InteractionOption, Link, Listing, LogCounts,
     OptionRole, PendingInteraction, Plugin, PluginCommand, PluginLog, Project, ProjectKind,
     SavedPrompt, Section, Sidebar, Snippet, Thread, ThreadMark, ThreadStatus, Visibility,
-    archive_span, is_git_source, newest_first, order_sidebar_projects, owned_thread_ids,
+    archive_span, is_git_source, leaving_thread_ids, newest_first, order_sidebar_projects,
 };
 pub use text::{TITLE_MAX, unsafe_char};
 pub use theme::{

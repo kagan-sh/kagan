@@ -1,5 +1,5 @@
 Third-party notices for the kg binary.
-cargo-lock 992d4df53a916c3de93f11122a87736da58349614731803cd366fc7cbd76e4ad
+cargo-lock 939ba5a1f49fa885a7b5a0db1a09417c399c3cc40a7226b0a85d7064f251f17b
 
 kagan itself is Apache-2.0. See LICENSE.
 
@@ -14257,7 +14257,7 @@ serde_bytes 0.11.19
 serde_core 1.0.229
 serde_derive 1.0.229
 serde_derive_internals 0.30.0
-serde_json 1.0.154
+serde_json 1.0.157
 serde_repr 0.1.21
 serde_urlencoded 0.7.1
 serde_yaml 0.9.34+deprecated

@@ -3,7 +3,7 @@ use super::{
     activity, archived, attention, browser, changes, chat, details, layout, picker, review, right,
     screen, settings, shown, sidebar, start, surface, tabs,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::resizable::{ResizablePanelEvent, ResizableState};
@@ -46,9 +46,11 @@ impl Kagan {
             ),
             note: None,
             prompt_notice: None,
+            chats: BTreeMap::new(),
             focus: cx.focus_handle(),
             center_focus: cx.focus_handle(),
             surface_close_focus: cx.focus_handle().tab_stop(true),
+            archive_close_focus: cx.focus_handle().tab_stop(true),
             slots: surface::SlotState::default(),
             typing: false,
             quiet: Task::ready(()),
@@ -80,6 +82,8 @@ impl Kagan {
             retired_load: Task::ready(()),
             _archive_watch: archived::watch(&archive_query, cx),
             archive_query,
+            archive_focus: false,
+            archive_was_empty: false,
             browser: browser::Browser::new(window, cx),
             _subscriptions: subscriptions,
             _sidebar_watch: sidebar_watch,
@@ -96,6 +100,7 @@ impl Kagan {
             _poll: changes::poll_open_changes(cx),
             commands: None,
             focus_row_on_paint: None,
+            focus_panel_on_paint: None,
             focus_walk: None,
         };
         this.started(window, cx);

@@ -14,7 +14,8 @@ use super::{
     surfaces, terminal_focused, wide,
 };
 use crate::tests::kagan::{
-    click, focused_of, label, open_with_plugins_then, run_shell, shows, thread_record, wait_until,
+    click, focused_of, label, open_with_plugins_then, press_key, run_shell, shows, thread_record,
+    wait_until,
 };
 
 const ALPHA: &str = "dev.test.alpha";
@@ -115,7 +116,7 @@ pub(in crate::tests) fn tap_then_settings(
 
 #[gpui_kit::test]
 fn a_pending_surface_yields_to_archived(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
+    let (kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     let thread = run_shell(cx);
     click(cx, window, &format!("thread-{thread}"));
     cx.dispatch_action(window, crate::kagan::ArchiveThread);
@@ -124,10 +125,13 @@ fn a_pending_surface_yields_to_archived(cx: &mut TestAppContext) {
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
     wide(cx, window);
+    // The question drew the panels over the center; Escape gives the rail back before the click.
+    press_key(cx, window, "escape");
+    assert!(!shows(cx, window, "right-overlay-panel"));
     open_surface(cx, ALPHA, "page").unwrap();
     wait_until(cx, |cx| shows(cx, window, "surface-page"));
     let left = saved(cx, "main.left-sidebar");
-    let right = saved(cx, "main.right-sidebar");
+    let right = kagan.read_with(cx, |kagan, _| kagan.right_open());
 
     let reply = cx
         .update_window(window, |_, window, cx| {
@@ -152,7 +156,7 @@ fn a_pending_surface_yields_to_archived(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "surface-page"));
     assert_ne!(label(cx, window, "alpha-side"), "lost");
     assert_eq!(saved(cx, "main.left-sidebar"), left);
-    assert_eq!(saved(cx, "main.right-sidebar"), right);
+    assert_eq!(kagan.read_with(cx, |kagan, _| kagan.right_open()), right);
 }
 
 #[gpui_kit::test]

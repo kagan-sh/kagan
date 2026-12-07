@@ -212,6 +212,18 @@ pub(super) struct Transcript {
 }
 
 impl Transcript {
+    // Rebuilds the rows from the whole log held, keeping the rows the person opened.
+    pub(super) fn fold_from(&mut self, events: &[Event]) {
+        let open = std::mem::take(&mut self.open);
+        *self = Self {
+            open,
+            ..Self::default()
+        };
+        for event in events {
+            self.absorb(event);
+        }
+    }
+
     pub(super) fn absorb(&mut self, event: &Event) -> Fold {
         if self.last_seq.is_some_and(|seq| event.seq <= seq) {
             return Fold::Ignored;

@@ -60,6 +60,7 @@ pub(crate) enum Edit {
         row: u16,
         right: bool,
     },
+    ClearSelection,
 }
 
 const FOREGROUND: Rgb = Rgb {
@@ -199,6 +200,7 @@ impl Screen {
                 row,
                 right,
             } => self.select(mode, column, row, right),
+            Edit::ClearSelection => self.term.selection = None,
         }
     }
 

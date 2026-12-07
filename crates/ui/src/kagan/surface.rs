@@ -76,6 +76,7 @@ struct Hold {
     tool: Option<Slot>,
     slots: Vec<Slot>,
     tab: Option<right::Tab>,
+    open: bool,
     layout: super::layout::Layout,
 }
 
@@ -234,7 +235,7 @@ fn reuse(slot: &Slot, declared: &Declared, cx: &App) -> bool {
     slot.is(declared) && generation == Some(slot.generation)
 }
 
-fn find_declared(plugin: &PluginId, id: &str, cx: &App) -> Option<Declared> {
+pub(super) fn find_declared(plugin: &PluginId, id: &str, cx: &App) -> Option<Declared> {
     panels(cx)
         .into_iter()
         .find(|item| item.plugin == *plugin && item.id == id)

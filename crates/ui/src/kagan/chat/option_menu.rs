@@ -6,7 +6,6 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -20,16 +19,15 @@ use kg_domain::{ThreadOption, ThreadOptionValue};
 
 use super::ChatView;
 use super::mode;
+use crate::design;
 use crate::kagan::controls::reported;
 use crate::kagan::search::Search;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-const WIDTH: f32 = 480.;
 const LIST_MAX: f32 = 240.;
 const CARD_MAX: f32 = 560.;
-const ROW: f32 = 32.;
 // The scroll bar is an overlay on the list's right edge, so its right inset keeps a row's check
 // clear of the bar.
 const GUTTER: f32 = 16.;
@@ -355,9 +353,27 @@ fn toggle_row(
         if live { "Turn it off." } else { "Turn it on." }
     );
     let muted = cx.theme().muted_foreground;
+    let toggle = Button::new(ElementId::Name(
+        format!("chat-toggle-{}-switch", option.id).into(),
+    ))
+    .ghost()
+    .h_auto()
+    .p_0()
+    .track_focus(&focus)
+    .accessibility_label(label.clone())
+    .tooltip(tip)
+    .on_click(move |_, _, cx| mode::send(&weak, &option_id, &target_value, cx))
+    .child(design::popover::switch(
+        if live {
+            design::popover::Switch::On
+        } else {
+            design::popover::Switch::Off
+        },
+        cx,
+    ));
     h_flex()
         .id(format!("chat-toggle-row-{}", option.id))
-        .min_h(px(ROW))
+        .min_h(px(design::ROW_ONE_LINE))
         .px_2()
         .items_center()
         .gap_2()
@@ -378,15 +394,9 @@ fn toggle_row(
                 selected: Some(live),
                 value: Some(value.name.clone().into()),
                 focus: Some(focus),
-                ..Facts::button(label.clone())
+                ..Facts::button(label)
             },
-            Switch::new(ElementId::Name(
-                format!("chat-toggle-{}-switch", option.id).into(),
-            ))
-            .checked(live)
-            .accessibility_label(label)
-            .tooltip(tip)
-            .on_click(move |_, _, cx| mode::send(&weak, &option_id, &target_value, cx)),
+            toggle,
         ))
         .into_any_element()
 }
@@ -474,16 +484,13 @@ pub(super) fn card(
 ) -> AnyElement {
     // The card is the observed element, so its id is what `kg ui` finds; the body inside it is
     // the one scroll area, which keeps a long set of groups from running past the window.
-    let mut card = v_flex()
-        .id("chat-option-body")
-        .overflow_y_scrollbar()
-        .max_h(px(CARD_MAX))
-        .px(px(space(SpaceStep::Sm, cx)))
-        .pb(px(space(SpaceStep::Sm, cx)));
+    let mut content = v_flex().id("chat-option-body").overflow_y_scrollbar();
     if let Some(model) = &menu.model {
-        card = card
+        content = content
             .child(search(menu, weak, cx))
-            .child(count(menu, cx))
+            .when(!menu.search.query.is_empty(), |body| {
+                body.child(count(menu, cx))
+            })
             .child(title(model.name.clone(), "chat-model-title", cx))
             .child(model_list(menu, model, weak, cx));
     }
@@ -491,24 +498,22 @@ pub(super) fn card(
         .iter()
         .filter(|option| !option.is_mode() && !option.is(mode::MODEL) && option.current().is_some())
     {
-        card = match mode::switch(option) {
-            Some(ends) => card.child(toggle_row(option, &ends, weak, window, cx)),
-            None => card.child(section(option, weak, window, cx)),
+        content = match mode::switch(option) {
+            Some(ends) => content.child(toggle_row(option, &ends, weak, window, cx)),
+            None => content.child(section(option, weak, window, cx)),
         };
     }
     let column = place(window);
-    v_flex()
-        .id("chat-option-overlay")
-        .ui_container()
-        .w(px(f32::from(column.size.width).min(WIDTH)))
-        .max_h(px(CARD_MAX))
-        .overflow_hidden()
-        .rounded(px(crate::theme::radius_lg(cx)))
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().popover)
-        .child(card)
-        .into_any_element()
+    design::popover::card(
+        "chat-option-overlay",
+        design::popover::Width::At(f32::from(column.size.width).min(design::popover::MODEL)),
+        cx,
+    )
+    .max_h(px(CARD_MAX))
+    .overflow_hidden()
+    .child(content)
+    .ui_container()
+    .into_any_element()
 }
 
 // The model rows inside the height cap, with the count above them always drawn so the card's height
@@ -583,11 +588,10 @@ fn no_match(cx: &App) -> AnyElement {
 // The rows pass under the cap's edge, so a cut row fades into the card instead of ending as a
 // complete line. A top fade runs the other way, from the card into the rows.
 fn fade(cx: &App, top: bool) -> AnyElement {
-    let bg = cx.theme().popover;
-    let (id, start, end) = if top {
-        ("chat-option-fade-top", bg, bg.opacity(0.))
+    let id = if top {
+        "chat-option-fade-top"
     } else {
-        ("chat-option-fade", bg.opacity(0.), bg)
+        "chat-option-fade"
     };
     div()
         .id(id)
@@ -597,11 +601,13 @@ fn fade(cx: &App, top: bool) -> AnyElement {
         .right_0()
         .when(top, gpui_kit::Styled::top_0)
         .when(!top, gpui_kit::Styled::bottom_0)
-        .h(px(space(SpaceStep::Lg, cx)))
-        .bg(gpui_kit::linear_gradient(
-            180.,
-            gpui_kit::linear_color_stop(start, 0.),
-            gpui_kit::linear_color_stop(end, 1.),
+        .child(design::popover::fade(
+            if top {
+                design::popover::Edge::Top
+            } else {
+                design::popover::Edge::Bottom
+            },
+            cx,
         ))
         .into_any_element()
 }
@@ -683,17 +689,23 @@ fn row(
     let picked_value = value.value.clone();
     let row = div()
         .id(SharedString::from(id))
-        .min_h(px(ROW))
+        .h(px(if value.description.is_some() {
+            design::ROW_TWO_LINE
+        } else {
+            design::ROW_ONE_LINE
+        }))
         // The list scrolls, so a row keeps its own height and its text: a shrinking row is a cut
         // name.
         .flex_shrink_0()
-        .py(px(space(SpaceStep::Xs, cx)))
         .w_full()
         .px_2()
         .flex()
         .items_center()
         .gap_2()
-        .when(selected, |row| row.bg(cx.theme().list_hover))
+        .when(selected || chosen, |row| {
+            row.bg(design::popover::chosen(cx))
+                .rounded(cx.theme().radius)
+        })
         .hover(|row| row.bg(cx.theme().list_hover))
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .on_click(move |_, window, cx| {
@@ -787,19 +799,12 @@ impl ChatView {
 /// The frame every searchable list under the box wears: the box's width, one height ceiling, the
 /// theme's border and fill, and one horizontal inset so the rows and the count line share an edge.
 pub(super) fn overlay(id: &'static str, cx: &App, children: Vec<AnyElement>) -> AnyElement {
-    v_flex()
-        .w_full()
-        .id(id)
-        .ui_container()
+    design::popover::card(id, design::popover::Width::Column, cx)
+        .flex()
+        .flex_col()
         .max_h(px(HEIGHT))
-        .rounded(px(crate::theme::radius_lg(cx)))
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().popover)
-        .px(px(space(SpaceStep::Sm, cx)))
-        .pt(px(space(SpaceStep::Sm, cx)))
-        .pb(px(space(SpaceStep::Sm, cx)))
         .children(children)
+        .ui_container()
         .into_any_element()
 }
 

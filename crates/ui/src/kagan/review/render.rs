@@ -6,8 +6,8 @@ use gpui_kit::component::input::{Copy, Input, SelectAll};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    Role, StatefulInteractiveElement as _, Styled as _, Window, div,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use kg_domain::Op;
 
@@ -43,13 +43,7 @@ impl Kagan {
                     cx.notify();
                 }
             }))
-            .on_action(cx.listener(|this, _: &Copy, _, cx| {
-                if let Some(review) = this.screen.review()
-                    && review.selecting.is_some()
-                {
-                    cx.write_to_clipboard(ClipboardItem::new_string(review.shown.clone()));
-                }
-            }))
+            .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy_shown(cx)))
             .on_action(cx.listener(|this, _: &NextFile, _, cx| this.review_file(true, cx)))
             .on_action(cx.listener(|this, _: &PrevFile, _, cx| this.review_file(false, cx)))
             .on_action(cx.listener(|this, _: &ToggleViewed, _, cx| this.toggle_viewed(cx)))
@@ -120,6 +114,23 @@ impl Kagan {
             })
             .child(self.review_comments(cx))
             .into_any_element()
+    }
+
+    // A selected review copies the patch it shows, and the copy takes the highlight with it.
+    fn copy_shown(&mut self, cx: &mut Context<Self>) {
+        let Some(shown) = self
+            .screen
+            .review()
+            .filter(|review| review.selecting.is_some())
+            .map(|review| review.shown.clone())
+        else {
+            return;
+        };
+        self.copy(shown, None, cx);
+        if let Some(review) = self.screen.review_mut() {
+            review.selecting = None;
+        }
+        cx.notify();
     }
 
     fn review_keys(review: &Review, body: AnyElement, cx: &mut Context<Self>) -> AnyElement {

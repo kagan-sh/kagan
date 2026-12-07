@@ -55,6 +55,7 @@ impl Kagan {
             tool: self.slots.tool.clone(),
             slots: self.right.slots.clone(),
             tab: self.right.tab.clone(),
+            open: self.right.open,
             layout: self.layout,
         };
         self.screen.begin();
@@ -131,11 +132,9 @@ impl Kagan {
             self.slots.tool = hold.tool;
             self.right.slots = hold.slots;
             self.right.tab = hold.tab;
+            self.right.open = hold.open;
             if self.layout.left_open != hold.layout.left_open {
                 self.force_sidebar(true, hold.layout.left_open, window, cx);
-            }
-            if self.layout.right_open != hold.layout.right_open {
-                self.force_sidebar(false, hold.layout.right_open, window, cx);
             }
             self.sync_panels_keeping_widths(window, cx);
             cx.notify();

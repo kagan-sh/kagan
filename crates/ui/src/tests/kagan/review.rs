@@ -11,8 +11,8 @@ use kg_domain::{EnvironmentSpec, Op, OpResult, Run, ThreadOp};
 use crate::kagan::changes::POLL;
 
 use super::{
-    click, committed_repo, git, open, open_lines, painted, repo_thread, run_shell, selected_of,
-    shell, shows, value_of, wait_until,
+    click, committed_repo, git, label, open, open_lines, painted, repo_thread, run_shell,
+    selected_of, shell, show_panels, shows, value_of, wait_until,
 };
 use crate::theme::follow_system;
 
@@ -175,6 +175,7 @@ fn a_folder_that_is_not_git_says_so(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let thread = run_shell(cx);
     click(cx, window, &format!("thread-{}", thread.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "changes-not-git"));
     assert!(!shows(cx, window, "changes-error"));
 }
@@ -266,6 +267,7 @@ fn switching_scope_selects_a_file_in_the_new_list(cx: &mut TestAppContext) {
     };
     cx.run_until_parked();
     click(cx, window, &format!("thread-{}", thread.id.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "change-other.txt"));
     click(cx, window, "change-other.txt");
     wait_until(cx, |cx| shows(cx, window, "review"));
@@ -381,6 +383,7 @@ fn a_delayed_list_for_the_old_scope_does_not_replace_the_branch_list(cx: &mut Te
     };
     cx.run_until_parked();
     click(cx, window, &format!("thread-{}", thread.id.0));
+    show_panels(cx, window);
     click(cx, window, "changes-scope-branch");
     cx.executor().advance_clock(POLL);
     cx.run_until_parked();
@@ -467,6 +470,7 @@ fn open_review_after_a_scope_switch_opens_a_listed_file(cx: &mut TestAppContext)
     };
     cx.run_until_parked();
     click(cx, window, &format!("thread-{}", thread.id.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "change-other.txt"));
     click(cx, window, "change-other.txt");
     wait_until(cx, |cx| shows(cx, window, "review"));
@@ -592,6 +596,39 @@ fn a_stale_file_read_does_not_replace_the_open_review(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn copying_a_selected_review_says_the_word(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (_thread, _repo) = repo_thread(cx, window, data.path());
+    wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
+    click(cx, window, "change-notes.txt");
+    wait_until(cx, |cx| shows(cx, window, "review"));
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    cx.dispatch_action(window, gpui_kit::component::input::SelectAll);
+    cx.dispatch_action(window, gpui_kit::component::input::Copy);
+
+    wait_until(cx, |cx| {
+        cx.update(|cx| cx.read_from_clipboard())
+            .and_then(|item| item.text())
+            .is_some_and(|text| text != "before")
+    });
+    let copied = cx
+        .update(|cx| cx.read_from_clipboard())
+        .and_then(|item| item.text())
+        .unwrap_or_default();
+    assert!(copied.contains("two"), "the patch was copied: {copied:?}");
+    assert_eq!(
+        value_of(cx, window, "toast-message").as_deref(),
+        Some("Copied"),
+        "a review copy says so"
+    );
+    assert!(
+        !cx.update(|cx| review_read::review_selected(kagan.read(cx))),
+        "the copy took the highlight with its words"
+    );
+}
+
+#[gpui_kit::test]
 fn a_long_diff_line_scrolls_horizontally(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -614,4 +651,25 @@ fn a_long_diff_line_scrolls_horizontally(cx: &mut TestAppContext) {
             review_read::review_horizontal_limit(kagan.read(cx)).is_some_and(|limit| limit > 0.)
         })
     });
+}
+
+#[gpui_kit::test]
+fn the_branch_scope_says_what_to_do_with_no_changes(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (_thread, repo) = repo_thread(cx, window, data.path());
+    std::fs::write(repo.join("notes.txt"), "one\n").unwrap();
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "changes-empty"));
+    click(cx, window, "changes-scope-branch");
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "changes-empty"));
+    assert_eq!(
+        label(cx, window, "changes-empty"),
+        "No changes on this branch."
+    );
+    assert_eq!(
+        label(cx, window, "changes-empty-line"),
+        "Commit a change, or switch to Uncommitted to review edits."
+    );
 }
