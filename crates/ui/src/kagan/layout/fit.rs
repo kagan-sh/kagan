@@ -3,8 +3,7 @@ use gpui_kit::{App, Context, Pixels, Window, px};
 use crate::kagan::{Kagan, right};
 
 use super::{
-    CENTER_MIN, LEFT_RANGE, Layout, Panes, RAIL_WIDTH, clamp_width, key, read, right_index, save,
-    saved_or,
+    CENTER_MIN, LEFT_RANGE, Layout, PAGE_INSET, Panes, clamp_width, key, read, save, saved_or,
 };
 
 impl Kagan {
@@ -44,19 +43,16 @@ impl Kagan {
         self.layout = next;
         self.supersede_surface();
         let held = self.panes;
-        let right_width = self.right_fit(held.left);
+        let list_held = self.sidebar.read(cx).holds_focus(window, cx);
         self.columns.update(cx, |state, cx| {
             if held.left && next.left_width != was.left_width {
                 state.resize_panel(0, next.left_width, window, cx);
             }
-            if held.right && next.right_width != was.right_width {
-                state.resize_panel(right_index(held.left), right_width, window, cx);
-            }
         });
         self.sync_panels_keeping_widths(window, cx);
-        if held.left && !self.panes.left && self.sidebar.read(cx).holds_focus(window, cx) {
-            // The pane that held the keyboard is gone; the rail's Threads icon stays.
-            self.focus_threads_icon(window, cx);
+        if held.left && !self.panes.left && list_held {
+            // The pane that held the keyboard is gone; the thread list's own door is not drawn.
+            self.focus_work(window, cx);
         }
         cx.notify();
     }
@@ -77,30 +73,44 @@ impl Kagan {
         self.restore_widths(kept, window, cx);
     }
 
-    // The right sidebar shrinks to the room it has, down to its minimum, before it hides.
-    pub(in crate::kagan) fn right_fit(&self, left_shown: bool) -> Pixels {
-        let left = if left_shown {
-            f32::from(self.layout.left_width)
+    /// Whether the page drawn this frame has room for the drawer beside a 480 point work
+    /// column. A drag moves the panel before its saved width is read, so this asks the panel.
+    pub(in crate::kagan) fn visible_drawer_fits(&self, cx: &App) -> bool {
+        let left = if self.panes.left {
+            self.columns
+                .read(cx)
+                .sizes()
+                .first()
+                .copied()
+                .map_or_else(|| f32::from(self.layout.left_width), f32::from)
         } else {
             0.
         };
-        let room = f32::from(self.viewport) - CENTER_MIN - RAIL_WIDTH - left;
-        let width = f32::from(self.layout.right_width).min(room);
-        px(width.max(right::WIDTH_RANGE.0))
+        let page = f32::from(self.viewport) - left - PAGE_INSET * 2.;
+        page >= CENTER_MIN + right::WIDTH
+    }
+
+    /// Whether the drawer has room inside the page beside a 480 point work column.
+    pub(in crate::kagan) fn drawer_fits(&self) -> bool {
+        let room = (f32::from(self.viewport) - CENTER_MIN - PAGE_INSET * 2.).max(LEFT_RANGE.0);
+        let left = if self.panes.left {
+            f32::from(self.layout.left_width).min(room)
+        } else {
+            0.
+        };
+        let page = f32::from(self.viewport) - left - PAGE_INSET * 2.;
+        page >= CENTER_MIN + right::WIDTH
     }
 
     pub(in crate::kagan) fn room_panes(&self, left_open: bool, right_open: bool) -> Panes {
-        let room = f32::from(self.viewport) - CENTER_MIN - RAIL_WIDTH;
-        let left = f32::from(self.layout.left_width);
         let mut panes = Panes {
             left: left_open,
             right: right_open,
         };
-        let left_used = if panes.left { left } else { 0. };
-        if panes.right && room - left_used < right::WIDTH_RANGE.0 {
+        if panes.right && !self.drawer_fits() {
             panes.right = false;
         }
-        if panes.left && left > room {
+        if panes.left && f32::from(self.viewport) < LEFT_RANGE.0 + CENTER_MIN + PAGE_INSET * 2. {
             panes.left = false;
         }
         panes
@@ -160,8 +170,12 @@ impl Kagan {
         let changed = self.viewport != window.viewport_size().width;
         self.viewport = window.viewport_size().width;
         if self.desired_panes(cx) != self.panes {
-            cx.defer_in(window, |this, window, cx| {
+            let list_held = self.sidebar.read(cx).holds_focus(window, cx);
+            cx.defer_in(window, move |this, window, cx| {
                 this.sync_panels(cx);
+                if list_held && !this.panes.left {
+                    this.focus_work(window, cx);
+                }
                 cx.defer_in(window, |this, window, cx| {
                     this.restore_widths(this.panes, window, cx);
                 });
@@ -212,12 +226,8 @@ impl Kagan {
     }
 
     fn side_fits(&self, width: Pixels) -> bool {
-        let right = if self.panes.right {
-            right::WIDTH_RANGE.0
-        } else {
-            0.
-        };
-        f32::from(self.viewport) - CENTER_MIN - RAIL_WIDTH - right + 0.5 >= f32::from(width)
+        let right = if self.panes.right { right::WIDTH } else { 0. };
+        f32::from(self.viewport) - CENTER_MIN - PAGE_INSET * 2. - right + 0.5 >= f32::from(width)
     }
 
     pub(super) fn chosen_width(&self, width: Pixels) -> bool {

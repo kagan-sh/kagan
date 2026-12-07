@@ -2,7 +2,6 @@ use std::borrow::Cow;
 #[cfg(target_os = "linux")]
 use std::sync::{Arc, OnceLock};
 
-use gpui_kit::component::Icon;
 use gpui_kit::{AssetSource, Hsla, IntoElement, SharedString, Styled, img, px, svg};
 
 // Desktop id for the Linux window. Matches the notification identity.
@@ -17,10 +16,6 @@ const APP_ICON: &str = "brand/png/kagan-app-icon-256.png";
 
 pub(crate) fn mark(color: Hsla, size: f32) -> impl IntoElement {
     svg().path(MARK_BLACK).size(px(size)).text_color(color)
-}
-
-pub(crate) fn mark_icon() -> Icon {
-    Icon::empty().path(MARK_BLACK)
 }
 
 pub(crate) fn app_icon(size: f32) -> impl IntoElement {

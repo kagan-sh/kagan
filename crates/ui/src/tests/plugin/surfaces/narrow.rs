@@ -36,93 +36,57 @@ fn closing_the_second_tool_returns_to_its_row(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "alpha-tool"));
 }
 
+/// The minimum window: the list and the page fit side by side, and the drawer has no room.
 pub(in crate::tests) fn narrow(cx: &mut TestAppContext, window: AnyWindowHandle) {
-    cx.simulate_window_resize(window, size(px(528.), px(800.)));
+    cx.simulate_window_resize(window, size(px(696.), px(800.)));
     cx.run_until_parked();
 }
 
 #[gpui_kit::test]
-fn cmd_b_and_focus_sidebar_open_the_narrow_overlay_and_escape_closes_it(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
+fn cmd_b_hides_the_list_and_the_page_fills_the_sky(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
     narrow(cx, window);
-    let before = saved(cx, "main.left-sidebar");
+    assert!(shows(cx, window, "sidebar"));
     cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
-    wait_until(cx, |cx| shows(cx, window, "left-overlay-panel"));
-    assert_eq!(focused_of(cx, window, "left-overlay-panel"), Some(true));
-    press_key(cx, window, "escape");
-    wait_until(cx, |cx| !shows(cx, window, "left-overlay-panel"));
-    assert_eq!(saved(cx, "main.left-sidebar"), before);
-
-    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
-    wait_until(cx, |cx| shows(cx, window, "left-overlay-panel"));
-    assert_eq!(focused_of(cx, window, "project-prj_kagan"), Some(true));
-    press_key(cx, window, "escape");
-    wait_until(cx, |cx| !shows(cx, window, "left-overlay-panel"));
-    assert_eq!(saved(cx, "main.left-sidebar"), before);
+    wait_until(cx, |cx| !shows(cx, window, "sidebar"));
+    assert!(shows(cx, window, "page"));
+    assert_eq!(saved(cx, "main.left-sidebar"), false);
+    cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
+    wait_until(cx, |cx| shows(cx, window, "sidebar"));
+    assert_eq!(saved(cx, "main.left-sidebar"), true);
+    assert_eq!(cx.update(|cx| kagan.read(cx).shown_thread(cx)), None);
 }
 
 #[gpui_kit::test]
-fn escape_closes_the_overlay_before_the_form_under_it(cx: &mut TestAppContext) {
+fn escape_closes_the_drawer_before_the_form_under_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
+    run_shell(cx);
     wide(cx, window);
     narrow(cx, window);
     cx.simulate_keystrokes(window, &chord("NewThread"));
     wait_until(cx, |cx| shows(cx, window, "start-prompt"));
-    cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
-    wait_until(cx, |cx| shows(cx, window, "left-overlay-panel"));
+    cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
+    wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
     press_key(cx, window, "escape");
-    wait_until(cx, |cx| !shows(cx, window, "left-overlay-panel"));
+    wait_until(cx, |cx| !shows(cx, window, "right-overlay-panel"));
     assert!(shows(cx, window, "start-prompt"));
 }
 
 #[gpui_kit::test]
-fn clicking_the_dimmed_center_closes_the_narrow_overlay(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open_with_plugins_then(cx, install_pair);
-    wide(cx, window);
+fn clicking_the_dimmed_page_closes_the_narrow_drawer(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
+    run_shell(cx);
     narrow(cx, window);
-    let before = saved(cx, "main.left-sidebar");
-    click(cx, window, "left-sidebar-toggle");
-    wait_until(cx, |cx| shows(cx, window, "left-overlay-panel"));
-    let alpha = cx.update(|cx| crate::kagan::layout_read::left_scrim_alpha(kagan.read(cx), cx));
-    assert!(alpha > 0. && alpha < 1., "scrim alpha {alpha}");
-    // The panel covers the scrim's middle, so click the dimmed part to its right.
-    let panel_right =
-        origin_x(cx, window, "left-overlay-panel") + width_of(cx, window, "left-overlay-panel");
-    let point = gpui_kit::point(px(panel_right + 60.), px(300.));
+    cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
+    wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
+    let origin = origin_x(cx, window, "right-overlay-panel");
+    let point = gpui_kit::point(px(origin - 60.), px(300.));
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::click_at(window, point, cx);
     })
     .unwrap();
-    wait_until(cx, |cx| !shows(cx, window, "left-overlay-panel"));
-    assert_eq!(saved(cx, "main.left-sidebar"), before);
-}
-
-#[gpui_kit::test]
-fn picking_a_thread_in_the_narrow_overlay_closes_it(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open_with_plugins_then(cx, install_pair);
-    let id = run_shell(cx);
-    wide(cx, window);
-    narrow(cx, window);
-    let before = saved(cx, "main.left-sidebar");
-    click(cx, window, "left-sidebar-toggle");
-    wait_until(cx, |cx| shows(cx, window, "left-overlay-panel"));
-    click(cx, window, &format!("thread-{}", id.0));
-    wait_until(cx, |cx| !shows(cx, window, "left-overlay-panel"));
-    assert_eq!(cx.update(|cx| kagan.read(cx).shown_thread(cx)), Some(id));
-    assert_eq!(saved(cx, "main.left-sidebar"), before);
-}
-
-#[gpui_kit::test]
-fn picking_a_project_in_the_narrow_overlay_shows_its_new_thread_form(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
-    wide(cx, window);
-    narrow(cx, window);
-    click(cx, window, "left-sidebar-toggle");
-    wait_until(cx, |cx| shows(cx, window, "left-overlay-panel"));
-    click(cx, window, "project-prj_kagan");
-    wait_until(cx, |cx| shows(cx, window, "start-prompt"));
-    assert!(!shows(cx, window, "left-overlay-panel"));
+    wait_until(cx, |cx| !shows(cx, window, "right-overlay-panel"));
 }
 
 #[gpui_kit::test]
@@ -139,13 +103,6 @@ fn the_project_fold_button_ends_before_the_plus_in_a_narrow_list(cx: &mut TestAp
     wide(cx, window);
     cx.run_until_parked();
     assert_chevron_clear(cx, window, "a 200 point list");
-}
-
-#[gpui_kit::test]
-fn the_project_fold_button_ends_before_the_plus_in_the_narrow_overlay(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
-    narrow(cx, window);
-    assert_chevron_clear(cx, window, "the narrow overlay");
 }
 
 pub(in crate::tests) fn assert_chevron_clear(

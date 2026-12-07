@@ -29,7 +29,7 @@ fn the_window_opens_on_the_shown_thread_row(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_hidden_sidebar_opens_on_the_threads_icon(cx: &mut TestAppContext) {
+fn a_hidden_sidebar_starts_on_the_page(cx: &mut TestAppContext) {
     setup(cx);
     run_shell(cx);
     set_preference(cx, "main.left-sidebar", serde_json::json!(false));
@@ -39,11 +39,11 @@ fn a_hidden_sidebar_opens_on_the_threads_icon(cx: &mut TestAppContext) {
     // The layout loads off the first frame, so paint the frame that shows where it put the keyboard.
     cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx))
         .unwrap();
-    assert_eq!(focused_name(cx, window).as_deref(), Some("threads-home"));
+    assert_eq!(focused_name(cx, window).as_deref(), Some("terminal"));
 }
 
 #[gpui_kit::test]
-fn hiding_the_sidebar_leaves_the_keyboard_on_the_threads_icon(cx: &mut TestAppContext) {
+fn hiding_the_sidebar_leaves_the_keyboard_on_the_page(cx: &mut TestAppContext) {
     let (_kagan, id) = open_with_a_thread(cx);
     let window = cx.update(|cx| cx.windows()[0]);
     assert_eq!(
@@ -52,7 +52,7 @@ fn hiding_the_sidebar_leaves_the_keyboard_on_the_threads_icon(cx: &mut TestAppCo
     );
     set_preference(cx, "main.left-sidebar", serde_json::json!(false));
     cx.run_until_parked();
-    assert_eq!(focused_name(cx, window).as_deref(), Some("threads-home"));
+    assert_eq!(focused_name(cx, window).as_deref(), Some("terminal"));
 }
 
 #[gpui_kit::test]
@@ -64,10 +64,10 @@ fn the_terminal_names_itself(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_window_with_no_thread_starts_on_the_threads_icon(cx: &mut TestAppContext) {
+fn a_window_with_no_thread_starts_on_the_list(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     let window = cx.update(|cx| cx.windows()[0]);
-    assert_eq!(focused_name(cx, window).as_deref(), Some("threads-home"));
+    assert_eq!(focused_name(cx, window).as_deref(), Some("sidebar-pane"));
 }
 
 #[gpui_kit::test]

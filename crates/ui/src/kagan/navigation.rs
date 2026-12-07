@@ -109,8 +109,9 @@ impl Kagan {
     }
 
     fn focus_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.panes.left && !self.screen.drawn(Side::Left) {
-            self.open_overlay(Side::Left, Activation::SidebarRow, window, cx);
+        if !self.panes.left {
+            self.show_left(window, cx);
+            self.focus_row_on_paint = self.sidebar_target(cx);
             return;
         }
         self.focus_shown_row(window, cx);
@@ -226,7 +227,7 @@ impl Kagan {
 
     // A pair that cycles through the threads needing you in attention order, the shown one included,
     // so the key never has nowhere to go on the only thread that needs you.
-    fn attention_thread(
+    pub(super) fn attention_thread(
         &self,
         forward: bool,
         shown: Option<&kg_domain::ThreadId>,

@@ -41,6 +41,7 @@ mod screen;
 pub(crate) mod search;
 mod settings;
 mod setup_guide;
+mod shell;
 mod shown;
 mod sidebar;
 mod skills;

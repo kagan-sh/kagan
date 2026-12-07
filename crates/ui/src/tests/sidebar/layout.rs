@@ -1,6 +1,6 @@
-use crate::kagan::{Kagan, screen_read};
+use crate::kagan::screen_read;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, ElementId, Entity, Modifiers, TestAppContext, point, px, size,
+    AnyWindowHandle, AppContext as _, ElementId, Modifiers, TestAppContext, point, px, size,
 };
 use kg_core::Workspace;
 use kg_domain::{DropSide, InteractionOption, Op, OpError, OpResult, PreferenceOp, ThreadOp, UiOp};
@@ -175,125 +175,48 @@ fn a_dragged_sidebar_width_is_saved(cx: &mut TestAppContext) {
     .unwrap();
     cx.run_until_parked();
     assert!((saved(cx, "main.left-width").as_f64().unwrap() - 300.).abs() < 1.);
-    cx.update_window(window, |_, window, cx| {
-        kagan.update(cx, |kagan, cx| kagan.resize_right(px(400.), window, cx));
-    })
-    .unwrap();
-    cx.run_until_parked();
-    assert!((saved(cx, "main.right-width").as_f64().unwrap() - 400.).abs() < 1.);
-}
-
-fn drag_right(cx: &mut TestAppContext, kagan: &Entity<Kagan>, window: AnyWindowHandle, width: f32) {
-    cx.update_window(window, |_, window, cx| {
-        kagan.update(cx, |kagan, cx| kagan.resize_right(px(width), window, cx));
-    })
-    .unwrap();
-    cx.run_until_parked();
 }
 
 fn width_of(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> f32 {
     span(cx, window, id).map_or(0., |(_, width)| width)
 }
 
-fn saved_right(cx: &mut TestAppContext) -> f64 {
-    saved(cx, "main.right-width").as_f64().unwrap()
-}
-
-// Decision 278: the right sidebar grows past the old 560 cap, until the center hits its minimum,
-// and a drag past that takes no room from the left sidebar.
+// The drawer has one width and takes no width from the list.
 #[gpui_kit::test]
-fn the_right_sidebar_drags_wide_until_the_center_minimum(cx: &mut TestAppContext) {
+fn the_drawer_draws_at_its_one_width(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     show_panels(cx, window);
     cx.simulate_window_resize(window, size(px(1920.), px(1000.)));
     cx.run_until_parked();
-    drag_right(cx, &kagan, window, 1000.);
-    let wide = cx.update(|cx| kagan.read(cx).right_width_now(cx));
-    assert!((wide - 1000.).abs() < 1., "wide {wide}");
-    assert!((saved_right(cx) - 1000.).abs() < 1.);
-    drag_right(cx, &kagan, window, 1800.);
-    let center = width_of(cx, window, "center");
-    assert!((center - 480.).abs() < 1., "center {center}");
-    let left = width_of(cx, window, "sidebar-pane");
-    assert!((left - 256.).abs() < 1., "left {left}");
-    assert_eq!(saved(cx, "main.left-width"), Value::Null);
     let right = cx.update(|cx| kagan.read(cx).right_width_now(cx));
-    assert!(
-        (saved_right(cx) - f64::from(right)).abs() < 1.,
-        "shown {right}"
-    );
-}
-
-// Decision 278: with less room than its saved width, the right sidebar is drawn narrower and
-// keeps the saved width for when the room comes back.
-#[gpui_kit::test]
-fn the_right_sidebar_shrinks_to_the_room_before_it_hides(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    show_panels(cx, window);
-    cx.simulate_window_resize(window, size(px(1920.), px(1000.)));
-    cx.run_until_parked();
-    set_preference(cx, "main.left-sidebar", json!(false));
-    cx.run_until_parked();
-    drag_right(cx, &kagan, window, 1300.);
-    assert!((saved_right(cx) - 1300.).abs() < 1.);
-    let right_now = |cx: &mut TestAppContext| cx.update(|cx| kagan.read(cx).right_width_now(cx));
-
-    set_preference(cx, "main.left-sidebar", json!(true));
-    cx.run_until_parked();
-    assert!(left_shown(cx, window));
-    let beside_left = right_now(cx);
-    assert!(
-        (beside_left - (1920. - 48. - 480. - 256.)).abs() < 1.,
-        "{beside_left}"
-    );
-
-    cx.simulate_window_resize(window, size(px(1400.), px(1000.)));
-    cx.run_until_parked();
-    let narrow = right_now(cx);
-    assert!(
-        (narrow - (1400. - 48. - 480. - 256.)).abs() < 1.,
-        "{narrow}"
-    );
+    assert!((right - 280.).abs() < 1., "right {right}");
+    assert!(width_of(cx, window, "center") >= 480.);
     assert!((width_of(cx, window, "sidebar-pane") - 256.).abs() < 1.);
-
-    set_preference(cx, "main.left-sidebar", json!(false));
-    cx.simulate_window_resize(window, size(px(1920.), px(1000.)));
-    cx.run_until_parked();
-    let back = right_now(cx);
-    assert!((back - 1300.).abs() < 1., "{back}");
-    assert!((saved_right(cx) - 1300.).abs() < 1.);
+    assert_eq!(saved(cx, "main.left-width"), Value::Null);
+    assert_eq!(saved(cx, "main.right-width"), Value::Null);
 }
 
-// Decision 278: a width the room set is not the person's choice, so dragging the left sidebar
-// beside a narrowed right one saves the left width only.
+// A page too narrow for the drawer draws it over the page, and the page never squeezes.
 #[gpui_kit::test]
-fn dragging_the_left_beside_a_narrowed_right_keeps_the_right_width(cx: &mut TestAppContext) {
+fn a_narrow_page_draws_the_drawer_over_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     show_panels(cx, window);
-    cx.simulate_window_resize(window, size(px(1920.), px(1000.)));
+    cx.simulate_window_resize(window, size(px(1000.), px(1000.)));
     cx.run_until_parked();
-    set_preference(cx, "main.left-sidebar", json!(false));
+    assert!(!shows(cx, window, "page-drawer"));
+    assert!(width_of(cx, window, "center") >= 480.);
+    assert!(cx.update(|cx| kagan.read(cx).right_open()));
+    click(cx, window, "right-sidebar-toggle");
+    assert!(shows(cx, window, "right-overlay-panel"));
+    cx.simulate_window_resize(window, size(px(1492.), px(1000.)));
     cx.run_until_parked();
-    drag_right(cx, &kagan, window, 1300.);
-    set_preference(cx, "main.left-sidebar", json!(true));
-    cx.run_until_parked();
-    cx.update_window(window, |_, window, cx| {
-        kagan.update(cx, |kagan, cx| kagan.resize_left(px(220.), window, cx));
-    })
-    .unwrap();
-    cx.run_until_parked();
-    assert!((saved(cx, "main.left-width").as_f64().unwrap() - 220.).abs() < 1.);
-    assert!((saved_right(cx) - 1300.).abs() < 1., "{}", saved_right(cx));
-    set_preference(cx, "main.left-sidebar", json!(false));
-    cx.run_until_parked();
-    let back = cx.update(|cx| kagan.read(cx).right_width_now(cx));
-    assert!((back - 1300.).abs() < 1., "{back}");
+    assert!(!shows(cx, window, "right-overlay-panel"));
+    assert!(shows(cx, window, "page-drawer"));
+    assert!(cx.update(|cx| kagan.read(cx).right_open()));
 }
 
 #[gpui_kit::test]
@@ -304,9 +227,8 @@ fn a_saved_width_is_shown_at_once(cx: &mut TestAppContext) {
     show_panels(cx, window);
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
-    set_preference(cx, "main.right-width", json!(360.));
     let shown = cx.update(|cx| kagan.read(cx).right_width_now(cx));
-    assert!((shown - 360.).abs() < 1., "shown {shown}");
+    assert!((shown - 280.).abs() < 1., "shown {shown}");
 }
 
 #[gpui_kit::test]
@@ -616,9 +538,9 @@ fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut 
         Some("shown")
     );
     let (panel_x, panel_width) = span(cx, window, "right-overlay-panel").unwrap();
-    assert!((panel_width - 320.).abs() < 1., "drawn width {panel_width}");
+    assert!((panel_width - 280.).abs() < 1., "drawn width {panel_width}");
     assert!(
-        (panel_x + panel_width - width).abs() < 2.,
+        (panel_x + panel_width + 8. - width).abs() < 2.,
         "panel {panel_x}+{panel_width} window {width}"
     );
     let (after_x, after_width) = span(cx, window, "center").unwrap();
@@ -627,19 +549,13 @@ fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut 
 }
 
 #[gpui_kit::test]
-fn widening_the_left_overlay_keeps_the_focused_row(cx: &mut TestAppContext) {
+fn showing_the_list_after_a_fold_keeps_a_named_control(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    set_preference(cx, "main.left-sidebar", json!(true));
-    cx.simulate_window_resize(window, size(px(640.), px(720.)));
+    cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
     cx.run_until_parked();
-    focus_row(cx, window, "project-prj_kagan");
-    assert!(shows(cx, window, "left-overlay-panel"));
-    assert_eq!(focused_of(cx, window, "project-prj_kagan"), Some(true));
-    cx.simulate_window_resize(window, size(px(1492.), px(720.)));
+    cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
     cx.run_until_parked();
     assert!(shows(cx, window, "sidebar-pane"));
-    assert!(!shows(cx, window, "left-overlay-panel"));
-    assert_eq!(focused_of(cx, window, "project-prj_kagan"), Some(true));
 }
 
 #[gpui_kit::test]
@@ -678,25 +594,20 @@ fn widening_the_right_overlay_keeps_the_focused_header(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
-fn opening_a_side_overlay_replaces_the_other(cx: &mut TestAppContext) {
+fn the_drawer_overlay_opens_and_closes_without_the_list(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(640.), px(720.)));
     cx.run_until_parked();
     let _asked =
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
-    cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
-    cx.run_until_parked();
-    assert!(shows(cx, window, "left-overlay-panel"));
-    assert!(!shows(cx, window, "right-overlay-panel"));
-    cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
-    cx.run_until_parked();
-    assert!(!shows(cx, window, "left-overlay-panel"));
     assert!(shows(cx, window, "right-overlay-panel"));
-    cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
+    cx.dispatch_action(window, crate::kagan::ToggleRightSidebar);
     cx.run_until_parked();
-    assert!(shows(cx, window, "left-overlay-panel"));
     assert!(!shows(cx, window, "right-overlay-panel"));
+    cx.dispatch_action(window, crate::kagan::ToggleSidebar);
+    cx.run_until_parked();
+    assert!(shows(cx, window, "page"));
 }
 
 #[gpui_kit::test]
@@ -734,13 +645,13 @@ fn the_drawn_panels_close_without_the_saved_sidebar_and_return_when_wide(cx: &mu
     press_key(cx, window, "escape");
     assert!(!shows(cx, window, "right-overlay-panel"));
     assert!(!shows(cx, window, "needs-you"));
-    assert_eq!(focused_of(cx, window, "threads-home"), Some(true));
+    assert_eq!(focused_of(cx, window, "sidebar-pane"), Some(true));
     assert!(cx.update(|cx| kagan.read(cx).right_open()));
 
     click(cx, window, "right-sidebar-toggle");
-    click(cx, window, "right-overlay-scrim");
+    press_key(cx, window, "escape");
     assert!(!shows(cx, window, "right-overlay-panel"));
-    assert_eq!(focused_of(cx, window, "threads-home"), Some(true));
+    assert_eq!(focused_of(cx, window, "sidebar-pane"), Some(true));
     assert!(cx.update(|cx| kagan.read(cx).right_open()));
 
     cx.simulate_window_resize(window, size(px(1492.), px(720.)));
@@ -1220,7 +1131,7 @@ fn the_left_toggle_names_the_sidebar_that_is_drawn(cx: &mut TestAppContext) {
     cx.simulate_window_resize(window, size(px(640.), px(720.)));
     cx.run_until_parked();
     assert!(!shows(cx, window, "sidebar-pane"));
-    assert_eq!(label(cx, window, "left-sidebar-toggle"), "Show sidebar");
+    assert_eq!(label(cx, window, "left-sidebar-toggle"), "Show list");
     assert_eq!(
         value_of(cx, window, "left-sidebar-toggle").as_deref(),
         Some("hidden")
@@ -1229,7 +1140,7 @@ fn the_left_toggle_names_the_sidebar_that_is_drawn(cx: &mut TestAppContext) {
     cx.simulate_window_resize(window, size(px(1312.), px(720.)));
     cx.run_until_parked();
     assert!(shows(cx, window, "sidebar-pane"));
-    assert_eq!(label(cx, window, "left-sidebar-toggle"), "Hide sidebar");
+    assert_eq!(label(cx, window, "left-sidebar-toggle"), "Hide list");
     assert_eq!(
         value_of(cx, window, "left-sidebar-toggle").as_deref(),
         Some("shown")

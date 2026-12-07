@@ -1,11 +1,9 @@
-use super::{ActivateRow, EnterRow, ManagePlugins, OpenRailMenu, Threads, surface_event};
+use super::{ActivateRow, EnterRow, ManagePlugins, OpenRailMenu, surface_event};
 use crate::design::IconButton;
 use crate::kagan::OpenSkills;
 use crate::kagan::plugin_actions::set_rail;
-use crate::theme::TypeScale as _;
 use std::collections::BTreeSet;
 
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
@@ -20,18 +18,21 @@ use kg_domain::{PluginId, RailAction, Thread};
 use crate::kagan::surface::{self, OpenSurface};
 
 use crate::kagan::controls::{control, reported, tip};
-use crate::theme::{SpaceStep, Tone, fixed, radius, space};
+use crate::theme::{SpaceStep, radius, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 use super::{ArchivedFooter, Event, Shows, Sidebar};
 
-pub(in crate::kagan) fn rail(
+pub(in crate::kagan) fn foot(
     sidebar: &mut Sidebar,
     shows: &Shows,
+    activity: Option<AnyElement>,
     window: &mut Window,
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
+    let archived_focus = crate::kagan::tab_stop(window, cx, "archived-focus");
+    let add_focus = crate::kagan::tab_stop(window, cx, "add-project-focus");
     let manage_focus = crate::kagan::tab_stop(window, cx, "plugins-manage-focus");
     sidebar
         .row_focus
@@ -40,55 +41,92 @@ pub(in crate::kagan) fn rail(
     sidebar
         .row_focus
         .insert("skills".into(), skills_focus.clone());
-    let mut plugins = BTreeSet::new();
+    let mut seen = BTreeSet::new();
     let (pages, tools): (Vec<_>, Vec<_>) = surface::nav_items(cx)
         .into_iter()
         .filter(|item| !sidebar.hidden_rail.contains(&item.plugin))
         .partition(|item| item.page);
     let tools: Vec<_> = tools
         .into_iter()
-        .filter(|item| plugins.insert(item.plugin.clone()))
+        .filter(|item| seen.insert(item.plugin.clone()))
         .map(|item| rail_tool(sidebar, shows, item, window, cx))
         .collect();
     let pages: Vec<_> = pages
         .into_iter()
         .map(|item| rail_tool(sidebar, shows, item, window, cx))
         .collect();
-    let top = v_flex()
-        .id("rail-items")
-        .ui_container()
-        .w_full()
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scroll()
-        .items_center()
-        .gap(px(6.))
-        .child(threads_home(sidebar, shows, window, cx))
-        .child(skills_row(shows.pages.skills, &skills_focus, cx))
-        .child(automations_row(shows.pages.automations, window, cx))
-        .children(tools)
-        .children(pages)
-        .child(manage_row(manage_focus, cx));
+    let add = reported(
+        "add-project",
+        Facts {
+            focus: Some(add_focus.clone()),
+            ..Facts::button("Add project")
+        },
+        Button::new("add-project-control")
+            .small()
+            .ghost()
+            .icon(gpui_kit::assets::IconName::FolderPlus)
+            .accessibility_label("Add project")
+            .track_focus(&add_focus)
+            .tooltip(crate::kagan::controls::tip(
+                "Add project",
+                &crate::kagan::AddProject,
+                cx,
+            ))
+            .on_click(|_, window, cx| {
+                window.dispatch_action(Box::new(crate::kagan::AddProject), cx);
+            }),
+    );
+    let archived = matches!(sidebar.archived_footer, ArchivedFooter::Shown).then(|| {
+        div()
+            .id("archived")
+            .key_context("SidebarRow")
+            .track_focus(&archived_focus)
+            .ui_observe_as(Facts {
+                focus: Some(archived_focus.clone()),
+                ..Facts::button("Archived")
+            })
+            .on_action(cx.listener(|_, _: &ActivateRow, _, cx| cx.emit(Event::Archived)))
+            .on_action(cx.listener(|_, _: &EnterRow, _, cx| cx.emit(Event::Archived)))
+            .child(
+                Button::new("archived-control")
+                    .small()
+                    .ghost()
+                    .icon(gpui_kit::assets::IconName::Archive)
+                    .accessibility_label("Archived")
+                    .tooltip("Archived threads")
+                    .tab_stop(false)
+                    .on_click(cx.listener(move |_, _, window, cx| {
+                        window.focus(&archived_focus, cx);
+                        cx.emit(Event::Archived);
+                    })),
+            )
+    });
+    let usage = sidebar
+        .usage
+        .read(cx)
+        .enabled()
+        .then(|| crate::kagan::usage::control_for(&sidebar.usage, window, cx));
     v_flex()
-        .id("sidebar-rail")
-        .track_focus(&sidebar.rail_focus)
-        .ui_container()
-        .w(px(crate::kagan::layout::RAIL_WIDTH))
-        .h_full()
+        .id("sidebar-foot")
         .flex_shrink_0()
-        .items_center()
-        .pt(px(space(SpaceStep::Md, cx)))
-        .pb(px(space(SpaceStep::Md, cx)))
-        .bg(cx.theme().sidebar)
-        .child(super::brand_menu::button(sidebar, cx))
-        .child(top.pt(px(fixed::GAP_ICON)))
+        .w_full()
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .children(activity)
         .child(
-            v_flex()
-                .flex_shrink_0()
+            h_flex()
+                .id("sidebar-nav")
+                .w_full()
+                .flex_wrap()
                 .items_center()
-                .gap(px(fixed::GAP_ICON))
-                .pt(px(space(SpaceStep::Sm, cx)))
-                .child(crate::kagan::commands::rail_button(window, cx))
+                .gap(px(space(SpaceStep::Xs, cx)))
+                .child(add)
+                .children(usage)
+                .children(archived)
+                .child(skills_row(shows.pages.skills, &skills_focus, cx))
+                .child(automations_row(shows.pages.automations, window, cx))
+                .children(tools)
+                .children(pages)
+                .child(manage_row(manage_focus, cx))
                 .child(gear(shows.in_settings, window, cx)),
         )
         .into_any_element()
@@ -350,57 +388,6 @@ fn open_skills(cx: &mut gpui_kit::App) {
     crate::kagan::dispatch::logged(kg_domain::Op::Skill(kg_domain::SkillOp::Open), cx);
 }
 
-pub(super) fn threads_home(
-    sidebar: &mut Sidebar,
-    shows: &Shows,
-    window: &mut Window,
-    cx: &mut Context<Sidebar>,
-) -> impl IntoElement {
-    let waiting = shows.waiting.map(|count| {
-        div()
-            .id("rail-waiting")
-            .ui_observe_as(Facts {
-                role: Role::Status,
-                ..Facts::button(format!("{count} waiting"))
-            })
-            .absolute()
-            .top_0()
-            .right_0()
-            .type_caption(cx)
-            .text_color(Tone::Needs.color(cx))
-            .child(count.to_string())
-    });
-    let current = shows.tool.is_none()
-        && !shows.in_settings
-        && !shows.pages.skills
-        && !shows.pages.automations
-        && shows.page.is_none();
-    let focus = crate::kagan::tab_stop(window, cx, "threads-home-focus");
-    sidebar.remember_row("threads-home", focus.clone());
-    div()
-        .relative()
-        .flex_shrink_0()
-        .child(reported(
-            "threads-home",
-            Facts {
-                selected: Some(current),
-                focus: Some(focus.clone()),
-                ..Facts::button("Threads")
-            },
-            IconButton::new(
-                "threads-home-button",
-                gpui_kit::assets::IconName::House,
-                "Threads",
-            )
-            .tooltip(tip("Threads", &Threads, cx))
-            .selected(current)
-            .rounded(radius(cx))
-            .focus(&focus)
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::Threads))),
-        ))
-        .children(waiting)
-}
-
 pub(super) fn manage_row(manage_focus: FocusHandle, cx: &mut Context<Sidebar>) -> impl IntoElement {
     div()
         .id("plugins-manage")
@@ -430,85 +417,6 @@ pub(super) fn manage_row(manage_focus: FocusHandle, cx: &mut Context<Sidebar>) -
                 window.focus(&manage_focus, cx);
                 cx.emit(Event::ManagePlugins);
             })),
-        )
-}
-
-pub(super) fn footer(
-    sidebar: &Sidebar,
-    window: &mut Window,
-    cx: &mut Context<Sidebar>,
-) -> impl IntoElement {
-    let archived_focus = crate::kagan::tab_stop(window, cx, "archived-focus");
-    let add_focus = crate::kagan::tab_stop(window, cx, "add-project-focus");
-    h_flex()
-        .id("sidebar-add")
-        .flex_shrink_0()
-        .w_full()
-        .pt(px(space(SpaceStep::Sm, cx)))
-        .pb(px(space(SpaceStep::Md, cx)))
-        .px(px(space(SpaceStep::Md, cx)))
-        .justify_between()
-        .items_center()
-        .child(
-            h_flex()
-                .gap(px(space(SpaceStep::Xs, cx)))
-                .items_center()
-                .child(reported(
-                    "add-project",
-                    Facts {
-                        focus: Some(add_focus.clone()),
-                        ..Facts::button("Add project")
-                    },
-                    Button::new("add-project-control")
-                        .small()
-                        .ghost()
-                        .icon(gpui_kit::assets::IconName::FolderPlus)
-                        .accessibility_label("Add project")
-                        .track_focus(&add_focus)
-                        .tooltip(crate::kagan::controls::tip(
-                            "Add project",
-                            &crate::kagan::AddProject,
-                            cx,
-                        ))
-                        .on_click(|_, window, cx| {
-                            window.dispatch_action(Box::new(crate::kagan::AddProject), cx);
-                        }),
-                ))
-                .when(sidebar.usage.read(cx).enabled(), |row| {
-                    row.child(crate::kagan::usage::control_for(&sidebar.usage, window, cx))
-                }),
-        )
-        .when(
-            matches!(sidebar.archived_footer, ArchivedFooter::Shown),
-            |footer| {
-                footer.child(
-                    div()
-                        .id("archived")
-                        .key_context("SidebarRow")
-                        .track_focus(&archived_focus)
-                        .ui_observe_as(Facts {
-                            focus: Some(archived_focus.clone()),
-                            ..Facts::button("Archived")
-                        })
-                        .on_action(
-                            cx.listener(|_, _: &ActivateRow, _, cx| cx.emit(Event::Archived)),
-                        )
-                        .on_action(cx.listener(|_, _: &EnterRow, _, cx| cx.emit(Event::Archived)))
-                        .child(
-                            Button::new("archived-control")
-                                .small()
-                                .ghost()
-                                .icon(gpui_kit::assets::IconName::Archive)
-                                .accessibility_label("Archived")
-                                .tooltip("Archived threads")
-                                .tab_stop(false)
-                                .on_click(cx.listener(move |_, _, window, cx| {
-                                    window.focus(&archived_focus, cx);
-                                    cx.emit(Event::Archived);
-                                })),
-                        ),
-                )
-            },
         )
 }
 

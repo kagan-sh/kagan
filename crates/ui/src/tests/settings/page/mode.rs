@@ -62,11 +62,11 @@ fn the_gear_opens_and_closes_the_settings_page(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_gear_leaves_settings_when_clicked_again(cx: &mut TestAppContext) {
+fn escape_leaves_settings(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     click(cx, window, "settings-gear");
     assert!(shows(cx, window, "settings-page"));
-    click(cx, window, "settings-gear");
+    crate::tests::kagan::press_key(cx, window, "escape");
     assert!(!shows(cx, window, "settings-page"));
 }
 

@@ -128,9 +128,6 @@ pub(super) fn tab_bar(
         )
         .child(overflow_button(kagan, cx))
         .child(plus_button(kagan, cx))
-        .when(kagan.panes.right, |bar| {
-            bar.child(full_button(kagan, window, cx))
-        })
         .into_any_element()
 }
 
@@ -165,10 +162,9 @@ fn room(kagan: &Kagan, window: &mut Window, cx: &App) -> f32 {
     } else if kagan.right.fill == Fill::Window && kagan.panes.right {
         f32::from(window.viewport_size().width) - RAIL
     } else {
-        f32::from(kagan.right_fit(kagan.panes.left))
+        super::WIDTH
     };
-    let buttons = if kagan.panes.right { 3 } else { 2 };
-    tab_room(pane, buttons, space(SpaceStep::Sm, cx))
+    tab_room(pane, 2, space(SpaceStep::Sm, cx))
 }
 
 // The run of whole tabs the row draws. The chosen tab is always in it, and the tabs before and
@@ -203,30 +199,6 @@ fn run(widths: &[f32], room: f32, chosen: Option<usize>, cx: &App) -> std::ops::
         end += 1;
     }
     start..end.max(start + usize::from(start < widths.len()))
-}
-
-fn full_button(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> impl IntoElement {
-    let (icon, label) = match kagan.right.fill {
-        Fill::Column => (IconName::Maximize, "Full screen"),
-        Fill::Window => (IconName::Minimize, "Exit full screen"),
-    };
-    let focus = tab_stop(window, cx, "right-full-focus");
-    super::super::controls::reported(
-        "right-full",
-        Facts {
-            selected: Some(kagan.right.fill == Fill::Window),
-            focus: Some(focus.clone()),
-            ..Facts::button(label)
-        },
-        Button::new("right-full-button")
-            .small()
-            .ghost()
-            .icon(icon)
-            .accessibility_label(label)
-            .tooltip(label)
-            .track_focus(&focus)
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_fill(cx))),
-    )
 }
 
 fn built_in_tab(

@@ -505,7 +505,8 @@ fn review_closes_the_overlay_and_restores_navigation(cx: &mut TestAppContext) {
     assert_eq!(label(cx, window, "review-send"), "Send review to terminal");
     assert_eq!(label(cx, window, "review-discard"), "Discard comments");
     let first = label(cx, window, "review");
-    click(cx, window, "right-sidebar-toggle");
+    cx.dispatch_action(window, crate::kagan::ToggleRightSidebar);
+    cx.run_until_parked();
     assert!(shows(cx, window, "right-overlay-panel"));
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
@@ -518,9 +519,11 @@ fn review_closes_the_overlay_and_restores_navigation(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(window, "k");
     cx.run_until_parked();
     assert_eq!(label(cx, window, "review"), first);
-    click(cx, window, "right-sidebar-toggle");
+    cx.dispatch_action(window, crate::kagan::ToggleRightSidebar);
+    cx.run_until_parked();
     assert!(shows(cx, window, "right-overlay-panel"));
-    click(cx, window, "right-sidebar-toggle");
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
     assert!(!shows(cx, window, "right-overlay-panel"));
     cx.simulate_keystrokes(window, "j");
     cx.run_until_parked();

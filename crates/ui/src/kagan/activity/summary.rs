@@ -1,7 +1,8 @@
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::DropdownMenu as _;
-use gpui_kit::component::{Sizable as _, h_flex};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _,
     Role, SharedString, Styled as _, div, px,
@@ -10,31 +11,27 @@ use kg_core::Updater;
 use kg_domain::UpdateState;
 use kg_plugins::StatusItem;
 
-use super::log;
 use super::plugins::{more_part, plugin_item};
-use super::{DOT, HEIGHT, Kagan, Part};
+use super::{Kagan, Part};
 
 const INSTALL_MAX: f32 = 240.;
-use crate::kagan::controls::{control, keys_text};
-use crate::kagan::navigation::NextThreadNeedingYou;
+use crate::kagan::ToggleActivityLog;
+use crate::kagan::controls::{control, keys_text, tip};
 use crate::kagan::update;
-use crate::theme::{Tone, TypeScale as _};
+use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 impl Kagan {
-    pub(super) fn strip_summary(
+    pub(super) fn strip_foot(
         &mut self,
         summary: SharedString,
         plugins: Vec<StatusItem>,
         hidden: &[String],
-        working: usize,
+        open: bool,
         pending: &[gpui_kit::Keystroke],
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let needs = self.needs_you(cx);
-        let open = self.activity.open();
-        let needs_focus = self.activity.focus_of(Part::Needs);
         let update_focus = self.activity.focus_of(Part::Update);
         let install_focus = self.activity.focus_of(Part::Install);
         let toggle_focus = self.activity.focus_of(Part::Log);
@@ -45,15 +42,6 @@ impl Kagan {
                 (item, focus)
             })
             .collect();
-        let dot = div()
-            .flex_none()
-            .size(px(DOT))
-            .rounded_full()
-            .bg(if working > 0 {
-                Tone::Busy.color(cx)
-            } else {
-                cx.theme().muted_foreground
-            });
         let pending = (!pending.is_empty()).then(|| {
             let shown = format!("{}…", keys_text(pending));
             div()
@@ -69,51 +57,72 @@ impl Kagan {
                 .text_color(cx.theme().muted_foreground)
                 .child(shown)
         });
+        let work = h_flex()
+            .id("activity-toggle")
+            .occlude()
+            .ui_observe_as(Facts {
+                role: Role::Button,
+                name: "Activity log".into(),
+                value: Some(if open { "shown" } else { "hidden" }.into()),
+                disabled: false,
+                selected: None,
+                focus: Some(toggle_focus.clone()),
+                hint: None,
+            })
+            .flex_none()
+            .child(
+                Button::new("activity-toggle-button")
+                    .small()
+                    .ghost()
+                    .label(summary.clone())
+                    .accessibility_label("Activity log")
+                    .tooltip(tip("Activity log", &ToggleActivityLog, cx))
+                    .track_focus(&toggle_focus)
+                    .on_click(|_, window, cx| {
+                        window.dispatch_action(Box::new(ToggleActivityLog), cx);
+                    }),
+            );
         let head = h_flex()
             .id("activity-summary")
             .ui_observe_as(Facts {
                 role: Role::Status,
                 name: "Activity".into(),
-                value: Some(summary.clone()),
+                value: Some(summary),
                 disabled: false,
                 selected: None,
                 focus: None,
                 hint: None,
             })
-            .flex_1()
-            .min_w(px(120.))
             .items_center()
-            .gap_2()
+            .min_w_0()
             .children(pending)
-            .child(dot)
-            .child(div().min_w_0().text_ellipsis().child(summary));
-        h_flex()
-            .h(px(HEIGHT))
-            .flex_none()
+            .child(work);
+        let lines = h_flex()
+            .flex_wrap()
             .items_center()
-            .gap_3()
-            .px_3()
+            .gap(px(6.))
+            .children(update_part(&update_focus, cx))
+            .children(self.install_part(&install_focus, cx));
+        let extra = h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.))
+            .children(
+                plugins
+                    .into_iter()
+                    .map(|(item, focus)| plugin_item(item, focus.as_ref(), cx)),
+            )
+            .children(more_part(hidden, cx));
+        v_flex()
+            .id("activity-foot")
+            .w_full()
+            .flex_none()
+            .gap(px(4.))
             .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
             .child(head)
-            .child(
-                h_flex()
-                    .flex_shrink_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .items_center()
-                    .gap_3()
-                    .children(needs_part(needs, &needs_focus, cx))
-                    .children(update_part(&update_focus, cx))
-                    .children(self.install_part(&install_focus, cx))
-                    .children(
-                        plugins
-                            .into_iter()
-                            .map(|(item, focus)| plugin_item(item, focus.as_ref(), cx)),
-                    )
-                    .children(more_part(hidden, cx)),
-            )
-            .child(log::toggle(open, &toggle_focus, cx))
+            .child(lines)
+            .when(open, |foot| foot.child(extra))
     }
 
     fn install_part(&self, focus: &FocusHandle, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -132,7 +141,7 @@ impl Kagan {
                 },
                 Button::new("activity-install-button")
                     .small()
-                    .outline()
+                    .ghost()
                     .max_w(px(INSTALL_MAX))
                     .tooltip(install.clone())
                     .label(install)
@@ -143,33 +152,6 @@ impl Kagan {
             .into_any_element(),
         )
     }
-}
-
-fn needs_part(needs: usize, focus: &FocusHandle, cx: &Context<Kagan>) -> Option<AnyElement> {
-    (needs > 0).then(|| {
-        control(
-            "activity-needs",
-            Facts {
-                role: Role::Button,
-                name: "Needs you".into(),
-                value: Some(needs.to_string().into()),
-                disabled: false,
-                selected: None,
-                focus: Some(focus.clone()),
-                hint: Some("Go to the next thread that needs you".into()),
-            },
-            Button::new("activity-needs-button")
-                .small()
-                .outline()
-                .label(format!("{needs} needs you"))
-                .text_color(Tone::Needs.color(cx))
-                .track_focus(focus)
-                .on_click(|_, window, cx| {
-                    window.dispatch_action(Box::new(NextThreadNeedingYou), cx);
-                }),
-        )
-        .into_any_element()
-    })
 }
 
 fn update_part(focus: &FocusHandle, cx: &Context<Kagan>) -> Option<AnyElement> {
@@ -210,7 +192,7 @@ fn update_part(focus: &FocusHandle, cx: &Context<Kagan>) -> Option<AnyElement> {
             },
             Button::new("activity-update-button")
                 .small()
-                .outline()
+                .ghost()
                 .label(label)
                 .tooltip("Update options")
                 .text_color(cx.theme().muted_foreground)

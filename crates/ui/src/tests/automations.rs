@@ -358,9 +358,9 @@ fn the_shortcut_opens_the_page_and_its_rail_icon_does_too(cx: &mut TestAppContex
     );
     assert_eq!(selected_of(cx, window, "automations-rail"), Some(true));
     assert_eq!(
-        selected_of(cx, window, "threads-home"),
+        selected_of(cx, window, "skills-rail"),
         Some(false),
-        "only one rail icon is selected"
+        "only one nav icon is selected"
     );
 }
 

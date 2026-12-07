@@ -52,22 +52,20 @@ impl Kagan {
         }
     }
 
-    // The rail's Threads icon is the one named control the left side always draws. Before its
-    // first paint the handle is unknown, so the frame places it.
+    // The list is the one named control the left side always draws, so the keyboard never lands
+    // on the unnamed window root.
     pub(in crate::kagan) fn focus_threads_icon(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let known = self.sidebar.read(cx).row_focus("threads-home").is_some();
-        if !known {
-            self.focus_row_on_paint = Some("threads-home".into());
-            return;
-        }
         self.focus_row_on_paint = None;
-        self.sidebar.update(cx, |sidebar, cx| {
-            sidebar.reveal_row("threads-home", window, cx);
-        });
+        if self.panes.left {
+            let focus = self.sidebar.read(cx).focus().clone();
+            window.focus(&focus, cx);
+        } else {
+            window.focus(&self.center_focus, cx);
+        }
     }
 
     pub(super) fn restore_surface_focus(

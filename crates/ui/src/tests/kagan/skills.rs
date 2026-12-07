@@ -361,7 +361,8 @@ fn yours_with_no_skills_says_so_and_points_at_new_skill(cx: &mut TestAppContext)
 fn the_skills_page_highlights_only_the_skills_icon(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
-    assert_eq!(selected_of(cx, window, "threads-home"), Some(false));
+    assert_eq!(selected_of(cx, window, "skills-rail"), Some(true));
+    assert_eq!(selected_of(cx, window, "automations-rail"), Some(false));
 }
 
 #[gpui_kit::test]

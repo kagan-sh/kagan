@@ -6247,7 +6247,7 @@ fn a_long_command_is_cut_on_a_word_at_the_narrowest_row(cx: &mut TestAppContext)
     wait_until(cx, |cx| label(cx, window, "chat-work-1").contains('…'));
     assert_eq!(
         label(cx, window, "chat-work-1"),
-        "Running command cargo test --workspace… busy",
+        "Running command cargo test --workspace --locked… busy",
         "a title wider than the narrowest row is cut on a word there, not at the row's edge"
     );
 }
@@ -6332,7 +6332,7 @@ fn the_painted_title_keeps_the_cut_titles_whole_width(cx: &mut TestAppContext) {
         "the title ends before the state word's own slot"
     );
     assert_eq!(
-        name, "Running command cargo test… busy",
+        name, "Running command cargo test --workspace… busy",
         "the cut gives the worst slot its room, and the label, the state word and the time stay whole"
     );
 }

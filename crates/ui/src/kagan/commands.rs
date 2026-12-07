@@ -1,15 +1,12 @@
 use crate::kagan::dispatch;
 use std::rc::Rc;
 
-use crate::design::IconButton;
 use crate::theme::TypeScale as _;
 use gpui_kit::base::actions::Cancel;
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
 use gpui_kit::component::input::Escape;
 use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IconName, IndexPath, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, IndexPath, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
@@ -124,25 +121,6 @@ pub(super) fn search_threads(_: &SearchThreads, _: &mut Window, cx: &mut App) {
 
 pub(super) fn open_saved_prompts(_: &OpenSavedPrompts, _: &mut Window, cx: &mut App) {
     super::window::dispatch(WindowOp::SavedPrompts, cx);
-}
-
-pub(super) fn rail_button(window: &mut Window, cx: &mut App) -> impl IntoElement {
-    let tip = super::controls::tip("Command list", &OpenCommandList, cx);
-    let focus = super::tab_stop(window, cx, "command-list-open-focus");
-    super::controls::reported(
-        "command-list-open",
-        Facts {
-            focus: Some(focus.clone()),
-            ..Facts::button("Command list")
-        },
-        IconButton::new("command-list-open-button", IconName::Search, "Command list")
-            .tooltip(tip)
-            .rounded(crate::theme::radius(cx))
-            .focus(&focus)
-            .on_click(|_, _, cx| {
-                super::window::dispatch(WindowOp::CommandList, cx);
-            }),
-    )
 }
 
 // The two keys the welcome buttons do not already print, looked up from the live bindings.

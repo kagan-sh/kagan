@@ -1,11 +1,9 @@
 use std::collections::{BTreeMap, VecDeque};
 
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::v_flex;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, Styled as _, Subscription, Window, px,
+    SharedString, Styled as _, Subscription, Window,
 };
 use kg_core::{Updater, Workspace};
 use kg_domain::{Event, EventKind, PluginId, ThreadId, UpdateState};
@@ -21,12 +19,9 @@ mod summary;
 
 use log::strip_log;
 
-const HEIGHT: f32 = 28.;
 const KEEP: usize = 100;
 const ROWS: u16 = 7;
 const ROW: f32 = 20.;
-const DOT: f32 = 6.;
-const PLUGIN_WIDTH: f32 = 720.;
 const PLUGIN_ITEM_MAX: f32 = 200.;
 const PLUGIN_ITEMS: usize = 4;
 
@@ -39,7 +34,6 @@ fn control_focus(cx: &mut App) -> FocusHandle {
 /// The strip's own controls. Each keeps one focus handle, so Tab order and focus see the same one.
 #[derive(Clone, Copy)]
 pub(crate) enum Part {
-    Needs,
     Update,
     Install,
     Log,
@@ -47,7 +41,6 @@ pub(crate) enum Part {
 
 pub(super) struct Strip {
     open: bool,
-    needs_focus: FocusHandle,
     update_focus: FocusHandle,
     install_focus: FocusHandle,
     log_focus: FocusHandle,
@@ -62,7 +55,6 @@ impl Strip {
     pub(super) fn new(cx: &mut App) -> Self {
         Self {
             open: false,
-            needs_focus: control_focus(cx),
             update_focus: control_focus(cx),
             install_focus: control_focus(cx),
             log_focus: control_focus(cx),
@@ -76,7 +68,6 @@ impl Strip {
 
     fn focus_of(&self, part: Part) -> FocusHandle {
         match part {
-            Part::Needs => &self.needs_focus,
             Part::Update => &self.update_focus,
             Part::Install => &self.install_focus,
             Part::Log => &self.log_focus,
@@ -211,16 +202,6 @@ impl Kagan {
         self.activity.needs(&title);
     }
 
-    // The threads `NextThreadNeedingYou` reaches. The Dock badge is wider, because it counts the
-    // shown thread too.
-    fn needs_you(&self, cx: &App) -> usize {
-        let shown = self.shown_thread(cx);
-        self.listed(cx)
-            .filter(|thread| Some(&thread.id) != shown.as_ref())
-            .filter(|thread| self.questions.read(cx).needs_you(thread))
-            .count()
-    }
-
     pub(super) fn sync_plugin_focus(&mut self, ids: &[PluginId], cx: &mut Context<Self>) {
         self.activity.sync_plugins(ids, cx);
     }
@@ -256,36 +237,26 @@ impl Kagan {
         let open = self.activity.open();
         let summary: SharedString = match working {
             0 => "Quiet".into(),
-            1 => "1 agent working".into(),
-            count => format!("{count} agents working").into(),
+            1 => "1 working".into(),
+            count => format!("{count} working").into(),
         };
         let prefs = self.prefs.read(cx);
-        let mut plugins: Vec<StatusItem> = if prefs.loaded && prefs.plugin_status {
+        let mut plugins: Vec<StatusItem> = if open && prefs.loaded && prefs.plugin_status {
             PluginStrip::global(cx)
                 .map_or_default(|strip| strip.read(cx).items().cloned().collect())
         } else {
             Vec::new()
         };
-        let shown = if f32::from(window.viewport_size().width) >= PLUGIN_WIDTH {
-            PLUGIN_ITEMS
-        } else {
-            0
-        };
         let hidden: Vec<String> = plugins
-            .split_off(shown.min(plugins.len()))
+            .split_off(PLUGIN_ITEMS.min(plugins.len()))
             .iter()
             .map(|item| format!("{}: {}", item.title, item.text))
             .collect();
-        let log = strip_log(self.activity.tail(), cx);
+        let log = open.then(|| strip_log(self.activity.tail(), cx));
         let pending = window
             .pending_input_keystrokes()
             .map_or_default(<[gpui_kit::Keystroke]>::to_vec);
-        let summary_row = self.strip_summary(summary, plugins, &hidden, working, &pending, cx);
-        let height = px(if open {
-            HEIGHT + f32::from(ROWS) * ROW
-        } else {
-            HEIGHT
-        });
+        let foot = self.strip_foot(summary, plugins, &hidden, open, &pending, cx);
         v_flex()
             .id("activity-strip")
             .ui_observe_as(Facts {
@@ -299,14 +270,10 @@ impl Kagan {
             })
             .flex_none()
             .w_full()
-            .h(height)
             .overflow_hidden()
-            .bg(cx.theme().background)
-            .border_t_1()
-            .border_color(cx.theme().border)
             .key_context(CONTEXT)
-            .child(summary_row)
-            .when(open, |strip| strip.child(log))
+            .children(log)
+            .child(foot)
     }
 }
 
