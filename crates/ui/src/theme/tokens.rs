@@ -21,6 +21,8 @@ pub(crate) mod fixed {
     pub(crate) const PAGE_INSET: f32 = 8.;
     /// The lifted page's header row.
     pub(crate) const HEADER_HEIGHT: f32 = 36.;
+    /// One slice of a page corner's mask.
+    pub(crate) const CORNER_STEP: f32 = 0.5;
     /// A field or a button in a form.
     pub(crate) const FORM_CONTROL_HEIGHT: f32 = 32.;
     /// An empty column's mark.

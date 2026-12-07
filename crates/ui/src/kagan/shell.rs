@@ -357,8 +357,47 @@ pub(super) fn page_frame(
                             .child(div().flex_1().min_w_0().h_full().child(work))
                             .children(drawer),
                     ),
-                ),
+                )
+                // A rounded clip hides the scene's quads from a screenshot; four masks carve
+                // the corners instead, so the work never paints past the page's radius.
+                .child(corner_masks(cx)),
         )
+        .into_any_element()
+}
+
+fn corner_masks(cx: &App) -> AnyElement {
+    let r = radius(cx);
+    let step = crate::design::fixed::CORNER_STEP;
+    let mut masks = Vec::new();
+    for (top, left) in [(true, true), (true, false), (false, true), (false, false)] {
+        let mut row = 0u16;
+        while f32::from(row) * step < r * 2. {
+            let y = f32::from(row) * step;
+            let width = r - (r * r - (r - y - step / 2.).powi(2)).max(0.).sqrt();
+            row += 1;
+            if width < 0.2 {
+                continue;
+            }
+            let strip = div()
+                .absolute()
+                .h(px(step))
+                .w(px(width + 0.7))
+                .bg(crate::theme::sky(cx));
+            let strip = match (top, left) {
+                (true, true) => strip.top(px(y)).left_0(),
+                (true, false) => strip.top(px(y)).right_0(),
+                (false, true) => strip.bottom(px(y)).left_0(),
+                (false, false) => strip.bottom(px(y)).right_0(),
+            };
+            masks.push(strip);
+        }
+    }
+    div()
+        .id("page-corners")
+        .ui_container()
+        .absolute()
+        .inset_0()
+        .children(masks)
         .into_any_element()
 }
 
