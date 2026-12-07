@@ -180,7 +180,6 @@ async fn update_replaces_a_user_skill_text(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 #[cfg(unix)]
-#[gpui_kit::test]
 async fn update_refuses_a_plugin_skill(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     install_plugin(fixture.dir.path(), true);
