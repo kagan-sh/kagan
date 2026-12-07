@@ -16,8 +16,8 @@ use kg_domain::{
 use super::{
     bounds_of, chord, click, click_through_driver, disabled, drag_to, filled_with, focused_name,
     focused_of, git, hint_of, hover_to, label, open, pending, press, press_key, release,
-    ringed_with, row_top, run_shell, selected_of, set_preference, shown, shows, shows_within,
-    thread_record, value_of, wait_until,
+    ringed_box, ringed_with, row_top, run_shell, selected_of, set_preference, shown, shows,
+    shows_within, thread_record, value_of, wait_until,
 };
 use crate::tests::sidebar::layout::span;
 
@@ -8015,15 +8015,54 @@ fn a_shared_diff_draws_one_file_header_and_no_raw_patch_header(cx: &mut TestAppC
 }
 
 // A message whose last block is a fence takes the whole column, so the chip has no margin and
-// overlays the block's end on a pill with a fade.
+// overlays the block's end on a pill with a fade. Both fence markers draw one.
 #[gpui_kit::test]
 fn a_message_that_ends_in_a_block_overlays_its_chip(cx: &mut TestAppContext) {
+    let said = |id: &str, text: &str| EventKind::Message {
+        role: Role::Agent,
+        text: text.into(),
+        message_id: Some(id.into()),
+        attachments: Vec::new(),
+    };
+    let said_ =
+        "The change lands in one file.\n\n```sh\nkg plugin install ./examples/plugins/chat\n```\n";
+    let said_tilde =
+        "The change lands in one file.\n\n~~~sh\nkg plugin install ./examples/plugins/chat\n~~~\n";
+    let (_kagan, window, _data) =
+        show_chat_with(cx, vec![said("m1", said_), said("m2", said_tilde)]);
+    set_preference(cx, "main.right-sidebar", serde_json::json!(false));
+    cx.simulate_window_resize(window, gpui_kit::size(px(1200.), px(700.)));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    for row in [2, 1] {
+        focus_message(cx, window, row);
+        let copy = format!("chat-copy-{row}");
+        let fade = format!("chat-copy-fade-{row}");
+        wait_until(cx, |cx| shows(cx, window, &copy));
+        assert!(
+            shows(cx, window, &fade),
+            "row {row}: a block fills the margin, so the chip takes a pill and a fade"
+        );
+    }
+    let copy = bounds_of(cx, window, "chat-copy-1");
+    let message = bounds_of(cx, window, "chat-message-1");
+    assert!(
+        copy.origin.x + copy.size.width
+            <= message.origin.x + message.size.width + gpui_kit::px(0.5),
+        "the chip overlays the block's own end, inside the row"
+    );
+}
+
+// A person's block is inside the bubble, so the free space at the bubble's left stays free: the
+// chip sits there, with no pill and no fade.
+#[gpui_kit::test]
+fn a_persons_message_that_ends_in_a_block_keeps_the_chip_at_its_left(cx: &mut TestAppContext) {
     let text =
         "The change lands in one file.\n\n```sh\nkg plugin install ./examples/plugins/chat\n```\n";
     let (_kagan, window, _data) = show_chat_with(
         cx,
         vec![EventKind::Message {
-            role: Role::Agent,
+            role: Role::User,
             text: text.into(),
             message_id: None,
             attachments: Vec::new(),
@@ -8036,20 +8075,67 @@ fn a_message_that_ends_in_a_block_overlays_its_chip(cx: &mut TestAppContext) {
     focus_message(cx, window, 1);
     wait_until(cx, |cx| shows(cx, window, "chat-copy-1"));
     assert!(
-        shows(cx, window, "chat-copy-fade-1"),
-        "a block fills the margin, so the chip takes a pill and a fade"
+        !shows(cx, window, "chat-copy-fade-1"),
+        "a bubble's block leaves the space at its left free"
     );
     let copy = bounds_of(cx, window, "chat-copy-1");
-    let message = bounds_of(cx, window, "chat-message-1");
+    let bubble = bounds_of(cx, window, "chat-message-bubble-1");
+    let gap = bubble.origin.x.as_f32() - (copy.origin.x.as_f32() + copy.size.width.as_f32());
     assert!(
-        copy.origin.x + copy.size.width
-            <= message.origin.x + message.size.width + gpui_kit::px(0.5),
-        "the chip overlays the block's own end, inside the row"
+        (0. ..=16.).contains(&gap),
+        "the chip sits at the bubble's left, one gap clear of it: {copy:?} {bubble:?}"
     );
 }
 
-// Tab walks every message, not only the first: each row is its own stop, and its Copy shows with
-// it. The box's stops reach the transcript newest first, because the list builds its rows that way.
+// The keyboard's ring hugs the box the row draws: the bubble for a person, the prose for an agent,
+// and never the whole 760 column.
+#[gpui_kit::test]
+fn the_keyboard_ring_hugs_the_box_it_marks(cx: &mut TestAppContext) {
+    let said = |role: Role, text: &str| EventKind::Message {
+        role,
+        text: text.into(),
+        message_id: None,
+        attachments: Vec::new(),
+    };
+    let long = "The hero pins itself to the viewport, so the copy and the land compete.";
+    let (_kagan, window, _data) =
+        show_chat_with(cx, vec![said(Role::User, long), said(Role::Agent, long)]);
+    set_preference(cx, "main.right-sidebar", serde_json::json!(false));
+    cx.simulate_window_resize(window, gpui_kit::size(px(1200.), px(700.)));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    let ring = cx.update(|cx| cx.theme().ring);
+    let scale = cx
+        .update_window(window, |_, window, _| window.scale_factor())
+        .unwrap();
+    for (row, boxed) in [(1, "chat-message-bubble-1"), (2, "chat-message-words-2")] {
+        focus_message(cx, window, row);
+        wait_until(cx, |cx| shows(cx, window, &format!("chat-copy-{row}")));
+        let painted =
+            ringed_box(cx, window, &format!("chat-message-{row}"), ring).expect("the ring");
+        let target = bounds_of(cx, window, boxed);
+        let want = (
+            target.origin.x.as_f32(),
+            target.origin.y.as_f32(),
+            target.origin.x.as_f32() + target.size.width.as_f32(),
+            target.origin.y.as_f32() + target.size.height.as_f32(),
+        );
+        for (painted, want, edge) in [
+            (painted.0 / scale, want.0, "left"),
+            (painted.1 / scale, want.1, "top"),
+            (painted.2 / scale, want.2, "right"),
+            (painted.3 / scale, want.3, "bottom"),
+        ] {
+            assert!(
+                (painted - want).abs() <= 2.,
+                "row {row}: the ring's {edge} is {painted}, not {boxed}'s {want}"
+            );
+        }
+    }
+}
+
+// The keyboard walks every message, not only the first: each row is its own stop, and its Copy
+// shows with it. The walk is Shift+Tab from the box, because the list builds its rows newest first.
 #[gpui_kit::test]
 fn tab_from_one_message_reaches_the_next(cx: &mut TestAppContext) {
     let said = |id: &str, text: &str| EventKind::Message {
@@ -8078,5 +8164,29 @@ fn tab_from_one_message_reaches_the_next(cx: &mut TestAppContext) {
     assert!(
         !shows(cx, window, "chat-copy-3"),
         "only the row the keyboard is on shows its chip"
+    );
+}
+
+// Enter on the message the keyboard is on copies it, so the Copy never needs the pointer.
+#[gpui_kit::test]
+fn enter_on_a_focused_message_copies_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![EventKind::Message {
+            role: Role::Agent,
+            text: "say hi".into(),
+            message_id: None,
+            attachments: Vec::new(),
+        }],
+    );
+    cx.write_to_clipboard(ClipboardItem::new_string("before".into()));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    focus_message(cx, window, 1);
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|item| item.text()),
+        Some("say hi".to_owned()),
+        "Enter on the focused message copies its words"
     );
 }

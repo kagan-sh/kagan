@@ -26,6 +26,32 @@ pub(crate) mod prose {
     /// The body's line box over its size: 20 over 13, as the design names it.
     pub(crate) const LINE_HEIGHT: f32 = 20. / 13.;
 
+    /// What a message's last block is, as far as the room beside it goes.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) enum Ending {
+        Words,
+        /// A fenced code block or a table: a block that takes the whole column.
+        Block,
+    }
+
+    /// The last block a markdown text draws, read from the same parser the view draws with: a
+    /// fenced code block takes three backticks or three tildes, and a table is one wherever
+    /// the markdown parser reads as the row of pipes.
+    pub(crate) fn ending(text: &str) -> Ending {
+        let parsed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            markdown::to_mdast(text, &markdown::ParseOptions::gfm())
+        }));
+        match parsed {
+            Ok(Ok(root)) => match root.children().and_then(|children| children.last()) {
+                Some(markdown::mdast::Node::Code(_) | markdown::mdast::Node::Table(_)) => {
+                    Ending::Block
+                }
+                _ => Ending::Words,
+            },
+            _ => Ending::Words,
+        }
+    }
+
     /// What the fenced blocks in the prose take: the transcript's own column, or the box they
     /// sit in, as inside a person's bubble.
     #[derive(Clone, Copy)]

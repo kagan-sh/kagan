@@ -66,6 +66,7 @@ pub(super) fn row_element(
             text,
             attachments,
             at,
+            ending,
             ..
         } => {
             let who = weak
@@ -79,6 +80,7 @@ pub(super) fn row_element(
                     attachments,
                     at: *at,
                     who: if *role == Role::User { "You" } else { &who },
+                    ending: *ending,
                 },
                 weak.read_with(cx, |this, _| this.row_width).ok().flatten(),
                 window,

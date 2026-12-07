@@ -648,3 +648,52 @@ pub(in crate::tests) fn ringed_with(
     })
     .unwrap()
 }
+
+/// The union of the quads drawn in `color` inside the named element, in window pixels: what the
+/// ring hugs, or None when it drew none there.
+pub(in crate::tests) fn ringed_box(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    name: &str,
+    color: gpui_kit::Hsla,
+) -> Option<(f32, f32, f32, f32)> {
+    cx.update_window(window, |_, window, _| {
+        let outer = crate::ui_registry::find(window, &ElementId::Name(name.into()))?.bounds;
+        let scale = window.scale_factor();
+        let (left, top) = (
+            f32::from(outer.origin.x) * scale,
+            f32::from(outer.origin.y) * scale,
+        );
+        let (right, bottom) = (
+            left + f32::from(outer.size.width) * scale,
+            top + f32::from(outer.size.height) * scale,
+        );
+        let inside = |x: f32, y: f32| x > left && x < right && y > top && y < bottom;
+        let mut union: Option<(f32, f32, f32, f32)> = None;
+        for quad in window.painted_quads() {
+            if quad.border_color != color {
+                continue;
+            }
+            let centre = quad.bounds.center();
+            let (x, y) = (centre.x.as_f32(), centre.y.as_f32());
+            if !inside(x, y) && !inside(x / scale, y / scale) {
+                continue;
+            }
+            let quad_left = x - quad.bounds.size.width.as_f32() / 2.;
+            let quad_top = y - quad.bounds.size.height.as_f32() / 2.;
+            let quad_right = x + quad.bounds.size.width.as_f32() / 2.;
+            let quad_bottom = y + quad.bounds.size.height.as_f32() / 2.;
+            union = Some(match union {
+                None => (quad_left, quad_top, quad_right, quad_bottom),
+                Some(seen) => (
+                    seen.0.min(quad_left),
+                    seen.1.min(quad_top),
+                    seen.2.max(quad_right),
+                    seen.3.max(quad_bottom),
+                ),
+            });
+        }
+        union
+    })
+    .unwrap()
+}

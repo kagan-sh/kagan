@@ -18,6 +18,7 @@ use super::composer;
 use super::work;
 use crate::design::{SpaceStep, prose, space};
 use crate::kagan::controls::control;
+use crate::theme::FOCUS_WIDTH;
 use crate::theme::{TypeScale as _, quiet_ink};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -31,6 +32,7 @@ pub(super) struct Said<'a> {
     pub(super) attachments: &'a [Attachment],
     pub(super) at: Timestamp,
     pub(super) who: &'a str,
+    pub(super) ending: prose::Ending,
 }
 
 pub(super) fn message_view(
@@ -46,12 +48,14 @@ pub(super) fn message_view(
         attachments,
         at,
         who,
+        ending,
     } = said;
     let user = role == Role::User;
     let element = work::named("message", id);
     let focus = crate::kagan::tab_stop(window, cx, element.clone());
     let focused = focus.is_focused(window);
-    let wording = words(id, role, text, available, cx);
+    let copied = text.to_owned();
+    let wording = words(id, role, text, available, focused, cx);
     let files = file_chips(id, attachments, cx);
     let cards = super::attach::sent(
         &attachments
@@ -72,17 +76,24 @@ pub(super) fn message_view(
         Hover {
             at,
             text: text.to_owned(),
-            place: Chip::of(available, text),
+            place: Chip::of(available, ending),
             user,
             focused,
         },
         cx,
     );
     let body = if user {
-        bubble(id, cards, wording, files, hover, cx)
+        bubble(id, cards, wording, files, hover, focused, cx)
     } else {
+        // A message with no words marks its body, its cards and files alone.
+        let bare = wording.is_none() && focused;
         v_flex()
             .gap_1()
+            .when(bare, |column| {
+                column
+                    .relative()
+                    .child(ring(crate::theme::radius_sm(cx), cx))
+            })
             .children(cards)
             .when_some(wording, gpui_kit::ParentElement::child)
             .children(files)
@@ -95,11 +106,11 @@ pub(super) fn message_view(
         .group("chat-message")
         .track_focus(&focus)
         .tab_stop(true)
-        .focus_visible(|message| {
-            message
-                .border_1()
-                .border_color(cx.theme().ring)
-                .rounded(px(crate::theme::radius_sm(cx)))
+        // Enter or Space on a message the keyboard is on copies it, as its chip's Copy does.
+        .on_key_down(move |event: &gpui_kit::KeyDownEvent, _, cx| {
+            if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+            }
         })
         .ui_observe_as(Facts {
             focus: Some(focus),
@@ -116,6 +127,7 @@ fn words(
     role: Role,
     text: &str,
     available: Option<f32>,
+    focused: bool,
     cx: &mut App,
 ) -> Option<AnyElement> {
     if text.trim().is_empty() {
@@ -129,9 +141,9 @@ fn words(
     Some(
         div()
             .id(work::named("message-words", id))
-            .ui_container()
             // The column sizes this box to the bubble's width, never to the paragraph's longest
             // line: a width only the content decides would let a long line paint past the bubble.
+            .relative()
             .w_full()
             .min_w_0()
             .when(!user, |words| words.max_w(px(width)))
@@ -145,8 +157,24 @@ fn words(
                 blocks,
                 cx,
             ))
+            .when(focused, |words| {
+                words.child(ring(crate::theme::radius_sm(cx), cx))
+            })
+            .ui_container()
             .into_any_element(),
     )
+}
+
+// The keyboard's ring, painted over the box rather than in it, so focusing a message never
+// re-wraps its words. It hugs whatever the row draws: the bubble, the prose, or the body.
+fn ring(radius: f32, cx: &App) -> AnyElement {
+    div()
+        .absolute()
+        .inset_0()
+        .border(px(FOCUS_WIDTH))
+        .border_color(cx.theme().ring)
+        .rounded(px(radius))
+        .into_any_element()
 }
 
 // A person's message: a bubble on the right at most 80% of the column, with the chip in the free
@@ -157,13 +185,15 @@ fn bubble(
     wording: Option<AnyElement>,
     files: Option<AnyElement>,
     hover: AnyElement,
+    focused: bool,
     cx: &App,
 ) -> AnyElement {
+    let radius = crate::theme::radius_lg(cx);
     let bubble = div()
         .id(work::named("message-bubble", id))
-        .ui_container()
+        .relative()
         .bg(cx.theme().secondary)
-        .rounded(px(crate::theme::radius_lg(cx)))
+        .rounded(px(radius))
         .px_3()
         .py_2()
         .child(
@@ -173,7 +203,9 @@ fn bubble(
                 .children(cards)
                 .when_some(wording, gpui_kit::ParentElement::child)
                 .children(files),
-        );
+        )
+        .when(focused, |bubble| bubble.child(ring(radius, cx)))
+        .ui_container();
     v_flex()
         .items_end()
         .child(
@@ -196,29 +228,18 @@ enum Chip {
 
 impl Chip {
     // The column is 760 wide and the prose 640, so everything below the full column has no room;
-    // a message that ends in a fence or a table has none either, because the block takes it.
-    fn of(available: Option<f32>, text: &str) -> Self {
+    // a last block that takes the column leaves none either, because it fills the margin.
+    fn of(available: Option<f32>, ending: prose::Ending) -> Self {
         match available {
-            Some(width) if width + 2. * super::ROW_INSET >= composer::COLUMN => {
-                if ends_in_a_block(text) {
-                    Self::Overlay
-                } else {
-                    Self::Margin
-                }
+            Some(width)
+                if width + 2. * super::ROW_INSET >= composer::COLUMN
+                    && ending == prose::Ending::Words =>
+            {
+                Self::Margin
             }
             _ => Self::Overlay,
         }
     }
-}
-
-// Whether the last thing a message draws is a fence or a table: both take the whole column, so the
-// chip has no margin to sit in. Read from the source the row is drawn from, one block deep.
-fn ends_in_a_block(text: &str) -> bool {
-    let Some(last) = text.lines().rev().find(|line| !line.trim().is_empty()) else {
-        return false;
-    };
-    let last = last.trim_start();
-    last.starts_with("```") || last.starts_with('|')
 }
 
 // The time and Copy that sit at a message's end, so they take no height: a message keeps the
