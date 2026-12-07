@@ -82,7 +82,16 @@ impl Kagan {
                 if !this.shows_archived() {
                     return;
                 }
+                let was_empty = matches!(
+                    this.screen.current(),
+                    super::screen::Center::Archived(List::Listed(listed)) if listed.is_empty()
+                );
+                let now_empty = threads.is_empty();
                 this.screen.list_archived(threads);
+                // The row that had the keyboard is gone; Close is the page's only control left.
+                if now_empty && !was_empty {
+                    this.archive_focus = true;
+                }
                 cx.notify();
             });
         });
@@ -116,19 +125,13 @@ pub(super) fn list(
         super::screen::Center::Archived(List::Listed(_))
     );
     let close = super::tab_stop(window, cx, "archived-close-focus");
-    if ready {
+    if ready && std::mem::take(&mut kagan.archive_focus) {
         let target = if threads.is_empty() {
-            // With no row and no search, Close is the page's only control, so the keyboard stays
-            // on it even after the last Restore removes the row it was on.
-            (!close.is_focused(window)).then(|| close.clone())
-        } else if std::mem::take(&mut kagan.archive_focus) {
-            Some(kagan.archive_query.focus_handle(cx))
+            close.clone()
         } else {
-            None
+            kagan.archive_query.focus_handle(cx)
         };
-        if let Some(target) = target {
-            window.defer(cx, move |window, cx| window.focus(&target, cx));
-        }
+        window.defer(cx, move |window, cx| window.focus(&target, cx));
     }
     let empty = threads.is_empty();
     let matched: Vec<&Thread> = threads
