@@ -1,3 +1,5 @@
+use gpui_kit::component::ActiveTheme as _;
+
 use crate::kagan::screen_read;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, ElementId, Modifiers, TestAppContext, point, px, size,
@@ -10,8 +12,8 @@ use crate::kagan::ToggleRightSidebar;
 use crate::kagan::changes::POLL;
 use crate::tests::kagan::{
     add_project, chord, click, drag_to, focused_of, hover_to, label, open, present, press,
-    press_key, release, repo_thread, run_child, run_shell, selected_of, set_preference,
-    show_panels, shown, shows, thread_record, value_of, wait_until,
+    press_key, release, repo_thread, run_child, run_program, run_shell, selected_of,
+    set_preference, show_panels, shown, shows, thread_record, value_of, wait_until,
 };
 
 fn saved(cx: &mut TestAppContext, key: &str) -> Value {
@@ -1724,4 +1726,20 @@ fn a_selected_project_row_is_one_fill_across_the_row(cx: &mut TestAppContext) {
         })
         .unwrap();
     assert!(covered, "the selected fill ends before the row's controls");
+}
+
+#[gpui_kit::test]
+fn the_list_rows_end_before_the_scroll_gutter(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    for _ in 0..40 {
+        run_program(cx, "true");
+    }
+    cx.run_until_parked();
+    let (pane_x, pane_width) = span(cx, window, "sidebar-pane").expect("the list");
+    let (rows_x, rows_width) = span(cx, window, "threads-rows").expect("the rows");
+    assert!(
+        rows_x + rows_width <= pane_x + pane_width - 5.5,
+        "the rows end {} before the pane's right edge",
+        pane_x + pane_width - rows_x - rows_width
+    );
 }

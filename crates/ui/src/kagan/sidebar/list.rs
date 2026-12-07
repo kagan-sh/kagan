@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::InteractiveElementExt as _;
-use gpui_kit::component::scroll::Scrollbar;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -75,6 +75,7 @@ pub(in crate::kagan) fn list(
                                 "threads-scrollbar",
                                 lines,
                                 &thread_scroll,
+                                cx,
                             )
                             .into_any_element()
                         })),
@@ -214,6 +215,7 @@ fn scroll_port(
     bar_id: &'static str,
     lines: Vec<AnyElement>,
     scroll: &ScrollHandle,
+    cx: &App,
 ) -> impl IntoElement {
     div()
         .id(id)
@@ -230,6 +232,7 @@ fn scroll_port(
                     v_flex()
                         .id(rows_id)
                         .size_full()
+                        .pr(px(crate::design::fixed::SCROLL_GUTTER))
                         .overflow_y_scroll()
                         .track_scroll(scroll)
                         .lock_scroll_axis()
@@ -240,7 +243,36 @@ fn scroll_port(
                     div().absolute().inset_0().child(
                         Scrollbar::vertical(scroll)
                             .id(bar_id)
-                            .viewport_from_layout(),
+                            .mode(ScrollbarMode::Scrolling)
+                            .viewport_from_layout()
+                            .styles(|styles| {
+                                let track = gpui_kit::transparent_black();
+                                let thumb = f32::from(crate::design::fixed::SCROLL_THUMB);
+                                let hover = f32::from(crate::design::fixed::SCROLL_THUMB_HOVER);
+                                let width = f32::from(crate::design::fixed::SCROLL_TRACK);
+                                styles
+                                    .track(|line| line.bg(track))
+                                    .track_hover(|line| line.bg(track))
+                                    .track_active(|line| line.bg(track))
+                                    .thumb(|line| {
+                                        line.bg(cx.theme().scrollbar_thumb)
+                                            .width(px(thumb))
+                                            .inset(px(width - thumb))
+                                            .radius(px(thumb / 2.))
+                                    })
+                                    .thumb_hover(|line| {
+                                        line.bg(cx.theme().scrollbar_thumb_hover)
+                                            .width(px(hover))
+                                            .inset(px(width - hover))
+                                            .radius(px(hover / 2.))
+                                    })
+                                    .thumb_active(|line| {
+                                        line.bg(cx.theme().scrollbar_thumb_hover)
+                                            .width(px(hover))
+                                            .inset(px(width - hover))
+                                            .radius(px(hover / 2.))
+                                    })
+                            }),
                     ),
                 ),
         )
