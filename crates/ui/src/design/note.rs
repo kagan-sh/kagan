@@ -14,7 +14,7 @@ use super::{SpaceStep, TypeScale as _, space};
 pub(crate) enum Tone {
     /// What the box takes, or what the picked command asks for.
     Hint,
-    /// Something the person must do before the box can send.
+    /// Something the person must do, or know, before the box sends.
     Needs,
     /// A real failure.
     Failed,

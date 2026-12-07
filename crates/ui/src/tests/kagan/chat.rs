@@ -7410,6 +7410,10 @@ fn saving_an_empty_waiting_message_says_it_needs_text_or_a_file(cx: &mut TestApp
         "a save with no text keeps the message as it was"
     );
     cx.simulate_keystrokes(window, "fixed");
+    assert!(
+        !shows(cx, window, "chat-note"),
+        "the first keystroke cleared the note"
+    );
     click(cx, window, "chat-queue-save");
     wait_until(cx, |cx| waiting(&id, cx) == ["fixed"]);
     wait_until(cx, |cx| value_of(cx, window, "chat-note").is_none());
