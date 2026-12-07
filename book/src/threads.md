@@ -76,7 +76,9 @@ If a very large screen does not fit, the thread keeps less of it and tells you.
 
 ## Archive and delete
 
-**Archive** takes a thread off the sidebar and keeps its history. The program stops after 10 seconds. Unarchive in those 10 seconds cancels the stop. Open **Archived** and click **Restore** to bring it back.
+**Archive** takes a thread off the sidebar at once and keeps its history. The program stops after 10 seconds, and the row is already gone: the stop, the agent's files and a worktree's removal happen after the click. Unarchive in those 10 seconds cancels the stop. Open **Archived** and click **Restore** to bring it back.
+
+When a thread has child threads, the window asks first with one line, `Also archives N child threads.`, before anything happens. **Archive** is the default, Escape cancels, and **Don’t ask again** saves the choice; the **Ask before archiving** switch in Settings turns it back on. `kg thread archive` never asks.
 
 **Delete** removes the thread and its history. kagan asks you first.
 

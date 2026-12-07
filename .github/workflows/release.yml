@@ -405,7 +405,7 @@ jobs:
           echo "signed $archive"
       - name: Size budget
         env:
-          # 256 MiB for the universal kg, both CPUs: about 220 MB with fat LTO and the review's grammars (decision 370).
+          # 256 MiB for the universal kg, both CPUs: about 220 MB with fat LTO and the review's grammars (decision 371).
           BUDGET: 268435456
         run: |
           set -eu

@@ -2,20 +2,22 @@ use super::chord;
 use crate::kagan::screen_read;
 
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
-use gpui_kit::{AppContext as _, ElementId, TestAppContext, point, px, size};
+use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, point, px, size};
 use kg_core::Workspace;
 use kg_domain::{
-    EnvironmentSpec, InteractionOption, Op, OpResult, PreferenceOp, ProjectId, Run, ThreadId,
-    ThreadOp, Visibility,
+    EnvironmentSpec, InteractionOption, Op, OpResult, ProjectId, Run, ThreadId, ThreadOp,
+    Visibility,
 };
 use std::time::Duration;
 
-use crate::kagan::{ArchiveThread, FocusLatestToast, TogglePinned};
+use crate::kagan::{ArchiveThread, FocusLatestToast, FocusSidebar, TogglePinned};
+use crate::tests::settings::page::saved;
 
 use super::{
-    bounds_of, click, disabled, focused_name, focused_of, highlighted_at, hover_to, label, open,
-    open_with_plugins, point_at, press_key, quad_at_row, repo_thread, role_of, row_top,
-    run_program, run_shell, set_preference, shell, shows, thread_record, value_of, wait_until,
+    bounds_of, click, contrast, disabled, filled_with, focused_name, focused_of, highlighted_at,
+    hover_to, label, open, open_with_plugins, point_at, press_key, quad_at_row, repo_thread,
+    ringed_inside, role_of, row_top, run_program, run_shell, selected_of, set_preference, shell,
+    shows, thread_record, value_of, wait_until,
 };
 
 #[gpui_kit::test]
@@ -94,6 +96,12 @@ fn archive_skips_an_owned_thread_and_undo_restores_it(cx: &mut TestAppContext) {
             < row_top(cx, window, &format!("thread-{}", survivor.0))
     );
     cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| dialog_open(cx, window));
+    assert_eq!(
+        label(cx, window, "archive-children"),
+        "Also archives 1 child thread."
+    );
+    press_key(cx, window, "enter");
     wait_until(cx, |cx| {
         thread_record(cx, &owner).archived_at.is_some()
             && thread_record(cx, &dependent).archived_at.is_some()
@@ -102,6 +110,9 @@ fn archive_skips_an_owned_thread_and_undo_restores_it(cx: &mut TestAppContext) {
         cx.update(|cx| kagan.read(cx).shown_thread(cx)),
         Some(survivor)
     );
+    // The dialog's exit overlay covers the toast for its quarter-second exit.
+    cx.executor().advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
     click(cx, window, "toast-undo");
     wait_until(cx, |cx| {
         thread_record(cx, &owner).archived_at.is_none()
@@ -305,23 +316,14 @@ fn a_selected_row_keeps_its_highlight_under_the_pointer(cx: &mut TestAppContext)
 }
 
 #[test]
-fn the_archive_text_says_what_goes_with_the_thread() {
-    use kg_domain::ThreadStatus::{Active, Idle};
-    let leaves = "It leaves the sidebar. Restore it from Archived.";
-    assert_eq!(crate::kagan::description(Idle, 0), leaves);
+fn the_archive_line_counts_the_child_threads() {
     assert_eq!(
-        crate::kagan::description(Active, 0),
-        format!("This will stop current work. {leaves}")
+        crate::kagan::archive_line(1),
+        "Also archives 1 child thread."
     );
     assert_eq!(
-        crate::kagan::description(Idle, 1),
-        format!("1 thread that lives with this one will be archived with it. {leaves}")
-    );
-    assert_eq!(
-        crate::kagan::description(Active, 3),
-        format!(
-            "This will stop current work. 3 threads that live with this one will be archived with it. {leaves}"
-        )
+        crate::kagan::archive_line(3),
+        "Also archives 3 child threads."
     );
 }
 
@@ -610,32 +612,308 @@ fn save_diagnostics_from_a_row_menu_writes_the_report(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn archive_asks_first_when_the_preference_is_on(cx: &mut TestAppContext) {
+fn archive_asks_about_the_child_threads_and_their_count(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    let set = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Preference(PreferenceOp::Set {
-                key: "confirm-archive".into(),
-                value: serde_json::Value::Bool(true),
-            }),
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(set).unwrap();
+    let owner = run_shell(cx);
+    click(cx, window, &format!("thread-{}", owner.0));
+    let _first = run_owned(cx, &owner);
+    let _second = run_owned(cx, &owner);
+    click(cx, window, &format!("thread-{}", owner.0));
 
     cx.dispatch_action(window, ArchiveThread);
-    cx.run_until_parked();
-    assert!(
-        cx.update_window(window, |_, window, cx| window.has_active_dialog(cx))
-            .unwrap()
+    wait_until(cx, |cx| dialog_open(cx, window));
+    assert!(shows(cx, window, "archive-dont-ask"));
+    assert_eq!(
+        label(cx, window, "archive-children"),
+        "Also archives 2 child threads."
     );
+    assert!(thread_record(cx, &owner).archived_at.is_none());
     assert_eq!(
         cx.update(|cx| kagan.read(cx).shown_thread(cx)),
-        Some(id.clone())
+        Some(owner.clone()),
+        "a question leaves the thread shown"
     );
-    assert!(thread_record(cx, &id).archived_at.is_none());
+
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| thread_record(cx, &owner).archived_at.is_some());
+}
+
+#[gpui_kit::test]
+fn archive_cancel_keeps_the_parent_and_its_children(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let owner = run_shell(cx);
+    click(cx, window, &format!("thread-{}", owner.0));
+    let child = run_owned(cx, &owner);
+    click(cx, window, &format!("thread-{}", owner.0));
+
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| dialog_open(cx, window));
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !dialog_open(cx, window));
+    assert!(thread_record(cx, &owner).archived_at.is_none());
+    assert!(thread_record(cx, &child).archived_at.is_none());
+}
+
+// Selecting a thread marks it read, and that reload reads every thread's ending: a row's
+// archive control archives its own thread without showing it first.
+#[gpui_kit::test]
+fn the_row_archive_control_leaves_the_shown_thread_alone(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let keeper = run_shell(cx);
+    click(cx, window, &format!("thread-{}", keeper.0));
+    let owner = parent_with_child(cx, window);
+    click(cx, window, &format!("thread-{}", keeper.0));
+
+    click(cx, window, &format!("thread-archive-{}", owner.0));
+    wait_until(cx, |cx| dialog_open(cx, window));
+    assert_eq!(
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)),
+        Some(keeper),
+        "the question is about another row and leaves the shown thread alone"
+    );
+    press_key(cx, window, "escape");
+}
+
+#[gpui_kit::test]
+fn an_archived_child_does_not_ask(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let owner = run_shell(cx);
+    click(cx, window, &format!("thread-{}", owner.0));
+    let child = run_owned(cx, &owner);
+    click(cx, window, &format!("thread-{}", child.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &child).archived_at.is_some());
+
+    click(cx, window, &format!("thread-{}", owner.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &owner).archived_at.is_some());
+    assert!(!dialog_open(cx, window));
+}
+
+#[gpui_kit::test]
+fn dont_ask_again_saves_false_and_the_next_parent_archives_at_once(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let first = parent_with_child(cx, window);
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| dialog_open(cx, window));
+    click(cx, window, "archive-dont-ask");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| thread_record(cx, &first).archived_at.is_some());
+    assert_eq!(saved(cx, "confirm-archive"), serde_json::json!(false));
+
+    let second = parent_with_child(cx, window);
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &second).archived_at.is_some());
+    assert!(
+        !dialog_open(cx, window),
+        "the saved choice is not asked again"
+    );
+}
+
+#[gpui_kit::test]
+fn the_confirm_archive_preference_turns_the_parent_warning_back_on(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    set_preference(cx, "confirm-archive", serde_json::json!(false));
+    let first = parent_with_child(cx, window);
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &first).archived_at.is_some());
+    assert!(!dialog_open(cx, window));
+
+    set_preference(cx, "confirm-archive", serde_json::json!(true));
+    let _second = parent_with_child(cx, window);
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| dialog_open(cx, window));
+    press_key(cx, window, "escape");
+}
+
+// The row leaves before the archive op's tail (cleanup) runs, so a slow teardown never holds
+// the sidebar.
+#[gpui_kit::test]
+fn archive_removes_the_row_before_the_op_finishes(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let agent = data.path().join("agent").join("threads").join(&id.0);
+    std::fs::create_dir_all(&agent).unwrap();
+    let (release, held) = async_channel::bounded(1);
+    let workspace = cx.update(|cx| Workspace::global(cx));
+    cx.update(|cx| {
+        workspace.update(cx, |workspace, _| workspace.hold_archive(held));
+    });
+
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| !shows(cx, window, &format!("thread-{}", id.0)));
+    assert!(agent.exists(), "the op still waits at its tail");
+    let archived = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .thread_records(cx)
+            .iter()
+            .any(|thread| thread.id == id && thread.archived_at.is_some())
+    });
+    assert!(archived);
+
+    release.try_send(()).unwrap();
+    wait_until(cx, |_| !agent.exists());
+}
+
+// Selecting the next thread after an archive marks it read, and that reload reads every
+// thread's ending. The archive is dispatched first, so the archived row leaves before it.
+#[gpui_kit::test]
+fn archiving_the_shown_thread_leaves_before_the_next_thread_is_marked_read(
+    cx: &mut TestAppContext,
+) {
+    let (_kagan, window, _data) = open(cx);
+    let keeper = run_shell(cx);
+    let owner = parent_with_child(cx, window);
+    let (release, held) = async_channel::bounded(1);
+    let workspace = cx.update(|cx| Workspace::global(cx));
+    cx.update(|cx| workspace.update(cx, |workspace, _| workspace.hold_read(held)));
+
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| dialog_open(cx, window));
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| !shows(cx, window, &format!("thread-{}", owner.0)));
+    assert!(
+        shows(cx, window, &format!("thread-{}", keeper.0)),
+        "the next thread stays in the list"
+    );
+
+    release.try_send(()).unwrap();
+}
+
+#[gpui_kit::test]
+fn the_archive_prompt_takes_the_keyboard_and_gives_it_back(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let owner = parent_with_child(cx, window);
+    cx.dispatch_action(window, FocusSidebar);
+    wait_until(cx, |cx| focused_name(cx, window).is_some());
+    let before = focused_name(cx, window);
+
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| dialog_open(cx, window));
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archive-confirm") == Some(true)
+    });
+    press_key(cx, window, "tab");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archive-dont-ask") == Some(true)
+    });
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !dialog_open(cx, window));
+    // The dialog's exit overlay covers the window for its quarter-second exit.
+    cx.executor().advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    assert_eq!(
+        focused_name(cx, window),
+        before,
+        "the keyboard returns where it was"
+    );
+    assert!(thread_record(cx, &owner).archived_at.is_none());
+}
+
+#[gpui_kit::test]
+fn the_archive_prompt_fits_a_narrow_window(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let _owner = parent_with_child(cx, window);
+    cx.simulate_window_resize(window, size(px(560.), px(720.)));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| dialog_open(cx, window));
+    for name in ["archive-confirm", "archive-dont-ask"] {
+        let bounds = bounds_of(cx, window, name);
+        assert!(
+            bounds.origin.x >= px(0.) && bounds.origin.x + bounds.size.width <= px(560.),
+            "{name} stays inside the window: {bounds:?}"
+        );
+    }
+}
+
+// The dialog opens on Archive, so its ring must be drawn inside the fill, where the label colour
+// reads against it. On the element's own edge the ring lands on the dialog's surface, which is
+// that same label colour, and the focused button then looks exactly like an unfocused one.
+#[gpui_kit::test]
+fn the_archive_button_rings_its_fill_in_the_label_colour(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let _owner = parent_with_child(cx, window);
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| dialog_open(cx, window));
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archive-confirm") == Some(true)
+    });
+    let (fill, ring) = cx.update(|cx| (cx.theme().primary, cx.theme().primary_foreground));
+    assert!(
+        contrast(ring, fill) >= 3.,
+        "the label colour reads against the fill it rings: {:.1}:1",
+        contrast(ring, fill)
+    );
+    cx.executor().advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    redraw(cx, window);
+    assert!(
+        filled_with(cx, window, "archive-confirm", fill),
+        "the button keeps its fill while it holds the keyboard"
+    );
+    assert!(
+        ringed_inside(cx, window, "archive-confirm", ring),
+        "the ring is drawn inside the fill, where the label colour reads, not on the dialog surface at the edge"
+    );
+
+    press_key(cx, window, "tab");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archive-dont-ask") == Some(true)
+    });
+    redraw(cx, window);
+    assert!(
+        !ringed_inside(cx, window, "archive-confirm", ring),
+        "the ring marks the keyboard focus only"
+    );
+}
+
+fn redraw(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx))
+        .unwrap();
+}
+
+#[gpui_kit::test]
+fn space_ticks_the_archive_checkbox_and_enter_offers_the_archive(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let owner = parent_with_child(cx, window);
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| dialog_open(cx, window));
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archive-confirm") == Some(true)
+    });
+    press_key(cx, window, "tab");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archive-dont-ask") == Some(true)
+    });
+    assert_eq!(selected_of(cx, window, "archive-dont-ask"), Some(false));
+
+    cx.simulate_keystrokes(window, "space");
+    wait_until(cx, |cx| {
+        selected_of(cx, window, "archive-dont-ask") == Some(true)
+    });
+    press_key(cx, window, "shift-tab");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archive-confirm") == Some(true)
+    });
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| thread_record(cx, &owner).archived_at.is_some());
+    assert_eq!(saved(cx, "confirm-archive"), serde_json::json!(false));
+}
+
+// A parent thread and one thread that lives with it, with the parent shown.
+fn parent_with_child(cx: &mut TestAppContext, window: AnyWindowHandle) -> ThreadId {
+    let owner = run_shell(cx);
+    click(cx, window, &format!("thread-{}", owner.0));
+    let _child = run_owned(cx, &owner);
+    click(cx, window, &format!("thread-{}", owner.0));
+    owner
+}
+
+fn dialog_open(cx: &mut TestAppContext, window: AnyWindowHandle) -> bool {
+    cx.update_window(window, |_, window, cx| window.has_active_dialog(cx))
+        .unwrap_or(false)
 }
 
 #[gpui_kit::test]
@@ -724,9 +1002,17 @@ fn idle_chat(cx: &mut TestAppContext, data: &std::path::Path) -> ThreadId {
         })
         .unwrap();
     drop(store);
-    let read =
-        cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx));
-    let _ = cx.foreground_executor().block_test(read);
+    // The row was written straight to the store, so read the workspace again.
+    let reload = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::SetPinned {
+                id: id.clone(),
+                pinned: false,
+            }),
+            cx,
+        )
+    });
+    let _ = cx.foreground_executor().block_test(reload);
     cx.run_until_parked();
     id
 }

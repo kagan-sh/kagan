@@ -561,6 +561,62 @@ pub(in crate::tests) fn filled_with(
     .unwrap()
 }
 
+/// The WCAG contrast ratio between two opaque colours.
+pub(in crate::tests) fn contrast(a: gpui_kit::Hsla, b: gpui_kit::Hsla) -> f32 {
+    let luminance = |color: gpui_kit::Hsla| {
+        let rgb = color.to_rgb();
+        let channel = |value: f32| {
+            if value <= 0.039_28 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(rgb.r) + 0.7152 * channel(rgb.g) + 0.0722 * channel(rgb.b)
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    let (lighter, darker) = if a > b { (a, b) } else { (b, a) };
+    (lighter + 0.05) / (darker + 0.05)
+}
+
+/// Whether a border of `color` paints wholly inside the named element: at least one pixel in from
+/// every edge, so it stands on the element's own fill and not on the surface behind it.
+pub(in crate::tests) fn ringed_inside(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    name: &str,
+    color: gpui_kit::Hsla,
+) -> bool {
+    cx.update_window(window, |_, window, _| {
+        let bounds = crate::ui_registry::find(window, &ElementId::Name(name.into()))
+            .expect("an element")
+            .bounds;
+        let scale = window.scale_factor();
+        let (left, top) = (
+            f32::from(bounds.origin.x) * scale,
+            f32::from(bounds.origin.y) * scale,
+        );
+        let (right, bottom) = (
+            left + f32::from(bounds.size.width) * scale,
+            top + f32::from(bounds.size.height) * scale,
+        );
+        window.painted_quads().iter().any(|quad| {
+            let (quad_left, quad_top) =
+                (quad.bounds.origin.x.as_f32(), quad.bounds.origin.y.as_f32());
+            let (quad_right, quad_bottom) = (
+                quad_left + quad.bounds.size.width.as_f32(),
+                quad_top + quad.bounds.size.height.as_f32(),
+            );
+            quad.border_color == color
+                && quad_left >= left + 1.
+                && quad_top >= top + 1.
+                && quad_right <= right - 1.
+                && quad_bottom <= bottom - 1.
+        })
+    })
+    .unwrap()
+}
+
 /// Whether a quad inside the named element draws its border in `color`, in window pixels.
 pub(in crate::tests) fn ringed_with(
     cx: &mut TestAppContext,

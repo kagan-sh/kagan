@@ -28,7 +28,7 @@ futures = "=0.3.34"
 gpui-kit = { git = "https://github.com/kagan-sh/gpui-kit", rev = "c65b50dbfbd94d889dc02a68fc488a93533af8a6", default-features = false, features = [
     # The engine is named here, not in `kg-ui`, because every crate that builds the kit needs one
     # (`cargo t -p kg-core` builds the kit on its own). `gpui-pre` and `web-threads` stay off:
-    # kagan runs GPUI Fast and never builds wasm (decision 369).
+    # kagan runs GPUI Fast and never builds wasm (decision 371).
     "gpui-fast",
     "assets",
     "component",
@@ -154,7 +154,7 @@ debug = "none"
 
 [profile.release]
 # Fat LTO and one codegen unit cut the universal `kg` by about 44 MB at 3x the release build
-# time (decision 369). `strip` stays, and release keeps no debug info.
+# time (decision 371). `strip` stays, and release keeps no debug info.
 lto = "fat"
 codegen-units = 1
 strip = "symbols"

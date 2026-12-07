@@ -381,7 +381,7 @@ impl Kagan {
             let notifications = notify.await.ok().flatten().unwrap_or_default();
             let status = plugin_status.await.ok().flatten().unwrap_or(true);
             let update_check = update.await.ok().flatten().unwrap_or(false);
-            let confirm_archive = confirm.await.ok().flatten().unwrap_or(false);
+            let confirm_archive = confirm.await.ok().flatten().unwrap_or(true);
             let copy_on_select = copy.await.ok().flatten().unwrap_or(true);
             let links_in_tab = links.await.ok().flatten().unwrap_or(false);
             let setup_guide = setup.await.ok().flatten();

@@ -93,7 +93,7 @@ pub(super) fn general(agent: bool, notify: NotifyLevel, confirm_archive: bool, c
             row(
                 "confirm-archive",
                 "Ask before archiving",
-                "Ask before a thread moves to Archived.",
+                "Ask before a thread's child threads leave with it.",
                 switch(
                     "confirm-archive",
                     "Ask before archiving",

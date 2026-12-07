@@ -1,3 +1,4 @@
+use super::archive_prompt::confirm_archive;
 use super::screen;
 use super::shown::ThreadPick;
 use super::{
@@ -8,12 +9,10 @@ use crate::kagan::dispatch;
 use std::collections::BTreeSet;
 
 use crate::terminal::{TerminalView, Typed};
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::{App, AppContext as _, Context, Focusable as _, PathPromptOptions, Window};
 use kg_core::Workspace;
 use kg_domain::{
-    Op, OpError, OpResult, PreferenceOp, ProjectId, Thread, ThreadId, ThreadOp, ThreadStatus,
-    archive_span,
+    Op, OpError, OpResult, PreferenceOp, ProjectId, Thread, ThreadId, ThreadOp, archive_span,
 };
 
 impl Kagan {
@@ -431,25 +430,27 @@ impl Kagan {
         let Some(thread) = self.record(id, cx).cloned() else {
             return;
         };
+        let children = archive_span(&self.sidebar.read(cx).listing.threads, &thread.id);
+        if children == 0 {
+            self.archive_now(&thread, window, cx);
+            return;
+        }
         let confirm = Workspace::dispatch(
             Op::Preference(PreferenceOp::Get {
                 key: kg_domain::prefs::CONFIRM_ARCHIVE.into(),
             }),
             cx,
         );
-        let text = description(
-            thread.status,
-            archive_span(&self.sidebar.read(cx).listing.threads, &thread.id),
-        );
         let handle = window.window_handle();
         cx.spawn(async move |this, cx| {
-            let ask = matches!(
+            // An unset preference asks, so a person who never chose hears about the children.
+            let ask = !matches!(
                 confirm.await,
-                Ok(OpResult::Setting(serde_json::Value::Bool(true)))
+                Ok(OpResult::Setting(serde_json::Value::Bool(false)))
             );
             _ = cx.update_window(handle, |_, window, cx| {
                 if ask {
-                    confirm_archive(this, thread.id, thread.title, text, window, cx);
+                    confirm_archive(this, &thread, children, window, cx);
                 } else {
                     _ = this.update(cx, |this, cx| this.archive_now(&thread, window, cx));
                 }
@@ -461,7 +462,7 @@ impl Kagan {
     pub(super) fn archive_now(
         &mut self,
         thread: &Thread,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let id = thread.id.clone();
@@ -475,13 +476,6 @@ impl Kagan {
         self.dismiss_thread_menus(cx);
         if shown_leaves {
             self.close_rename();
-            if let Some(next) = next {
-                self.select(next, window, cx);
-            } else {
-                self.cancel_build_start();
-                self.show_work(Shown::Nothing, window, cx);
-                window.focus(&self.focus, cx);
-            }
         }
         self.show_toast(
             Toast {
@@ -491,11 +485,31 @@ impl Kagan {
             },
             cx,
         );
-        self.run(
-            Op::Thread(ThreadOp::Archive { id }),
-            "archive the thread",
-            cx,
-        );
+        if shown_leaves {
+            self.run_then(
+                Op::Thread(ThreadOp::Archive { id }),
+                cx,
+                move |this, result, window, cx| {
+                    let archived = result.is_ok();
+                    this.finish(result, "archive the thread", window, cx);
+                    if archived {
+                        if let Some(next) = next {
+                            this.select(next, window, cx);
+                        } else {
+                            this.cancel_build_start();
+                            this.show_work(Shown::Nothing, window, cx);
+                            window.focus(&this.focus, cx);
+                        }
+                    }
+                },
+            );
+        } else {
+            self.run(
+                Op::Thread(ThreadOp::Archive { id }),
+                "archive the thread",
+                cx,
+            );
+        }
     }
 
     pub(super) fn undo_archive(
@@ -574,46 +588,4 @@ pub(super) fn archived_with(threads: &[Thread], id: &ThreadId) -> Vec<ThreadId> 
         }
     }
     ids
-}
-
-fn confirm_archive(
-    kagan: gpui_kit::WeakEntity<Kagan>,
-    id: ThreadId,
-    title: String,
-    text: String,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    window.open_alert_dialog(cx, move |dialog, _, _| {
-        let kagan = kagan.clone();
-        let id = id.clone();
-        dialog
-            .title(format!("Archive “{title}”?"))
-            .description(text.clone())
-            .ok_text("Archive")
-            .on_ok(move |_, window, cx| {
-                _ = kagan.update(cx, |kagan, cx| {
-                    if let Some(thread) = kagan.record(&id, cx).cloned() {
-                        kagan.archive_now(&thread, window, cx);
-                    }
-                });
-                true
-            })
-    });
-}
-
-pub(crate) fn description(status: ThreadStatus, extra: usize) -> String {
-    let mut sentences = Vec::new();
-    if status.running() {
-        sentences.push("This will stop current work.".to_owned());
-    }
-    sentences.extend(match extra {
-        0 => None,
-        1 => Some("1 thread that lives with this one will be archived with it.".to_owned()),
-        _ => Some(format!(
-            "{extra} threads that live with this one will be archived with it."
-        )),
-    });
-    sentences.push("It leaves the sidebar. Restore it from Archived.".to_owned());
-    sentences.join(" ")
 }

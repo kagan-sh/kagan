@@ -1,10 +1,10 @@
 use gpui_kit::{AsyncApp, WeakEntity};
-use kg_domain::{OpError, OpResult, ThreadId};
+use kg_domain::{Event, OpError, OpResult, ThreadId, Timestamp};
 
 use crate::environment;
 use crate::host::database::{Database, Result};
 use crate::workspace::{closed, time};
-use crate::{Requester, Workspace};
+use crate::{Requester, Workspace, WorkspaceEvent};
 
 use super::interaction::{remove_interactions, take_thread_replies};
 use super::thread;
@@ -20,39 +20,48 @@ pub(super) async fn archive(
     let archived = database
         .call(move |store| store.archive_thread(&id, at))
         .await?;
-    for event in &archived {
-        let approvals = this
-            .update(cx, |workspace, _| {
-                take_thread_replies(workspace, &event.thread_id)
-            })
-            .map_err(closed)?;
-        remove_interactions(this, approvals, cx).await?;
-    }
+    let approvals: Vec<_> = this
+        .update(cx, |workspace, _| {
+            archived
+                .iter()
+                .flat_map(|event| take_thread_replies(workspace, &event.thread_id))
+                .collect()
+        })
+        .map_err(closed)?;
+    remove_interactions(this, approvals, cx).await?;
     let ids = archived
         .iter()
         .map(|event| event.thread_id.clone())
         .collect();
-    emit(this, archived, cx)?;
-    Workspace::refresh(this, cx).await?;
+    set_archived(this, archived, Some(at), cx)?;
+    crate::workspace::hold(this, crate::workspace::Hold::Archive, cx).await;
     super::agent::forget(this, ids, cx).await;
     Ok(OpResult::Done)
 }
 
-fn emit(
+// The sidebar draws the row from this record, so the archive must land here before the tail
+// (the agent files and a worktree's retirement) that the person does not wait for.
+fn set_archived(
     this: &WeakEntity<Workspace>,
-    events: Vec<kg_domain::Event>,
+    events: Vec<Event>,
+    at: Option<Timestamp>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
     this.update(cx, |workspace, cx| {
         for event in events {
             if let Some(thread) = workspace.threads.get(&event.thread_id) {
-                let project_id = thread.read(cx).record.project_id.clone();
-                cx.emit(crate::WorkspaceEvent::Event {
+                let project_id = thread.update(cx, |thread, cx| {
+                    thread.record.archived_at = at;
+                    cx.notify();
+                    thread.record.project_id.clone()
+                });
+                cx.emit(WorkspaceEvent::Event {
                     event: Box::new(event),
                     project_id,
                 });
             }
         }
+        cx.emit(WorkspaceEvent::Changed);
         cx.notify();
     })
     .map_err(closed)
@@ -80,8 +89,7 @@ pub(super) async fn unarchive(
     let events = database
         .call(move |store| store.unarchive_thread(&id, at))
         .await?;
-    emit(this, events, cx)?;
-    Workspace::refresh(this, cx).await?;
+    set_archived(this, events, None, cx)?;
     Ok(OpResult::Done)
 }
 

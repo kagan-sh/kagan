@@ -1,4 +1,6 @@
+use gpui_kit::base::actions::{Cancel, Confirm};
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _, Toggle};
+use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::h_flex;
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -420,4 +422,64 @@ pub(super) fn chosen(button: Button, cx: &App) -> Button {
         .border_1()
         .border_color(cx.theme().border)
         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+}
+
+// The footer a confirm dialog opens on. The filled commit holds the keyboard, so its focus ring is
+// drawn two points inside the fill in the label's colour; at the element's edge the ring would be
+// the dialog's own surface, which is that colour, and the focused button would look unfocused.
+pub(super) fn confirm_footer(
+    prefix: &'static str,
+    label: &'static str,
+    focus: &FocusHandle,
+    fill: Hsla,
+    foreground: Hsla,
+    cx: &App,
+) -> DialogFooter {
+    let confirm = div()
+        .id(ElementId::Name(format!("{prefix}-confirm").into()))
+        .ui_observe_as(Facts {
+            focus: Some(focus.clone()),
+            ..Facts::button(label)
+        })
+        .track_focus(focus)
+        .tab_stop(true)
+        .h_6()
+        .min_w(px(80.))
+        .px_2()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(cx.theme().radius)
+        .bg(fill)
+        .text_color(foreground)
+        .type_body(cx)
+        .child(
+            div()
+                .absolute()
+                .top(px(2.))
+                .left(px(2.))
+                .right(px(2.))
+                .bottom(px(2.))
+                .track_focus(focus)
+                .rounded(cx.theme().radius)
+                .border_2()
+                .in_focus(|ring| ring.border_color(foreground)),
+        )
+        .child(label)
+        .on_click(|_, window, cx| {
+            window.dispatch_action(Box::new(Confirm { secondary: false }), cx);
+        });
+    let cancel = div()
+        .id(ElementId::Name(format!("{prefix}-cancel").into()))
+        .ui_observe_as(Facts::button("Cancel"))
+        .child(
+            Button::new(ElementId::Name(format!("button-{prefix}-cancel").into()))
+                .small()
+                .outline()
+                .label("Cancel")
+                .on_click(|_, window, cx| {
+                    window.dispatch_action(Box::new(Cancel), cx);
+                }),
+        );
+    DialogFooter::new().child(cancel).child(confirm)
 }
