@@ -4,7 +4,8 @@ use gpui_kit::{App, Context, Entity, WeakFocusHandle, Window};
 
 use super::settings;
 use super::{
-    Kagan, Shown, archived, automations, changes::Changes, layout::Panes, review, skills, surface,
+    Kagan, Shown, archived, automations, changes::Changes, design, layout::Panes, review, skills,
+    surface,
 };
 use kg_domain::ThreadId;
 
@@ -35,6 +36,7 @@ pub(super) enum Center {
     Skills(skills::Open),
     Project(Entity<settings::project::Page>),
     Automations(Entity<automations::Page>),
+    Design(Entity<design::Page>),
 }
 
 struct Pending {

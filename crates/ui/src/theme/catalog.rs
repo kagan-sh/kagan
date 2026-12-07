@@ -466,6 +466,10 @@ impl ThemeState {
         self.density.scale(self.applied.look)
     }
 
+    pub(crate) fn applied_name(&self) -> &str {
+        &self.applied.name
+    }
+
     fn copy(&self, id: &str, from: Option<&str>) -> Result<ThemeFile, OpError> {
         if reserved(id) {
             return Err(OpError::Invalid(format!(

@@ -1,0 +1,70 @@
+use gpui_kit::{App, Hsla};
+use kg_domain::Color;
+
+use super::{ThemeState, token_color};
+
+/// The sizes look.md keeps off the six-step space scale, so a view spells none of them as a number.
+pub(crate) mod fixed {
+    /// A settings title to its note, and the inset inside a segmented control.
+    pub(crate) const GAP_TIGHT: f32 = 2.;
+    /// Between rail icons, and in the title bar's thread heading.
+    pub(crate) const GAP_ICON: f32 = 6.;
+    /// One item in a scope segment.
+    pub(crate) const SEGMENT_ITEM: f32 = 20.;
+    /// One child thread's indent.
+    pub(crate) const CHILD_INDENT: f32 = 24.;
+    /// A tab bar or the terminal strip.
+    pub(crate) const BAR_HEIGHT: f32 = 36.;
+    /// The left inset the macOS traffic lights need.
+    pub(crate) const TRAFFIC_LIGHT_INSET: f32 = 80.;
+    /// A field or a button in a form.
+    pub(crate) const FORM_CONTROL_HEIGHT: f32 = 32.;
+}
+
+/// The ring a focused control draws, in pixels.
+pub(crate) const FOCUS_WIDTH: f32 = 2.;
+
+/// The text of a disabled control: dimmer than `muted`, so it reads as a label and not as live.
+pub(crate) fn disabled_ink(cx: &App) -> Hsla {
+    let state = ThemeState::global(cx);
+    let palette = &state.read(cx).palette;
+    token_color(blend(palette.muted, palette.bg, 60, 40))
+}
+
+/// The wash a sheet lays over the window: the window's own ground, partly transparent.
+pub(crate) fn scrim(cx: &App) -> Hsla {
+    token_color(ThemeState::global(cx).read(cx).palette.bg).alpha(0.6)
+}
+
+/// `first` at `first_pct` and `second` at `second_pct`, channel by channel.
+///
+/// # Panics
+///
+/// When the two weights do not add up to 100.
+fn blend(first: Color, second: Color, first_pct: u32, second_pct: u32) -> Color {
+    assert_eq!(
+        first_pct + second_pct,
+        100,
+        "a blend's weights must add up to 100"
+    );
+    let channel = |shift: u32| {
+        let value = |color: Color| (color.rgb() >> shift) & 0xff;
+        (value(first) * first_pct + value(second) * second_pct) / 100
+    };
+    Color::new(channel(16) << 16 | channel(8) << 8 | channel(0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::blend;
+    use kg_domain::Color;
+
+    #[test]
+    fn a_blend_keeps_the_endpoints_and_the_middle() {
+        let black = Color::new(0);
+        let white = Color::new(0xff_ffff);
+        assert_eq!(blend(black, white, 100, 0), black);
+        assert_eq!(blend(black, white, 0, 100), white);
+        assert_eq!(blend(black, white, 50, 50), Color::new(0x7f_7f7f));
+    }
+}

@@ -114,6 +114,11 @@ pub enum UiOp {
         #[arg(long, default_value_t = 0)]
         window: u32,
     },
+    /// Open the design gallery page
+    Design {
+        #[arg(long, default_value_t = 0)]
+        window: u32,
+    },
 }
 
 /// Where on a drop target `kg ui drag` lets go, as a plugin's drop handler reports it.

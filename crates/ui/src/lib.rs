@@ -3,6 +3,7 @@
 mod about;
 mod brand;
 mod components;
+mod design;
 mod failed;
 mod kagan;
 mod plugins;

@@ -14,6 +14,7 @@ pub(crate) mod changes;
 pub(crate) mod chat;
 pub(crate) mod commands;
 mod controls;
+mod design;
 mod details;
 pub(crate) mod dispatch;
 #[cfg(target_os = "macos")]
@@ -73,7 +74,7 @@ mod window;
 
 pub(crate) use window::shows;
 pub(crate) use window::{
-    front, kagan_windows, show, show_automations, show_plugin_settings, show_preview,
+    front, kagan_windows, show, show_automations, show_design, show_plugin_settings, show_preview,
     show_project_settings, show_settings, show_skills, start_plugin, start_skill, watch_waiting,
     with_front,
 };
