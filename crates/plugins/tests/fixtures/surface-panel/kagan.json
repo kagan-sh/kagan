@@ -1,0 +1,19 @@
+{
+  "id": "dev.kagan.surface",
+  "name": "Surface probe",
+  "version": "0.1.0",
+  "kagan": ">=0.1.0",
+  "entry": "main.js",
+  "instructions": "A page with a field and a button, for the surface drive test.",
+  "powers": {},
+  "ui": {
+    "panels": [
+      {
+        "id": "probe",
+        "title": "Surface probe",
+        "web": "ui/index.html",
+        "placement": "center"
+      }
+    ]
+  }
+}

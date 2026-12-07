@@ -1788,6 +1788,67 @@ fn surface_ids_and_window_indexes_match_the_documented_checks() {
 }
 
 #[test]
+fn a_surface_page_verb_names_its_panel_and_checks_its_text() {
+    use crate::{PageAction, SurfaceOp};
+    let plugin = PluginId("dev.example".into());
+    let click = SurfaceOp::Click {
+        plugin: plugin.clone(),
+        id: "notes".into(),
+        ref_id: 7,
+    };
+    assert_eq!(crate::check(&Op::Surface(click.clone())), Ok(()));
+    assert_eq!(
+        click.act(),
+        Some(crate::SurfaceAct {
+            plugin: &plugin,
+            id: "notes",
+            action: Some(PageAction::Click { ref_id: 7 }),
+        })
+    );
+    assert_eq!(
+        crate::check(&Op::Surface(SurfaceOp::Click {
+            plugin: plugin.clone(),
+            id: String::new(),
+            ref_id: 1,
+        })),
+        Err("surface id must be a plain name".into())
+    );
+    assert_eq!(
+        crate::check(&Op::Surface(SurfaceOp::Type {
+            plugin: plugin.clone(),
+            id: "notes".into(),
+            text: String::new(),
+        })),
+        Err("text must not be empty".into())
+    );
+    assert_eq!(
+        crate::check(&Op::Surface(SurfaceOp::Fill {
+            plugin: plugin.clone(),
+            id: "notes".into(),
+            ref_id: 1,
+            text: "x".repeat(crate::TEXT_MAX + 1),
+        })),
+        Err(format!("text is over {} MiB", crate::TEXT_MAX >> 20))
+    );
+    assert_eq!(
+        crate::check(&Op::Surface(SurfaceOp::Press {
+            plugin: plugin.clone(),
+            id: "notes".into(),
+            key: " ".into(),
+        })),
+        Err("key must not be empty".into())
+    );
+    assert_eq!(
+        crate::check(&Op::Surface(SurfaceOp::Scroll {
+            plugin,
+            id: "notes".into(),
+            dy: f32::INFINITY,
+        })),
+        Err("scroll must be a number".into())
+    );
+}
+
+#[test]
 fn a_browser_op_needs_a_plain_thread_and_a_web_address() {
     use crate::BrowserOp;
     let open = |url: &str| {

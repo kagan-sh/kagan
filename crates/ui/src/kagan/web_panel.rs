@@ -6,6 +6,7 @@ use gpui_kit::{
 };
 
 use super::surface::Slot;
+pub(crate) mod agent;
 mod native;
 mod page_watch;
 use crate::theme::TypeScale as _;
