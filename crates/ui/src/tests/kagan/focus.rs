@@ -344,7 +344,8 @@ fn f6_on_the_empty_window_never_leaves_nothing_focused(cx: &mut TestAppContext) 
 fn f6_walks_the_list_the_page_and_the_drawer(cx: &mut TestAppContext) {
     let (_kagan, _id) = open_with_a_thread(cx);
     let window = cx.update(|cx| cx.windows()[0]);
-    cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
+    let _asked =
+        cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
     cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
     cx.run_until_parked();
