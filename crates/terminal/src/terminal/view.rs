@@ -79,6 +79,16 @@ impl View {
         self.shared.drained(Screen::selection_text)
     }
 
+    /// The selected text, if any, and the screen keeps no selection.
+    #[must_use]
+    pub fn take_selection(&self) -> Option<String> {
+        let text = self.selection();
+        if text.is_some() {
+            self.edit(Edit::ClearSelection);
+        }
+        text
+    }
+
     /// Whether the screen changed since the last call. For a running program, a hold on the screen
     /// that ran out ends here.
     #[must_use]

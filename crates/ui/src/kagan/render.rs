@@ -60,15 +60,27 @@ impl Kagan {
         }
     }
 
-    // Copy on select writes the clipboard once, under the terminal's switch. A chat says the word
-    // by its box; a page with no box of its own keeps the toast, unless an Undo is waiting.
-    pub(super) fn copied(text: String, note: Option<WeakEntity<ChatView>>, cx: &mut Context<Self>) {
-        // A drag that ends past the last word carries the line's newline; copied text is words.
-        let mut text = text;
-        text.truncate(text.trim_end_matches('\n').len());
-        if text.trim().is_empty() {
+    // A keyboard copy of the window's words says the same word a release does.
+    fn copy_window_selection(
+        &mut self,
+        _: &gpui_kit::component::input::Copy,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !TextSelection::has_selection(window, cx) {
             return;
         }
+        let text = TextSelection::selected_text(window, cx);
+        let note = match self.screen.current() {
+            screen::Center::Work(Shown::Chat(view)) => Some(view.downgrade()),
+            _ => None,
+        };
+        self.copy(text, note, cx);
+        cx.stop_propagation();
+    }
+
+    // Copy on select writes the clipboard once, under the terminal's switch.
+    pub(super) fn copied(text: String, note: Option<WeakEntity<ChatView>>, cx: &mut Context<Self>) {
         let setting = layout::read::<bool>(kg_domain::prefs::TERMINAL_COPY_ON_SELECT, cx);
         let kagan = cx.weak_entity();
         cx.spawn(async move |_, cx| {
@@ -76,23 +88,44 @@ impl Kagan {
                 return;
             }
             cx.update(|cx| {
-                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
-                match note {
-                    Some(note) => {
-                        _ = note.update(cx, ChatView::say_copied);
-                    }
-                    None => {
-                        _ = kagan.update(cx, |kagan, cx| {
-                            if !kagan.toasts.holds_undo() {
-                                kagan.show_toast(Toast::said("Copied".to_owned()), cx);
-                            }
-                        });
-                    }
-                }
+                _ = kagan.update(cx, |kagan, cx| kagan.copy(text, note, cx));
             });
         })
         .detach();
     }
+
+    // An explicit Copy needs no permission, and says so: a chat says the word by its box while a
+    // page keeps the toast, unless an Undo is waiting.
+    pub(crate) fn copy(
+        &mut self,
+        text: String,
+        note: Option<WeakEntity<ChatView>>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(text) = copied_words(text) else {
+            return;
+        };
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+        // The copy takes the highlight with the words. The gated path has no window, only its id.
+        TextSelection::clear_for_window(self.window.window_id(), cx);
+        match note {
+            Some(note) => {
+                _ = note.update(cx, ChatView::say_copied);
+            }
+            None => {
+                if !self.toasts.holds_undo() {
+                    self.show_toast(Toast::said("Copied".to_owned()), cx);
+                }
+            }
+        }
+    }
+}
+
+// A selection that reaches the last word's line end carries its newline; copied text is words.
+pub(super) fn copied_words(text: String) -> Option<String> {
+    let mut text = text;
+    text.truncate(text.trim_end_matches('\n').len());
+    (!text.trim().is_empty()).then_some(text)
 }
 
 impl Kagan {
@@ -265,6 +298,7 @@ impl Render for Kagan {
             }))
             .on_action(|_: &settings::NextItem, window, cx| window.focus_next(cx))
             .on_action(|_: &settings::PreviousItem, window, cx| window.focus_prev(cx))
+            .on_action(cx.listener(Self::copy_window_selection))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, window, cx| this.copy_selection(window, cx)),

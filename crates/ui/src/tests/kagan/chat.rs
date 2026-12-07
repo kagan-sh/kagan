@@ -1,3 +1,4 @@
+use gpui_kit::base::TextSelection;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::Undo;
@@ -1390,6 +1391,10 @@ fn releasing_a_drag_over_the_draft_copies_it_and_says_so(cx: &mut TestAppContext
         Some("copy me"),
         "the draft survived the release"
     );
+    cx.simulate_input(window, "!");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me!")
+    });
 }
 
 #[gpui_kit::test]
@@ -1491,6 +1496,47 @@ fn a_drag_across_the_transcript_copies_its_words_in_reading_order(cx: &mut TestA
         value_of(cx, window, "chat-copied").as_deref(),
         Some("Copied")
     );
+    assert!(
+        !cx.update_window(window, |_, window, cx| TextSelection::has_selection(
+            window, cx
+        ))
+        .unwrap(),
+        "the copy took the highlight with its words"
+    );
+}
+
+// Cmd+C on the draft is an explicit copy: it takes the words and says the same word the release
+// says, even though the kit's own copy would be silent.
+#[gpui_kit::test]
+fn a_keyboard_copy_of_the_draft_says_the_word(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "copy me");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me")
+    });
+    cx.simulate_keystrokes(window, "shift-home");
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    cx.dispatch_action(window, gpui_kit::component::input::Copy);
+
+    wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
+    assert!(shows(cx, window, "chat-copied"));
+    assert_eq!(
+        value_of(cx, window, "chat-copied").as_deref(),
+        Some("Copied")
+    );
+    assert!(!shows(cx, window, "toast"), "the row says it, not a toast");
+
+    // The copy took the highlight: the next keystroke appends at the end of the selection rather
+    // than replacing the words it already took.
+    cx.simulate_input(window, "!");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me!")
+    });
 }
 
 // The kit takes the keyboard to select the transcript's words, so the copy hands it back to the
@@ -1568,6 +1614,62 @@ fn pressing_send_copies_no_part_of_the_draft(cx: &mut TestAppContext) {
         "Send is not a selection"
     );
     assert!(!shows(cx, window, "chat-copied"), "and says nothing");
+}
+
+// Cmd+C repeats a copy the release already made: the chat says the word by its box, not a toast.
+#[gpui_kit::test]
+fn a_keyboard_copy_of_the_transcripts_words_says_the_word(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::Completed,
+                "Ran command",
+                Some(serde_json::json!({"command": "ls"})),
+                Some("line one\nline two"),
+            ),
+            message("m1", "Use `cargo t` here"),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    set_preference(
+        cx,
+        kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
+        serde_json::json!(false),
+    );
+
+    drag_across_transcript(cx, window);
+    wait_until(cx, |cx| {
+        cx.update_window(window, |_, window, cx| {
+            TextSelection::has_selection(window, cx)
+        })
+        .unwrap()
+    });
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+
+    cx.dispatch_action(window, gpui_kit::component::input::Copy);
+
+    wait_until(cx, |cx| {
+        clipboard(cx).is_some_and(|text| text.contains("line two"))
+    });
+    assert!(shows(cx, window, "chat-copied"));
+    assert_eq!(
+        value_of(cx, window, "chat-copied").as_deref(),
+        Some("Copied")
+    );
+    assert!(!shows(cx, window, "toast"), "the row says it, not a toast");
+    assert!(
+        !cx.update_window(window, |_, window, cx| TextSelection::has_selection(
+            window, cx
+        ))
+        .unwrap(),
+        "the copy took the highlight with its words"
+    );
 }
 
 // The command's lines all come before its output's, even though the two blocks sit in one row:
