@@ -206,6 +206,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     bind_mac("DeleteSavedPrompt", "kagan::DeleteSavedPrompt", "ctrl-shift-k backspace", "secondary-alt-backspace", "Delete saved prompt", (ShortcutScope::SavedPrompts, ShortcutWhen::SavedPrompts, CommandGroup::Threads, ShortcutGroup::SavedPrompts)),
     bind_mac("SaveSavedPrompt", "kagan::SaveSavedPrompt", "ctrl-shift-k s", "secondary-alt-s", "Save saved prompt draft", (ShortcutScope::SavedPrompts, ShortcutWhen::SavedPrompts, CommandGroup::Threads, ShortcutGroup::SavedPrompts)),
     bind("SaveDiagnostics", "kagan::SaveDiagnostics", "", "Save diagnostics", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
+    bind("CopyThreadId", "kagan::CopyThreadId", "secondary-shift-c", "Copy thread ID", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
     bind("About", "kagan::About", "", "About kagan", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind("ShowAll", "kagan::ShowAll", "", "Show all", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind("CheckForUpdates", "kagan::CheckForUpdates", "", "Check for updates", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),

@@ -128,6 +128,7 @@ actions!(
         TogglePinned,
         StartAgain,
         SaveDiagnostics,
+        CopyThreadId,
         AddProject,
         FocusSidebar,
         FocusNextSection,
