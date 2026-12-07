@@ -99,6 +99,7 @@ A few sizes are not on the six-step space scale and stay fixed in every theme. T
 | `FORM_CONTROL_HEIGHT` | 32 | a field or a button in a form |
 | `BAR_HEIGHT` | 36 | a tab bar or the terminal strip |
 | `TRAFFIC_LIGHT_INSET` | 80 | the left inset the macOS traffic lights need |
+| `WELCOME_MARK` | 160 | the ring-engraved mark on welcome and first run |
 | `PROTOTYPE_HEIGHT` | 360 | a prototype's page in a reply |
 
 The 2 px focus ring is `crate::design::FOCUS_WIDTH`, the text of a disabled control is `crate::design::disabled_ink`, and the wash under a sheet is `crate::design::scrim`, derived from the palette rather than written as a colour. A view reads spacing through `crate::design::SpaceScale` (`gap_sm`, `gap_xl`, `p_xl`, `px_sm`, `h_control`, `min_h_row`) and type through `TypeScale`, so neither is spelled from GPUI's fixed steps. `kg ui design` opens the gallery page that draws the type scale, the space scale, every palette token, the kit's button variants, and these fixed sizes and tokens on the live theme, mode and Density. `scripts/view-colors.sh` fails a colour literal, a numeric `px()` in a layout setter, a non-zero `_N()` shorthand, a literal `.rounded(px(..))` or a numeric layout const outside `crates/ui/src/theme/` and `crates/ui/src/design/`; `.config/design-baseline.txt` holds today's per-file counts and may only go down.

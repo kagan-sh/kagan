@@ -455,15 +455,18 @@ fn the_composer_keeps_attach_until_the_box_is_reached(cx: &mut TestAppContext) {
         Some("shown")
     );
     click(cx, window, "chat-transcript");
+    assert!(
+        !shows(cx, window, "chat-controls"),
+        "the composer draws attach and the model after someone reaches for the box"
+    );
     assert_eq!(
         value_of(cx, window, "chat-controls").as_deref(),
         Some("hidden"),
         "the composer draws attach and the model after someone reaches for the box"
     );
     click(cx, window, "chat-prompt");
-    assert_eq!(
-        value_of(cx, window, "chat-controls").as_deref(),
-        Some("shown"),
+    assert!(
+        shows(cx, window, "chat-controls"),
         "focusing the box does not bring its controls"
     );
 }
@@ -476,6 +479,10 @@ fn the_page_header_keeps_its_actions_until_the_keyboard_reaches_them(cx: &mut Te
         Some("hidden"),
         "the header draws its actions before the keyboard reaches it"
     );
+    assert!(
+        !shows(cx, window, "header-actions"),
+        "the header paints its actions before the keyboard reaches it"
+    );
     for _ in 0..80 {
         if focused_of(cx, window, "thread-actions-trigger") == Some(true) {
             break;
@@ -487,9 +494,8 @@ fn the_page_header_keeps_its_actions_until_the_keyboard_reaches_them(cx: &mut Te
         Some(true),
         "Tab never reached the header's menu"
     );
-    assert_eq!(
-        value_of(cx, window, "header-actions").as_deref(),
-        Some("shown"),
+    assert!(
+        shows(cx, window, "header-actions"),
         "the header's actions do not come with its focus"
     );
 }
