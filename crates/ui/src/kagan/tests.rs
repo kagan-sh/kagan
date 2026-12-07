@@ -36,7 +36,7 @@ impl Kagan {
     }
 
     pub(crate) fn right_open(&self) -> bool {
-        self.layout.right_open
+        self.right.open
     }
 
     pub(crate) fn left_open(&self) -> bool {

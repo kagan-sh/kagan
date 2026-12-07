@@ -17,7 +17,7 @@ use super::{
     bounds_of, click, contrast, disabled, filled_with, focused_name, focused_of, highlighted_at,
     hover_to, label, open, open_with_plugins, point_at, press_key, quad_at_row, repo_thread,
     ringed_inside, role_of, row_top, run_program, run_shell, selected_of, set_preference, shell,
-    shows, thread_record, value_of, wait_until,
+    show_panels, shows, thread_record, value_of, wait_until,
 };
 
 #[gpui_kit::test]
@@ -177,7 +177,9 @@ fn a_narrow_delete_focuses_cancel(cx: &mut TestAppContext) {
     assert_eq!(asked.options[1].label, "Delete");
     let cancel = format!("answer-{}-decline", asked.id.0);
     let delete = format!("answer-{}-approve", asked.id.0);
-    set_preference(cx, "main.right-sidebar", serde_json::json!(true));
+    // The question drew the panels over the center; the toggle turns that into the column.
+    click(cx, window, "right-sidebar-toggle");
+    assert!(shows(cx, window, "right-sidebar"));
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
     click(cx, window, "right-sidebar-toggle");
@@ -1278,6 +1280,7 @@ fn a_toast_stays_off_the_skills_toolbar(cx: &mut TestAppContext) {
     cx.simulate_window_resize(window, size(px(1120.), px(720.)));
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     cx.update_window(window, |_, window, cx| {
         kagan.update(cx, |kagan, cx| kagan.show_skills(window, cx));
     })

@@ -239,6 +239,8 @@ pub(crate) struct Kagan {
     commands: Option<commands::CommandList>,
     // The first frame focuses this named row, once the sidebar or rail has drawn it.
     focus_row_on_paint: Option<String>,
+    // The frame that first draws an opened right panel gives its selected tab the keyboard.
+    focus_panel_on_paint: Option<()>,
     focus_walk: Option<FocusWalk>,
 }
 

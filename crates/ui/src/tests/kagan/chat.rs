@@ -16,8 +16,8 @@ use kg_domain::{
 use super::{
     bounds_of, chord, click, click_through_driver, disabled, drag_to, filled_with, focused_name,
     focused_of, git, hint_of, hover_to, label, open, pending, press, press_key, release,
-    ringed_with, row_top, run_shell, selected_of, set_preference, shown, shows, shows_within,
-    thread_record, value_of, wait_until,
+    ringed_with, row_top, run_shell, selected_of, set_preference, show_panels, shown, shows,
+    shows_within, thread_record, value_of, wait_until,
 };
 use crate::tests::sidebar::layout::span;
 
@@ -1835,7 +1835,6 @@ fn escape_leaves_a_card_it_cannot_cancel(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_chats_permission_does_not_open_the_questions_pane(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
-    set_preference(cx, "main.right-sidebar", serde_json::json!(false));
     let id = seed_thread(data.path(), Vec::new());
     reveal(cx, window, &id);
     wait_until(cx, |cx| !shows(cx, window, "right-tab-bar"));
@@ -1871,7 +1870,6 @@ fn a_chats_question_replaces_the_prompt_box_and_the_pane_keeps_out_of_its_way(
     cx: &mut TestAppContext,
 ) {
     let (kagan, window, data) = open(cx);
-    set_preference(cx, "main.right-sidebar", serde_json::json!(false));
     let id = seed_thread(data.path(), Vec::new());
     reveal(cx, window, &id);
     wait_until(cx, |cx| !shows(cx, window, "right-tab-bar"));
@@ -1921,6 +1919,7 @@ fn a_chats_question_keeps_an_open_pane_off_an_empty_questions_tab(cx: &mut TestA
     let (_kagan, window, data) = open(cx);
     let id = seed_thread(data.path(), Vec::new());
     reveal(cx, window, &id);
+    show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "right-tab-bar"));
     assert!(!shows(cx, window, "needs-you-body"), "Changes leads");
     let _asked = cx.update(|cx| {
@@ -4229,7 +4228,6 @@ fn the_popover_stays_inside_the_composer_column(cx: &mut TestAppContext) {
         cx,
         vec![described_model("default", &SEARCHABLE_MODELS[..4])],
     );
-    set_preference(cx, "main.right-sidebar", serde_json::json!(false));
     wait_until(cx, |cx| !shows(cx, window, "right-tab-bar"));
     wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
     cx.simulate_window_resize(
@@ -7468,6 +7466,7 @@ fn the_plus_menu_attaches_a_file_and_the_x_removes_it(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_plus_menu_opens_on_its_button_with_a_wrapped_row(cx: &mut TestAppContext) {
     let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    show_panels(cx, window);
     let files: Vec<_> = (1..=5)
         .map(|n| {
             let file = data.path().join(format!("{n}.txt"));

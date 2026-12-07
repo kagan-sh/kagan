@@ -149,18 +149,18 @@ pub(in crate::tests) fn tab_to(cx: &mut TestAppContext, window: AnyWindowHandle,
 
 #[gpui_kit::test]
 fn a_failed_open_keeps_the_saved_layout(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_blank);
+    let (kagan, window, _data) = open_with_plugins_then(cx, install_blank);
     wide(cx, window);
     click(cx, window, "left-sidebar-toggle");
     assert!(!shows(cx, window, "project-prj_kagan"));
     assert_eq!(saved(cx, "main.left-sidebar"), json!(false));
-    let right = saved(cx, "main.right-sidebar");
+    let right = kagan.read_with(cx, |kagan, _| kagan.right_open());
 
     let missed = open_surface(cx, BLANK, "tool").unwrap_err();
     assert!(missed.to_string().contains("not on screen"), "{missed}");
     cx.run_until_parked();
     assert_eq!(saved(cx, "main.left-sidebar"), json!(false));
-    assert_eq!(saved(cx, "main.right-sidebar"), right);
+    assert_eq!(kagan.read_with(cx, |kagan, _| kagan.right_open()), right);
     assert!(!shows(cx, window, "project-prj_kagan"));
     assert!(!item(&surfaces(cx), BLANK, "tool").open);
 

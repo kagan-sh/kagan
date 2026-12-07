@@ -151,8 +151,9 @@ impl Kagan {
             FocusWalk::Sidebar => self.focus_sidebar_row(window, cx),
             FocusWalk::Terminal => self.focus_work(window, cx),
             FocusWalk::Panels => {
-                self.show_right(window, cx);
-                self.focus_right_panel(window, cx);
+                if !self.focus_right(window, cx) {
+                    self.focus_right_panel(window, cx);
+                }
             }
         }
     }

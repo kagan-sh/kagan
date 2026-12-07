@@ -14,8 +14,8 @@ use crate::kagan::{Kagan, replace_read};
 #[cfg(unix)]
 use crate::tests::kagan::repo_thread;
 use crate::tests::kagan::{
-    chord, click, label, open_with_plugins_then, pending, plugin_log, present, run_shell, shows,
-    wait_until,
+    chord, click, label, open_with_plugins_then, pending, plugin_log, present, run_shell,
+    show_panels, shows, wait_until,
 };
 
 const SWAP: &str = "dev.test.swap";
@@ -954,6 +954,7 @@ fn a_comment_goes_to_the_front_window_once(cx: &mut TestAppContext) {
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     let _ = cx.update_window(window, |_, window, _| window.activate_window());
     click(cx, window, &format!("thread-{}", thread.0));
+    show_panels(cx, window);
     wait_until(cx, |cx| {
         cx.update(|cx| {
             kg_plugins::HostUi::global(cx)

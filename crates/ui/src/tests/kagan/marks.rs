@@ -9,8 +9,8 @@ use kg_domain::{InteractionOption, Op, OpResult, Plugin, PluginId, PluginOp, Thr
 #[cfg(unix)]
 use super::run_program;
 use super::{
-    click, click_within, focused_of, label, open, pending, press_key, run_op, run_shell, shows,
-    value_of, wait_until,
+    click, click_within, focused_of, label, open, pending, press_key, run_op, run_shell,
+    show_panels, shows, value_of, wait_until,
 };
 
 #[cfg(unix)]
@@ -32,6 +32,7 @@ fn a_thread_marks_busy_then_done_then_idle_once_read(cx: &mut TestAppContext) {
     click(cx, window, &format!("thread-{}", thread.0));
     wait_for_mark(cx, window, &mark, "busy");
     click(cx, window, &format!("thread-{}", other.0));
+    show_panels(cx, window);
     wait_for_mark(cx, window, &mark, "done");
     let asking = cx.update(|cx| {
         Workspace::dispatch(
@@ -61,6 +62,7 @@ fn a_thread_marks_busy_then_done_then_idle_once_read(cx: &mut TestAppContext) {
     });
     wait_for_mark(cx, window, &mark, "needs you");
     click(cx, window, &format!("thread-{}", thread.0));
+    show_panels(cx, window);
     wait_for_mark(cx, window, &mark, "needs you");
     let question = pending(cx, &thread).into_iter().next().expect("question");
     click_within(
@@ -80,6 +82,7 @@ fn one_and_two_pick_an_answer_in_the_ask_card(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     let asking = cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Ask {
@@ -180,6 +183,7 @@ fn a_pending_question_stays_needs_you_after_the_thread_is_opened(cx: &mut TestAp
     assert_eq!(value_of(cx, window, &row).as_deref(), Some("needs you"));
     let question = pending(cx, &id).into_iter().next().expect("question");
     click(cx, window, &row);
+    show_panels(cx, window);
     click_within(
         cx,
         window,

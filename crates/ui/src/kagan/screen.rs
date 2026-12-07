@@ -302,7 +302,7 @@ impl Kagan {
             self.sync_to(
                 Panes {
                     left: self.layout.left_open,
-                    right: self.layout.right_open,
+                    right: self.right.open,
                 },
                 cx,
             );

@@ -6,7 +6,7 @@ use serde_json::json;
 use crate::kagan::screen_read::{shown_tab, tab_focused, tab_grid, tab_numbers};
 use crate::kagan::{CloseTerminal, Kagan, NewTerminal, NextTerminal, PreviousTerminal};
 use crate::tests::kagan::{
-    click, focused_of, open, present, run_shell, selected_of, set_preference, shows,
+    click, focused_of, open, present, run_shell, selected_of, set_preference, show_panels, shows,
     wait_for_output, wait_until,
 };
 use crate::tests::plugin::panels::disabled_of;
@@ -27,6 +27,7 @@ fn shown(cx: &mut TestAppContext, window: AnyWindowHandle) -> (Entity<Kagan>, Th
     with_sh(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
     let kagan = cx
         .update(|cx| crate::kagan::front(cx).map(|(_, kagan)| kagan))
         .unwrap();
@@ -327,6 +328,7 @@ fn closing_the_browser_or_leaving_the_thread_drops_its_page(cx: &mut TestAppCont
     refuse(cx);
     click(cx, window, &format!("thread-{}", other.0));
     assert!(!present(cx, window, "right-tab-browser"));
+    show_panels(cx, window);
     add(cx, window, "right-add-browser");
     assert!(!present(cx, window, "browser-note"));
     assert_eq!(address(cx), "");

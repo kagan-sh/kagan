@@ -152,6 +152,12 @@ impl Kagan {
                 .collect()
         };
         self.announced.retain(|id| person.contains(id));
+        // The app brings the panels to the front for a waiting question. Once nothing waits, they
+        // go again, unless the person opened that panel for the thread themselves.
+        if self.screen.drawn(Side::Right) && !self.right.open && self.waiting_count(cx) == 0 {
+            self.dismiss_overlay(Side::Right, window, cx);
+            return;
+        }
         if !self.has_right_content(cx) {
             self.dismiss_overlay(Side::Right, window, cx);
             return;

@@ -284,7 +284,7 @@ fn window_body(
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> impl IntoElement {
-    h_flex()
+    let body = h_flex()
         .flex_1()
         .min_h_0()
         .relative()
@@ -293,10 +293,25 @@ fn window_body(
         .child(div().flex_1().min_w_0().h_full().child(columns))
         .children(kagan.left_layer(window, cx))
         .children(kagan.right_layer(window, cx))
-        .children(commands::layer(kagan, window, cx))
+        .children(commands::layer(kagan, window, cx));
+    kagan.focus_panel_on_paint(window, cx);
+    body
 }
 
 impl Kagan {
+    // The right panel's tab headers are made while the panel is built, so an open that lands the
+    // keyboard on one waits for the frame that draws it; a frame that draws no panel keeps waiting.
+    fn focus_panel_on_paint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focus_panel_on_paint.take().is_none() {
+            return;
+        }
+        if !self.right_drawn() {
+            self.focus_panel_on_paint = Some(());
+            return;
+        }
+        self.focus_right_panel(window, cx);
+    }
+
     pub(super) fn columns(
         &mut self,
         main: AnyElement,
