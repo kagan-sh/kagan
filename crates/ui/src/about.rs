@@ -21,6 +21,8 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const COMMIT: Option<&str> = option_env!("KG_COMMIT");
 const TAGLINE: &str = "An agentic IDE for coding agents.";
 const FOOTER: &str = "© 2026 Altynbek Orumbayev (MakerX). Apache-2.0 License.";
+// Broken where the 360-wide window cuts it, so no single word is left on a line of its own.
+const FOOTER_LINES: [&str; 2] = ["© 2026 Altynbek Orumbayev (MakerX).", "Apache-2.0 License."];
 pub(crate) const REPO: &str = "https://github.com/kagan-sh/kagan";
 pub(crate) const DOCS: &str = "https://docs.kagan.sh/";
 pub(crate) const LICENSE: &str = "https://github.com/kagan-sh/kagan/blob/main/LICENSE";
@@ -304,14 +306,14 @@ impl Render for AboutWindow {
                     .ui_container(),
             )
             .child(
-                div()
+                v_flex()
                     .id("about-footer")
-                    .mt_auto()
+                    .mt(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
                     .w_full()
-                    .text_center()
+                    .items_center()
                     .type_caption(cx)
                     .text_color(theme.muted_foreground)
-                    .child(FOOTER)
+                    .children(FOOTER_LINES.map(|line| div().text_center().child(line)))
                     .ui_observe_as(label(FOOTER)),
             )
             .ui_container()

@@ -446,6 +446,7 @@ impl Page {
                                     "automations-empty",
                                     "No automations yet.",
                                     "New automation starts one at a time you choose.",
+                                    gpui_kit::assets::IconName::Clock,
                                 )
                                 .into_any_element()
                             } else {

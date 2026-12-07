@@ -21,6 +21,7 @@ use crate::design::Empty;
 use crate::theme;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+use gpui_kit::assets::IconName;
 
 pub(crate) const POLL: Duration = Duration::from_secs(2);
 
@@ -376,6 +377,7 @@ impl Kagan {
                 "changes-not-git",
                 "Not a git folder.",
                 "Add this folder to a git repository to see changes.",
+                IconName::FileDiff,
             )
             .into_any_element();
         }
@@ -384,8 +386,13 @@ impl Kagan {
                 DiffScope::Uncommitted => "No uncommitted changes in this worktree.",
                 DiffScope::Branch | DiffScope::Commit => "No changes on this branch.",
             };
-            return Empty::new("changes-empty", title, "Edit a file to review it here.")
-                .into_any_element();
+            return Empty::new(
+                "changes-empty",
+                title,
+                "Edit a file to review it here.",
+                IconName::FileDiff,
+            )
+            .into_any_element();
         }
         let added: u32 = self.changes.files.iter().map(|file| file.added).sum();
         let removed: u32 = self.changes.files.iter().map(|file| file.removed).sum();

@@ -1,10 +1,9 @@
 //! The two pieces every page and every empty column share: one header row, and one way to say why
 //! a column is empty and what to do about it.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{
-    ActiveTheme as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, AnyElement, App, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
@@ -12,7 +11,6 @@ use gpui_kit::{
     Window, div, px,
 };
 
-use crate::brand;
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -202,25 +200,24 @@ pub(crate) struct Empty {
     id: &'static str,
     title: &'static str,
     line: &'static str,
-    mark: Option<AnyElement>,
+    mark: IconName,
     action: Option<AnyElement>,
 }
 
 impl Empty {
-    pub(crate) fn new(id: &'static str, title: &'static str, line: &'static str) -> Self {
+    pub(crate) fn new(
+        id: &'static str,
+        title: &'static str,
+        line: &'static str,
+        mark: IconName,
+    ) -> Self {
         Self {
             id,
             title,
             line,
-            mark: None,
+            mark,
             action: None,
         }
-    }
-
-    // The one mark the decision gives an empty column; a page may draw its own instead.
-    pub(crate) fn mark(mut self, mark: impl IntoElement) -> Self {
-        self.mark = Some(mark.into_any_element());
-        self
     }
 
     pub(crate) fn action(mut self, action: impl IntoElement) -> Self {
@@ -232,9 +229,6 @@ impl Empty {
 impl RenderOnce for Empty {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
-        let mark = self
-            .mark
-            .unwrap_or_else(|| brand::mark(muted.opacity(0.3), 40.).into_any_element());
         v_flex()
             .id(self.id)
             .ui_observe_as(Facts::label(self.title, self.line))
@@ -242,7 +236,7 @@ impl RenderOnce for Empty {
             .justify_center()
             .gap_sm(cx)
             .py(px(space(SpaceStep::Xl, cx)))
-            .child(mark)
+            .child(Icon::new(self.mark).size(px(40.)).text_color(muted))
             .child(
                 div()
                     .type_body(cx)

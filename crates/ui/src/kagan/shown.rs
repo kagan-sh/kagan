@@ -596,6 +596,7 @@ impl Kagan {
             "thread-missing",
             "This thread is gone.",
             "Its folder or thread file was removed.",
+            gpui_kit::assets::IconName::FileX,
         )
         .action(control(
             "back-to-threads",

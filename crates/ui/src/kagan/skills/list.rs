@@ -24,19 +24,32 @@ pub(super) fn render(page: &Page, window: &mut Window, cx: &mut Context<Page>) -
     let body = if page.listing.is_none() {
         note("skills-loading", "Loading skills…", muted, cx)
     } else if page.listing.as_ref().is_some_and(Vec::is_empty) {
-        Empty::new("skills-empty", "No skills yet.", "Make one with New skill.").into_any_element()
+        Empty::new(
+            "skills-empty",
+            "No skills yet.",
+            "Make one with New skill.",
+            gpui_kit::assets::IconName::BookOpen,
+        )
+        .into_any_element()
     } else if skills.is_empty() && page.query_is_empty(cx) && page.yours_is_empty() {
         let line = if page.new.is_some() {
             "Describe the first one above."
         } else {
             "Make one with New skill."
         };
-        Empty::new("skills-empty", "No skills of your own yet.", line).into_any_element()
+        Empty::new(
+            "skills-empty",
+            "No skills of your own yet.",
+            line,
+            gpui_kit::assets::IconName::BookOpen,
+        )
+        .into_any_element()
     } else if skills.is_empty() {
         Empty::new(
             "skills-empty",
             "No skills match.",
             "Clear the search or the filter.",
+            gpui_kit::assets::IconName::BookOpen,
         )
         .into_any_element()
     } else {

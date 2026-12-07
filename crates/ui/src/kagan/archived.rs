@@ -152,6 +152,7 @@ pub(super) fn list(
             "archived-empty",
             "No archived threads.",
             "Archive a thread from its menu; Restore brings it back.",
+            gpui_kit::assets::IconName::Archive,
         )
         .into_any_element()
     } else if matched.is_empty() {

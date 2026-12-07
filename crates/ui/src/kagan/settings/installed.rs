@@ -76,8 +76,8 @@ fn empty_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
         "installed-empty",
         "No plugins yet.",
         "Plugins add panels, pages, commands and tools.",
-    )
-    .mark(super::suggested::plugin_mark(cx));
+        gpui_kit::assets::IconName::Puzzle,
+    );
     if !kagan.plugins.form {
         let install = control(
             "plugin-install-open",

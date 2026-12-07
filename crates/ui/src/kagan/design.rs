@@ -200,6 +200,7 @@ impl Page {
             "design-empty",
             "Nothing here yet.",
             "One line says why, and what to do about it.",
+            gpui_kit::assets::IconName::FileDiff,
         )
         .action(Button::new("design-empty-action").small().label("Action"));
         section(
