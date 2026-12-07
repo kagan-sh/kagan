@@ -139,14 +139,17 @@ fn sentence(report: &Report) -> String {
 }
 
 // The message a chat parent reads in its own conversation, marked as kagan's rather than the
-// person's.
+// person's. The read it names is the child's last replies alone: the whole log, tool output
+// included, is what floods a parent's context, and `--after-seq` pages whichever part it needs.
 fn chat_line(child: &ThreadId, title: &str, report: &Report) -> String {
     let title = plain(title).unwrap_or_else(|| child.to_string());
     let what = match report {
         Report::Asked(title) => format!("asks: {title}"),
         other => sentence(other),
     };
-    format!("[kagan] Child \"{title}\" {what}. Read more: kg thread events {child}")
+    format!(
+        "[kagan] Child \"{title}\" {what}. Read more: kg thread events {child} --kind message --limit 20 --order desc"
+    )
 }
 
 // A parent's program is typed a line, and a chat parent reads Markdown, so only plain words of a

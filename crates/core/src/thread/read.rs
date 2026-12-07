@@ -105,7 +105,7 @@ fn wait_event_in(
                         id: lookup.to_string(),
                     });
                 }
-                store.events_after(&lookup, after_seq, None, Order::Asc)
+                store.events_after(&lookup, after_seq, None, Order::Asc, None)
             })
             .await?;
         let mut after = after_seq;
@@ -420,19 +420,33 @@ pub(super) async fn metadata(
         .await
 }
 
+// How much of a thread's log to read.
+pub(super) struct Log {
+    pub(super) after_seq: Option<u64>,
+    pub(super) limit: Option<u32>,
+    pub(super) order: Option<Order>,
+    pub(super) kind: Option<String>,
+}
+
 pub(super) async fn events(
     this: &WeakEntity<Workspace>,
     database: Database,
     id: ThreadId,
-    after_seq: Option<u64>,
-    limit: Option<u32>,
-    order: Option<Order>,
+    log: Log,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     thread(this, &id, cx)?;
+    let Log {
+        after_seq,
+        limit,
+        order,
+        kind,
+    } = log;
     let order = order.unwrap_or(Order::Asc);
+    // `wait-event` takes the same names, so both accept a `thread.` prefix.
+    let kind = kind.map(|kind| kind.strip_prefix("thread.").unwrap_or(&kind).to_owned());
     let events = database
-        .call(move |store| store.events_after(&id, after_seq, limit, order))
+        .call(move |store| store.events_after(&id, after_seq, limit, order, kind.as_deref()))
         .await?;
     Ok(OpResult::Events(events))
 }

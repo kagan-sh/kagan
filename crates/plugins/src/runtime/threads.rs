@@ -97,6 +97,7 @@ const CALLS: [(&str, Build); 23] = [
             after_seq,
             limit,
             order,
+            kind: None,
         }))
     }),
     ("waitEvent", |a, _| {

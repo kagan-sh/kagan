@@ -62,6 +62,7 @@ fn items(
         after_seq,
         limit: Some(limit.unwrap_or(ITEMS)),
         order,
+        kind: None,
     }))
 }
 
@@ -131,6 +132,7 @@ fn wait_in(
                         after_seq: Some(after_seq),
                         limit: Some(1),
                         order: Some(Order::Asc),
+                        kind: None,
                     }),
                     cx,
                 )

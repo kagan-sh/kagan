@@ -24,7 +24,8 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 110176
+ceiling 110215
+# Cost: the bounded child read adds 39 product lines on top of the merged 110176 (110215): one event type on `Events`, the `Log` a read asks with, the kind clause the log read filters by, the child message's pointer, and the call sites that name no kind. Decision 378 records it.
 # Cost: the release profile builds fat LTO with one codegen unit, and the app embeds its own Windows manifest: 8 product lines on top of the merged 110168 (110176), all in `crates/kg/build.rs`. Decisions 376 and 377 record them.
 # Cost: the copy-id lane adds 24 product lines on top of the merged 110144 (110168): the `CopyThreadId` action, its shortcut row and binding, the row and title-bar menu item, and the one copy helper with its `Copied` toast. Decision 375 records it.
 # Cost: side-by-side review adds 527 product lines on top of the merged 109617 (110144): the split row pairing, the two-column cell and fold rendering, the toggle's action, Op, preference and key, the canonical-to-drawn row mapping for change, search and cursor scrolling, and the line rendering moved into `review/lines.rs`. Decision 374 records it.
@@ -36,9 +37,9 @@ ceiling 110176
 allow_expect 12
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 742
-crates/ui/src/kagan/chat.rs 1007
+crates/ui/src/kagan/chat.rs 1008
 crates/domain/src/event.rs 627
-crates/domain/src/op/thread.rs 614
+crates/domain/src/op/thread.rs 617
 crates/ui/src/kagan/chat/part.rs 884
 crates/ui/src/kagan/chat/attach.rs 867
 crates/ui/src/kagan/chat/mode.rs 709

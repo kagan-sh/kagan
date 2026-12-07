@@ -299,6 +299,9 @@ pub enum ThreadOp {
         limit: Option<u32>,
         #[arg(long, value_enum)]
         order: Option<Order>,
+        /// Only this event type, such as `message` or `turn.ended`
+        #[arg(long)]
+        kind: Option<String>,
     },
     /// Wait for an event
     WaitEvent {
