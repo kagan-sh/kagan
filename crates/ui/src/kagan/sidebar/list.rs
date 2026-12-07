@@ -60,7 +60,7 @@ pub(in crate::kagan) fn list(
                 .text_color(cx.theme().sidebar_foreground)
                 .pt(px(space(SpaceStep::Sm, cx)))
                 .px(px(space(SpaceStep::Md, cx)))
-                .child(top_row(sidebar, window, cx))
+                .child(top_row(window, cx))
                 .children(shell.banner)
                 .child(
                     v_flex()
@@ -97,7 +97,7 @@ pub(in crate::kagan) fn list(
 }
 
 // New thread, the search and the list's own door sit at the row's right, under the traffic lights.
-fn top_row(sidebar: &Sidebar, window: &mut Window, cx: &mut Context<Sidebar>) -> impl IntoElement {
+fn top_row(window: &mut Window, cx: &mut Context<Sidebar>) -> impl IntoElement {
     let new_tip = crate::kagan::controls::tip("New thread", &crate::kagan::NewThread, cx);
     let hide_tip = crate::kagan::controls::tip("Hide list", &crate::kagan::ToggleSidebar, cx);
     let search_tip =
@@ -180,7 +180,6 @@ fn top_row(sidebar: &Sidebar, window: &mut Window, cx: &mut Context<Sidebar>) ->
                     .tab_stop(false),
                 ),
         )
-        .child(super::menu::button(sidebar, cx))
 }
 
 fn thread_lines(
@@ -240,40 +239,48 @@ fn scroll_port(
                         .children(lines),
                 )
                 .child(
-                    div().absolute().inset_0().child(
-                        Scrollbar::vertical(scroll)
-                            .id(bar_id)
-                            .mode(ScrollbarMode::Scrolling)
-                            .viewport_from_layout()
-                            .styles(|styles| {
-                                let track = gpui_kit::transparent_black();
-                                let thumb = crate::design::fixed::SCROLL_THUMB;
-                                let hover = crate::design::fixed::SCROLL_THUMB_HOVER;
-                                let width = crate::design::fixed::SCROLL_TRACK;
-                                styles
-                                    .track(|line| line.bg(track))
-                                    .track_hover(|line| line.bg(track))
-                                    .track_active(|line| line.bg(track))
-                                    .thumb(|line| {
-                                        line.bg(cx.theme().scrollbar_thumb)
-                                            .width(px(thumb))
-                                            .inset(px(width - thumb))
-                                            .radius(px(thumb / 2.))
-                                    })
-                                    .thumb_hover(|line| {
-                                        line.bg(cx.theme().scrollbar_thumb_hover)
-                                            .width(px(hover))
-                                            .inset(px(width - hover))
-                                            .radius(px(hover / 2.))
-                                    })
-                                    .thumb_active(|line| {
-                                        line.bg(cx.theme().scrollbar_thumb_hover)
-                                            .width(px(hover))
-                                            .inset(px(width - hover))
-                                            .radius(px(hover / 2.))
-                                    })
-                            }),
-                    ),
+                    div()
+                        .id("threads-scroll-strip")
+                        .ui_container()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .right_0()
+                        .w(px(crate::design::fixed::SCROLL_GUTTER))
+                        .child(
+                            Scrollbar::vertical(scroll)
+                                .id(bar_id)
+                                .mode(ScrollbarMode::Scrolling)
+                                .viewport_from_layout()
+                                .styles(|styles| {
+                                    let track = gpui_kit::transparent_black();
+                                    let thumb = crate::design::fixed::SCROLL_THUMB;
+                                    let hover = crate::design::fixed::SCROLL_THUMB_HOVER;
+                                    let gutter = crate::design::fixed::SCROLL_GUTTER;
+                                    styles
+                                        .track(|line| line.bg(track).width(px(gutter)))
+                                        .track_hover(|line| line.bg(track))
+                                        .track_active(|line| line.bg(track))
+                                        .thumb(|line| {
+                                            line.bg(cx.theme().scrollbar_thumb)
+                                                .width(px(thumb))
+                                                .inset(px((gutter - thumb) / 2.))
+                                                .radius(px(thumb / 2.))
+                                        })
+                                        .thumb_hover(|line| {
+                                            line.bg(cx.theme().scrollbar_thumb_hover)
+                                                .width(px(hover))
+                                                .inset(px((gutter - hover) / 2.))
+                                                .radius(px(hover / 2.))
+                                        })
+                                        .thumb_active(|line| {
+                                            line.bg(cx.theme().scrollbar_thumb_hover)
+                                                .width(px(hover))
+                                                .inset(px((gutter - hover) / 2.))
+                                                .radius(px(hover / 2.))
+                                        })
+                                }),
+                        ),
                 ),
         )
 }

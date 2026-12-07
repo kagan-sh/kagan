@@ -63,7 +63,7 @@ crates/ui/src/kagan/shown.rs 643
 crates/ui/src/kagan/commands.rs 836
 crates/ui/src/kagan/chat/option_menu.rs 827
 crates/ui/src/kagan/commands/saved.rs 872
-crates/ui/src/kagan/design.rs 888
+crates/ui/src/kagan/design.rs 894
 crates/ui/src/kagan/chat/composer.rs 744
 crates/ui/src/kagan/automations/mod.rs 639
 # Cost: product Rust went from main's 92570 to 93081 (+511): the full-QA round's 18 screen fixes and the plugin log's own module. Decision 291 records it.
@@ -127,4 +127,4 @@ crates/core/src/thread/acp/mod.rs 776
 # Cost: a parent's archive takes the threads nested under it: product Rust went from the merged 112464 to 112486 (+22), the archive traversal in the domain and the store's archive query. Decision 389 records it.
 # Cost: product Rust went from the merged 112486 to 112597 (+111) for the per-thread right panel: one parked record per thread, the switch that mounts its tabs again with their own thread's context, the removed window pref, the overlay the question rule closes and the person's that stays, and the frame that gives an opened panel the keyboard. Decision 390 records it.
 # Cost: the paging lane adds 417 product lines on top of the merged 112597 (113014): one page of events by default and a bounded read, the chat's newest page with the page above on the top row, the page that starts at its turn, the kept view per thread, and the tests that hold them. Decision 391 records it.
-# Cost: product Rust went from main's 114320 to 114068 (-252), tests not counted: the night sky shell removes the title bar, the rail column, the left overlay, the full-screen panel and the window-wide status strip, and adds the lifted page, the drawer, the needs banner, the list foot and one radius token; `crates/ui/src/kagan/design.rs` grows 841 to 888 for the gallery's radius section. D-nightsky records it.
+# Cost: product Rust went from main's 114320 to 114194 (-126), tests not counted: the night sky shell removes the title bar, the rail column, the left overlay, the full-screen panel and the window-wide status strip, and adds the lifted page, the drawer, the needs banner, the list foot and one radius token; `crates/ui/src/kagan/design.rs` grows 841 to 894 for the gallery's radius section. D-nightsky records it.

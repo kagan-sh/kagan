@@ -230,10 +230,10 @@ impl Kagan {
     ) -> impl IntoElement {
         let working = Workspace::global(cx).read(cx).busy_threads(cx);
         let open = self.activity.open();
-        let summary: SharedString = match working {
-            0 => "Quiet".into(),
-            1 => "1 working".into(),
-            count => format!("{count} working").into(),
+        let summary: Option<SharedString> = match working {
+            0 => None,
+            1 => Some("1 working".into()),
+            count => Some(format!("{count} working").into()),
         };
         let prefs = self.prefs.read(cx);
         let mut plugins: Vec<StatusItem> = if open && prefs.loaded && prefs.plugin_status {

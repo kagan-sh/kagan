@@ -3,7 +3,7 @@ use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, UiOp};
 
 use super::activity::{TIMER_ITEM, install_timer_status};
-use crate::tests::kagan::{click, host_then, open, shows, wait_until};
+use crate::tests::kagan::{host_then, open, shows, wait_until};
 
 fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult, OpError> {
     let task = cx.update(|cx| Workspace::dispatch(Op::Ui(op), cx));
@@ -22,7 +22,13 @@ fn a_plugin_window_opened_before_the_main_window_is_not_window_zero(cx: &mut Tes
     let kagan = cx.update(|cx| crate::kagan::open(cx).unwrap());
     cx.run_until_parked();
     let main = cx.update(|cx| kagan.read(cx).window_handle());
-    click(cx, main, "activity-toggle");
+    cx.update(|cx| {
+        Workspace::dispatch(
+            kg_domain::Op::Window(kg_domain::WindowOp::ToggleActivityLog),
+            cx,
+        )
+        .detach();
+    });
     wait_until(cx, |cx| shows(cx, main, TIMER_ITEM));
 
     let Ok(OpResult::Ui(snapshot)) = ui(cx, UiOp::Snapshot { window: 0 }) else {

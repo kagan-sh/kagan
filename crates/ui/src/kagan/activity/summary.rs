@@ -25,7 +25,7 @@ use crate::ui_registry::Facts;
 impl Kagan {
     pub(super) fn strip_foot(
         &mut self,
-        summary: SharedString,
+        summary: Option<SharedString>,
         plugins: Vec<StatusItem>,
         hidden: &[String],
         open: bool,
@@ -57,46 +57,49 @@ impl Kagan {
                 .text_color(cx.theme().muted_foreground)
                 .child(shown)
         });
-        let work = h_flex()
-            .id("activity-toggle")
-            .occlude()
-            .ui_observe_as(Facts {
-                role: Role::Button,
-                name: "Activity log".into(),
-                value: Some(if open { "shown" } else { "hidden" }.into()),
-                disabled: false,
-                selected: None,
-                focus: Some(toggle_focus.clone()),
-                hint: None,
-            })
-            .flex_none()
-            .child(
-                Button::new("activity-toggle-button")
-                    .small()
-                    .ghost()
-                    .label(summary.clone())
-                    .accessibility_label("Activity log")
-                    .tooltip(tip("Activity log", &ToggleActivityLog, cx))
-                    .track_focus(&toggle_focus)
-                    .on_click(|_, window, cx| {
-                        window.dispatch_action(Box::new(ToggleActivityLog), cx);
-                    }),
-            );
-        let head = h_flex()
-            .id("activity-summary")
-            .ui_observe_as(Facts {
-                role: Role::Status,
-                name: "Activity".into(),
-                value: Some(summary),
-                disabled: false,
-                selected: None,
-                focus: None,
-                hint: None,
-            })
-            .items_center()
-            .min_w_0()
-            .children(pending)
-            .child(work);
+        let head = summary.map(|summary| {
+            let value = summary.clone();
+            h_flex()
+                .id("activity-summary")
+                .ui_observe_as(Facts {
+                    role: Role::Status,
+                    name: "Activity".into(),
+                    value: Some(value),
+                    disabled: false,
+                    selected: None,
+                    focus: None,
+                    hint: None,
+                })
+                .items_center()
+                .min_w_0()
+                .child(
+                    h_flex()
+                        .id("activity-toggle")
+                        .occlude()
+                        .ui_observe_as(Facts {
+                            role: Role::Button,
+                            name: "Activity log".into(),
+                            value: Some(if open { "shown" } else { "hidden" }.into()),
+                            disabled: false,
+                            selected: None,
+                            focus: Some(toggle_focus.clone()),
+                            hint: None,
+                        })
+                        .flex_none()
+                        .child(
+                            Button::new("activity-toggle-button")
+                                .small()
+                                .ghost()
+                                .child(div().type_caption(cx).child(summary))
+                                .accessibility_label("Activity log")
+                                .tooltip(tip("Activity log", &ToggleActivityLog, cx))
+                                .track_focus(&toggle_focus)
+                                .on_click(|_, window, cx| {
+                                    window.dispatch_action(Box::new(ToggleActivityLog), cx);
+                                }),
+                        ),
+                )
+        });
         let lines = h_flex()
             .flex_wrap()
             .items_center()
@@ -120,7 +123,8 @@ impl Kagan {
             .gap(px(4.))
             .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
-            .child(head)
+            .children(pending)
+            .children(head)
             .child(lines)
             .when(open, |foot| foot.child(extra))
     }
@@ -144,7 +148,7 @@ impl Kagan {
                     .ghost()
                     .max_w(px(INSTALL_MAX))
                     .tooltip(install.clone())
-                    .label(install)
+                    .child(crate::design::control_label(install, cx))
                     .text_color(cx.theme().muted_foreground)
                     .track_focus(focus)
                     .on_click(cx.listener(|this, _, window, cx| this.manage_plugins(window, cx))),
@@ -193,9 +197,9 @@ fn update_part(focus: &FocusHandle, cx: &Context<Kagan>) -> Option<AnyElement> {
             Button::new("activity-update-button")
                 .small()
                 .ghost()
-                .label(label)
                 .tooltip("Update options")
                 .text_color(cx.theme().muted_foreground)
+                .child(crate::design::control_label(label, cx))
                 .track_focus(focus)
                 .dropdown_menu(|menu, _, cx| update::menu_items(menu, cx)),
         )

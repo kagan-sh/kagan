@@ -693,7 +693,13 @@ impl Page {
                                 .text_color(cx.theme().muted_foreground)
                                 .child(name),
                         )
-                        .child(div().flex_1().min_w_0().bg(cx.theme().sidebar).child(row)),
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .bg(crate::design::sky(cx))
+                                .child(row),
+                        ),
                 )
                 .into_any_element()
             })

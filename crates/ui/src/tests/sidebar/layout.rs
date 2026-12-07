@@ -6,12 +6,11 @@ use kg_core::Workspace;
 use kg_domain::{DropSide, InteractionOption, Op, OpError, OpResult, PreferenceOp, ThreadOp, UiOp};
 use serde_json::{Value, json};
 
-use crate::kagan::ToggleRightSidebar;
 use crate::kagan::changes::POLL;
 use crate::tests::kagan::{
-    add_project, chord, click, drag_to, focused_of, hover_to, label, open, present, press,
-    press_key, release, repo_thread, run_child, run_program, run_shell, selected_of,
-    set_preference, show_panels, shown, shows, thread_record, value_of, wait_until,
+    add_project, chord, click, drag_to, filled_with, focused_of, hover_to, label, open, present,
+    press, press_key, release, repo_thread, run_child, run_program, run_shell, selected_of,
+    set_preference, show_panels, shown, shows, shows_within, thread_record, value_of, wait_until,
 };
 
 fn saved(cx: &mut TestAppContext, key: &str) -> Value {
@@ -90,6 +89,43 @@ fn the_waiting_toggle_opens_questions(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_banner_names_the_thread_and_keeps_the_key_for_hover(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown = run_shell(cx);
+    let other = run_shell(cx);
+    click(cx, window, &format!("thread-{}", shown.0));
+    let _asked = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: other.clone(),
+                title: "Still there?".into(),
+                options: vec![
+                    InteractionOption {
+                        id: "yes".into(),
+                        label: "Yes".into(),
+                        description: None,
+                        role: None,
+                    },
+                    InteractionOption {
+                        id: "no".into(),
+                        label: "No".into(),
+                        description: None,
+                        role: None,
+                    },
+                ],
+                fields: None,
+                other: false,
+                describe: Vec::new(),
+            }),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "activity-needs"));
+    assert_eq!(label(cx, window, "rail-waiting"), "1 waiting");
+}
+
+#[gpui_kit::test]
 fn hidden_panels_say_the_shown_thread_has_changes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
@@ -106,7 +142,11 @@ fn hidden_panels_say_the_shown_thread_has_changes(cx: &mut TestAppContext) {
         Some("1 changed"),
         "a count names its meaning"
     );
-    cx.dispatch_action(window, ToggleRightSidebar);
+    click(cx, window, "right-sidebar-changes");
+    assert!(
+        shows(cx, window, "right-overlay-panel"),
+        "the chip is the door"
+    );
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
         Some("shown")
@@ -472,7 +512,7 @@ fn a_closed_right_sidebar_reopens_its_column_when_the_window_is_wide(cx: &mut Te
     assert!(!shows(cx, window, "right-overlay-panel"));
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
-        Some("hidden, 1 waiting")
+        Some("hidden")
     );
 }
 
@@ -519,7 +559,7 @@ fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut 
     assert!(cx.update(|cx| kagan.read(cx).right_open()));
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
-        Some("hidden, 1 waiting")
+        Some("hidden")
     );
     let (center_x, center_width) = span(cx, window, "center").unwrap();
 
@@ -695,37 +735,12 @@ fn a_hidden_sidebar_counts_what_is_waiting_and_refuses_a_synthetic_answer(cx: &m
     click(cx, window, "right-sidebar-toggle");
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
-        Some("hidden, 2 waiting")
+        Some("hidden")
     );
-    assert!(shows(cx, window, "right-sidebar-waiting"));
-    let (button, dot) = cx
-        .update_window(window, |_, window, _| {
-            let place = |name: &str| {
-                let bounds = crate::ui_registry::find(window, &ElementId::Name(name.into()))
-                    .unwrap_or_else(|| panic!("{name}"))
-                    .bounds;
-                (
-                    f32::from(bounds.origin.x),
-                    f32::from(bounds.origin.y),
-                    f32::from(bounds.origin.x + bounds.size.width),
-                    f32::from(bounds.origin.y + bounds.size.height),
-                )
-            };
-            (
-                place("right-sidebar-toggle"),
-                place("right-sidebar-waiting"),
-            )
-        })
-        .unwrap();
-    let count_height = dot.3 - dot.1;
-    assert!(
-        count_height > 8. && dot.2 <= button.0 && dot.3 > button.1 && dot.1 < button.3,
-        "count {dot:?} sits beside the toggle {button:?}"
-    );
+    assert!(!shows(cx, window, "right-sidebar-waiting"));
     assert!(!shows(cx, window, "needs-you"));
     click(cx, window, "right-sidebar-toggle");
     assert!(shows(cx, window, "needs-you"));
-    assert!(!shows(cx, window, "right-sidebar-waiting"));
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
         Some("shown")
@@ -1729,15 +1744,47 @@ fn a_selected_project_row_is_one_fill_across_the_row(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_list_rows_end_before_the_scroll_gutter(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    for _ in 0..40 {
+    let first = run_program(cx, "true");
+    for _ in 1..40 {
         run_program(cx, "true");
     }
     cx.run_until_parked();
-    let (pane_x, pane_width) = span(cx, window, "sidebar-pane").expect("the list");
-    let (rows_x, rows_width) = span(cx, window, "threads-rows").expect("the rows");
+    let (row_x, row_width) =
+        span(cx, window, &format!("thread-{}", first.0)).expect("the first row");
+    let (strip_x, _) = span(cx, window, "threads-scroll-strip").expect("the scroll gutter");
     assert!(
-        rows_x + rows_width <= pane_x + pane_width - 5.5,
-        "the rows end {} before the pane's right edge",
-        pane_x + pane_width - rows_x - rows_width
+        row_x + row_width <= strip_x + 0.5,
+        "the row ends at {} past the gutter's left edge {strip_x}",
+        row_x + row_width
     );
+}
+
+#[gpui_kit::test]
+fn a_thread_row_at_rest_keeps_the_sky(cx: &mut TestAppContext) {
+    use gpui_kit::component::ActiveTheme as _;
+    let (_kagan, window, _data) = open(cx);
+    let id = run_program(cx, "true");
+    cx.run_until_parked();
+    let surface = cx.update(|cx| cx.theme().sidebar);
+    assert!(
+        !filled_with(cx, window, &format!("thread-{}", id.0), surface),
+        "the row paints the surface under the sky"
+    );
+}
+
+#[gpui_kit::test]
+fn list_options_moves_from_the_top_row_to_the_foot(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    assert!(shows_within(
+        cx,
+        window,
+        "sidebar-list-options",
+        "sidebar-foot"
+    ));
+    assert!(!shows_within(
+        cx,
+        window,
+        "sidebar-list-options",
+        "sidebar-top"
+    ));
 }

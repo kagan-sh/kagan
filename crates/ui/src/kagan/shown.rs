@@ -325,7 +325,7 @@ impl Kagan {
                 .min_w_0()
                 .text_ellipsis()
                 .type_body(cx)
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .child(thread.title.clone());
             if thread.notify != ThreadNotify::Muted {
                 return title.into_any_element();

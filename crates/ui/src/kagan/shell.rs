@@ -1,6 +1,7 @@
 //! The window's own frame: one lifted page beside the list, and the drag strip over the sky.
 
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -120,7 +121,6 @@ impl Kagan {
     fn drawer_doors(&self, changed: usize, cx: &mut Context<Self>) -> AnyElement {
         let open = self.right_drawn();
         let nothing = !open && !self.has_right_content(cx);
-        let waiting = self.waiting_count(cx);
         let name: SharedString = if open {
             "Hide panels".into()
         } else {
@@ -128,8 +128,6 @@ impl Kagan {
         };
         let value: SharedString = if open {
             "shown".into()
-        } else if waiting > 0 {
-            format!("hidden, {waiting} waiting").into()
         } else if changed > 0 {
             format!("hidden, {changed} changed").into()
         } else {
@@ -138,59 +136,66 @@ impl Kagan {
         let tip = if nothing {
             "Open a thread to see its changes, or wait for a question."
         } else if changed > 0 && !open {
-            "This thread has changed files. Show panels to see them."
+            "This thread has changed files. Show panels  ⌘⌥B."
         } else {
             "Panels  ⌘⌥B"
         };
-        let count = (changed > 0 && !open).then(|| {
-            div()
-                .id("right-sidebar-changes")
-                .ui_observe_as(Facts::label("Changed files", format!("{changed} changed")))
-                .type_caption(cx)
-                .text_color(cx.theme().muted_foreground)
-                .child(format!("{changed} changed"))
+        let facts = Facts {
+            role: Role::Button,
+            name,
+            value: Some(value),
+            disabled: self.in_settings() || nothing,
+            selected: Some(open),
+            focus: Some(self.right.toggle_focus.clone()),
+            hint: Some(tip.into()),
+        };
+        let dispatch = cx.listener(|_, _: &gpui_kit::ClickEvent, window, cx| {
+            window.dispatch_action(Box::new(ToggleRightSidebar), cx);
         });
-        h_flex()
-            .id("right-sidebar-row")
-            .flex_shrink_0()
-            .items_center()
-            .gap(px(space(SpaceStep::Xs, cx)))
-            .children((waiting > 0 && !open).then(|| {
-                div()
-                    .id("right-sidebar-waiting")
-                    .ui_container()
-                    .type_caption(cx)
-                    .text_color(crate::theme::Tone::Needs.color(cx))
-                    .child(waiting.to_string())
-            }))
-            .children(count)
-            .child(
-                div()
-                    .id("right-sidebar-toggle")
-                    .ui_observe_as(Facts {
-                        role: Role::Button,
-                        name,
-                        value: Some(value),
-                        disabled: self.in_settings() || nothing,
-                        selected: Some(open),
-                        focus: Some(self.right.toggle_focus.clone()),
-                        hint: Some(tip.into()),
-                    })
-                    .child(
-                        design::IconButton::new(
-                            "right-sidebar-toggle-button",
-                            IconName::PanelRight,
-                            "Panels",
-                        )
+        if changed > 0 && !open {
+            // The count is the door: one look for the one action, and the icon stays for a
+            // thread with nothing to show.
+            return div()
+                .id("right-sidebar-toggle")
+                .ui_observe_as(facts)
+                .flex_shrink_0()
+                .child(
+                    gpui_kit::component::button::Button::new("right-sidebar-toggle-button")
+                        .ghost()
+                        .h(px(crate::design::fixed::CHIP_HEIGHT))
+                        .px(px(space(SpaceStep::Sm, cx)))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .track_focus(&self.right.toggle_focus)
                         .tooltip(tip)
-                        .selected(open)
-                        .focus(&self.right.toggle_focus)
-                        .on_click(cx.listener(
-                            |_, _: &gpui_kit::ClickEvent, window, cx| {
-                                window.dispatch_action(Box::new(ToggleRightSidebar), cx);
-                            },
-                        )),
-                    ),
+                        .child(
+                            div()
+                                .id("right-sidebar-changes")
+                                .ui_observe_as(Facts::label(
+                                    "Changed files",
+                                    format!("{changed} changed"),
+                                ))
+                                .type_caption(cx)
+                                .child(format!("{changed} changed")),
+                        )
+                        .on_click(dispatch),
+                )
+                .into_any_element();
+        }
+        div()
+            .id("right-sidebar-toggle")
+            .ui_observe_as(facts)
+            .child(
+                design::IconButton::new(
+                    "right-sidebar-toggle-button",
+                    IconName::PanelRight,
+                    "Panels",
+                )
+                .tooltip(tip)
+                .selected(open)
+                .focus(&self.right.toggle_focus)
+                .on_click(dispatch),
             )
             .into_any_element()
     }
@@ -221,7 +226,7 @@ impl Kagan {
         }
     }
 
-    /// The one calm line at the top of the list while a thread needs the person.
+    /// The one calm banner at the top of the list while a thread needs the person.
     pub(super) fn needs_banner(&self, cx: &App) -> Option<AnyElement> {
         let shown = self.shown_thread(cx);
         let questions = self.questions.read(cx);
@@ -240,39 +245,18 @@ impl Kagan {
             .then(|| format!("Go to the next thread that needs you ({keys})").into());
         let amber = crate::theme::Tone::Needs.color(cx);
         Some(
-            div()
+            v_flex()
                 .id("activity-needs")
+                .group("needs-banner")
                 .w_full()
                 .flex_none()
                 .mb(px(space(SpaceStep::Sm, cx)))
                 .px(px(space(SpaceStep::Sm, cx)))
                 .py(px(space(SpaceStep::Xs, cx)))
+                .gap(px(crate::design::fixed::GAP_TIGHT))
                 .rounded(px(radius(cx)))
                 .bg(amber.opacity(0.11))
                 .text_color(cx.theme().foreground)
-                .type_body(cx)
-                .flex()
-                .items_center()
-                .gap(px(space(SpaceStep::Sm, cx)))
-                .child(
-                    div()
-                        .id("rail-waiting")
-                        .aria_label(format!("{count} waiting"))
-                        .flex_none()
-                        .type_caption(cx)
-                        .text_color(amber)
-                        .child(format!("{count} waiting")),
-                )
-                .child(div().flex_1().min_w_0().text_ellipsis().child(next))
-                .when(!keys.is_empty(), |row| {
-                    row.child(
-                        div()
-                            .flex_none()
-                            .type_caption(cx)
-                            .text_color(cx.theme().muted_foreground)
-                            .child(keys),
-                    )
-                })
                 .on_click(|_, window, cx| {
                     window.dispatch_action(Box::new(super::navigation::NextThreadNeedingYou), cx);
                 })
@@ -285,6 +269,35 @@ impl Kagan {
                     focus: None,
                     hint,
                 })
+                .child(div().min_w_0().text_ellipsis().type_body(cx).child(next))
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap(px(space(SpaceStep::Sm, cx)))
+                        .child(
+                            div()
+                                .id("rail-waiting")
+                                .ui_container()
+                                .aria_label(format!("{count} waiting"))
+                                .type_caption(cx)
+                                .text_color(amber)
+                                .child(format!("{count} waiting")),
+                        )
+                        .child(div().flex_1())
+                        .when(!keys.is_empty(), |row| {
+                            row.child(
+                                div()
+                                    .id("needs-key")
+                                    .ui_container()
+                                    .flex_none()
+                                    .type_caption(cx)
+                                    .text_color(cx.theme().muted_foreground)
+                                    .invisible()
+                                    .group_hover("needs-banner", gpui_kit::Styled::visible)
+                                    .child(keys),
+                            )
+                        }),
+                )
                 .into_any_element(),
         )
     }
@@ -338,6 +351,7 @@ pub(super) fn page_frame(
         .pt(px(space(SpaceStep::Sm, cx)))
         .pr(px(space(SpaceStep::Sm, cx)))
         .pb(px(space(SpaceStep::Sm, cx)))
+        .pl(px(space(SpaceStep::Sm, cx)))
         .child(
             div()
                 .id("page-surface")

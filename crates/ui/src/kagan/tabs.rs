@@ -475,7 +475,7 @@ pub(super) fn tab(
         .small()
         .ghost()
         .selected(selected)
-        .label(label.clone())
+        .child(crate::design::control_label(label.clone(), cx))
         .when(focus.is_some(), |button| button.tab_stop(false))
         .on_click(cx.listener(move |this, _, window, cx| on_select(this, window, cx)));
     let close = close.map(|(close_id, close)| {

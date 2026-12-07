@@ -127,6 +127,7 @@ pub(in crate::kagan) fn foot(
                 .children(tools)
                 .children(pages)
                 .child(manage_row(manage_focus, cx))
+                .child(super::menu::button(sidebar, cx))
                 .child(gear(shows.in_settings, window, cx)),
         )
         .into_any_element()

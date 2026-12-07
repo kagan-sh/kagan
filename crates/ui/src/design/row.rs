@@ -66,7 +66,7 @@ impl Row {
     pub(crate) fn build(self, cx: &App) -> gpui_kit::Stateful<Div> {
         let height = row_height(cx);
         let pad = space(SpaceStep::Sm, cx);
-        let base = cx.theme().sidebar;
+        let base = crate::theme::sky(cx);
         let hover = cx.theme().list_hover;
         let fill = if self.selected {
             cx.theme().sidebar_accent

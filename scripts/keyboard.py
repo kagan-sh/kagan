@@ -604,15 +604,15 @@ class Harness:
             )
 
     def drawer(self) -> None:
-        self.app.key("cmd-alt-b")
-        try:
+        state = self.app.snapshot().value("right-sidebar-toggle") or ""
+        if state.startswith("shown"):
+            self.app.key("cmd-alt-b")
             self.app.wait(
-                lambda snap: snap.one("right-sidebar") is not None,
-                "the drawer",
-                timeout=3.0,
+                lambda snap: snap.one("right-sidebar") is None,
+                "the drawer to close before it is opened",
             )
-        except TaskFailed as reason:
-            raise GapOpen(f"the drawer did not open for this scenario ({reason})") from None
+        self.app.key("cmd-alt-b")
+        self.app.wait(lambda snap: snap.one("right-sidebar") is not None, "the drawer")
         for _ in range(4):
             self.app.key("f6")
             focused = self.app.snapshot().focused()

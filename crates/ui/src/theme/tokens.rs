@@ -23,10 +23,10 @@ pub(crate) mod fixed {
     pub(crate) const HEADER_HEIGHT: f32 = 36.;
     /// One slice of a page corner's mask.
     pub(crate) const CORNER_STEP: f32 = 0.5;
+    /// A quiet header chip, such as `N changed`.
+    pub(crate) const CHIP_HEIGHT: f32 = 22.;
     /// The thread list's right gutter, so its rows end clear of the scroll thumb.
     pub(crate) const SCROLL_GUTTER: f32 = 6.;
-    /// The scrollbar's track width, as the kit lays it out.
-    pub(crate) const SCROLL_TRACK: f32 = 16.;
     /// The thread list's scroll thumb, a hairline at rest.
     pub(crate) const SCROLL_THUMB: f32 = 2.;
     /// The thumb while the pointer is on it or it is dragged.
