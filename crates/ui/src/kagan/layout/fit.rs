@@ -157,12 +157,12 @@ impl Kagan {
     }
 
     pub(in crate::kagan) fn fit_to_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let changed = self.viewport != window.viewport_size().width;
         // A drag is the person choosing a width. A restore while one runs takes the choice back
         // and resizes the panel, which finishes the drag, so the drag could never narrow it.
         if self.columns.read(cx).is_resizing() {
             return;
         }
+        let changed = self.viewport != window.viewport_size().width;
         self.viewport = window.viewport_size().width;
         if self.desired_panes(cx) != self.panes {
             cx.defer_in(window, |this, window, cx| {
