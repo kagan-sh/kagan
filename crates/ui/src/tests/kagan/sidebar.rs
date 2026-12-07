@@ -5,7 +5,7 @@ use gpui_kit::{AppContext as _, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{InteractionOption, Op, ProgramOp, ProjectId, ProjectOp, ThreadOp};
 
-use crate::kagan::{ArchiveThread, TogglePinned, ToggleSidebar};
+use crate::kagan::{ArchiveThread, FocusSidebar, TogglePinned, ToggleSidebar};
 
 use super::terminal::shell;
 use super::{
@@ -345,4 +345,16 @@ fn an_empty_archived_page_says_so_and_keeps_its_search_away(cx: &mut TestAppCont
     wait_until(cx, |cx| {
         focused_of(cx, window, "archived-close") == Some(true)
     });
+
+    // Center focus is the Close the empty page draws, not the search it hides.
+    cx.dispatch_action(window, FocusSidebar);
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "f6");
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "archived-close"), Some(true));
+
+    // Escape closes from the Close, as it did from the search before the list emptied.
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "archived-title"), "Escape did not close");
 }

@@ -2,7 +2,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    chord, click, focused_name, focused_of, grid_text, label, open, scroll_form_to_end,
+    chord, click, focused_name, focused_of, grid_text, label, open, present, scroll_form_to_end,
     selected_of, shell, shows, wait_for_screen, wait_until,
 };
 use kg_domain::{Op, SkillOp};
@@ -548,4 +548,31 @@ fn build_skill_saves_in_the_project_when_the_person_picks_it(cx: &mut TestAppCon
     click(cx, window, "skills-build");
     wait_until(cx, |cx| grid_text(cx, &kagan).contains("prj_kagan"));
     assert!(grid_text(cx, &kagan).contains("--project"));
+}
+
+#[gpui_kit::test]
+fn the_header_close_leaves_the_skills_page(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    show_skills(cx, &kagan, window);
+    assert!(shows(cx, window, "skills-title"), "the page did not open");
+    click(cx, window, "skills-close");
+    cx.run_until_parked();
+    assert!(!present(cx, window, "skills-title"), "Close did not leave");
+}
+
+#[gpui_kit::test]
+fn the_header_close_leaves_the_skills_page_from_the_keyboard(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    show_skills(cx, &kagan, window);
+    cx.simulate_keystrokes(window, "shift-tab");
+    cx.run_until_parked();
+    assert_eq!(
+        focused_of(cx, window, "skills-close"),
+        Some(true),
+        "Shift-Tab did not reach the Skills close"
+    );
+    assert!(shows(cx, window, "skills-title"), "the page did not open");
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert!(!present(cx, window, "skills-title"), "Enter did not leave");
 }

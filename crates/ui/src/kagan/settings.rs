@@ -68,13 +68,9 @@ pub(super) const CONTEXT: &str = "KaganSettings";
 pub(super) const ITEM: &str = "SettingsItem";
 const CONTEXT_SECTIONS: &str = "SettingsSections";
 
-const CLOSE: &str = "SettingsClose";
-
 pub(crate) fn bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("escape", CloseSettings, Some(CONTEXT)),
-        KeyBinding::new("enter", CloseSettings, Some(CLOSE)),
-        KeyBinding::new("space", CloseSettings, Some(CLOSE)),
         KeyBinding::new("enter", ActivateItem, Some(ITEM)),
         KeyBinding::new("space", ActivateItem, Some(ITEM)),
         KeyBinding::new("down", NextItem, Some(ITEM)),

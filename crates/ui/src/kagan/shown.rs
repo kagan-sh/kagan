@@ -19,8 +19,8 @@ use super::controls::{
     bound_keys, control, dispatch, menu_item, menu_popup, reported, state_mark, tip,
 };
 use super::{
-    AddProject, FocusSidebar, Kagan, NewThread, RenameThread, SaveDiagnostics, StartAgain,
-    StopThread, ThreadActions,
+    AddProject, Kagan, NewThread, RenameThread, SaveDiagnostics, StartAgain, StopThread,
+    ThreadActions,
 };
 use crate::design::Empty;
 use crate::terminal::TerminalView;
@@ -481,7 +481,7 @@ impl Kagan {
     ) -> AnyElement {
         let id = view.read(cx).thread().clone();
         let Some(thread) = self.record(&id, cx).cloned() else {
-            return Self::missing_thread(cx);
+            return Self::missing_thread();
         };
         let archived = thread.archived_at.is_some();
         let live = thread.status.running();
@@ -504,7 +504,7 @@ impl Kagan {
     ) -> AnyElement {
         let id = view.read(cx).thread().clone();
         if self.record(&id, cx).is_none() {
-            return Self::missing_thread(cx);
+            return Self::missing_thread();
         }
         let strip = self.render_strip(cx);
         let body = self.replaced_body(kg_domain::Slot::Chat, window, cx);
@@ -582,27 +582,13 @@ impl Kagan {
             .into_any_element()
     }
 
-    fn missing_thread(cx: &mut Context<Self>) -> AnyElement {
-        let back = Button::new("back-to-threads-button")
-            .small()
-            .outline()
-            .label("Back to threads")
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.show_work(super::Shown::Nothing, window, cx);
-                this.focus_sidebar(&FocusSidebar, window, cx);
-                cx.notify();
-            }));
+    fn missing_thread() -> AnyElement {
         Empty::new(
             "thread-missing",
             "This thread is gone.",
             "Its folder or thread file was removed.",
             gpui_kit::assets::IconName::FileX,
         )
-        .action(control(
-            "back-to-threads",
-            Facts::button("Back to threads"),
-            back,
-        ))
         .into_any_element()
     }
 }

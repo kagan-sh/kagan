@@ -11,7 +11,7 @@ use gpui_kit::{
     Window, div, px,
 };
 
-use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
+use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -32,6 +32,7 @@ pub(crate) struct PageHeader {
 pub(crate) struct PageClose {
     id: &'static str,
     focus: FocusHandle,
+    context: Option<&'static str>,
     handler: Handler,
 }
 
@@ -60,6 +61,7 @@ impl PageClose {
         Self {
             id,
             focus,
+            context: None,
             handler: Handler::Action(Box::new(action)),
         }
     }
@@ -72,12 +74,25 @@ impl PageClose {
         Self {
             id,
             focus,
+            context: None,
             handler: Handler::Run(Box::new(run)),
         }
     }
 
+    // The Close's own key context, so a page can bind Escape there when the page's Escape path
+    // belongs to an input the empty state hides.
+    pub(crate) fn context(mut self, context: &'static str) -> Self {
+        self.context = Some(context);
+        self
+    }
+
     fn element(self) -> AnyElement {
-        let Self { id, focus, handler } = self;
+        let Self {
+            id,
+            focus,
+            context,
+            handler,
+        } = self;
         let handler = std::rc::Rc::new(handler);
         let clicked = handler.clone();
         let control = focus.clone();
@@ -85,6 +100,7 @@ impl PageClose {
         let keys = handler;
         div()
             .id(id)
+            .when_some(context, gpui_kit::InteractiveElement::key_context)
             .occlude()
             .ui_report_as(Facts {
                 focus: Some(focus.clone()),
@@ -99,8 +115,11 @@ impl PageClose {
                     .tooltip(CLOSE_TIP)
                     .track_focus(&focus)
                     .tab_stop(true)
-                    // The kit's own Enter path needs the element's exact focus at prepaint, which
-                    // a page's own Tab walk moves past; the keys are taken here once, for both.
+                    // The kit's key-up activation needs the element's exact focus at prepaint,
+                    // which a page's own Tab walk moves past, so Enter and Space are taken here.
+                    // Its key-down listener has already recorded the press: what stops a second
+                    // click is the close redrawing its page away before key-up removes this
+                    // element, so a close action that does not notify would fire twice.
                     .on_key_down(move |event, window, cx| {
                         let stroke = &event.keystroke;
                         if stroke.modifiers.modified()
@@ -236,7 +255,11 @@ impl RenderOnce for Empty {
             .justify_center()
             .gap_sm(cx)
             .py(px(space(SpaceStep::Xl, cx)))
-            .child(Icon::new(self.mark).size(px(40.)).text_color(muted))
+            .child(
+                Icon::new(self.mark)
+                    .size(px(fixed::EMPTY_MARK))
+                    .text_color(muted),
+            )
             .child(
                 div()
                     .type_body(cx)
@@ -252,7 +275,7 @@ impl RenderOnce for Empty {
                     .type_small(cx)
                     .text_color(muted)
                     .text_center()
-                    .max_w(px(360.))
+                    .max_w(px(fixed::EMPTY_LINE))
                     .child(self.line),
             )
             .children(self.action)

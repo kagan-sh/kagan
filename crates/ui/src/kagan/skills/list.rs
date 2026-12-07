@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 use kg_domain::{Skill, SkillSource, SkillTemplate};
 
-use super::{Back, New, Page, Save, Sort};
+use super::{LeaveSkills, New, Page, Save, Sort};
 use crate::design::{Empty, PageClose, PageHeader};
 use crate::kagan::controls::{hint, note, reported};
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
@@ -95,12 +95,15 @@ pub(super) fn render(page: &Page, window: &mut Window, cx: &mut Context<Page>) -
 
 fn header(window: &mut Window, cx: &mut Context<Page>) -> impl IntoElement {
     let close = crate::kagan::tab_stop(window, cx, "skills-close-focus");
+    let page = cx.entity().downgrade();
     PageHeader::new("skills-title", "Skills")
         .subtitle(
             "The skills kagan gives every agent: built into kagan, from plugins, and the ones you \
              wrote. A thread gets this same list.",
         )
-        .close(PageClose::action("skills-close", close, Back))
+        .close(PageClose::run("skills-close", close, move |_, cx| {
+            _ = page.update(cx, |_, cx| cx.emit(LeaveSkills));
+        }))
 }
 
 const FILTERS: [Option<SkillSource>; 5] = [

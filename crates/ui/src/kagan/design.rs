@@ -426,6 +426,8 @@ impl Page {
             ("bar-height", fixed::BAR_HEIGHT),
             ("traffic-light-inset", fixed::TRAFFIC_LIGHT_INSET),
             ("form-control-height", fixed::FORM_CONTROL_HEIGHT),
+            ("empty-mark", fixed::EMPTY_MARK),
+            ("empty-line", fixed::EMPTY_LINE),
         ];
         let mut children: Vec<AnyElement> = sizes
             .into_iter()

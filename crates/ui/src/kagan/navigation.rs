@@ -137,6 +137,10 @@ impl Kagan {
                 self.focus_work(window, cx);
                 true
             }
+            Center::Archived(super::archived::List::Listed(threads)) if threads.is_empty() => {
+                window.focus(&self.archive_close_focus, cx);
+                true
+            }
             Center::Archived(_) => {
                 window.focus(&self.archive_query.focus_handle(cx), cx);
                 true

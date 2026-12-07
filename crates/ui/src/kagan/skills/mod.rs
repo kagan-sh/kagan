@@ -10,7 +10,7 @@ use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProjectId, Skill, SkillOp, SkillSource, SkillTemplate};
 
 use super::Kagan;
-use super::screen::Center;
+use super::screen::{Center, FocusReturn};
 
 mod detail;
 mod list;
@@ -74,6 +74,7 @@ pub(in crate::kagan) struct Open {
     pub(super) page: Entity<Page>,
     _fork: Subscription,
     _build: Subscription,
+    _leave: Subscription,
 }
 
 pub(crate) struct ForkSkill {
@@ -86,8 +87,12 @@ pub(crate) struct BuildSkill {
     prompt: String,
 }
 
+/// The page's header Close: leaving the page is not one of `back`'s layers.
+pub(crate) struct LeaveSkills;
+
 impl EventEmitter<ForkSkill> for Page {}
 impl EventEmitter<BuildSkill> for Page {}
+impl EventEmitter<LeaveSkills> for Page {}
 
 pub(super) struct Shown {
     skill: Skill,
@@ -486,17 +491,30 @@ impl Kagan {
                 this.build_skill(request, window, cx);
             },
         );
+        let leave = cx.subscribe_in(&page, window, |this, _, _: &LeaveSkills, window, cx| {
+            this.leave_skills(window, cx);
+        });
         let focus = page.read(cx).search_focus(cx);
         self.open_center(
             Center::Skills(Open {
                 page,
                 _fork: fork,
                 _build: build,
+                _leave: leave,
             }),
             window,
             cx,
         );
         window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    pub(in crate::kagan) fn leave_skills(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.shows_skills() {
+            return;
+        }
+        self.screen.close();
+        self.return_focus(FocusReturn::Center, window, cx);
         cx.notify();
     }
 }

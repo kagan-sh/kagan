@@ -382,17 +382,21 @@ impl Kagan {
             .into_any_element();
         }
         if self.changes.files.is_empty() {
-            let title = match self.changes.scope {
-                DiffScope::Uncommitted => "No uncommitted changes in this worktree.",
-                DiffScope::Branch | DiffScope::Commit => "No changes on this branch.",
+            let (title, line) = match self.changes.scope {
+                DiffScope::Uncommitted => (
+                    "No uncommitted changes in this worktree.",
+                    "Edit a file to review it here.",
+                ),
+                DiffScope::Branch => (
+                    "No changes on this branch.",
+                    "Commit a change, or switch to Uncommitted to review edits.",
+                ),
+                DiffScope::Commit => (
+                    "No changes in this commit.",
+                    "Pick another commit to review.",
+                ),
             };
-            return Empty::new(
-                "changes-empty",
-                title,
-                "Edit a file to review it here.",
-                IconName::FileDiff,
-            )
-            .into_any_element();
+            return Empty::new("changes-empty", title, line, IconName::FileDiff).into_any_element();
         }
         let added: u32 = self.changes.files.iter().map(|file| file.added).sum();
         let removed: u32 = self.changes.files.iter().map(|file| file.removed).sum();

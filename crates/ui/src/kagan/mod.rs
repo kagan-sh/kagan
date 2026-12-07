@@ -198,6 +198,7 @@ pub(crate) struct Kagan {
     focus: FocusHandle,
     center_focus: FocusHandle,
     surface_close_focus: FocusHandle,
+    archive_close_focus: FocusHandle,
     slots: surface::SlotState,
     typing: bool,
     quiet: Task<()>,
