@@ -4,6 +4,7 @@ use kg_domain::{EventKind, Order, Role, Timestamp, TurnOutcome};
 use serde_json::json;
 
 use super::{id, store, thread};
+use crate::OpenTurn;
 use crate::store::SeqRange;
 
 #[test]
@@ -138,6 +139,72 @@ fn events_number_per_thread_and_read_back() {
             .unwrap(),
         all[1..]
     );
+}
+
+#[test]
+fn an_event_moves_the_threads_updated_at_and_never_back() {
+    let mut store = store();
+    store.put_thread(&thread("thr_1", 1)).unwrap();
+    store
+        .append_events(&id("thr_1"), Timestamp(40), [EventKind::Idle])
+        .unwrap();
+    assert_eq!(
+        store.thread(&id("thr_1")).unwrap().unwrap().updated_at,
+        Timestamp(40)
+    );
+    store
+        .append_events(&id("thr_1"), Timestamp(30), [EventKind::Idle])
+        .unwrap();
+    assert_eq!(
+        store.thread(&id("thr_1")).unwrap().unwrap().updated_at,
+        Timestamp(40),
+        "an event older than the last one moves nothing"
+    );
+}
+
+#[test]
+fn open_turn_is_the_turn_no_end_follows_with_its_unfinished_calls() {
+    let mut store = store();
+    let thread = thread("thr_1", 1);
+    store.put_thread(&thread).unwrap();
+    assert_eq!(store.open_turn(&thread.id).unwrap(), None);
+    let call = |id: &str, status: kg_domain::ToolStatus| {
+        EventKind::Tool(kg_domain::ToolCall {
+            id: id.into(),
+            status: Some(status),
+            ..Default::default()
+        })
+    };
+    store
+        .append_events(
+            &thread.id,
+            Timestamp(1),
+            [
+                EventKind::TurnStarted,
+                call("one", kg_domain::ToolStatus::Completed),
+                call("two", kg_domain::ToolStatus::InProgress),
+                call("three", kg_domain::ToolStatus::Pending),
+            ],
+        )
+        .unwrap();
+    assert_eq!(
+        store.open_turn(&thread.id).unwrap(),
+        Some(OpenTurn {
+            last_at: Timestamp(1),
+            calls: vec!["three".to_owned(), "two".to_owned()],
+        })
+    );
+    store
+        .append_events(
+            &thread.id,
+            Timestamp(2),
+            [EventKind::TurnEnded {
+                outcome: TurnOutcome::Completed,
+                error: None,
+            }],
+        )
+        .unwrap();
+    assert_eq!(store.open_turn(&thread.id).unwrap(), None);
 }
 
 #[test]

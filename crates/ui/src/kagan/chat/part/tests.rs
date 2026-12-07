@@ -80,6 +80,30 @@ fn a_single_finished_read_stays_a_row() {
 }
 
 #[test]
+fn an_interrupted_call_settles_where_the_thread_was_last_seen() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&call(1, "t1", ToolKind::Read, ToolStatus::InProgress, None));
+    transcript.absorb(&call(
+        2,
+        "t1",
+        ToolKind::Read,
+        ToolStatus::Interrupted,
+        None,
+    ));
+    let RowKind::Work(tool) = &transcript.rows[0].kind else {
+        panic!("the interrupted call");
+    };
+    assert_eq!(tool.stage(), ToolStage::Settled);
+    assert!(!tool.failed(), "an interruption is not the tool's failure");
+    assert!(!tool.folds(), "an interrupted call stays a row");
+    assert_eq!(
+        tool.span(Some(Timestamp(9_000))),
+        Some(Duration::from_secs(1)),
+        "the row keeps its own end, not the frame's clock"
+    );
+}
+
+#[test]
 fn a_delta_after_the_permission_request_folds_into_its_row() {
     let mut transcript = Transcript::default();
     let approval = PendingInteractionId("pn_1".into());

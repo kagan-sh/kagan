@@ -1,4 +1,6 @@
-use kg_domain::{Event, EventKind, Order, ProjectId, ThreadId, ThreadOption, Timestamp};
+use kg_domain::{
+    Event, EventKind, Order, ProjectId, ThreadId, ThreadOption, Timestamp, ToolStatus,
+};
 use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
 
 use crate::Result;
@@ -35,6 +37,15 @@ impl SeqRange {
             before: Some(seq),
         }
     }
+}
+
+/// A turn no `turn.ended` follows: when the thread was last seen, and the calls still open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenTurn {
+    /// The time of the thread's newest event.
+    pub last_at: Timestamp,
+    /// The ids of the calls whose newest `tool` event leaves them pending or in progress.
+    pub calls: Vec<String>,
 }
 
 impl super::Store {
@@ -150,6 +161,52 @@ impl super::Store {
         Ok(events)
     }
 
+    /// The turn no `turn.ended` follows, with the calls it left open; `None` when it ended.
+    /// A quit writes neither the turn's end nor the end of its calls, so the next open closes
+    /// them.
+    pub fn open_turn(&self, thread_id: &ThreadId) -> Result<Option<OpenTurn>> {
+        let newest = |kind: Option<&str>| -> Result<Option<Event>> {
+            Ok(self
+                .events(thread_id, SeqRange::ALL, Some(1), Order::Desc, kind)?
+                .into_iter()
+                .next())
+        };
+        let Some(last) = newest(None)? else {
+            return Ok(None);
+        };
+        let Some(start) = newest(Some("turn.started"))? else {
+            return Ok(None);
+        };
+        if newest(Some("turn.ended"))?.is_some_and(|end| end.seq > start.seq) {
+            return Ok(None);
+        }
+        let mut statuses = std::collections::BTreeMap::new();
+        for event in self.events(
+            thread_id,
+            SeqRange::after(start.seq),
+            None,
+            Order::Asc,
+            Some("tool"),
+        )? {
+            if let EventKind::Tool(call) = event.kind
+                && let Some(status) = call.status
+            {
+                statuses.insert(call.id, status);
+            }
+        }
+        let calls = statuses
+            .into_iter()
+            .filter(|(id, status)| {
+                !id.is_empty() && matches!(status, ToolStatus::Pending | ToolStatus::InProgress)
+            })
+            .map(|(id, _)| id)
+            .collect();
+        Ok(Some(OpenTurn {
+            last_at: last.at,
+            calls,
+        }))
+    }
+
     /// Newest ending events of the current run, four at most, newest first.
     /// An ending older than the latest start belongs to the previous run.
     pub fn endings(&self) -> Result<Vec<(ThreadId, Vec<EventKind>)>> {
@@ -231,6 +288,12 @@ pub(super) fn append_events(
         })
         .collect::<Result<_>>()?;
     drop(insert);
+    // A thread's own clock is its log's, so a watcher reading `updatedAt` can see a log that
+    // went quiet without a status change.
+    conn.execute(
+        "UPDATE threads SET updated_at = MAX(updated_at, ?2) WHERE id = ?1",
+        params![Text(thread_id), at.0],
+    )?;
     Ok(events)
 }
 

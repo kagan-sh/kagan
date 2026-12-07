@@ -150,7 +150,7 @@ pub enum EventKind {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolCall {
     #[serde(default)]
@@ -365,6 +365,8 @@ pub enum ToolStatus {
     InProgress,
     Completed,
     Failed,
+    /// The turn ended while the call ran, so no agent can report its end.
+    Interrupted,
 }
 
 /// What a tool call does, as the agent's ACP kind names it.
