@@ -24,7 +24,8 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 110168
+ceiling 110176
+# Cost: the release profile builds fat LTO with one codegen unit, and the app embeds its own Windows manifest: 8 product lines on top of the merged 110168 (110176), all in `crates/kg/build.rs`. Decisions 376 and 377 record them.
 # Cost: the copy-id lane adds 24 product lines on top of the merged 110144 (110168): the `CopyThreadId` action, its shortcut row and binding, the row and title-bar menu item, and the one copy helper with its `Copied` toast. Decision 375 records it.
 # Cost: side-by-side review adds 527 product lines on top of the merged 109617 (110144): the split row pairing, the two-column cell and fold rendering, the toggle's action, Op, preference and key, the canonical-to-drawn row mapping for change, search and cursor scrolling, and the line rendering moved into `review/lines.rs`. Decision 374 records it.
 # Cost: Night Engraving as the fresh default adds 15 product lines on top of the merged 109602 (109617): the shared default id in `kg-domain`, the window's default file and fallback, and the first frame it paints. Decision 373 records it.
@@ -102,3 +103,4 @@ crates/core/src/thread/acp/mod.rs 772
 # Cost: the card selection on top of the time order: product Rust went from main's 108547 to 108556 (+9). Decision 368 records it.
 # Cost: product Rust went from main's 108556 to 108647 (+91) with the chat fixes: one ticker for a transcript's live times, a step's or group's span counted to the workspace clock while it runs wherever the step sits, and the message column that sizes a bubble's words to the bubble. `crates/ui/src/kagan/chat.rs` is listed at 1007 and `crates/ui/src/kagan/chat/part.rs` at 884. Decision 369 records it.
 # Cost: the archive confirm and fast archive on top of main's 108647 (108805, +158). Decision 370 records it.
+# Cost: the Windows start fix adds 8 product lines on top of main (108805): the app's own manifest resource beside its icon. Decision 372 records it.
