@@ -45,10 +45,9 @@ crates/ui/src/kagan/header.rs: 2
 crates/ui/src/kagan/layout.rs: 3
 crates/ui/src/kagan/mod.rs: 1
 crates/ui/src/kagan/needs.rs: 2
-crates/ui/src/kagan/picker.rs: 4
-crates/ui/src/kagan/picker/list.rs: 1
+crates/ui/src/kagan/picker.rs: 3
 crates/ui/src/kagan/picker/mark.rs: 1
-crates/ui/src/kagan/picker/render.rs: 10
+crates/ui/src/kagan/picker/render.rs: 9
 crates/ui/src/kagan/plugin_actions.rs: 1
 crates/ui/src/kagan/preview/render.rs: 10
 crates/ui/src/kagan/replace.rs: 1
@@ -63,7 +62,7 @@ crates/ui/src/kagan/review/tree/mod.rs: 4
 crates/ui/src/kagan/review/tree/view.rs: 13
 crates/ui/src/kagan/right.rs: 1
 crates/ui/src/kagan/right/bar.rs: 6
-crates/ui/src/kagan/settings/appearance.rs: 11
+crates/ui/src/kagan/settings/appearance.rs: 9
 crates/ui/src/kagan/settings/command.rs: 2
 crates/ui/src/kagan/settings/general.rs: 2
 crates/ui/src/kagan/settings/indexes.rs: 3
@@ -85,7 +84,7 @@ crates/ui/src/kagan/skills/detail.rs: 1
 crates/ui/src/kagan/start/build.rs: 2
 crates/ui/src/kagan/start/folder.rs: 3
 crates/ui/src/kagan/start/menu.rs: 6
-crates/ui/src/kagan/start/render.rs: 9
+crates/ui/src/kagan/start/render.rs: 8
 crates/ui/src/kagan/start/setup.rs: 8
 crates/ui/src/kagan/tabs.rs: 1
 crates/ui/src/kagan/toast.rs: 2

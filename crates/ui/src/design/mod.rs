@@ -7,6 +7,7 @@ pub(crate) use crate::theme::{
 };
 
 pub(crate) mod choice;
+mod field;
 mod icon_button;
 mod mark;
 pub(crate) mod note;
@@ -15,6 +16,7 @@ mod page;
 pub(crate) mod popover;
 mod row;
 
+pub(crate) use field::{Field, FieldNote, inline_form, search_field};
 pub(crate) use icon_button::IconButton;
 pub(crate) use mark::Mark;
 pub(crate) use page::{Empty, PageClose, PageHeader};

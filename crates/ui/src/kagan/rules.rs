@@ -15,7 +15,7 @@ use gpui_kit::{
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{INSTRUCTIONS_MAX, InstructionsOp, Op, OpError, OpResult, ProjectId};
 
-use crate::kagan::controls::control;
+use crate::kagan::controls::{control, hint};
 use crate::theme::{SpaceStep, TypeScale as _, space, type_body};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -201,7 +201,7 @@ impl Render for RulesEditor {
         let bytes = text.len();
         let over = bytes.saturating_sub(INSTRUCTIONS_MAX);
         let on_disk = matches!(&self.state, Loaded::Ready { saved } if *saved == text);
-        let can_save = matches!(self.state, Loaded::Ready { .. }) && over == 0;
+        let can_save = matches!(self.state, Loaded::Ready { .. }) && over == 0 && !on_disk;
         let (status, status_color) = if over == 0 {
             (
                 format!("{} of {} bytes", count(bytes), count(INSTRUCTIONS_MAX)),
@@ -270,7 +270,15 @@ impl Render for RulesEditor {
                             .text_color(status_color)
                             .child(status),
                     )
-                    .child(save),
+                    .child(
+                        h_flex()
+                            .gap(px(space(SpaceStep::Sm, cx)))
+                            .items_center()
+                            .children((on_disk && over == 0).then(|| {
+                                hint("agent-rules-reason", "No changes to save.", muted, cx)
+                            }))
+                            .child(save),
+                    ),
             )
             .when_some(self.notice.clone(), |column, notice| {
                 column.child(

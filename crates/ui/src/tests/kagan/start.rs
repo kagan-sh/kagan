@@ -330,6 +330,24 @@ fn a_typed_title_names_the_thread(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_disabled_start_says_why_beside_it(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["codex"]);
+    start_in_plain_folder(cx, window, data.path());
+    click(cx, window, "custom-command-toggle");
+    wait_until(cx, |cx| shows(cx, window, "custom-program"));
+    assert_eq!(disabled(cx, window, "start"), Some(true));
+    assert_eq!(
+        label(cx, window, "start-reason"),
+        "Enter a program to start."
+    );
+    cx.simulate_input(window, "codex");
+    cx.run_until_parked();
+    assert_eq!(disabled(cx, window, "start"), Some(false));
+}
+
 #[gpui_kit::test]
 fn enter_in_the_program_search_starts_exactly_one_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_plain_form(cx);

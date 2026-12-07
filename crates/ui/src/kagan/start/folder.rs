@@ -1,4 +1,4 @@
-use crate::theme::TypeScale as _;
+use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::Button;
@@ -54,6 +54,18 @@ pub(crate) fn short_path(shown: &str) -> String {
     let keep = &parts[parts.len() - 3..];
     format!("…{sep}{}", keep.join(&joiner))
 }
+
+// The field's own name, drawn even while the branches are still being read.
+fn runs_in_caption(cx: &App) -> AnyElement {
+    div()
+        .id("folder-caption")
+        .ui_container()
+        .type_caption(cx)
+        .text_color(cx.theme().muted_foreground)
+        .aria_label("Runs in")
+        .child("Runs in")
+        .into_any_element()
+}
 impl Kagan {
     pub(super) fn render_folder(
         &self,
@@ -69,7 +81,14 @@ impl Kagan {
             return hint("folder", "Runs in your Personal folder.", muted, cx);
         }
         let branches = match &self.start.branches {
-            Branches::Loading => return hint("folder", "Checking the folder…", muted, cx),
+            Branches::Loading => {
+                return v_flex()
+                    .gap(px(space(SpaceStep::Sm, cx)))
+                    .items_start()
+                    .child(runs_in_caption(cx))
+                    .child(hint("folder", "Checking the folder…", muted, cx))
+                    .into_any_element();
+            }
             Branches::Failed(message) => {
                 return v_flex()
                     .gap_2()
@@ -119,15 +138,7 @@ impl Kagan {
         v_flex()
             .gap_2()
             .items_start()
-            .child(
-                div()
-                    .id("folder-caption")
-                    .ui_container()
-                    .type_caption(cx)
-                    .text_color(muted)
-                    .aria_label("Runs in")
-                    .child("Runs in"),
-            )
+            .child(runs_in_caption(cx))
             .child(self.folder_toggles(chosen, window, cx))
             .child(self.branch_control(branches, cx))
             .child(where_hint)

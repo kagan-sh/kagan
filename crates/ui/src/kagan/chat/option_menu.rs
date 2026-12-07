@@ -670,7 +670,6 @@ fn row(
     weak: &WeakEntity<ChatView>,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
     let chosen = value.value == model.value;
     let selected = menu.search.cursor == index;
     let id = format!("chat-option-row-{}-{}", model.id, value.value);
@@ -721,18 +720,9 @@ fn row(
                 .min_w_0()
                 .child(mode::value_line(value, false, &mark, cx)),
         )
-        .when(chosen, |row| {
-            row.child(
-                div()
-                    .id(gpui_kit::ElementId::Name(check.into()))
-                    .ui_observe_as(Facts::label("Chosen", "chosen"))
-                    .child(
-                        gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Check)
-                            .xsmall()
-                            .text_color(muted),
-                    ),
-            )
-        })
+        .child(design::choice::slot(
+            chosen.then(|| design::choice::check(check, cx)),
+        ))
         .ui_observe_as(Facts {
             role: gpui_kit::Role::MenuItem,
             selected: Some(chosen),

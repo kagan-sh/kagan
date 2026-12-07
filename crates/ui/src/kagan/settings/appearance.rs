@@ -1,22 +1,22 @@
 use crate::theme::TypeScale as _;
 
 use gpui_kit::component::ThemeMode;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, rems,
+    Window, div, px, rems,
 };
-use kg_domain::{Appearance, Op, PreferenceOp, ThemeFile, ThemeOp};
+use kg_domain::{Appearance, DEFAULT_THEME, Op, PreferenceOp, ThemeFile, ThemeOp};
 use serde_json::json;
 
 use super::row::{Group, Row, group, row, save};
 use super::{ActivateItem, ITEM, Kagan};
 use crate::design::choice::ChoiceExt as _;
 use crate::kagan::controls::{chosen, control};
-use crate::theme::{CatalogEntry, Density, Source, ThemeState, swatches};
+use crate::theme::{CatalogEntry, Density, Source, SpaceStep, ThemeState, space, swatches};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -64,7 +64,10 @@ pub(super) fn theme_cards(window: &mut Window, cx: &mut App) -> AnyElement {
         danger: theme.danger,
         muted: theme.muted_foreground,
     };
+    let applied = crate::theme::theme_summary(cx).0;
     let mut focused = None;
+    let mut broken = None;
+    let mut broken_in_use = false;
     let mut cards = Vec::new();
     for entry in catalog {
         match &entry.file {
@@ -86,7 +89,14 @@ pub(super) fn theme_cards(window: &mut Window, cx: &mut App) -> AnyElement {
                 };
                 cards.push(theme_card(card, mode, look, window, cx));
             }
-            Err(problem) => cards.push(broken_card(&entry.id, problem, look, cx)),
+            Err(problem) => {
+                let selected = entry.id == in_use;
+                if broken.is_none() || (selected && !broken_in_use) {
+                    broken = Some((entry.clone(), problem.clone()));
+                    broken_in_use = selected;
+                }
+                cards.push(broken_card(&entry.id, problem, look, cx));
+            }
         }
     }
     cx.defer(move |cx| {
@@ -94,7 +104,14 @@ pub(super) fn theme_cards(window: &mut Window, cx: &mut App) -> AnyElement {
             state.follow_focus(focused.as_deref(), cx);
         });
     });
-    let cards = h_flex().gap_3().flex_wrap().justify_end().children(cards);
+    // The grid fills the row, three tiles at a time, so the last row starts on the same spine as
+    // the first instead of hanging at the right edge.
+    let cards = div()
+        .grid()
+        .grid_cols(3)
+        .gap(px(space(SpaceStep::Md, cx)))
+        .w_full()
+        .children(cards);
     let mut column = v_flex().gap_2().child(theme_actions());
     if let Some(error) = error {
         column = column.child(
@@ -107,7 +124,79 @@ pub(super) fn theme_cards(window: &mut Window, cx: &mut App) -> AnyElement {
                 .child(error),
         );
     }
+    if let Some((entry, problem)) = broken {
+        column = column.child(broken_notice(&entry.id, &problem, &applied, look, cx));
+    }
     column.child(cards).into_any_element()
+}
+
+// A theme file that will not load says so once, above the grid: the parser's own words stay in the
+// tooltip, and the two doors beside it are the file and another theme.
+fn broken_notice(
+    id: &str,
+    problem: &str,
+    applied: &str,
+    look: CardLook,
+    cx: &mut App,
+) -> AnyElement {
+    let title = format!("{id} could not be read.");
+    let fallback = format!("Using {applied} until it is fixed.");
+    let tip = problem.to_owned();
+    let mut actions = h_flex().gap_1().justify_end().flex_shrink_0();
+    if let Some(path) = ThemeState::global(cx).read(cx).file_of(id) {
+        let url = url::Url::from_file_path(path).ok();
+        actions = actions.child(control(
+            "theme-open-file",
+            Facts::button("Open the file"),
+            Button::new("button-theme-open-file")
+                .small()
+                .ghost()
+                .label("Open the file")
+                .on_click(move |_, _, cx| {
+                    if let Some(url) = &url {
+                        cx.open_url(url.as_str());
+                    }
+                }),
+        ));
+    }
+    actions = actions.child(control(
+        "theme-choose-another",
+        Facts::button("Choose another theme"),
+        Button::new("button-theme-choose-another")
+            .small()
+            .ghost()
+            .label("Choose another theme")
+            .on_click(move |_, _, cx| save_theme(DEFAULT_THEME.into(), cx)),
+    ));
+    h_flex()
+        .id("theme-broken-notice")
+        .ui_container()
+        .aria_label(title.clone())
+        .tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+        })
+        .w_full()
+        .items_center()
+        .gap(px(space(SpaceStep::Sm, cx)))
+        .p(px(space(SpaceStep::Md, cx)))
+        .rounded(look.radius)
+        .border_1()
+        .border_color(look.line)
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(space(SpaceStep::Xs, cx)))
+                .child(div().type_body(cx).text_color(look.danger).child(title))
+                .child(
+                    div()
+                        .type_caption(cx)
+                        .text_color(look.muted)
+                        .child(fallback),
+                ),
+        )
+        .child(actions)
+        .into_any_element()
 }
 
 pub(super) fn theme_actions() -> impl IntoElement {
@@ -169,9 +258,11 @@ pub(super) fn theme_card(
     };
     let card = v_flex()
         .id(ElementId::Name(format!("theme-card-{id}").into()))
-        .w(rems(7.25))
-        .p_2()
-        .gap_2()
+        .w_full()
+        .h(px(72.))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .py(px(space(SpaceStep::Sm, cx)))
+        .gap(px(space(SpaceStep::Xs, cx)))
         .rounded(look.radius)
         .border_1()
         .border_color(look.line)
@@ -197,6 +288,8 @@ pub(super) fn theme_card(
     let hover_id = id.clone();
     div()
         .id(ElementId::Name(format!("theme-{id}").into()))
+        .w_full()
+        .relative()
         .on_hover(move |hovered, _, cx| {
             ThemeState::global(cx).update(cx, |state, cx| {
                 if *hovered {
@@ -215,38 +308,55 @@ pub(super) fn theme_card(
         .on_action(move |_: &ActivateItem, _, cx| save_theme(activated.clone(), cx))
         .role(Role::Button)
         .aria_label(label)
-        .rounded(look.radius)
-        .border_2()
-        .border_color(if focused { look.ring } else { look.clear })
         .child(card)
+        // The ring is its own frame just outside the tile, so choosing and focusing never read
+        // alike and the tile keeps its 72 points.
+        .children(focused.then(|| {
+            let ring = crate::design::FOCUS_WIDTH;
+            div()
+                .absolute()
+                .top(px(-ring))
+                .left(px(-ring))
+                .right(px(-ring))
+                .bottom(px(-ring))
+                .border_2()
+                .border_color(look.ring)
+                .rounded(look.radius + px(ring))
+        }))
         .into_any_element()
 }
 
 pub(super) fn broken_card(id: &str, problem: &str, look: CardLook, cx: &App) -> AnyElement {
     let label = format!("{id} theme, does not load: {problem}");
+    let tip = problem.to_owned();
     div()
         .id(ElementId::Name(format!("theme-{id}").into()))
         .ui_observe_as(Facts {
             role: Role::Label,
             ..Facts::button(label.clone())
         })
+        .tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+        })
         .aria_label(label)
         .border_2()
         .border_color(look.clear)
         .child(
             v_flex()
-                .w(rems(7.25))
-                .p_2()
-                .gap_1()
+                .w_full()
+                .h(px(72.))
+                .px(px(space(SpaceStep::Sm, cx)))
+                .py(px(space(SpaceStep::Sm, cx)))
+                .gap(px(space(SpaceStep::Xs, cx)))
                 .rounded(look.radius)
-                .border_2()
+                .border_1()
                 .border_color(look.line)
-                .child(div().type_caption(cx).child(id.to_owned()))
+                .child(div().type_body(cx).child(id.to_owned()))
                 .child(
                     div()
                         .type_caption(cx)
                         .text_color(look.danger)
-                        .child(problem.to_owned()),
+                        .child("Could not be read."),
                 ),
         )
         .into_any_element()

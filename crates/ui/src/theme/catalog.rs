@@ -138,6 +138,14 @@ impl ThemeState {
         cx.global::<ThemeOwner>().0.clone()
     }
 
+    /// The file behind one of the person's own themes, when the theme is theirs.
+    pub(crate) fn file_of(&self, id: &str) -> Option<PathBuf> {
+        self.catalog
+            .iter()
+            .any(|entry| entry.id == id && entry.source == Source::User)
+            .then(|| self.dir.join(format!("{id}.json")))
+    }
+
     // Reads the user folder only when its files change, so an idle window does no theme work
     // between edits.
     fn watch(folder: PathBuf, cx: &mut Context<Self>) -> Task<()> {
@@ -373,10 +381,6 @@ impl ThemeState {
             ),
         };
         let notice = match &broken {
-            Some(problem) if self.warned.as_ref() != Some(id) => Some(format!(
-                "Theme {id} has an error, so the window keeps {}: {problem}",
-                file.name
-            )),
             _ if held && applied_id.is_none() => Some(format!(
                 "Theme {id} went away, so the window uses {}.",
                 file.name

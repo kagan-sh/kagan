@@ -51,6 +51,40 @@ fn the_chosen_theme_tile_is_a_quiet_choice(cx: &mut TestAppContext) {
     );
 }
 
+// Three fluid tiles a row: every tile is the same width and 72 high, and a fourth wraps to the
+// first column, not to the right edge.
+#[gpui_kit::test]
+fn the_theme_grid_is_three_fluid_columns_of_72_point_tiles(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-appearance");
+    let first = bounds_of(cx, window, "theme-fjord");
+    let second = bounds_of(cx, window, "theme-ember");
+    let third = bounds_of(cx, window, "theme-grey");
+    let fourth = bounds_of(cx, window, "theme-night");
+    let x = |b: &gpui_kit::Bounds<gpui_kit::Pixels>| f32::from(b.origin.x);
+    let y = |b: &gpui_kit::Bounds<gpui_kit::Pixels>| f32::from(b.origin.y);
+    let w = |b: &gpui_kit::Bounds<gpui_kit::Pixels>| f32::from(b.size.width);
+    assert!(
+        (y(&second) - y(&first)).abs() < 0.5 && (y(&third) - y(&first)).abs() < 0.5,
+        "three tiles share one row"
+    );
+    assert!((f32::from(first.size.height) - 72.).abs() < 0.5);
+    assert!(x(&second) > x(&first) && x(&third) > x(&second));
+    assert!(
+        (w(&first) - w(&second)).abs() < 1. && (w(&second) - w(&third)).abs() < 1.,
+        "widths {} {} {}",
+        w(&first),
+        w(&second),
+        w(&third)
+    );
+    assert!(
+        (x(&fourth) - x(&first)).abs() < 0.5,
+        "a fourth tile wraps to the left"
+    );
+    assert!(y(&fourth) > y(&first), "and starts a second row");
+}
+
 #[gpui_kit::test]
 fn a_saved_theme_missing_at_start_says_nothing_and_paints_night(cx: &mut TestAppContext) {
     let _data = setup(cx);
@@ -82,7 +116,7 @@ fn appearance_shows_a_missing_theme_and_keeps_its_id(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_broken_theme_file_shows_its_error_on_its_card(cx: &mut TestAppContext) {
+fn a_broken_theme_file_shows_one_notice_and_no_raw_parser_text(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let path = data.path().join("themes");
     std::fs::create_dir_all(&path).unwrap();
@@ -91,13 +125,20 @@ fn a_broken_theme_file_shows_its_error_on_its_card(cx: &mut TestAppContext) {
     cx.run_until_parked();
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-appearance");
+    let notice = aria_label(cx, window, "theme-broken-notice").unwrap_or_default();
+    assert_eq!(notice, "tide could not be read.", "{notice}");
+    assert_eq!(selected_of(cx, window, "theme-night"), Some(true));
+    assert!(
+        !shows(cx, window, "toast"),
+        "a broken file does not toast as well as its notice"
+    );
     let label = aria_label(cx, window, "theme-tide").unwrap_or_default();
     assert!(label.starts_with("tide theme, does not load: "), "{label}");
-    assert_eq!(selected_of(cx, window, "theme-night"), Some(true));
 
     std::fs::write(path.join("tide.json"), TIDE).unwrap();
     cx.executor().advance_clock(Duration::from_millis(500));
     cx.run_until_parked();
+    assert!(!shows(cx, window, "theme-broken-notice"));
     assert_eq!(
         aria_label(cx, window, "theme-tide").as_deref(),
         Some("Tide theme")
@@ -171,19 +212,15 @@ fn an_invalid_edit_keeps_the_last_good_theme_and_says_so_once(cx: &mut TestAppCo
     cx.executor().advance_clock(Duration::from_millis(500));
     cx.run_until_parked();
     assert_eq!(painted_bg(cx), tide, "the last good colors stay");
-    let message = aria_label(cx, window, "toast-message").unwrap_or_default();
     assert!(
-        message.starts_with("Theme tide has an error, so the window keeps Tide: "),
-        "{message}"
+        !shows(cx, window, "toast"),
+        "a broken file says so in its notice, not in a toast"
     );
-    assert!(
-        !bounds_of(cx, window, "toast").intersects(&bounds_of(cx, window, "settings-close")),
-        "the toast is over Settings' Close"
+    click(cx, window, "settings-section-appearance");
+    assert_eq!(
+        aria_label(cx, window, "theme-broken-notice").as_deref(),
+        Some("tide could not be read.")
     );
-    click(cx, window, "toast-dismiss");
-    cx.executor().advance_clock(Duration::from_millis(500));
-    cx.run_until_parked();
-    assert!(!shows(cx, window, "toast"), "the error is said once");
 
     std::fs::write(path.join("tide.json"), TIDE.replace("#f2f2f2", "#fafafa")).unwrap();
     cx.executor().advance_clock(Duration::from_millis(500));

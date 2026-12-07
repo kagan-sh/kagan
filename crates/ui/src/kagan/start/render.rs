@@ -5,12 +5,14 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
-use gpui_kit::component::{Disableable as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{
+    Disableable as _, FocusableExt as _, Icon, Sizable as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, AnyElement, App, AppContext as _, Context, Half as _, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px, relative,
+    Action, AnyElement, App, AppContext as _, Context, Focusable as _, Half as _, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProjectId, ProjectKind, ProjectOp};
@@ -125,35 +127,24 @@ impl Kagan {
     }
 
     // The thread's own name, first, so a keyboard user names the thread before choosing a program.
-    fn title_field(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn title_field(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(title) = self.start.title.as_ref() else {
             return div().into_any_element();
         };
-        let muted = cx.theme().muted_foreground;
-        v_flex()
-            .gap_2()
-            .child(
-                div()
-                    .id("title-caption")
-                    .ui_container()
-                    .type_caption(cx)
-                    .text_color(muted)
-                    .aria_label("Title")
-                    .child("Title"),
+        let focused = title.focus_handle(cx).is_focused(window);
+        crate::design::Field::new("start-title")
+            .label("Title")
+            .facts(Facts::input("Thread title", title, cx))
+            .focused(focused)
+            .render(
+                Input::new(title)
+                    .bordered(false)
+                    .focus_ring(false)
+                    .type_body(cx)
+                    .min_h(px(CONTROL_HEIGHT))
+                    .small(),
+                cx,
             )
-            .child(
-                control(
-                    "start-title",
-                    Facts::input("Thread title", title, cx),
-                    Input::new(title)
-                        .text_size(gpui_kit::px(crate::theme::type_body(cx)))
-                        .min_h(px(CONTROL_HEIGHT))
-                        .small(),
-                )
-                .flex()
-                .h(px(CONTROL_HEIGHT)),
-            )
-            .into_any_element()
     }
 
     // The form's fields, top to bottom: the title, the plugin ask when there is one, the agent
@@ -177,9 +168,14 @@ impl Kagan {
                 v_flex()
                     .gap(px(space(SpaceStep::Sm, cx)))
                     .child(self.start_title(name, heading, cx))
-                    .children(self.start.ask.as_ref().map(|ask| self.plugin_ask(ask, cx))),
+                    .children(
+                        self.start
+                            .ask
+                            .as_ref()
+                            .map(|ask| self.plugin_ask(ask, window, cx)),
+                    ),
             )
-            .children((!self.start.has_ask()).then(|| self.title_field(cx)))
+            .children((!self.start.has_ask()).then(|| self.title_field(window, cx)))
             .child(self.picker.clone())
             .children(self.run_as(window, cx))
             .children(kind.map(|kind| self.render_folder(kind, window, cx)))
@@ -336,13 +332,16 @@ impl Kagan {
             (false, false) => "Start",
         };
         // Start waits for the branch's setup script, so say so while it is missing. On the ask,
-        // the free line says where Build plugin will leave the first message.
-        let reason = if retry {
-            Some("Fix .kagan/setup, then retry.")
+        // the free line says where Build plugin will leave the first message. A program that
+        // cannot start is said beside the disabled button, where the person is looking.
+        let reason: Option<SharedString> = if retry {
+            Some("Fix .kagan/setup, then retry.".into())
         } else if kind.is_some() && !self.setup_ready() {
-            Some("Start is off until kagan reads this branch’s setup script.")
+            Some("Start is off until kagan reads this branch’s setup script.".into())
+        } else if let Err(why) = self.picker.read(cx).command(cx) {
+            Some(why.into())
         } else {
-            self.ask_hint(cx)
+            self.ask_hint(cx).map(SharedString::from)
         };
         footer(
             reason,
@@ -429,12 +428,13 @@ impl Kagan {
 }
 
 fn footer(
-    reason: Option<&'static str>,
+    reason: Option<SharedString>,
     cancel: AnyElement,
     start: AnyElement,
     muted: Hsla,
     cx: &App,
 ) -> AnyElement {
+    let no_reason = reason.is_none();
     div()
         .id("start-footer")
         .ui_container()
@@ -481,7 +481,7 @@ fn footer(
                                 .text_ellipsis()
                                 .child(hint("start-reason", text, muted, cx))
                         }))
-                        .children(reason.is_none().then(|| div().flex_1()))
+                        .children(no_reason.then(|| div().flex_1()))
                         .child(cancel)
                         .child(start),
                 ),

@@ -6,8 +6,9 @@ use kg_domain::{Op, PluginId, PluginOp};
 use kg_plugins::PluginHost;
 
 use super::{install_plugins, run_op, saved, tab_to};
+use crate::kagan::screen_read;
 use crate::tests::kagan::{
-    click, open, open_with_plugins_then, present, selected_of, shows, value_of,
+    click, label, open, open_with_plugins_then, present, press_key, selected_of, shows, value_of,
 };
 
 #[gpui_kit::test]
@@ -38,8 +39,8 @@ fn search_finds_a_row_in_another_section_and_jumps_there(cx: &mut TestAppContext
     assert!(present(cx, window, "settings-result-appearance-0"));
     assert!(!present(cx, window, "settings-section-general"));
     assert!(
-        present(cx, window, "setting-row-notify"),
-        "the chosen section stays on screen while searching"
+        present(cx, window, "setting-row-terminal-font-size"),
+        "the content follows the highlighted result's page"
     );
 
     click(cx, window, "settings-result-appearance-0");
@@ -50,6 +51,67 @@ fn search_finds_a_row_in_another_section_and_jumps_there(cx: &mut TestAppContext
     );
     assert!(present(cx, window, "setting-row-terminal-font-size"));
     assert!(present(cx, window, "settings-section-general"));
+}
+
+// A shortcut's result names the page that draws the control, not the Keyboard page it is listed
+// on, and opens that page.
+#[gpui_kit::test]
+fn a_settings_shortcut_names_the_page_that_draws_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    tab_to(cx, window, "settings-search");
+    cx.simulate_input(window, "new theme");
+    cx.run_until_parked();
+    let result = "settings-result-appearance-0";
+    assert_eq!(label(cx, window, result), "New theme…");
+    assert!(
+        shows(cx, window, "setting-row-theme"),
+        "the preview shows Appearance"
+    );
+    click(cx, window, result);
+    cx.run_until_parked();
+    assert_eq!(
+        selected_of(cx, window, "settings-section-appearance"),
+        Some(true)
+    );
+    assert!(present(cx, window, "setting-row-theme"));
+}
+
+#[gpui_kit::test]
+fn a_search_with_no_match_says_so_and_keeps_the_page(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    tab_to(cx, window, "settings-search");
+    cx.simulate_input(window, "zzzz");
+    cx.run_until_parked();
+    assert!(present(cx, window, "settings-search-none"));
+    assert!(
+        present(cx, window, "setting-row-agent-integration"),
+        "the covered page stays while no result is highlighted"
+    );
+}
+
+#[gpui_kit::test]
+fn escape_clears_the_search_then_leaves_settings(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    tab_to(cx, window, "settings-search");
+    cx.simulate_input(window, "theme");
+    cx.run_until_parked();
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+    assert_eq!(
+        value_of(cx, window, "settings-search").as_deref(),
+        Some(""),
+        "the first Escape clears the search"
+    );
+    assert!(
+        cx.update(|cx| screen_read::in_settings(kagan.read(cx))),
+        "the first Escape keeps Settings open"
+    );
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+    assert!(!cx.update(|cx| screen_read::in_settings(kagan.read(cx))));
 }
 
 #[gpui_kit::test]
@@ -287,16 +349,21 @@ fn bounds_of(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> (f32
 }
 
 #[gpui_kit::test]
-fn the_first_group_starts_one_page_gap_below_the_top(cx: &mut TestAppContext) {
+fn the_section_heading_starts_one_page_gap_below_the_top(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     click(cx, window, "settings-gear");
     let (_, page_top, _, _) = bounds_of(cx, window, "settings-page");
+    let (_, heading_top, _, heading_height) = bounds_of(cx, window, "settings-section-heading");
     let (_, group_top, _, _) = bounds_of(cx, window, "settings-group-agents");
     let gap = cx.update(|cx| crate::theme::space(crate::theme::SpaceStep::Xl, cx));
     assert!(
-        (group_top - page_top - gap).abs() < 0.5,
-        "first group at {} below the top, expected {gap}",
-        group_top - page_top
+        (heading_top - page_top - gap).abs() < 0.5,
+        "the heading at {} below the top, expected {gap}",
+        heading_top - page_top
+    );
+    assert!(
+        group_top >= heading_top + heading_height,
+        "the first group starts over the heading"
     );
 }
 

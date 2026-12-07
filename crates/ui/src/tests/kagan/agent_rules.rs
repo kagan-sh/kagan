@@ -18,11 +18,11 @@ fn project_rules_dialog(cx: &mut TestAppContext, window: AnyWindowHandle, data: 
     wait_until(cx, |cx| shows(cx, window, "project-agent-rules"));
     click(cx, window, "project-agent-rules");
     wait_until(cx, |cx| shows(cx, window, "agent-rules-text"));
+    cx.simulate_input(window, "Use cargo t.");
+    cx.run_until_parked();
     wait_until(cx, |cx| {
         disabled(cx, window, "agent-rules-save") == Some(false)
     });
-    cx.simulate_input(window, "Use cargo t.");
-    cx.run_until_parked();
     folder.join(".kagan").join("instructions.md")
 }
 
