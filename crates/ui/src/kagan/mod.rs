@@ -4,6 +4,7 @@ use plugin_actions::Plugins;
 mod activity;
 #[cfg(test)]
 pub(crate) use activity::Part as ActivityPart;
+mod archive_prompt;
 mod archived;
 mod ask_card;
 mod ask_form;

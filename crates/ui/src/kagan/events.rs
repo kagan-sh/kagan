@@ -31,10 +31,7 @@ impl Kagan {
                     self.start_on_load = Some(id.clone());
                 }
             }
-            Event::Archive(id) => {
-                self.select(id.clone(), window, cx);
-                self.archive_thread(id, window, cx);
-            }
+            Event::Archive(id) => self.archive_thread(id, window, cx),
             Event::ThreadActions(id) => {
                 let Some(thread) = self
                     .record(id, cx)

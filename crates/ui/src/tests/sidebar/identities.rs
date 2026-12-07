@@ -283,6 +283,17 @@ fn clicking_an_archived_row_out_of_view_scrolls_to_it(cx: &mut TestAppContext) {
         store.put_thread(&thread).unwrap();
     }
     drop(store);
+    // The rows were written straight to the store, so read the workspace again.
+    let reload = cx.update(|cx| {
+        kg_core::Workspace::dispatch(
+            kg_domain::Op::Thread(kg_domain::ThreadOp::SetPinned {
+                id: kg_domain::ThreadId("thr_archived_00".into()),
+                pinned: false,
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(reload).unwrap();
     click(cx, window, "archived");
     let row = "thread-thr_archived_00";
     wait_until(cx, |cx| present(cx, window, row));

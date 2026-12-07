@@ -126,8 +126,22 @@ async fn mark_read(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let at = time(this, cx)?;
-    database.call(move |store| store.mark_read(&id, at)).await?;
-    Workspace::refresh(this, cx).await?;
+    let lookup = id.clone();
+    database
+        .call(move |store| store.mark_read(&lookup, at))
+        .await?;
+    crate::workspace::hold(this, crate::workspace::Hold::Read, cx).await;
+    this.update(cx, |workspace, cx| {
+        if let Some(thread) = workspace.threads.get(&id) {
+            thread.update(cx, |thread, cx| {
+                thread.record.last_read_at = Some(at);
+                thread.record.mark = kg_domain::ThreadMark::None;
+                cx.notify();
+            });
+        }
+    })
+    .map_err(closed)?;
+    crate::workspace::changed(this, cx)?;
     Ok(OpResult::Done)
 }
 
