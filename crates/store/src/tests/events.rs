@@ -122,18 +122,18 @@ fn events_number_per_thread_and_read_back() {
     assert_eq!(other[0].seq, 1);
 
     let all = store
-        .events_after(&id("thr_1"), None, None, Order::Asc)
+        .events_after(&id("thr_1"), None, None, Order::Asc, None)
         .unwrap();
     assert_eq!(all, [first, second.clone()].concat());
     assert_eq!(
         store
-            .events_after(&id("thr_1"), None, Some(1), Order::Desc)
+            .events_after(&id("thr_1"), None, Some(1), Order::Desc, None)
             .unwrap(),
         second
     );
     assert_eq!(
         store
-            .events_after(&id("thr_1"), Some(1), None, Order::Asc)
+            .events_after(&id("thr_1"), Some(1), None, Order::Asc, None)
             .unwrap(),
         all[1..]
     );
@@ -196,14 +196,14 @@ fn rewind_keeps_the_log_append_only_and_never_resurrects_discarded_turns() {
         )
         .unwrap();
     let events = store
-        .events_after(&thread.id, None, None, kg_domain::Order::Asc)
+        .events_after(&thread.id, None, None, kg_domain::Order::Asc, None)
         .unwrap();
     assert_eq!(
         events.iter().map(|event| event.seq).collect::<Vec<_>>(),
         [1, 7]
     );
     let newest = store
-        .events_after(&thread.id, Some(1), Some(1), kg_domain::Order::Desc)
+        .events_after(&thread.id, Some(1), Some(1), kg_domain::Order::Desc, None)
         .unwrap();
     assert_eq!(
         newest.iter().map(|event| event.seq).collect::<Vec<_>>(),
@@ -250,12 +250,51 @@ fn a_rewind_hides_the_range_between_its_before_seq_and_its_own_seq() {
         )
         .unwrap();
     let events = store
-        .events_after(&thread.id, None, None, Order::Asc)
+        .events_after(&thread.id, None, None, Order::Asc, None)
         .unwrap();
     assert_eq!(
         events.iter().map(|event| event.seq).collect::<Vec<_>>(),
         [1, 2, 6],
         "the range opens at beforeSeq 3 and closes at the rewind at 6, so 3, 4 and 5 are gone"
+    );
+}
+
+#[test]
+fn a_kind_filter_keeps_one_type_newest_first_and_still_drops_a_rewind() {
+    let mut store = store();
+    let thread = thread("thr_1", 1);
+    store.put_thread(&thread).unwrap();
+    let message = |text: &str| EventKind::Message {
+        role: Role::Agent,
+        text: text.into(),
+        message_id: None,
+        attachments: Vec::new(),
+    };
+    store
+        .append_events(
+            &thread.id,
+            Timestamp(1),
+            [
+                EventKind::Created,
+                message("one"),
+                EventKind::Idle,
+                message("two"),
+                message("hidden"),
+                EventKind::Rewound { before_seq: 5 },
+                message("three"),
+            ],
+        )
+        .unwrap();
+    let events = store
+        .events_after(&thread.id, None, Some(2), Order::Desc, Some("message"))
+        .unwrap();
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| (event.seq, event.kind.type_name()))
+            .collect::<Vec<_>>(),
+        [(7, "message"), (4, "message")],
+        "the newest two messages, and the rewind still hides its own range"
     );
 }
 
@@ -283,7 +322,7 @@ fn old_experiment_rows_and_the_predict_setting_still_load() {
         .unwrap();
 
     let events = store
-        .events_after(&id("thr_1"), None, None, Order::Asc)
+        .events_after(&id("thr_1"), None, None, Order::Asc, None)
         .unwrap();
     assert!(matches!(
         &events[0].kind,
@@ -353,7 +392,7 @@ fn a_five_thousand_event_log_reads_in_under_a_budget() {
         .unwrap();
     let started = Instant::now();
     let events = store
-        .events_after(&id("thr_1"), None, None, Order::Asc)
+        .events_after(&id("thr_1"), None, None, Order::Asc, None)
         .unwrap();
     let read = started.elapsed();
     assert_eq!(events.len(), 5_000);

@@ -3,7 +3,7 @@ use kg_domain::*;
 
 use crate::host::database::Result;
 
-use super::{Fixture, op, program, started};
+use super::{Fixture, idle_thread, op, program, started};
 
 async fn wait_event(
     id: &ThreadId,
@@ -63,6 +63,58 @@ async fn a_timeout_returns_no_event(cx: &mut TestAppContext) {
     let OpResult::Event(None) = wait_event(&id, "answered", None, 0, cx).await.unwrap() else {
         panic!("timeout")
     };
+}
+
+#[gpui_kit::test]
+async fn events_read_takes_one_kind_and_the_thread_prefix(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let project = fixture.project.clone();
+    let fixture = fixture
+        .restart(cx, move |store| {
+            let record = idle_thread("thr_kind", project);
+            store.put_thread(&record).unwrap();
+            let id = ThreadId("thr_kind".into());
+            store
+                .append_events(
+                    &id,
+                    Timestamp(1),
+                    [
+                        EventKind::Created,
+                        EventKind::Message {
+                            role: Role::Agent,
+                            text: "the answer".into(),
+                            message_id: None,
+                            attachments: Vec::new(),
+                        },
+                        EventKind::Idle,
+                    ],
+                )
+                .unwrap();
+        })
+        .await;
+    let _ = &fixture;
+    let OpResult::Events(events) = op(
+        Op::Thread(ThreadOp::Events {
+            id: ThreadId("thr_kind".into()),
+            after_seq: None,
+            limit: None,
+            order: None,
+            kind: Some("thread.message".into()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("events")
+    };
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| event.kind.type_name())
+            .collect::<Vec<_>>(),
+        ["message"],
+        "only the messages, whether the kind is named plain or with its prefix"
+    );
 }
 
 #[gpui_kit::test]

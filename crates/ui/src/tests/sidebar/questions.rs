@@ -418,6 +418,7 @@ fn answered_fields(
                     after_seq: None,
                     limit: None,
                     order: None,
+                    kind: None,
                 }),
                 cx,
             )

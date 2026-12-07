@@ -1193,6 +1193,9 @@ Options:
       --order <ORDER>
           [possible values: asc, desc]
 
+      --kind <KIND>
+          Only this event type, such as `message` or `turn.ended`
+
   -h, --help
           Print help
 ```

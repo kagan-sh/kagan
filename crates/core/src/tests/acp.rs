@@ -2418,6 +2418,13 @@ async fn a_chat_parent_is_told_a_child_end_once(cx: &mut TestAppContext) {
     seconds(cx, 3);
     let said = kagan_said(&kinds_of(&parent, cx).await);
     assert_eq!(said.len(), 1, "the end landed twice: {said:?}");
+    assert!(
+        said[0].contains(&format!(
+            "kg thread events {child} --kind message --limit 20 --order desc"
+        )),
+        "the parent is pointed at the child's last replies alone: {}",
+        said[0]
+    );
     op(Op::Thread(ThreadOp::Stop { id: child }), cx)
         .await
         .unwrap();

@@ -149,6 +149,7 @@ async fn set_metadata(
 
 #[expect(
     clippy::cognitive_complexity,
+    clippy::too_many_lines,
     reason = "one arm per ThreadOp variant; the router is a flat table"
 )]
 pub(crate) async fn dispatch_thread(
@@ -245,7 +246,16 @@ pub(crate) async fn dispatch_thread(
             after_seq,
             limit,
             order,
-        } => read::events(this, database, id, after_seq, limit, order, cx).await,
+            kind,
+        } => {
+            let log = read::Log {
+                after_seq,
+                limit,
+                order,
+                kind,
+            };
+            read::events(this, database, id, log, cx).await
+        }
         ThreadOp::Tools { id } => {
             let entity = thread(this, &id, cx)?;
             crate::skill::tools(this, &entity, cx).await

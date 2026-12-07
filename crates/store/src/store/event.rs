@@ -70,12 +70,14 @@ impl super::Store {
         Ok(events)
     }
 
+    /// The log after `after_seq`, of one event type when `kind` names it, limited and ordered.
     pub fn events_after(
         &self,
         thread_id: &ThreadId,
         after_seq: Option<u64>,
         limit: Option<u32>,
         order: Order,
+        kind: Option<&str>,
     ) -> Result<Vec<Event>> {
         let direction = match order {
             Order::Asc => "ASC",
@@ -94,6 +96,7 @@ impl super::Store {
                  )
                  SELECT thread_id, seq, at, kind FROM events
                  WHERE thread_id = ?1 AND seq > ?2
+                   AND (?4 IS NULL OR json_extract(kind, '$.type') = ?4)
                    AND NOT EXISTS (
                        SELECT 1 FROM rewinds WHERE events.seq >= since AND events.seq < until
                    )
@@ -103,7 +106,8 @@ impl super::Store {
                 params![
                     Text(thread_id),
                     after_seq.unwrap_or(0),
-                    limit.map_or(-1, i64::from)
+                    limit.map_or(-1, i64::from),
+                    kind
                 ],
                 event_row,
             )?

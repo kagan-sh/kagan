@@ -196,6 +196,7 @@ async fn events(id: &ThreadId, cx: &mut TestAppContext) -> Vec<Event> {
             after_seq: None,
             limit: None,
             order: None,
+            kind: None,
         }),
         cx,
     )
@@ -2332,7 +2333,7 @@ async fn a_missing_thread_writes_no_tool_events(cx: &mut TestAppContext) {
     let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
     assert!(
         store
-            .events_after(&missing, None, None, Order::Asc)
+            .events_after(&missing, None, None, Order::Asc, None)
             .unwrap()
             .is_empty()
     );
