@@ -18,6 +18,7 @@ use kg_domain::{ModeRisk, ThreadOption, ThreadOptionValue};
 use super::composer::Shown;
 use super::{ChatView, ComposerMenu, PickComposerRow};
 use crate::design;
+use crate::design::choice::ChoiceExt as _;
 use crate::kagan::controls::reported;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
@@ -295,10 +296,14 @@ fn mode_row(
         .w_full()
         .justify_start()
         .h_auto()
-        .min_h(px(if value.description.is_some() {
-            design::ROW_TWO_LINE
+        .border_1()
+        .border_color(cx.theme().transparent)
+        // The kit's button draws its border outside the height it is given, so a row that
+        // reserves one asks for the remaining two points.
+        .h(px(if value.description.is_some() {
+            design::ROW_TWO_LINE - 2.
         } else {
-            design::ROW_ONE_LINE
+            design::ROW_ONE_LINE - 2.
         }))
         .px_2()
         .py_1()
@@ -317,11 +322,8 @@ fn mode_row(
         },
         button,
     );
-    row.when(chosen, |row| {
-        row.bg(design::popover::chosen(cx))
-            .rounded(cx.theme().radius)
-    })
-    .into_any_element()
+    row.when(chosen, |row| row.chosen(cx).rounded(cx.theme().radius))
+        .into_any_element()
 }
 
 // The mode's values as rows: the name and the agent's description, a check on the value in

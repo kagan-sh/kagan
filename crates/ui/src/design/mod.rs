@@ -6,8 +6,10 @@ pub(crate) use crate::theme::{
     space, theme_summary, token_color,
 };
 
+pub(crate) mod choice;
 mod icon_button;
 mod mark;
+pub(crate) mod note;
 pub(crate) mod overlay;
 mod page;
 pub(crate) mod popover;

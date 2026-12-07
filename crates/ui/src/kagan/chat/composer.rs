@@ -16,6 +16,7 @@ use kg_domain::{Op, PendingInteraction, ThreadOp, ThreadStatus};
 use super::ChatView;
 use super::card;
 use super::embed;
+use crate::design::note::ComposerNote;
 use crate::kagan::SaveDiagnostics;
 use crate::kagan::controls::{control, dispatch, menu_item, reported};
 use crate::theme::TypeScale as _;
@@ -58,7 +59,9 @@ impl ChatView {
                 return;
             };
             _ = this.update(cx, |this, cx| {
-                this.notice = Some(format!("Could not change {name} to {picked}: {error}").into());
+                this.notice = Some(ComposerNote::failed(format!(
+                    "Could not change {name} to {picked}: {error}"
+                )));
                 cx.notify();
             });
         })
@@ -251,11 +254,7 @@ fn asked_card(
     )
 }
 
-// The box is one unit: the text, files, hint, stop line, notice and bar draw in one place.
-#[expect(
-    clippy::too_many_lines,
-    reason = "the box draws its text, files, hint, stop line, notice and bar together"
-)]
+// The box is one unit: the text, files, note and bar draw in one place.
 fn boxed(
     view: &mut ChatView,
     shown: &Shown,
@@ -268,7 +267,7 @@ fn boxed(
     } else {
         cx.theme().input
     };
-    // An empty stopped box says how it ended in its placeholder, under its own words. The line
+    // An empty stopped box says how it ended in its placeholder, under its own words. The note
     // shows only when a draft hides that placeholder.
     let empty = view.prompt.read(cx).value().trim().is_empty();
     let stopped = (!shown.turn.running() && !empty).then(|| {
@@ -278,14 +277,17 @@ fn boxed(
             end_line(view, cx)
         }
     });
-    let notice = view
+    // One note: a real failure or a hint the person just earned, else the line saying what the
+    // box needs before it can send, else the picked command's hint.
+    let note = view
         .notice
         .clone()
-        .or_else(|| view.page_problem().map(Into::into));
-    // A picked command's hint, one muted line under the draft that leads with it.
-    let command_hint = view
-        .command_hint(&view.prompt.read(cx).value())
-        .map(str::to_owned);
+        .or_else(|| view.page_problem().map(ComposerNote::failed))
+        .or_else(|| stopped.map(ComposerNote::needs))
+        .or_else(|| {
+            view.command_hint(&view.prompt.read(cx).value())
+                .map(ComposerNote::hint)
+        });
     v_flex()
         .id("chat-box")
         .ui_container()
@@ -340,48 +342,14 @@ fn boxed(
         )
         .child(area(view, !shown.turn.running(), hint, cx))
         .children(super::attach::row(view, window, cx))
-        .children(command_hint.map(|line| {
-            let tip = line.clone();
-            div()
-                .id("chat-command-hint")
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                .px_2()
-                .py_1()
-                .w_full()
-                .min_w_0()
-                .text_ellipsis()
-                .type_small(cx)
-                .text_color(cx.theme().muted_foreground)
-                .ui_observe_as(Facts::label("Hint", line.clone()))
-                .child(line)
-        }))
-        .children(stopped.map(|line| {
-            div()
-                .id("chat-stopped")
-                .px_2()
-                .py_1()
-                .w_full()
-                .min_w_0()
-                .text_ellipsis()
-                .type_small(cx)
-                .text_color(cx.theme().muted_foreground)
-                .ui_observe_as(Facts::label("Stopped", line.clone()))
-                .child(line)
-        }))
-        .children(notice.map(|notice| {
-            let tip = notice.clone();
-            div()
-                .id("chat-notice")
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                .ui_observe_as(Facts::label("Notice", notice.clone()))
-                .px_2()
-                .py_1()
-                .w_full()
-                .min_w_0()
-                .text_ellipsis()
-                .type_small(cx)
-                .text_color(cx.theme().danger)
-                .child(notice)
+        .children(note.map(|note| {
+            let facts = crate::ui_registry::Facts::label(note.tone().word(), note.text());
+            control(
+                "chat-note",
+                facts,
+                crate::design::note::line("chat-note-line", &note, cx),
+            )
+            .into_any_element()
         }))
         .child(toolbar(view, shown, window, cx))
         .into_any_element()
@@ -609,16 +577,16 @@ fn send(
         .loading(view.sending.is_some())
         .disabled(!shown.ready)
         .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
-    // Ready, the round button takes the primary fill; with nothing to send it keeps a ring in the
-    // muted ink, because the box is `raised` and a filled quiet Send would be the box itself.
+    // Ready, the round button takes the theme's action; with nothing to send it keeps a 1-point
+    // `line` ring and its arrow in the disabled ink, so the quiet disc never reads as the box.
     let button = if shown.ready {
         button.primary()
     } else {
         button
             .ghost()
             .border_1()
-            .border_color(cx.theme().muted_foreground)
-            .text_color(cx.theme().muted_foreground)
+            .border_color(cx.theme().border)
+            .text_color(crate::theme::disabled_ink(cx))
     };
     reported(
         "chat-send",

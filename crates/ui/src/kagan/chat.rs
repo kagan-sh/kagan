@@ -20,6 +20,7 @@ use kg_domain::{
     ThreadOp, program_label,
 };
 
+use crate::design::note::ComposerNote;
 use crate::kagan::attention;
 use crate::kagan::{CancelTurn, Kagan, SendChat, Shown, screen};
 use crate::ui_observe::UiObserveExt as _;
@@ -204,7 +205,7 @@ pub(crate) struct ChatView {
     // for the frame that redraws it at the new width.
     column: Option<f32>,
     copying: Copying,
-    notice: Option<SharedString>,
+    notice: Option<ComposerNote>,
     sending: Option<gpui_kit::Task<()>>,
     cards: above::Cards,
     children: Vec<(ThreadId, SharedString)>,
@@ -270,6 +271,9 @@ impl ChatView {
     // stay where they are, so typing never copies their bytes.
     fn prompt_event(&mut self, event: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(event, InputEvent::Change) {
+            // The first keystroke clears the note the person just earned: it was about the box
+            // as it stood before they typed.
+            self.notice = None;
             let text = self.prompt.read(cx).value().to_string();
             draft::text(&self.thread, text, cx);
             self.track_picker(cx);
@@ -698,7 +702,7 @@ impl ChatView {
     }
 
     fn say(&mut self, text: String, cx: &mut Context<Self>) {
-        self.notice = Some(text.into());
+        self.notice = Some(ComposerNote::failed(text));
         cx.notify();
     }
 
@@ -801,7 +805,7 @@ impl ChatView {
         let text = self.prompt.read(cx).value().trim().to_owned();
         let attachments = self.attachments();
         if text.is_empty() && attachments.is_empty() {
-            self.notice = Some("Type a prompt or add a file.".into());
+            self.notice = Some(ComposerNote::hint("Type a prompt or add a file."));
             cx.notify();
             return;
         }
@@ -819,7 +823,7 @@ impl ChatView {
                 this.clear_attachments(cx);
                 draft::keep(&this.thread, String::new(), Vec::new(), cx);
             }
-            Err(error) => this.notice = Some(format!("{error}").into()),
+            Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
         });
     }
 
@@ -829,7 +833,7 @@ impl ChatView {
         });
         self.run(op, window, cx, |this, result, _window, _cx| {
             if let Err(error) = result {
-                this.notice = Some(format!("{error}").into());
+                this.notice = Some(ComposerNote::failed(format!("{error}")));
             }
         });
     }
@@ -841,7 +845,9 @@ impl ChatView {
         });
         self.run(op, window, cx, |this, result, _window, _cx| {
             if let Err(error) = result {
-                this.notice = Some(format!("Could not start the thread again: {error}").into());
+                this.notice = Some(ComposerNote::failed(format!(
+                    "Could not start the thread again: {error}"
+                )));
             }
         });
     }

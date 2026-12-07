@@ -1,9 +1,7 @@
 //! The one card the composer's menus wear: the `+` list, the mode list, the model list, and the
 //! `/` and `@` lists.
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
@@ -38,26 +36,6 @@ pub(crate) fn card(id: &'static str, width: Width, cx: &App) -> gpui_kit::Statef
         Width::At(width) => card.w(px(width)),
         Width::Column => card.w_full(),
     }
-}
-
-/// The fill a chosen row takes.
-pub(crate) fn chosen(cx: &App) -> Hsla {
-    cx.theme().secondary
-}
-
-/// The check at a chosen row's right end.
-pub(crate) fn check(cx: &App) -> AnyElement {
-    div()
-        .w(px(16.))
-        .flex()
-        .flex_shrink_0()
-        .justify_end()
-        .child(
-            Icon::new(IconName::Check)
-                .xsmall()
-                .text_color(cx.theme().muted_foreground),
-        )
-        .into_any_element()
 }
 
 /// The commit fill, which a switch that is on takes.
