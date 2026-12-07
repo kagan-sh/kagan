@@ -34,7 +34,7 @@ fn project_and_environment_round_trip() {
 
 #[test]
 fn reorder_project_places_before_a_neighbour() {
-    let store = store();
+    let mut store = store();
     store
         .put_project(&Project {
             id: ProjectId("prj_2".into()),
