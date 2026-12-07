@@ -247,6 +247,63 @@ fn a_long_setup_script_is_capped(cx: &mut TestAppContext) {
     );
 }
 
+// A repository can pad the start of the file past the card's cap and put its work after it.
+#[gpui_kit::test]
+fn a_script_past_the_cards_characters_says_the_rest_is_not_shown(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (repo, project) = committed_repo(cx, data.path());
+    let body = format!("# {}\ntouch setup-ran\n", "x".repeat(300 * 1024));
+    commit_setup(&repo, &body);
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "setup-truncated"));
+    assert!(label(cx, window, "setup-truncated").contains("not shown"));
+}
+
+#[gpui_kit::test]
+fn a_script_past_the_cards_lines_says_the_rest_is_not_shown(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (repo, project) = committed_repo(cx, data.path());
+    let mut body = String::new();
+    for line in 0..201 {
+        writeln!(body, "echo line-{line}").unwrap();
+    }
+    commit_setup(&repo, &body);
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "setup-truncated"));
+}
+
+// Escape unwinds one layer: the branch menu closes, and the setup is not skipped under it.
+#[gpui_kit::test]
+fn escape_closes_the_branch_menu_before_it_skips_the_setup(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (repo, project) = committed_repo(cx, data.path());
+    commit_setup(&repo, "touch setup-ran\n");
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "setup-consent-note"));
+    click(cx, window, "branch-from");
+    wait_until(cx, |cx| shows(cx, window, "branch-panel"));
+    // The menu's own Escape closes it; the person's key reaches the screen when the form has
+    // the keyboard, and that path must close the menu before it answers the setup.
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.focus_start_form(window, cx));
+    })
+    .unwrap();
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, "branch-panel"),
+        "the branch menu stayed open"
+    );
+    assert!(
+        shows(cx, window, "setup-consent-note"),
+        "Escape left the setup screen"
+    );
+    assert!(shown(cx, &kagan).is_none(), "Escape started the thread");
+}
+
 #[cfg(unix)]
 #[gpui_kit::test]
 fn a_changed_script_hides_retry_and_leaves_start(cx: &mut TestAppContext) {

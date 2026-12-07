@@ -32,14 +32,15 @@ pub(crate) fn pinned_setup(root: &Path, rev: &str) -> Option<PinnedSetup> {
     }
     let file = listed(root, &commit, SETUP).ok().flatten();
     let mode = file.as_ref().and_then(|file| setup_file(&file.mode));
-    let (text, truncated, body, hash) = match (mode, file) {
+    let (text, truncated, body, body_truncated, hash) = match (mode, file) {
         (Some(SetupFile::Script), Some(file)) => {
             let raw =
                 crate::host::git::git(root, &["cat-file", "blob", &file.blob]).unwrap_or_default();
             let (text, truncated) = shown_text(&raw);
-            (text, truncated, whole_text(&raw), Some(file.blob))
+            let (body, body_truncated) = whole_text(&raw);
+            (text, truncated, body, body_truncated, Some(file.blob))
         }
-        _ => (String::new(), false, String::new(), None),
+        _ => (String::new(), false, String::new(), false, None),
     };
     Some(PinnedSetup {
         commit,
@@ -47,6 +48,7 @@ pub(crate) fn pinned_setup(root: &Path, rev: &str) -> Option<PinnedSetup> {
         text,
         truncated,
         body,
+        body_truncated,
         hash,
         consent: None,
     })
@@ -60,8 +62,9 @@ fn setup_file(mode: &str) -> Option<SetupFile> {
     }
 }
 
-fn whole_text(raw: &str) -> String {
-    raw.chars().take(BODY_CHARS).collect()
+fn whole_text(raw: &str) -> (String, bool) {
+    let cut = raw.chars().count() > BODY_CHARS;
+    (raw.chars().take(BODY_CHARS).collect(), cut)
 }
 
 pub(crate) fn consent_key(project: &kg_domain::ProjectId) -> String {

@@ -378,13 +378,15 @@ impl Kagan {
 
     // Escape first closes an open branch menu, and leaves the screen only when none was open.
     pub(super) fn escape_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Escape unwinds one layer: the branch menu over the screen closes before the setup's
+        // answer is given.
+        if self.close_branch_menu(window, cx) {
+            cx.notify();
+            return;
+        }
         // A setup script with no answer yet: Escape says Skip and starts without it.
         if let Some((project, hash)) = self.setup_pending() {
             self.choose_setup(project, hash, false, window, cx);
-            return;
-        }
-        if self.close_branch_menu(window, cx) {
-            cx.notify();
             return;
         }
         self.leave_start(window, cx);

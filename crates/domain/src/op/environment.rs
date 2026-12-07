@@ -98,8 +98,10 @@ pub struct PinnedSetup {
     /// The first lines, for the collapsed line on the start screen.
     pub text: String,
     pub truncated: bool,
-    /// The whole script, so the person can read what they approve.
+    /// The script, cut at the screen's character cap so the person can read what they approve.
     pub body: String,
+    /// Whether `body` is shorter than the script, which the card must say.
+    pub body_truncated: bool,
     /// The script's content hash, which a consent names.
     pub hash: Option<String>,
     /// The answer the window stored for this hash, when there is one.

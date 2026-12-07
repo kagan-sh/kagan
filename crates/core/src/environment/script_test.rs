@@ -106,6 +106,18 @@ fn a_blank_last_line_is_not_a_cut() {
     assert_eq!(shown_text("a\n\n"), ("a\n".to_owned(), false));
 }
 
+#[test]
+fn a_body_past_the_screen_cap_is_cut_and_says_so() {
+    let (fits, cut) = whole_text(&"y".repeat(BODY_CHARS));
+    assert_eq!(fits.chars().count(), BODY_CHARS);
+    assert!(!cut);
+
+    let raw = format!("# {}\ntouch payload\n", "x".repeat(BODY_CHARS));
+    let (body, cut) = whole_text(&raw);
+    assert_eq!(body.chars().count(), BODY_CHARS);
+    assert!(cut, "a padded script past the cap is cut");
+}
+
 #[cfg(unix)]
 #[test]
 fn file_mode_keeps_the_executable_bit() {

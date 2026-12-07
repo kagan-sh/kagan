@@ -15,6 +15,10 @@ use crate::kagan::controls::{control, hint};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
+// The lines the consent card draws. A longer script says the rest is not shown, the same note as
+// the body cut, so a repository cannot make the screen lay out a quarter million rows.
+const CONSENT_LINES: usize = 200;
+
 impl Kagan {
     // The setup script the window has no answer for, with the project and content it belongs to.
     pub(super) fn setup_pending(&self) -> Option<(ProjectId, String)> {
@@ -100,18 +104,8 @@ impl Kagan {
                     })),
             ))
             .when(open, |rows| {
-                rows.child(script_body(text, &ink, cx))
-                    .when(truncated, |rows| {
-                        rows.child(
-                            div()
-                                .id("setup-truncated")
-                                .ui_container()
-                                .aria_label("The rest of the script is not shown.")
-                                .type_small(cx)
-                                .text_color(cx.theme().muted_foreground)
-                                .child("The rest of the script is not shown."),
-                        )
-                    })
+                rows.child(script_body(text.lines(), &ink, cx))
+                    .when(truncated, |rows| rows.child(setup_not_shown(cx)))
             })
             .into_any_element()
     }
@@ -130,6 +124,9 @@ impl Kagan {
             .setup
             .as_ref()
             .map_or("", |setup| setup.body.as_str());
+        let truncated = self.start.setup.as_ref().is_some_and(|setup| {
+            setup.body_truncated || setup.body.lines().count() > CONSENT_LINES
+        });
         let skip = {
             let project = project.clone();
             let hash = hash.clone();
@@ -159,8 +156,9 @@ impl Kagan {
                     .aria_label(body.to_owned())
                     .max_h(px(260.))
                     .overflow_y_scroll()
-                    .child(script_body(body, &ink, cx)),
+                    .child(script_body(body.lines().take(CONSENT_LINES), &ink, cx)),
             )
+            .when(truncated, |card| card.child(setup_not_shown(cx)))
             .child(
                 div()
                     .type_small(cx)
@@ -269,11 +267,27 @@ impl Kagan {
     }
 }
 
+// What a cut script leaves out, in the same words wherever the card shows less than the file.
+fn setup_not_shown(cx: &mut Context<Kagan>) -> AnyElement {
+    div()
+        .id("setup-truncated")
+        .ui_container()
+        .aria_label("The rest of the script is not shown.")
+        .type_small(cx)
+        .text_color(cx.theme().muted_foreground)
+        .child("The rest of the script is not shown.")
+        .into_any_element()
+}
+
 // The script in the theme's mono face. Long lines wrap, so a wide line is never cut away.
-fn script_body(text: &str, ink: &gpui_kit::Hsla, cx: &mut Context<Kagan>) -> AnyElement {
+fn script_body<'a>(
+    lines: impl IntoIterator<Item = &'a str>,
+    ink: &gpui_kit::Hsla,
+    cx: &mut Context<Kagan>,
+) -> AnyElement {
     v_flex()
         .gap_0()
-        .children(text.lines().map(|line| {
+        .children(lines.into_iter().map(|line| {
             let shown = if line.is_empty() { " " } else { line };
             div()
                 .type_small(cx)
