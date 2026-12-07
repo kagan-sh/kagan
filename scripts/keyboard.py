@@ -586,7 +586,6 @@ class Harness:
         for chord, element_id in (
             ("cmd-b", "left-sidebar-toggle"),
             ("cmd-alt-b", "right-sidebar-toggle"),
-            ("cmd-shift-y", "activity-toggle"),
         ):
             before = self.app.snapshot().value(element_id)
             self.app.key(chord)
@@ -602,6 +601,15 @@ class Harness:
                 lambda snap: snap.value(element_id) == before,
                 f"{element_id} to return",
             )
+        self.app.key("cmd-shift-y")
+        self.app.wait(
+            lambda snap: snap.one("activity-log") is not None, "the activity log"
+        )
+        self.app.key("cmd-shift-y")
+        self.app.wait(
+            lambda snap: snap.one("activity-log") is None,
+            "the activity log to close",
+        )
 
     def drawer(self) -> None:
         state = self.app.snapshot().value("right-sidebar-toggle") or ""
