@@ -99,7 +99,8 @@ fn the_document_stops_scripts_and_network_before_the_page_runs() {
 #[test]
 fn a_full_document_keeps_its_own_head_and_body() {
     let page = concat!(
-        "<!doctype html>\n<html lang=\"en\"><head><title>Mock</title>",
+        "<!-- written by an agent -->\n<!doctype html>\n<html lang=\"en\"><head>",
+        "<title>Mock</title>",
         "<style>body{display:grid;background:#101418}</style></head>",
         "<body><main><h1>Hello</h1></main></body></html>"
     );

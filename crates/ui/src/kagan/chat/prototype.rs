@@ -230,12 +230,12 @@ fn document(theme: &str, page: &str) -> String {
         theme = theme,
         css = PAGE_CSS,
     );
-    if !is_document(page) {
+    let lower = page.to_ascii_lowercase();
+    if !is_document(&lower) {
         return format!("<!DOCTYPE html><html><head>{head}</head><body>{page}</body></html>");
     }
     // An agent's full page keeps its own doctype, head and body: wrapping it inside a second
     // document nests a head in a body, and its CSS must follow kagan's rather than replace it.
-    let lower = page.to_ascii_lowercase();
     let at = after_opening(&lower, "head")
         .or_else(|| after_opening(&lower, "html"))
         .or_else(|| opening(&lower, "body"))
@@ -251,13 +251,9 @@ fn is_own_load(target: &str) -> bool {
     target == "about:blank"
 }
 
-fn is_document(page: &str) -> bool {
-    let page = page.trim_start();
-    page.get(..9)
-        .is_some_and(|start| start.eq_ignore_ascii_case("<!doctype"))
-        || page
-            .get(..5)
-            .is_some_and(|start| start.eq_ignore_ascii_case("<html"))
+fn is_document(lower: &str) -> bool {
+    let start = lower.trim_start();
+    start.starts_with("<!doctype") || start.contains("<html")
 }
 
 fn opening(lower: &str, tag: &str) -> Option<usize> {
