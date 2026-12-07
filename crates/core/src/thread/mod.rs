@@ -275,6 +275,12 @@ pub(crate) fn clean_title(title: &str) -> Result<String> {
     if title.is_empty() {
         return Err(OpError::Invalid("a thread needs a title".into()));
     }
+    if title.chars().count() > kg_domain::TITLE_MAX {
+        return Err(OpError::Invalid(format!(
+            "a thread title is longer than {} characters",
+            kg_domain::TITLE_MAX
+        )));
+    }
     Ok(title.to_owned())
 }
 
