@@ -158,6 +158,7 @@ fn screen_bindings() -> Vec<KeyBinding> {
             Some(super::start::START_CONTEXT),
         ),
         KeyBinding::new("enter", NoAction, Some(super::start::CONTROLS_CONTEXT)),
+        KeyBinding::new("escape", super::ToggleRightSidebar, Some("RightDrawer")),
         KeyBinding::new("escape", DismissToast, Some(super::toast::CONTEXT)),
         KeyBinding::new(
             if cfg!(target_os = "macos") {

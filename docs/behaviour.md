@@ -6,6 +6,12 @@ Sources, in order: [CONTEXT], [decision N], [book:page], [docs:file], [op/] (the
 
 A missing id is `not-found`. A bad argument is `invalid`. A pinned setup script that changed before Start is `setup-changed` [decision 192]. A keymap chord another action holds is `conflict`, and names that action [decision 267]. A write past a program's input budget is `full` [decision 252]. Every other refusal is `failed` [op/]. An `Op` request uses the kebab-case name and camelCase fields, like the `OpResult` reply.
 
+## Window shell
+
+- The window has no title bar and no status bar. Its ground is the `sky` role, one step darker than `bg`; the thread list sits on it, and the work is one lifted page in `bg` at the one 8 px radius, 8 points from the window's top, right and bottom. The list's top row holds New thread, Search threads and Hide list (`ToggleSidebar`); a needs-you banner names the next thread (`NextThreadNeedingYou`); its foot holds Skills, Automations, Plugins, Settings, Add project and Archived, the `N working` activity log and the update line.
+- The right panels are a 280-point drawer inside the page, closed by default for each thread. `ToggleRightSidebar` (Cmd+Option+B), the `N changed` chip and the panel button open it. It sits beside the work when the page has room for a 480-point column and overlays the page otherwise.
+- A theme has a `sky` role, one `radius` (8) and the caption, body, title and display type sizes (11, 13, 15 and 28); `type.small` is gone and `--text-small` on plugin pages carries the body size.
+
 ## Questions for the person
 
 All questions answered by the person on 2026-10-08.

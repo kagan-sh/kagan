@@ -41,14 +41,14 @@ it, and Ctrl alone goes to the terminal program except the few chords the window
 | Cmd+Alt+K | Ctrl+Shift+K, K | Skills | The window |
 | Cmd+Alt+A | Ctrl+Shift+K, A | Automations | The window |
 | Cmd+B | Ctrl+Shift+B | Show or hide left sidebar | The window |
-| Cmd+\ | Ctrl+Shift+\ | Show or hide right sidebar | The window |
+| Cmd+Alt+B | Ctrl+Shift+K, B | Show or hide the panels | The window |
 | Cmd+Shift+Y | Ctrl+Shift+Y | Show or hide activity log | The window |
 | Cmd+Shift+A | Ctrl+Shift+A | Add project | The window |
 | Cmd+Shift+L | Ctrl+Shift+L | Focus or cycle sections | The window |
 | F6 | F6 | Focus next section | The window |
 | Shift+F6 | Shift+F6 | Focus previous section | The window |
 | Ctrl+` | Ctrl+` | Focus terminal | The window |
-| Cmd+Alt+B | Ctrl+Shift+K, B | Use built-in sidebar | The window |
+| Cmd+Alt+Shift+B | Ctrl+Shift+K, I | Use built-in sidebar | The window |
 | Cmd+Alt+V | Ctrl+Shift+K, V | Use built-in review | The window |
 | Cmd+Alt+N | Ctrl+Shift+K, N | Use built-in chat | The window |
 | Cmd+Shift+P | Ctrl+Shift+P | Command list | The window |

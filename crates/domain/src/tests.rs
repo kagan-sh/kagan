@@ -559,22 +559,14 @@ fn a_theme_without_a_look_keeps_the_default_density_and_type() {
     assert_eq!(
         [
             look.type_sizes.caption,
-            look.type_sizes.small,
             look.type_sizes.body,
             look.type_sizes.title,
+            look.type_sizes.display,
             look.type_sizes.mono,
         ],
-        [11, 12, 13, 15, 12]
+        [11, 13, 15, 28, 12]
     );
-    assert_eq!(
-        [
-            look.radius.xs,
-            look.radius.sm,
-            look.radius.md,
-            look.radius.lg
-        ],
-        [6, 8, 8, 12]
-    );
+    assert_eq!(look.radius.radius, 8);
     assert_eq!(
         [
             look.space.xs,
@@ -593,30 +585,22 @@ fn a_theme_without_a_look_keeps_the_default_density_and_type() {
 fn a_theme_can_set_its_own_density_and_type() {
     let look = r#","look":{
         "space":{"xs":2,"sm":6,"md":10,"lg":14,"xl":20,"xxl":28},
-        "radius":{"sm":0,"md":2,"lg":4},
-        "type":{"caption":10,"small":11,"body":12,"title":14,"mono":11},
+        "radius":{"radius":2},
+        "type":{"caption":10,"body":12,"title":14,"display":24,"mono":11},
         "row":24,"control":20
     }"#;
     let file = crate::ThemeFile::parse(theme_file(look).as_bytes()).unwrap();
     assert_eq!(
         [
             file.look.type_sizes.caption,
-            file.look.type_sizes.small,
             file.look.type_sizes.body,
             file.look.type_sizes.title,
+            file.look.type_sizes.display,
             file.look.type_sizes.mono,
         ],
-        [10, 11, 12, 14, 11]
+        [10, 12, 14, 24, 11]
     );
-    assert_eq!(
-        [
-            file.look.radius.xs,
-            file.look.radius.sm,
-            file.look.radius.md,
-            file.look.radius.lg,
-        ],
-        [6, 0, 2, 4]
-    );
+    assert_eq!(file.look.radius.radius, 2);
     assert_eq!(file.look.space.sm, 6);
     assert_eq!((file.look.row, file.look.control), (24, 20));
     assert_eq!(
@@ -674,7 +658,12 @@ fn a_look_value_outside_its_range_is_refused_with_its_field() {
         (r#","look":{"type":{"body":7}}"#, "look.type.body", 8, 48),
         (r#","look":{"type":{"title":49}}"#, "look.type.title", 8, 48),
         (r#","look":{"space":{"xs":65}}"#, "look.space.xs", 0, 64),
-        (r#","look":{"radius":{"lg":33}}"#, "look.radius.lg", 0, 32),
+        (
+            r#","look":{"radius":{"radius":33}}"#,
+            "look.radius.radius",
+            0,
+            32,
+        ),
     ] {
         let error = crate::ThemeFile::parse(theme_file(look).as_bytes())
             .unwrap_err()
@@ -690,7 +679,7 @@ fn a_look_value_outside_its_range_is_refused_with_its_field() {
         r#","look":{"row":16}"#,
         r#","look":{"control":64}"#,
         r#","look":{"space":{"xs":0}}"#,
-        r#","look":{"radius":{"lg":32}}"#,
+        r#","look":{"radius":{"radius":32}}"#,
         r#","look":{"type":{"body":8}}"#,
         r#","look":{"type":{"title":48}}"#,
     ] {

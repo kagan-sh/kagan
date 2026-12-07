@@ -35,7 +35,7 @@ TASKS = [
     "changes-review",
     "terminal",
     "sidebars",
-    "full-screen",
+    "drawer",
     # Its toast stays over the footer after the restore, so it runs after every shot.
     "archive-restore",
 ]
@@ -599,19 +599,22 @@ class Harness:
                 raise TaskFailed(f"toggling {element_id} left focused=-")
             self.app.key(chord)
 
-    def full_screen(self) -> None:
+    def drawer(self) -> None:
+        self.app.key("cmd-alt-b")
+        self.app.wait(lambda snap: snap.one("right-sidebar") is not None, "the drawer")
         for _ in range(4):
             self.app.key("f6")
-            if any("right-sidebar" in element["id"] for element in self.app.snapshot().focused()):
+            focused = self.app.snapshot().focused()
+            if any(
+                "right-sidebar" in entry
+                for element in focused
+                for entry in element.get("path", [])
+            ):
                 break
         else:
-            raise TaskFailed("F6 never reached the right panel")
-        self.tab_to(lambda element: element["id"] == 'Name("right-full")', "the full-screen button")
-        self.app.key("enter")
-        self.app.wait(lambda snap: not snap.shows_thread(self.ids["review"]), "full screen")
-        self.app.key("enter")
-        self.app.wait(lambda snap: snap.shows_thread(self.ids["review"]), "the window back")
-        self.app.key("tab", tab=True)
+            raise TaskFailed("F6 never reached the drawer")
+        self.app.key("escape")
+        self.app.wait(lambda snap: snap.one("right-sidebar") is None, "the drawer to close")
 
     def probe_command_list(self) -> None:
         self.app.key("cmd-shift-p")

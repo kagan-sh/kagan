@@ -294,6 +294,7 @@ impl Kagan {
         div()
             .id("page-drawer")
             .ui_container()
+            .key_context("RightDrawer")
             .flex_none()
             .w(px(super::right::WIDTH))
             .h_full()
