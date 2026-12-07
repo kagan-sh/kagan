@@ -35,6 +35,16 @@ export class SidePanel extends View {
     return div().child(new KgButton("side-thread").label(this.thread || "none"));
   }
 }
+// The pattern the plugin API documents for a panel that does not wait for changes: one read.
+export class OncePanel extends View {
+  init(_props, _cx) {
+    const value = context();
+    this.thread = value && value.threadId ? String(value.threadId) : "";
+  }
+  render() {
+    return div().child(new KgButton("once-thread").label(this.thread || "none"));
+  }
+}
 "#;
 
 fn install_side(data: &Path) {
@@ -48,7 +58,7 @@ fn install_side(data: &Path) {
         "entry": "main.js",
         "instructions": "A right panel that names its thread.",
         "powers": {},
-        "ui": {"panels": [{"id": "side", "title": "Side", "view": "SidePanel", "placement": "right", "follows": "thread"}]}
+        "ui": {"panels": [{"id": "side", "title": "Side", "view": "SidePanel", "placement": "right", "follows": "thread"}, {"id": "once", "title": "Once", "view": "OncePanel", "placement": "right", "follows": "thread"}]}
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
     std::fs::write(root.join("main.js"), SOURCE).unwrap();
@@ -174,6 +184,34 @@ fn a_plugin_tab_is_never_mounted_with_another_threads_context(cx: &mut TestAppCo
 
     click(cx, window, &thread(&first));
     wait_until(cx, |cx| label(cx, window, "side-thread") == first.0);
+}
+
+#[gpui_kit::test]
+fn a_returning_thread_mounts_its_plugin_tab_with_its_own_context(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_side);
+    let first = run_shell(cx);
+    let second = run_shell(cx);
+    click(cx, window, &thread(&first));
+    open_surface(cx, &PluginId(SIDE.into()), "once");
+    wait_until(cx, |cx| label(cx, window, "once-thread") == first.0);
+
+    click(cx, window, &thread(&second));
+    cx.run_until_parked();
+    assert_eq!(
+        label(cx, window, "once-thread"),
+        "",
+        "the first thread's tab is not on screen for the second"
+    );
+
+    click(cx, window, &thread(&first));
+    wait_until(cx, |cx| {
+        shows(cx, window, "panel-dev.test.panelstate-once-body")
+    });
+    assert_eq!(
+        label(cx, window, "once-thread"),
+        first.0,
+        "a tab that reads the context once is mounted with the thread it belongs to"
+    );
 }
 
 #[gpui_kit::test]

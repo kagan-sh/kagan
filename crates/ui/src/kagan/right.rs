@@ -191,7 +191,9 @@ pub(super) fn selected_tab(kagan: &Kagan, cx: &App) -> Option<Tab> {
 
 impl Kagan {
     // Parks the panel of the thread being left and brings back the one belonging to the thread
-    // now shown, mounting its plugin tabs again for that thread.
+    // now shown, mounting its plugin tabs again for that thread. The host names the next thread
+    // after the leaving views are gone and before the next ones mount, so a view that reads
+    // `context()` once in `init` reads its own thread.
     pub(in crate::kagan) fn switch_panel(
         &mut self,
         thread: Option<ThreadId>,
@@ -224,6 +226,8 @@ impl Kagan {
             .unwrap_or_default();
         self.right.open = next.open;
         self.right.tab = next.tab;
+        self.right.slots = Vec::new();
+        self.tell_host(window, cx);
         self.right.slots = next
             .tabs
             .into_iter()
@@ -232,6 +236,7 @@ impl Kagan {
                 Some(surface::mount(&declared, open.details, window, cx))
             })
             .collect();
+        self.sync_panels(cx);
     }
 }
 
