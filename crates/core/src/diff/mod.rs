@@ -39,19 +39,25 @@ struct Entry {
 }
 
 pub(crate) struct Cache {
-    entries: Mutex<HashMap<String, Entry>>,
+    inner: Mutex<CacheInner>,
+}
+
+#[derive(Default)]
+struct CacheInner {
+    entries: HashMap<String, Entry>,
+    bytes: usize,
 }
 
 impl Cache {
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
-            entries: Mutex::new(HashMap::new()),
+            inner: Mutex::new(CacheInner::default()),
         })
     }
 
     #[cfg(test)]
     fn len(&self) -> usize {
-        self.entries.lock().map_or(0, |entries| entries.len())
+        self.inner.lock().map_or(0, |inner| inner.entries.len())
     }
 }
 
@@ -93,32 +99,39 @@ fn cached<T>(
     f: impl FnOnce(&mut Entry) -> T,
 ) -> T {
     let mut guard = cache
-        .entries
+        .inner
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if guard.len() >= MAX_ENTRIES && !guard.contains_key(key) {
-        guard.clear();
+    if guard.entries.len() >= MAX_ENTRIES && !guard.entries.contains_key(key) {
+        guard.entries.clear();
+        guard.bytes = 0;
     }
-    let answer = {
-        let entry = guard.entry(key.to_owned()).or_insert_with(|| Entry {
-            left: left.to_owned(),
-            right: right.to_owned(),
-            list: None,
-            files: HashMap::new(),
-            bytes: 0,
-        });
+    let (answer, before, after) = {
+        let entry = guard
+            .entries
+            .entry(key.to_owned())
+            .or_insert_with(|| Entry {
+                left: left.to_owned(),
+                right: right.to_owned(),
+                list: None,
+                files: HashMap::new(),
+                bytes: 0,
+            });
         if entry.left != left || entry.right != right {
             left.clone_into(&mut entry.left);
             right.clone_into(&mut entry.right);
             entry.list = None;
             entry.files.clear();
         }
+        let before = entry.bytes;
         let answer = f(entry);
         entry.bytes = entry.files.values().map(view_bytes).sum();
-        answer
+        (answer, before, entry.bytes)
     };
-    if guard.values().map(|entry| entry.bytes).sum::<usize>() > MAX_BYTES {
-        guard.clear();
+    guard.bytes = guard.bytes - before + after;
+    if guard.bytes > MAX_BYTES {
+        guard.entries.clear();
+        guard.bytes = 0;
     }
     answer
 }

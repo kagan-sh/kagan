@@ -39,3 +39,24 @@ fn a_cache_past_its_byte_budget_starts_over() {
     });
     assert_eq!(cache.len(), 0, "a view past the budget is not kept");
 }
+
+// The total lives beside the scopes, so a view replaced by a smaller one must give its bytes back.
+#[test]
+fn a_replaced_wide_view_leaves_the_byte_count() {
+    let cache = Cache::new();
+    cached(&cache, "scope", "left", "right", |entry| {
+        let view = DiffFileView {
+            file: Some("x".repeat(MAX_BYTES)),
+            ..DiffFileView::empty("wide.txt")
+        };
+        entry.files.insert("wide.txt".into(), view);
+    });
+    cached(&cache, "scope", "other-left", "other-right", |entry| {
+        let view = DiffFileView {
+            file: Some("x".into()),
+            ..DiffFileView::empty("small.txt")
+        };
+        entry.files.insert("small.txt".into(), view);
+    });
+    assert_eq!(cache.len(), 1, "the replaced view's bytes left the total");
+}

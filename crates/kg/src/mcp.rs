@@ -42,10 +42,7 @@ pub(crate) fn run(
     mut output: impl Write,
     mut call: impl FnMut(Op) -> Result<OpResult, OpError>,
 ) -> io::Result<()> {
-    loop {
-        let Some(line) = request_line(&mut input)? else {
-            break;
-        };
+    while let Some(line) = request_line(&mut input)? {
         let (id, reply) = match line {
             Line::TooLong => (
                 Value::Null,
