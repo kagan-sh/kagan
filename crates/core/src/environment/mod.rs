@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui_kit::{App, AsyncApp, Task, WeakEntity};
 use kg_domain::{
     Environment, EnvironmentId, EnvironmentProvider as Provider, EnvironmentSpec,
     EnvironmentStatus, OpError, Project, ProjectId, ProjectKind,
@@ -23,6 +23,7 @@ pub(crate) use maintenance::{
 };
 pub(crate) use personal::{describe, personal_folders};
 pub(crate) use restore::restore;
+pub(crate) use script::consent_key;
 pub(crate) use script::pinned_setup;
 #[cfg(all(test, unix))]
 pub(crate) use script::run_script;
@@ -55,6 +56,19 @@ impl From<std::io::Error> for ProvisionMiss {
     fn from(error: std::io::Error) -> Self {
         Self::Discard(error.into())
     }
+}
+
+async fn setup_consent(
+    database: &Database,
+    project: &ProjectId,
+) -> Option<kg_domain::SetupConsent> {
+    let key = consent_key(project);
+    database
+        .call(move |store| store.setting(&key))
+        .await
+        .ok()
+        .flatten()
+        .and_then(|value| serde_json::from_value(value).ok())
 }
 
 impl ProvisionMiss {
@@ -112,10 +126,11 @@ pub(crate) async fn prepare(
         .map_err(closed)?;
     // The setup and teardown scripts get the same variables as a program in this project.
     let variables = crate::host::variables::for_project(&data_dir, &project.id)?;
+    let consent = setup_consent(&database, &project.id).await;
     if provider == Provider::Worktree
         && let Some(existing) = reusable_setup(&database, &project.id).await?
     {
-        return retry_setup(this, &database, existing, &variables, cx).await;
+        return retry_setup(this, &database, existing, &variables, consent, cx).await;
     }
     let environment_id = EnvironmentId(id("env"));
     let branch = (provider == Provider::Worktree).then(|| branch.unwrap_or_else(|| id("kg")));
@@ -146,7 +161,7 @@ pub(crate) async fn prepare(
     let pending = environment.clone();
     match cx
         .background_executor()
-        .spawn(async move { provision(&project_path, pending, &variables) })
+        .spawn(async move { provision(&project_path, pending, &variables, consent.as_ref()) })
         .await
     {
         Ok(done) => Ok(Prepared::Managed(done)),
@@ -303,6 +318,7 @@ async fn retry_setup(
     database: &Database,
     existing: Environment,
     variables: &[(OsString, OsString)],
+    consent: Option<kg_domain::SetupConsent>,
     cx: &mut AsyncApp,
 ) -> Result<Prepared> {
     let variables = variables.to_vec();
@@ -312,7 +328,7 @@ async fn retry_setup(
     let leftover = existing.clone();
     match cx
         .background_executor()
-        .spawn(async move { script::become_ready(existing, &variables) })
+        .spawn(async move { script::become_ready(existing, &variables, consent.as_ref()) })
         .await
     {
         script::SetupEnd::Ready(done) => Ok(Prepared::Managed(done)),
@@ -407,6 +423,7 @@ fn provision(
     project: &Path,
     mut environment: Environment,
     variables: &[(OsString, OsString)],
+    consent: Option<&kg_domain::SetupConsent>,
 ) -> std::result::Result<Provisioned, ProvisionMiss> {
     match environment.provider {
         Provider::Project => {}
@@ -469,7 +486,7 @@ fn provision(
                 abandon_worktree(project, &environment.path, &branch);
                 return Err(error.into());
             }
-            return settle_setup(project, environment, variables);
+            return settle_setup(project, environment, variables, consent);
         }
     }
     make_ready(&mut environment)?;
@@ -492,10 +509,11 @@ fn settle_setup(
     project: &Path,
     environment: Environment,
     variables: &[(OsString, OsString)],
+    consent: Option<&kg_domain::SetupConsent>,
 ) -> std::result::Result<Provisioned, ProvisionMiss> {
     let path = environment.path.clone();
     let branch = environment.branch.clone().unwrap_or_default();
-    match script::become_ready(environment, variables) {
+    match script::become_ready(environment, variables, consent) {
         script::SetupEnd::Ready(done) => Ok(done),
         script::SetupEnd::Failed(kept) => Err(ProvisionMiss::Keep(kept)),
         script::SetupEnd::Mismatch(error) => {
@@ -566,3 +584,24 @@ fn abandon_worktree(project: &Path, path: &Path, branch: &str) {
 }
 #[cfg(test)]
 mod tests;
+
+impl Workspace {
+    /// The window's answer for a repository's setup script: run it for this content, or skip it.
+    /// No Op carries this answer, so an agent cannot approve a script that runs as the person.
+    pub fn approve_setup(
+        project_id: ProjectId,
+        hash: &str,
+        run: bool,
+        cx: &mut App,
+    ) -> Task<Result<()>> {
+        let database = Self::global(cx).read(cx).database.clone();
+        let value = serde_json::json!({ "hash": hash, "run": run });
+        cx.spawn(async move |_| {
+            let key = consent_key(&project_id);
+            database
+                .call(move |store| store.set_setting(&key, &value))
+                .await?;
+            Ok(())
+        })
+    }
+}

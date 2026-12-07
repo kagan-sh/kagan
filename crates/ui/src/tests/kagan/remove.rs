@@ -30,7 +30,7 @@ fn a_blocked_removal_is_shown_and_can_be_tried_again(cx: &mut TestAppContext) {
     commit_setup(&repo, "touch kept-marker\n");
     click(cx, window, &format!("project-new-{}", project.id.0));
     scroll_form_to_end(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "setup-script"));
+    wait_until(cx, |cx| shows(cx, window, "setup-consent-note"));
     set_program(cx, window, &kagan, shell());
     click(cx, window, "start");
     wait_until(cx, |cx| shown(cx, &kagan).is_some());

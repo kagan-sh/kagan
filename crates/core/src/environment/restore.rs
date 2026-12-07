@@ -77,7 +77,7 @@ pub(crate) async fn restore(
                 }
                 Provider::Project | Provider::Personal => {
                     // Project and personal folders run no setup script, so they need no variables.
-                    return match provision(&project.path, environment, &[]) {
+                    return match provision(&project.path, environment, &[], None) {
                         Ok(done) => Ok(done.environment),
                         Err(error) => Err(error.into_error()),
                     };
