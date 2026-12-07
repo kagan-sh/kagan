@@ -508,10 +508,16 @@ impl Page {
                 let row = sample_row(name, title, selected, focused, hovered, cx);
                 let row = if focused {
                     div()
-                        .rounded(px(crate::theme::radius_sm(cx)))
-                        .border_1()
-                        .border_color(cx.theme().ring)
+                        .relative()
                         .child(row)
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .rounded(px(crate::theme::radius_sm(cx)))
+                                .border_1()
+                                .border_color(cx.theme().ring),
+                        )
                         .into_any_element()
                 } else {
                     row
@@ -530,7 +536,7 @@ impl Page {
                                 .text_color(cx.theme().muted_foreground)
                                 .child(name),
                         )
-                        .child(div().flex_1().min_w_0().child(row)),
+                        .child(div().flex_1().min_w_0().bg(cx.theme().sidebar).child(row)),
                 )
                 .into_any_element()
             })
@@ -544,12 +550,8 @@ impl Page {
     }
 
     fn icon_buttons_section(cx: &mut Context<Self>) -> AnyElement {
-        let samples = [
-            ("normal", false, false),
-            ("selected", true, false),
-            ("disabled", false, true),
-        ];
-        let buttons = samples.into_iter().map(|(name, selected, disabled)| {
+        let samples = [("normal", false), ("selected", true)];
+        let buttons = samples.into_iter().map(|(name, selected)| {
             let id = format!("design-icon-button-{name}");
             control(
                 id.clone(),
@@ -559,24 +561,22 @@ impl Page {
                     .items_center()
                     .gap_sm(cx)
                     .child(
-                        div()
-                            .type_caption(cx)
-                            .w(px(design::gallery::LABEL))
-                            .text_color(cx.theme().muted_foreground)
-                            .child(name),
-                    )
-                    .child(
                         design::IconButton::new(id.clone(), IconName::Ellipsis, "Thread actions")
                             .tab_stop(false)
-                            .selected(selected)
-                            .disabled(disabled),
+                            .selected(selected),
+                    )
+                    .child(
+                        div()
+                            .type_caption(cx)
+                            .text_color(cx.theme().muted_foreground)
+                            .child(name),
                     ),
             )
         });
         section(
             "design-icon-buttons",
             "IconButton",
-            h_flex().flex_wrap().gap_sm(cx).children(buttons),
+            h_flex().flex_wrap().gap_xl(cx).children(buttons),
             cx,
         )
     }
@@ -599,20 +599,19 @@ impl Page {
                     .min_h_row(cx)
                     .items_center()
                     .gap_sm(cx)
+                    .child(design::Mark::new(name, tone).build(cx))
                     .child(
                         div()
                             .type_caption(cx)
-                            .w(px(design::gallery::SWATCH))
                             .text_color(cx.theme().muted_foreground)
                             .child(name),
-                    )
-                    .child(design::Mark::new(name, tone).build(cx)),
+                    ),
             )
         });
         section(
             "design-marks",
             "Marks",
-            h_flex().flex_wrap().gap_sm(cx).children(samples),
+            h_flex().flex_wrap().gap_xl(cx).children(samples),
             cx,
         )
     }

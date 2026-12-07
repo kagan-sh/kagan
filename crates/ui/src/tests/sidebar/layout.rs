@@ -1272,6 +1272,53 @@ fn a_thread_row_draws_one_action_only_while_it_is_in_use(cx: &mut TestAppContext
     );
 }
 
+#[gpui_kit::test]
+fn thread_actions_on_a_focused_row_opens_that_rows_menu(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown = run_shell(cx);
+    click(cx, window, &format!("thread-{}", shown.0));
+    let row = run_shell(cx);
+    focus_row(cx, window, &format!("thread-{}", row.0));
+    cx.simulate_keystrokes(window, &chord("ThreadActions"));
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    click(cx, window, "thread-archive");
+    wait_until(cx, |cx| !present(cx, window, &format!("thread-{}", row.0)));
+    assert!(
+        present(cx, window, &format!("thread-{}", shown.0)),
+        "the focused row's menu archived that row, not the shown thread"
+    );
+}
+
+#[gpui_kit::test]
+fn escape_from_a_row_menu_returns_to_the_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    hover_row(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, &format!("thread-actions-{}", id.0));
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "popup-menu"));
+    assert_eq!(
+        focused_of(cx, window, &format!("thread-{}", id.0)),
+        Some(true),
+        "Escape gave the keyboard back to the row"
+    );
+}
+
+#[gpui_kit::test]
+fn the_row_menu_draws_archive_with_its_key(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    hover_row(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, &format!("thread-actions-{}", id.0));
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    assert!(shows(cx, window, "thread-archive-key"));
+    assert!(
+        value_of(cx, window, "thread-archive-key").is_some_and(|key| !key.is_empty()),
+        "Archive draws the key it answers to"
+    );
+}
+
 pub(crate) fn focus_row(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) {
     cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     cx.run_until_parked();

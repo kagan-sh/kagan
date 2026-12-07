@@ -57,7 +57,6 @@ fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
         "design-row-long",
         "design-icon-button-normal",
         "design-icon-button-selected",
-        "design-icon-button-disabled",
         "design-mark-needs",
         "design-mark-ended",
     ] {
@@ -89,6 +88,25 @@ fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
             "{id} is not labelled with the theme file's name"
         );
     }
+}
+
+#[gpui_kit::test]
+fn a_rows_title_keeps_its_width_in_every_gallery_state(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    let widths: Vec<f32> = ["rest", "hover", "selected", "focused", "long"]
+        .iter()
+        .map(|state| {
+            let title =
+                bounds(cx, window, &format!("design-row-{state}-title")).expect("the row's title");
+            f32::from(title.size.width)
+        })
+        .collect();
+    assert!(
+        widths
+            .windows(2)
+            .all(|pair| (pair[0] - pair[1]).abs() < 0.5),
+        "the title changes width across the row states: {widths:?}"
+    );
 }
 
 #[gpui_kit::test]

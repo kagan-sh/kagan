@@ -61,6 +61,11 @@ pub(super) fn row_actions<
         None
     };
     let (activate, enter, click) = (kind.clone(), kind.clone(), kind.clone());
+    let menu = if let Kind::Thread { id, .. } = kind {
+        Some(id.clone())
+    } else {
+        None
+    };
     face.on_action(cx.listener(move |_, _: &ActivateRow, _, cx| {
         cx.emit(activate_event(&activate));
     }))
@@ -73,6 +78,11 @@ pub(super) fn row_actions<
     .on_action(cx.listener(|this, _: &FocusNextRow, window, cx| {
         this.focus_row(true, window, cx);
     }))
+    .when_some(menu, |line, id| {
+        line.on_action(cx.listener(move |_, _: &ThreadActions, _, cx| {
+            cx.emit(Event::ThreadActions(id.clone()));
+        }))
+    })
     .when_some(fold, |line, fold| {
         let (collapse, expand) = (fold.clone(), fold);
         line.on_action(cx.listener(move |this, _: &Collapse, _, cx| {

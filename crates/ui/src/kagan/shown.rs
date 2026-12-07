@@ -16,11 +16,12 @@ use kg_domain::{Op, Thread, ThreadId, ThreadNotify, ThreadOp};
 use kg_plugins::RunCommand;
 
 use super::controls::{
-    bound_keys, control, dispatch, menu_item, menu_popup, reported, state_mark, tip,
+    bound_keys, bound_strokes, control, dispatch, menu_item_with_keys, menu_popup, reported,
+    state_mark, tip,
 };
 use super::{
-    AddProject, ArchiveThread, Kagan, NewThread, RenameThread, SaveDiagnostics, StartAgain,
-    StopThread, ThreadActions,
+    AddProject, ArchiveThread, CopyThreadId, Kagan, NewThread, RenameThread, SaveDiagnostics,
+    StartAgain, StopThread, ThreadActions, TogglePinned,
 };
 use crate::terminal::TerminalView;
 use crate::theme::terminal_color;
@@ -81,26 +82,42 @@ pub(super) fn thread_menu(
 ) -> Entity<PopupMenu> {
     let pin = if thread.pinned { "Unpin" } else { "Pin" };
     let notify = thread.notify;
-    let on_notify = on_pick.clone();
-    let item = move |pick: ThreadPick, id: &'static str, label: &'static str| {
-        let on_pick = on_pick.clone();
-        PopupMenuItem::element(move |_, _| menu_item(id, label))
-            .on_click(move |_, window, cx| on_pick(pick, window, cx))
-    };
     PopupMenu::build(window, cx, move |menu, window, cx| {
+        let height = crate::theme::row_height(cx);
+        let on_notify = on_pick.clone();
+        let item = move |pick: ThreadPick,
+                         id: &'static str,
+                         label: &'static str,
+                         keys: Vec<gpui_kit::Keystroke>| {
+            let on_pick = on_pick.clone();
+            PopupMenuItem::element(move |_, _| menu_item_with_keys(id, label, keys.clone(), height))
+                .on_click(move |_, window, cx| on_pick(pick, window, cx))
+        };
         let menu = menu
-            .item(item(ThreadPick::Pin, "thread-pin", pin))
-            .separator()
-            // The action stays attached so the menu draws the key it answers to; the handler
-            // archives the row that opened this menu, which may not be the shown thread.
-            .item(
-                item(ThreadPick::Archive, "thread-archive", "Archive")
-                    .action(Box::new(ArchiveThread)),
-            )
-            .separator()
-            .item(item(ThreadPick::Rename, "thread-rename", "Rename…"))
-            .separator()
-            .item(item(ThreadPick::CopyId, "thread-copy-id", "Copy thread ID"))
+            .item(item(
+                ThreadPick::Pin,
+                "thread-pin",
+                pin,
+                bound_strokes(&TogglePinned, cx),
+            ))
+            .item(item(
+                ThreadPick::Archive,
+                "thread-archive",
+                "Archive",
+                bound_strokes(&ArchiveThread, cx),
+            ))
+            .item(item(
+                ThreadPick::Rename,
+                "thread-rename",
+                "Rename…",
+                bound_strokes(&RenameThread, cx),
+            ))
+            .item(item(
+                ThreadPick::CopyId,
+                "thread-copy-id",
+                "Copy thread ID",
+                bound_strokes(&CopyThreadId, cx),
+            ))
             .separator()
             .submenu("Notifications", window, cx, move |menu, _, _| {
                 NOTIFY_CHOICES
@@ -108,11 +125,13 @@ pub(super) fn thread_menu(
                     .fold(menu, |menu, (level, id, label)| {
                         let on_pick = on_notify.clone();
                         menu.item(
-                            PopupMenuItem::element(move |_, _| menu_item(id, label))
-                                .checked(level == notify)
-                                .on_click(move |_, window, cx| {
-                                    on_pick(ThreadPick::Notify(level), window, cx);
-                                }),
+                            PopupMenuItem::element(move |_, _| {
+                                menu_item_with_keys(id, label, Vec::new(), height)
+                            })
+                            .checked(level == notify)
+                            .on_click(move |_, window, cx| {
+                                on_pick(ThreadPick::Notify(level), window, cx);
+                            }),
                         )
                     })
             });
@@ -122,12 +141,13 @@ pub(super) fn thread_menu(
                 ThreadPick::NewAutomation,
                 "thread-new-automation",
                 "New automation…",
+                Vec::new(),
             ))
-            .separator()
             .item(item(
                 ThreadPick::SaveDiagnostics,
                 "save-diagnostics",
                 "Save diagnostics",
+                Vec::new(),
             ))
     })
 }

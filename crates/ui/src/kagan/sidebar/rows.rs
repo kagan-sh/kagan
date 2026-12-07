@@ -313,16 +313,16 @@ pub(super) fn row_face(
     popup: Option<Entity<PopupMenu>>,
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
-    let kind = row.kind.clone();
+    let kind = &row.kind;
     let project = matches!(kind, Kind::Project { .. });
-    let name = match &kind {
+    let name = match kind {
         Kind::Project { name, .. } => name.clone(),
         Kind::Thread { .. } => row.label.clone(),
     };
     let detail = row.detail.clone();
     let tip = row_tip(row);
-    let (state, mark, pin) = row_marks(&kind, cx);
-    let (name_id, suffix_id) = project_text_ids(&kind, detail.is_some());
+    let (state, mark, pin) = row_marks(kind, cx);
+    let (name_id, suffix_id) = project_text_ids(kind, detail.is_some());
     let height = if project {
         control_height(cx)
     } else {
@@ -365,14 +365,14 @@ pub(super) fn row_face(
     if let Some(mark) = mark {
         line = line.leading(mark);
     }
-    if let Some(action) = thread_controls(&kind, popup, cx) {
+    if let Some(action) = thread_controls(kind, popup, cx) {
         line = line.trailing(action);
     }
     let face = line
         .build(cx)
         .type_body(cx)
         .when(row.selected, gpui_kit::component::StyledExt::font_medium)
-        .when(thread_indent(&kind).is_some(), |line| {
+        .when(thread_indent(kind).is_some(), |line| {
             line.border_l_1().border_color(cx.theme().border)
         });
     row_interaction(face, row, focus, state, tip, cx)
@@ -393,7 +393,7 @@ where
         + gpui_kit::ParentElement
         + crate::ui_observe::UiObserveExt,
 {
-    let kind = row.kind.clone();
+    let kind = &row.kind;
     let face = face
         .track_focus(&focus)
         .key_context("SidebarRow")
@@ -410,12 +410,12 @@ where
             focus: Some(focus),
             hint: Some(row_tip(row)),
         });
-    let face = row_actions(face, &kind, cx);
+    let face = row_actions(face, kind, cx);
     if let Kind::Project {
         id,
         kind: ProjectKind::Standard,
         ..
-    } = &kind
+    } = kind
     {
         let project = id.clone();
         let view = cx.entity().downgrade();

@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _};
+use gpui_kit::component::{Icon, Selectable as _, Sizable as _};
 use gpui_kit::{
     App, ClickEvent, ElementId, FocusHandle, IntoElement, RenderOnce, SharedString, Window, px,
 };
@@ -19,7 +19,6 @@ pub(crate) struct IconButton {
     label: SharedString,
     tooltip: SharedString,
     selected: bool,
-    disabled: bool,
     focus: Option<FocusHandle>,
     tab_stop: bool,
     rounded: Option<f32>,
@@ -39,7 +38,6 @@ impl IconButton {
             label: label.clone(),
             tooltip: label,
             selected: false,
-            disabled: false,
             focus: None,
             tab_stop: true,
             rounded: None,
@@ -54,11 +52,6 @@ impl IconButton {
 
     pub(crate) fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
-        self
-    }
-
-    pub(crate) fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
         self
     }
 
@@ -95,7 +88,6 @@ impl RenderOnce for IconButton {
             .accessibility_label(self.label)
             .tooltip(self.tooltip)
             .selected(self.selected)
-            .disabled(self.disabled)
             .tab_stop(self.tab_stop);
         if let Some(radius) = self.rounded {
             button = button.rounded(px(radius));

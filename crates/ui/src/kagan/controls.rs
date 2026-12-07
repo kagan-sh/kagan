@@ -53,6 +53,35 @@ pub(super) fn menu_item(id: &'static str, label: &'static str) -> impl IntoEleme
     )
 }
 
+// A menu row at the popover's height, with the key it answers to at its end.
+pub(super) fn menu_item_with_keys(
+    id: &'static str,
+    label: &'static str,
+    keys: Vec<gpui_kit::Keystroke>,
+    height: f32,
+) -> impl IntoElement {
+    let text = keys_text(keys.iter());
+    let empty = text.is_empty();
+    let key = div()
+        .id(ElementId::Name(format!("{id}-key").into()))
+        .ui_observe_as(Facts::label("Menu key", text))
+        .children(keys.into_iter().map(Kbd::new));
+    control(
+        id,
+        Facts {
+            role: Role::MenuItem,
+            ..Facts::button(label)
+        },
+        h_flex()
+            .w_full()
+            .h(px(height))
+            .items_center()
+            .justify_between()
+            .child(label)
+            .when(!empty, |row| row.child(key)),
+    )
+}
+
 pub(super) fn choice_item(id: String, label: String, selected: bool) -> PopupMenuItem {
     PopupMenuItem::element(move |_, _| {
         div()

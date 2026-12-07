@@ -69,6 +69,16 @@ fn the_rail_has_one_icon_per_plugin_above_the_plugin_buttons(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
+fn the_installed_header_opens_the_new_plugin_ask(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
+    wide(cx, window);
+    run(cx, Op::Settings(SettingsOp::Plugins)).unwrap();
+    wait_until(cx, |cx| shows(cx, window, "settings-new-plugin"));
+    click(cx, window, "settings-new-plugin");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+}
+
+#[gpui_kit::test]
 fn clicking_the_open_rail_tool_returns_to_threads(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);

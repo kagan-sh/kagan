@@ -8,6 +8,7 @@ use gpui_kit::{
 };
 
 use crate::theme::{SpaceStep, radius_sm, row_height, space};
+use crate::ui_observe::UiObserveExt as _;
 
 /// The room the action's fade takes at the row's end.
 const FADE: f32 = 16.;
@@ -75,8 +76,10 @@ impl Row {
             base
         };
         let shows_action = self.selected || self.focused || self.hovered;
+        let id = self.id;
+        let title_id = format!("{id}-title");
         let mut row = div()
-            .id(ElementId::Name(self.id))
+            .id(ElementId::Name(id))
             .group("design-row")
             .h(px(height))
             .w_full()
@@ -96,7 +99,14 @@ impl Row {
         if let Some(mark) = self.leading {
             row = row.child(mark);
         }
-        row = row.child(div().flex_1().min_w_0().child(self.title));
+        row = row.child(
+            div()
+                .id(ElementId::Name(title_id.into()))
+                .ui_container()
+                .flex_1()
+                .min_w_0()
+                .child(self.title),
+        );
         if let Some(action) = self.trailing {
             let follows_hover = !self.selected && !self.hovered;
             let solid = div()
