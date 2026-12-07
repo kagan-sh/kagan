@@ -6,9 +6,9 @@ use kg_domain::{SettingsOp, ThreadOp};
 
 use crate::kagan::Kagan;
 use crate::kagan::commands::state as commands_state;
-use crate::tests::kagan::{click, open, shows, value_of};
 #[cfg(unix)]
-use crate::tests::kagan::{run_shell, wait_until};
+use crate::tests::kagan::run_shell;
+use crate::tests::kagan::{click, label, open, shows, value_of, wait_until};
 
 fn dispatch(cx: &mut TestAppContext, op: Op) -> OpResult {
     outcome(cx, op).unwrap()
@@ -58,8 +58,11 @@ fn new_key() -> String {
     default_key("NewSavedPrompt")
 }
 
-// Deleting a saved prompt asks the person first, so the test answers the question.
+// Deleting a saved prompt asks the person first, so the test waits for the question and answers it.
 fn approve_delete(cx: &mut TestAppContext) {
+    wait_until(cx, |cx| {
+        cx.read(|cx| Workspace::global(cx).read(cx).approvals().next().is_some())
+    });
     let id = cx
         .read(|cx| {
             Workspace::global(cx)
@@ -86,6 +89,11 @@ fn row(id: &SavedPromptId) -> String {
     format!("saved-prompt-{}", id.0)
 }
 
+fn open_menu(cx: &mut TestAppContext, window: AnyWindowHandle, id: &SavedPromptId) {
+    click(cx, window, &format!("saved-prompt-menu-{}", id.0));
+    cx.run_until_parked();
+}
+
 #[gpui_kit::test]
 fn the_command_list_opens_saved_prompts_and_can_search_star_delete_and_add(
     cx: &mut TestAppContext,
@@ -106,13 +114,19 @@ fn the_command_list_opens_saved_prompts_and_can_search_star_delete_and_add(
     query(cx, window, &kagan, "hello");
     assert!(!shows(cx, window, &row(&notes.id)));
     assert!(shows(cx, window, &row(&other.id)));
-    click(cx, window, &format!("saved-prompt-star-{}", other.id.0));
+    open_menu(cx, window, &other.id);
+    let star = format!("saved-prompt-star-action-{}", other.id.0);
+    wait_until(cx, |cx| shows(cx, window, &star));
+    click(cx, window, &star);
     cx.run_until_parked();
     assert_eq!(
         value_of(cx, window, &format!("saved-prompt-star-{}", other.id.0)).as_deref(),
         Some("starred")
     );
-    click(cx, window, &format!("saved-prompt-delete-{}", other.id.0));
+    open_menu(cx, window, &other.id);
+    let delete = format!("saved-prompt-delete-{}", other.id.0);
+    wait_until(cx, |cx| shows(cx, window, &delete));
+    click(cx, window, &delete);
     cx.run_until_parked();
     approve_delete(cx);
     assert!(cx.update(|cx| commands_state(kagan.read(cx))).is_none());
@@ -138,6 +152,35 @@ fn has_value(cx: &mut TestAppContext, window: AnyWindowHandle, value: &str) -> b
             .any(|element| element.visible && element.value.as_deref() == Some(value))
     })
     .unwrap()
+}
+
+#[gpui_kit::test]
+fn the_new_saved_prompt_draft_lives_in_the_same_layer(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    dispatch(cx, Op::Window(WindowOp::SavedPrompts));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "saved-prompts-empty"));
+    click(cx, window, "saved-prompt-new");
+    assert!(
+        shows(cx, window, "command-list"),
+        "the draft is in the layer"
+    );
+    assert!(shows(cx, window, "overlay-scrim"));
+    assert!(shows(cx, window, "saved-prompt-head"));
+    assert!(shows(cx, window, "saved-prompt-back"));
+    assert_eq!(label(cx, window, "saved-prompt-title-label"), "Title");
+    assert_eq!(label(cx, window, "saved-prompt-body-label"), "Text");
+    assert!(shows(cx, window, "saved-prompt-save"));
+    assert!(shows(cx, window, "saved-prompt-cancel"));
+    assert!(
+        !shows(cx, window, "saved-prompts-empty"),
+        "the list's empty text is not drawn while drafting"
+    );
+    click(cx, window, "saved-prompt-back");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "saved-prompt-head"));
+    assert!(cx.update(|cx| commands_state(kagan.read(cx))).is_some());
+    assert!(shows(cx, window, "saved-prompts-empty"));
 }
 
 #[gpui_kit::test]
@@ -263,7 +306,10 @@ fn edit_opens_the_form_with_the_prompt_and_saves_the_change(cx: &mut TestAppCont
     dispatch(cx, Op::Window(WindowOp::SavedPrompts));
     cx.run_until_parked();
     assert!(shows(cx, window, &row(&notes.id)), "the row is listed");
-    click(cx, window, &format!("saved-prompt-edit-{}", notes.id.0));
+    open_menu(cx, window, &notes.id);
+    let edit = format!("saved-prompt-edit-{}", notes.id.0);
+    wait_until(cx, |cx| shows(cx, window, &edit));
+    click(cx, window, &edit);
     assert_eq!(
         value_of(cx, window, "saved-prompt-title").as_deref(),
         Some("Notes"),
@@ -302,7 +348,10 @@ fn a_delete_from_the_list_closes_it_so_the_question_shows(cx: &mut TestAppContex
     let notes = add(cx, "Notes", "remember this");
     dispatch(cx, Op::Window(WindowOp::SavedPrompts));
     cx.run_until_parked();
-    click(cx, window, &format!("saved-prompt-delete-{}", notes.id.0));
+    open_menu(cx, window, &notes.id);
+    let delete = format!("saved-prompt-delete-{}", notes.id.0);
+    wait_until(cx, |cx| shows(cx, window, &delete));
+    click(cx, window, &delete);
     cx.run_until_parked();
     assert!(
         cx.update(|cx| commands_state(kagan.read(cx))).is_none(),

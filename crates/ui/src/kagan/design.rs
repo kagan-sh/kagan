@@ -404,6 +404,96 @@ impl Page {
         )
     }
 
+    fn components_section(cx: &mut Context<Self>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let overlay = design::overlay::card("design-overlay", cx)
+            .flex()
+            .flex_col()
+            .child(
+                h_flex()
+                    .justify_between()
+                    .items_center()
+                    .px_sm(cx)
+                    .pt(px(space(design::SpaceStep::Sm, cx)))
+                    .child(div().type_title(cx).font_semibold().child("Overlay"))
+                    .child(
+                        div()
+                            .type_small(cx)
+                            .text_color(muted)
+                            .child("560 · one layer"),
+                    ),
+            )
+            .child(
+                div()
+                    .px_sm(cx)
+                    .py(px(space(design::SpaceStep::Sm, cx)))
+                    .type_body(cx)
+                    .child("Thread search, commands, keys and saved prompts."),
+            )
+            .child(design::overlay::footer(None, cx))
+            .ui_container();
+        let one_line = h_flex()
+            .min_h(px(design::popover::ROW_ONE_LINE))
+            .items_center()
+            .px_sm(cx)
+            .child("One line");
+        let two_line = h_flex()
+            .min_h(px(design::popover::ROW_TWO_LINE))
+            .items_center()
+            .justify_between()
+            .px_sm(cx)
+            .bg(design::popover::chosen(cx))
+            .rounded(cx.theme().radius)
+            .child(
+                v_flex()
+                    .gap(px(design::fixed::GAP_TIGHT))
+                    .child(div().type_body(cx).child("Chosen"))
+                    .child(
+                        div()
+                            .type_caption(cx)
+                            .text_color(muted)
+                            .child("name · description"),
+                    ),
+            )
+            .child(design::popover::check(cx));
+        let switches = h_flex()
+            .items_center()
+            .gap_sm(cx)
+            .px_sm(cx)
+            .child(div().type_small(cx).text_color(muted).child("Off"))
+            .child(design::popover::switch(false, cx))
+            .child(div().type_small(cx).text_color(muted).child("On"))
+            .child(design::popover::switch(true, cx));
+        let menu = design::popover::card(
+            "design-popover",
+            design::popover::Width::At(design::popover::NARROW),
+            cx,
+        )
+        .flex()
+        .flex_col()
+        .child(one_line)
+        .child(two_line)
+        .child(switches)
+        .ui_container();
+        section(
+            "design-components",
+            "Overlay and Popover",
+            v_flex()
+                .gap_sm(cx)
+                .child(control(
+                    "design-overlay-card",
+                    Facts::label("Overlay", "560 point layer"),
+                    overlay,
+                ))
+                .child(control(
+                    "design-popover-card",
+                    Facts::label("Popover", "320 point menu"),
+                    menu,
+                )),
+            cx,
+        )
+    }
+
     fn tokens_section(cx: &mut Context<Self>) -> AnyElement {
         let sizes = [
             ("gap-tight", fixed::GAP_TIGHT),
@@ -521,6 +611,7 @@ impl Render for Page {
             .child(Self::space_section(cx))
             .child(Self::palette_section(cx))
             .child(self.buttons_section(cx))
+            .child(Self::components_section(cx))
             .child(Self::tokens_section(cx));
         v_flex()
             .id("design-page")

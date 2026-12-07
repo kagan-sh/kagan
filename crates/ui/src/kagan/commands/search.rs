@@ -1,11 +1,11 @@
 use std::rc::Rc;
 
-use crate::theme::TypeScale as _;
+use crate::theme::{SpaceStep, TypeScale as _, space};
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem};
 use gpui_kit::component::{ActiveTheme as _, IndexPath, h_flex, v_flex};
 use gpui_kit::{
     Context, ElementId, InteractiveElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Found, Op, OpResult, SEARCH_DEFAULT, ThreadOp};
@@ -98,7 +98,12 @@ impl Kagan {
     }
 }
 
-pub(super) fn threads(list: &CommandList, this: WeakEntity<Kagan>) -> Command {
+pub(super) fn threads(
+    list: &CommandList,
+    this: WeakEntity<Kagan>,
+    _window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> Command {
     let (live, archived): (Vec<&Found>, Vec<&Found>) =
         list.found.iter().partition(|found| !found.archived);
     let opened: Rc<Vec<Vec<Found>>> = Rc::new(
@@ -107,6 +112,12 @@ pub(super) fn threads(list: &CommandList, this: WeakEntity<Kagan>) -> Command {
             .map(|group| group.iter().map(|found| (*found).clone()).collect())
             .collect(),
     );
+    // The folder a name collides on, in the same words the sidebar gives a project.
+    let suffixes = {
+        let workspace = Workspace::global(cx);
+        let sidebar = workspace.read(cx).sidebar(cx);
+        crate::kagan::sidebar::parent_suffixes(&sidebar.projects)
+    };
     let searched = this.clone();
     let empty = list
         .failed
@@ -114,6 +125,8 @@ pub(super) fn threads(list: &CommandList, this: WeakEntity<Kagan>) -> Command {
         .unwrap_or_else(|| SharedString::from("No threads match."));
     let mut command = Command::new(&list.state)
         .filterable(false)
+        .bordered(false)
+        .max_h(px(super::HEIGHT))
         .placeholder("Search threads…")
         .empty(move |_, _, cx| {
             div()
@@ -136,22 +149,31 @@ pub(super) fn threads(list: &CommandList, this: WeakEntity<Kagan>) -> Command {
                 return;
             };
             _ = this.update(cx, |this, cx| this.open_found(found, window, cx));
-        });
+        })
+        .footer(|_, _, cx| crate::design::overlay::footer(None, cx));
     for (title, group) in [("Threads", live), ("Archived", archived)] {
-        command = command.group(
-            CommandGroup::new()
-                .label(title)
-                .items(group.into_iter().cloned().map(found_item)),
-        );
+        let items: Vec<CommandItem> = group
+            .into_iter()
+            .cloned()
+            .map(|found| {
+                let suffix = suffixes.get(&found.project_id).cloned();
+                found_item(found, suffix)
+            })
+            .collect();
+        command = command.group(CommandGroup::new().label(title).items(items));
     }
     command
 }
 
-fn found_item(found: Found) -> CommandItem {
+fn found_item(found: Found, suffix: Option<String>) -> CommandItem {
     CommandItem::new()
         .label(found.title.clone())
         .child(move |_, cx| {
             let muted = cx.theme().muted_foreground;
+            let project = match &suffix {
+                Some(suffix) => format!("{} · {suffix}", found.project),
+                None => found.project.clone(),
+            };
             v_flex()
                 .id(ElementId::Name(
                     format!("found-{}", found.thread_id.0).into(),
@@ -167,13 +189,15 @@ fn found_item(found: Found) -> CommandItem {
                 .min_w_0()
                 .child(
                     h_flex()
-                        .gap_2()
-                        .child(div().text_ellipsis().child(found.title.clone()))
+                        .gap(px(space(SpaceStep::Sm, cx)))
+                        .items_center()
+                        .child(div().min_w_0().text_ellipsis().child(found.title.clone()))
                         .child(
                             div()
+                                .flex_shrink_0()
                                 .type_small(cx)
                                 .text_color(muted)
-                                .child(found.project.clone()),
+                                .child(project),
                         ),
                 )
                 .children(found.snippet.as_ref().map(|snippet| {

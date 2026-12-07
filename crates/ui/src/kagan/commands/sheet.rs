@@ -1,9 +1,9 @@
 use gpui_kit::component::StyledExt as _;
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem};
-use gpui_kit::component::{ActiveTheme as _, IndexPath, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, IndexPath, v_flex};
 use gpui_kit::{
     Context, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, WeakEntity,
-    div, px,
+    Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{FIXED_KEYS, KeyPlatform, SHORTCUTS, ShortcutGroup};
@@ -14,7 +14,6 @@ use crate::kagan::controls::search_words;
 use crate::kagan::keys::chord_for;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
 
 const GROUPS: [(ShortcutGroup, &str); 5] = [
     (ShortcutGroup::Window, "Window"),
@@ -27,6 +26,7 @@ const GROUPS: [(ShortcutGroup, &str); 5] = [
 pub(super) fn view(
     list: &CommandList,
     this: WeakEntity<Kagan>,
+    _window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> Command {
     let keymap = Workspace::global(cx).read(cx).keymap().clone();
@@ -58,6 +58,8 @@ pub(super) fn view(
         });
     let closing = this;
     command
+        .bordered(false)
+        .max_h(px(super::HEIGHT))
         .placeholder("Type a name or a key")
         .header(|_, _, cx| {
             v_flex()
@@ -83,19 +85,7 @@ pub(super) fn view(
                 .text_color(cx.theme().muted_foreground)
                 .child("No key matches.")
         })
-        .footer(|_, _, cx| {
-            h_flex()
-                .id("shortcut-sheet-foot")
-                .ui_observe_as(Facts::label("Shortcut sheet footer", "Escape closes"))
-                .justify_end()
-                .p(px(space(SpaceStep::Sm, cx)))
-                .child(
-                    div()
-                        .type_small(cx)
-                        .text_color(cx.theme().muted_foreground)
-                        .child("Escape closes"),
-                )
-        })
+        .footer(|_, _, cx| crate::design::overlay::footer(None, cx))
         .on_confirm(move |_: IndexPath, window, cx| {
             _ = closing.update(cx, |this, cx| this.close_commands(window, cx));
         })

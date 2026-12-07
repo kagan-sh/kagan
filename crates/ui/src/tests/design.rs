@@ -50,6 +50,8 @@ fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
         "design-focus-width",
         "design-disabled-ink",
         "design-scrim",
+        "design-overlay-card",
+        "design-popover-card",
     ] {
         assert!(drawn(cx, window, id), "{id} did not draw");
     }
@@ -79,6 +81,27 @@ fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
             "{id} is not labelled with the theme file's name"
         );
     }
+}
+
+#[gpui_kit::test]
+fn the_gallery_draws_the_overlay_and_popover_at_their_own_widths(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    assert_eq!(
+        bounds(cx, window, "design-overlay")
+            .expect("the overlay drew")
+            .size
+            .width,
+        px(560.),
+        "the overlay card is 560 wide"
+    );
+    assert_eq!(
+        bounds(cx, window, "design-popover")
+            .expect("the popover drew")
+            .size
+            .width,
+        px(320.),
+        "the small popover card is 320 wide"
+    );
 }
 
 #[gpui_kit::test]

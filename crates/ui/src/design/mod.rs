@@ -6,6 +6,13 @@ pub(crate) use crate::theme::{
     space, theme_summary, token_color,
 };
 
+pub(crate) mod overlay;
+pub(crate) mod popover;
+
+/// How much of a toast's message is drawn before its word-boundary cut: 320 points less its
+/// insets and close control hold about this many characters of body text.
+pub(crate) const TOAST_TEXT: usize = 36;
+
 /// The gallery page's own columns: page geometry, not a theme size.
 pub(crate) mod gallery {
     /// A row's label column.

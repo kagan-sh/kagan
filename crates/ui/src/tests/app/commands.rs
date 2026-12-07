@@ -281,6 +281,86 @@ fn the_command_list_filters_runs_a_command_and_closes(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn every_list_layer_is_one_card_over_the_window_scrim(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let viewport = cx
+        .update_window(window, |_, window, _| window.viewport_size())
+        .unwrap();
+    for (op, card) in [
+        (WindowOp::CommandList, "command-list"),
+        (WindowOp::SearchThreads, "command-list"),
+        (WindowOp::ShortcutSheet, "shortcut-sheet"),
+        (WindowOp::SavedPrompts, "command-list"),
+    ] {
+        dispatch(cx, Op::Window(op));
+        cx.run_until_parked();
+        assert!(shows(cx, window, "overlay-scrim"), "{card}: no scrim");
+        let bounds = cx
+            .update_window(window, |_, window, _| {
+                crate::ui_registry::bounds(window, card)
+            })
+            .unwrap()
+            .unwrap_or_else(|| panic!("{card} has bounds"));
+        let center = cx
+            .update_window(window, |_, window, _| {
+                crate::ui_registry::bounds(window, "center")
+            })
+            .unwrap()
+            .expect("the center has bounds");
+        assert_eq!(bounds.size.width, px(560.), "{card} is 560 wide");
+        assert_eq!(
+            bounds.origin.y,
+            center.origin.y + px(48.),
+            "{card} sits 48 below the window's top band"
+        );
+        let centre = f32::from(bounds.origin.x) + f32::from(bounds.size.width) / 2.;
+        assert!(
+            (centre - f32::from(viewport.width) / 2.).abs() < 0.5,
+            "{card} is centred on the window: {centre} in {}",
+            viewport.width
+        );
+        press_key(cx, window, "escape");
+        cx.run_until_parked();
+        assert!(
+            !shows(cx, window, "overlay-scrim"),
+            "{card}: Escape did not close the layer"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn the_overlay_keeps_its_width_and_centre_in_the_narrowest_window(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.simulate_window_resize(window, gpui_kit::size(px(528.), px(720.)));
+    cx.run_until_parked();
+    dispatch(cx, Op::Window(WindowOp::SearchThreads));
+    cx.run_until_parked();
+    let card = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_registry::bounds(window, "command-list")
+        })
+        .unwrap()
+        .expect("the card has bounds");
+    let viewport = cx
+        .update_window(window, |_, window, _| window.viewport_size())
+        .unwrap();
+    assert_eq!(
+        card.size.width,
+        px(528.),
+        "at the narrowest window the card gives up its last 32 points rather than clipping"
+    );
+    let centre = f32::from(card.origin.x) + f32::from(card.size.width) / 2.;
+    assert!(
+        (centre - f32::from(viewport.width) / 2.).abs() < 0.5,
+        "the card stays centred on the narrow window"
+    );
+    assert!(
+        shows(cx, window, "command-threads-empty"),
+        "the list still draws inside the card"
+    );
+}
+
+#[gpui_kit::test]
 fn the_rail_and_the_op_open_the_command_list(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     click(cx, window, "command-list-open");

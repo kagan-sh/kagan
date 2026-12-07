@@ -20,6 +20,7 @@ use kg_domain::{Found, Link, Op, PluginOp, SHORTCUTS, SettingsOp, ShortcutWhen, 
 use kg_plugins::{CommandWhen, RunCommand};
 
 use super::{Kagan, Shown};
+use crate::design;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -45,8 +46,6 @@ actions!(
     ]
 );
 
-const TOP: f32 = 48.;
-const WIDTH: f32 = 560.;
 const HEIGHT: f32 = 420.;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -66,6 +65,11 @@ pub(super) struct CommandList {
     draft: Option<saved::Draft>,
     failed: Option<SharedString>,
     search: Task<()>,
+    menu: Option<(
+        Entity<gpui_kit::component::menu::PopupMenu>,
+        gpui_kit::Subscription,
+        kg_domain::SavedPromptId,
+    )>,
 }
 
 #[derive(Clone)]
@@ -181,6 +185,7 @@ impl Kagan {
                 list.prompts.clear();
                 list.draft = None;
                 list.failed = None;
+                list.menu = None;
                 list.search = Task::ready(());
                 list.state
                     .update(cx, |state, cx| state.set_query("", window, cx));
@@ -195,6 +200,7 @@ impl Kagan {
                 draft: None,
                 failed: None,
                 search: Task::ready(()),
+                menu: None,
             },
         };
         list.state.update(cx, |state, cx| state.focus(window, cx));
@@ -241,6 +247,11 @@ impl Kagan {
     }
 }
 
+pub(super) enum Content {
+    List(Box<Command>),
+    Draft(AnyElement),
+}
+
 pub(super) fn layer(
     kagan: &Kagan,
     window: &mut Window,
@@ -249,66 +260,54 @@ pub(super) fn layer(
     let list = kagan.commands.as_ref()?;
     let this = cx.entity().downgrade();
     let sheet = list.mode == Mode::Sheet;
-    let command = match list.mode {
-        Mode::Commands => commands(kagan, list, this, window, cx),
-        Mode::Threads => search::threads(list, this),
-        Mode::Saved => saved::view(list, &this),
-        Mode::Sheet => sheet::view(list, this, cx),
+    let content = match list.mode {
+        Mode::Commands => Content::List(Box::new(commands(kagan, list, this, window, cx))),
+        Mode::Threads => Content::List(Box::new(search::threads(list, this, window, cx))),
+        Mode::Saved => saved::view(list, &this, window, cx),
+        Mode::Sheet => Content::List(Box::new(sheet::view(list, this, window, cx))),
     };
-    Some(
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .justify_center()
-            .items_start()
-            .pt(px(TOP))
-            .child(
-                div()
-                    .id(if sheet {
-                        "shortcut-sheet"
-                    } else {
-                        "command-list"
-                    })
-                    .ui_container()
-                    .key_context("CommandList")
-                    .occlude()
-                    .w(px(WIDTH))
-                    .h_auto()
-                    .bg(cx.theme().popover)
-                    .rounded(cx.theme().radius_lg)
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .when(list.mode == Mode::Saved, |this| {
-                        this.key_context(saved::CONTEXT)
-                            .on_action(cx.listener(|this, _: &StarSavedPrompt, window, cx| {
-                                this.star_selected(window, cx);
-                            }))
-                            .on_action(cx.listener(|this, _: &NewSavedPrompt, window, cx| {
-                                this.new_saved(window, cx);
-                            }))
-                            .on_action(cx.listener(|this, _: &DeleteSavedPrompt, window, cx| {
-                                this.delete_selected(window, cx);
-                            }))
-                            .on_action(cx.listener(|this, _: &SaveSavedPrompt, window, cx| {
-                                this.save_draft(window, cx);
-                            }))
-                    })
-                    .capture_action(cx.listener(|this, _: &Cancel, window, cx| {
-                        this.back_out(window, cx);
-                        cx.stop_propagation();
-                    }))
-                    .capture_action(cx.listener(|this, _: &Escape, window, cx| {
-                        this.back_out(window, cx);
-                        cx.stop_propagation();
-                    }))
-                    .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                        this.close_commands(window, cx);
-                    }))
-                    .child(command.max_h(px(HEIGHT))),
-            )
-            .into_any_element(),
+    let card = design::overlay::card(
+        if sheet {
+            "shortcut-sheet"
+        } else {
+            "command-list"
+        },
+        cx,
     )
+    .key_context("CommandList")
+    .occlude()
+    .when(list.mode == Mode::Saved, |this| {
+        this.key_context(saved::CONTEXT)
+            .on_action(cx.listener(|this, _: &StarSavedPrompt, window, cx| {
+                this.star_selected(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &NewSavedPrompt, window, cx| {
+                this.new_saved(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &DeleteSavedPrompt, window, cx| {
+                this.delete_selected(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SaveSavedPrompt, window, cx| {
+                this.save_draft(window, cx);
+            }))
+    })
+    .capture_action(cx.listener(|this, _: &Cancel, window, cx| {
+        this.back_out(window, cx);
+        cx.stop_propagation();
+    }))
+    .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+        this.back_out(window, cx);
+        cx.stop_propagation();
+    }))
+    .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+        this.close_commands(window, cx);
+    }))
+    .ui_container();
+    let card = match content {
+        Content::List(command) => card.child(*command),
+        Content::Draft(view) => card.child(view),
+    };
+    Some(design::overlay::frame(card, cx))
 }
 
 fn commands(
@@ -351,19 +350,25 @@ fn commands(
                 command.group(CommandGroup::new().label(title).items(items))
             });
     let footer_key = strokes(&open).into_iter().next();
-    let footer = super::controls::keys_text(footer_key.iter());
     command
+        .bordered(false)
+        .max_h(px(HEIGHT))
         .placeholder("Type a command")
         .footer(move |_, _, cx| {
             let muted = cx.theme().muted_foreground;
-            h_flex()
+            let keys = footer_key.clone();
+            let trailing = h_flex()
                 .id("command-list-footer")
-                .ui_observe_as(Facts::label("Command list key", footer.clone()))
-                .justify_end()
+                .ui_observe_as(Facts::label(
+                    "Command list key",
+                    super::controls::keys_text(footer_key.iter()),
+                ))
+                .items_center()
                 .gap(px(6.))
-                .p(px(8.))
                 .child(div().type_small(cx).text_color(muted).child("This list"))
-                .children(footer_key.clone().map(Kbd::new))
+                .children(keys.map(Kbd::new))
+                .into_any_element();
+            design::overlay::footer(Some(trailing), cx)
         })
         .on_confirm(move |index: IndexPath, window, cx| {
             let Some(run) = runs

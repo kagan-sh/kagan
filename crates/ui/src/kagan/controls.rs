@@ -222,14 +222,41 @@ pub(super) fn menu_popup(
     id: &'static str,
     label: &'static str,
 ) -> impl IntoElement {
+    menu_popup_at(menu, layer, id, label, false)
+}
+
+// The menu over the button, for a row near the bottom of its card: its bottom right corner sits on
+// the button's top right corner, so every item stays inside the card.
+pub(super) fn menu_popup_above(
+    menu: &Entity<PopupMenu>,
+    layer: &'static str,
+    id: &'static str,
+    label: &'static str,
+) -> impl IntoElement {
+    menu_popup_at(menu, layer, id, label, true)
+}
+
+fn menu_popup_at(
+    menu: &Entity<PopupMenu>,
+    layer: &'static str,
+    id: &'static str,
+    label: &'static str,
+    above: bool,
+) -> impl IntoElement {
+    let anchor = if above {
+        Anchor::BottomRight
+    } else {
+        Anchor::TopRight
+    };
     div()
         .absolute()
-        .bottom_0()
+        .when(above, gpui_kit::Styled::top_0)
+        .when(!above, gpui_kit::Styled::bottom_0)
         .right_0()
         .w_0()
         .h_0()
         .child(deferred(
-            anchored().anchor(Anchor::TopRight).child(
+            anchored().anchor(anchor).child(
                 div()
                     .id(layer)
                     .on_click(|_, _, cx| cx.stop_propagation())

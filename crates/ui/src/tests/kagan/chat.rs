@@ -3453,6 +3453,86 @@ fn the_attach_pick_hands_the_keyboard_back_to_the_box(cx: &mut TestAppContext) {
     );
 }
 
+// The composer's four menu doors wear one shell, each at its own width and row height.
+#[gpui_kit::test]
+fn the_composer_menus_share_one_shell_at_their_own_widths(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![
+            offers(vec![
+                mode("manual", &[("manual", "Manual"), ("plan", "Plan")]),
+                described_model("opus", SEARCHABLE_MODELS),
+            ]),
+            commands(),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-attach");
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-files"));
+    assert_eq!(
+        bounds_of(cx, window, "chat-attach-menu").size.width,
+        px(320.),
+        "the + card is 320 wide"
+    );
+    assert_eq!(
+        bounds_of(cx, window, "chat-attach-files").size.height,
+        px(28.),
+        "a one-line row is 28 high"
+    );
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    click(cx, window, "chat-option-mode");
+    wait_until(cx, |cx| shows(cx, window, "chat-mode-menu"));
+    assert_eq!(
+        bounds_of(cx, window, "chat-mode-menu").size.width,
+        px(320.),
+        "the mode card is 320 wide"
+    );
+    assert_eq!(
+        bounds_of(cx, window, "chat-option-mode-manual").size.height,
+        px(44.),
+        "a mode's name and description make a 44-point row"
+    );
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+
+    click(cx, window, "chat-model-chip");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-opus"));
+    let column = bounds_of(cx, window, "chat-column").size.width;
+    assert_eq!(
+        bounds_of(cx, window, "chat-option-overlay").size.width,
+        column.min(px(480.)),
+        "the model card is 480 or the column"
+    );
+    assert_eq!(
+        bounds_of(cx, window, "chat-option-row-model-opus")
+            .size
+            .height,
+        px(44.),
+        "a name and its description make a 44-point row"
+    );
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "/");
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    assert_eq!(
+        bounds_of(cx, window, "chat-picker-overlay").size.width,
+        bounds_of(cx, window, "chat-box").size.width,
+        "the / list is the box's width"
+    );
+    assert_eq!(
+        bounds_of(cx, window, "chat-command-row-compact")
+            .size
+            .height,
+        px(28.),
+        "the / list's row is one line"
+    );
+}
+
 #[gpui_kit::test]
 fn the_mode_menu_opens_above_the_chip(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(
@@ -3532,7 +3612,7 @@ fn the_search_overlay_insets_a_rows_text(cx: &mut TestAppContext) {
     let row = bounds_of(cx, window, "chat-option-row-model-default");
     let text = bounds_of(cx, window, "chat-option-row-model-default-text");
     assert!(
-        f32::from(text.top() - row.top()) >= 4.,
+        f32::from(text.top() - row.top()) >= 2.,
         "the row insets its text: {text:?} in {row:?}"
     );
 }
@@ -4125,9 +4205,11 @@ fn a_short_model_list_keeps_its_height_while_the_person_types(cx: &mut TestAppCo
     wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
     click(cx, window, "chat-model-chip");
     wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
-    let before = bounds_of(cx, window, "chat-option-search").top();
     let list_before = bounds_of(cx, window, "chat-option-list").size.height;
-    cx.simulate_input(window, "fable");
+    cx.simulate_input(window, "f");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-count"));
+    let before = bounds_of(cx, window, "chat-option-search").top();
+    cx.simulate_input(window, "able");
     wait_until(cx, |cx| {
         shows(cx, window, "chat-option-row-model-fable")
             && !shows(cx, window, "chat-option-row-model-opus")
@@ -4135,7 +4217,7 @@ fn a_short_model_list_keeps_its_height_while_the_person_types(cx: &mut TestAppCo
     let after = bounds_of(cx, window, "chat-option-search").top();
     assert!(
         f32::from(before - after).abs() < 0.5,
-        "the field stays put over four models: {before} then {after}"
+        "the field stays put once the count line is drawn: {before} then {after}"
     );
     assert_eq!(
         bounds_of(cx, window, "chat-option-list").size.height,
@@ -4157,15 +4239,15 @@ fn a_list_taller_than_its_cap_fades_the_row_it_cuts(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
     wait_until(cx, |cx| shows(cx, window, "chat-option-fade"));
     let list = bounds_of(cx, window, "chat-option-list");
-    let fourth = bounds_of(cx, window, "chat-option-row-model-sonnet");
     let fifth = bounds_of(cx, window, "chat-option-row-model-haiku");
+    let sixth = bounds_of(cx, window, "chat-option-row-model-deepseek");
     assert!(
-        fourth.bottom() <= list.bottom() + gpui_kit::px(1.),
-        "the fourth row is whole inside the cap: {fourth:?} in {list:?}"
+        fifth.bottom() <= list.bottom() + gpui_kit::px(1.),
+        "the fifth row is whole inside the cap: {fifth:?} in {list:?}"
     );
     assert!(
-        fifth.bottom() > list.bottom(),
-        "the fifth row starts under the cap: {fifth:?} in {list:?}"
+        sixth.bottom() > list.bottom(),
+        "the sixth row starts under the cap: {sixth:?} in {list:?}"
     );
 }
 
@@ -4442,13 +4524,14 @@ fn the_search_field_holds_still_while_the_person_types(cx: &mut TestAppContext) 
     wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
     click(cx, window, "chat-model-chip");
     wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
-    assert_eq!(
-        value_of(cx, window, "chat-option-count").as_deref(),
-        Some("8 of 8"),
-        "the count is drawn with no query too, so typing never adds a line"
+    assert!(
+        !shows(cx, window, "chat-option-count"),
+        "a count line appears only when a query narrows the list"
     );
+    cx.simulate_input(window, "h");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-count"));
     let before = bounds_of(cx, window, "chat-option-search").top();
-    cx.simulate_input(window, "hai");
+    cx.simulate_input(window, "ai");
     wait_until(cx, |cx| {
         shows(cx, window, "chat-option-row-model-haiku")
             && !shows(cx, window, "chat-option-row-model-opus")

@@ -22,7 +22,7 @@ use kg_plugins::RunCommand;
 
 pub(super) const CONTEXT: &str = "Toast";
 const MAX: usize = 3;
-const WIDTH: f32 = 380.;
+const WIDTH: f32 = 320.;
 const PLAIN: Duration = Duration::from_secs(5);
 const UNDO: Duration = Duration::from_secs(10);
 const ACTION: Duration = Duration::from_secs(8);
@@ -388,6 +388,7 @@ impl Kagan {
         let id = shown.id;
         let name = |base: &str| toast_id(base, newest, id);
         let shown_message = message.clone();
+        let visible = crate::kagan::chat::cut(message, crate::design::TOAST_TEXT);
         let undo = (!undo.is_empty()).then(|| {
             let ids = undo.clone();
             toast_button(
@@ -431,7 +432,7 @@ impl Kagan {
             .min_w_0()
             .gap(px(space(SpaceStep::Sm, cx)))
             .px(px(space(SpaceStep::Md, cx)))
-            .py(px(space(SpaceStep::Xs, cx)))
+            .py(px(space(SpaceStep::Sm, cx)))
             .bg(cx.theme().popover)
             .border_1()
             .border_color(if ring {
@@ -456,7 +457,7 @@ impl Kagan {
                     })
                     .role(gpui_kit::Role::Status)
                     .aria_label(shown_message.clone())
-                    .child(shown_message.clone())
+                    .child(visible)
                     .ui_observe_as(Facts {
                         role: gpui_kit::Role::Status,
                         value: Some(shown_message),
