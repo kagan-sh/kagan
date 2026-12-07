@@ -13,9 +13,11 @@ use crate::kagan::review_read;
 use crate::kagan::{Kagan, replace_read};
 #[cfg(unix)]
 use crate::tests::kagan::repo_thread;
+#[cfg(unix)]
+use crate::tests::kagan::show_panels;
 use crate::tests::kagan::{
-    chord, click, label, open_with_plugins_then, pending, plugin_log, present, run_shell,
-    show_panels, shows, wait_until,
+    chord, click, label, open_with_plugins_then, pending, plugin_log, present, run_shell, shows,
+    wait_until,
 };
 
 const SWAP: &str = "dev.test.swap";
