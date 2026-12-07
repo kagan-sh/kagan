@@ -89,6 +89,15 @@ fn a_saved_program_is_listed_by_name_and_picking_it_starts_its_line(cx: &mut Tes
     // The label also says ", selected" when the row is the selected one, so only the name is checked.
     assert!(label(cx, window, &row_id("Fast aider")).starts_with("Fast aider"));
     click(cx, window, &row_id("Fast aider"));
+    assert!(
+        shown(cx, &kagan).is_none(),
+        "a click selects the saved card and starts nothing"
+    );
+    assert_eq!(
+        label(cx, window, &row_id("Fast aider")),
+        "Fast aider, selected"
+    );
+    click(cx, window, "start");
     wait_until(cx, |cx| shown(cx, &kagan).is_some());
     let started = shown(cx, &kagan).unwrap();
     assert_eq!(thread_record(cx, &started).provider, "aider --fast");
