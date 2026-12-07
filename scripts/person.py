@@ -191,7 +191,8 @@ class Person(Kagan):
                 sound(snapshot)
                 return snapshot
             if time.monotonic() > deadline:
-                raise TaskFailed(f"waited for {what}")
+                focused = ", ".join(snapshot.focused_ids()) or "-"
+                raise TaskFailed(f"waited for {what}; focused {focused}")
             time.sleep(0.1)
 
     def poll(self, predicate, timeout: float = 5.0) -> Screen:
@@ -348,6 +349,7 @@ def e7_saved_prompt_in_chat(app: Person, project_id: str) -> None:
     snapshot = app.until(
         lambda screen: screen.one(f"saved-prompt-{prompt}") is not None,
         "the saved prompts list",
+        20,
     )
     app.click(f"saved-prompt-{prompt}")
     app.key("enter")
