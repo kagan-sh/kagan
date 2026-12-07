@@ -16,8 +16,8 @@ use kg_domain::{Op, Thread, ThreadId, ThreadNotify, ThreadOp};
 use kg_plugins::RunCommand;
 
 use super::controls::{
-    bound_keys, bound_strokes, control, dispatch, menu_item_with_keys, menu_popup, reported,
-    state_mark, tip,
+    MenuKey, bound_keys, bound_strokes, control, dispatch, menu_item_with_keys, menu_popup,
+    reported, state_mark, tip,
 };
 use super::{
     AddProject, ArchiveThread, CopyThreadId, Kagan, NewThread, RenameThread, SaveDiagnostics,
@@ -84,13 +84,11 @@ pub(super) fn thread_menu(
     let notify = thread.notify;
     PopupMenu::build(window, cx, move |menu, window, cx| {
         let height = crate::theme::row_height(cx);
+        let no_key = MenuKey::new(Vec::new(), cx);
         let on_notify = on_pick.clone();
-        let item = move |pick: ThreadPick,
-                         id: &'static str,
-                         label: &'static str,
-                         keys: Vec<gpui_kit::Keystroke>| {
+        let item = move |pick: ThreadPick, id: &'static str, label: &'static str, key: MenuKey| {
             let on_pick = on_pick.clone();
-            PopupMenuItem::element(move |_, _| menu_item_with_keys(id, label, keys.clone(), height))
+            PopupMenuItem::element(move |_, _| menu_item_with_keys(id, label, key.clone(), height))
                 .on_click(move |_, window, cx| on_pick(pick, window, cx))
         };
         let menu = menu
@@ -98,25 +96,25 @@ pub(super) fn thread_menu(
                 ThreadPick::Pin,
                 "thread-pin",
                 pin,
-                bound_strokes(&TogglePinned, cx),
+                MenuKey::new(bound_strokes(&TogglePinned, cx), cx),
             ))
             .item(item(
                 ThreadPick::Archive,
                 "thread-archive",
                 "Archive",
-                bound_strokes(&ArchiveThread, cx),
+                MenuKey::new(bound_strokes(&ArchiveThread, cx), cx),
             ))
             .item(item(
                 ThreadPick::Rename,
                 "thread-rename",
                 "Rename…",
-                bound_strokes(&RenameThread, cx),
+                MenuKey::new(bound_strokes(&RenameThread, cx), cx),
             ))
             .item(item(
                 ThreadPick::CopyId,
                 "thread-copy-id",
                 "Copy thread ID",
-                bound_strokes(&CopyThreadId, cx),
+                MenuKey::new(bound_strokes(&CopyThreadId, cx), cx),
             ))
             .separator()
             .submenu("Notifications", window, cx, move |menu, _, _| {
@@ -124,9 +122,10 @@ pub(super) fn thread_menu(
                     .into_iter()
                     .fold(menu, |menu, (level, id, label)| {
                         let on_pick = on_notify.clone();
+                        let key = no_key.clone();
                         menu.item(
                             PopupMenuItem::element(move |_, _| {
-                                menu_item_with_keys(id, label, Vec::new(), height)
+                                menu_item_with_keys(id, label, key.clone(), height)
                             })
                             .checked(level == notify)
                             .on_click(move |_, window, cx| {
@@ -141,13 +140,13 @@ pub(super) fn thread_menu(
                 ThreadPick::NewAutomation,
                 "thread-new-automation",
                 "New automation…",
-                Vec::new(),
+                MenuKey::new(Vec::new(), cx),
             ))
             .item(item(
                 ThreadPick::SaveDiagnostics,
                 "save-diagnostics",
                 "Save diagnostics",
-                Vec::new(),
+                MenuKey::new(Vec::new(), cx),
             ))
     })
 }

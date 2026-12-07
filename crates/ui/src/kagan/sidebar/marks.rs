@@ -14,7 +14,8 @@ use kg_domain::{AutomationOp, Op, Project, ProjectId, ProjectKind, SettingsOp};
 
 use super::rows::icon_command;
 use crate::design::Mark;
-use crate::kagan::ThreadActions;
+use crate::kagan::shown::ThreadPick;
+use crate::kagan::{ArchiveThread, CopyThreadId, RenameThread, ThreadActions, TogglePinned};
 
 use crate::kagan::controls::{menu_popup, state_mark, tip};
 use crate::ui_observe::UiObserveExt as _;
@@ -79,8 +80,22 @@ pub(super) fn row_actions<
         this.focus_row(true, window, cx);
     }))
     .when_some(menu, |line, id| {
+        let (archive, pin, rename, copy, actions) =
+            (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
         line.on_action(cx.listener(move |_, _: &ThreadActions, _, cx| {
-            cx.emit(Event::ThreadActions(id.clone()));
+            cx.emit(Event::ThreadActions(actions.clone()));
+        }))
+        .on_action(cx.listener(move |_, _: &ArchiveThread, _, cx| {
+            cx.emit(Event::RowPick(archive.clone(), ThreadPick::Archive));
+        }))
+        .on_action(cx.listener(move |_, _: &TogglePinned, _, cx| {
+            cx.emit(Event::RowPick(pin.clone(), ThreadPick::Pin));
+        }))
+        .on_action(cx.listener(move |_, _: &RenameThread, _, cx| {
+            cx.emit(Event::RowPick(rename.clone(), ThreadPick::Rename));
+        }))
+        .on_action(cx.listener(move |_, _: &CopyThreadId, _, cx| {
+            cx.emit(Event::RowPick(copy.clone(), ThreadPick::CopyId));
         }))
     })
     .when_some(fold, |line, fold| {

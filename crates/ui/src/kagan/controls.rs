@@ -53,19 +53,46 @@ pub(super) fn menu_item(id: &'static str, label: &'static str) -> impl IntoEleme
     )
 }
 
-// A menu row at the popover's height, with the key it answers to at its end.
+/// A menu row's key: the chords' display text, drawn once in the shared muted mono column.
+#[derive(Clone)]
+pub(super) struct MenuKey {
+    text: SharedString,
+    font: Font,
+    size: f32,
+    color: Hsla,
+}
+
+impl MenuKey {
+    pub(super) fn new(keys: Vec<Keystroke>, cx: &App) -> Self {
+        Self {
+            text: keys_text(keys.iter()).into(),
+            font: crate::theme::mono_font(cx),
+            size: crate::theme::type_mono(cx),
+            color: cx.theme().muted_foreground,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+}
+
+// A menu row at the popover's height, with its key in one right-aligned column.
 pub(super) fn menu_item_with_keys(
     id: &'static str,
     label: &'static str,
-    keys: Vec<gpui_kit::Keystroke>,
+    key: MenuKey,
     height: f32,
 ) -> impl IntoElement {
-    let text = keys_text(keys.iter());
-    let empty = text.is_empty();
-    let key = div()
+    let empty = key.is_empty();
+    let key_row = div()
         .id(ElementId::Name(format!("{id}-key").into()))
-        .ui_observe_as(Facts::label("Menu key", text))
-        .children(keys.into_iter().map(Kbd::new));
+        .ui_observe_as(Facts::label("Menu key", key.text.clone()))
+        .font(key.font)
+        .text_size(px(key.size))
+        .text_color(key.color)
+        .flex_shrink_0()
+        .child(key.text);
     control(
         id,
         Facts {
@@ -77,9 +104,10 @@ pub(super) fn menu_item_with_keys(
             .h(px(height))
             .items_center()
             .justify_between()
-            .child(label)
-            .when(!empty, |row| row.child(key)),
+            .child(div().min_w_0().text_ellipsis().child(label))
+            .when(!empty, |row| row.child(key_row)),
     )
+    .w_full()
 }
 
 pub(super) fn choice_item(id: String, label: String, selected: bool) -> PopupMenuItem {

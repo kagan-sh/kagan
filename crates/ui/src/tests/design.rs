@@ -107,6 +107,14 @@ fn a_rows_title_keeps_its_width_in_every_gallery_state(cx: &mut TestAppContext) 
             .all(|pair| (pair[0] - pair[1]).abs() < 0.5),
         "the title changes width across the row states: {widths:?}"
     );
+    let row = bounds(cx, window, "design-row-rest").expect("the rest row");
+    let title = bounds(cx, window, "design-row-rest-title").expect("the rest row's title");
+    let title_right = f32::from(title.origin.x + title.size.width);
+    let content_right = f32::from(row.origin.x + row.size.width) - 8.;
+    assert!(
+        (title_right - content_right).abs() < 0.5,
+        "the title ends at {title_right}, not the row's content edge {content_right}"
+    );
 }
 
 #[gpui_kit::test]

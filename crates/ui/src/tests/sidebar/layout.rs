@@ -11,7 +11,7 @@ use crate::kagan::changes::POLL;
 use crate::tests::kagan::{
     add_project, chord, click, drag_to, focused_of, hover_to, label, open, present, press,
     press_key, release, repo_thread, run_child, run_shell, selected_of, set_preference, shown,
-    shows, value_of, wait_until,
+    shows, thread_record, value_of, wait_until,
 };
 
 fn saved(cx: &mut TestAppContext, key: &str) -> Value {
@@ -1317,6 +1317,109 @@ fn the_row_menu_draws_archive_with_its_key(cx: &mut TestAppContext) {
         value_of(cx, window, "thread-archive-key").is_some_and(|key| !key.is_empty()),
         "Archive draws the key it answers to"
     );
+}
+
+#[gpui_kit::test]
+fn the_row_menu_draws_its_keys_in_one_column(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    hover_row(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, &format!("thread-actions-{}", id.0));
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    let mut rights = Vec::new();
+    for key in [
+        "thread-pin-key",
+        "thread-archive-key",
+        "thread-rename-key",
+        "thread-copy-id-key",
+    ] {
+        let (x, width) = span(cx, window, key).expect("the menu key");
+        rights.push(x + width);
+    }
+    let first = rights[0];
+    assert!(
+        rights.iter().all(|right| (right - first).abs() <= 1.),
+        "the menu keys end in different columns: {rights:?}"
+    );
+}
+
+fn named_thread(cx: &mut TestAppContext, title: &str) -> kg_domain::ThreadId {
+    let id = run_shell(cx);
+    let renamed = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Rename {
+                id: id.clone(),
+                title: title.into(),
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(renamed).unwrap();
+    cx.run_until_parked();
+    id
+}
+
+#[gpui_kit::test]
+fn archive_on_a_focused_row_archives_that_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown.0));
+    focus_row(cx, window, &format!("thread-{}", row.0));
+    cx.simulate_keystrokes(window, &chord("ArchiveThread"));
+    wait_until(cx, |cx| thread_record(cx, &row).archived_at.is_some());
+    assert!(
+        thread_record(cx, &shown).archived_at.is_none(),
+        "the key archived the row that drew it"
+    );
+}
+
+#[gpui_kit::test]
+fn pin_on_a_focused_row_pins_that_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown.0));
+    focus_row(cx, window, &format!("thread-{}", row.0));
+    cx.simulate_keystrokes(window, &chord("TogglePinned"));
+    wait_until(cx, |cx| thread_record(cx, &row).pinned);
+    assert!(!thread_record(cx, &shown).pinned);
+}
+
+#[gpui_kit::test]
+fn copy_thread_id_on_a_focused_row_copies_that_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown.0));
+    focus_row(cx, window, &format!("thread-{}", row.0));
+    cx.simulate_keystrokes(window, &chord("CopyThreadId"));
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|cx| cx.read_from_clipboard())
+            .and_then(|item| item.text()),
+        Some(row.to_string()),
+        "the key copied the shown thread's id instead"
+    );
+}
+
+#[gpui_kit::test]
+fn rename_on_a_focused_row_renames_that_row(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let shown = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown.0));
+    focus_row(cx, window, &format!("thread-{}", row.0));
+    cx.simulate_keystrokes(window, &chord("RenameThread"));
+    wait_until(cx, |cx| shows(cx, window, "thread-title-input"));
+    assert_eq!(
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)),
+        Some(row.clone())
+    );
+    cx.simulate_input(window, "Notes");
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| thread_record(cx, &row).title == "Notes");
+    assert_ne!(thread_record(cx, &shown).title, "Notes");
 }
 
 pub(crate) fn focus_row(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) {
