@@ -470,6 +470,10 @@ fn start_install(
 }
 
 fn assert_log_toggle_inside(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    assert!(
+        shows(cx, window, "activity-toggle"),
+        "the log toggle is not drawn"
+    );
     let (x, _, width, _) = bounds_of(cx, window, "activity-toggle");
     let viewport_width = cx
         .update_window(window, |_, window, _| {
@@ -779,6 +783,11 @@ fn long_plugin_command_items_keep_the_log_toggle_inside_the_window(cx: &mut Test
     });
     cx.simulate_window_resize(window, size(px(720.), px(800.)));
     cx.run_until_parked();
+    let id = run_program(cx, &busy_program());
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "activity-summary").as_deref() == Some("1 working")
+    });
     open_log(cx, window);
     wait_until(cx, |cx| shows(cx, window, "activity-plugin-dev.test.long1"));
     assert_log_toggle_inside(cx, window);
@@ -796,6 +805,11 @@ fn a_long_install_source_keeps_the_log_toggle_inside_the_window(cx: &mut TestApp
     cx.simulate_window_resize(window, size(px(696.), px(720.)));
     cx.run_until_parked();
     assert!(shows(cx, window, "activity-install"));
+    let id = run_program(cx, &busy_program());
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "activity-summary").as_deref() == Some("1 working")
+    });
     assert_log_toggle_inside(cx, window);
 }
 

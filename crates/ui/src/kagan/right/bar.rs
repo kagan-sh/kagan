@@ -143,8 +143,7 @@ const RAIL: f32 = 48.;
 
 fn tab_width(title: &str, tab: &Tab, window: &mut Window, cx: &App) -> f32 {
     let family = cx.theme().font_family.clone();
-    // A small button paints its label at the kit's `text_sm`, 0.875 of the theme's font size.
-    let size = f32::from(cx.theme().font_size) * 0.875;
+    let size = crate::theme::type_body(cx);
     let label = text_width(title, &family, size, FontWeight::NORMAL, window);
     label + TAB_PAD + if tab.closes() { TAB_CLOSE } else { 0. } + TAB_SLACK
 }

@@ -90,6 +90,7 @@ impl Kagan {
                             Button::new("activity-toggle-button")
                                 .small()
                                 .ghost()
+                                .text_color(cx.theme().muted_foreground)
                                 .child(div().type_caption(cx).child(summary))
                                 .accessibility_label("Activity log")
                                 .tooltip(tip("Activity log", &ToggleActivityLog, cx))

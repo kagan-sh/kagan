@@ -117,7 +117,7 @@ impl Kagan {
         self.changes.files.len()
     }
 
-    // The one action opens the drawer two ways: its count in words, and the mark beside it.
+    // The one action has two looks: its count while the thread has changes, the mark when it has none.
     fn drawer_doors(&self, changed: usize, cx: &mut Context<Self>) -> AnyElement {
         let open = self.right_drawn();
         let nothing = !open && !self.has_right_content(cx);
@@ -177,6 +177,7 @@ impl Kagan {
                                     format!("{changed} changed"),
                                 ))
                                 .type_caption(cx)
+                                .text_color(cx.theme().muted_foreground)
                                 .child(format!("{changed} changed")),
                         )
                         .on_click(dispatch),
