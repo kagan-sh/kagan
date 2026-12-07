@@ -338,8 +338,7 @@ fn window_body(
         .child(kagan.rail_side(window, cx))
         .child(div().flex_1().min_w_0().h_full().child(columns))
         .children(kagan.left_layer(window, cx))
-        .children(kagan.right_layer(window, cx))
-        .children(commands::layer(kagan, window, cx));
+        .children(kagan.right_layer(window, cx));
     kagan.focus_panel_on_paint(window, cx);
     body
 }

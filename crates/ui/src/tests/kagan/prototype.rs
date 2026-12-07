@@ -249,7 +249,6 @@ fn seed_chat_other(data: &Path, text: &str) -> (ThreadId, usize) {
 fn the_frame_fits_the_narrowest_center(cx: &mut TestAppContext) {
     let (window, id, offset, _data) = show(cx, &message_text(PAGE));
     set_preference(cx, "main.left-sidebar", serde_json::json!(false));
-    set_preference(cx, "main.right-sidebar", serde_json::json!(false));
     cx.simulate_window_resize(window, gpui_kit::size(px(528.), px(600.)));
     cx.run_until_parked();
     let center = bounds_of(cx, window, "center");
