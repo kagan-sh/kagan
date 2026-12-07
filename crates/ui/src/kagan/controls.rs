@@ -53,11 +53,10 @@ pub(super) fn menu_item(id: &'static str, label: &'static str) -> impl IntoEleme
     )
 }
 
-/// A menu row's key: the chords' display text, drawn once in the shared muted mono column.
+/// A menu row's key: the chords' display text, drawn once in the shared muted column.
 #[derive(Clone)]
 pub(super) struct MenuKey {
     text: SharedString,
-    font: Font,
     size: f32,
     color: Hsla,
 }
@@ -66,8 +65,7 @@ impl MenuKey {
     pub(super) fn new(keys: &[Keystroke], cx: &App) -> Self {
         Self {
             text: keys_text(keys.iter()).into(),
-            font: crate::theme::mono_font(cx),
-            size: crate::theme::type_mono(cx),
+            size: crate::theme::type_small(cx),
             color: cx.theme().muted_foreground,
         }
     }
@@ -83,12 +81,12 @@ pub(super) fn menu_item_with_keys(
     label: &'static str,
     key: MenuKey,
     height: f32,
+    gap: f32,
 ) -> impl IntoElement {
     let empty = key.is_empty();
     let key_row = div()
         .id(ElementId::Name(format!("{id}-key").into()))
         .ui_observe_as(Facts::label("Menu key", key.text.clone()))
-        .font(key.font)
         .text_size(px(key.size))
         .text_color(key.color)
         .flex_shrink_0()
@@ -104,7 +102,15 @@ pub(super) fn menu_item_with_keys(
             .h(px(height))
             .items_center()
             .justify_between()
-            .child(div().min_w_0().text_ellipsis().child(label))
+            .gap(px(gap))
+            .child(
+                div()
+                    .id(ElementId::Name(format!("{id}-label").into()))
+                    .ui_container()
+                    .min_w_0()
+                    .text_ellipsis()
+                    .child(label),
+            )
             .when(!empty, |row| row.child(key_row)),
     )
     .w_full()

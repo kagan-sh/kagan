@@ -84,12 +84,15 @@ pub(super) fn thread_menu(
     let notify = thread.notify;
     PopupMenu::build(window, cx, move |menu, window, cx| {
         let height = crate::theme::row_height(cx);
+        let gap = crate::theme::space(crate::theme::SpaceStep::Lg, cx);
         let no_key = MenuKey::new(&[], cx);
         let on_notify = on_pick.clone();
         let item = move |pick: ThreadPick, id: &'static str, label: &'static str, key: MenuKey| {
             let on_pick = on_pick.clone();
-            PopupMenuItem::element(move |_, _| menu_item_with_keys(id, label, key.clone(), height))
-                .on_click(move |_, window, cx| on_pick(pick, window, cx))
+            PopupMenuItem::element(move |_, _| {
+                menu_item_with_keys(id, label, key.clone(), height, gap)
+            })
+            .on_click(move |_, window, cx| on_pick(pick, window, cx))
         };
         let menu = menu
             .item(item(
@@ -125,7 +128,7 @@ pub(super) fn thread_menu(
                         let key = no_key.clone();
                         menu.item(
                             PopupMenuItem::element(move |_, _| {
-                                menu_item_with_keys(id, label, key.clone(), height)
+                                menu_item_with_keys(id, label, key.clone(), height, gap)
                             })
                             .checked(level == notify)
                             .on_click(move |_, window, cx| {

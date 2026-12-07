@@ -1327,14 +1327,20 @@ fn the_row_menu_draws_its_keys_in_one_column(cx: &mut TestAppContext) {
     click(cx, window, &format!("thread-actions-{}", id.0));
     wait_until(cx, |cx| shows(cx, window, "popup-menu"));
     let mut rights = Vec::new();
-    for key in [
-        "thread-pin-key",
-        "thread-archive-key",
-        "thread-rename-key",
-        "thread-copy-id-key",
+    for (label, key) in [
+        ("thread-pin-label", "thread-pin-key"),
+        ("thread-archive-label", "thread-archive-key"),
+        ("thread-rename-label", "thread-rename-key"),
+        ("thread-copy-id-label", "thread-copy-id-key"),
     ] {
-        let (x, width) = span(cx, window, key).expect("the menu key");
-        rights.push(x + width);
+        let (label_x, label_width) = span(cx, window, label).expect("the menu label");
+        let (key_x, key_width) = span(cx, window, key).expect("the menu key");
+        let gap = key_x - (label_x + label_width);
+        assert!(
+            gap >= 16.,
+            "{label} is only {gap} points from its key column"
+        );
+        rights.push(key_x + key_width);
     }
     let first = rights[0];
     assert!(
