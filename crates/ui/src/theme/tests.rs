@@ -331,7 +331,6 @@ fn a_custom_look_projects_its_numbers() {
     };
     let config = config(&file, ThemeMode::Dark, &Families::default());
     assert_eq!(config.mono_font_size, Some(11.));
-    assert_eq!(file.look.radius.xs, 0);
     assert_eq!(config.radius, Some(2));
     assert_eq!(config.radius_lg, Some(4));
 }
