@@ -231,7 +231,7 @@ fn document(theme: &str, page: &str) -> String {
         css = PAGE_CSS,
     );
     let lower = page.to_ascii_lowercase();
-    let Some(at) = document_start(&lower) else {
+    let Some(at) = head_insertion(&lower) else {
         return format!("<!DOCTYPE html><html><head>{head}</head><body>{page}</body></html>");
     };
     // An agent's full page keeps its own doctype, head and body: kagan's entries go just after
@@ -247,9 +247,9 @@ fn is_own_load(target: &str) -> bool {
     target == "about:blank"
 }
 
-// The offset after a page's own doctype or `<html>` tag, past any comments and whitespace; `None`
-// when the fence is a fragment. The parser reads kagan's entries there as the head's first.
-fn document_start(lower: &str) -> Option<usize> {
+// Where kagan's head entries go: past a page's own comments, doctype or `<html>` tag, which
+// the parser reads as the head's first. `None` when the fence is a fragment.
+fn head_insertion(lower: &str) -> Option<usize> {
     let mut at = 0;
     loop {
         let rest = &lower[at..];
