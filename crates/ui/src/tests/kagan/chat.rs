@@ -2492,6 +2492,12 @@ fn emit(cx: &mut TestAppContext, event: Event) {
     });
 }
 
+// The workspace's clock, the one the events are stamped with, so a live row's time can be read
+// from the same clock the view reads it with.
+fn now(cx: &mut TestAppContext) -> Timestamp {
+    cx.update(|cx| Workspace::global(cx).read(cx).clock_now(cx))
+}
+
 fn agent_said(id: &ThreadId, seq: u64, text: &str) -> Event {
     Event {
         thread_id: id.clone(),
@@ -4638,18 +4644,23 @@ fn a_cancelled_turn_says_it_stopped(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_state_word_sits_at_the_rows_right_end(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(
+    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
+    let start = now(cx).0 - 1_000;
+    emit(
         cx,
-        vec![tool(
-            "t1",
-            ToolKind::Execute,
-            ToolStatus::InProgress,
-            "Run the tests",
-            Some(serde_json::json!({"command": "npm test -- login"})),
-            None,
-        )],
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 1,
+            at: Timestamp(start),
+            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
+        },
     );
     wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    assert_eq!(
+        value_of(cx, window, "chat-row-meta-1").as_deref(),
+        Some("1 s"),
+        "the running row carries its time at the right end"
+    );
     let (row_x, row_w) = span(cx, window, "chat-work-1").expect("the row");
     let (word_x, word_w) = span(cx, window, "chat-row-word-1").expect("the state word");
     assert!(
@@ -5221,13 +5232,34 @@ fn call_again(id: &str, command: &str, status: ToolStatus) -> EventKind {
 
 #[gpui_kit::test]
 fn a_running_turn_reads_as_one_live_row(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(
+    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
+    let start = now(cx).0 - 1_000;
+    emit(
         cx,
-        vec![
-            EventKind::TurnStarted,
-            call_again("t1", "cargo t", ToolStatus::Completed),
-            call_again("t2", "cargo test one", ToolStatus::InProgress),
-        ],
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 1,
+            at: Timestamp(start),
+            kind: EventKind::TurnStarted,
+        },
+    );
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 2,
+            at: Timestamp(start),
+            kind: call_again("t1", "cargo t", ToolStatus::Completed),
+        },
+    );
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 3,
+            at: Timestamp(start + 1_000),
+            kind: call_again("t2", "cargo test one", ToolStatus::InProgress),
+        },
     );
     wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
     assert_eq!(
@@ -5349,12 +5381,13 @@ fn a_group_a_mid_turn_message_closed_does_not_read_stopped(cx: &mut TestAppConte
         "nothing live is last, so the line is the transcript's one working mark"
     );
     // A message is a boundary: the work after it opens a group below it and is the live last row.
+    let at = now(cx);
     emit(
         cx,
         Event {
             thread_id: ThreadId("thr_chat".into()),
             seq: 4,
-            at: Timestamp(4),
+            at,
             kind: call_again("t2", "cargo test one", ToolStatus::InProgress),
         },
     );
@@ -5374,13 +5407,23 @@ fn a_group_a_mid_turn_message_closed_does_not_read_stopped(cx: &mut TestAppConte
 
 #[gpui_kit::test]
 fn a_groups_span_is_the_turn_it_belongs_to(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(cx, vec![EventKind::TurnStarted]);
+    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
+    let start = now(cx).0 - 40_000;
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 1,
+            at: Timestamp(start),
+            kind: EventKind::TurnStarted,
+        },
+    );
     emit(
         cx,
         Event {
             thread_id: ThreadId("thr_chat".into()),
             seq: 2,
-            at: Timestamp(41_000),
+            at: Timestamp(start + 40_000),
             kind: call_again("t1", "cargo t", ToolStatus::Completed),
         },
     );
@@ -5396,7 +5439,7 @@ fn a_groups_span_is_the_turn_it_belongs_to(cx: &mut TestAppContext) {
         Event {
             thread_id: ThreadId("thr_chat".into()),
             seq: 3,
-            at: Timestamp(60_000),
+            at: Timestamp(start + 59_000),
             kind: EventKind::TurnEnded {
                 outcome: kg_domain::TurnOutcome::Completed,
                 error: None,
@@ -5413,17 +5456,123 @@ fn a_groups_span_is_the_turn_it_belongs_to(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_narrowest_row_keeps_its_state_word_and_its_number_whole(cx: &mut TestAppContext) {
-    let (window, _data) = chat_window(
+fn a_running_steps_time_counts_while_no_event_arrives(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
+    let start = now(cx).0 - 32_000;
+    emit(
         cx,
-        vec![call_again("t1", "cargo t", ToolStatus::InProgress)],
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 1,
+            at: Timestamp(start),
+            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
+        },
     );
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-row-meta-1").as_deref() == Some("32 s")
+    });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-row-meta-1").as_deref() == Some("33 s")
+    });
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 2,
+            at: Timestamp(start + 34_000),
+            kind: call_again("t1", "cargo t", ToolStatus::Completed),
+        },
+    );
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-row-meta-1").as_deref() == Some("34 s")
+    });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(
+        value_of(cx, window, "chat-row-meta-1").as_deref(),
+        Some("34 s"),
+        "a finished step keeps the time it took, whatever the clock does later"
+    );
+}
+
+#[gpui_kit::test]
+fn a_running_groups_time_counts_while_no_event_arrives(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
+    let start = now(cx).0 - 5_000;
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 1,
+            at: Timestamp(start),
+            kind: EventKind::TurnStarted,
+        },
+    );
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 2,
+            at: Timestamp(start),
+            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
+        },
+    );
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-row-turn-meta-2").as_deref() == Some("5 s")
+    });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-row-turn-meta-2").as_deref() == Some("6 s")
+    });
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 3,
+            at: Timestamp(start + 9_000),
+            kind: EventKind::TurnEnded {
+                outcome: kg_domain::TurnOutcome::Completed,
+                error: None,
+            },
+        },
+    );
+    wait_until(cx, |cx| {
+        label(cx, window, "chat-turn-2") == "Worked for 9 s · 1 step"
+    });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(
+        label(cx, window, "chat-turn-2"),
+        "Worked for 9 s · 1 step",
+        "a finished turn keeps the time it took, whatever the clock does later"
+    );
+}
+
+#[gpui_kit::test]
+fn the_narrowest_row_keeps_its_state_word_and_its_number_whole(cx: &mut TestAppContext) {
+    let (window, _data) = chat_window(cx, Vec::new());
     // The narrowest the window lets a chat's column be, where a row has the least room.
     cx.simulate_window_resize(
         window,
         gpui_kit::size(gpui_kit::px(480.), gpui_kit::px(600.)),
     );
     // A call that has been running for 28 s: the row's number is a span, with its unit.
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 1,
+            at: Timestamp(1),
+            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
+        },
+    );
     emit(
         cx,
         Event {
@@ -5610,19 +5759,32 @@ fn an_expanded_command_shows_the_whole_command(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_group_and_its_first_step_name_their_own_nodes(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(
+    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
+    let start = now(cx).0 - 28_000;
+    emit(
         cx,
-        vec![
-            EventKind::TurnStarted,
-            call_again("t1", "cargo t", ToolStatus::InProgress),
-        ],
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 1,
+            at: Timestamp(start),
+            kind: EventKind::TurnStarted,
+        },
+    );
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 2,
+            at: Timestamp(start),
+            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
+        },
     );
     emit(
         cx,
         Event {
             thread_id: ThreadId("thr_chat".into()),
             seq: 3,
-            at: Timestamp(29_000),
+            at: Timestamp(start + 28_000),
             kind: call_again("t1", "cargo t", ToolStatus::Completed),
         },
     );
@@ -5649,18 +5811,28 @@ fn a_group_and_its_first_step_name_their_own_nodes(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_long_command_is_cut_on_a_word_at_the_narrowest_row(cx: &mut TestAppContext) {
     let command = "cargo test --workspace --locked --all-targets";
-    let (window, _data) = chat_window(cx, vec![call_again("t1", command, ToolStatus::InProgress)]);
+    let (window, _data) = chat_window(cx, Vec::new());
     cx.simulate_window_resize(
         window,
         gpui_kit::size(gpui_kit::px(480.), gpui_kit::px(600.)),
     );
     cx.run_until_parked();
+    let start = now(cx).0 - 1_000;
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 1,
+            at: Timestamp(start),
+            kind: call_again("t1", command, ToolStatus::InProgress),
+        },
+    );
     // The row is cut to the width the list reported at its last paint, which the resize moves.
     wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
     wait_until(cx, |cx| label(cx, window, "chat-work-1").contains('…'));
     assert_eq!(
         label(cx, window, "chat-work-1"),
-        "Running command cargo test --workspace --locked… busy",
+        "Running command cargo test --workspace… busy",
         "a title wider than the narrowest row is cut on a word there, not at the row's edge"
     );
 }
@@ -7489,5 +7661,96 @@ fn a_toast_stays_off_a_question_docked_in_the_composer(cx: &mut TestAppContext) 
     assert!(
         !bounds_of(cx, window, "toast").intersects(&bounds_of(cx, window, &card)),
         "the toast is over the question card"
+    );
+}
+
+// The prompt the person saw: long prose, headings, lists, inline code, a URL, a table and a
+// fenced block, so every block a message can carry is measured at once.
+const LONG_MESSAGE: &str = "You are one of 4 parallel agents improving the Subtobia webapp (React 19 + Vite + react-router 7 + Tailwind 4 + shadcn/Radix) and this line is deliberately long enough to pass the bubble edge by a wide margin because it never breaks anywhere https://developer.chrome.com/docs/performance/very-long-path-that-never-breaks-anywhere?with=params
+
+## Goal (shared by all 4 agents)
+Make the UI and UX clean, simple, and as intuitive as possible. Apply Chrome's Modern Web Guidance (https://developer.chrome.com/docs/modern-web-guidance).
+
+## Modern Web Guidance: how to use it
+The CLI works without install. Run it from /tmp so it does not touch the repo:
+
+- cd /tmp && npx -y modern-web-guidance@latest search \"<what you are doing>\" finds guides.
+- cd /tmp && npx -y modern-web-guidance@latest legacy-scan <this worktree path> lists legacy patterns. Check a guide before changing.
+
+## Rules
+1. Follow the existing design system. Use components in `components/ui/*` and the tokens in `styles/theme.css` (bg-background, text-foreground, and so on).
+2. Do not add dependencies. Removing unused ones is good (only the cleanup owner edits `package.json`).
+3. Do not change contract logic, fee math, transaction building, or anything in `app/contracts/**`, `security/**`, `api/**`, `viewport-and-max-width`.
+4. Keep every `data-testid` that exists today. The e2e tests in `e2e-tests/` depend on them.
+
+| File | Check |
+| --- | --- |
+| `components/ui/button.tsx` | every variant |
+| `styles/theme.css` | the tokens |
+
+```
+cargo test --workspace --locked --all-targets --no-fail-fast -- --nocapture some_very_long_test_filter_name_that_cannot_wrap
+```
+";
+
+// The longest line of a message must end inside its own box: the bubble for a person, and the
+// transcript's column for the agent. A line sized by its own text would paint past both.
+#[gpui_kit::test]
+fn a_long_message_wraps_inside_its_box(cx: &mut TestAppContext) {
+    let said = |role: Role, text: &str| EventKind::Message {
+        role,
+        text: text.into(),
+        message_id: None,
+        attachments: Vec::new(),
+    };
+    let (window, _data) = chat_window(
+        cx,
+        vec![
+            said(Role::User, LONG_MESSAGE),
+            said(Role::Agent, LONG_MESSAGE),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-message-words-1"));
+    let column = bounds_of(cx, window, "chat-message-1");
+    let bubble = bounds_of(cx, window, "chat-message-bubble-1");
+    let words = bounds_of(cx, window, "chat-message-words-1");
+    let right = |bounds: gpui_kit::Bounds<gpui_kit::Pixels>| {
+        bounds.origin.x.as_f32() + bounds.size.width.as_f32()
+    };
+    let column_right = right(column);
+    assert!(
+        bubble.size.width.as_f32() <= column.size.width.as_f32() * 0.8 + 0.5,
+        "the person's bubble keeps the column's 80%: {} of {}",
+        bubble.size.width.as_f32(),
+        column.size.width.as_f32()
+    );
+    assert!(
+        right(words) <= right(bubble) + 0.5,
+        "the longest line ends past the bubble: {} of {}",
+        right(words),
+        right(bubble)
+    );
+    let reply = bounds_of(cx, window, "chat-message-2");
+    let reply_words = bounds_of(cx, window, "chat-message-words-2");
+    assert!(
+        right(reply_words) <= right(reply) + 0.5 && right(reply) <= column_right + 0.5,
+        "the agent's longest line ends past its column: {} of {}",
+        right(reply_words),
+        right(reply)
+    );
+}
+
+// A short message keeps its own width rather than filling the bubble's 80%.
+#[gpui_kit::test]
+fn a_short_message_keeps_its_own_width(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat(cx);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-bubble-1"));
+    let column = bounds_of(cx, window, "chat-message-1");
+    let bubble = bounds_of(cx, window, "chat-message-bubble-1");
+    assert!(
+        bubble.size.width.as_f32() < column.size.width.as_f32() * 0.5,
+        "the bubble is as wide as its words: {} of {}",
+        bubble.size.width.as_f32(),
+        column.size.width.as_f32()
     );
 }

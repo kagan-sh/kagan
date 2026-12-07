@@ -157,8 +157,8 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-pub(super) fn meta(kind: &WorkKind, tool: &ToolRow) -> Option<String> {
-    let span = tool.span().map(span_text);
+pub(super) fn meta(kind: &WorkKind, tool: &ToolRow, now: Option<Timestamp>) -> Option<String> {
+    let span = tool.span(now).map(span_text);
     let outcome = match kind {
         WorkKind::Read => tool
             .lines
