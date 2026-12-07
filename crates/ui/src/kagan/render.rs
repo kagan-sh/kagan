@@ -42,6 +42,7 @@ impl Kagan {
     }
 
     fn sync_views(&mut self, cx: &mut Context<Self>) {
+        super::chat::prototype::sync(cx);
         crate::components::sync_pages(&self.shown_plugin_views(cx), cx);
         web_panel::sync(self, cx);
     }

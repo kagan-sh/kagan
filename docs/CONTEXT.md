@@ -194,8 +194,12 @@ A kagan window that is never shown or brought forward. `kg --offscreen` makes it
 _Avoid_: Headless, hidden window
 
 **Preview**:
-A tab of the right sidebar that shows one file read-only: UTF-8 text, Markdown, PNG or JPEG, or CSV/TSV. One file at a time. It reads the shown thread's environment folder, or a path the person picked, and never edits, saves or fetches.
+A tab of the right sidebar that shows one file read-only, or one prototype from a reply: UTF-8 text, Markdown, PNG or JPEG, CSV/TSV, or the page an agent fenced. One at a time. A file is read from the shown thread's environment folder, or a path the person picked; a prototype comes from the reply itself. It never edits, saves or fetches.
 _Avoid_: Viewer, file opener, page, browser
+
+**Prototype**:
+An HTML document an agent shows inline in its reply, in a `prototype` fenced block. It draws in a frame where the fence sits, at most 64 KB, and runs nothing: no script, no network, no storage. Open in Preview shows the same page in the Preview tab.
+_Avoid_: Page, preview, mock, demo, viewer
 
 **Panel**:
 A titled block a plugin declares, or one of Questions, Changes, Details and Preview. Questions lists pending questions. A thread mark that says needs you is attention, not that panel. A plugin panel is a left tool, a center page, or a right sidebar tab. A panel placed on the bottom is refused. The right sidebar is a tab bar: built-in panels, closable plugin tabs, the Browser, extra terminals, Preview, and a + that opens one of them.

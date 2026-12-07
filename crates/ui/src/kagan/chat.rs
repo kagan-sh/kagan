@@ -38,6 +38,7 @@ mod mode;
 mod option_menu;
 mod part;
 mod picker;
+pub(crate) mod prototype;
 mod queue;
 mod ticks;
 mod work;

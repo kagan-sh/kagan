@@ -17,7 +17,7 @@ mod render;
 pub(super) struct Preview {
     thread: Option<ThreadId>,
     path: String,
-    file: Option<PreviewFile>,
+    content: Option<Content>,
     image: Option<Arc<Image>>,
     notice: Option<SharedString>,
     loading: bool,
@@ -27,6 +27,12 @@ pub(super) struct Preview {
     focus: FocusHandle,
     scroll: ScrollHandle,
     window: AnyWindowHandle,
+}
+
+// What the tab shows: a file it read, or a prototype an agent wrote in a reply.
+pub(super) enum Content {
+    File(PreviewFile),
+    Prototype(String),
 }
 
 struct Expect {
@@ -101,7 +107,7 @@ impl Kagan {
         self.tabs.preview = Some(Preview {
             thread,
             path,
-            file: None,
+            content: None,
             image: None,
             notice: None,
             loading: false,
@@ -114,6 +120,36 @@ impl Kagan {
         });
         self.show_right_tab(super::right::Tab::Preview, window, cx);
         self.load_preview(cx);
+    }
+
+    // The Preview tab shows a page from a reply's `prototype` fence, with no file behind it.
+    pub(crate) fn show_prototype(
+        &mut self,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.shown_thread(cx).is_none() {
+            self.note = Some("Open a thread to preview a prototype.".into());
+            cx.notify();
+            return;
+        }
+        self.note = None;
+        self.tabs.preview = Some(Preview {
+            thread: self.shown_thread(cx),
+            path: "Prototype".to_owned(),
+            content: Some(Content::Prototype(text)),
+            image: None,
+            notice: None,
+            loading: false,
+            generation: 0,
+            load: Task::ready(()),
+            read: Task::ready(()),
+            focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            window: window.window_handle(),
+        });
+        self.show_right_tab(super::right::Tab::Preview, window, cx);
     }
 
     pub(super) fn close_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -178,7 +214,7 @@ impl Kagan {
             Ok(OpResult::Preview(file)) => {
                 preview.path.clone_from(&file.path);
                 preview.notice = None;
-                preview.file = Some(file);
+                preview.content = Some(Content::File(file));
                 self.load_image(expect.generation, cx);
             }
             Ok(_) => {
@@ -196,7 +232,10 @@ impl Kagan {
         let Some(preview) = self.tabs.preview.as_ref() else {
             return;
         };
-        let Some(file) = preview.file.as_ref() else {
+        let Some(file) = preview.content.as_ref().and_then(|content| match content {
+            Content::File(file) => Some(file),
+            Content::Prototype(_) => None,
+        }) else {
             return;
         };
         let PreviewKind::Image { format, .. } = &file.kind else {

@@ -8,12 +8,12 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, ClipboardItem, Context, ElementId, Image, ImageSource, InteractiveElement as _,
     IntoElement, ObjectFit, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, img, px,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img, px,
 };
 use kg_domain::{PreviewImageFormat, PreviewKind};
 
 use super::super::Kagan;
-use super::Preview;
+use super::{Content, Preview};
 use crate::kagan::browser::is_web;
 use crate::kagan::controls::control;
 use crate::theme::{TypeScale as _, type_mono};
@@ -24,17 +24,22 @@ use crate::ui_registry::Facts;
 const FADE: gpui_kit::Pixels = gpui_kit::px(24.);
 
 impl Preview {
-    pub(in crate::kagan) fn render(&self, cx: &mut Context<Kagan>) -> AnyElement {
+    pub(in crate::kagan) fn render(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Kagan>,
+    ) -> AnyElement {
         let (directory, name) = self
             .path
             .rsplit_once(['/', '\\'])
             .map_or(("", self.path.as_str()), |(directory, name)| {
                 (directory, name)
             });
-        let size = self
-            .file
-            .as_ref()
-            .map_or_else(|| "—".to_owned(), |file| kg_core::human_size(file.bytes));
+        let size = match &self.content {
+            Some(Content::File(file)) => kg_core::human_size(file.bytes),
+            Some(Content::Prototype(text)) => kg_core::human_size(text.len() as u64),
+            None => "—".to_owned(),
+        };
         let path = self.path.clone();
         v_flex()
             .id("preview")
@@ -91,35 +96,43 @@ impl Preview {
                             .text_color(cx.theme().muted_foreground)
                             .child(size),
                     )
-                    .child(control(
-                        "preview-copy",
-                        Facts::button("Copy path"),
-                        gpui_kit::component::button::Button::new("preview-copy-button")
-                            .xsmall()
-                            .ghost()
-                            .icon(IconName::Copy)
-                            .accessibility_label("Copy path")
-                            .tooltip("Copy path")
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
-                            })),
-                    )),
+                    .when(matches!(&self.content, Some(Content::File(_))), |header| {
+                        header.child(control(
+                            "preview-copy",
+                            Facts::button("Copy path"),
+                            gpui_kit::component::button::Button::new("preview-copy-button")
+                                .xsmall()
+                                .ghost()
+                                .icon(IconName::Copy)
+                                .accessibility_label("Copy path")
+                                .tooltip("Copy path")
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
+                                })),
+                        ))
+                    }),
             )
-            .child(self.body(cx))
+            .child(self.body(window, cx))
             .into_any_element()
     }
 
-    fn body(&self, cx: &mut Context<Kagan>) -> AnyElement {
+    fn body(&self, window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
         if let Some(notice) = &self.notice {
             return sentence("preview-notice", notice.clone(), cx);
         }
-        let Some(file) = self.file.as_ref() else {
+        let Some(content) = self.content.as_ref() else {
             let text = if self.loading {
                 "Reading…"
             } else {
                 "No file."
             };
             return sentence("preview-loading", text.into(), cx);
+        };
+        let file = match content {
+            Content::Prototype(text) => {
+                return super::super::chat::prototype::panel(text, window, cx);
+            }
+            Content::File(file) => file,
         };
         let note = kg_core::preview_note(&file.kind);
         let content = match &file.kind {

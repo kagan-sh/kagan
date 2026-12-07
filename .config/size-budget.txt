@@ -24,7 +24,10 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 113104
+ceiling 113747
+# Cost: the inline prototype adds 643 product lines on top of the merged 113104 (113747): the fence parser and document builder, the three-frame cache and the frame's controls, the Preview tab's prototype arm, the design fixed sizes and the bundled skill. `crates/ui/src/kagan/chat.rs` is listed at 1315. Decision 394 records it.
+# Cost: the copy feedback adds 58 product lines on top of the merged 113014 (113072): the explicit copy that writes and says so, the window's Copy for a live selection, the terminal's release and chord routed through it, and the chat's keyboard copy of its own box. Decision 392 records it.
+# Cost: a copy clears its highlight: 32 product lines on top of the branch's 113072 (113104), the terminal's take with its clear edit, the window's text-selection clear in the copy path, the chat box's caret collapse, and the review's selected state cleared with its copy. Decision 393 records it.
 # Cost: setup script consent adds 316 product lines on top of the merged 110645 (110961): the setup script's consent card, the hash-bound answer, the start that refuses without one, and the script's truncation flag. `crates/core/src/environment/mod.rs` is listed at 607. Decision 385 records it.
 # Cost: plugin power grants add 114 product lines on top of the merged 110531 (110645): a granted program's env, its working folder and the kg refusal. Decision 384 records it.
 # Cost: the small cache caps add 120 product lines on top of the merged 110411 (110531): the diff cache's byte cap, the theme watcher's stat gate and the MCP line cap. Decision 383 records it.
@@ -44,7 +47,7 @@ ceiling 113104
 allow_expect 13
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 773
-crates/ui/src/kagan/chat.rs 1314
+crates/ui/src/kagan/chat.rs 1315
 crates/domain/src/event.rs 627
 crates/domain/src/op/thread.rs 659
 crates/ui/src/kagan/chat/part.rs 896
@@ -119,7 +122,7 @@ crates/core/src/thread/acp/mod.rs 776
 # Cost: product Rust went from main's 110961 to 111056 (+95): the `--self` flag on the four thread commands and the refusal of an id that only KG_THREAD_ID filled, with the command line built to carry it and the one error reporter both refusals use. `crates/domain/src/op/thread.rs` is listed at 647. Decision 386 records it.
 # Cost: the pages lane's one PageHeader and one Empty on every page and empty column: product Rust went from main's 110961 to 111410 (+449), tests not counted. `crates/ui/src/kagan/shown.rs` is listed at 609. Decision 387 records it.
 # Cost: one header and one empty state for every built-in page, on top of main's 111056 (111505, +449). Decision 387 records it.
-# Cost: the overlay lane adds 959 product lines on top of the merged 111505 (112464, +959): one Overlay shape for thread search, commands, keys and saved prompts with its window scrim and footer; one Popover shell for the composer's five menus; the saved-prompt draft in the layer with a `…` row menu; the simpler toast; and the tests and gallery entries that hold them. Decision 387 records it.
+# Cost: the overlay lane adds 959 product lines on top of the merged 111505 (112464, +959): one Overlay shape for thread search, commands, keys and saved prompts with its window scrim and footer; one Popover shell for the composer's five menus; the saved-prompt draft in the layer with a `…` row menu; the simpler toast; and the tests and gallery entries that hold them. Decision 388 records it.
 # Cost: a parent's archive takes the threads nested under it: product Rust went from the merged 112464 to 112486 (+22), the archive traversal in the domain and the store's archive query. Decision 389 records it.
 # Cost: product Rust went from the merged 112486 to 112597 (+111) for the per-thread right panel: one parked record per thread, the switch that mounts its tabs again with their own thread's context, the removed window pref, the overlay the question rule closes and the person's that stays, and the frame that gives an opened panel the keyboard. Decision 390 records it.
 # Cost: the paging lane adds 417 product lines on top of the merged 112597 (113014): one page of events by default and a bounded read, the chat's newest page with the page above on the top row, the page that starts at its turn, the kept view per thread, and the tests that hold them. Decision 391 records it.
