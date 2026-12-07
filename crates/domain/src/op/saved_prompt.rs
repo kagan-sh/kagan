@@ -39,7 +39,7 @@ pub enum SavedPromptOp {
     },
     /// Delete a saved prompt after the person approves it in kagan
     Delete { id: SavedPromptId },
-    /// Type a saved prompt into a thread and press Enter
+    /// Send a saved prompt to a thread
     Send {
         id: SavedPromptId,
         #[arg(env = "KG_THREAD_ID")]

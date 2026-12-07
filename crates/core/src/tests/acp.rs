@@ -185,7 +185,7 @@ impl Drop for Agent {
     }
 }
 
-async fn started(fixture: &Fixture, agent: &Agent, cx: &mut TestAppContext) -> ThreadId {
+pub(super) async fn started(fixture: &Fixture, agent: &Agent, cx: &mut TestAppContext) -> ThreadId {
     let OpResult::Thread(started) = op(fixture.run_acp(&agent.program()), cx).await.unwrap() else {
         panic!("thread")
     };
@@ -193,7 +193,7 @@ async fn started(fixture: &Fixture, agent: &Agent, cx: &mut TestAppContext) -> T
     started.id
 }
 
-async fn wait_for(
+pub(super) async fn wait_for(
     id: &ThreadId,
     want: impl Fn(&[EventKind]) -> bool,
     cx: &mut TestAppContext,
@@ -251,7 +251,7 @@ fn failed(kinds: &[EventKind]) -> Option<String> {
     })
 }
 
-fn agent_said(kinds: &[EventKind]) -> String {
+pub(super) fn agent_said(kinds: &[EventKind]) -> String {
     kinds
         .iter()
         .filter_map(|kind| match kind {
