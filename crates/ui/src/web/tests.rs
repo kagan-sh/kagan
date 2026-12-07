@@ -460,3 +460,24 @@ fn the_example_panel_uses_the_theme() {
     );
     assert!(css.contains(".kagan-"), "app.css uses no base class: {css}");
 }
+
+#[test]
+fn the_page_fonts_end_in_a_generic_family() {
+    let file = kg_domain::ThemeFile::parse(include_bytes!("../../../../docs/themes/night.json"))
+        .expect("night parses");
+    let css = stylesheet(
+        &super::tokens(&file.light, &file.look, &Families::default()),
+        "light",
+    );
+    for (name, generic) in [("--font-ui", "sans-serif"), ("--font-mono", "monospace")] {
+        let value = css
+            .split(&format!("{name}:"))
+            .nth(1)
+            .and_then(|rest| rest.split(';').next())
+            .expect("the token is emitted");
+        assert!(
+            value.ends_with(generic),
+            "{name} is {value}, which does not end in {generic}"
+        );
+    }
+}

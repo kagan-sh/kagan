@@ -133,6 +133,15 @@ fn scheme(mode: gpui_kit::component::ThemeMode) -> &'static str {
     }
 }
 
+fn font_stack(family: &str, fallbacks: &str) -> String {
+    let name = if family.contains(char::is_whitespace) {
+        format!("\"{family}\"")
+    } else {
+        family.to_owned()
+    };
+    format!("{name},{fallbacks}")
+}
+
 fn tokens(
     palette: &kg_domain::Palette,
     look: &kg_domain::Look,
@@ -180,8 +189,17 @@ fn tokens(
         ("--text-mono", px(look.type_sizes.mono)),
         ("--row", px(look.row)),
         ("--control", px(look.control)),
-        ("--font-ui", families.ui.to_string()),
-        ("--font-mono", families.mono.to_string()),
+        (
+            "--font-ui",
+            font_stack(
+                &families.ui,
+                "system-ui,-apple-system,\"Segoe UI\",sans-serif",
+            ),
+        ),
+        (
+            "--font-mono",
+            font_stack(&families.mono, "ui-monospace,Menlo,Consolas,monospace"),
+        ),
     ]);
     tokens
 }

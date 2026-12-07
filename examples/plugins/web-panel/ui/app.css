@@ -1,12 +1,12 @@
-main.kagan-card {
-  margin: var(--space-lg);
-  padding: var(--space-xl);
+main {
+  padding: var(--space-lg);
 }
 
-.kagan-card#line {
-  border-left: var(--space-xs) solid var(--accent);
+#note {
+  margin: var(--space-sm) 0 var(--space-lg);
+  color: var(--muted);
 }
 
 .kagan-row {
-  margin: var(--space-md) 0;
+  margin: var(--space-sm) 0;
 }
