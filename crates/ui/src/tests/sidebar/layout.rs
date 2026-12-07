@@ -11,7 +11,7 @@ use crate::kagan::changes::POLL;
 use crate::tests::kagan::{
     add_project, chord, click, drag_to, focused_of, hover_to, label, open, present, press,
     press_key, release, repo_thread, run_child, run_shell, selected_of, set_preference,
-    show_panels, shown, shows, value_of, wait_until,
+    show_panels, shown, shows, thread_record, value_of, wait_until,
 };
 
 fn saved(cx: &mut TestAppContext, key: &str) -> Value {
@@ -1250,12 +1250,191 @@ fn archived_footer_appears_only_after_archive(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_archive_icon_archives_its_thread(cx: &mut TestAppContext) {
+fn the_row_menu_archives_its_thread(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
-    click(cx, window, &format!("thread-archive-{}", id.0));
+    hover_row(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, &format!("thread-actions-{}", id.0));
+    cx.run_until_parked();
+    click(cx, window, "thread-archive");
     wait_until(cx, |cx| shows(cx, window, "archived"));
     assert!(!shows(cx, window, &format!("thread-{}", id.0)));
+}
+
+#[gpui_kit::test]
+fn a_thread_row_draws_one_action_only_while_it_is_in_use(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    let actions = format!("thread-actions-{}", id.0);
+    assert!(
+        !shows(cx, window, &actions),
+        "the menu is out of sight while the row is at rest"
+    );
+    focus_row(cx, window, &format!("thread-{}", id.0));
+    assert!(
+        shows(cx, window, &actions),
+        "the menu comes out with the row's focus"
+    );
+    assert!(
+        !present(cx, window, &format!("thread-archive-{}", id.0)),
+        "Archive lives only in the menu, not on the row"
+    );
+}
+
+#[gpui_kit::test]
+fn thread_actions_on_a_focused_row_opens_that_rows_menu(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown = run_shell(cx);
+    click(cx, window, &format!("thread-{}", shown.0));
+    let row = run_shell(cx);
+    focus_row(cx, window, &format!("thread-{}", row.0));
+    cx.simulate_keystrokes(window, &chord("ThreadActions"));
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    click(cx, window, "thread-archive");
+    wait_until(cx, |cx| !present(cx, window, &format!("thread-{}", row.0)));
+    assert!(
+        present(cx, window, &format!("thread-{}", shown.0)),
+        "the focused row's menu archived that row, not the shown thread"
+    );
+}
+
+#[gpui_kit::test]
+fn escape_from_a_row_menu_returns_to_the_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    hover_row(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, &format!("thread-actions-{}", id.0));
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "popup-menu"));
+    assert_eq!(
+        focused_of(cx, window, &format!("thread-{}", id.0)),
+        Some(true),
+        "Escape gave the keyboard back to the row"
+    );
+}
+
+#[gpui_kit::test]
+fn the_row_menu_draws_archive_with_its_key(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    hover_row(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, &format!("thread-actions-{}", id.0));
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    assert!(shows(cx, window, "thread-archive-key"));
+    assert!(
+        value_of(cx, window, "thread-archive-key").is_some_and(|key| !key.is_empty()),
+        "Archive draws the key it answers to"
+    );
+}
+
+#[gpui_kit::test]
+fn the_row_menu_draws_its_keys_in_one_column(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    hover_row(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, &format!("thread-actions-{}", id.0));
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    let mut rights = Vec::new();
+    for (label, key) in [
+        ("thread-pin-label", "thread-pin-key"),
+        ("thread-archive-label", "thread-archive-key"),
+        ("thread-rename-label", "thread-rename-key"),
+        ("thread-copy-id-label", "thread-copy-id-key"),
+    ] {
+        let (label_x, label_width) = span(cx, window, label).expect("the menu label");
+        let (key_x, key_width) = span(cx, window, key).expect("the menu key");
+        let gap = key_x - (label_x + label_width);
+        assert!(
+            gap >= 16.,
+            "{label} is only {gap} points from its key column"
+        );
+        rights.push(key_x + key_width);
+    }
+    let first = rights[0];
+    assert!(
+        rights.iter().all(|right| (right - first).abs() <= 1.),
+        "the menu keys end in different columns: {rights:?}"
+    );
+}
+
+fn named_thread(cx: &mut TestAppContext, title: &str) -> kg_domain::ThreadId {
+    let id = run_shell(cx);
+    let renamed = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Rename {
+                id: id.clone(),
+                title: title.into(),
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(renamed).unwrap();
+    cx.run_until_parked();
+    id
+}
+
+#[gpui_kit::test]
+fn archive_on_a_focused_row_archives_that_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown.0));
+    focus_row(cx, window, &format!("thread-{}", row.0));
+    cx.simulate_keystrokes(window, &chord("ArchiveThread"));
+    wait_until(cx, |cx| thread_record(cx, &row).archived_at.is_some());
+    assert!(
+        thread_record(cx, &shown).archived_at.is_none(),
+        "the key archived the row that drew it"
+    );
+}
+
+#[gpui_kit::test]
+fn pin_on_a_focused_row_pins_that_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown.0));
+    focus_row(cx, window, &format!("thread-{}", row.0));
+    cx.simulate_keystrokes(window, &chord("TogglePinned"));
+    wait_until(cx, |cx| thread_record(cx, &row).pinned);
+    assert!(!thread_record(cx, &shown).pinned);
+}
+
+#[gpui_kit::test]
+fn copy_thread_id_on_a_focused_row_copies_that_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown.0));
+    focus_row(cx, window, &format!("thread-{}", row.0));
+    cx.simulate_keystrokes(window, &chord("CopyThreadId"));
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|cx| cx.read_from_clipboard())
+            .and_then(|item| item.text()),
+        Some(row.to_string()),
+        "the key copied the shown thread's id instead"
+    );
+}
+
+#[gpui_kit::test]
+fn rename_on_a_focused_row_renames_that_row(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let shown = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown.0));
+    focus_row(cx, window, &format!("thread-{}", row.0));
+    cx.simulate_keystrokes(window, &chord("RenameThread"));
+    wait_until(cx, |cx| shows(cx, window, "thread-title-input"));
+    assert_eq!(
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)),
+        Some(row.clone())
+    );
+    cx.simulate_input(window, "Notes");
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| thread_record(cx, &row).title == "Notes");
+    assert_ne!(thread_record(cx, &shown).title, "Notes");
 }
 
 pub(crate) fn focus_row(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) {
@@ -1370,17 +1549,13 @@ fn a_nested_row_keeps_its_actions_inside_the_narrow_sidebar(cx: &mut TestAppCont
     for thread in chain.iter().skip(1) {
         hover_row(cx, window, &format!("thread-{thread}"));
         cx.run_until_parked();
-        for control in [
-            format!("thread-archive-{thread}"),
-            format!("thread-actions-{thread}"),
-        ] {
-            let (x, w) = span(cx, window, &control).expect("row control");
-            assert!(
-                x + w <= right + 0.5,
-                "{control} ends at {} past the sidebar edge {right}",
-                x + w
-            );
-        }
+        let control = format!("thread-actions-{thread}");
+        let (x, w) = span(cx, window, &control).expect("row control");
+        assert!(
+            x + w <= right + 0.5,
+            "{control} ends at {} past the sidebar edge {right}",
+            x + w
+        );
     }
 }
 
@@ -1562,6 +1737,27 @@ fn a_long_name_takes_the_rows_width_and_keeps_its_whole_self_in_a_tooltip(cx: &m
     wait_until(cx, |cx| {
         hint_of(cx, window, &format!("thread-{}", id.0)).as_deref() == Some(title)
     });
+}
+
+#[gpui_kit::test]
+fn each_project_header_after_the_first_sits_eight_points_below_the_one_before(
+    cx: &mut TestAppContext,
+) {
+    let (_kagan, window, data) = open(cx);
+    let first_path = data.path().join("first-project");
+    let second_path = data.path().join("second-project");
+    std::fs::create_dir_all(&first_path).unwrap();
+    std::fs::create_dir_all(&second_path).unwrap();
+    let first = add_project(cx, &first_path);
+    let second = add_project(cx, &second_path);
+    cx.run_until_parked();
+    let first = crate::tests::kagan::bounds_of(cx, window, &format!("project-{}", first.id.0));
+    let second = crate::tests::kagan::bounds_of(cx, window, &format!("project-{}", second.id.0));
+    let gap = (second.origin.y - first.origin.y).as_f32() - first.size.height.as_f32();
+    assert!(
+        (gap - 8.).abs() < 0.5,
+        "the second project starts {gap} points after the first"
+    );
 }
 
 // Decision 301: the chosen project is one fill across its row, its hover controls drawn on it,

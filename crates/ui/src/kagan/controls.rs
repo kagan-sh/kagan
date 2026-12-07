@@ -53,6 +53,69 @@ pub(super) fn menu_item(id: &'static str, label: &'static str) -> impl IntoEleme
     )
 }
 
+/// A menu row's key: the chords' display text, drawn once in the shared muted column.
+#[derive(Clone)]
+pub(super) struct MenuKey {
+    text: SharedString,
+    size: f32,
+    color: Hsla,
+}
+
+impl MenuKey {
+    pub(super) fn new(keys: &[Keystroke], cx: &App) -> Self {
+        Self {
+            text: keys_text(keys.iter()).into(),
+            size: crate::theme::type_small(cx),
+            color: cx.theme().muted_foreground,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+}
+
+// A menu row at the popover's height, with its key in one right-aligned column.
+pub(super) fn menu_item_with_keys(
+    id: &'static str,
+    label: &'static str,
+    key: MenuKey,
+    height: f32,
+    gap: f32,
+) -> impl IntoElement {
+    let empty = key.is_empty();
+    let key_row = div()
+        .id(ElementId::Name(format!("{id}-key").into()))
+        .ui_observe_as(Facts::label("Menu key", key.text.clone()))
+        .text_size(px(key.size))
+        .text_color(key.color)
+        .flex_shrink_0()
+        .child(key.text);
+    control(
+        id,
+        Facts {
+            role: Role::MenuItem,
+            ..Facts::button(label)
+        },
+        h_flex()
+            .w_full()
+            .h(px(height))
+            .items_center()
+            .justify_between()
+            .gap(px(gap))
+            .child(
+                div()
+                    .id(ElementId::Name(format!("{id}-label").into()))
+                    .ui_container()
+                    .min_w_0()
+                    .text_ellipsis()
+                    .child(label),
+            )
+            .when(!empty, |row| row.child(key_row)),
+    )
+    .w_full()
+}
+
 pub(super) fn choice_item(id: String, label: String, selected: bool) -> PopupMenuItem {
     PopupMenuItem::element(move |_, _| {
         div()

@@ -24,7 +24,8 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 113747
+ceiling 114320
+# Cost: the rows lane adds 573 product lines on top of the merged 113747 (114320): `design::Row`, `IconButton` and `Mark` with the sidebar and rail call sites, the gallery's three sections and their tests, the 8 px gap before each later project header, the thread menu's keyboard door, 28 px rows and one muted key column with a 16 px gap, the row's own Archive/Pin/Rename/Copy keys, and the row menu's focus return. `crates/ui/src/kagan/design.rs` is listed at 841. Decision 395 records it.
 # Cost: the inline prototype adds 643 product lines on top of the merged 113104 (113747): the fence parser and document builder, the three-frame cache and the frame's controls, the Preview tab's prototype arm, the design fixed sizes and the bundled skill. `crates/ui/src/kagan/chat.rs` is listed at 1315. Decision 394 records it.
 # Cost: the copy feedback adds 58 product lines on top of the merged 113014 (113072): the explicit copy that writes and says so, the window's Copy for a live selection, the terminal's release and chord routed through it, and the chat's keyboard copy of its own box. Decision 392 records it.
 # Cost: a copy clears its highlight: 32 product lines on top of the branch's 113072 (113104), the terminal's take with its clear edit, the window's text-selection clear in the copy path, the chat box's caret collapse, and the review's selected state cleared with its copy. Decision 393 records it.
@@ -58,11 +59,11 @@ crates/kg/src/socket.rs 665
 crates/plugins/src/authoring/manifest/mod.rs 603
 crates/core/src/environment/mod.rs 607
 crates/ui/src/kagan/ask_card.rs 662
-crates/ui/src/kagan/shown.rs 616
+crates/ui/src/kagan/shown.rs 643
 crates/ui/src/kagan/commands.rs 836
 crates/ui/src/kagan/chat/option_menu.rs 827
 crates/ui/src/kagan/commands/saved.rs 872
-crates/ui/src/kagan/design.rs 692
+crates/ui/src/kagan/design.rs 841
 crates/ui/src/kagan/chat/composer.rs 744
 crates/ui/src/kagan/automations/mod.rs 639
 # Cost: product Rust went from main's 92570 to 93081 (+511): the full-QA round's 18 screen fixes and the plugin log's own module. Decision 291 records it.

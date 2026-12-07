@@ -6,11 +6,17 @@ pub(crate) use crate::theme::{
     space, theme_summary, token_color,
 };
 
+mod icon_button;
+mod mark;
 pub(crate) mod overlay;
 mod page;
 pub(crate) mod popover;
+mod row;
 
+pub(crate) use icon_button::IconButton;
+pub(crate) use mark::Mark;
 pub(crate) use page::{Empty, PageClose, PageHeader};
+pub(crate) use row::Row;
 
 /// A one-line row in a menu or a layer.
 pub(crate) const ROW_ONE_LINE: f32 = 28.;

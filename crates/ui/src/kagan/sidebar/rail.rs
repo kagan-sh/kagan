@@ -1,6 +1,5 @@
-use super::{
-    ActivateRow, EnterRow, ManagePlugins, NewPlugin, OpenRailMenu, Threads, surface_event,
-};
+use super::{ActivateRow, EnterRow, ManagePlugins, OpenRailMenu, Threads, surface_event};
+use crate::design::IconButton;
 use crate::kagan::OpenSkills;
 use crate::kagan::plugin_actions::set_rail;
 use crate::theme::TypeScale as _;
@@ -9,7 +8,7 @@ use std::collections::BTreeSet;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Icon, IconName, Selectable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, Context, DismissEvent, ElementId, Entity, FocusHandle, Focusable as _,
@@ -21,7 +20,7 @@ use kg_domain::{PluginId, RailAction, Thread};
 use crate::kagan::surface::{self, OpenSurface};
 
 use crate::kagan::controls::{control, reported, tip};
-use crate::theme::{SpaceStep, Tone, radius_xs, space};
+use crate::theme::{SpaceStep, Tone, fixed, radius_xs, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -69,8 +68,7 @@ pub(in crate::kagan) fn rail(
         .child(automations_row(shows.pages.automations, window, cx))
         .children(tools)
         .children(pages)
-        .child(manage_row(manage_focus, cx))
-        .child(new_plugin_row(window, cx));
+        .child(manage_row(manage_focus, cx));
     v_flex()
         .id("sidebar-rail")
         .track_focus(&sidebar.rail_focus)
@@ -79,14 +77,20 @@ pub(in crate::kagan) fn rail(
         .h_full()
         .flex_shrink_0()
         .items_center()
-        .gap(px(6.))
         .pt(px(space(SpaceStep::Md, cx)))
         .pb(px(space(SpaceStep::Md, cx)))
         .bg(cx.theme().sidebar)
         .child(super::brand_menu::button(sidebar, cx))
-        .child(top)
-        .child(crate::kagan::commands::rail_button(window, cx))
-        .child(gear(shows.in_settings, window, cx))
+        .child(top.pt(px(fixed::GAP_ICON)))
+        .child(
+            v_flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap(px(fixed::GAP_ICON))
+                .pt(px(space(SpaceStep::Sm, cx)))
+                .child(crate::kagan::commands::rail_button(window, cx))
+                .child(gear(shows.in_settings, window, cx)),
+        )
         .into_any_element()
 }
 
@@ -97,15 +101,12 @@ pub(super) fn gear(
 ) -> impl IntoElement {
     let tip = crate::kagan::controls::tip("Settings", &crate::kagan::OpenSettings, cx);
     let focus = crate::kagan::tab_stop(window, cx, "settings-gear-focus");
-    let button = Button::new("settings-gear-button")
-        .small()
-        .rounded(px(radius_xs(cx)))
-        .icon(IconName::Settings)
-        .accessibility_label("Settings")
-        .tooltip(tip)
-        .track_focus(&focus)
+    let button = IconButton::new("settings-gear-button", IconName::Settings, "Settings")
+        .tooltip(tip.clone())
+        .selected(active)
+        .rounded(radius_xs(cx))
+        .focus(&focus)
         .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::Settings)));
-    let button = button.ghost().selected(active);
     crate::kagan::controls::reported(
         "settings-gear",
         Facts {
@@ -185,21 +186,21 @@ pub(super) fn rail_tool(
         })
         .ui_observe_as(Facts {
             selected: Some(selected),
-            focus: Some(focus),
+            focus: Some(focus.clone()),
             ..Facts::button(title.clone())
         })
         .child(
-            Button::new(SharedString::from(format!(
-                "{}-button",
-                surface::row_id(&action.plugin, &action.id)
-            )))
-            .small()
-            .rounded(px(radius_xs(cx)))
-            .ghost()
-            .selected(selected)
-            .icon(icon)
-            .accessibility_label(title.clone())
+            IconButton::new(
+                SharedString::from(format!(
+                    "{}-button",
+                    surface::row_id(&action.plugin, &action.id)
+                )),
+                icon,
+                title.clone(),
+            )
             .tooltip(title.clone())
+            .selected(selected)
+            .rounded(radius_xs(cx))
             .tab_stop(false)
             .on_click(cx.listener(move |_, _, _, cx| {
                 cx.emit(surface_event(page, selected, &action));
@@ -300,14 +301,10 @@ fn skills_row(active: bool, focus: &FocusHandle, cx: &mut Context<Sidebar>) -> i
         .on_action(cx.listener(|_, _: &ActivateRow, _, cx| open_skills(cx)))
         .on_action(cx.listener(|_, _: &EnterRow, _, cx| open_skills(cx)))
         .child(
-            Button::new("skills-rail-button")
-                .small()
-                .rounded(px(radius_xs(cx)))
-                .icon(IconName::BookOpen)
-                .accessibility_label("Skills")
+            IconButton::new("skills-rail-button", IconName::BookOpen, "Skills")
                 .tooltip(tip("Skills", &OpenSkills, cx))
-                .ghost()
                 .selected(active)
+                .rounded(radius_xs(cx))
                 .tab_stop(false)
                 .on_click(cx.listener(move |_, _, window, cx| {
                     window.focus(&click_focus, cx);
@@ -335,17 +332,17 @@ fn automations_row(
         .on_action(cx.listener(|_, _: &ActivateRow, _, cx| cx.emit(Event::Automations)))
         .on_action(cx.listener(|_, _: &EnterRow, _, cx| cx.emit(Event::Automations)))
         .child(
-            Button::new("automations-rail-button")
-                .small()
-                .rounded(px(radius_xs(cx)))
-                .icon(IconName::RefreshCw)
-                .accessibility_label("Automations")
-                .tooltip("Automations")
-                .ghost()
-                .selected(active)
-                .tab_stop(false)
-                .track_focus(&focus)
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::Automations))),
+            IconButton::new(
+                "automations-rail-button",
+                gpui_kit::assets::IconName::Clock,
+                "Automations",
+            )
+            .tooltip(tip("Automations", &crate::kagan::OpenAutomations, cx))
+            .selected(active)
+            .rounded(radius_xs(cx))
+            .focus(&focus)
+            .tab_stop(false)
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::Automations))),
         )
 }
 
@@ -390,16 +387,16 @@ pub(super) fn threads_home(
                 focus: Some(focus.clone()),
                 ..Facts::button("Threads")
             },
-            Button::new("threads-home-button")
-                .small()
-                .rounded(px(radius_xs(cx)))
-                .ghost()
-                .selected(current)
-                .icon(gpui_kit::assets::IconName::House)
-                .accessibility_label("Threads")
-                .tooltip(tip("Threads", &Threads, cx))
-                .track_focus(&focus)
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::Threads))),
+            IconButton::new(
+                "threads-home-button",
+                gpui_kit::assets::IconName::House,
+                "Threads",
+            )
+            .tooltip(tip("Threads", &Threads, cx))
+            .selected(current)
+            .rounded(radius_xs(cx))
+            .focus(&focus)
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::Threads))),
         ))
         .children(waiting)
 }
@@ -421,39 +418,19 @@ pub(super) fn manage_row(manage_focus: FocusHandle, cx: &mut Context<Sidebar>) -
             cx.emit(Event::ManagePlugins);
         }))
         .child(
-            Button::new("plugins-manage-button")
-                .small()
-                .rounded(px(radius_xs(cx)))
-                .ghost()
-                .icon(gpui_kit::assets::IconName::Puzzle)
-                .accessibility_label("Manage plugins")
-                .tooltip(tip("Manage plugins", &ManagePlugins, cx))
-                .tab_stop(false)
-                .on_click(cx.listener(move |_, _, window, cx| {
-                    window.focus(&manage_focus, cx);
-                    cx.emit(Event::ManagePlugins);
-                })),
+            IconButton::new(
+                "plugins-manage-button",
+                gpui_kit::assets::IconName::Puzzle,
+                "Manage plugins",
+            )
+            .tooltip(tip("Manage plugins", &ManagePlugins, cx))
+            .rounded(radius_xs(cx))
+            .tab_stop(false)
+            .on_click(cx.listener(move |_, _, window, cx| {
+                window.focus(&manage_focus, cx);
+                cx.emit(Event::ManagePlugins);
+            })),
         )
-}
-
-pub(super) fn new_plugin_row(window: &mut Window, cx: &mut Context<Sidebar>) -> impl IntoElement {
-    let focus = crate::kagan::tab_stop(window, cx, "plugins-add-focus");
-    div().flex_shrink_0().child(reported(
-        "plugins-add",
-        Facts {
-            focus: Some(focus.clone()),
-            ..Facts::button("New plugin…")
-        },
-        Button::new("plugins-add-button")
-            .small()
-            .rounded(px(radius_xs(cx)))
-            .ghost()
-            .icon(IconName::Plus)
-            .accessibility_label("New plugin…")
-            .tooltip(tip("New plugin…", &NewPlugin, cx))
-            .track_focus(&focus)
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::NewPlugin))),
-    ))
 }
 
 pub(super) fn footer(

@@ -536,7 +536,7 @@ fn sidebar_controls_follow_hover_and_focus(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "project-new-prj_kagan"));
     cx.simulate_keystrokes(window, "down");
     cx.run_until_parked();
-    assert!(shows(cx, window, &format!("thread-archive-{thread}")));
+    assert!(shows(cx, window, &format!("thread-actions-{thread}")));
     let row = format!("thread-{thread}");
     let bounds = cx
         .update_window(window, |_, window, _| {

@@ -22,6 +22,9 @@ mod slots;
 mod suggested;
 mod updates;
 
+use crate::ui_registry::Facts;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::searchable_list::SearchableVec;
@@ -470,7 +473,7 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
             div()
                 .px(px(space(SpaceStep::Xl, cx)))
                 .pt(px(space(SpaceStep::Xl, cx)))
-                .child(settings_header(window, cx)),
+                .child(settings_header(kagan, window, cx)),
         )
         .child(
             h_flex()
@@ -498,11 +501,37 @@ fn plugin_view(kagan: &Kagan, section: &Category) -> Option<AnyElement> {
     )
 }
 
-fn settings_header(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
+fn settings_header(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
     let close = super::tab_stop(window, cx, "settings-close-focus");
-    PageHeader::new("settings-title", "Settings")
-        .close(PageClose::action("settings-close", close, CloseSettings))
+    // The plugins page is the one plugin door, so it carries the door's own action.
+    let new_plugin = matches!(kagan.settings.section, Category::Installed).then(|| {
+        let focus = super::tab_stop(window, cx, "settings-new-plugin-focus");
+        super::controls::reported(
+            "settings-new-plugin",
+            Facts {
+                focus: Some(focus.clone()),
+                ..Facts::button("New plugin…")
+            },
+            Button::new("settings-new-plugin-button")
+                .small()
+                .ghost()
+                .label("New plugin…")
+                .tooltip("New plugin…")
+                .track_focus(&focus)
+                .on_click(cx.listener(|this, _, window, cx| this.add_plugin(window, cx))),
+        )
         .into_any_element()
+    });
+    let header = PageHeader::new("settings-title", "Settings").close(PageClose::action(
+        "settings-close",
+        close,
+        CloseSettings,
+    ));
+    match new_plugin {
+        Some(actions) => header.actions(actions),
+        None => header,
+    }
+    .into_any_element()
 }
 
 #[cfg(test)]

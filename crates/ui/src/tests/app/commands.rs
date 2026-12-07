@@ -436,6 +436,19 @@ fn a_toast_stays_above_the_layer_and_takes_its_click(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_command_list_opens_the_new_plugin_ask(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    cx.simulate_keystrokes(window, &chord("OpenCommandList"));
+    cx.run_until_parked();
+    query(cx, window, &kagan, "new plugin");
+    assert!(shows(cx, window, "command-NewPlugin"));
+    press_key(cx, window, "enter");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "command-list"));
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+}
+
+#[gpui_kit::test]
 fn the_rail_and_the_op_open_the_command_list(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     click(cx, window, "command-list-open");

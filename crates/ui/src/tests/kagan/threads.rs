@@ -20,6 +20,13 @@ use super::{
     selected_of, set_preference, shell, show_panels, shows, thread_record, value_of, wait_until,
 };
 
+// Archive lives only in a row's `…` menu, so a test that archives from a row opens it first.
+fn archive_from_row(cx: &mut TestAppContext, window: AnyWindowHandle, id: &ThreadId) {
+    crate::tests::sidebar::layout::hover_row(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, &format!("thread-actions-{}", id.0));
+    click(cx, window, "thread-archive");
+}
+
 #[gpui_kit::test]
 fn the_title_bar_names_the_thread_and_the_terminal_starts_below_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -700,35 +707,6 @@ fn archive_asks_about_the_threads_nested_under_it_and_undo_restores_them(cx: &mu
 }
 
 #[gpui_kit::test]
-fn the_row_archive_control_asks_about_the_threads_nested_under_it(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    set_preference(cx, "confirm-archive", serde_json::json!(true));
-    let keeper = run_shell(cx);
-    click(cx, window, &format!("thread-{}", keeper.0));
-    let parent = run_shell(cx);
-    click(cx, window, &format!("thread-{}", parent.0));
-    let child = run_child(cx, &parent);
-    click(cx, window, &format!("thread-{}", keeper.0));
-
-    click(cx, window, &format!("thread-archive-{}", parent.0));
-    wait_until(cx, |cx| dialog_open(cx, window));
-    assert_eq!(
-        label(cx, window, "archive-children"),
-        "Also archives 1 child thread."
-    );
-    press_key(cx, window, "enter");
-    wait_until(cx, |cx| {
-        thread_record(cx, &parent).archived_at.is_some()
-            && thread_record(cx, &child).archived_at.is_some()
-    });
-    assert_eq!(
-        cx.update(|cx| kagan.read(cx).shown_thread(cx)),
-        Some(keeper),
-        "the question is about another row and leaves the shown thread alone"
-    );
-}
-
-#[gpui_kit::test]
 fn the_row_menu_asks_about_the_threads_nested_under_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     set_preference(cx, "confirm-archive", serde_json::json!(true));
@@ -764,7 +742,7 @@ fn the_question_counts_a_visible_thread_under_a_hidden_one(cx: &mut TestAppConte
     assert!(!shows(cx, window, &format!("thread-{}", hidden.0)));
     assert!(shows(cx, window, &format!("thread-{}", visible.0)));
 
-    click(cx, window, &format!("thread-archive-{}", parent.0));
+    archive_from_row(cx, window, &parent);
     wait_until(cx, |cx| dialog_open(cx, window));
     assert_eq!(
         label(cx, window, "archive-children"),
@@ -788,7 +766,7 @@ fn the_question_counts_a_visible_thread_under_an_archived_one(cx: &mut TestAppCo
     click(cx, window, &format!("thread-{}", parent.0));
     let child = run_child(cx, &parent);
     let grandchild = run_child(cx, &child);
-    click(cx, window, &format!("thread-archive-{}", child.0));
+    archive_from_row(cx, window, &child);
     wait_until(cx, |cx| dialog_open(cx, window));
     press_key(cx, window, "enter");
     wait_until(cx, |cx| {
@@ -811,7 +789,7 @@ fn the_question_counts_a_visible_thread_under_an_archived_one(cx: &mut TestAppCo
     assert!(thread_record(cx, &grandchild).archived_at.is_none());
     assert!(thread_record(cx, &child).archived_at.is_some());
 
-    click(cx, window, &format!("thread-archive-{}", parent.0));
+    archive_from_row(cx, window, &parent);
     wait_until(cx, |cx| dialog_open(cx, window));
     assert_eq!(
         label(cx, window, "archive-children"),
@@ -839,17 +817,20 @@ fn archive_cancel_keeps_the_parent_and_its_children(cx: &mut TestAppContext) {
     assert!(thread_record(cx, &child).archived_at.is_none());
 }
 
-// Selecting a thread marks it read, and that reload reads every thread's ending: a row's
-// archive control archives its own thread without showing it first.
+// Selecting a thread marks it read, and that reload reads every thread's ending: a row's menu
+// archives its own thread without showing it first.
 #[gpui_kit::test]
-fn the_row_archive_control_leaves_the_shown_thread_alone(cx: &mut TestAppContext) {
+fn the_row_menu_leaves_the_shown_thread_alone(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let keeper = run_shell(cx);
     click(cx, window, &format!("thread-{}", keeper.0));
     let owner = parent_with_child(cx, window);
     click(cx, window, &format!("thread-{}", keeper.0));
 
-    click(cx, window, &format!("thread-archive-{}", owner.0));
+    crate::tests::sidebar::layout::hover_row(cx, window, &format!("thread-{}", owner.0));
+    click(cx, window, &format!("thread-actions-{}", owner.0));
+    cx.run_until_parked();
+    click(cx, window, "thread-archive");
     wait_until(cx, |cx| dialog_open(cx, window));
     assert_eq!(
         cx.update(|cx| kagan.read(cx).shown_thread(cx)),

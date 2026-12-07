@@ -7,7 +7,9 @@ use kg_core::Workspace;
 use kg_domain::{Op, PluginOp};
 
 use super::{height_of, narrow, run, wide, width_of};
-use crate::tests::kagan::{click, focused_of, label, open, press_key, set_program, shell_path};
+use crate::tests::kagan::{
+    click, focused_of, label, open, press_key, set_program, shell_path, start_plugin,
+};
 #[cfg(unix)]
 use crate::tests::kagan::{grid_text, thread_record};
 use crate::tests::kagan::{shows, value_of, wait_until};
@@ -41,7 +43,7 @@ fn the_start_op_opens_the_ask(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn new_plugin_opens_the_ask_and_starts_nothing(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     assert_eq!(focused_of(cx, window, "plugin-ask"), Some(true));
     assert_eq!(label(cx, window, "start-prompt"), "New plugin in Personal");
@@ -65,7 +67,7 @@ fn build_plugin_says_what_to_type_and_starts_nothing(cx: &mut TestAppContext) {
             workspace.use_program_environment(&bin, &shell_path());
         });
     });
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     // A program of the test's own, so Start is on where no agent is installed.
     set_program(cx, window, &kagan, "kagan-test-agent");
     start_is_on(cx, window);
@@ -79,7 +81,7 @@ fn build_plugin_says_what_to_type_and_starts_nothing(cx: &mut TestAppContext) {
     );
     assert_eq!(thread_count(cx), 0);
     // + again opens a fresh ask, so the note from the last Build is not on it.
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     assert!(!shows(cx, window, "plugin-ask-note"));
     // The fresh ask reads its project again, so Start is off until its setup is read.
@@ -97,7 +99,7 @@ fn escape_from_the_ask_returns_to_the_thread_the_person_was_on(cx: &mut TestAppC
     let (kagan, window, _data) = open(cx);
     let id = crate::tests::kagan::run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     press_key(cx, window, "escape");
     wait_until(cx, |cx| !shows(cx, window, "plugin-ask"));
@@ -116,7 +118,7 @@ fn the_ask_is_opened_for_the_personal_project(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         label(cx, window, "start-prompt").starts_with("New thread")
     });
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     assert_eq!(label(cx, window, "start-prompt"), "New plugin in Personal");
 }
@@ -125,7 +127,7 @@ fn the_ask_is_opened_for_the_personal_project(cx: &mut TestAppContext) {
 fn the_ask_follows_the_project_the_person_picks(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     wide(cx, window);
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     cx.simulate_input(window, "adds a hello button");
     click(cx, window, "project-prj_kagan");
@@ -143,7 +145,7 @@ fn the_ask_follows_the_project_the_person_picks(cx: &mut TestAppContext) {
 fn a_cancelled_ask_does_not_reopen_on_the_next_screen(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     wide(cx, window);
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     cx.simulate_input(window, "adds a hello button");
     press_key(cx, window, "escape");
@@ -162,9 +164,9 @@ fn escape_after_a_second_plus_returns_to_the_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = crate::tests::kagan::run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     press_key(cx, window, "escape");
     wait_until(cx, |cx| !shows(cx, window, "plugin-ask"));
@@ -175,7 +177,7 @@ fn escape_after_a_second_plus_returns_to_the_thread(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_plugin_ask_never_shows_the_skill_fork_note(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     cx.simulate_input(window, "adds a hello button");
     // An empty custom program fails the start after Build has made the line, which is the
@@ -199,7 +201,7 @@ fn the_plugin_ask_never_shows_the_skill_fork_note(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_ask_holds_the_form_column_in_a_narrow_window(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     narrow(cx, window);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
@@ -221,7 +223,7 @@ fn build_plugin_starts_a_thread_with_the_words_and_the_authoring_skill(cx: &mut 
         data.path(),
         "printf 'Ready> '\nread line\nprintf 'SUBMITTED:%s' \"$line\"\nsleep 30",
     );
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| ready(cx, window));
     cx.simulate_input(window, "reads our git log and says what changed");
     click(cx, window, "start");
@@ -253,7 +255,7 @@ fn build_plugin_with_a_chat_agent_leaves_the_first_message_in_the_chats_box(
 ) {
     let (_kagan, window, data) = open(cx);
     plugin_chat_agent(cx, data.path());
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| ready(cx, window));
     cx.simulate_input(window, "adds a hello button");
     click(cx, window, "start");
@@ -286,7 +288,7 @@ fn the_picked_project_is_where_the_plugin_thread_runs(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     plugin_agent(cx, data.path(), "printf 'Ready> '\nread line\nsleep 30");
     wide(cx, window);
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| ready(cx, window));
     cx.simulate_input(window, "adds a hello button");
     click(cx, window, "project-prj_kagan");
@@ -304,7 +306,7 @@ fn the_picked_project_is_where_the_plugin_thread_runs(cx: &mut TestAppContext) {
 fn enter_in_the_ask_builds_the_plugin(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     plugin_agent(cx, data.path(), "printf 'Ready> '\nread line\nsleep 30");
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| ready(cx, window));
     cx.simulate_input(window, "adds a hello button");
     press_key(cx, window, "enter");
@@ -319,7 +321,7 @@ fn enter_in_the_ask_builds_the_plugin(cx: &mut TestAppContext) {
 fn the_program_the_person_picks_is_the_agent_that_starts(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     plugin_agent(cx, data.path(), "printf 'Ready> '\nread line\nsleep 30");
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| ready(cx, window));
     cx.simulate_input(window, "adds a hello button");
     set_program(cx, window, &kagan, "/bin/sh");
@@ -334,7 +336,7 @@ fn the_program_the_person_picks_is_the_agent_that_starts(cx: &mut TestAppContext
 fn a_second_build_while_starting_starts_one_thread(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     plugin_agent(cx, data.path(), "printf 'Ready> '; read line; sleep 30");
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| ready(cx, window));
     cx.simulate_input(window, "adds a hello button");
     cx.update_window(window, |_, window, cx| {
@@ -358,7 +360,7 @@ fn a_terminal_thread_offers_copy_when_output_never_settles(cx: &mut TestAppConte
         data.path(),
         "i=0; while :; do printf '%s\\n' \"$i\"; i=$((i + 1)); sleep 0.1; done",
     );
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| ready(cx, window));
     cx.simulate_input(window, "adds a hello button");
     click(cx, window, "start");
@@ -381,7 +383,7 @@ fn a_paused_splash_still_receives_the_prompt(cx: &mut TestAppContext) {
         data.path(),
         "printf 'Ready> '; sleep 8; printf 'SECOND'; read line; sleep 30",
     );
-    click(cx, window, "plugins-add");
+    start_plugin(cx);
     wait_until(cx, |cx| ready(cx, window));
     cx.simulate_input(window, "adds a hello button");
     click(cx, window, "start");

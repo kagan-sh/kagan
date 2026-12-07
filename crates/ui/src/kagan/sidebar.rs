@@ -36,7 +36,6 @@ actions!(
         Expand,
         Threads,
         ManagePlugins,
-        NewPlugin,
         OpenRailMenu
     ]
 );
@@ -64,7 +63,6 @@ pub(super) enum Event {
     Thread(ThreadId),
     Project(ProjectId),
     Start(ProjectId),
-    Archive(ThreadId),
     ThreadActions(ThreadId),
     RemoveProject(ProjectId),
     AgentRules(ProjectId),
@@ -73,12 +71,10 @@ pub(super) enum Event {
         before: Option<ProjectId>,
     },
     RowPick(ThreadId, ThreadPick),
-    RowMenuClosed,
     OpenSurface(OpenSurface),
     ClosePage,
     Threads,
     ManagePlugins,
-    NewPlugin,
     Settings,
     Archived,
     Automations,
@@ -389,6 +385,8 @@ impl Sidebar {
         }
         let sidebar = cx.entity().downgrade();
         let id = thread.id.clone();
+        let row = format!("{THREAD_ROW}{}", thread.id);
+        let focus = self.row_focus.get(&row).cloned();
         let menu = thread_menu(
             thread,
             move |pick, _, cx| {
@@ -398,11 +396,21 @@ impl Sidebar {
             window,
             cx,
         );
-        let dismiss = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, _, cx| {
-            this.row_menu = None;
-            cx.emit(Event::RowMenuClosed);
-            cx.notify();
-        });
+        let dismiss = cx.subscribe_in(
+            &menu,
+            window,
+            move |this, menu, _: &DismissEvent, window, cx| {
+                this.row_menu = None;
+                let kept = menu.read(cx).focus_handle(cx).contains_focused(window, cx);
+                if let Some(focus) = focus
+                    .as_ref()
+                    .filter(|_| kept || window.focused(cx).is_none())
+                {
+                    window.focus(focus, cx);
+                }
+                cx.notify();
+            },
+        );
         menu.read(cx).focus_handle(cx).focus(window, cx);
         self.row_menu = Some((menu, dismiss, thread.id.clone()));
         cx.notify();

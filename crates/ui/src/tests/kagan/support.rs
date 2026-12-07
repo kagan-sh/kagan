@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext};
 use kg_core::{Grid, Workspace};
 use kg_domain::{
-    EnvironmentSpec, Op, OpResult, PreferenceOp, Project, ProjectId, ProjectKind, Run, ThreadId,
-    ThreadOp, ThreadStatus, Visibility,
+    EnvironmentSpec, Op, OpResult, PluginOp, PreferenceOp, Project, ProjectId, ProjectKind, Run,
+    ThreadId, ThreadOp, ThreadStatus, Visibility,
 };
 
 use crate::kagan::Kagan;
@@ -158,6 +158,13 @@ pub(in crate::tests) fn seed(dir: &Path) {
 
 pub(crate) fn run_shell(cx: &mut TestAppContext) -> ThreadId {
     run_program(cx, shell())
+}
+
+// The command-list door to a new plugin, which the sidebar no longer carries a `+` for.
+pub(crate) fn start_plugin(cx: &mut TestAppContext) {
+    let start = cx.update(|cx| Workspace::dispatch(Op::Plugin(PluginOp::Start), cx));
+    cx.foreground_executor().block_test(start).unwrap();
+    cx.run_until_parked();
 }
 
 pub(in crate::tests) fn run_program(cx: &mut TestAppContext, program: &str) -> ThreadId {
