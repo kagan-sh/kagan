@@ -257,6 +257,21 @@ CREATE TABLE queued_messages (
         column: "other",
     },
     Migration::Step(rebuild_automations),
+    // The reads that ask for one kind of event (`endings`, `latest_start`, `last_options`,
+    // `latest_options`) index that kind alone, so a log of thoughts and tool output costs them
+    // nothing. `events_rewinds` taught the planner nothing about these, so each read names its
+    // index with `INDEXED BY` and a dropped one fails instead of scanning. `IF NOT EXISTS` covers
+    // a database whose `user_version` an earlier build left below this migration.
+    Migration::Sql(
+        r"
+CREATE INDEX IF NOT EXISTS events_started ON events(thread_id, seq)
+    WHERE json_extract(kind, '$.type') = 'started';
+CREATE INDEX IF NOT EXISTS events_endings ON events(thread_id, seq)
+    WHERE json_extract(kind, '$.type') IN ('stopped', 'exited', 'failed');
+CREATE INDEX IF NOT EXISTS events_options ON events(thread_id, seq)
+    WHERE json_extract(kind, '$.type') = 'options';
+",
+    ),
 ];
 
 // An automation now holds a time, an environment and agent options, so the table is rebuilt once
@@ -473,8 +488,23 @@ fn upsert(table: &str, columns: &str) -> String {
 // The `seq` of the latest `started` event of the thread named by the SQL expression `thread`.
 fn latest_start(thread: &str) -> String {
     format!(
-        "(SELECT MAX(seq) FROM events AS start WHERE start.thread_id = {thread} \
-         AND json_extract(start.kind, '$.type') = 'started')"
+        "(SELECT MAX(start.seq) FROM events AS start INDEXED BY events_started \
+         WHERE start.thread_id = {thread} \
+         AND json_extract(start.kind, '$.type') = 'started' AND {})",
+        not_rewound("start")
+    )
+}
+
+// The rows a rewind took back: its range opens at `beforeSeq` and closes at its own seq, the way
+// the `current_events` view reads them. `INDEXED BY` makes a dropped index fail here instead of
+// quietly walking every later event of the thread for every row.
+fn not_rewound(row: &str) -> String {
+    format!(
+        "NOT EXISTS (SELECT 1 FROM events AS rewind INDEXED BY events_rewinds \
+         WHERE rewind.thread_id = {row}.thread_id \
+         AND json_extract(rewind.kind, '$.type') = 'rewound' \
+         AND {row}.seq >= json_extract(rewind.kind, '$.data.beforeSeq') \
+         AND {row}.seq < rewind.seq)"
     )
 }
 

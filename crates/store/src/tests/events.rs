@@ -31,6 +31,43 @@ fn last_started_is_the_newest_started_event() {
     );
 }
 
+// A rewind takes a start back, so the run it opened is not the one ends belong to.
+#[test]
+fn a_rewound_start_is_not_the_latest_start() {
+    let mut store = store();
+    let thread = thread("thr_1", 1);
+    store.put_thread(&thread).unwrap();
+    store
+        .append_events(
+            &thread.id,
+            Timestamp(9),
+            [EventKind::Started, EventKind::Stopped],
+        )
+        .unwrap();
+    store
+        .append_events(&thread.id, Timestamp(10), [EventKind::Started])
+        .unwrap();
+    store
+        .append_events(
+            &thread.id,
+            Timestamp(11),
+            [EventKind::Rewound { before_seq: 3 }],
+        )
+        .unwrap();
+    store
+        .append_events(&thread.id, Timestamp(12), [EventKind::Stopped])
+        .unwrap();
+    assert_eq!(store.last_started(&thread.id).unwrap(), Some(Timestamp(9)));
+    assert_eq!(
+        store.endings().unwrap(),
+        vec![(
+            thread.id.clone(),
+            vec![EventKind::Stopped, EventKind::Stopped]
+        )],
+        "the second run's start is gone, so both stops end the run that is left"
+    );
+}
+
 fn model(value: &str) -> EventKind {
     let names = [("sonnet", "Sonnet"), ("opus", "Opus")];
     EventKind::Options {
