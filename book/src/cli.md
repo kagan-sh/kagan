@@ -3441,11 +3441,18 @@ Plugin surfaces in the window
 Usage: kg surface [OPTIONS] <COMMAND>
 
 Commands:
-  list     Declared plugin surfaces, and which are on screen
-  threads  Show the threads list in the left sidebar
-  open     Show a declared surface. Succeeds only when it is on screen
-  close    Close a left tool, a center page, or a right tab
-  help     Print this message or the help of the given subcommand(s)
+  list      Declared plugin surfaces, and which are on screen
+  threads   Show the threads list in the left sidebar
+  open      Show a declared surface. Succeeds only when it is on screen
+  close     Close a left tool, a center page, or a right tab
+  snapshot  Controls and text on a web panel's page, each control with a ref for the next command
+  click     Click the control with this ref
+  fill      Set a control's text
+  type      Insert text into the focused control
+  press     Press enter, escape, tab, a letter, or an arrow
+  select    Choose a <select> option by value or label
+  scroll    Scroll the page by dy pixels
+  help      Print this message or the help of the given subcommand(s)
 
 Options:
       --json
@@ -3510,6 +3517,163 @@ Arguments:
           
 
   <ID>
+          
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg surface snapshot`
+
+```text
+Controls and text on a web panel's page, each control with a ref for the next command
+
+Usage: kg surface snapshot <PLUGIN> <ID>
+
+Arguments:
+  <PLUGIN>
+          
+
+  <ID>
+          
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg surface click`
+
+```text
+Click the control with this ref
+
+Usage: kg surface click <PLUGIN> <ID> <ref>
+
+Arguments:
+  <PLUGIN>
+          
+
+  <ID>
+          
+
+  <ref>
+          
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg surface fill`
+
+```text
+Set a control's text
+
+Usage: kg surface fill <PLUGIN> <ID> <ref> <TEXT>
+
+Arguments:
+  <PLUGIN>
+          
+
+  <ID>
+          
+
+  <ref>
+          
+
+  <TEXT>
+          
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg surface type`
+
+```text
+Insert text into the focused control
+
+Usage: kg surface type <PLUGIN> <ID> <TEXT>
+
+Arguments:
+  <PLUGIN>
+          
+
+  <ID>
+          
+
+  <TEXT>
+          
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg surface press`
+
+```text
+Press enter, escape, tab, a letter, or an arrow
+
+Usage: kg surface press <PLUGIN> <ID> <KEY>
+
+Arguments:
+  <PLUGIN>
+          
+
+  <ID>
+          
+
+  <KEY>
+          
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg surface select`
+
+```text
+Choose a <select> option by value or label
+
+Usage: kg surface select <PLUGIN> <ID> <ref> <OPTION>
+
+Arguments:
+  <PLUGIN>
+          
+
+  <ID>
+          
+
+  <ref>
+          
+
+  <OPTION>
+          
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg surface scroll`
+
+```text
+Scroll the page by dy pixels
+
+Usage: kg surface scroll <PLUGIN> <ID> <DY>
+
+Arguments:
+  <PLUGIN>
+          
+
+  <ID>
+          
+
+  <DY>
           
 
 Options:

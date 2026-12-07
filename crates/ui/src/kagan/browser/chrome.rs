@@ -230,14 +230,24 @@ pub(super) async fn evaluate(
     wait: Duration,
     cx: &mut gpui_kit::AsyncApp,
 ) -> Result<String, kg_domain::OpError> {
+    let view = cx.update(|cx| page.read(cx).view().clone());
+    evaluate_view(&view, script, handle, wait, cx).await
+}
+
+// The same wait and reply for any web view: the Browser's page, or a plugin web panel's.
+pub(crate) async fn evaluate_view(
+    view: &Entity<gpui_webview::WebView>,
+    script: &str,
+    handle: gpui_kit::AnyWindowHandle,
+    wait: Duration,
+    cx: &mut gpui_kit::AsyncApp,
+) -> Result<String, kg_domain::OpError> {
     use gpui_kit::AppContext as _;
     use kg_domain::OpError;
     let (sender, receiver) = async_channel::bounded::<Option<String>>(1);
     let reply = sender.clone();
     cx.update_window(handle, |_, _, cx| {
-        page.read(cx)
-            .eval(script, reply, cx)
-            .map_err(OpError::Failed)
+        crate::web_page::eval_script(view, script, reply, cx).map_err(OpError::Failed)
     })
     .map_err(|_| OpError::NotFound(super::agent::ENDED.into()))??;
     cx.spawn(async move |cx| {

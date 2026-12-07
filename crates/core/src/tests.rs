@@ -2100,6 +2100,33 @@ fn assert_folder_write_absent(fixture: &Fixture) {
 }
 
 #[gpui_kit::test]
+async fn a_surface_page_verb_is_refused_outside_a_preview(cx: &mut TestAppContext) {
+    let _fixture = Fixture::new(cx).await;
+    let plugin = PluginId("dev.example".into());
+    let click = Op::Surface(SurfaceOp::Click {
+        plugin: plugin.clone(),
+        id: "board".into(),
+        ref_id: 1,
+    });
+    let refusal = Err(OpError::Invalid(
+        "drive a web panel in `kg plugin preview`".into(),
+    ));
+    assert_eq!(op(click, cx).await, refusal);
+    // A snapshot is refused too: a page can show an answer it has not hidden yet.
+    assert_eq!(
+        op(
+            Op::Surface(SurfaceOp::Snapshot {
+                plugin,
+                id: "board".into(),
+            }),
+            cx
+        )
+        .await,
+        refusal
+    );
+}
+
+#[gpui_kit::test]
 async fn a_browser_command_needs_a_window(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let status = Op::Browser(kg_domain::BrowserOp::Status {

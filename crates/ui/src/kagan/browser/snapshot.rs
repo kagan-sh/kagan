@@ -1,7 +1,7 @@
 use kg_domain::{BrowserControl, BrowserSnapshot, OpError};
 use serde::Deserialize;
 
-pub(super) const UNREADABLE: &str = "the page could not be read; take the page over or try again";
+pub(crate) const UNREADABLE: &str = "the page could not be read; take the page over or try again";
 
 #[derive(Deserialize)]
 struct Wire {
@@ -63,12 +63,12 @@ fn answered(raw: &str) -> Result<Wire, OpError> {
     })
 }
 
-pub(super) fn parse_info(raw: &str) -> Result<(String, String, bool), OpError> {
+pub(crate) fn parse_info(raw: &str) -> Result<(String, String, bool), OpError> {
     let wire = answered(raw)?;
     Ok((wire.url, wire.title, wire.ready))
 }
 
-pub(super) fn parse_snapshot(raw: &str) -> Result<BrowserSnapshot, OpError> {
+pub(crate) fn parse_snapshot(raw: &str) -> Result<BrowserSnapshot, OpError> {
     let wire = answered(raw)?;
     let controls = wire
         .controls
@@ -105,7 +105,7 @@ pub(super) const INFO: &str = r#"(() => {
   }
 })()"#;
 
-pub(super) const SNAPSHOT: &str = r#"(() => {
+pub(crate) const SNAPSHOT: &str = r#"(() => {
   const LIMIT = { controls: 300, name: 120, value: 200, text: 8192, json: 24576 };
   const clip = (text, limit) => {
     const flat = String(text == null ? "" : text).replace(/\s+/g, " ").trim();

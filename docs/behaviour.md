@@ -674,6 +674,35 @@ One file, read-only, in the Preview tab of the right sidebar [docs:look] [decisi
 - **Shows**: the page an agent's `prototype` fence carries, from Open in Preview in the chat, filling the tab under its header and still inert under the chat's policy. It reads no file, so the header draws no Copy path and the tab has no file behind it. The bytes are the page's own size.
 - **Changes**: asking for a file replaces the page, and a thread switch closes the tab.
 
+## Surface
+
+A plugin surface is a left tool, a center page, or a right tab its manifest declares [CONTEXT] [docs:plugin-api]. A command names the plugin and the panel id, and `Open` succeeds only once the target is in the drawn frame (decision 59). A web panel's page is read and driven only inside `kg plugin preview`: core refuses these commands in every other window, because the person's window never drives a page and there is no switch to turn it on [docs:ui-driver]. A preview's window is never on screen, so a page that pauses on `visibilitychange` or waits for focus does not answer; the watch also reloads the plugin once just after start, so refs from before that reload die and the next snapshot names new ones.
+
+### `List`, `Threads`
+
+- **Shows**: `List` every declared surface with its plugin, id, title, placement, `open` and `visible`; `visible` is true only while the body is in the drawn frame (decision 59). `Threads` shows the threads list in the left sidebar.
+- **Refused when**: never.
+
+### `Open`, `Close`
+
+- **Allowed when**: `Open` names a declared panel; `Close` names an open one (decision 59).
+- **Changes**: `Open` shows the surface at its placement and delivers props to the plugin once it is drawn; opening the same view again keeps it. `Close` closes a left tool, a center page, or a right tab. Sidebar open flags are written only after the frame that draws them (decision 59).
+- **Shows**: done.
+- **Refused when**: a panel the plugin did not declare — `not-found` — or one that is not open, for `Close` — `invalid`; a change still waiting for its frame — `a surface change is already waiting for its frame` — `failed`; a target that never painted — `failed`, naming the body; no window — `failed` (decision 59).
+
+### `Snapshot`
+
+- **Allowed when**: the named panel's page is held by the window, and the workspace is a `kg plugin preview`.
+- **Shows**: the page's address, title, controls with a `ref` each, readable text, and whether either was cut — the Browser tab's own reading (decision 147). A password input's value is never shown.
+- **Refused when**: anywhere but a preview — ``drive a web panel in `kg plugin preview` `` — `invalid`; a panel that is not open — `the web panel is not open; open it with kg surface open` — `not-found`; a page that does not answer within 10 seconds — `the page did not answer within 10 seconds` — `failed`; an answer that is empty or not JSON — `the page could not be read; take the page over or try again` — `failed`.
+
+### `Click`, `Fill`, `Type`, `Press`, `Select`, `Scroll`
+
+- **Allowed when**: the named panel's page is held by the window, and the workspace is a `kg plugin preview`.
+- **Changes**: runs the same fixed script as the Browser tab's verb of that name (decision 147) on the ref the last snapshot gave: `click` the control, `fill` its text, `type` into the focused control, `press` one key, `select` an option, or `scroll` the page by `dy` pixels.
+- **Shows**: done.
+- **Refused when**: anywhere but a preview — ``drive a web panel in `kg plugin preview` `` — `invalid`; a ref that is not on the page — `ref N is not on the page; take a fresh snapshot` — `not-found`; a `file` input — `a page cannot choose a file; the person uploads it` — `invalid`; empty text for `type` or text over 1 MiB — `invalid`; an empty key, or one that is neither a named key nor one character — `invalid`; no option matching the value or label — `invalid`, listing up to ten labels; a panel that is not open — `not-found`; no window — `failed`; a page that does not answer within 10 seconds — `failed`.
+
 ## Ui
 
 `kg ui` drives the native window without the operating system's mouse or keyboard, including while the window is in the background [docs:ui-driver]. Input goes through the window's own event dispatch [docs:ui-driver] [docs:architecture]. `--window` is a zero-based index into kagan's own open windows (the main and About windows); plugin windows are not counted; the default is 0 [docs:ui-driver]. The app must already be running with a window; `Open` installs the driver [docs:ui-driver]. Synthetic input cannot answer a person-only approval [decision 10] [docs:ui-driver].

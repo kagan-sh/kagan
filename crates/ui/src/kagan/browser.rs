@@ -28,10 +28,10 @@ use gpui_kit::component::h_flex;
 
 use crate::web_page::WebPage;
 
-pub(super) mod act;
+pub(crate) mod act;
 pub(crate) mod agent;
-mod chrome;
-pub(super) mod snapshot;
+pub(crate) mod chrome;
+pub(crate) mod snapshot;
 
 pub(super) struct Agent {
     pub(super) thread: ThreadId,
