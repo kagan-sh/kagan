@@ -330,7 +330,6 @@ fn a_typed_title_names_the_thread(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[cfg(unix)]
 #[gpui_kit::test]
 fn a_disabled_start_says_why_beside_it(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
