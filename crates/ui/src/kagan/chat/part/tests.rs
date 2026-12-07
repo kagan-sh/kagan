@@ -337,7 +337,7 @@ fn a_new_diff_replaces_the_counts_and_the_body() {
     assert_eq!(first.counts, (1, 1), "the first diff's counts");
     let before = first.diff_body.as_ref().expect("the first diff's body");
     assert!(
-        before.lines.iter().any(|line| line == "+three"),
+        before.files[0].lines.iter().any(|line| line == "+three"),
         "the body shows the line the first diff added"
     );
     let before = before.clone();
@@ -356,11 +356,11 @@ fn a_new_diff_replaces_the_counts_and_the_body() {
     assert_eq!(tool.counts, (2, 1), "the second diff's counts take over");
     let after = tool.diff_body.as_ref().expect("the second diff's body");
     assert_ne!(
-        after.lines, before.lines,
+        after.files[0].lines, before.files[0].lines,
         "the second diff's body takes over"
     );
     assert!(
-        after.lines.iter().any(|line| line == "+four"),
+        after.files[0].lines.iter().any(|line| line == "+four"),
         "the body shows the line the second diff added"
     );
 }
@@ -411,14 +411,25 @@ fn a_diff_body_keeps_the_lines_it_shows_and_says_when_more_wait() {
         .as_ref()
         .expect("the body a later delta leaves in place");
     assert_eq!(
-        body.lines.len(),
+        body.files[0].lines.len(),
         120,
         "the body keeps to the lines it shows"
     );
     assert!(body.more, "the body says its diff holds more");
     assert!(
-        body.lines.iter().any(|line| line == "+new"),
+        body.files[0].lines.iter().any(|line| line == "+new"),
         "the lines it keeps are the ones the diff added"
+    );
+    assert_eq!(
+        body.files[0].path, "a.ts",
+        "the body names the file its lines belong to"
+    );
+    assert!(
+        !body.files[0]
+            .lines
+            .iter()
+            .any(|line| line.starts_with("---") || line.starts_with("+++")),
+        "the patch spells no file header: the row draws one"
     );
     assert_eq!(tool.counts, (100, 100), "the row counts the whole diff");
 }

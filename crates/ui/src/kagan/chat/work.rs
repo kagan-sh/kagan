@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
@@ -100,23 +101,34 @@ pub(super) fn work_row(
 ) -> AnyElement {
     let kind = kind::of(&tool.call);
     let stage = tool.stage();
+    let folder = weak.read_with(cx, ChatView::folder).ok().flatten();
     let body = frame
         .open
-        .then(|| body::work_body(row.id, tool, &kind, weak, cx))
+        .then(|| body::work_body(row.id, tool, &kind, folder.as_deref(), weak, window, cx))
         .map(IntoElement::into_any_element);
+    let title = kind::title(&kind, &tool.call, folder.as_deref());
+    let full = kind::title(&kind, &tool.call, None);
+    let tip = full.filter(|full| Some(full) != title.as_ref());
     let tone = match (tool.failed(), stage) {
         (true, _) => Tone::Failed,
         (false, ToolStage::Waiting) => Tone::Waiting,
         (false, ToolStage::Running) => Tone::Busy,
         (false, ToolStage::Settled) => Tone::Done,
     };
+    let label = kind::label(&kind, &tool.call, stage);
+    let drawn = title
+        .as_deref()
+        .is_none_or(|title| !kind::leads_with_verb(title, &kind))
+        .then(|| label.clone());
     let face = face(
         Face {
             id: named("work", row.id),
             key: row.key(),
             icon: kind::icon(&kind),
-            label: kind::label(&kind, &tool.call, stage),
-            title: kind::title(&kind, &tool.call),
+            kind: label,
+            label: drawn,
+            title,
+            tip,
             name: kind::name(&kind, &tool.call),
             title_mono: kind::mono_title(&kind),
             badge: kind::badge(&kind),
@@ -205,8 +217,10 @@ pub(super) fn thought_row(
             id: named("thought", row.id),
             key: row.key(),
             icon: IconName::Brain,
-            label,
+            kind: label.clone(),
+            label: Some(label),
             title: None,
+            tip: None,
             name: None,
             title_mono: false,
             badge: None,
@@ -260,6 +274,7 @@ pub(super) fn bundle_row(
             _ => None,
         })
         .collect();
+    let explored = explored(members);
     let inner = frame.open.then(|| {
         members_under(
             members,
@@ -275,8 +290,10 @@ pub(super) fn bundle_row(
             id: named("bundle", row.id),
             key: row.key(),
             icon: IconName::Layers,
-            label: explored(members),
+            kind: explored.clone(),
+            label: Some(explored),
             title: None,
+            tip: None,
             name: None,
             title_mono: false,
             badge: None,
@@ -333,9 +350,9 @@ fn explored(members: &[Rc<Row>]) -> String {
 }
 
 // The step the open turn is on: the verb it is doing and what it names, short for one line.
-fn current(members: &[Rc<Row>]) -> Option<String> {
+fn current(members: &[Rc<Row>], folder: Option<&Path>) -> Option<String> {
     match &members.last()?.kind {
-        RowKind::Work(tool) => Some(match kind::step(&tool.call) {
+        RowKind::Work(tool) => Some(match kind::step(&tool.call, folder) {
             (label, Some(title)) => format!("{label} {title}"),
             (label, None) => label,
         }),
@@ -359,6 +376,7 @@ pub(super) fn turn_row(
         state,
         members,
     } = turn;
+    let folder = weak.read_with(cx, ChatView::folder).ok().flatten();
     // The group works only while its thread can still answer: a turn whose thread stopped before
     // its own end event, because kagan quit, is over and reads `stopped`. A group the turn's
     // message rows follow is still its turn's, so the thread's own state settles it.
@@ -406,8 +424,10 @@ pub(super) fn turn_row(
             id: named("turn", row.id),
             key: row.key(),
             icon: IconName::Footprints,
-            label,
-            title: live.then(|| current(members)).flatten(),
+            kind: label.clone(),
+            label: Some(label),
+            title: live.then(|| current(members, folder.as_deref())).flatten(),
+            tip: None,
             name: None,
             title_mono: false,
             badge: None,

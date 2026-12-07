@@ -7888,3 +7888,114 @@ fn a_narrow_column_overlays_the_chip_and_moves_nothing(cx: &mut TestAppContext) 
         "the pill fades into the text under it"
     );
 }
+
+// A row whose title already opens with its own verb draws the title alone, and keeps the kind in
+// the row's name and on its icon.
+#[gpui_kit::test]
+fn a_work_row_drops_the_label_its_title_already_says(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Read,
+            ToolStatus::Completed,
+            "Read src/app.css",
+            Some(serde_json::json!({"uri": "src/app.css"})),
+            Some("one line"),
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    let row = bounds_of(cx, window, "chat-work-1");
+    let title = bounds_of(cx, window, "chat-row-title-1");
+    assert_eq!(
+        title.origin.x.as_f32() - row.origin.x.as_f32(),
+        24.,
+        "the title starts on the icon's spine, where the label would be"
+    );
+    assert!(
+        label(cx, window, "chat-work-1").starts_with("Read file Read src/app.css"),
+        "the row still says its kind to a reader: {}",
+        label(cx, window, "chat-work-1")
+    );
+}
+
+// An edit names the file from the thread's folder, not the whole path the agent sent.
+#[gpui_kit::test]
+fn an_edit_names_the_file_from_the_threads_folder(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let path = data.path().join("src/app.css").display().to_string();
+    let id = seed_thread(
+        data.path(),
+        vec![tool(
+            "t1",
+            ToolKind::Edit,
+            ToolStatus::Completed,
+            "Edited file",
+            Some(serde_json::json!({ "file_path": path })),
+            None,
+        )],
+    );
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    let name = label(cx, window, "chat-work-1");
+    assert!(
+        name.starts_with("Edited file src/app.css"),
+        "the row names the file from the folder: {name}"
+    );
+    assert!(
+        !name.contains(data.path().to_str().unwrap_or_default()),
+        "the row never prints the whole path: {name}"
+    );
+}
+
+// The diff in chat draws a file header of its own and drops the patch's raw --- and +++ lines.
+#[gpui_kit::test]
+fn a_shared_diff_draws_one_file_header_and_no_raw_patch_header(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let path = data.path().join("src/app.css").display().to_string();
+    let id = seed_thread(
+        data.path(),
+        vec![EventKind::Tool(ToolCall {
+            id: "t1".into(),
+            name: None,
+            kind: Some(ToolKind::Edit),
+            title: Some("Edited file".into()),
+            status: Some(ToolStatus::Completed),
+            input: Some(serde_json::json!({ "file_path": path })),
+            output: None,
+            diff: vec![kg_domain::ToolDiff {
+                path,
+                old: Some("one\ntwo\n".into()),
+                new: "one\nthree\n".into(),
+            }],
+            locations: Vec::new(),
+            approval: None,
+        })],
+    );
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-diff-head-1-0"));
+    assert!(
+        shows(cx, window, "chat-diff-copy-1-0"),
+        "the header carries the path's own Copy"
+    );
+    let header = bounds_of(cx, window, "chat-diff-head-1-0");
+    assert_eq!(
+        header.size.height.as_f32(),
+        28.,
+        "the file header takes a row's height"
+    );
+    assert!(
+        shows(cx, window, "chat-link-review-1"),
+        "the step to the review sits under the patch"
+    );
+    let link = bounds_of(cx, window, "chat-link-review-1");
+    let body = bounds_of(cx, window, "chat-work-body-1");
+    assert!(
+        link.size.width.as_f32() < body.size.width.as_f32() / 2.,
+        "the link sizes to its words: {} of {}",
+        link.size.width.as_f32(),
+        body.size.width.as_f32()
+    );
+}
