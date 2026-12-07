@@ -145,7 +145,7 @@ impl Kagan {
         self.sync_panels(cx);
     }
 
-    // Call only after the painted frame has kept these open flags.
+    // Call only after the painted frame has kept the left sidebar's open state.
     pub(in crate::kagan) fn save_open_change(&self, before: Layout, cx: &mut App) {
         if self.layout.left_open != before.left_open {
             save(
