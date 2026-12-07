@@ -498,6 +498,16 @@ while :; do
   sleep 1
 done
 
+# Where the page sits, so a capture that misses it says whether the frame was on screen.
+"$py" - "$snapshot" <<'PY'
+import json
+import sys
+
+for element in json.load(open(sys.argv[1]))["ui"]["elements"]:
+    if element["id"].startswith('Name("chat-prototype-') and element["id"].endswith('-page")'):
+        print("browser: the prototype page is", element.get("visible"), element.get("bounds"))
+PY
+
 paint present prototype
 
 echo "browser: ok"
