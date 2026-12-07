@@ -707,7 +707,7 @@ One file, read-only, in the Preview tab of the right sidebar [docs:look] [decisi
 
 ### `Design`
 
-- **Changes**: opens the design gallery in the center: the type scale, the space scale, every palette token as a labelled swatch, the kit's button variants in their ready and disabled states, and the fixed sizes and new tokens, on the live theme, mode and Density [docs:look]. It has no key and is not in the command list. Close takes the keyboard when the page opens; Tab walks its controls and wraps inside the page; Escape closes it.
+- **Changes**: opens the design gallery in the center of kagan's main window, which it opens when none is open: the type scale, the space scale, every palette token as a labelled swatch, the kit's button variants in their ready and disabled states, and the fixed sizes and new tokens, on the live theme, mode and Density [docs:look]. It has no `--window`, no key, and no command-list row. Close takes the keyboard when the page opens; Tab walks its controls and wraps inside the page; Escape closes it.
 - **Refused when**: no window — `failed` [docs:ui-driver] [op/].
 
 ## Browser

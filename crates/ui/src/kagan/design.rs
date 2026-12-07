@@ -1,7 +1,9 @@
 //! The design gallery: every token, every control state, on one page for `kg ui design`.
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, FocusHandle, FontWeight, InteractiveElement as _,
     IntoElement, KeyBinding, ParentElement as _, Render, ScrollHandle,
@@ -19,6 +21,7 @@ use crate::ui_registry::{self, Facts};
 actions!(design, [Close, NextControl, PreviousControl]);
 
 const CONTEXT: &str = "DesignPage";
+const CLOSE_ID: &str = "design-close";
 
 pub(in crate::kagan) fn bindings() -> Vec<KeyBinding> {
     vec![
@@ -66,6 +69,11 @@ impl Variant {
         }
     }
 
+    // The registered id of the gallery's ready button for this variant, used by the Tab stop too.
+    fn normal_id(self) -> String {
+        format!("design-button-{}-normal", self.id())
+    }
+
     fn apply(self, button: Button) -> Button {
         match self {
             Self::Default => button,
@@ -88,9 +96,9 @@ pub(in crate::kagan) struct Page {
 }
 
 struct Stop {
-    // The control's reported element id, so its bounds are read by name, not from last frame's focus.
-    name: String,
     focus: FocusHandle,
+    // The body control whose bounds design-scroll holds; Close is in the header, so None.
+    reveal: Option<String>,
 }
 
 impl Page {
@@ -98,16 +106,14 @@ impl Page {
         kagan: gpui_kit::WeakEntity<Kagan>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let stop = |name: String| Stop {
-            name,
+        let mut stops = vec![Stop {
             focus: cx.focus_handle().tab_stop(true),
-        };
-        let mut stops = vec![stop("design-close".into())];
-        stops.extend(
-            Variant::ALL
-                .into_iter()
-                .map(|variant| stop(format!("design-button-{}-normal", variant.id()))),
-        );
+            reveal: None,
+        }];
+        stops.extend(Variant::ALL.into_iter().map(|variant| Stop {
+            focus: cx.focus_handle().tab_stop(true),
+            reveal: Some(variant.normal_id()),
+        }));
         Self {
             scroll: ScrollHandle::new(),
             kagan,
@@ -125,8 +131,8 @@ impl Page {
         }
     }
 
-    // Tab walks the page's own stops and wraps there, so the window behind it is never reached,
-    // and the control it lands on is scrolled into view.
+    // Tab walks the page's own stops and wraps there, so the window behind it is never reached.
+    // Only a stop the scroll column holds is revealed; Close is in the header and moves nothing.
     fn step(&mut self, next: bool, window: &mut Window, cx: &mut Context<Self>) {
         let count = self.stops.len();
         let at = window
@@ -140,7 +146,9 @@ impl Page {
         };
         let stop = &self.stops[target];
         window.focus(&stop.focus, cx);
-        self.reveal(window, &stop.name, cx);
+        if let Some(name) = &stop.reveal {
+            self.reveal(window, name, cx);
+        }
     }
 
     // The control's bounds came from the frame that drew it, so they are known before it is focused.
@@ -175,7 +183,7 @@ impl Page {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(div().type_title(cx).child("Design"))
+                    .child(div().type_title(cx).font_semibold().child("Design"))
                     .child(
                         div()
                             .type_small(cx)
@@ -184,7 +192,7 @@ impl Page {
                     ),
             )
             .child(reported(
-                "design-close",
+                CLOSE_ID,
                 Facts {
                     focus: Some(self.stops[0].focus.clone()),
                     ..Facts::button("Close")
@@ -346,7 +354,7 @@ impl Page {
             let label = format!("Button {}", variant.id());
             let ready = variant
                 .apply(
-                    Button::new(format!("design-button-{}-normal-control", variant.id()))
+                    Button::new(format!("{}-control", variant.normal_id()))
                         .small()
                         .label("Button"),
                 )
@@ -371,7 +379,7 @@ impl Page {
                             .child(variant.id()),
                     )
                     .child(control(
-                        format!("design-button-{}-normal", variant.id()),
+                        variant.normal_id(),
                         Facts {
                             focus: Some(normal),
                             ..Facts::button(label.clone())

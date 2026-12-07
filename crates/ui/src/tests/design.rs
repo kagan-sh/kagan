@@ -1,51 +1,29 @@
-use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, ElementId, Pixels, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Pixels, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, UiOp};
 
 use crate::tests::kagan::{focused_name, label, open_empty, shows};
 use crate::ui_registry;
 
-fn element_bounds(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    id: &str,
-) -> Option<Bounds<Pixels>> {
-    cx.update_window(window, |_, window, _| {
-        ui_registry::snapshots(window)
-            .into_iter()
-            .find(|element| element.path.last() == Some(&ElementId::Name(id.to_owned().into())))
-            .map(|element| element.bounds)
-    })
-    .unwrap()
-}
-
-fn focused_bounds(cx: &mut TestAppContext, window: AnyWindowHandle) -> Option<Bounds<Pixels>> {
-    cx.update_window(window, |_, window, _| {
-        ui_registry::snapshots(window)
-            .into_iter()
-            .find(|element| element.focused == Some(true))
-            .map(|element| element.bounds)
-    })
-    .unwrap()
+fn bounds(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> Option<Bounds<Pixels>> {
+    cx.update_window(window, |_, window, _| ui_registry::bounds(window, id))
+        .unwrap()
 }
 
 fn drawn(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> bool {
-    cx.update_window(window, |_, window, _| {
-        ui_registry::find(window, &ElementId::Name(id.to_owned().into())).is_some()
-    })
-    .unwrap()
+    bounds(cx, window, id).is_some()
 }
 
-fn outside_the_page(focused: &Bounds<Pixels>, page: &Bounds<Pixels>) -> bool {
-    focused.top() < page.top()
-        || focused.bottom() > page.bottom()
-        || focused.left() < page.left()
-        || focused.right() > page.right()
+fn inside(field: &Bounds<Pixels>, viewport: &Bounds<Pixels>) -> bool {
+    field.top() >= viewport.top()
+        && field.bottom() <= viewport.bottom()
+        && field.left() >= viewport.left()
+        && field.right() <= viewport.right()
 }
 
 fn open_design(cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir) {
     let (_kagan, window, data) = open_empty(cx);
-    let opened = cx.update(|cx| Workspace::dispatch(Op::Ui(UiOp::Design { window: 0 }), cx));
+    let opened = cx.update(|cx| Workspace::dispatch(Op::Ui(UiOp::Design), cx));
     assert_eq!(
         cx.foreground_executor().block_test(opened).unwrap(),
         OpResult::Done
@@ -115,11 +93,17 @@ fn tab_walks_the_gallery_and_wraps_there(cx: &mut TestAppContext) {
             focused.starts_with("design-"),
             "Tab reached {focused}, outside the gallery"
         );
-        let page = element_bounds(cx, window, "design-page").expect("the page has bounds");
-        let field = focused_bounds(cx, window).expect("the focused control has bounds");
+        let field = bounds(cx, window, &focused).expect("the focused control has bounds");
+        // The body stops live in the scroll column; Close is in the header and does not.
+        let viewport = if focused == "design-close" {
+            bounds(cx, window, "design-page")
+        } else {
+            bounds(cx, window, "design-scroll")
+        }
+        .expect("the page has a viewport");
         assert!(
-            !outside_the_page(&field, &page),
-            "Tab left {focused} outside design-page: {field:?} not in {page:?}"
+            inside(&field, &viewport),
+            "{focused} is not inside its viewport: {field:?} not in {viewport:?}"
         );
         seen.insert(focused);
     }
@@ -150,6 +134,52 @@ fn nine_tabs_from_open_wrap_to_close(cx: &mut TestAppContext) {
         Some("design-close"),
         "nine Tabs did not wrap back to Close"
     );
+}
+
+#[gpui_kit::test]
+fn wrapping_to_close_does_not_scroll_the_body(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    for _ in 0..8 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    let before = bounds(cx, window, "design-space-md").expect("the body has bounds");
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    assert_eq!(focused_name(cx, window).as_deref(), Some("design-close"));
+    let after = bounds(cx, window, "design-space-md").expect("the body still has bounds");
+    assert_eq!(
+        before, after,
+        "the wrap to Close scrolled the body it does not own"
+    );
+}
+
+#[gpui_kit::test]
+fn a_narrow_window_keeps_every_stop_in_its_viewport(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    cx.simulate_window_resize(window, size(px(528.), px(720.)));
+    cx.run_until_parked();
+    let page = bounds(cx, window, "design-page").expect("the page has bounds");
+    assert!(
+        page.size.width > px(300.),
+        "the narrow page collapsed to {:?}",
+        page.size.width
+    );
+    for _ in 0..9 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+        let focused = focused_name(cx, window).expect("Tab left the gallery with nothing focused");
+        let field = bounds(cx, window, &focused).expect("the focused control has bounds");
+        let viewport = if focused == "design-close" {
+            page
+        } else {
+            bounds(cx, window, "design-scroll").expect("the scroll column has bounds")
+        };
+        assert!(
+            inside(&field, &viewport),
+            "{focused} is not inside its viewport at 528x720: {field:?} not in {viewport:?}"
+        );
+    }
 }
 
 #[gpui_kit::test]

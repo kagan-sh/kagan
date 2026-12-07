@@ -24,8 +24,8 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-# Cost: the design foundation lane adds 740 product lines on top of main's 108403 (109143), tests not counted: the design layer's door, the spacing and fixed-size tokens, the gallery page with its sections and keyboard walk, and the `kg ui design` op. D-foundation records it.
-ceiling 109143
+# Cost: the design foundation lane adds 744 product lines on top of main's 108403 (109147), tests not counted: the design layer's door, the spacing and fixed-size tokens, the gallery page with its sections and keyboard walk, and the `kg ui design` op. D-foundation records it.
+ceiling 109147
 allow_expect 12
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 741
