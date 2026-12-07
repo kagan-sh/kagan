@@ -46,9 +46,9 @@ fn introduction() -> &'static str {
      Plugin powers and a delete are approved by the person in the app. `kg ui` cannot approve them. The program may set the title once with `kg thread rename`. A later one says the title was kept, and a name set in the window stays."
 }
 
-/// Whether the `kg mcp` server's instructions carry the note: a `claude` thread reads it in its
-/// own system prompt, so the server keeps it only where that channel is missing (decision 303's
-/// fallback: agent integration off, a subcommand line, or an adapter with no system prompt).
+// Whether the `kg mcp` server's instructions carry the note: a `claude` thread reads it in its
+// own system prompt, so the server keeps it only where that channel is missing (decision 303's
+// fallback: agent integration off, a subcommand line, or an adapter with no system prompt).
 pub(crate) fn note_in_mcp(provider: &str, link: Link, note_in_session: bool) -> bool {
     let Ok((name, args)) = kg_domain::split_program(provider) else {
         return true;

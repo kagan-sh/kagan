@@ -104,8 +104,8 @@ pub(super) struct FileSupport {
     pub(super) embedded: bool,
 }
 
-/// What a session's handshake settled: the files the agent takes, and whether its request carried
-/// the note, so the `kg mcp` instructions leave the note out.
+// What a session's handshake settled: the files the agent takes, and whether its request carried
+// the note, so the `kg mcp` instructions leave the note out.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct SessionSupport {
     pub(super) files: FileSupport,

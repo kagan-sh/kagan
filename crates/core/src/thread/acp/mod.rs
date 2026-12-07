@@ -48,7 +48,7 @@ pub(crate) struct Acp {
     // The capabilities the agent advertised, once its session opened: before that nothing is
     // known, and a prompt with files waits rather than claiming the agent cannot take them.
     files: Option<FileSupport>,
-    /// The session's request carried the note; before it opens, the `kg mcp` server keeps it.
+    // The session's request carried the note; before it opens, the `kg mcp` server keeps it.
     pub(crate) note: bool,
     _connection: Task<()>,
 }
