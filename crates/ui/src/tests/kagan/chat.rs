@@ -4804,7 +4804,7 @@ fn send_is_quiet_until_there_is_something_to_say(cx: &mut TestAppContext) {
         (
             cx.theme().secondary,
             cx.theme().muted_foreground,
-            cx.theme().primary,
+            cx.theme().button_primary,
         )
     });
     assert!(

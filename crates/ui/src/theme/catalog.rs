@@ -8,15 +8,15 @@ use gpui_kit::{
     Task, Window, px,
 };
 use kg_domain::{
-    Appearance, Look, Op, OpError, OpResult, Palette, PreferenceOp, Space, ThemeFile, ThemeOp,
-    ThemeSettings, prefs,
+    Appearance, DEFAULT_THEME, Look, Op, OpError, OpResult, Palette, PreferenceOp, Space,
+    ThemeFile, ThemeOp, ThemeSettings, prefs,
 };
 use kg_plugins::PluginHost;
 
 use kg_core::{Workspace, WorkspaceEvent};
 
 use super::colors::{Families, apply};
-use super::palette::{builtins, fjord, palette, reserved};
+use super::palette::{builtins, default_theme, palette, reserved};
 use crate::theme::token_color;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Source {
@@ -139,8 +139,9 @@ impl ThemeState {
     }
 
     fn new(dir: PathBuf, cx: &mut Context<Self>) -> Self {
-        let file = fjord();
         let settings = ThemeSettings::default();
+        let file = default_theme();
+        let applied_id = Some(DEFAULT_THEME.into());
         let system = ThemeMode::Dark;
         let mode = resolve(settings.mode, system);
         let palette = palette(&file, mode).clone();
@@ -190,7 +191,7 @@ impl ThemeState {
             user: Vec::new(),
             plugins: Vec::new(),
             applied: file,
-            applied_id: Some("fjord".into()),
+            applied_id,
             warned: None,
             system,
             mode,
@@ -350,9 +351,9 @@ impl ThemeState {
                 None,
                 Some(problem.clone()),
             ),
-            Some(Err(problem)) => (fjord(), None, None, Some(problem.clone())),
+            Some(Err(problem)) => (default_theme(), None, None, Some(problem.clone())),
             None => (
-                fjord(),
+                default_theme(),
                 None,
                 Some(format!(
                     "Theme {id} is missing. Using Kagan until it returns."

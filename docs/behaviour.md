@@ -799,7 +799,7 @@ One file, read-only, in the Preview tab of the right sidebar [docs:look] [decisi
 
 ## Theme
 
-The app starts on `fjord`, in system mode, so it follows the operating system's light or dark mode [book:themes]. Modes are `light`, `dark` and `system` [book:themes]. A theme without a `selection` color selects in its `accent`, drawn at the kit's 30% alpha, so the highlight differs from every fill it covers [decision 340]. A plugin does not add a theme; the manifest key is accepted and ignored [docs:self-extend]. Core stores the id and the mode; the window owns the files and the colors [docs:architecture].
+The app starts on `night`, in system mode, so it follows the operating system's light or dark mode [book:themes]. A saved id is kept as saved; a window whose chosen theme is missing or broken paints `night` [decision 365]. Modes are `light`, `dark` and `system` [book:themes]. A theme without a `selection` color selects in its `accent`, drawn at the kit's 30% alpha, so the highlight differs from every fill it covers [decision 340]. A plugin does not add a theme; the manifest key is accepted and ignored [docs:self-extend]. Core stores the id and the mode; the window owns the files and the colors [docs:architecture].
 
 ### `Get`
 

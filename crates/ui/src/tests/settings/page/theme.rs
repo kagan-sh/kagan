@@ -12,10 +12,45 @@ use super::{
     try_op,
 };
 use crate::tests::kagan::{
-    bounds_of, click, hover_to, open, open_with_plugins_then, present, selected_of, shows,
+    bounds_of, click, hover_to, open, open_with_plugins_then, present, selected_of, setup, shows,
     value_of, wait_until,
 };
 use crate::theme::ThemeState;
+
+#[gpui_kit::test]
+fn a_fresh_window_paints_night_before_the_saved_theme_loads(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    assert_eq!(
+        painted_bg(cx),
+        Color::new(0x12_1a_28),
+        "the first frame is Night Engraving's dark window, not Ember Fjord's"
+    );
+}
+
+#[gpui_kit::test]
+fn a_fresh_app_starts_on_night_and_settings_shows_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    assert_eq!(get_theme(cx).theme, "night");
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-appearance");
+    assert_eq!(selected_of(cx, window, "theme-night"), Some(true));
+}
+
+#[gpui_kit::test]
+fn a_saved_theme_missing_at_start_says_nothing_and_paints_night(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    set_theme(cx, "ocean");
+    let _kagan = cx.update(|cx| crate::kagan::open(cx).unwrap());
+    cx.run_until_parked();
+    let window = cx.update(|cx| cx.windows()[0]);
+    assert_eq!(
+        painted_bg(cx),
+        Color::new(0xf4_f1e8),
+        "Night Engraving paints"
+    );
+    assert!(!shows(cx, window, "toast"), "a theme never loaded is quiet");
+    assert_eq!(get_theme(cx).theme, "ocean", "the saved id is kept");
+}
 
 #[gpui_kit::test]
 fn appearance_shows_a_missing_theme_and_keeps_its_id(cx: &mut TestAppContext) {
@@ -43,7 +78,7 @@ fn a_broken_theme_file_shows_its_error_on_its_card(cx: &mut TestAppContext) {
     click(cx, window, "settings-section-appearance");
     let label = aria_label(cx, window, "theme-tide").unwrap_or_default();
     assert!(label.starts_with("tide theme, does not load: "), "{label}");
-    assert_eq!(selected_of(cx, window, "theme-fjord"), Some(true));
+    assert_eq!(selected_of(cx, window, "theme-night"), Some(true));
 
     std::fs::write(path.join("tide.json"), TIDE).unwrap();
     cx.executor().advance_clock(Duration::from_millis(500));
@@ -156,7 +191,7 @@ fn appearance_lists_built_in_user_and_plugin_themes(cx: &mut TestAppContext) {
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-appearance");
     for (card, label) in [
-        ("theme-fjord", "Ember Fjord theme, in use"),
+        ("theme-night", "Night Engraving theme, in use"),
         ("theme-tide", "Tide theme"),
         ("theme-dev.test.themes/midnight", "Midnight theme"),
     ] {
@@ -184,9 +219,9 @@ fn disabling_a_plugin_drops_its_theme_and_says_so_once(cx: &mut TestAppContext) 
     assert!(!present(cx, window, "theme-dev.test.themes/midnight"));
     assert_eq!(
         aria_label(cx, window, "toast-message").as_deref(),
-        Some("Theme dev.test.themes/midnight went away, so the window uses Ember Fjord.")
+        Some("Theme dev.test.themes/midnight went away, so the window uses Night Engraving.")
     );
-    assert_eq!(painted_bg(cx), Color::new(0xee_f1f5), "the default paints");
+    assert_eq!(painted_bg(cx), Color::new(0xf4_f1e8), "the default paints");
     assert_eq!(get_theme(cx).theme, "dev.test.themes/midnight");
 
     run_op(
@@ -208,23 +243,23 @@ fn new_theme_copies_the_theme_in_use_and_opens_it(cx: &mut TestAppContext) {
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-appearance");
     click(cx, window, "theme-new");
-    let path = data.path().join("themes").join("fjord-copy.json");
+    let path = data.path().join("themes").join("night-copy.json");
     let file = ThemeFile::parse(&std::fs::read(&path).unwrap()).unwrap();
-    assert_eq!(file.name, "Ember Fjord copy");
+    assert_eq!(file.name, "Night Engraving copy");
     let url = cx.opened_url().unwrap_or_default();
     assert!(
-        url.starts_with("file://") && url.ends_with("/themes/fjord-copy.json"),
+        url.starts_with("file://") && url.ends_with("/themes/night-copy.json"),
         "{url}"
     );
 
     cx.executor().advance_clock(Duration::from_millis(500));
     cx.run_until_parked();
     assert_eq!(
-        aria_label(cx, window, "theme-fjord-copy").as_deref(),
-        Some("Ember Fjord copy theme")
+        aria_label(cx, window, "theme-night-copy").as_deref(),
+        Some("Night Engraving copy theme")
     );
     click(cx, window, "theme-new");
-    assert!(data.path().join("themes/fjord-copy-2.json").is_file());
+    assert!(data.path().join("themes/night-copy-2.json").is_file());
 }
 
 #[gpui_kit::test]
