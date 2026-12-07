@@ -12,7 +12,7 @@ All questions answered by the person on 2026-10-08.
 
 ## Thread
 
-A thread is one program running in one environment, with a status (`pending`, `idle`, `starting`, `active`, `stopping`, `error`) and an append-only event log [CONTEXT]. The program line is stored on the thread. Unread means its attention is newer than its last read [CONTEXT]. `Stop`, `Cancel`, `Archive` and `Delete` act on the id the command names, or on the thread that runs the command with `--self`; an id that only `KG_THREAD_ID` filled is refused, so an empty variable never names the caller [D-idguard]. Every other thread command still takes its id from `KG_THREAD_ID`.
+A thread is one program running in one environment, with a status (`pending`, `idle`, `starting`, `active`, `stopping`, `error`) and an append-only event log [CONTEXT]. The program line is stored on the thread. Unread means its attention is newer than its last read [CONTEXT]. `Stop`, `Cancel`, `Archive` and `Delete` act on the id the command names, or on the thread that runs the command with `--self`; an id that only `KG_THREAD_ID` filled is refused, so an empty variable never names the caller [386]. Every other thread command still takes its id from `KG_THREAD_ID`.
 
 ### `Get`, `Metadata`, `Events`, `Interactions`
 
