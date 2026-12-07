@@ -138,6 +138,38 @@ impl ThemeState {
         cx.global::<ThemeOwner>().0.clone()
     }
 
+    // Reads the user folder only when its files change, so an idle window does no theme work
+    // between edits.
+    fn watch(folder: PathBuf, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            if this.update(cx, Self::load_settings).is_err() {
+                return;
+            }
+            let mut seen = None;
+            loop {
+                let probe = folder.clone();
+                let signature = cx.background_spawn(async move { signature(&probe) }).await;
+                if seen.as_ref() != Some(&signature) {
+                    seen = Some(signature);
+                    let read = folder.clone();
+                    let user = cx.background_spawn(async move { read_user(&read) }).await;
+                    if this
+                        .update(cx, |this, cx| {
+                            this.user = user;
+                            this.refresh(this.settings.clone(), cx);
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(500))
+                    .await;
+            }
+        })
+    }
+
     fn new(dir: PathBuf, cx: &mut Context<Self>) -> Self {
         let settings = ThemeSettings::default();
         let file = default_theme();
@@ -146,28 +178,7 @@ impl ThemeState {
         let mode = resolve(settings.mode, system);
         let palette = palette(&file, mode).clone();
         apply(&file, mode, &Families::default(), cx);
-        let folder = dir.clone();
-        let watch = cx.spawn(async move |this, cx| {
-            if this.update(cx, Self::load_settings).is_err() {
-                return;
-            }
-            loop {
-                let folder = folder.clone();
-                let user = cx.background_spawn(async move { read_user(&folder) }).await;
-                if this
-                    .update(cx, |this, cx| {
-                        this.user = user;
-                        this.refresh(this.settings.clone(), cx);
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-                cx.background_executor()
-                    .timer(Duration::from_millis(500))
-                    .await;
-            }
-        });
+        let watch = Self::watch(dir.clone(), cx);
         let changed = cx.subscribe(&Workspace::global(cx), |this, _, event, cx| {
             if matches!(event, WorkspaceEvent::Changed) {
                 this.load_settings(cx);
@@ -647,6 +658,26 @@ pub(crate) fn copy_id(cx: &App) -> String {
 pub(crate) fn init_in(dir: PathBuf, cx: &mut App) {
     let state = cx.new(|cx| ThemeState::new(dir, cx));
     cx.set_global(ThemeOwner(state));
+}
+
+// What the folder held last time: names, sizes and times. A stat is far cheaper than reading and
+// parsing every file on the half-second timer, and one changed file is enough to read them again.
+pub(super) fn signature(
+    dir: &Path,
+) -> Vec<(std::ffi::OsString, Option<std::time::SystemTime>, u64)> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<_> = entries
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+        .filter_map(|entry| {
+            let meta = entry.metadata().ok()?;
+            Some((entry.file_name(), meta.modified().ok(), meta.len()))
+        })
+        .collect();
+    files.sort();
+    files
 }
 
 pub(super) fn read_user(dir: &Path) -> Vec<CatalogEntry> {

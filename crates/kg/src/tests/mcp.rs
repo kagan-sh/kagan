@@ -147,3 +147,31 @@ fn mcp_passes_skill_load_through_the_thread_context() {
         "skill body and files"
     );
 }
+
+#[test]
+fn a_request_line_over_the_cap_is_answered_and_the_next_one_works() {
+    let long = "x".repeat(usize::try_from(mcp::LINE_MAX).unwrap() + 1);
+    let tools = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" });
+    let input = format!("{long}\n{tools}\n");
+    let mut output = Vec::new();
+    mcp::run(
+        &ThreadId("thr_1".into()),
+        input.as_bytes(),
+        &mut output,
+        fake,
+    )
+    .unwrap();
+    let replies: Vec<Value> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(replies.len(), 2, "the rest of the long line is dropped");
+    assert_eq!(replies[0]["error"]["code"], -32600);
+    assert!(
+        replies[1]["result"]["tools"]
+            .as_array()
+            .is_some_and(|tools| !tools.is_empty()),
+        "the next request still answers: {replies:?}"
+    );
+}
