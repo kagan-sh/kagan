@@ -391,7 +391,7 @@ impl Kagan {
         }
     }
 
-    pub(super) fn copy_thread_id(&mut self, id: &ThreadId, cx: &mut Context<Self>) {
+    fn copy_thread_id(&mut self, id: &ThreadId, cx: &mut Context<Self>) {
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(id.to_string()));
         self.show_toast(Toast::said("Copied".to_owned()), cx);
     }
