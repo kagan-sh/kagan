@@ -17,7 +17,7 @@ use super::environment::environment_spec;
 use super::json;
 use super::terminal::{SelectMode, TerminalOp};
 
-/// The thread commands that end or remove a thread.
+/// The thread commands that act on a thread's run or record: stop, cancel, archive and delete.
 pub const OWN_THREAD: [&str; 4] = ["archive", "stop", "delete", "cancel"];
 
 /// Adds `--self` to those four commands. `kg` adds it to its command line; the op never carries
