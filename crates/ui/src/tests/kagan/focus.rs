@@ -1,6 +1,7 @@
 //! The focus model: where the keyboard starts, how it moves, and what it can reach.
 
 use gpui_kit::{AppContext as _, Entity, Role, TestAppContext};
+use kg_core::Workspace;
 use kg_domain::ThreadId;
 
 use crate::kagan::Kagan;
@@ -337,6 +338,35 @@ fn f6_on_the_empty_window_never_leaves_nothing_focused(cx: &mut TestAppContext) 
             "F6 press {press} left nothing focused"
         );
     }
+}
+
+#[gpui_kit::test]
+fn f6_walks_the_list_the_page_and_the_drawer(cx: &mut TestAppContext) {
+    let (_kagan, _id) = open_with_a_thread(cx);
+    let window = cx.update(|cx| cx.windows()[0]);
+    cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
+    cx.run_until_parked();
+    let mut seen_page = false;
+    for _ in 0..4 {
+        cx.simulate_keystrokes(window, "f6");
+        cx.run_until_parked();
+        if focused_name(cx, window).as_deref() == Some("terminal") {
+            seen_page = true;
+        }
+        if focused_of(cx, window, "needs-you-header") == Some(true) {
+            assert!(seen_page, "F6 reached the drawer by way of the page");
+            cx.simulate_keystrokes(window, "shift-f6");
+            cx.run_until_parked();
+            assert!(
+                focused_name(cx, window).is_some(),
+                "Shift+F6 left nothing focused"
+            );
+            return;
+        }
+    }
+    panic!("F6 never reached the drawer's header");
 }
 
 #[gpui_kit::test]

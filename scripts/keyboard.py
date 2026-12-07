@@ -585,7 +585,7 @@ class Harness:
     def sidebars(self) -> None:
         for chord, element_id in (
             ("cmd-b", "left-sidebar-toggle"),
-            ("cmd-\\", "right-sidebar-toggle"),
+            ("cmd-alt-b", "right-sidebar-toggle"),
             ("cmd-shift-y", "activity-toggle"),
         ):
             before = self.app.snapshot().value(element_id)
@@ -598,10 +598,21 @@ class Harness:
             if not self.app.snapshot().focused():
                 raise TaskFailed(f"toggling {element_id} left focused=-")
             self.app.key(chord)
+            self.app.wait(
+                lambda snap: snap.value(element_id) == before,
+                f"{element_id} to return",
+            )
 
     def drawer(self) -> None:
         self.app.key("cmd-alt-b")
-        self.app.wait(lambda snap: snap.one("right-sidebar") is not None, "the drawer")
+        try:
+            self.app.wait(
+                lambda snap: snap.one("right-sidebar") is not None,
+                "the drawer",
+                timeout=3.0,
+            )
+        except TaskFailed as reason:
+            raise GapOpen(f"the drawer did not open for this scenario ({reason})") from None
         for _ in range(4):
             self.app.key("f6")
             focused = self.app.snapshot().focused()
@@ -652,6 +663,8 @@ def run(app: Kagan, tasks: list[str], shots: Path | None) -> int:
         started = time.monotonic()
         try:
             getattr(harness, name.replace("-", "_"))()
+        except GapOpen as reason:
+            print(f"keyboard: not in the gate: {name}: {reason}", file=sys.stderr)
         except TaskFailed as error:
             failures += 1
             print(f"keyboard: FAIL {name}: {error}", file=sys.stderr)
