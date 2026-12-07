@@ -851,6 +851,30 @@ fn a_messages_time_and_copy_wait_for_the_pointer(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui_kit::test]
+fn a_message_keeps_the_transcripts_gap_and_its_actions_do_not_move_the_next_row(
+    cx: &mut TestAppContext,
+) {
+    let (_kagan, window, _data) =
+        show_chat_with(cx, vec![message("m1", "first"), message("m2", "second")]);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    let words = bounds_of(cx, window, "chat-message-words-1");
+    let next = bounds_of(cx, window, "chat-message-2");
+    let gap = next.origin.y.as_f32() - (words.origin.y + words.size.height).as_f32();
+    assert!(
+        (gap - 8.).abs() <= 0.5,
+        "the air under a message is the transcript's 8 pt: {gap}"
+    );
+    let top = next.origin.y.as_f32();
+    crate::tests::sidebar::layout::hover_row(cx, window, "chat-message-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-copy-1"));
+    let after = bounds_of(cx, window, "chat-message-2").origin.y.as_f32();
+    assert!(
+        (after - top).abs() <= 0.5,
+        "the time and Copy take no room: the next row stayed at {top}, now {after}"
+    );
+}
+
 fn show_approval(
     cx: &mut TestAppContext,
     kind: ToolKind,
@@ -2370,6 +2394,19 @@ fn a_mark_and_its_target_leave_the_thumb_alone(cx: &mut TestAppContext) {
 fn a_press_on_the_thumb_still_drags_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = show_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-message-49"));
+    let scroller = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            kagan
+                .read(cx)
+                .chat_view()
+                .expect("chat")
+                .read(cx)
+                .scroller_state(cx)
+        })
+    };
+    // The transcript is longer than the panel, so the tail settles on a real row, above the last.
+    wait_until(cx, |cx| scroller(cx).1 < scroller(cx).0);
+    let (count, tail, _) = scroller(cx);
     let track = bounds_of(cx, window, "chat-ticks");
     // At the tail the thumb's bottom sits on the track's bottom. Press at the thumb's centre, 6 px
     // in from the panel edge, and drag it up: a press that moves is the kit's drag, not a mark's.
@@ -2387,19 +2424,13 @@ fn a_press_on_the_thumb_still_drags_it(cx: &mut TestAppContext) {
     );
     drag_to(cx, window, to);
     release(cx, window, to, 1, gpui_kit::Modifiers::default());
-    let (_, top, _) = cx.update(|cx| {
-        kagan
-            .read(cx)
-            .chat_view()
-            .expect("chat")
-            .read(cx)
-            .scroller_state(cx)
-    });
-    // A drag moves the transcript partway; a mark's click would take its row to the top, and a
-    // stray track click would leave the tail where it was.
+    let (_, top, scrolled_up) = scroller(cx);
+    // A drag moves the transcript partway up from the tail: a mark's click would leave the newest
+    // turn's row at the top, and a stray track click would leave the tail where it was. Compare
+    // rows against the tail rather than a fixed band, because row heights differ by platform.
     assert!(
-        (20..41).contains(&top),
-        "the thumb's drag left row {top} at the top, not the tail or a mark's row"
+        scrolled_up && top > 0 && top < tail,
+        "the thumb's drag left row {top} of {count} at the top, not partway up from the tail's row {tail}"
     );
 }
 
@@ -4618,7 +4649,7 @@ fn the_state_word_sits_at_the_rows_right_end(cx: &mut TestAppContext) {
         vec![tool(
             "t1",
             ToolKind::Execute,
-            ToolStatus::Failed,
+            ToolStatus::InProgress,
             "Run the tests",
             Some(serde_json::json!({"command": "npm test -- login"})),
             None,
@@ -5321,57 +5352,50 @@ fn edit_rewrites_the_waiting_message_and_cancel_leaves_it(cx: &mut TestAppContex
 
 #[gpui_kit::test]
 fn a_group_a_mid_turn_message_closed_does_not_read_stopped(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
-    let start = now(cx).0 - 1_000;
-    emit(
+    let (kagan, window, _data) = show_running_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 1,
-            at: Timestamp(start),
-            kind: EventKind::TurnStarted,
-        },
+        vec![
+            EventKind::TurnStarted,
+            call_again("t1", "cargo t", ToolStatus::Completed),
+            message("m1", "one moment"),
+        ],
     );
-    emit(
-        cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 2,
-            at: Timestamp(start),
-            kind: call_again("t1", "cargo t", ToolStatus::Completed),
-        },
-    );
-    emit(
-        cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 3,
-            at: Timestamp(start),
-            kind: message("m1", "one moment"),
-        },
-    );
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("the chat on screen");
+    // A seeded thread never takes the agent's connection, so the test stands in for its turn.
+    cx.update(|cx| chat.update(cx, crate::kagan::chat::ChatView::pretend_answering));
     wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
     assert_eq!(
         label(cx, window, "chat-turn-2"),
         "Worked for 1 s · 1 step",
         "a group a message closed on a running thread is done, not stopped"
     );
-    // The work after the message takes the same group back, so one turn stays one fold.
+    assert!(
+        shows(cx, window, "chat-working"),
+        "nothing live is last, so the line is the transcript's one working mark"
+    );
+    // A message is a boundary: the work after it opens a group below it and is the live last row.
     emit(
         cx,
         Event {
             thread_id: ThreadId("thr_chat".into()),
             seq: 4,
-            at: Timestamp(start + 1_000),
+            at: Timestamp(4),
             kind: call_again("t2", "cargo test one", ToolStatus::InProgress),
         },
     );
     wait_until(cx, |cx| {
-        label(cx, window, "chat-turn-2") == "Working · 2 steps Running command cargo test one"
+        label(cx, window, "chat-turn-4") == "Working · 1 step Running command cargo test one"
     });
+    assert_eq!(
+        label(cx, window, "chat-turn-2"),
+        "Worked for 1 s · 1 step",
+        "the run above the message keeps its own end"
+    );
     assert!(
-        !shows(cx, window, "chat-turn-4"),
-        "the message never splits the turn's group"
+        !shows(cx, window, "chat-working"),
+        "the live group below the message is the only working mark"
     );
 }
 
