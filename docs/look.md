@@ -89,7 +89,19 @@ A theme without a `terminal` object keeps the xterm colors, with the window's `b
 
 No host view uses `space.xxl` yet; a plugin web panel still gets it. A theme can set density and type without a new file version: `docs/themes/ocean.json` carries an example.
 
-A few sizes are not on the six-step space scale and stay fixed: 2 px gaps (a settings title to its note, and the inset inside a segmented control), 6 px gaps (between rail icons and in the title bar's thread heading), the 20 px height of one item in a scope segment, a 24 px child-thread indent, the 36 px tab bars and terminal strip, and the 80 px left inset the macOS traffic lights need. They are the same in every theme.
+A few sizes are not on the six-step space scale and stay fixed in every theme. They are named in `crate::design::fixed`, so a view spells none of them as a number:
+
+| Name | Size | Use |
+|---|---|---|
+| `GAP_TIGHT` | 2 | a settings title to its note, and the inset inside a segmented control |
+| `GAP_ICON` | 6 | between rail icons, and in the title bar's thread heading |
+| `SEGMENT_ITEM` | 20 | one item in a scope segment |
+| `CHILD_INDENT` | 24 | one child thread's indent |
+| `FORM_CONTROL_HEIGHT` | 32 | a field or a button in a form |
+| `BAR_HEIGHT` | 36 | a tab bar or the terminal strip |
+| `TRAFFIC_LIGHT_INSET` | 80 | the left inset the macOS traffic lights need |
+
+The 2 px focus ring is `crate::design::FOCUS_WIDTH`, the text of a disabled control is `crate::design::disabled_ink`, and the wash under a sheet is `crate::design::scrim`, derived from the palette rather than written as a colour. A view reads spacing through `crate::design::SpaceScale` (`gap_sm`, `gap_xl`, `p_xl`, `px_sm`, `h_control`, `min_h_row`) and type through `TypeScale`, so neither is spelled from GPUI's fixed steps. `kg ui design` opens the gallery page that draws the type scale, the space scale, every palette token, the kit's button variants, and these fixed sizes and tokens on the live theme, mode and Density. `scripts/view-colors.sh` fails a colour literal, a numeric `px()` in a layout setter, a non-zero `_N()` shorthand, a literal `.rounded(px(..))` or a numeric layout const outside `crates/ui/src/theme/` and `crates/ui/src/design/`; `.config/design-baseline.txt` holds today's per-file counts and may only go down.
 
 ```json
 "look": {

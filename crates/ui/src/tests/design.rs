@@ -1,0 +1,194 @@
+use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Pixels, TestAppContext, px, size};
+use kg_core::Workspace;
+use kg_domain::{Op, OpResult, UiOp};
+
+use crate::tests::kagan::{focused_name, label, open_empty, shows};
+use crate::ui_registry;
+
+fn bounds(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> Option<Bounds<Pixels>> {
+    cx.update_window(window, |_, window, _| ui_registry::bounds(window, id))
+        .unwrap()
+}
+
+fn drawn(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> bool {
+    bounds(cx, window, id).is_some()
+}
+
+fn inside(field: &Bounds<Pixels>, viewport: &Bounds<Pixels>) -> bool {
+    field.top() >= viewport.top()
+        && field.bottom() <= viewport.bottom()
+        && field.left() >= viewport.left()
+        && field.right() <= viewport.right()
+}
+
+fn open_design(cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir) {
+    let (_kagan, window, data) = open_empty(cx);
+    let opened = cx.update(|cx| Workspace::dispatch(Op::Ui(UiOp::Design), cx));
+    assert_eq!(
+        cx.foreground_executor().block_test(opened).unwrap(),
+        OpResult::Done
+    );
+    cx.run_until_parked();
+    (window, data)
+}
+
+#[gpui_kit::test]
+fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    assert!(shows(cx, window, "design-page"), "the page did not draw");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("design-close"),
+        "Close did not take the keyboard"
+    );
+    for id in [
+        "design-type-body",
+        "design-space-md",
+        "design-button-primary-normal",
+        "design-button-primary-disabled",
+        "design-fixed-form-control-height",
+        "design-focus-width",
+        "design-disabled-ink",
+        "design-scrim",
+    ] {
+        assert!(drawn(cx, window, id), "{id} did not draw");
+    }
+    // Every swatch is named the token's spelling in a theme file, not the Rust field's.
+    for name in [
+        "bg",
+        "surface",
+        "raised",
+        "hover",
+        "ink",
+        "muted",
+        "line",
+        "accent",
+        "action",
+        "primaryForeground",
+        "working",
+        "needs",
+        "failed",
+        "idle",
+        "added",
+    ] {
+        let id = format!("design-palette-{name}");
+        assert!(drawn(cx, window, &id), "{id} did not draw");
+        assert_eq!(
+            label(cx, window, &id),
+            format!("Palette {name}"),
+            "{id} is not labelled with the theme file's name"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn tab_walks_the_gallery_and_wraps_there(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..32 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+        let focused = focused_name(cx, window).expect("Tab left the gallery with nothing focused");
+        assert!(
+            focused.starts_with("design-"),
+            "Tab reached {focused}, outside the gallery"
+        );
+        let field = bounds(cx, window, &focused).expect("the focused control has bounds");
+        // The body stops live in the scroll column; Close is in the header and does not.
+        let viewport = if focused == "design-close" {
+            bounds(cx, window, "design-page")
+        } else {
+            bounds(cx, window, "design-scroll")
+        }
+        .expect("the page has a viewport");
+        assert!(
+            inside(&field, &viewport),
+            "{focused} is not inside its viewport: {field:?} not in {viewport:?}"
+        );
+        seen.insert(focused);
+    }
+    for id in [
+        "design-close",
+        "design-button-default-normal",
+        "design-button-primary-normal",
+        "design-button-outline-normal",
+        "design-button-ghost-normal",
+        "design-button-danger-normal",
+        "design-button-success-normal",
+        "design-button-link-normal",
+        "design-button-text-normal",
+    ] {
+        assert!(seen.contains(id), "Tab never reached {id}");
+    }
+}
+
+#[gpui_kit::test]
+fn nine_tabs_from_open_wrap_to_close(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    for _ in 0..9 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("design-close"),
+        "nine Tabs did not wrap back to Close"
+    );
+}
+
+#[gpui_kit::test]
+fn wrapping_to_close_does_not_scroll_the_body(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    for _ in 0..8 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    let before = bounds(cx, window, "design-space-md").expect("the body has bounds");
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    assert_eq!(focused_name(cx, window).as_deref(), Some("design-close"));
+    let after = bounds(cx, window, "design-space-md").expect("the body still has bounds");
+    assert_eq!(
+        before, after,
+        "the wrap to Close scrolled the body it does not own"
+    );
+}
+
+#[gpui_kit::test]
+fn a_narrow_window_keeps_every_stop_in_its_viewport(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    cx.simulate_window_resize(window, size(px(528.), px(720.)));
+    cx.run_until_parked();
+    let page = bounds(cx, window, "design-page").expect("the page has bounds");
+    assert!(
+        page.size.width > px(300.),
+        "the narrow page collapsed to {:?}",
+        page.size.width
+    );
+    for _ in 0..9 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+        let focused = focused_name(cx, window).expect("Tab left the gallery with nothing focused");
+        let field = bounds(cx, window, &focused).expect("the focused control has bounds");
+        let viewport = if focused == "design-close" {
+            page
+        } else {
+            bounds(cx, window, "design-scroll").expect("the scroll column has bounds")
+        };
+        assert!(
+            inside(&field, &viewport),
+            "{focused} is not inside its viewport at 528x720: {field:?} not in {viewport:?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn escape_closes_the_gallery(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, "design-page"),
+        "Escape left the page open"
+    );
+}
