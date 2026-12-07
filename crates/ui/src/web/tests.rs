@@ -481,3 +481,44 @@ fn the_page_fonts_end_in_a_generic_family() {
         );
     }
 }
+
+fn rule<'a>(css: &'a str, selector: &str) -> &'a str {
+    let start = css
+        .find(selector)
+        .unwrap_or_else(|| panic!("{selector} missing from {css}"));
+    let rest = &css[start..];
+    &rest[..rest.find('}').unwrap_or(rest.len())]
+}
+
+#[test]
+fn a_long_button_label_stays_inside_the_button() {
+    let css = stylesheet(&[], "light");
+    let button = rule(&css, ".kagan-button{");
+    for want in [
+        "display:inline-block",
+        "max-width:100%",
+        "overflow:hidden",
+        "text-overflow:ellipsis",
+        "white-space:nowrap",
+    ] {
+        assert!(
+            button.contains(want),
+            ".kagan-button lacks {want}: {button}"
+        );
+    }
+}
+
+#[test]
+fn a_long_chip_stays_inside_the_row() {
+    let css = stylesheet(&[], "light");
+    let chip = rule(&css, ".kagan-chip{");
+    for want in [
+        "min-width:0",
+        "max-width:50%",
+        "height:var(--control)",
+        "overflow:hidden",
+        "text-overflow:ellipsis",
+    ] {
+        assert!(chip.contains(want), ".kagan-chip lacks {want}: {chip}");
+    }
+}

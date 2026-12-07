@@ -8,13 +8,13 @@ use crate::theme::{Families, ThemeState};
 const THEME_FILE: &str = "__kagan/theme.css";
 
 // The page's base layer: no literals beyond structure, so a theme changes the look alone.
-const BASE: &str = r"body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-ui);font-size:var(--text-body);line-height:1.5}
+const BASE: &str = r"body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-ui);font-size:var(--text-body);line-height:1.54}
 h1,h2{font-size:var(--text-title)}
 h3{font-size:var(--text-body)}
 h1,h2,h3{margin:0 0 var(--space-sm);font-weight:600;line-height:1.25}
 code{padding:0 var(--space-xs);background:var(--surface);border-radius:var(--radius-xs);font-family:var(--font-mono);font-size:var(--text-mono)}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.kagan-button{box-sizing:border-box;display:inline-flex;align-items:center;gap:var(--space-xs);height:var(--control);padding:0 var(--space-md);background:var(--raised);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-md);font-family:var(--font-ui);font-size:var(--text-small);cursor:pointer}
+.kagan-button{box-sizing:border-box;display:inline-block;max-width:100%;height:var(--control);padding:0 var(--space-md);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:calc(var(--control) - 2px);text-align:center;background:var(--raised);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-md);font-family:var(--font-ui);font-size:var(--text-small);cursor:pointer}
 .kagan-button:hover{background:var(--hover)}
 .kagan-button.primary{background:var(--action);color:var(--action-ink);border-color:var(--action)}
 .kagan-card{padding:var(--space-lg);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg)}
@@ -22,7 +22,7 @@ code{padding:0 var(--space-xs);background:var(--surface);border-radius:var(--rad
 .kagan-row>*{min-width:0}
 .kagan-row:hover{background:var(--hover)}
 .kagan-field{box-sizing:border-box;width:100%;min-height:var(--control);padding:0 var(--space-sm);background:var(--bg);color:var(--ink);border:1px solid var(--input);border-radius:var(--radius-md);font-family:var(--font-ui);font-size:var(--text-small)}
-.kagan-chip{display:inline-flex;flex:none;align-items:center;height:var(--space-xl);padding:0 var(--space-sm);background:var(--raised);border-radius:var(--radius-xs);font-size:var(--text-small);white-space:nowrap}
+.kagan-chip{display:inline-block;flex:none;min-width:0;max-width:50%;height:var(--control);padding:0 var(--space-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:var(--control);vertical-align:middle;background:var(--raised);border-radius:var(--radius-xs);font-size:var(--text-small)}
 .kagan-empty{padding:var(--space-xxl);color:var(--muted);font-size:var(--text-small);text-align:center}
 ";
 
