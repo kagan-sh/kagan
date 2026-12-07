@@ -424,14 +424,37 @@ pub(super) fn chosen(button: Button, cx: &App) -> Button {
         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
 }
 
-// The footer a confirm dialog opens on: the filled commit holds the keyboard, so its focus ring
-// is the label's colour, which the theme keeps legible on that fill.
+// The two colours the footer's filled commit button is drawn with.
+#[derive(Clone, Copy)]
+pub(super) struct Commit {
+    fill: Hsla,
+    label: Hsla,
+}
+
+impl Commit {
+    pub(super) fn primary(cx: &App) -> Self {
+        Self {
+            fill: cx.theme().primary,
+            label: cx.theme().primary_foreground,
+        }
+    }
+
+    pub(super) fn danger(cx: &App) -> Self {
+        Self {
+            fill: cx.theme().danger,
+            label: cx.theme().danger_foreground,
+        }
+    }
+}
+
+// The footer a confirm dialog opens on. The filled commit holds the keyboard, so its focus ring is
+// drawn two points inside the fill in the label's colour; at the element's edge the ring would be
+// the dialog's own surface, which is that colour, and the focused button would look unfocused.
 pub(super) fn confirm_footer(
     prefix: &'static str,
     label: &'static str,
     focus: &FocusHandle,
-    fill: Hsla,
-    foreground: Hsla,
+    commit: Commit,
     cx: &App,
 ) -> DialogFooter {
     let confirm = div()
@@ -449,10 +472,21 @@ pub(super) fn confirm_footer(
         .items_center()
         .justify_center()
         .rounded(cx.theme().radius)
-        .bg(fill)
-        .text_color(foreground)
+        .bg(commit.fill)
+        .text_color(commit.label)
         .type_body(cx)
-        .focus(|confirm| confirm.border_1().border_color(foreground))
+        .child(
+            div()
+                .absolute()
+                .top(px(2.))
+                .left(px(2.))
+                .right(px(2.))
+                .bottom(px(2.))
+                .track_focus(focus)
+                .rounded(cx.theme().radius)
+                .border_2()
+                .in_focus(|ring| ring.border_color(commit.label)),
+        )
         .child(label)
         .on_click(|_, window, cx| {
             window.dispatch_action(Box::new(Confirm { secondary: false }), cx);

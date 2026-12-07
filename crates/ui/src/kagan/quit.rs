@@ -1,10 +1,10 @@
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::{App, AppContext as _, Global};
 
-use super::controls::confirm_footer;
+use super::controls::{Commit, confirm_footer};
 use super::show;
 
 struct QuitPrompt;
@@ -87,8 +87,7 @@ fn present(cx: &mut App) {
                     "quit",
                     "Quit",
                     &quit,
-                    cx.theme().danger,
-                    cx.theme().danger_foreground,
+                    Commit::danger(cx),
                     cx,
                 ))
                 .on_ok(|_, _, cx| {

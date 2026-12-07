@@ -1,7 +1,7 @@
 use super::{Kagan, layout, picker, right, settings};
 use gpui_kit::{App, Context, Entity, Window};
 
-pub(crate) use super::archive_prompt::archive_line;
+pub(crate) use super::archive_prompt::{archive_line, archive_title};
 pub(crate) use super::keys::{chord_for, is_chord};
 pub(crate) use super::layout::read as layout_read;
 pub(crate) use super::layout::tests as layout_read;
