@@ -298,14 +298,16 @@ fn dragging_the_left_beside_a_narrowed_right_keeps_the_right_width(cx: &mut Test
 
 #[gpui_kit::test]
 fn a_saved_width_is_shown_at_once(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
+    let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     show_panels(cx, window);
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
     set_preference(cx, "main.right-width", json!(360.));
-    let shown = cx.update(|cx| kagan.read(cx).right_width_now(cx));
+    let shown = span(cx, window, "right-sidebar")
+        .expect("the right pane is drawn")
+        .1;
     assert!((shown - 360.).abs() < 1., "shown {shown}");
 }
 
