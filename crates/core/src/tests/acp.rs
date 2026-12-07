@@ -251,6 +251,13 @@ fn failed(kinds: &[EventKind]) -> Option<String> {
     })
 }
 
+fn tool_status(kinds: &[EventKind], id: &str) -> Option<ToolStatus> {
+    kinds.iter().rev().find_map(|kind| match kind {
+        EventKind::Tool(call) if call.id == id => call.status,
+        _ => None,
+    })
+}
+
 fn agent_said(kinds: &[EventKind]) -> String {
     kinds
         .iter()
@@ -1983,6 +1990,104 @@ async fn acp_quit_leaves_the_turn_to_resume(cx: &mut TestAppContext) {
         "the resume loads the conversation the thread stored"
     );
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+    drop(fixture);
+}
+
+#[gpui_kit::test]
+async fn a_quit_while_a_tool_runs_closes_the_turn_at_the_next_open(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_stale"],
+        &[json!({
+            "updates": [{
+                "sessionUpdate": "tool_call",
+                "toolCallId": "call_1",
+                "title": "Run the tests",
+                "kind": "execute",
+                "status": "in_progress",
+            }],
+            "hold": true,
+        })],
+    );
+    std::fs::write(
+        agent.path("initialize.json"),
+        json!({ "loadSession": true }).to_string(),
+    )
+    .unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(
+        &id,
+        |kinds| tool_status(kinds, "call_1") == Some(ToolStatus::InProgress),
+        cx,
+    )
+    .await;
+    let quitting = cx.update(Workspace::stop_for_quit);
+    finish_quit(cx, &id, quitting).await;
+    assert_quit_leaves_the_turn(&kinds_of(&id, cx).await);
+    let fixture = fixture.restart(cx, |_| {}).await;
+    wait_for_status(&id, ThreadStatus::Active, cx).await;
+    let kinds = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Interrupted), cx).await;
+    assert_eq!(
+        tool_status(&kinds, "call_1"),
+        Some(ToolStatus::Interrupted),
+        "the call no agent can end is closed with the turn: {kinds:?}"
+    );
+    drop(fixture);
+}
+
+#[gpui_kit::test]
+async fn a_parent_hears_a_child_was_interrupted_by_a_restart(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (parent, _reap) = super::started(&fixture, super::program(), cx).await;
+    wait_for_status(&parent, ThreadStatus::Active, cx).await;
+    let agent = Agent::new(&["ses_child"], &[holding()]);
+    std::fs::write(
+        agent.path("initialize.json"),
+        json!({ "loadSession": true }).to_string(),
+    )
+    .unwrap();
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
+        panic!("a run")
+    };
+    run.parent_thread_id = Some(parent.clone());
+    let OpResult::Thread(started) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
+        panic!("a thread")
+    };
+    wait_for_status(&started.id, ThreadStatus::Active, cx).await;
+    send(&started.id, "one", cx).await;
+    wait_for(
+        &started.id,
+        |kinds| count(kinds, |kind| matches!(kind, EventKind::TurnStarted)) == 1,
+        cx,
+    )
+    .await;
+    let quitting = cx.update(Workspace::stop_for_quit);
+    finish_quit(cx, &started.id, quitting).await;
+    let fixture = fixture.restart(cx, |_| {}).await;
+    wait_for_status(&started.id, ThreadStatus::Active, cx).await;
+    let heard = events(&parent, cx).await.into_iter().any(|event| {
+        matches!(event.kind, EventKind::Notice { text, .. }
+                if text.contains("was interrupted by a restart"))
+    });
+    assert!(heard, "the parent hears why its child's turn stopped");
+    drop(fixture);
+}
+
+#[gpui_kit::test]
+async fn an_event_moves_the_threads_updated_at(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_time"], &[holding()]);
+    let id = started(&fixture, &agent, cx).await;
+    let before = thread(&id, cx).await.updated_at;
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    send(&id, "one", cx).await;
+    let after = thread(&id, cx).await.updated_at;
+    assert!(
+        after > before,
+        "an event moves the thread's clock: {after:?} after {before:?}"
+    );
     drop(fixture);
 }
 

@@ -1,4 +1,6 @@
-use kg_domain::{Event, EventKind, Order, ProjectId, ThreadId, ThreadOption, Timestamp};
+use kg_domain::{
+    Event, EventKind, Order, ProjectId, ThreadId, ThreadOption, Timestamp, ToolStatus,
+};
 use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
 
 use crate::Result;
@@ -150,6 +152,46 @@ impl super::Store {
         Ok(events)
     }
 
+    /// The tool calls a turn with no end still leaves open, or `None` when no turn is open.
+    /// A quit writes neither the turn's end nor the end of its calls, so the next open closes
+    /// them.
+    pub fn open_turn(&self, thread_id: &ThreadId) -> Result<Option<Vec<String>>> {
+        let newest = |kind: &str| -> Result<Option<u64>> {
+            Ok(self
+                .events(thread_id, SeqRange::ALL, Some(1), Order::Desc, Some(kind))?
+                .first()
+                .map(|event| event.seq))
+        };
+        let Some(start) = newest("turn.started")? else {
+            return Ok(None);
+        };
+        if newest("turn.ended")?.is_some_and(|end| end > start) {
+            return Ok(None);
+        }
+        let mut statuses = std::collections::BTreeMap::new();
+        for event in self.events(
+            thread_id,
+            SeqRange::after(start),
+            None,
+            Order::Asc,
+            Some("tool"),
+        )? {
+            if let EventKind::Tool(call) = event.kind
+                && let Some(status) = call.status
+            {
+                statuses.insert(call.id, status);
+            }
+        }
+        let open = statuses
+            .into_iter()
+            .filter(|(id, status)| {
+                !id.is_empty() && matches!(status, ToolStatus::Pending | ToolStatus::InProgress)
+            })
+            .map(|(id, _)| id)
+            .collect();
+        Ok(Some(open))
+    }
+
     /// Newest ending events of the current run, four at most, newest first.
     /// An ending older than the latest start belongs to the previous run.
     pub fn endings(&self) -> Result<Vec<(ThreadId, Vec<EventKind>)>> {
@@ -231,6 +273,12 @@ pub(super) fn append_events(
         })
         .collect::<Result<_>>()?;
     drop(insert);
+    // A thread's own clock is its log's, so a watcher reading `updatedAt` can see a log that
+    // went quiet without a status change.
+    conn.execute(
+        "UPDATE threads SET updated_at = MAX(updated_at, ?2) WHERE id = ?1",
+        params![Text(thread_id), at.0],
+    )?;
     Ok(events)
 }
 

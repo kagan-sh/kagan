@@ -181,6 +181,12 @@ impl Workspace {
             })
             .await?;
         this.update(cx, |workspace, cx| {
+            // A thread's own clock is its log's, so a watcher reading `updatedAt` sees a stall.
+            if let Some(thread) = workspace.threads.get(&thread_id) {
+                thread.update(cx, |thread, _| {
+                    thread.record.updated_at = thread.record.updated_at.max(at);
+                });
+            }
             let mut newest = Vec::new();
             let mut run = None;
             for event in &events {

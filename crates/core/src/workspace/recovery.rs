@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use gpui_kit::{AsyncApp, WeakEntity};
-use kg_domain::{EventKind, OpResult, ThreadId, ThreadStatus};
+use kg_domain::{EventKind, OpResult, ThreadId, ThreadStatus, ToolCall, ToolStatus, TurnOutcome};
 use serde_json::Value;
 
 use crate::host::database::Result;
@@ -92,10 +92,44 @@ pub(super) fn interrupted(store: &mut Store) -> kg_store::Result<()> {
     let at = now();
     let resume = resume_threads(store)?;
     for mut record in store.all_threads()? {
+        // A thread the last process ran, or one the quit asked to start again, may have left a turn.
+        let may_have_left_a_turn = record.status.running() || resume.contains(&record.id);
+        if may_have_left_a_turn && record.archived_at.is_none() {
+            close_stale_turn(store, &record, at)?;
+        }
         close_left_turn(store, &mut record, at, &resume)?;
         clear_pending(store, &record.id)?;
     }
     close_left_environments(store)
+}
+
+// A quit writes no turn's end, so the next open closes the turn it left open, the calls that
+// turn ran, and tells a parent why.
+fn close_stale_turn(
+    store: &mut Store,
+    record: &kg_domain::Thread,
+    at: kg_domain::Timestamp,
+) -> kg_store::Result<()> {
+    let Some(open) = store.open_turn(&record.id)? else {
+        return Ok(());
+    };
+    let calls = open.into_iter().map(|id| {
+        EventKind::Tool(ToolCall {
+            id,
+            status: Some(ToolStatus::Interrupted),
+            ..Default::default()
+        })
+    });
+    let end = std::iter::once(EventKind::TurnEnded {
+        outcome: TurnOutcome::Interrupted,
+        error: None,
+    });
+    let text = format!(
+        "Child thread \"{}\" was interrupted by a restart.",
+        record.title
+    );
+    let notice = notice_to_parent(store, record, text)?;
+    store.recover_thread(record, at, calls.chain(end), notice)
 }
 
 /// Starts again every thread the last process left running, in the order they were created.
@@ -278,6 +312,15 @@ fn parent_notice(
     error: &str,
     before_turn: bool,
 ) -> kg_store::Result<Option<(ThreadId, kg_domain::EventKind)>> {
+    let text = crate::thread::child_notice(&child.title, Some(error), before_turn);
+    notice_to_parent(store, child, text)
+}
+
+fn notice_to_parent(
+    store: &Store,
+    child: &kg_domain::Thread,
+    text: String,
+) -> kg_store::Result<Option<(ThreadId, kg_domain::EventKind)>> {
     let Some(parent_id) = &child.parent_thread_id else {
         return Ok(None);
     };
@@ -287,7 +330,6 @@ fn parent_notice(
     if parent.archived_at.is_some() {
         return Ok(None);
     }
-    let text = crate::thread::child_notice(&child.title, Some(error), before_turn);
     Ok(Some((
         parent_id.clone(),
         kg_domain::EventKind::Notice {
