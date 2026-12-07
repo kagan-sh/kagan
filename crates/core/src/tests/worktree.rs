@@ -17,6 +17,7 @@ use super::{GitTrack, events, tracks_upstream, wait_for_status, worktree_count, 
 use super::{error_rows, stop_archive_and_settle};
 
 // The window's answer for the committed script; a test that means to run it says so first.
+#[cfg(unix)]
 async fn consent(fixture: &Fixture, run: bool, cx: &mut TestAppContext) -> String {
     let read = EnvironmentOp::Setup {
         project_id: fixture.project.clone(),
@@ -31,6 +32,7 @@ async fn consent(fixture: &Fixture, run: bool, cx: &mut TestAppContext) -> Strin
     hash
 }
 
+#[cfg(unix)]
 async fn approve_setup(fixture: &Fixture, cx: &mut TestAppContext) {
     consent(fixture, true, cx).await;
 }
