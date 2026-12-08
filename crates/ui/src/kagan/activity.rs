@@ -405,10 +405,6 @@ impl Kagan {
             1 => Some("1 working".into()),
             count => Some(format!("{count} working").into()),
         };
-        // The door is the count, so the log closes with it rather than float on nothing.
-        if summary.is_none() {
-            self.activity.open = false;
-        }
         let open = self.activity.open();
         let prefs = self.prefs.read(cx);
         let mut plugins: Vec<StatusItem> = if prefs.loaded && prefs.plugin_status {
@@ -425,7 +421,8 @@ impl Kagan {
         let pending = window
             .pending_input_keystrokes()
             .map_or_default(<[gpui_kit::Keystroke]>::to_vec);
-        let anything = summary.is_some()
+        let anything = open
+            || summary.is_some()
             || !plugins.is_empty()
             || self.activity.update.is_some()
             || self.activity.install.is_some()

@@ -56,7 +56,7 @@ impl Kagan {
                 .text_color(cx.theme().muted_foreground)
                 .child(shown)
         });
-        let head = summary.map(|summary| self.log_door(summary, open, cx));
+        let head = (open || summary.is_some()).then(|| self.log_door(summary, open, cx));
         let lines = h_flex()
             .flex_wrap()
             .items_center()
@@ -88,7 +88,7 @@ impl Kagan {
 
     fn log_door(
         &mut self,
-        summary: SharedString,
+        summary: Option<SharedString>,
         open: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -96,14 +96,68 @@ impl Kagan {
         let owner = cx.entity();
         let content = cx.entity();
         let toggle_focus = self.activity.focus_of(Part::Log);
-        let trigger = Button::new("activity-toggle-button")
-            .small()
-            .ghost()
-            .text_color(cx.theme().muted_foreground)
-            .child(div().type_caption(cx).child(summary))
-            .accessibility_label("Activity log")
-            .tooltip(tip("Activity log", &ToggleActivityLog, cx))
-            .track_focus(&toggle_focus);
+        let trigger = match summary {
+            Some(summary) => Button::new("activity-toggle-button")
+                .small()
+                .ghost()
+                .text_color(cx.theme().muted_foreground)
+                .child(div().type_caption(cx).child(summary))
+                .accessibility_label("Activity log")
+                .tooltip(tip("Activity log", &ToggleActivityLog, cx))
+                .track_focus(&toggle_focus),
+            // With no count the key is the only door, so the trigger is an invisible anchor that
+            // keeps the foot's height and the popover above it.
+            None => Button::new("activity-toggle-button")
+                .small()
+                .ghost()
+                .tab_stop(false)
+                .opacity(0.),
+        };
+        let toggle = h_flex()
+            .id("activity-toggle")
+            .occlude()
+            .ui_observe_as(Facts {
+                role: Role::Button,
+                name: "Activity log".into(),
+                value: Some(if open { "shown" } else { "hidden" }.into()),
+                disabled: false,
+                selected: None,
+                focus: Some(toggle_focus.clone()),
+                hint: None,
+            })
+            .flex_none()
+            .child(
+                Popover::new("activity-popover")
+                    .anchor(Anchor::BottomLeft)
+                    .appearance(false)
+                    .open(open)
+                    .on_open_change(move |open, window, cx| {
+                        owner.update(cx, |kagan, cx| {
+                            if *open {
+                                kagan.open_log(window, cx);
+                            } else {
+                                kagan.close_log(window, cx);
+                            }
+                        });
+                    })
+                    .trigger(trigger)
+                    .content(move |_, window, cx| {
+                        let (entries, scroll) = content.read_with(cx, |kagan, _| {
+                            (kagan.activity.entries(), kagan.activity.scroll.clone())
+                        });
+                        super::log::card(
+                            &entries,
+                            super::now(),
+                            &scroll,
+                            &content.downgrade(),
+                            window,
+                            cx,
+                        )
+                    }),
+            );
+        let Some(value) = value else {
+            return toggle.into_any_element();
+        };
         h_flex()
             .id("activity-summary")
             .ui_observe_as(Facts {
@@ -117,50 +171,7 @@ impl Kagan {
             })
             .items_center()
             .min_w_0()
-            .child(
-                h_flex()
-                    .id("activity-toggle")
-                    .occlude()
-                    .ui_observe_as(Facts {
-                        role: Role::Button,
-                        name: "Activity log".into(),
-                        value: Some(if open { "shown" } else { "hidden" }.into()),
-                        disabled: false,
-                        selected: None,
-                        focus: Some(toggle_focus.clone()),
-                        hint: None,
-                    })
-                    .flex_none()
-                    .child(
-                        Popover::new("activity-popover")
-                            .anchor(Anchor::BottomLeft)
-                            .appearance(false)
-                            .open(open)
-                            .on_open_change(move |open, window, cx| {
-                                owner.update(cx, |kagan, cx| {
-                                    if *open {
-                                        kagan.open_log(window, cx);
-                                    } else {
-                                        kagan.close_log(window, cx);
-                                    }
-                                });
-                            })
-                            .trigger(trigger)
-                            .content(move |_, window, cx| {
-                                let (entries, scroll) = content.read_with(cx, |kagan, _| {
-                                    (kagan.activity.entries(), kagan.activity.scroll.clone())
-                                });
-                                super::log::card(
-                                    &entries,
-                                    super::now(),
-                                    &scroll,
-                                    &content.downgrade(),
-                                    window,
-                                    cx,
-                                )
-                            }),
-                    ),
-            )
+            .child(toggle)
             .into_any_element()
     }
 
