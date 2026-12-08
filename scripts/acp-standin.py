@@ -70,7 +70,20 @@ PROTOTYPE = [
     }
 ]
 
-SCRIPTS = {"steps": STEPS, "hold": HOLD, "copy": COPY, "ask": ASK, "asktwo": ASKTWO, "prototype": PROTOTYPE}
+# Three commands need a yes at once: one card, two rows, one count.
+ASKTHREE = [
+    {"message": "Three commands need a yes."},
+    {
+        "permissions": [
+            {"request": 4201, "id": "call_1", "title": "Run the tests", "kind": "execute"},
+            {"request": 4202, "id": "call_2", "title": "Write the notes", "kind": "edit"},
+            {"request": 4203, "id": "call_3", "title": "Read the log", "kind": "read"},
+        ]
+    },
+    {"message": "All three are done."},
+]
+
+SCRIPTS = {"steps": STEPS, "hold": HOLD, "copy": COPY, "ask": ASK, "asktwo": ASKTWO, "askthree": ASKTHREE, "prototype": PROTOTYPE}
 
 PERMISSION_ID = 4242
 
