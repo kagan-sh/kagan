@@ -4,6 +4,7 @@ use gpui_kit::TestAppContext;
 use kg_domain::*;
 
 use crate::Workspace;
+use crate::thread::archive::room_to_vacuum;
 
 use super::{Fixture, environment_of, op, pending_delete, program, started_personal, thread};
 

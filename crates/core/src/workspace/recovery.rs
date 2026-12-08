@@ -17,7 +17,8 @@ use super::{Request, Workspace};
 impl Workspace {
     pub(super) async fn sweep(this: &WeakEntity<Self>, cx: &mut AsyncApp) -> Result<OpResult> {
         let (changed, retirements) = crate::environment::sweep(this, cx).await?;
-        if changed {
+        let cleaned = crate::thread::sweep_archived(this, cx).await?;
+        if changed || cleaned {
             Self::refresh(this, cx).await?;
         }
         Self::remove(this, retirements, cx)?;
