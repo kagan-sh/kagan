@@ -16,9 +16,9 @@ use kg_domain::{
 
 use super::{
     bounds_of, chord, click, click_through_driver, disabled, drag_to, filled_with, focused_name,
-    focused_of, git, hint_of, hover_to, label, open, painted, pending, press, press_key, release,
-    ringed_box, ringed_with, row_top, run_shell, selected_of, set_preference, show_panels, shown,
-    shows, shows_within, thread_record, value_of, wait_until,
+    focused_of, git, hint_of, hover_to, label, open, open_then, painted, pending, press, press_key,
+    release, ringed_box, ringed_with, row_top, run_shell, selected_of, set_preference, show_panels,
+    shown, shows, shows_within, thread_record, value_of, wait_until,
 };
 use crate::tests::sidebar::layout::span;
 
@@ -101,7 +101,31 @@ fn show_chat_with(
     AnyWindowHandle,
     tempfile::TempDir,
 ) {
-    let (kagan, window, data) = open(cx);
+    show_chat_from(cx, events, |_| {})
+}
+
+// The chat with a library's keys bound before the window's, as the kit binds its own.
+pub(super) fn show_chat_then(
+    cx: &mut TestAppContext,
+    keys: impl FnOnce(&mut gpui_kit::App),
+) -> (
+    Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+) {
+    show_chat_from(cx, chat_messages(), keys)
+}
+
+fn show_chat_from(
+    cx: &mut TestAppContext,
+    events: Vec<EventKind>,
+    keys: impl FnOnce(&mut gpui_kit::App),
+) -> (
+    Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+) {
+    let (kagan, window, data) = open_then(cx, keys);
     let id = seed_thread(data.path(), events);
     reveal(cx, window, &id);
     (kagan, window, data)
@@ -344,23 +368,24 @@ fn show_chat(
     AnyWindowHandle,
     tempfile::TempDir,
 ) {
-    show_chat_with(
-        cx,
-        vec![
-            EventKind::Message {
-                role: Role::User,
-                text: "say hi".into(),
-                message_id: None,
-                attachments: Vec::new(),
-            },
-            EventKind::Message {
-                role: Role::Agent,
-                text: "hi there".into(),
-                message_id: None,
-                attachments: Vec::new(),
-            },
-        ],
-    )
+    show_chat_with(cx, chat_messages())
+}
+
+fn chat_messages() -> Vec<EventKind> {
+    vec![
+        EventKind::Message {
+            role: Role::User,
+            text: "say hi".into(),
+            message_id: None,
+            attachments: Vec::new(),
+        },
+        EventKind::Message {
+            role: Role::Agent,
+            text: "hi there".into(),
+            message_id: None,
+            attachments: Vec::new(),
+        },
+    ]
 }
 
 fn tool(

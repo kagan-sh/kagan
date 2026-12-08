@@ -22,7 +22,8 @@ use super::{
     cell_point, host_dimensions, press, release, run_program, selection, shown_row, thread_status,
 };
 use super::{
-    click, grid_text, open, open_then, run_shell, shows, thread_record, wait_for_screen, wait_until,
+    click, focused_of, grid_text, open, run_shell, shows, thread_record, wait_for_screen,
+    wait_until,
 };
 
 #[test]
@@ -93,7 +94,7 @@ fn a_plugin_key_reads_secondary_and_primary_as_a_shortcut_does() {
 #[gpui_kit::test]
 fn the_saved_prompts_key_opens_the_list_inside_a_panel(cx: &mut TestAppContext) {
     let saved = chord("OpenSavedPrompts");
-    let (kagan, window, _data) = open_then(cx, |cx| {
+    let (kagan, window, _data) = super::chat::show_chat_then(cx, |cx| {
         let inspector = cx
             .build_action("inspector::ToggleInspector", None)
             .expect("the kit registers its development inspector");
@@ -101,22 +102,24 @@ fn the_saved_prompts_key_opens_the_list_inside_a_panel(cx: &mut TestAppContext) 
             .expect("the saved prompts chord");
         cx.bind_keys([bound]);
     });
-    let owners = cx.update(|cx| {
-        let keys = kg_plugins::keys::text_sequence(&saved, KeyPlatform::host());
-        kg_plugins::keys::window_keys(cx)
-            .into_iter()
-            .filter(|(bound, _)| *bound == keys)
-            .map(|(_, by)| by)
-            .collect::<Vec<_>>()
-    });
-    assert_eq!(
-        owners,
-        ["OpenSavedPrompts"],
-        "{saved} is taken by {owners:?}"
-    );
+    click(cx, window, "chat-prompt");
+    wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
 
-    cx.simulate_keystrokes(window, &chord("OpenCommandList"));
-    wait_until(cx, |cx| shows(cx, window, "command-list"));
+    let runs = cx
+        .update_window(window, |_, window, cx| {
+            let key = kg_core::parse_key(&saved).expect("the saved prompts chord");
+            let keymap = cx.key_bindings();
+            let (bindings, _) = keymap
+                .borrow()
+                .bindings_for_input(&[key], &window.context_stack());
+            bindings
+                .iter()
+                .map(|binding| binding.action().name().to_owned())
+                .collect::<Vec<_>>()
+        })
+        .unwrap();
+    assert_eq!(runs, ["kagan::OpenSavedPrompts"], "{saved} runs {runs:?}");
+
     cx.simulate_keystrokes(window, &saved);
     wait_until(cx, |cx| shows(cx, window, "saved-prompts-empty"));
     let _ = kagan;
