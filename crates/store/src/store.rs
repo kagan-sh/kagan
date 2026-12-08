@@ -448,6 +448,24 @@ impl Store {
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))?)
     }
+
+    /// The database's size in bytes, as SQLite counts its pages.
+    pub fn bytes(&self) -> Result<u64> {
+        let pages: u64 = self
+            .conn
+            .pragma_query_value(None, "page_count", |row| row.get(0))?;
+        let size: u64 = self
+            .conn
+            .pragma_query_value(None, "page_size", |row| row.get(0))?;
+        Ok(pages * size)
+    }
+
+    /// Rewrites the file, so the pages a delete freed go back to the file system. It needs about
+    /// the file's own size in free disk, and it cannot run inside a transaction.
+    pub fn vacuum(&mut self) -> Result<()> {
+        self.conn.execute_batch("VACUUM")?;
+        Ok(())
+    }
 }
 
 // An insert of `columns` into `table` with `:column` placeholders that replaces the row with the

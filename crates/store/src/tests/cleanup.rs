@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use kg_domain::{
     Environment, EnvironmentId, EnvironmentProvider, EnvironmentStatus, EventKind, ProjectId, Role,
-    ThreadId, Timestamp,
+    Timestamp,
 };
 
 use super::{id, owned, store, thread};

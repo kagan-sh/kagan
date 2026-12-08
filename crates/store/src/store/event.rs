@@ -101,6 +101,16 @@ impl super::Store {
         }
     }
 
+    /// The bytes the event log holds for the threads that are archived now.
+    pub fn archived_history_bytes(&self) -> Result<u64> {
+        Ok(self.conn.query_row(
+            "SELECT COALESCE(SUM(LENGTH(CAST(kind AS BLOB))), 0) FROM events
+             WHERE thread_id IN (SELECT id FROM threads WHERE archived_at IS NOT NULL)",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Appends in order after the thread's last event, numbering from 1.
     pub fn append_events(
         &mut self,

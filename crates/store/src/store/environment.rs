@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use kg_domain::{
@@ -70,7 +71,20 @@ impl super::Store {
     /// The Personal folders that deleting `id` would remove: only `id` and its dependents use each,
     /// and no other thread, project or environment sits in or on it.
     pub fn personal_folders(&self, id: &ThreadId) -> Result<Vec<Environment>> {
-        personal_folders(&self.conn, id)
+        Ok(Folders::load(&self.conn)?
+            .doomed(&self.conn, [id])?
+            .into_iter()
+            .flat_map(|(_, folders)| folders)
+            .collect())
+    }
+
+    /// The Personal folders each of `ids` would remove, read from one pass over the folders and
+    /// their threads, paired with the thread that removes them.
+    pub fn personal_folders_of(
+        &self,
+        ids: &[ThreadId],
+    ) -> Result<Vec<(ThreadId, Vec<Environment>)>> {
+        Folders::load(&self.conn)?.doomed(&self.conn, ids)
     }
 }
 
@@ -91,52 +105,89 @@ fn all_environments(conn: &Connection) -> Result<Vec<Environment>> {
 }
 
 pub(super) fn personal_folders(conn: &Connection, id: &ThreadId) -> Result<Vec<Environment>> {
-    let owned = owned_threads(conn, id)?;
-    let environments = all_environments(conn)?;
-    let mut statement = conn.prepare("SELECT id, environment_id FROM threads")?;
-    let threads: Vec<(ThreadId, Option<EnvironmentId>)> = statement
-        .query_map([], |row| {
+    Ok(Folders::load(conn)?
+        .doomed(conn, [id])?
+        .into_iter()
+        .flat_map(|(_, folders)| folders)
+        .collect())
+}
+
+// The folders and the threads that use them, read once so a batch of deletes does not read them
+// again for each thread.
+struct Folders {
+    environments: Vec<Environment>,
+    users: BTreeMap<EnvironmentId, Vec<ThreadId>>,
+    projects: Vec<std::path::PathBuf>,
+}
+
+impl Folders {
+    fn load(conn: &Connection) -> Result<Self> {
+        let environments = all_environments(conn)?;
+        let mut statement = conn.prepare("SELECT id, environment_id FROM threads")?;
+        let mut users: BTreeMap<EnvironmentId, Vec<ThreadId>> = BTreeMap::new();
+        for row in statement.query_map([], |row| {
             Ok((
                 row.get::<_, Text<_>>(0)?.0,
                 row.get::<_, Option<Text<_>>>(1)?.map(|text| text.0),
             ))
-        })?
-        .collect::<Result<_, _>>()?;
-    let mut statement = conn.prepare("SELECT path FROM projects")?;
-    let projects: Vec<std::path::PathBuf> = statement
-        .query_map([], |row| Ok(row.get::<_, String>(0)?.into()))?
-        .collect::<Result<_, _>>()?;
-    let path_of = |environment: &EnvironmentId| {
-        environments
-            .iter()
-            .find(|candidate| &candidate.id == environment)
-            .map(|candidate| candidate.path.clone())
-    };
-    let mut folders = Vec::new();
-    for environment in &environments {
-        let doomed = environment.provider == EnvironmentProvider::Personal
-            && threads.iter().any(|(thread, used)| {
-                owned.contains(thread) && used.as_ref() == Some(&environment.id)
-            });
-        if !doomed {
-            continue;
+        })? {
+            let (thread, environment) = row?;
+            if let Some(environment) = environment {
+                users.entry(environment).or_default().push(thread);
+            }
         }
-        let folder = &environment.path;
-        let shared = threads.iter().any(|(thread, used)| {
-            !owned.contains(thread)
-                && used
-                    .as_ref()
-                    .and_then(path_of)
-                    .is_some_and(|path| path.starts_with(folder))
-        }) || environments
-            .iter()
-            .any(|other| other.id != environment.id && other.path.starts_with(folder))
-            || projects.iter().any(|project| project.starts_with(folder));
-        if !shared {
-            folders.push(environment.clone());
-        }
+        let mut statement = conn.prepare("SELECT path FROM projects")?;
+        let projects = statement
+            .query_map([], |row| Ok(row.get::<_, String>(0)?.into()))?
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            environments,
+            users,
+            projects,
+        })
     }
-    Ok(folders)
+
+    fn doomed<'a>(
+        &self,
+        conn: &Connection,
+        ids: impl IntoIterator<Item = &'a ThreadId>,
+    ) -> Result<Vec<(ThreadId, Vec<Environment>)>> {
+        let mut out = Vec::new();
+        for id in ids {
+            let owned = owned_threads(conn, id)?;
+            let mut folders = Vec::new();
+            for environment in &self.environments {
+                let users = self.users.get(&environment.id);
+                let doomed = environment.provider == EnvironmentProvider::Personal
+                    && users.is_some_and(|users| users.iter().any(|thread| owned.contains(thread)));
+                if !doomed || self.shared(environment, users, &owned) {
+                    continue;
+                }
+                if !folders.contains(environment) {
+                    folders.push(environment.clone());
+                }
+            }
+            out.push((id.clone(), folders));
+        }
+        Ok(out)
+    }
+
+    fn shared(
+        &self,
+        folder: &Environment,
+        users: Option<&Vec<ThreadId>>,
+        owned: &[ThreadId],
+    ) -> bool {
+        users.is_some_and(|users| users.iter().any(|thread| !owned.contains(thread)))
+            || self
+                .environments
+                .iter()
+                .any(|other| other.id != folder.id && other.path.starts_with(&folder.path))
+            || self
+                .projects
+                .iter()
+                .any(|path| path.starts_with(&folder.path))
+    }
 }
 
 fn environment_row(row: &Row) -> rusqlite::Result<Environment> {
