@@ -9,6 +9,7 @@ pub(crate) use crate::theme::{
 pub(crate) mod choice;
 mod field;
 mod icon_button;
+pub(crate) mod keycap;
 mod mark;
 pub(crate) mod note;
 pub(crate) mod overlay;
@@ -19,6 +20,7 @@ mod segmented;
 
 pub(crate) use field::{FORM_LABEL, Field, FieldNote, inline_form, search_field};
 pub(crate) use icon_button::IconButton;
+pub(crate) use keycap::{Keycap, Ring, keycaps};
 pub(crate) use mark::Mark;
 pub(crate) use page::{Empty, PageClose, PageHeader};
 pub(crate) use row::Row;

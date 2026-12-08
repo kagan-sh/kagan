@@ -15,6 +15,8 @@ pub(crate) mod fixed {
     pub(crate) const CHILD_INDENT: f32 = 24.;
     /// A tab bar or the terminal strip.
     pub(crate) const BAR_HEIGHT: f32 = 36.;
+    /// One row of the keyboard's list of keys.
+    pub(crate) const KEY_ROW: f32 = 36.;
     /// The left inset the macOS traffic lights need.
     pub(crate) const TRAFFIC_LIGHT_INSET: f32 = 80.;
     /// The sky around the lifted page's top, right and bottom edges, and between it and the list.

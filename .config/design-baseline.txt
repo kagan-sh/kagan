@@ -67,8 +67,6 @@ crates/ui/src/kagan/settings/command.rs: 2
 crates/ui/src/kagan/settings/general.rs: 2
 crates/ui/src/kagan/settings/indexes.rs: 3
 crates/ui/src/kagan/settings/installed.rs: 4
-crates/ui/src/kagan/settings/keyboard.rs: 1
-crates/ui/src/kagan/settings/keyboard/caps.rs: 1
 crates/ui/src/kagan/settings/keymap_file.rs: 1
 crates/ui/src/kagan/settings/plugins/controls.rs: 2
 crates/ui/src/kagan/settings/plugins/text.rs: 3

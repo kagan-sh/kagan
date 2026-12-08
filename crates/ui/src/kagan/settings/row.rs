@@ -20,10 +20,30 @@ pub(super) struct Row {
     /// A mark that stands before the title, such as a plugin's.
     pub(super) mark: Option<AnyElement>,
     pub(super) control: AnyElement,
+    /// One fixed line at 36 points, with its note under it: the keyboard's list of keys.
+    pub(super) line: Line,
+    /// The row's menu, at its right end.
+    pub(super) trailing: Option<AnyElement>,
     pub(super) wide: bool,
     pub(super) alias: Option<&'static str>,
     pub(super) bare: bool,
     pub(super) marked: bool,
+}
+
+/// How a row is drawn: the settings title over its control, or one fixed line for a key.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Line {
+    Text,
+    Key,
+}
+
+impl Row {
+    /// Whether the row answers a search query, which is already lowercase.
+    pub(super) fn matches(&self, query: &str) -> bool {
+        [&self.title, &self.note, &self.keywords]
+            .iter()
+            .any(|text| text.to_lowercase().contains(query))
+    }
 }
 
 pub(super) struct Group {
@@ -45,6 +65,8 @@ pub(super) fn row(id: &str, title: &str, note: &str, control: AnyElement) -> Row
         title_actions: None,
         mark: None,
         control,
+        line: Line::Text,
+        trailing: None,
         wide: false,
         alias: None,
         bare: false,

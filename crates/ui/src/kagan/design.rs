@@ -1048,6 +1048,72 @@ impl Page {
         )
     }
 
+    fn keycaps_section(cx: &mut Context<Self>) -> AnyElement {
+        let samples = [
+            (
+                "single",
+                "One key",
+                vec![design::Keycap::new("design-keycap-single-key", "⌘N")],
+                design::Ring::Off,
+            ),
+            (
+                "chord",
+                "A chord",
+                vec![
+                    design::Keycap::new("design-keycap-chord-0", "⌘K"),
+                    design::Keycap::new("design-keycap-chord-1", "⌘N"),
+                ],
+                design::Ring::Off,
+            ),
+            (
+                "unset",
+                "No key",
+                vec![design::Keycap::unset("design-keycap-unset-key", "Not set")],
+                design::Ring::Off,
+            ),
+            (
+                "waiting",
+                "Waiting",
+                vec![
+                    design::Keycap::new("design-keycap-waiting-0", "⌘K"),
+                    design::Keycap::waiting("design-keycap-waiting-1"),
+                ],
+                design::Ring::On,
+            ),
+            (
+                "focused",
+                "Focused",
+                vec![design::Keycap::new("design-keycap-focused-key", "⌘N")],
+                design::Ring::On,
+            ),
+        ];
+        let rows = samples.into_iter().map(|(name, label, keys, ring)| {
+            control(
+                format!("design-keycap-{name}"),
+                Facts::label(label, format!("{} px high", design::keycap::HEIGHT)),
+                h_flex()
+                    .min_h_row(cx)
+                    .items_center()
+                    .gap_sm(cx)
+                    .child(
+                        div()
+                            .type_caption(cx)
+                            .w(px(design::FORM_LABEL))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(label),
+                    )
+                    .child(design::keycaps(keys, ring, cx)),
+            )
+            .into_any_element()
+        });
+        section(
+            "design-keycaps",
+            "Keycaps",
+            v_flex().gap_sm(cx).children(rows),
+            cx,
+        )
+    }
+
     fn marks_section(cx: &mut Context<Self>) -> AnyElement {
         let marks = [
             ("busy", crate::theme::Tone::Busy),
@@ -1142,6 +1208,7 @@ impl Render for Page {
             .child(self.field_section(window, cx))
             .child(Self::icon_buttons_section(cx))
             .child(Self::marks_section(cx))
+            .child(Self::keycaps_section(cx))
             .child(Self::choice_section(window, cx))
             .child(Self::components_section(cx))
             .child(Self::overlays_section(cx))

@@ -55,6 +55,9 @@ impl Kagan {
         self.settings
             .query
             .update(cx, |query, cx| query.set_value("", window, cx));
+        self.settings
+            .shortcuts
+            .update(cx, |query, cx| query.set_value("", window, cx));
         // The section list takes the keyboard, so the Keyboard page is two keys away, not a pointer.
         window.focus(&self.settings.list, cx);
         self.sync_panels_keeping_widths(window, cx);

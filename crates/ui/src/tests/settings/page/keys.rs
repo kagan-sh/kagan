@@ -48,16 +48,14 @@ pub(in crate::tests) fn install_twin(data: &Path) {
 fn two_plugins_that_want_one_key_both_say_so(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
     let echo = format!("shortcut-plugin-{TWIN}-echo");
-    click(cx, window, &format!("setting-row-plugin-{TWIN}-echo"));
     assert_eq!(aria_label(cx, window, &echo).as_deref(), Some("Not set"));
     assert_eq!(
         aria_label(cx, window, &format!("setting-row-plugin-{TWIN}-echo-note")),
         Some(format!(
-            "{} is already used by Show in Navigator.",
+            "{} is used by Show in Navigator.",
             keycap("secondary-alt-y")
         ))
     );
-    click(cx, window, &format!("setting-row-plugin-{NAVIGATOR}-show"));
     assert_eq!(
         aria_label(cx, window, &nav("show")),
         Some(keycap("secondary-alt-y"))
@@ -88,25 +86,26 @@ fn a_built_in_cannot_take_a_plugin_command_key(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_saved_plugin_key_offers_reset(cx: &mut TestAppContext) {
+fn a_saved_plugin_key_offers_reset_in_its_menu(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
-    click(cx, window, &format!("setting-row-plugin-{NAVIGATOR}-show"));
-    click(cx, window, &format!("{}-key", nav("show")));
+    click(cx, window, &nav("show"));
     cx.simulate_keystrokes(window, "f3");
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(1100));
     cx.run_until_parked();
-    wait_until(cx, |cx| {
-        present(cx, window, &format!("{}-reset", nav("show")))
-    });
+    click(cx, window, &format!("{}-menu", nav("show")));
+    cx.run_until_parked();
+    assert!(
+        present(cx, window, &format!("{}-reset", nav("show"))),
+        "a saved plugin key has no Reset"
+    );
 }
 
 #[gpui_kit::test]
 fn a_key_the_program_needs_is_not_saved(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
-    click(cx, window, &format!("setting-row-plugin-{NAVIGATOR}-probe"));
     for key in ["a", "ctrl-c"] {
-        click(cx, window, &format!("{}-key", nav("probe")));
+        click(cx, window, &nav("probe"));
         cx.simulate_keystrokes(window, key);
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(1100));
@@ -127,7 +126,6 @@ fn a_key_the_program_needs_is_not_saved(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn every_plugin_command_has_a_keyboard_row_and_a_clash_shows_on_both(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
-    click(cx, window, &format!("setting-row-plugin-{NAVIGATOR}-probe"));
     assert_eq!(
         aria_label(
             cx,
@@ -142,23 +140,16 @@ fn every_plugin_command_has_a_keyboard_row_and_a_clash_shows_on_both(cx: &mut Te
         Some("Not set")
     );
     assert_eq!(
-        aria_label(cx, window, &format!("{}-key", nav("probe"))).as_deref(),
-        Some("Bind")
-    );
-
-    click(cx, window, &format!("setting-row-plugin-{NAVIGATOR}-show"));
-    assert_eq!(
         aria_label(cx, window, &nav("show")),
         Some(keycap("secondary-alt-y"))
     );
-    assert_eq!(
-        aria_label(cx, window, &format!("{}-key", nav("show"))).as_deref(),
-        Some("Change")
-    );
+    click(cx, window, &format!("{}-menu", nav("show")));
+    cx.run_until_parked();
     assert!(present(cx, window, &format!("{}-remove", nav("show"))));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
 
     // New Thread keeps its key. Clash wanted it, so its row says what took it, and so does New Thread's.
-    click(cx, window, &format!("setting-row-plugin-{NAVIGATOR}-clash"));
     assert_eq!(
         aria_label(cx, window, &nav("clash")).as_deref(),
         Some("Not set")
@@ -166,11 +157,10 @@ fn every_plugin_command_has_a_keyboard_row_and_a_clash_shows_on_both(cx: &mut Te
     assert_eq!(
         nav_note(cx, window, "clash"),
         Some(format!(
-            "{} is already used by New thread.",
+            "{} is used by New thread.",
             keycap(&chord("NewThread"))
         ))
     );
-    click(cx, window, "setting-row-NewThread");
     let taken = aria_label(cx, window, "setting-row-NewThread-note").unwrap_or_default();
     assert!(
         taken.contains("Clash in Navigator also wants this key."),
@@ -185,9 +175,7 @@ fn every_plugin_command_has_a_keyboard_row_and_a_clash_shows_on_both(cx: &mut Te
 #[gpui_kit::test]
 fn a_plugin_command_binds_in_settings_and_its_key_runs_it(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
-    let row = format!("setting-row-plugin-{NAVIGATOR}-probe");
-    click(cx, window, &row);
-    click(cx, window, &format!("{}-key", nav("probe")));
+    click(cx, window, &nav("probe"));
     assert_eq!(
         aria_label(cx, window, &nav("probe")).as_deref(),
         Some("Press a key")
@@ -203,9 +191,11 @@ fn a_plugin_command_binds_in_settings_and_its_key_runs_it(cx: &mut TestAppContex
     assert!(shows(cx, window, "settings-page"));
 
     // A key Show already has is not saved, and the row says who has it.
-    click(cx, window, &format!("{}-key", nav("probe")));
+    click(cx, window, &nav("probe"));
     cx.simulate_keystrokes(window, &pressed("secondary-alt-y"));
-    wait_until(cx, |cx| nav_note(cx, window, "probe").is_some());
+    wait_until(cx, |cx| {
+        nav_note(cx, window, "probe").is_some_and(|note| note.contains("plugin command"))
+    });
     assert_eq!(
         nav_note(cx, window, "probe"),
         Some(
@@ -214,12 +204,12 @@ fn a_plugin_command_binds_in_settings_and_its_key_runs_it(cx: &mut TestAppContex
         )
     );
     assert!(
-        !present(cx, window, &format!("{}-replace", nav("probe"))),
-        "a plugin command key offered Replace"
+        !present(cx, window, &format!("{}-use", nav("probe"))),
+        "a plugin command key offered Use anyway"
     );
     assert_eq!(plugin_keys(cx)[format!("{NAVIGATOR}:probe")], Value::Null);
 
-    click(cx, window, &format!("{}-key", nav("probe")));
+    click(cx, window, &nav("probe"));
     cx.simulate_keystrokes(window, "f8");
     wait_until(cx, |cx| {
         plugin_keys(cx)[format!("{NAVIGATOR}:probe")] == "f8"
@@ -235,7 +225,8 @@ fn a_plugin_command_binds_in_settings_and_its_key_runs_it(cx: &mut TestAppContex
 #[gpui_kit::test]
 fn a_plugin_key_is_removed_and_its_rows_go_with_the_plugin(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
-    click(cx, window, &format!("setting-row-plugin-{NAVIGATOR}-show"));
+    click(cx, window, &format!("{}-menu", nav("show")));
+    cx.run_until_parked();
     click(cx, window, &format!("{}-remove", nav("show")));
     wait_until(cx, |cx| {
         aria_label(cx, window, &nav("show")).as_deref() == Some("Not set")
@@ -253,7 +244,7 @@ fn a_plugin_key_is_removed_and_its_rows_go_with_the_plugin(cx: &mut TestAppConte
     assert!(!present(cx, window, &nav("show")));
     assert!(plugin_keys(cx).get(format!("{NAVIGATOR}:show")).is_none());
     run_op(cx, Op::Plugin(PluginOp::Enable { id }));
-    click(cx, window, &format!("setting-row-plugin-{NAVIGATOR}-show"));
+    wait_until(cx, |cx| present(cx, window, &nav("show")));
     assert_eq!(
         aria_label(cx, window, &nav("show")).as_deref(),
         Some("Not set")
@@ -266,8 +257,7 @@ fn change_on_a_review_shortcut_saves_it_under_its_keymap_name(cx: &mut TestAppCo
     let (_kagan, window, _data) = open(cx);
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-keyboard");
-    click(cx, window, "setting-row-NextChange");
-    click(cx, window, "shortcut-NextChange-key");
+    click(cx, window, "shortcut-NextChange");
     cx.simulate_keystrokes(window, "f9");
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(1100));
@@ -284,10 +274,9 @@ fn change_on_a_review_shortcut_saves_it_under_its_keymap_name(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
-fn the_key_button_keeps_focus_while_it_waits_and_after(cx: &mut TestAppContext) {
+fn the_keys_keep_focus_while_they_wait_and_after(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
-    let button = format!("{}-key", nav("probe"));
-    click(cx, window, &format!("setting-row-plugin-{NAVIGATOR}-probe"));
+    let button = nav("probe");
     let mut reached = false;
     for _ in 0..200 {
         cx.simulate_keystrokes(window, "tab");
@@ -297,16 +286,19 @@ fn the_key_button_keeps_focus_while_it_waits_and_after(cx: &mut TestAppContext) 
             break;
         }
     }
-    assert!(reached, "Tab reaches Bind");
+    assert!(reached, "Tab reaches a plugin command's keys");
     press_key(cx, window, "enter");
-    assert_eq!(aria_label(cx, window, &button).as_deref(), Some("Cancel"));
+    assert_eq!(
+        aria_label(cx, window, &button).as_deref(),
+        Some("Press a key")
+    );
     assert_eq!(focused_of(cx, window, &button), Some(true));
     cx.simulate_keystrokes(window, "f8");
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(1100));
     cx.run_until_parked();
     wait_until(cx, |cx| {
-        aria_label(cx, window, &button).as_deref() == Some("Change")
+        aria_label(cx, window, &button) == Some(keycap("f8"))
     });
     assert_eq!(focused_of(cx, window, &button), Some(true));
 }
@@ -372,12 +364,10 @@ fn a_saved_key_wins_over_a_plugin_installed_later(cx: &mut TestAppContext) {
     click(cx, window, "settings-section-keyboard");
     let zz = format!("shortcut-plugin-{ZZ}-run");
     let aa = format!("shortcut-plugin-{AA}-run");
-    click(cx, window, &format!("setting-row-plugin-{ZZ}-run"));
     assert_eq!(aria_label(cx, window, &zz), Some(keycap("f8")));
-    click(cx, window, &format!("setting-row-plugin-{AA}-run"));
     assert_eq!(aria_label(cx, window, &aa).as_deref(), Some("Not set"));
     assert_eq!(
         aria_label(cx, window, &format!("setting-row-plugin-{AA}-run-note")),
-        Some(format!("{} is already used by Run in {ZZ}.", keycap("f8")))
+        Some(format!("{} is used by Run in {ZZ}.", keycap("f8")))
     );
 }

@@ -114,6 +114,71 @@ fn row_text(
         .into_any_element()
 }
 
+// A key row: one fixed line at 36 points, its note under it, and its menu at the right end,
+// drawn on hover or while the row has the keyboard.
+fn key_line(mut row: row::Row, last: bool, line: Hsla, cx: &App) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let note = row.note_content.take().or_else(|| {
+        (!row.note.is_empty()).then(|| {
+            div()
+                .id(ElementId::Name(format!("{}-note", row.id).into()))
+                .ui_container()
+                .aria_label(row.note.clone())
+                .type_caption(cx)
+                .text_color(muted)
+                .child(row.note.clone())
+                .into_any_element()
+        })
+    });
+    let trailing = row
+        .trailing
+        .take()
+        .map(|action| div().flex().flex_shrink_0().items_center().child(action));
+    let marked = row.marked;
+    // The line is the row: one fixed 36 points, the height every key row shares. Its note sits
+    // under it, outside the line, so a sentence never changes the row's height.
+    div()
+        .px(px(space(SpaceStep::Lg, cx)))
+        .when(!last, |item| item.border_b_1().border_color(line))
+        .when(marked, |item| item.bg(cx.theme().secondary))
+        .child(
+            h_flex()
+                .id(row.id.clone())
+                .ui_observe_as(Facts {
+                    role: gpui_kit::Role::Group,
+                    name: row.title.clone(),
+                    value: None,
+                    disabled: false,
+                    selected: marked.then_some(true),
+                    focus: None,
+                    hint: None,
+                })
+                .aria_label(row.title.clone())
+                .h(px(crate::theme::fixed::KEY_ROW))
+                .items_center()
+                .gap(px(space(SpaceStep::Lg, cx)))
+                .child(
+                    div()
+                        .id(ElementId::Name(format!("{}-title", row.id).into()))
+                        .ui_container()
+                        .flex_1()
+                        .min_w_0()
+                        .text_ellipsis()
+                        .type_body(cx)
+                        .child(row.title.clone()),
+                )
+                .child(row.control)
+                .children(trailing),
+        )
+        .children(note.map(|note| {
+            div()
+                .id(ElementId::Name(format!("{}-below", row.id).into()))
+                .pb(px(space(SpaceStep::Sm, cx)))
+                .child(note)
+        }))
+        .into_any_element()
+}
+
 pub(super) fn row_element(
     mut row: row::Row,
     last: bool,
@@ -121,6 +186,9 @@ pub(super) fn row_element(
     muted: Hsla,
     cx: &App,
 ) -> AnyElement {
+    if row.line == row::Line::Key {
+        return key_line(row, last, line, cx);
+    }
     let show_text = !row.bare;
     let alias = row.alias;
     let note = row

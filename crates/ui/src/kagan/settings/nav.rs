@@ -105,15 +105,12 @@ pub(super) fn entries(kagan: &Kagan, groups: &[Group], cx: &App) -> Vec<Entry> {
             .position(|item| item.key == group.key)
             .unwrap_or(0);
         for row in &group.rows {
-            let hit = [&row.title, &row.note, &row.keywords]
-                .iter()
-                .any(|text| text.to_lowercase().contains(&query));
             let title = if row.title.is_empty() {
                 row.note.clone()
             } else {
                 row.title.clone()
             };
-            if !hit || title.is_empty() {
+            if !row.matches(&query) || title.is_empty() {
                 continue;
             }
             // A shortcut lives on the Keyboard page, but its action lives on the page that draws
@@ -226,6 +223,9 @@ impl Kagan {
         ThemeState::global(cx).update(cx, ThemeState::end_preview);
         self.settings
             .query
+            .update(cx, |query, cx| query.set_value("", window, cx));
+        self.settings
+            .shortcuts
             .update(cx, |query, cx| query.set_value("", window, cx));
         self.settings.scroll.set_offset(point(px(0.), px(0.)));
         cx.notify();
