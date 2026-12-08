@@ -55,6 +55,28 @@ fn leaving_settings_at_the_minimum_brings_back_the_window_layout(cx: &mut TestAp
     cx.run_until_parked();
     cx.simulate_keystrokes(window, &chord("OpenSettings"));
     cx.run_until_parked();
+    // At the narrowest window both tools and the row's keys stay inside the page.
+    click(cx, window, "settings-section-keyboard");
+    let (page_x, page_width) = span(cx, window, "settings-page").unwrap();
+    for id in [
+        "shortcuts-search",
+        "shortcuts-filter",
+        "shortcut-NewThread",
+        "shortcut-NewThread-menu",
+    ] {
+        let field = cx
+            .update_window(window, |_, window, _| {
+                crate::ui_registry::bounds(window, id)
+                    .unwrap_or_else(|| panic!("{id} did not draw"))
+            })
+            .unwrap();
+        assert!(
+            f32::from(field.origin.x) >= page_x
+                && f32::from(field.origin.x + field.size.width) <= page_x + page_width,
+            "{id} is outside the page at 696x720: {field:?} in {page_x}..{}",
+            page_x + page_width
+        );
+    }
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
     assert!(
