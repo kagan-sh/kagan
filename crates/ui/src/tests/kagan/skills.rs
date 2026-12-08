@@ -2,8 +2,8 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    chord, click, focused_name, focused_of, grid_text, label, open, present, scroll_form_to_end,
-    selected_of, shell, shows, wait_for_screen, wait_until,
+    bounds_of, chord, click, focused_name, focused_of, grid_text, label, open, present,
+    scroll_form_to_end, selected_of, shell, shows, wait_for_screen, wait_until,
 };
 use kg_domain::{Op, SkillOp};
 
@@ -576,4 +576,44 @@ fn the_header_close_leaves_the_skills_page_from_the_keyboard(cx: &mut TestAppCon
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
     assert!(!present(cx, window, "skills-title"), "Enter did not leave");
+}
+
+// C18: the new-skill box is the one inline form: its fields sit in the form, and its actions end
+// that form at the right edge.
+#[gpui_kit::test]
+fn the_new_skill_box_is_one_inline_form(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skills-new");
+    cx.run_until_parked();
+    assert!(shows(cx, window, "skills-ask-form"));
+    assert!(shows(cx, window, "skills-ask"));
+    assert!(shows(cx, window, "skills-scope"));
+    assert!(shows(cx, window, "skills-build"));
+    let form = bounds_of(cx, window, "skills-ask-form");
+    let build = bounds_of(cx, window, "skills-build");
+    assert_eq!(
+        build.right(),
+        form.right(),
+        "the form's actions end at the form's right edge"
+    );
+    click(cx, window, "skills-blank");
+    cx.run_until_parked();
+    assert!(shows(cx, window, "skills-create-form"));
+    assert!(shows(cx, window, "skills-name"));
+    assert!(shows(cx, window, "skills-template"));
+    assert!(shows(cx, window, "skills-create"));
+}
+
+// C18: the source is said once, by the filter, with what each one holds; a row says its name.
+#[gpui_kit::test]
+fn the_filter_names_each_source_with_its_count(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    write_user_skill(data.path(), "mine");
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skills-filter");
+    cx.run_until_parked();
+    let built_in = label(cx, window, "skills-filter-1");
+    assert!(built_in.starts_with("Built in ("), "{built_in}");
+    assert_eq!(label(cx, window, "skills-filter-3"), "Yours (1)");
 }
