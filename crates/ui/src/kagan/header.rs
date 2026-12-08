@@ -36,6 +36,30 @@ pub(super) fn prompt(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
         .collect()
 }
 
+/// The focus handles of every button the header draws, so the page can reveal its controls when
+/// the keyboard reaches one of them.
+pub(super) fn focuses(window: &mut Window, cx: &mut App) -> Vec<gpui_kit::FocusHandle> {
+    let mut held = Vec::new();
+    for command in placed(cx, |command| command.header) {
+        held.push(super::tab_stop(
+            window,
+            cx,
+            id_for(&command.plugin, &command.id),
+        ));
+    }
+    for command in placed(cx, |command| command.prompt)
+        .into_iter()
+        .take(MOST_PROMPT)
+    {
+        held.push(super::tab_stop(
+            window,
+            cx,
+            prompt_id_for(&command.plugin, &command.id),
+        ));
+    }
+    held
+}
+
 pub(super) fn menu(cx: &App) -> Vec<CommandContribution> {
     placed(cx, |command| command.menu)
 }

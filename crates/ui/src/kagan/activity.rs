@@ -88,10 +88,17 @@ pub(super) struct Strip {
     next: u64,
     entries: VecDeque<Entry>,
     update: Option<SharedString>,
-    install: Option<SharedString>,
+    install: Option<Install>,
     // Where the keyboard was when the log opened, so Escape puts it back.
     back: Option<FocusHandle>,
     scroll: ScrollHandle,
+}
+
+// The install line and the source it names move together: one value while an install runs.
+#[derive(Clone)]
+struct Install {
+    line: SharedString,
+    source: SharedString,
 }
 
 impl Strip {
@@ -236,20 +243,25 @@ impl Strip {
     }
 
     pub(super) fn installing(&mut self, running: Option<&str>, at: Timestamp) {
-        let line = running.map(|source| format!("Waiting to install {}", install_name(source)));
-        if self.install.as_deref() == line.as_deref() {
+        let next = running.map(|source| Install {
+            line: format!("Waiting to install {}", install_name(source)).into(),
+            source: source.into(),
+        });
+        if self.install.as_ref().map(|install| &install.line)
+            == next.as_ref().map(|install| &install.line)
+        {
             return;
         }
-        match (self.install.as_deref(), line) {
+        match (self.install.take(), next) {
             (Some(done), None) => {
                 let name = done
+                    .line
                     .strip_prefix("Waiting to install ")
-                    .unwrap_or(done)
+                    .unwrap_or(done.line.as_ref())
                     .to_owned();
-                self.install = None;
                 self.push(Subject::Named(name), What::Installed, at);
             }
-            (_, line) => self.install = line.map(SharedString::from),
+            (_, next) => self.install = next,
         }
     }
 
@@ -291,13 +303,16 @@ fn end_row(old: &What, new: &What) -> Option<What> {
 }
 
 fn install_name(source: &str) -> &str {
+    if source.starts_with("git:") {
+        return "a plugin";
+    }
     let path = std::path::Path::new(source);
-    if path.is_absolute() {
-        path.file_name()
+    match path.components().count() {
+        0 | 1 => source,
+        _ => path
+            .file_name()
             .and_then(|name| name.to_str())
-            .unwrap_or(source)
-    } else {
-        source
+            .unwrap_or("a plugin"),
     }
 }
 
@@ -405,10 +420,6 @@ impl Kagan {
             1 => Some("1 working".into()),
             count => Some(format!("{count} working").into()),
         };
-        // The door is the count, so the log closes with it rather than float on nothing.
-        if summary.is_none() {
-            self.activity.open = false;
-        }
         let open = self.activity.open();
         let prefs = self.prefs.read(cx);
         let mut plugins: Vec<StatusItem> = if prefs.loaded && prefs.plugin_status {
@@ -425,7 +436,8 @@ impl Kagan {
         let pending = window
             .pending_input_keystrokes()
             .map_or_default(<[gpui_kit::Keystroke]>::to_vec);
-        let anything = summary.is_some()
+        let anything = open
+            || summary.is_some()
             || !plugins.is_empty()
             || self.activity.update.is_some()
             || self.activity.install.is_some()
@@ -457,3 +469,6 @@ impl Kagan {
 #[cfg(test)]
 #[path = "activity/tests.rs"]
 mod tests;
+
+// A source that is a path names itself as "a plugin": a path is data, not a word the foot can read,
+// and the whole path is kept for the tooltip.

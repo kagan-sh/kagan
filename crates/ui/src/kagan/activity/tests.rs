@@ -181,13 +181,35 @@ fn a_repeated_install_line_is_written_once_and_its_end_names_the_plugin(
     strip.installing(Some("/tmp/work/demo"), Timestamp(1));
     strip.installing(Some("/tmp/work/demo"), Timestamp(2));
     assert_eq!(
-        strip.install.as_deref(),
+        strip.install.as_ref().map(|install| install.line.as_str()),
         Some("Waiting to install demo"),
         "the strip names the plugin, never the raw path"
     );
     strip.installing(None, Timestamp(3));
     assert_eq!(titles(&strip), ["Installed"]);
     assert_eq!(strip.entries[0].title(), "demo");
+}
+
+#[gpui_kit::test]
+fn an_install_from_a_path_reads_as_a_plugin_and_keeps_the_path_in_the_hint(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    let mut strip = strip(cx);
+    let path = "/Users/me/.kagan/worktrees/kagan/review-night-sky/plugin";
+    strip.installing(Some(path), Timestamp(1));
+    let install = strip.install.as_ref().expect("an install runs");
+    assert_eq!(install.line.as_ref(), "Waiting to install plugin");
+    assert_eq!(install.source.as_ref(), path);
+    strip.installing(Some("demo"), Timestamp(2));
+    let install = strip.install.as_ref().expect("an install runs");
+    assert_eq!(install.line.as_ref(), "Waiting to install demo");
+    assert_eq!(install.source.as_ref(), "demo");
+    strip.installing(
+        Some("git:https://example.com/team/plugin@main"),
+        Timestamp(3),
+    );
+    let install = strip.install.as_ref().expect("an install runs");
+    assert_eq!(install.line.as_ref(), "Waiting to install a plugin");
 }
 
 #[gpui_kit::test]
@@ -218,11 +240,12 @@ fn the_time_reads_as_it_ages() {
 }
 
 #[test]
-fn a_folder_source_names_its_own_folder() {
+fn a_source_names_a_word_never_a_path() {
     assert_eq!(install_name("/tmp/work/demo"), "demo");
     assert_eq!(install_name("demo"), "demo");
     assert_eq!(
         install_name("git:https://example.com/acme/demo@main"),
-        "git:https://example.com/acme/demo@main"
+        "a plugin",
+        "a git address is not a word; the whole source goes in the tooltip"
     );
 }
