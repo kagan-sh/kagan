@@ -17,6 +17,8 @@ pub(crate) mod fixed {
     pub(crate) const CHILD_INDENT: f32 = 24.;
     /// A tab bar or the terminal strip.
     pub(crate) const BAR_HEIGHT: f32 = 36.;
+    /// One row of the keyboard's list of keys.
+    pub(crate) const KEY_ROW: f32 = 36.;
     /// The left inset the macOS traffic lights need.
     pub(crate) const TRAFFIC_LIGHT_INSET: f32 = 80.;
     /// The sky around the lifted page's top, right and bottom edges, and between it and the list.
@@ -49,6 +51,8 @@ pub(crate) mod fixed {
     pub(crate) const LEDGER_MAX: f32 = 360.;
     /// A field or a button in a form.
     pub(crate) const FORM_CONTROL_HEIGHT: f32 = 32.;
+    /// One 24-point control's slot at a row's end, such as its `…`.
+    pub(crate) const ICON_SLOT: f32 = 24.;
     /// One state mark's slot in a row.
     pub(crate) const MARK_SLOT: f32 = 16.;
     /// The narrowest a theme tile may be before the grid wraps: four fit the settings row.

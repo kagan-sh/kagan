@@ -71,6 +71,11 @@ fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
         "design-meridian-ledger",
         "design-diamond-yours",
         "design-diamond-agent",
+        "design-keycap-single",
+        "design-keycap-chord",
+        "design-keycap-unset",
+        "design-keycap-waiting",
+        "design-keycap-focused",
         "design-choice-row",
         "design-choice-rest",
         "design-choice-tile",
@@ -136,6 +141,31 @@ fn the_gallery_names_the_three_note_tones(cx: &mut TestAppContext) {
     ] {
         assert_eq!(label(cx, window, id), tone, "{id} does not say its tone");
     }
+}
+
+// A keycap is 24 points high and at least 28 wide; the keys of one chord sit 4 points apart.
+#[gpui_kit::test]
+fn a_keycap_is_24_high_and_a_chord_is_two_caps_4_apart(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    for id in [
+        "design-keycap-single-key",
+        "design-keycap-chord-0",
+        "design-keycap-chord-1",
+        "design-keycap-unset-key",
+        "design-keycap-waiting-0",
+        "design-keycap-waiting-1",
+    ] {
+        let cap = bounds(cx, window, id).unwrap_or_else(|| panic!("{id} did not draw"));
+        assert_eq!(cap.size.height, px(24.), "{id} is not 24 high");
+        assert!(cap.size.width >= px(28.), "{id} is under 28 wide");
+    }
+    let first = bounds(cx, window, "design-keycap-chord-0").expect("the first cap");
+    let second = bounds(cx, window, "design-keycap-chord-1").expect("the second cap");
+    assert_eq!(
+        f32::from(second.origin.x - (first.origin.x + first.size.width)),
+        4.,
+        "the second cap is not 4 points after the first"
+    );
 }
 
 #[gpui_kit::test]
