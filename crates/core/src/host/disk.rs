@@ -25,7 +25,7 @@ fn platform(path: &Path) -> Option<u64> {
     let called = unsafe {
         GetDiskFreeSpaceExW(
             wide.as_ptr(),
-            &mut free,
+            &raw mut free,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
         )
