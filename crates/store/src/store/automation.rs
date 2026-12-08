@@ -139,14 +139,14 @@ impl super::Store {
     }
 
     pub fn record_automation_run(
-        &self,
+        &mut self,
         id: &AutomationId,
         thread_id: &ThreadId,
         at: Timestamp,
         next_at: Option<Timestamp>,
         kind: RunKind,
     ) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = self.conn.transaction()?;
         let changed = if kind == RunKind::Manual {
             tx.execute(
                 "UPDATE automations SET last_error = NULL WHERE id = ?1",

@@ -252,7 +252,7 @@ async fn remove_worktrees(
 }
 
 pub(crate) fn reorder(
-    store: &kg_store::Store,
+    store: &mut kg_store::Store,
     id: &ProjectId,
     before: Option<&ProjectId>,
 ) -> kg_store::Result<kg_domain::OpResult> {
