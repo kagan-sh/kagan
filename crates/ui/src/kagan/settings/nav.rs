@@ -1,6 +1,5 @@
 use gpui_kit::Focusable as _;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::input::Input;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -99,10 +98,6 @@ pub(super) fn entries(kagan: &Kagan, groups: &[Group], cx: &App) -> Vec<Entry> {
     }
     let mut out = Vec::new();
     for group in groups {
-        let section_label = listed
-            .iter()
-            .find(|item| item.section == group.section)
-            .map_or_default(|item| item.label.clone());
         // The position among this section's groups; settings_activate adds the Questions block.
         let at = groups
             .iter()
@@ -118,19 +113,64 @@ pub(super) fn entries(kagan: &Kagan, groups: &[Group], cx: &App) -> Vec<Entry> {
             } else {
                 row.title.clone()
             };
-            if hit && !title.is_empty() {
-                out.push(Entry::Result {
-                    section: group.section.clone(),
-                    group: group.key.clone(),
-                    row: row.id.clone(),
-                    at,
-                    title,
-                    section_label: section_label.clone(),
-                });
+            if !hit || title.is_empty() {
+                continue;
             }
+            // A shortcut lives on the Keyboard page, but its action lives on the page that draws
+            // the control. The result names that page so the two agree.
+            let target = page_of(&row.id, groups).unwrap_or_else(|| Target {
+                section: group.section.clone(),
+                group: group.key.clone(),
+                row: row.id.clone(),
+                at,
+            });
+            let section_label = listed
+                .iter()
+                .find(|item| item.section == target.section)
+                .map_or_default(|item| item.label.clone());
+            out.push(Entry::Result {
+                section: target.section,
+                group: target.group,
+                row: target.row,
+                at: target.at,
+                title,
+                section_label,
+            });
         }
     }
     out
+}
+
+// Where a settings command's shortcut row opens: the page that draws its control, the group and
+// row to mark there, and the group's position in the page.
+struct Target {
+    section: Category,
+    group: SharedString,
+    row: SharedString,
+    at: usize,
+}
+
+// `New theme…` is an Appearance action, not a Keyboard one.
+fn page_of(row: &str, groups: &[Group]) -> Option<Target> {
+    let (section, group, marked) = match row {
+        "setting-row-NewTheme" | "setting-row-OpenThemes" => {
+            (Category::Appearance, "appearance", "setting-row-theme")
+        }
+        "setting-row-CheckForUpdates" => {
+            (Category::Updates, "this-copy", "setting-row-update-version")
+        }
+        _ => return None,
+    };
+    let at = groups
+        .iter()
+        .filter(|item| item.section == section)
+        .position(|item| item.key == group)?;
+    Some(Target {
+        section,
+        group: SharedString::from(group),
+        row: SharedString::from(marked),
+        at,
+    })
 }
 
 // The chosen section stays stored while its plugin is away, so it returns after a reload.
@@ -140,6 +180,27 @@ pub(super) fn shown(section: &Category, cx: &App) -> Category {
     } else {
         Category::default()
     }
+}
+
+// The section the content column shows: the covered one, or, while a search has results, the page
+// of the result the list has highlighted.
+pub(super) fn preview(kagan: &Kagan, entries: &[Entry], cx: &App) -> Category {
+    if kagan.settings.query.read(cx).value().trim().is_empty() {
+        return shown(&kagan.settings.section, cx);
+    }
+    let index = kagan.settings.cursor.min(entries.len().saturating_sub(1));
+    match entries.get(index) {
+        Some(Entry::Category(item)) => shown(&item.section, cx),
+        Some(Entry::Result { section, .. }) => shown(section, cx),
+        None => shown(&kagan.settings.section, cx),
+    }
+}
+
+pub(super) fn label_of(section: &Category, cx: &App) -> SharedString {
+    listed(cx)
+        .into_iter()
+        .find(|item| item.section == *section)
+        .map_or_default(|item| item.label)
 }
 
 pub(super) fn section_position(section: &Category, cx: &App) -> usize {
@@ -183,10 +244,11 @@ impl Kagan {
             } => {
                 self.select_section(section, window, cx);
                 self.settings.marked = Some(row);
-                // Questions, when it is shown, is child 0 of the content column.
+                // Questions, when it is shown, is child 0 of the content column; the section
+                // heading is always next, and the groups follow it.
                 let questions =
                     usize::from(Workspace::global(cx).read(cx).approvals().next().is_some());
-                let at = at + questions;
+                let at = at + questions + 1;
                 let kagan = cx.entity();
                 window.defer(cx, move |_, cx| {
                     kagan.update(cx, |this, cx| {
@@ -314,12 +376,13 @@ pub(super) fn sidebar(
                         this.settings_activate(entry, window, cx);
                     }
                 }))
-                .child(
-                    div()
-                        .id("settings-search")
-                        .ui_observe_as(Facts::input("Search settings", &kagan.settings.query, cx))
-                        .child(Input::new(&kagan.settings.query)),
-                )
+                .child(crate::design::search_field(
+                    "settings-search",
+                    "Search settings",
+                    &kagan.settings.query,
+                    window,
+                    cx,
+                ))
                 .child(list),
         )
         .into_any_element()

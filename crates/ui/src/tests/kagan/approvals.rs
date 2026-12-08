@@ -6,7 +6,8 @@ use kg_domain::{ApprovalDetail, InteractionOption, Op, OpError, OpResult, UI_PER
 use crate::kagan::AddProject;
 
 use super::{
-    click, focused_of, hint_of, open, run_shell, show_panels, thread_record, value_of, wait_until,
+    click, focused_of, hint_of, open, run_shell, show_panels, shows, thread_record, value_of,
+    wait_until,
 };
 
 #[gpui_kit::test]
@@ -283,6 +284,61 @@ fn an_approval_card_shows_its_parts_and_cancels(cx: &mut TestAppContext) {
     assert_eq!(
         cx.foreground_executor().block_test(asked).unwrap(),
         "decline"
+    );
+}
+
+// A card lists five powers as one line each, then counts the rest; the whole set stays in the tip.
+#[gpui_kit::test]
+fn an_approval_lists_five_powers_then_counts_the_rest(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let options = vec![InteractionOption {
+        id: InteractionOption::DECLINE.into(),
+        label: "Cancel".into(),
+        description: None,
+        role: Some(kg_domain::OptionRole::Safe),
+    }];
+    let powers: Vec<String> = (0..7).map(|n| format!("does the thing {n}")).collect();
+    let detail = ApprovalDetail {
+        source: None,
+        path: None,
+        powers: powers.clone(),
+        caution: None,
+    };
+    let _asked = cx.update(|cx| {
+        Workspace::ask_for_person_detail(
+            None,
+            None,
+            "Install demo 0.1.0?".into(),
+            Some(detail),
+            options,
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let id = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .approvals()
+            .next()
+            .expect("approval waiting")
+            .id
+            .0
+            .clone()
+    });
+    for (n, power) in powers.iter().take(5).enumerate() {
+        assert_eq!(
+            value_of(cx, window, &format!("approval-power-{n}-{id}")).as_deref(),
+            Some(power.as_str())
+        );
+    }
+    assert!(!shows(cx, window, &format!("approval-power-5-{id}")));
+    assert_eq!(
+        value_of(cx, window, &format!("approval-powers-more-{id}")).as_deref(),
+        Some("2 more")
+    );
+    assert_eq!(
+        hint_of(cx, window, &format!("approval-powers-more-{id}")).as_deref(),
+        Some("does the thing 5 does the thing 6")
     );
 }
 

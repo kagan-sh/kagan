@@ -1,11 +1,8 @@
 use crate::design::choice::ChoiceExt as _;
 use crate::theme::{SpaceStep, TypeScale as _, space};
-use gpui_kit::Focusable as _;
 use gpui_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::FocusableExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -19,17 +16,18 @@ use kg_domain::{Program, ProgramSource};
 use super::list::{Version, version_of};
 use super::mark::program_mark;
 use super::saved;
-use super::{COLUMNS, CONTEXT, CUSTOM_CONTEXT, GRID_CONTEXT, Mode, Picker, Programs};
+use super::{
+    COLUMNS, CONTEXT, CUSTOM_CONTEXT, GRID_CONTEXT, Mode, Picker, Programs, VISIBLE_CARDS,
+};
 use super::{CloseCustomCommand, RetryPrograms};
 use crate::kagan::controls::program_key;
-use crate::kagan::controls::{CONTROL_HEIGHT, control, dispatch, hint, reported};
+use crate::kagan::controls::{control, dispatch, hint, reported};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 // A card is this tall: the mark on the left, the name and its caption.
 const CARD_HEIGHT: f32 = 56.;
 const RING: f32 = 2.;
-const VISIBLE_ROWS: usize = 3;
 #[derive(IntoElement)]
 struct ProgramCard {
     program: Program,
@@ -108,7 +106,9 @@ impl RenderOnce for ProgramCard {
         let key = program_key(&self.program);
         let label = self.program.label.clone();
         let caption = match self.program.source {
-            ProgramSource::Known => Some((format!("program-version-{key}"), version)),
+            ProgramSource::Known => {
+                version.map(|version| (format!("program-version-{key}"), version))
+            }
             ProgramSource::Shell | ProgramSource::Saved => Some((
                 format!("program-command-{key}"),
                 self.program.command.clone(),
@@ -251,11 +251,7 @@ impl Picker {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let matches = self.cards.search.matches.len();
-        let count = count_text(
-            matches,
-            matches.saturating_sub(self.rows() * self.cards.columns),
-        );
+        let count = count_text(self.cards.search.matches.len());
         h_flex()
             .w_full()
             .h(px(24.))
@@ -284,23 +280,40 @@ impl Picker {
             .into_any_element()
     }
 
-    // The custom command's fields sit under the grid, so its grid folds to one row of cards.
-    fn rows(&self) -> usize {
+    // The custom command needs its own fields in view, so it draws one row of cards; every other
+    // list draws six and offers the rest.
+    fn visible(&self) -> usize {
+        let total = self.cards.search.matches.len();
         if self.mode == Mode::Custom {
-            1
+            total.min(self.cards.columns.max(1))
+        } else if self.expanded {
+            total
         } else {
-            VISIBLE_ROWS
+            total.min(VISIBLE_CARDS)
         }
+    }
+
+    // The cards the grid holds back, after Show all and while the custom command folds the grid.
+    fn more(&self) -> usize {
+        if self.mode != Mode::Catalog || self.expanded {
+            return 0;
+        }
+        self.cards
+            .search
+            .matches
+            .len()
+            .saturating_sub(VISIBLE_CARDS)
     }
 
     fn grid(&self, focused: bool, cx: &mut Context<Self>) -> AnyElement {
         let gap = space(SpaceStep::Md, cx);
-        let rows = self.rows();
+        let columns = self.cards.columns.clamp(1, usize::from(COLUMNS));
+        let shown = self.visible();
+        let rows = shown.div_ceil(columns).max(1);
         let rows_drawn = f32::from(u16::try_from(rows).unwrap_or(1));
         let height = rows_drawn * CARD_HEIGHT + (rows_drawn - 1.) * gap;
         let picker: WeakEntity<Picker> = cx.weak_entity();
         let cards = &self.cards;
-        let columns = self.cards.columns.clamp(1, usize::from(COLUMNS));
         let mut grid = div()
             .id("program-list")
             .key_context(GRID_CONTEXT)
@@ -322,7 +335,7 @@ impl Picker {
             .py(px(RING))
             .my(px(-RING))
             .max_h(px(height + 2. * RING));
-        for (index, program) in cards.search.matches.iter().enumerate() {
+        for (index, program) in cards.search.matches.iter().take(shown).enumerate() {
             grid = grid.child(ProgramCard {
                 program: program.clone(),
                 selected: cards.search.cursor == index && self.mode == Mode::Catalog,
@@ -403,31 +416,17 @@ impl Render for Picker {
                 this.confirm(cx);
             }))
             .child(self.label_row(custom, muted, window, cx))
-            .child(
-                control(
-                    "program-search",
-                    Facts::input("Search programs", &self.search, cx),
-                    Input::new(&self.search)
-                        // One ring: the field's own border in the focus token, inside its bounds, so
-                        // no parent clips it. The outer ring doubled it.
-                        .focus_ring(false)
-                        .prefix(
-                            Icon::new(gpui_kit::assets::IconName::Search)
-                                .with_size(px(14.))
-                                .text_color(muted),
-                        )
-                        .border_color(super::list::focus_border(
-                            self.search.focus_handle(cx).is_focused(window),
-                            cx,
-                        ))
-                        .text_size(gpui_kit::px(crate::theme::type_body(cx)))
-                        .min_h(px(CONTROL_HEIGHT))
-                        .small(),
-                )
-                .flex()
-                .h(px(CONTROL_HEIGHT)),
-            )
+            .child(crate::design::search_field(
+                "program-search",
+                "Search programs",
+                &self.search,
+                window,
+                cx,
+            ))
             .child(body)
+            .when(self.more() > 0, |this| {
+                this.child(show_all(self.cards.search.matches.len(), window, cx))
+            })
             .when_some(reason, |this, reason| {
                 this.child(hint("program-reason", reason, muted, cx))
             })
@@ -438,17 +437,37 @@ impl Render for Picker {
     }
 }
 
-fn count_text(count: usize, more: usize) -> String {
-    let programs = if count == 1 {
+fn count_text(count: usize) -> String {
+    if count == 1 {
         "1 program".to_owned()
     } else {
         format!("{count} programs")
-    };
-    if more == 0 {
-        programs
-    } else {
-        format!("{programs} · {more} more")
     }
+}
+
+// The ghost door under the six cards: it expands this grid where it is, so the form's own scroll
+// takes the rest of the list.
+fn show_all(count: usize, window: &mut Window, cx: &mut Context<Picker>) -> AnyElement {
+    let label = format!("Show all {count}");
+    let focus = crate::kagan::tab_stop(window, cx, "program-show-all-focus");
+    reported(
+        "program-show-all",
+        Facts {
+            focus: Some(focus.clone()),
+            ..Facts::button(label.clone())
+        },
+        Button::new("program-show-all-button")
+            .small()
+            .ghost()
+            .label(label)
+            .track_focus(&focus)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.expanded = true;
+                cx.notify();
+            })),
+    )
+    .self_start()
+    .into_any_element()
 }
 
 fn empty_programs(query: &str) -> String {

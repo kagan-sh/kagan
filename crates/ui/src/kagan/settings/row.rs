@@ -15,6 +15,8 @@ pub(super) struct Row {
     /// Words the search matches besides the title and note, such as a shortcut's keys.
     pub(super) keywords: SharedString,
     pub(super) note_content: Option<AnyElement>,
+    /// Doors on the row's title line, at its right, such as the theme's two actions.
+    pub(super) title_actions: Option<AnyElement>,
     /// A mark that stands before the title, such as a plugin's.
     pub(super) mark: Option<AnyElement>,
     pub(super) control: AnyElement,
@@ -40,6 +42,7 @@ pub(super) fn row(id: &str, title: &str, note: &str, control: AnyElement) -> Row
         note: note.to_owned().into(),
         keywords: SharedString::default(),
         note_content: None,
+        title_actions: None,
         mark: None,
         control,
         wide: false,

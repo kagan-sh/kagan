@@ -1,10 +1,10 @@
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Styled as _, Subscription, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Subscription, Window,
+    px,
 };
 use kg_core::Workspace;
 use kg_domain::{EnvironmentSpec, Op, OpResult, ProgramOp, ProjectId, Run, ThreadOp};
@@ -12,7 +12,6 @@ use kg_domain::{EnvironmentSpec, Op, OpResult, ProgramOp, ProjectId, Run, Thread
 use super::{NO_AGENT, follow_prompt};
 use crate::kagan::Kagan;
 use crate::kagan::controls::CONTROL_HEIGHT;
-use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -91,34 +90,34 @@ impl Kagan {
     }
 
     // The ask's field and the line under it that says Build did nothing yet.
-    pub(super) fn plugin_ask(&self, ask: &Ask, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn plugin_ask(
+        &self,
+        ask: &Ask,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let value = ask.text.read(cx).value().to_string();
-        v_flex()
-            .w_full()
-            .gap(px(space(SpaceStep::Sm, cx)))
-            .child(
-                div()
-                    .id("plugin-ask")
-                    .ui_observe_as(Facts {
-                        role: gpui_kit::Role::TextInput,
-                        value: Some(value.into()),
-                        focus: Some(ask.focus.clone()),
-                        hint: Some(ASK.into()),
-                        ..Facts::button(ASK)
-                    })
-                    .w_full()
-                    // The kit sizes a multi-line field to its rows and padding, so the form's
-                    // one-row height comes from its minimum.
-                    .child(Textarea::new(&ask.text).small().min_h(px(CONTROL_HEIGHT))),
-            )
-            .children(self.start.ask_note.map(|note| {
-                div()
-                    .id("plugin-ask-note")
-                    .type_caption(cx)
-                    .text_color(cx.theme().danger)
-                    .ui_observe_as(Facts::label("Note", note))
-                    .child(note)
-            }))
+        let mut field = crate::design::Field::new("plugin-ask")
+            .facts(Facts {
+                role: gpui_kit::Role::TextInput,
+                value: Some(value.into()),
+                focus: Some(ask.focus.clone()),
+                hint: Some(ASK.into()),
+                ..Facts::button(ASK)
+            })
+            .focused(ask.focus.is_focused(window));
+        if let Some(note) = self.start.ask_note {
+            field = field.note(crate::design::FieldNote::Error(note.into()));
+        }
+        field.render(
+            // The kit sizes a multi-line field to its rows and padding, so the form's one-row
+            // height comes from its minimum.
+            Textarea::new(&ask.text)
+                .bordered(false)
+                .small()
+                .min_h(px(CONTROL_HEIGHT)),
+            cx,
+        )
     }
 
     // Where Build plugin leaves the first line, said beside the action that will leave it.

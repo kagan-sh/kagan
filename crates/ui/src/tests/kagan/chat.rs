@@ -1162,6 +1162,12 @@ fn the_approval_card_answers_through_the_question(cx: &mut TestAppContext) {
     let (window, _data) = show_approval(cx, ToolKind::Execute, permission_options(), None);
     wait_until(cx, |cx| shows(cx, window, "answer-chat-pn_1-allow-once"));
     wait_until(cx, |cx| shows(cx, window, "answer-chat-pn_1-reject-once"));
+    assert_eq!(
+        label(cx, window, "answer-chat-pn_1-allow-once"),
+        "Allow once",
+        "the answer's button has no name"
+    );
+    assert_eq!(label(cx, window, "answer-chat-pn_1-reject-once"), "Deny");
     // The card takes the box's place: one thing to do, in one place.
     assert!(!shows(cx, window, "chat-prompt"), "the box steps aside");
     assert!(!shows(cx, window, "chat-box"), "the card replaces the box");
@@ -1183,10 +1189,145 @@ fn the_approval_card_answers_through_the_question(cx: &mut TestAppContext) {
     let name = label(cx, window, "chat-work-1");
     assert!(name.contains("Waiting to run command"), "{name}");
     assert!(!name.contains("Running command"), "{name}");
-    assert!(
-        !shows(cx, window, "chat-approval-runs-pn_1"),
-        "a thread with no folder of its own says nothing about a worktree"
+    // The line says where a command runs, read from the thread rather than guessed.
+    assert_eq!(
+        label(cx, window, "chat-approval-runs-pn_1"),
+        "It runs in the thread's own folder."
     );
+}
+
+#[gpui_kit::test]
+fn the_approval_drawn_in_the_chat_leaves_one_row_in_the_drawer(cx: &mut TestAppContext) {
+    let (window, _data) = show_approval(cx, ToolKind::Execute, permission_options(), None);
+    show_panels(cx, window);
+    let row = "needs-in-chat-pn_1";
+    wait_until(cx, |cx| shows(cx, window, row));
+    assert_eq!(label(cx, window, row), "Waiting in the chat below");
+    assert!(
+        !shows(cx, window, "question-pn_1"),
+        "the same approval is drawn twice"
+    );
+    click(cx, window, row);
+    cx.run_until_parked();
+    assert_eq!(
+        focused_of(cx, window, "answer-chat-pn_1-reject-once"),
+        Some(true),
+        "Enter on the row never reached the card"
+    );
+}
+
+#[gpui_kit::test]
+fn a_new_approval_selects_the_questions_tab(cx: &mut TestAppContext) {
+    let (window, _data) = show_approval(cx, ToolKind::Execute, permission_options(), None);
+    show_panels(cx, window);
+    click(cx, window, "changes-header");
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, "needs-in-chat-pn_1"),
+        "the chosen Changes tab drew the Questions rows"
+    );
+    let thread = ThreadId("thr_chat".into());
+    let asked = cx.update(|cx| {
+        kg_core::Workspace::ask_for_person(
+            Some(&thread),
+            None,
+            "A second command".into(),
+            permission_options(),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let second = pending(cx, &thread)
+        .into_iter()
+        .find(|asked| asked.title == "A second command")
+        .expect("the second permission waits")
+        .id
+        .0;
+    wait_until(cx, |cx| shows(cx, window, "needs-in-chat-queue-pn_1"));
+    assert!(shows(cx, window, "needs-in-chat-pn_1"));
+    assert_eq!(
+        label(cx, window, "needs-in-chat-pn_1"),
+        "Waiting in the chat below",
+        "the drawn approval's row"
+    );
+    let queued = "needs-in-chat-queue-pn_1".to_owned();
+    assert_eq!(label(cx, window, &queued), "1 more waiting");
+    let title = value_of(cx, window, "question-title-chat-pn_1").unwrap_or_default();
+    assert!(title.contains("1 more waiting"), "{title}");
+    // The queued row reaches a card, and the only card drawn is the first approval's.
+    let mut reached = false;
+    for _ in 0..40 {
+        if focused_of(cx, window, &queued) == Some(true) {
+            reached = true;
+            break;
+        }
+        press_key(cx, window, "tab");
+    }
+    assert!(reached, "Tab never reached the queued row");
+    press_key(cx, window, "enter");
+    cx.run_until_parked();
+    assert_eq!(
+        focused_of(cx, window, "answer-chat-pn_1-reject-once"),
+        Some(true),
+        "the queued row's Enter did not focus the card that is drawn"
+    );
+    assert!(!shows(
+        cx,
+        window,
+        &format!("answer-chat-{second}-reject-once")
+    ));
+    drop(asked);
+}
+
+// A queue of three draws one row for the card and one count for the whole queue, never a
+// repeated number.
+#[gpui_kit::test]
+fn a_queue_of_three_approvals_draws_one_count(cx: &mut TestAppContext) {
+    let (window, _data) = show_approval(cx, ToolKind::Execute, permission_options(), None);
+    show_panels(cx, window);
+    let thread = ThreadId("thr_chat".into());
+    let mut asks = Vec::new();
+    for title in ["The second command", "The third command"] {
+        asks.push(cx.update(|cx| {
+            kg_core::Workspace::ask_for_person(
+                Some(&thread),
+                None,
+                title.into(),
+                permission_options(),
+                cx,
+            )
+        }));
+    }
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "needs-in-chat-queue-pn_1"));
+    assert_eq!(
+        label(cx, window, "needs-in-chat-pn_1"),
+        "Waiting in the chat below"
+    );
+    assert_eq!(
+        label(cx, window, "needs-in-chat-queue-pn_1"),
+        "2 more waiting"
+    );
+    let rows: Vec<gpui_kit::SharedString> = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_registry::snapshots(window)
+                .into_iter()
+                .filter_map(|element| match element.path.last() {
+                    Some(ElementId::Name(name))
+                        if name.starts_with("needs-in-chat-")
+                            && !name.ends_with("-title")
+                            && !name.ends_with("-focus") =>
+                    {
+                        Some(element.label.unwrap_or_default())
+                    }
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap();
+    assert_eq!(rows.len(), 2, "the drawer drew {rows:?}");
+    assert_ne!(rows[0], rows[1], "two rows say the same count");
+    drop(asks);
 }
 
 #[gpui_kit::test]
@@ -1222,7 +1363,7 @@ fn two_permissions_name_how_many_wait(cx: &mut TestAppContext) {
         .clone();
     let title = format!("question-title-chat-{}", first.0);
     wait_until(cx, |cx| {
-        value_of(cx, window, &title).is_some_and(|text| text.ends_with("· 1 of 2"))
+        value_of(cx, window, &title).is_some_and(|text| text.ends_with("· 1 more waiting"))
     });
 }
 
@@ -1340,8 +1481,8 @@ fn a_pending_permission_takes_the_place_of_the_box_and_gives_it_back(cx: &mut Te
     );
     assert_eq!(
         focused_of(cx, window, &deny),
-        Some(false),
-        "the card does not take the keyboard from the draft"
+        Some(true),
+        "a new approval gives its card the keyboard on the answer that grants nothing"
     );
 
     // The card answers through its own button, not the Questions pane's copy.
@@ -1699,9 +1840,9 @@ fn pressing_send_copies_no_part_of_the_draft(cx: &mut TestAppContext) {
     cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
 
     let send = bounds_of(cx, window, "chat-send");
-    let strip = bounds_of(cx, window, "activity-strip");
+    let strip = bounds_of(cx, window, "page");
     let start = send.center();
-    let end = point(strip.origin.x + px(20.), strip.origin.y + px(8.));
+    let end = point(strip.origin.x + px(16.), strip.bottom() - px(16.));
     press(cx, window, start, 1, Modifiers::default());
     drag_to(cx, window, end);
     release(cx, window, end, 1, Modifiers::default());
@@ -1812,7 +1953,7 @@ fn a_command_copies_before_its_output(cx: &mut TestAppContext) {
 // The release ends the gesture, not the panel's hitbox: dragged past the transcript and let go
 // over the activity strip, the words still copy.
 #[gpui_kit::test]
-fn a_transcript_drag_released_over_the_activity_strip_copies_it(cx: &mut TestAppContext) {
+fn a_transcript_drag_released_over_the_list_copies_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(
         cx,
         vec![
@@ -1834,9 +1975,9 @@ fn a_transcript_drag_released_over_the_activity_strip_copies_it(cx: &mut TestApp
     cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
 
     let from = bounds_of(cx, window, "chat-terminal-1");
-    let strip = bounds_of(cx, window, "activity-strip");
+    let strip = bounds_of(cx, window, "page");
     let start = point(from.origin.x + px(10.), from.origin.y + px(6.));
-    let end = point(strip.origin.x + px(20.), strip.origin.y + px(8.));
+    let end = point(strip.origin.x + px(16.), strip.bottom() - px(16.));
     press(cx, window, start, 1, Modifiers::default());
     drag_to(cx, window, end);
     release(cx, window, end, 1, Modifiers::default());
@@ -1873,7 +2014,7 @@ fn a_transcript_drag_released_over_the_prompt_box_copies_it(cx: &mut TestAppCont
 
 // The box's own selection survives a release past its edge, over the activity strip.
 #[gpui_kit::test]
-fn a_draft_drag_released_over_the_activity_strip_copies_it(cx: &mut TestAppContext) {
+fn a_draft_drag_released_over_the_list_copies_it(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let id = seed_running_thread(data.path(), Vec::new());
     reveal(cx, window, &id);
@@ -1886,9 +2027,9 @@ fn a_draft_drag_released_over_the_activity_strip_copies_it(cx: &mut TestAppConte
     cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
 
     let from = bounds_of(cx, window, "chat-prompt");
-    let strip = bounds_of(cx, window, "activity-strip");
+    let strip = bounds_of(cx, window, "page");
     let start = point(from.origin.x + px(2.), from.origin.y + px(8.));
-    let end = point(strip.origin.x + px(20.), strip.origin.y + px(8.));
+    let end = point(strip.origin.x + px(16.), strip.bottom() - px(16.));
     press(cx, window, start, 1, Modifiers::default());
     drag_to(cx, window, end);
     release(cx, window, end, 1, Modifiers::default());
