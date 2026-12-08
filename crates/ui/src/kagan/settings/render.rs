@@ -1,5 +1,6 @@
 use crate::theme::TypeScale as _;
 
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ElementId, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -114,6 +115,82 @@ fn row_text(
         .into_any_element()
 }
 
+// A key row: one fixed line at 36 points, its note under it, and its menu at the right end,
+// drawn on hover or while the row has the keyboard.
+fn key_line(mut row: row::Row, last: bool, line: Hsla, cx: &App) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let note = row.note_content.take().or_else(|| {
+        (!row.note.is_empty()).then(|| {
+            div()
+                .id(ElementId::Name(format!("{}-note", row.id).into()))
+                .ui_container()
+                .aria_label(row.note.clone())
+                .type_caption(cx)
+                .text_color(muted)
+                .child(row.note.clone())
+                .into_any_element()
+        })
+    });
+    // The slot stays whether or not the row draws its menu, so the keys never shift; the button
+    // inside it shows while the row is used.
+    let slot = div()
+        .w(px(crate::theme::fixed::ICON_SLOT))
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_end()
+        .children(row.trailing.take());
+    let marked = row.marked;
+    // The line is the row: one fixed 36 points, the height every key row shares. Its note sits
+    // under it, outside the line, so a sentence never changes the row's height.
+    div()
+        .px(px(space(SpaceStep::Lg, cx)))
+        .when(!last, |item| item.border_b_1().border_color(line))
+        .when(marked, |item| item.bg(cx.theme().secondary))
+        .child(
+            h_flex()
+                .id(row.id.clone())
+                .ui_observe_as(Facts {
+                    role: gpui_kit::Role::Group,
+                    name: row.title.clone(),
+                    value: None,
+                    disabled: false,
+                    selected: marked.then_some(true),
+                    focus: None,
+                    hint: None,
+                })
+                .aria_label(row.title.clone())
+                .h(px(crate::theme::fixed::KEY_ROW))
+                .items_center()
+                .gap(px(space(SpaceStep::Lg, cx)))
+                .group(super::row::KEY_ROW)
+                .child(
+                    div()
+                        .id(ElementId::Name(format!("{}-title", row.id).into()))
+                        .ui_container()
+                        .flex_1()
+                        .min_w_0()
+                        .text_ellipsis()
+                        .type_body(cx)
+                        .when_some(row.title_tip.take(), |title, tip| {
+                            title.tooltip(move |window, cx| {
+                                Tooltip::new(tip.clone()).build(window, cx)
+                            })
+                        })
+                        .child(row.title.clone()),
+                )
+                .child(row.control)
+                .child(slot),
+        )
+        .children(note.map(|note| {
+            div()
+                .id(ElementId::Name(format!("{}-below", row.id).into()))
+                .pb(px(space(SpaceStep::Sm, cx)))
+                .child(note)
+        }))
+        .into_any_element()
+}
+
 pub(super) fn row_element(
     mut row: row::Row,
     last: bool,
@@ -121,6 +198,9 @@ pub(super) fn row_element(
     muted: Hsla,
     cx: &App,
 ) -> AnyElement {
+    if row.line == row::Line::Key {
+        return key_line(row, last, line, cx);
+    }
     let show_text = !row.bare;
     let alias = row.alias;
     let note = row

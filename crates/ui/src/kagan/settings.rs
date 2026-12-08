@@ -105,6 +105,12 @@ pub(super) struct Prefs {
     pub(super) loaded: bool,
 }
 
+#[derive(Default)]
+pub(super) struct ShortcutFilter {
+    /// Whether the Keyboard page lists only the keys the person changed.
+    pub(super) changed: bool,
+}
+
 pub(super) struct SettingsState {
     pub(super) scroll: ScrollHandle,
     // The row a search result jumped to, until the search or the section changes.
@@ -117,6 +123,10 @@ pub(super) struct SettingsState {
     pub(super) cursor: usize,
     pub(super) query: Entity<InputState>,
     _query_watch: Subscription,
+    /// The Keyboard page's own search, which filters its list in place.
+    pub(super) shortcuts: Entity<InputState>,
+    pub(super) shortcuts_filter: Entity<ShortcutFilter>,
+    _shortcuts_watch: [Subscription; 2],
     pub(super) list: FocusHandle,
     // The whole page: Tab keeps the keyboard inside it.
     pub(super) page: FocusHandle,
@@ -144,8 +154,16 @@ impl SettingsState {
                 cx.notify();
             }
         });
-        let branch_prefix = cx.new(|cx| InputState::new(window, cx).placeholder("feat/"));
+        let shortcuts = cx.new(|cx| InputState::new(window, cx).placeholder("Search shortcuts"));
+        let shortcuts_watch = cx.subscribe(&shortcuts, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        let filter = cx.new(|_| ShortcutFilter::default());
+        let filter_watch = cx.observe(&filter, |_, _, cx| cx.notify());
         // The prefix is saved on Enter or when the field loses focus; a bad one stays unsaved.
+        let branch_prefix = cx.new(|cx| InputState::new(window, cx).placeholder("feat/"));
         let branch_watch = cx.subscribe_in(
             &branch_prefix,
             window,
@@ -198,6 +216,9 @@ impl SettingsState {
             cursor: 0,
             query,
             _query_watch: watch,
+            shortcuts,
+            shortcuts_filter: filter,
+            _shortcuts_watch: [shortcuts_watch, filter_watch],
             list: cx.focus_handle().tab_stop(true),
             page: cx.focus_handle(),
             branch_prefix,
@@ -449,6 +470,9 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
             .child(nav::label_of(&section, cx))
             .into_any_element(),
     );
+    if section == Category::Keyboard {
+        items.push(keyboard::tools(kagan, window, cx));
+    }
     items.extend(
         groups
             .into_iter()

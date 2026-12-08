@@ -10,6 +10,7 @@ pub(crate) mod choice;
 mod diamond;
 mod field;
 mod icon_button;
+pub(crate) mod keycap;
 pub(crate) mod note;
 pub(crate) mod overlay;
 mod page;
@@ -36,6 +37,7 @@ pub(crate) fn display_serif(cx: &gpui_kit::App) -> gpui_kit::Div {
     line
 }
 pub(crate) use icon_button::IconButton;
+pub(crate) use keycap::{Keycap, Ring, keycaps};
 pub(crate) use page::{Empty, PageClose, PageHeader};
 pub(crate) use row::Row;
 pub(crate) use seal::{Glyph, Seal};
