@@ -261,7 +261,7 @@ A thread is one program running in one environment, with a status (`pending`, `i
 
 ## Automation
 
-An automation is a named text, a program line, a time, and a folder, that starts a thread in one project [CONTEXT] [decision 236] [decision 355]. The time is every N whole minutes (1 to 1440), every day or every weekday at a local clock time, a five-field cron expression in local time, or once at a time. Each run starts a thread with the program line and the agent options it names, then sends the text once the program is running. A chat run (`--link acp`) sets the options before the first message, as `kg thread run` does. The automations page says each automation as one sentence — `Every weekday at 09:00 · Claude Code in webapp` — with its last runs as up to seven diamonds at its right: filled for a run that ended fine, hatched for one that failed, hollow for the next [D-almanac]. Opening one shows its sentence as the page, editable in place, the text it sends under it, and its runs as a timeline; it can pause, resume, run now, edit, delete, and open each run's thread. It does not run while kagan is quit.
+An automation is a named text, a program line, a time, and a folder, that starts a thread in one project [CONTEXT] [decision 236] [decision 355]. The time is every N whole minutes (1 to 1440), every day or every weekday at a local clock time, a five-field cron expression in local time, or once at a time. Each run starts a thread with the program line and the agent options it names, then sends the text once the program is running. A chat run (`--link acp`) sets the options before the first message, as `kg thread run` does. The automations page says each automation as one sentence — `Every weekday at 09:00 · Claude Code in webapp` — with its last runs as up to seven diamonds at its right: filled for a run that ended fine, hatched for one that failed, hollow for the next [decision 413]. Opening one shows its sentence as the page, editable in place, the text it sends under it, and its runs as a timeline; it can pause, resume, run now, edit, delete, and open each run's thread. It does not run while kagan is quit.
 
 ### `Add`
 
@@ -300,11 +300,11 @@ An automation is a named text, a program line, a time, and a folder, that starts
 ### `List`
 
 - **Allowed when**: always [book:cli]. One project when a project is set.
-- **Shows**: each automation, its environment and options, and its last ten runs, oldest first. Each run has its thread, its start time and whether it was manual [decision 355]. The window's row is one sentence: the time in the mono face, then `·`, the program and the folder where runs start. At its right, up to seven diamonds say the last runs and the next one, and the row's last-run value says in words how the last run ended: running, waiting, done, stopping or failed. Opening an automation shows its sentence, the text it sends, its runs as a timeline where each mark names its date, how long it ran and its result, and `All runs` lists the last ten with their result and opens each run's thread [D-almanac]. An automation whose last three runs in a row ended in an error says so in its last-run value: `3 runs failed in a row`, or `Paused: 3 runs failed in a row` once it has paused [decision 257].
+- **Shows**: each automation, its environment and options, and its last ten runs, oldest first. Each run has its thread, its start time and whether it was manual [decision 355]. The window's row is one sentence: the time in the mono face, then `·`, the program and the folder where runs start. At its right, up to seven diamonds say the last runs and the next one, and the row's last-run value says in words how the last run ended: running, waiting, done, stopping or failed. Opening an automation shows its sentence, the text it sends, its runs as a timeline where each mark names its date, how long it ran and its result, and `All runs` lists the last ten with their result and opens each run's thread [decision 413]. An automation whose last three runs in a row ended in an error says so in its last-run value: `3 runs failed in a row`, or `Paused: 3 runs failed in a row` once it has paused [decision 257].
 
 ### `Open`
 
-- **Allowed when**: always, and the project named, if any, exists [book:cli]. The page opens with a new automation's sentence waiting for its time, in that project, when one is named and the window is shown, opening the window if it is closed [decision 355] [D-almanac].
+- **Allowed when**: always, and the project named, if any, exists [book:cli]. The page opens with a new automation's sentence waiting for its time, in that project, when one is named and the window is shown, opening the window if it is closed [decision 355] [decision 413].
 - **Changes**: nothing but the page.
 - **Shows**: the automations page [decision 355].
 - **Refused when**: a missing project — `not-found` [op/].
@@ -988,7 +988,7 @@ The macOS menu bar. These shortcuts are not keymap overrides. Quit asks when a p
 ### `SettingsOp::Project`
 
 - **Allowed when**: the id is a live project [op/] [decision 221].
-- **Changes**: shows that project's page, with its environment variables, its default program and its agent rules, opening the window if it is closed [decision 221] [decision 236]. Escape or Close leaves the page [decision 221]. The sidebar's "Project settings…" menu item sends this op. The project's menu also has `Automations…`, which sends `AutomationOp::Open` with the project and opens the automations page with a new automation's empty sentence for it [decision 355] [D-almanac]. There is no section argument and the page no longer shows automations.
+- **Changes**: shows that project's page, with its environment variables, its default program and its agent rules, opening the window if it is closed [decision 221] [decision 236]. Escape or Close leaves the page [decision 221]. The sidebar's "Project settings…" menu item sends this op. The project's menu also has `Automations…`, which sends `AutomationOp::Open` with the project and opens the automations page with a new automation's empty sentence for it [decision 355] [decision 413]. There is no section argument and the page no longer shows automations.
 - **Refused when**: a missing id — `not-found` [op/].
 
 ### `Hide`, `HideOthers`, `ShowAll`
