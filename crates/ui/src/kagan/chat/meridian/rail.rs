@@ -172,9 +172,7 @@ fn bar(
         .ui_observe_as(Facts::label("Message in view", "in view"))
         .absolute()
         .top(px(top))
-        .right(px(fixed::MERIDIAN_INSET
-            - fixed::MERIDIAN_AIM
-            - fixed::MERIDIAN_BAR / 2.))
+        .right(px(fixed::MERIDIAN_INSET - fixed::MERIDIAN_BAR / 2.))
         .h(px(fixed::GAP_TIGHT))
         .w(px(fixed::MERIDIAN_BAR))
         .rounded(px(fixed::GAP_TIGHT / 2.))

@@ -8,7 +8,7 @@ use gpui_kit::{
 use kg_domain::Role;
 
 use super::super::part::MessageMark;
-use super::{ChatView, visible};
+use super::{Card, ChatView, visible};
 use crate::design::{self, Diamond, SpaceStep, TypeScale as _, fixed, radius, space};
 use crate::theme::mono_width;
 use crate::ui_observe::UiObserveExt as _;
@@ -19,18 +19,12 @@ pub(super) fn card(
     chat: &ChatView,
     weak: &WeakEntity<ChatView>,
     active: Option<u64>,
-    width: f32,
-    height: f32,
+    card: Card,
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> Option<AnyElement> {
-    if chat.meridian.open.is_none() || width <= 0. {
-        return None;
-    }
+    chat.meridian.open?;
     let gap = space(SpaceStep::Sm, cx);
-    let inset = space(SpaceStep::Sm, cx);
-    let cap = (height - 2. * inset).min(fixed::LEDGER_MAX);
-    let list_cap = (cap - fixed::FORM_CONTROL_HEIGHT - 3. * gap).max(design::ROW_ONE_LINE);
     let search = design::search_field(
         "chat-ledger-search",
         "Filter messages",
@@ -39,14 +33,14 @@ pub(super) fn card(
         cx,
     );
     Some(
-        design::popover::card("chat-ledger", design::popover::Width::At(width), cx)
+        design::popover::card("chat-ledger", design::popover::Width::At(card.width), cx)
             .absolute()
-            .top(px(inset))
-            .right(px(fixed::MERIDIAN_AIM + fixed::MERIDIAN_BAND + gap))
-            .max_h(px(cap))
+            .top(px(card.top))
+            .right(px(card.right))
+            .max_h(px(card.height))
             .ui_observe_as(Facts::label("Message ledger", "open"))
             .child(search)
-            .child(list(chat, weak, active, list_cap, gap, cx))
+            .child(list(chat, weak, active, card.list, gap, cx))
             .into_any_element(),
     )
 }

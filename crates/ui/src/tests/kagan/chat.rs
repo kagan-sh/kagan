@@ -2644,6 +2644,17 @@ fn a_ledger_row_reads_its_message_and_returns_the_keyboard_to_it(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+fn a_click_on_a_ledger_row_reads_and_closes_like_enter(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
+    click(cx, window, "chat-meridian");
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    click(cx, window, "chat-ledger-row-49");
+    wait_until(cx, |cx| shows(cx, window, "chat-message-49"));
+    wait_until(cx, |cx| !shows(cx, window, "chat-ledger"));
+}
+
+#[gpui_kit::test]
 fn escape_closes_the_ledger_back_to_the_meridian(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
@@ -2912,6 +2923,7 @@ fn a_tick_and_its_target_leave_the_thumb_alone(cx: &mut TestAppContext) {
     let transcript = bounds_of(cx, window, "chat-transcript");
     let tick = bounds_of(cx, window, "chat-meridian-tick-1");
     let band = bounds_of(cx, window, "chat-meridian");
+    let bar = bounds_of(cx, window, "chat-meridian-in-view");
     // The kit's thumb keeps the 12 points nearest the panel edge, so no tick may paint over the
     // thumb's own lane; the tick is 9 points clear of it, the aim band 8.
     assert!(
@@ -2926,6 +2938,10 @@ fn a_tick_and_its_target_leave_the_thumb_alone(cx: &mut TestAppContext) {
         band.size.width >= gpui_kit::px(20.),
         "the target is only {} wide: {band:?}",
         band.size.width
+    );
+    assert!(
+        bar.right() <= transcript.right() - gpui_kit::px(12.),
+        "the in-view bar runs into the thumb's lane: {bar:?}"
     );
 }
 

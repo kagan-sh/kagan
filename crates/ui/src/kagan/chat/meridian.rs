@@ -7,16 +7,16 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, ScrollHandle,
-    Styled as _, Subscription, Task, WeakEntity, Window, div, point, px, size,
+    Styled as _, Subscription, Task, WeakEntity, Window, div, px,
 };
 use kg_domain::Role;
 
 mod ledger;
 mod rail;
 
+use super::ChatView;
 use super::part::MessageMark;
-use super::{ChatView, ROW_INSET, composer};
-use crate::design::{SpaceStep, fixed, space};
+use crate::design::{self, SpaceStep, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 
 // A hover that survives this long is a person looking, not a pointer crossing the margin.
@@ -31,8 +31,8 @@ enum Opened {
 
 /// The meridian's state, kept with its chat: its Tab stop, its filter, and the ledger it opens.
 pub(super) struct Meridian {
-    pub(super) focus: FocusHandle,
-    pub(super) search: Entity<InputState>,
+    focus: FocusHandle,
+    search: Entity<InputState>,
     open: Option<Opened>,
     // The message the keyboard stands on, by its row's event seq.
     selected: Option<u64>,
@@ -85,7 +85,7 @@ impl Meridian {
     }
 
     // Focus draws the ledger, so a Tab to the meridian is also a door to the list.
-    pub(super) fn watch(&mut self, window: &mut Window, cx: &mut Context<ChatView>) {
+    fn watch(&mut self, window: &mut Window, cx: &mut Context<ChatView>) {
         let focus = self.focus.clone();
         let opened = cx.on_focus(&focus, window, |view, _, cx| view.meridian_focused(cx));
         let closed = cx.on_blur(&focus, window, |view, window, cx| {
@@ -256,7 +256,6 @@ impl ChatView {
         let Some(key) = self.meridian.selected else {
             return;
         };
-        self.meridian_close(window, cx);
         self.meridian_jump(key, window, cx);
     }
 
@@ -297,6 +296,7 @@ impl ChatView {
         else {
             return;
         };
+        self.meridian_close(window, cx);
         self.scroller
             .update(cx, |state, cx| state.scroll_to_item(index, cx));
         self.meridian.dismissed = true;
@@ -319,8 +319,21 @@ impl ChatView {
             && position.x <= band_right
             && position.y >= bounds.origin.y
             && position.y <= bounds.bottom();
-        let on_card = self.meridian.open.is_some() && card_rect(bounds, cx).contains(&position);
-        let on = on_band || on_card;
+        let card = card_box(self, bounds.size.height.as_f32(), cx);
+        let card_left = right - px(card.right + card.width);
+        let card_top = bounds.origin.y + px(card.top);
+        let on_card = self.meridian.open.is_some()
+            && position.x >= card_left
+            && position.x <= right - px(card.right)
+            && position.y >= card_top
+            && position.y <= card_top + px(card.height);
+        // The reserved gap between the band and the card stays hot, so crossing it is no flicker.
+        let on_gap = self.meridian.open.is_some()
+            && position.x < band_left
+            && position.x >= right - px(card.right)
+            && position.y >= bounds.origin.y
+            && position.y <= bounds.bottom();
+        let on = on_band || on_card || on_gap;
         if self.meridian.hot == on {
             return;
         }
@@ -393,19 +406,33 @@ fn visible<'a>(chat: &'a ChatView, query: &str) -> Vec<(usize, &'a MessageMark)>
         .collect()
 }
 
-// Where the ledger's card sits, read from the margin's own box. Its right edge is 8 points left of
-// the aim band, so the list never covers the line.
-fn card_rect(bounds: Bounds<Pixels>, cx: &App) -> Bounds<Pixels> {
+// The ledger's card once, for its own paint and for the pointer's hit test: its right edge is a
+// gap left of the aim band, and its height is the list it holds rather than the room it may take.
+#[derive(Clone, Copy)]
+pub(super) struct Card {
+    pub(super) width: f32,
+    pub(super) right: f32,
+    pub(super) top: f32,
+    pub(super) height: f32,
+    pub(super) list: f32,
+}
+
+fn card_box(chat: &ChatView, height: f32, cx: &App) -> Card {
     let pad = space(SpaceStep::Sm, cx);
     let gap = space(SpaceStep::Sm, cx);
-    let reserved = fixed::MERIDIAN_AIM + fixed::MERIDIAN_BAND + gap;
-    let width = (bounds.size.width.as_f32() - reserved).max(0.);
-    let cap = (bounds.size.height.as_f32() - 2. * pad).clamp(0., fixed::LEDGER_MAX);
-    let origin = point(
-        bounds.right() - px(reserved + width),
-        bounds.origin.y + px(pad),
-    );
-    Bounds::new(origin, size(px(width), px(cap)))
+    let query = chat.meridian.search.read(cx).value().to_lowercase();
+    let rows = visible(chat, &query).len().max(1);
+    let rows = u16::try_from(rows).map_or(f32::INFINITY, f32::from);
+    let max = (height - 2. * pad).clamp(0., fixed::LEDGER_MAX);
+    let list = ((max - fixed::FORM_CONTROL_HEIGHT - 3. * gap).max(design::ROW_ONE_LINE))
+        .min(rows * design::ROW_ONE_LINE);
+    Card {
+        width: fixed::LEDGER_WIDTH,
+        right: fixed::MERIDIAN_AIM + fixed::MERIDIAN_BAND + gap,
+        top: pad,
+        height: (2. * pad + fixed::FORM_CONTROL_HEIGHT + gap + list).min(max),
+        list,
+    }
 }
 
 // The person's messages at their row's share of the transcript, merged where the marks would
@@ -458,8 +485,7 @@ pub(super) fn render(
     }
     let active = chat.meridian_active(cx);
     let plots = plot(&chat.transcript.messages, rows, span);
-    let width = ledger_width(chat, cx);
-    let gap = space(SpaceStep::Sm, cx);
+    let card = card_box(chat, height, cx);
     let mut margin = div()
         .id("chat-meridian-margin")
         .ui_container()
@@ -467,25 +493,14 @@ pub(super) fn render(
         .top_0()
         .bottom_0()
         .right_0()
-        .w(px(fixed::MERIDIAN_AIM + fixed::MERIDIAN_BAND + gap + width))
+        .w(px(card.right + card.width))
         .child(rail::pointer(weak));
-    if let Some(card) = ledger::card(chat, weak, active, width, height, window, cx) {
-        margin = margin.child(card);
+    if let Some(element) = ledger::card(chat, weak, active, card, window, cx) {
+        margin = margin.child(element);
     }
     Some(
         margin
             .child(rail::render(chat, weak, &plots, active, span, window, cx))
             .into_any_element(),
     )
-}
-
-fn ledger_width(chat: &ChatView, cx: &App) -> f32 {
-    let column = chat
-        .row_width
-        .map_or(composer::COLUMN, |width| width + 2. * ROW_INSET);
-    let reserved = fixed::MERIDIAN_AIM
-        + fixed::MERIDIAN_BAND
-        + space(SpaceStep::Sm, cx)
-        + space(SpaceStep::Sm, cx);
-    fixed::LEDGER_WIDTH.min((column - reserved).max(0.))
 }

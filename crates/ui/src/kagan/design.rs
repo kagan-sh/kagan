@@ -1211,7 +1211,8 @@ impl Page {
                     .ui_observe_as(Facts::label("Message in view", "in view"))
                     .absolute()
                     .top(relative(0.56))
-                    .right(px(space(design::SpaceStep::Sm, cx)))
+                    .right(px(space(design::SpaceStep::Sm, cx)
+                        - (fixed::MERIDIAN_BAR - fixed::HAIRLINE) / 2.))
                     .w(px(fixed::MERIDIAN_BAR))
                     .h(px(fixed::GAP_TIGHT))
                     .rounded(px(fixed::GAP_TIGHT / 2.))
@@ -1277,8 +1278,8 @@ impl Page {
             h_flex()
                 .items_start()
                 .gap(px(space(design::SpaceStep::Xl, cx)))
-                .child(strip)
-                .child(ledger),
+                .child(ledger)
+                .child(strip),
             cx,
         )
     }
