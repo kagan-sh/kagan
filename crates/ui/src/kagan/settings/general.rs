@@ -1,9 +1,10 @@
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, FocusableExt as _, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, ElementId, IntoElement, ParentElement as _, Role, Styled as _, div, px,
+    App, Context, ElementId, Focusable as _, IntoElement, ParentElement as _, Role, Styled as _,
+    Window, div, px,
 };
 use kg_domain::{NotifyLevel, Op, PreferenceOp};
 use serde_json::json;
@@ -12,7 +13,7 @@ use super::Kagan;
 use super::pages::set_flag;
 use super::row::{Group, Row, group, row, save, switch};
 use crate::kagan::controls::{chosen, control};
-use crate::theme::radius;
+use crate::theme::{SpaceStep, TypeScale as _, radius, space};
 use crate::ui_registry::Facts;
 
 pub(super) fn setup_guide_group(cx: &mut Context<Kagan>) -> Group {
@@ -105,6 +106,75 @@ pub(super) fn general(agent: bool, notify: NotifyLevel, confirm_archive: bool, c
             ),
         ],
     )
+}
+
+pub(super) fn archived_group(kagan: &Kagan, window: &Window, cx: &App) -> Group {
+    let on = kagan.prefs.read(cx).delete_archived;
+    let days = &kagan.settings.archive_days;
+    let typed = days.read(cx).value().trim().to_owned();
+    let days_ok = typed.is_empty()
+        || typed
+            .parse::<u64>()
+            .ok()
+            .and_then(kg_domain::prefs::delete_archived_days)
+            .is_some();
+    let (low, high) = (
+        kg_domain::prefs::DELETE_ARCHIVED_DAYS_MIN,
+        kg_domain::prefs::DELETE_ARCHIVED_DAYS_MAX,
+    );
+    let note = if days_ok {
+        format!(
+            "Kagan checks while it runs: a thread archived longer than this is deleted with its history. A thread in a personal folder stays archived, and its files are kept. From {low} to {high} days."
+        )
+    } else {
+        format!("Not a whole number of days. Use {low} to {high}.")
+    };
+    let field = crate::design::Field::new("delete-archived-days")
+        .facts(Facts::input("Days an archived thread is kept", days, cx))
+        .focused(days.focus_handle(cx).is_focused(window))
+        .render(
+            Input::new(days)
+                .bordered(false)
+                .focus_ring(false)
+                .text_size(px(crate::theme::type_body(cx)))
+                .w(px(crate::design::fixed::NUMBER_FIELD))
+                .min_h(px(crate::design::fixed::FORM_CONTROL_HEIGHT)),
+            cx,
+        );
+    let control = h_flex()
+        .gap(px(space(SpaceStep::Sm, cx)))
+        .items_center()
+        .child(div().w(px(crate::design::fixed::NUMBER_FIELD)).child(field))
+        .child(
+            div()
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child("days"),
+        )
+        .child(switch(
+            "delete-archived",
+            "Delete archived threads",
+            on,
+            |on, _, cx| {
+                set_flag(kg_domain::prefs::DELETE_ARCHIVED, on, cx);
+            },
+        ))
+        .into_any_element();
+    let mut archived = row(
+        "archived-cleanup",
+        "Delete archived threads after",
+        &note,
+        control,
+    );
+    if !days_ok {
+        archived.note_content = Some(
+            div()
+                .text_color(cx.theme().danger)
+                .child(note)
+                .into_any_element(),
+        );
+    }
+    group("archived", "Archived", vec![archived])
 }
 
 pub(super) fn notify_row(level: NotifyLevel, cx: &App) -> Row {

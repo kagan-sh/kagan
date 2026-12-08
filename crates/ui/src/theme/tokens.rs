@@ -41,6 +41,8 @@ pub(crate) mod fixed {
     pub(crate) const MARK_SLOT: f32 = 16.;
     /// The narrowest a theme tile may be before the grid wraps: four fit the settings row.
     pub(crate) const TILE_MIN: f32 = 140.;
+    /// A settings row's number field, such as the days an archived thread is kept.
+    pub(crate) const NUMBER_FIELD: f32 = 48.;
     /// An empty column's mark.
     pub(crate) const EMPTY_MARK: f32 = 40.;
     /// The welcome mark: the kg outline filled with engraved rings.

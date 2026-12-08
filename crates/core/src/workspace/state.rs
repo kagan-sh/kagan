@@ -45,6 +45,11 @@ impl Workspace {
             .map(|thread| thread.read(cx).record().clone())
             .collect()
     }
+    /// Whether the archived delete is removing threads and shrinking the file.
+    #[must_use]
+    pub fn freeing_space(&self) -> bool {
+        self.freeing_space
+    }
     #[must_use]
     pub fn environment(&self, id: &EnvironmentId) -> Option<&Entity<Environment>> {
         self.environments.get(id)
