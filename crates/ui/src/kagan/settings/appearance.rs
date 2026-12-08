@@ -313,7 +313,6 @@ pub(super) fn theme_card(
         .relative()
         .min_w(px(crate::design::fixed::TILE_MIN))
         .flex_basis(px(crate::design::fixed::TILE_MIN))
-        .flex_grow_1()
         .on_hover(move |hovered, _, cx| {
             ThemeState::global(cx).update(cx, |state, cx| {
                 if *hovered {
@@ -357,7 +356,6 @@ pub(super) fn broken_card(id: &str, problem: &str, look: CardLook, cx: &App) -> 
         .id(ElementId::Name(format!("theme-{id}").into()))
         .min_w(px(crate::design::fixed::TILE_MIN))
         .flex_basis(px(crate::design::fixed::TILE_MIN))
-        .flex_grow_1()
         .ui_observe_as(Facts {
             role: Role::Label,
             ..Facts::button(label.clone())

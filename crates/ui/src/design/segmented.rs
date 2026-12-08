@@ -134,6 +134,11 @@ impl Segmented {
             });
         if self.full_width {
             frame = frame.w_full();
+        } else if let Some(width) = widest {
+            // Content width means the row's right end, never the column's.
+            let count = f32::from(u16::try_from(self.segments.len()).unwrap_or(u16::MAX));
+            let gaps = (count - 1.).max(0.) * FRAME_INSET;
+            frame = frame.w(px(count * width + gaps + 2. * FRAME_INSET + 2.));
         }
         for item in self.segments {
             let focus = crate::kagan::tab_stop(window, cx, format!("{}-focus", item.id));
@@ -145,6 +150,7 @@ impl Segmented {
                 cx,
             )
             .w_full()
+            .h_full()
             .px(px(pad))
             .track_focus(&focus)
             .on_click(move |event, window, cx| click(event, window, cx))
@@ -170,6 +176,7 @@ impl Segmented {
             });
             let cell = div()
                 .id(ElementId::Name(item.id.clone()))
+                .h_full()
                 .occlude()
                 .ui_report_as(Facts {
                     role: gpui_kit::Role::RadioButton,
