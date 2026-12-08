@@ -514,7 +514,18 @@ class Harness:
         )
 
     def right_tab(self, element_id: str) -> None:
-        self.app.key("f6")
+        # The terminal's F6 lands on the page header first, so walk until the drawer holds focus.
+        for _ in range(5):
+            self.app.key("f6")
+            focused = self.app.snapshot().focused()
+            if any(
+                "right-sidebar" in entry
+                for element in focused
+                for entry in element.get("path", [])
+            ):
+                break
+        else:
+            raise TaskFailed("F6 never reached the right panel")
         for _ in range(4):
             snap = self.app.snapshot()
             if any(element["id"] == f'Name("{element_id}")' for element in snap.focused()):
@@ -567,9 +578,8 @@ class Harness:
             raise TaskFailed("sending the review left focused=-")
 
     def terminal(self) -> None:
-        # From the change row, F6 walks the sidebar and then the center.
-        self.app.key("f6")
-        self.app.key("f6")
+        # A terminal owns Tab, so its own key is the door the section walk cannot swallow.
+        self.app.key("ctrl-`")
         self.focus("terminal")
         self.app.type("echo keyboard-ok")
         self.app.key("enter")
