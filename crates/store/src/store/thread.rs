@@ -372,12 +372,12 @@ impl super::Store {
     /// Deletes the thread, its lifecycle dependents and all their history, and marks `folders` destroyed in the same
     /// commit. `folders` must be what `personal_folders` returned; if it changed, nothing is deleted. Returns a `Deleted` event per thread and that thread's project, read before the row goes.
     pub fn delete_thread(
-        &self,
+        &mut self,
         id: &ThreadId,
         at: Timestamp,
         folders: &[EnvironmentId],
     ) -> Result<Vec<(Event, ProjectId)>> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = self.conn.transaction()?;
         let owned = owned_threads(&tx, id)?;
         if owned.is_empty() {
             return Err(not_found("thread", id));

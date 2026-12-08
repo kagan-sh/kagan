@@ -20,13 +20,13 @@ pub struct ScreenRow {
 impl super::Store {
     /// Writes the screen only when `started_seq` is still that thread's latest `Started` event.
     /// A delayed snapshot from an older run returns `Ok(false)` and changes nothing.
-    pub fn put_screen(&self, row: &ScreenRow) -> Result<bool> {
+    pub fn put_screen(&mut self, row: &ScreenRow) -> Result<bool> {
         if !screen_in_bounds(row.cols, row.rows, row.replay.len(), row.screen_kept) {
             return Err(Error::Conflict(
                 "the screen snapshot is outside the geometry or the 4 MiB bound".into(),
             ));
         }
-        let transaction = self.conn.unchecked_transaction()?;
+        let transaction = self.conn.transaction()?;
         let latest: Option<u64> = transaction.query_row(
             &format!("SELECT {}", super::latest_start("?1")),
             [Text(&row.thread_id)],

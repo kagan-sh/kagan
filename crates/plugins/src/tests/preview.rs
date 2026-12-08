@@ -54,9 +54,13 @@ fn host_of(cx: &mut TestAppContext) -> Entity<PluginHost> {
     cx.read(|cx| cx.global::<PluginHostGlobal>().0.clone())
 }
 
-// Waits five seconds of test time. Gives None when the task has not finished by then.
-fn within_five_seconds<T: 'static>(cx: &mut TestAppContext, task: Task<T>) -> Option<T> {
-    let timeout = cx.executor().timer(Duration::from_secs(5));
+// Waits `wait` of test time. Gives None when the task has not finished by then.
+pub(super) fn within<T: 'static>(
+    cx: &mut TestAppContext,
+    task: Task<T>,
+    wait: Duration,
+) -> Option<T> {
+    let timeout = cx.executor().timer(wait);
     cx.foreground_executor().block_test(async move {
         match futures::future::select(Box::pin(task), Box::pin(timeout)).await {
             futures::future::Either::Left((value, _)) => Some(value),
@@ -269,7 +273,7 @@ fn stop_ends_the_preview_and_its_app(cx: &mut TestAppContext) {
     );
     cx.run_until_parked();
     assert!(
-        within_five_seconds(cx, stopped)
+        within(cx, stopped, Duration::from_secs(5))
             .expect("stop did not finish")
             .is_ok()
     );
@@ -292,7 +296,7 @@ fn stop_of_an_unknown_id_says_what_is_running(cx: &mut TestAppContext) {
             },
         },
     );
-    let message = match within_five_seconds(cx, stopped).expect("stop did not finish") {
+    let message = match within(cx, stopped, Duration::from_secs(5)).expect("stop did not finish") {
         Err(OpError::NotFound(message)) => message,
         other => panic!("an unknown preview was not reported: {other:?}"),
     };
@@ -542,7 +546,7 @@ fn a_preview_refuses_a_question_at_once(cx: &mut TestAppContext) {
             thread_id: Some(thread()),
         },
     );
-    let outcome = within_five_seconds(cx, removed);
+    let outcome = within(cx, removed, Duration::from_secs(5));
 
     let Some(Err(OpError::Invalid(message))) = outcome else {
         panic!("a question in a preview did not refuse at once: {outcome:?}");
@@ -568,7 +572,7 @@ fn preview_start_and_stop_refuse_inside_a_preview(cx: &mut TestAppContext) {
         },
     ] {
         let task = plugin_op(cx, op);
-        let outcome = within_five_seconds(cx, task);
+        let outcome = within(cx, task, Duration::from_secs(5));
         let Some(Err(OpError::Invalid(message))) = outcome else {
             panic!("a preview op inside a preview was not refused: {outcome:?}");
         };
@@ -619,7 +623,7 @@ fn a_preview_refuses_a_reload_whose_powers_grew_and_keeps_the_loaded_code(cx: &m
             thread_id: None,
         },
     );
-    let outcome = within_five_seconds(cx, reloaded);
+    let outcome = within(cx, reloaded, Duration::from_secs(5));
     let Some(Err(OpError::Invalid(message))) = outcome else {
         panic!("a preview reload with grown powers was not refused: {outcome:?}");
     };

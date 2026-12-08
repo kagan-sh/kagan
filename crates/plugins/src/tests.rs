@@ -19,6 +19,8 @@ mod secret;
 mod settings;
 mod skills;
 mod status;
+#[cfg(target_os = "macos")]
+mod surface;
 
 use std::path::Path;
 use std::process::Command;

@@ -192,7 +192,7 @@ pub(crate) fn check_socket_length(socket: &Path) -> Result<()> {
 }
 
 // A `kg` aimed at one preview. It never starts an app: a preview that is gone stays gone.
-fn kg(exe: &Path, data_dir: &Path, socket: &Path) -> Command {
+pub(crate) fn kg(exe: &Path, data_dir: &Path, socket: &Path) -> Command {
     let mut command = Command::new(exe);
     command
         .env("KG_DATA_DIR", data_dir)

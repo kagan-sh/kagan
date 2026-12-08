@@ -51,7 +51,7 @@ mod tabs;
 mod update;
 mod usage;
 mod variables;
-mod web_panel;
+pub(crate) mod web_panel;
 pub(crate) use web_panel::drop_plugin as drop_web_panel;
 
 mod events;

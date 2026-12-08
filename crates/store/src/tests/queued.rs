@@ -13,7 +13,7 @@ fn row(id: u64, text: &str) -> QueuedMessage {
 
 #[test]
 fn a_thread_keeps_its_waiting_messages_in_the_order_they_send() {
-    let store = store();
+    let mut store = store();
     store.put_thread(&thread("thr_queue", 1)).unwrap();
     store
         .save_queued(
@@ -34,7 +34,7 @@ fn a_thread_keeps_its_waiting_messages_in_the_order_they_send() {
 
 #[test]
 fn threads_keep_their_own_rows_and_a_save_replaces_them() {
-    let store = store();
+    let mut store = store();
     store.put_thread(&thread("thr_one", 1)).unwrap();
     store.put_thread(&thread("thr_two", 2)).unwrap();
     store
@@ -74,7 +74,7 @@ fn a_waiting_message_keeps_its_files_across_a_reopen() {
         attachments: vec![file.clone()],
     };
     {
-        let store = Store::open(&path).unwrap();
+        let mut store = Store::open(&path).unwrap();
         store
             .put_project(&Project {
                 id: ProjectId("prj_1".into()),
@@ -97,7 +97,7 @@ fn a_waiting_message_keeps_its_files_across_a_reopen() {
 
 #[test]
 fn deleting_a_thread_takes_its_waiting_messages() {
-    let store = store();
+    let mut store = store();
     store.put_thread(&thread("thr_gone", 1)).unwrap();
     store
         .save_queued(&id("thr_gone"), &[row(1, "never sent")])

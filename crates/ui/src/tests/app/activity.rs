@@ -509,6 +509,7 @@ fn start_install(
     })
 }
 
+#[cfg(unix)]
 fn assert_log_toggle_inside(cx: &mut TestAppContext, window: AnyWindowHandle) {
     assert!(
         shows(cx, window, "activity-toggle"),

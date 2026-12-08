@@ -1,6 +1,6 @@
 use super::{FILE_REFUSAL, click, fill, press, script, scroll, select, type_text};
 use crate::kagan::browser::snapshot::parse_info;
-use kg_domain::{BrowserOp, OpError, ThreadId};
+use kg_domain::{BrowserOp, OpError, PageAction, SurfaceOp, ThreadId};
 
 #[test]
 fn a_text_argument_stays_inside_a_json_string() {
@@ -96,68 +96,117 @@ fn scroll_embeds_a_finite_pixel_count() {
 }
 
 #[test]
-fn script_maps_the_acting_verbs_and_refuses_the_rest() {
-    let thread = || ThreadId("thr_1".into());
-    let built = |op: BrowserOp| script(&op).expect("a script");
+fn script_runs_every_page_action() {
+    let built = |action: PageAction| script(&action).expect("a script");
+    assert!(built(PageAction::Click { ref_id: 1 }).contains("pointerdown"));
     assert!(
-        built(BrowserOp::Click {
+        built(PageAction::Fill {
             ref_id: 1,
-            thread_id: thread()
-        })
-        .contains("pointerdown")
-    );
-    assert!(
-        built(BrowserOp::Fill {
-            ref_id: 1,
-            text: Some("x".into()),
-            file: None,
-            thread_id: thread(),
+            text: "x",
         })
         .contains("put(element,")
     );
+    assert!(built(PageAction::Type { text: "x" }).contains("insertText"));
+    assert!(built(PageAction::Press { key: "enter" }).contains(r#"key: "Enter""#));
     assert!(
-        built(BrowserOp::Type {
-            text: "x".into(),
-            thread_id: thread()
-        })
-        .contains("insertText")
-    );
-    assert!(
-        built(BrowserOp::Press {
-            key: "enter".into(),
-            thread_id: thread()
-        })
-        .contains(r#"key: "Enter""#)
-    );
-    assert!(
-        built(BrowserOp::Select {
+        built(PageAction::Select {
             ref_id: 1,
-            option: "x".into(),
-            thread_id: thread(),
+            option: "x",
         })
         .contains("options.find")
     );
+    assert!(built(PageAction::Scroll { dy: 5.0 }).contains("scrollBy"));
+    assert!(script(&PageAction::Press { key: "f13" }).is_err());
+}
+
+// The Browser tab and a web panel share one verb list: a surface command turns into the same
+// action, and so the same script, as the Browser verb it names.
+#[test]
+fn one_page_action_serves_the_browser_and_a_surface() {
+    let thread = ThreadId("thr_1".into());
+    let plugin = kg_domain::PluginId("dev.test.page".into());
+    let id = "board".to_owned();
+    let browser = [
+        BrowserOp::Click {
+            ref_id: 2,
+            thread_id: thread.clone(),
+        },
+        BrowserOp::Fill {
+            ref_id: 3,
+            text: Some("hello".into()),
+            file: None,
+            thread_id: thread.clone(),
+        },
+        BrowserOp::Type {
+            text: "there".into(),
+            thread_id: thread.clone(),
+        },
+        BrowserOp::Press {
+            key: "enter".into(),
+            thread_id: thread.clone(),
+        },
+        BrowserOp::Select {
+            ref_id: 4,
+            option: "Red".into(),
+            thread_id: thread.clone(),
+        },
+        BrowserOp::Scroll {
+            dy: -240.0,
+            thread_id: thread.clone(),
+        },
+    ];
+    let surface = [
+        SurfaceOp::Click {
+            plugin: plugin.clone(),
+            id: id.clone(),
+            ref_id: 2,
+        },
+        SurfaceOp::Fill {
+            plugin: plugin.clone(),
+            id: id.clone(),
+            ref_id: 3,
+            text: "hello".into(),
+        },
+        SurfaceOp::Type {
+            plugin: plugin.clone(),
+            id: id.clone(),
+            text: "there".into(),
+        },
+        SurfaceOp::Press {
+            plugin: plugin.clone(),
+            id: id.clone(),
+            key: "enter".into(),
+        },
+        SurfaceOp::Select {
+            plugin: plugin.clone(),
+            id: id.clone(),
+            ref_id: 4,
+            option: "Red".into(),
+        },
+        SurfaceOp::Scroll {
+            plugin: plugin.clone(),
+            id: id.clone(),
+            dy: -240.0,
+        },
+    ];
+    for (browser, surface) in browser.iter().zip(surface.iter()) {
+        let act = surface.act().expect("a surface that drives a page");
+        assert_eq!((act.plugin, act.id), (&plugin, id.as_str()));
+        assert_eq!(act.action.as_ref(), browser.action().as_ref());
+        assert_eq!(
+            script(act.action.as_ref().expect("an action")),
+            script(&browser.action().expect("an action"))
+        );
+    }
     assert!(
-        built(BrowserOp::Scroll {
-            dy: 5.0,
-            thread_id: thread()
-        })
-        .contains("scrollBy")
+        SurfaceOp::Snapshot {
+            plugin: plugin.clone(),
+            id: id.clone()
+        }
+        .act()
+        .is_some_and(|act| act.action.is_none())
     );
-    assert_eq!(
-        script(&BrowserOp::Open {
-            url: "x".into(),
-            thread_id: thread()
-        }),
-        Err("this browser verb does not act on the page".into())
-    );
-    assert!(
-        script(&BrowserOp::Press {
-            key: "f13".into(),
-            thread_id: thread()
-        })
-        .is_err()
-    );
+    assert!(SurfaceOp::Open { plugin, id }.act().is_none());
 }
 
 #[test]
