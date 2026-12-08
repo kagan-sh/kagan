@@ -54,11 +54,16 @@ fn an_install_from_a_path_reads_as_a_plugin_and_keeps_the_path_in_the_hint(
     let mut strip = strip(cx);
     let path = "/Users/me/.kagan/worktrees/kagan/review-night-sky/plugin";
     strip.installing(Some(path));
-    assert_eq!(strip.install.as_deref(), Some("Installing a plugin"));
-    assert_eq!(strip.install_source.as_deref(), Some(path));
+    let install = strip.install.as_ref().expect("an install runs");
+    assert_eq!(install.line.as_ref(), "Installing a plugin");
+    assert_eq!(install.source.as_ref(), path);
     strip.installing(Some("demo"));
-    assert_eq!(strip.install.as_deref(), Some("Installing demo"));
-    assert_eq!(strip.install_source.as_deref(), Some("demo"));
+    let install = strip.install.as_ref().expect("an install runs");
+    assert_eq!(install.line.as_ref(), "Installing demo");
+    assert_eq!(install.source.as_ref(), "demo");
+    strip.installing(Some("git:https://example.com/team/plugin@main"));
+    let install = strip.install.as_ref().expect("an install runs");
+    assert_eq!(install.line.as_ref(), "Installing a plugin");
 }
 
 #[gpui_kit::test]

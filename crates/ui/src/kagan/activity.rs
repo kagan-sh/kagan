@@ -48,8 +48,14 @@ pub(super) struct Strip {
     next: u64,
     lines: VecDeque<(u64, SharedString)>,
     update: Option<SharedString>,
-    install: Option<SharedString>,
-    install_source: Option<SharedString>,
+    install: Option<Install>,
+}
+
+// The install line and the source it names move together: one value while an install runs.
+#[derive(Clone)]
+struct Install {
+    line: SharedString,
+    source: SharedString,
 }
 
 impl Strip {
@@ -64,7 +70,6 @@ impl Strip {
             lines: VecDeque::new(),
             update: None,
             install: None,
-            install_source: None,
         }
     }
 
@@ -145,17 +150,20 @@ impl Strip {
     }
 
     pub(super) fn installing(&mut self, running: Option<&str>) {
-        let line = running.map(|source| format!("Installing {}", install_word(source)));
-        if self.install.as_deref() == line.as_deref() {
+        let next = running.map(|source| Install {
+            line: format!("Installing {}", install_word(source)).into(),
+            source: source.into(),
+        });
+        if self.install.as_ref().map(|install| &install.line)
+            == next.as_ref().map(|install| &install.line)
+        {
             return;
         }
-        if let Some(line) = line {
-            self.install = Some(line.clone().into());
-            self.install_source = running.map(|source| source.to_owned().into());
-            self.say(line);
+        if let Some(install) = next {
+            self.say(install.line.to_string());
+            self.install = Some(install);
         } else {
             self.install = None;
-            self.install_source = None;
         }
     }
 
@@ -283,10 +291,12 @@ mod tests;
 // and the whole path is kept for the tooltip.
 fn install_word(source: &str) -> &str {
     if source.starts_with("git:")
-        || !(source.contains('/') || source.contains('\\') || source.starts_with('~'))
+        || source.contains('/')
+        || source.contains('\\')
+        || source.starts_with('~')
     {
-        source
-    } else {
         "a plugin"
+    } else {
+        source
     }
 }

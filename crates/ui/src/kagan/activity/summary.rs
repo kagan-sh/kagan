@@ -131,14 +131,13 @@ impl Kagan {
     }
 
     fn install_part(&self, focus: &FocusHandle, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let install: SharedString = self.activity.install.clone()?;
-        let source = self.activity.install_source.clone();
+        let install = self.activity.install.clone()?;
         Some(
             control(
                 "activity-install",
                 Facts {
                     role: Role::Button,
-                    name: install.clone(),
+                    name: install.line.clone(),
                     value: None,
                     disabled: false,
                     selected: None,
@@ -149,8 +148,8 @@ impl Kagan {
                     .small()
                     .ghost()
                     .max_w(px(INSTALL_MAX))
-                    .tooltip(source.unwrap_or_else(|| install.clone()))
-                    .child(crate::design::control_label(install, cx))
+                    .tooltip(install.source.clone())
+                    .child(crate::design::control_label(install.line.clone(), cx))
                     .text_color(cx.theme().muted_foreground)
                     .track_focus(focus)
                     .on_click(cx.listener(|this, _, window, cx| this.manage_plugins(window, cx))),

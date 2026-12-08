@@ -946,7 +946,7 @@ impl Page {
             .map(|(name, tone, glyph, who)| {
                 control(
                     format!("design-mark-{name}"),
-                    Facts::label(format!("Seal {name}"), tone.word()),
+                    Facts::label(who, tone.word()),
                     h_flex()
                         .min_h_row(cx)
                         .items_center()
