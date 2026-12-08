@@ -105,6 +105,30 @@ fn one_batch_deletes_two_roots_that_share_a_personal_folder() {
 }
 
 #[test]
+fn a_batch_refuses_a_folder_the_question_did_not_name() {
+    let mut store = store();
+    let folder = personal("env_1", "/code/kagan/personal/shared");
+    store.put_environment(&folder).unwrap();
+    for (name, at) in [("thr_1", 1), ("thr_2", 2)] {
+        let mut record = thread(name, at);
+        record.environment_id = Some(folder.id.clone());
+        store.put_thread(&record).unwrap();
+    }
+
+    let error = store
+        .delete_threads(&[id("thr_1"), id("thr_2")], Timestamp(3), &[])
+        .unwrap_err();
+
+    assert!(matches!(error, crate::Error::Conflict(_)), "{error:?}");
+    assert!(store.thread(&id("thr_1")).unwrap().is_some());
+    assert!(store.thread(&id("thr_2")).unwrap().is_some());
+    assert_eq!(
+        store.environment(&folder.id).unwrap().unwrap().status,
+        EnvironmentStatus::Ready
+    );
+}
+
+#[test]
 fn the_archived_history_is_the_events_of_archived_threads_only() {
     let mut store = store();
     store.put_thread(&archived("thr_1", 1)).unwrap();
