@@ -253,6 +253,38 @@ pub(super) struct Card<'a> {
     pub(super) focus: &'a FocusHandle,
 }
 
+// A tile's name over its source: the name is one line with an ellipsis and the whole name in its
+// tooltip; the source is the quiet line under it.
+fn tile_text(id: &str, name: SharedString, source: String, muted: Hsla, cx: &App) -> AnyElement {
+    let tip = name.clone();
+    v_flex()
+        .min_w_0()
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .child(
+            div()
+                .id(ElementId::Name(format!("theme-name-{id}").into()))
+                .ui_container()
+                .w_full()
+                .min_w_0()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .type_caption(cx)
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                })
+                .child(name),
+        )
+        .child(
+            div()
+                .id(ElementId::Name(format!("theme-source-{id}").into()))
+                .ui_container()
+                .type_caption(cx)
+                .text_color(muted)
+                .child(source),
+        )
+        .into_any_element()
+}
+
 pub(super) fn theme_card(
     card: Card,
     mode: ThemeMode,
@@ -303,22 +335,13 @@ pub(super) fn theme_card(
                     crate::design::choice::check(format!("theme-check-{id}"), cx)
                 }))),
         )
-        .child({
-            let name = file.name.clone();
-            div()
-                .id(ElementId::Name(format!("theme-name-{id}").into()))
-                .ui_container()
-                .w_full()
-                .min_w_0()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .type_caption(cx)
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(name.clone()).build(window, cx)
-                })
-                .child(file.name.clone())
-        })
-        .child(div().type_caption(cx).text_color(look.muted).child(source))
+        .child(tile_text(
+            &id,
+            file.name.clone().into(),
+            source,
+            look.muted,
+            cx,
+        ))
         .on_click(move |_, _, cx| save_theme(clicked.clone(), cx));
     let focused = focus.is_focused(window);
     let hover_id = id.clone();

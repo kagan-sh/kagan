@@ -149,7 +149,7 @@ impl Segmented {
             let focus = crate::kagan::tab_stop(window, cx, format!("{}-focus", item.id));
             let name = item.name();
             let click = item.click.clone();
-            let toggle = segment(
+            let mut toggle = segment(
                 ElementId::Name(format!("{}-button", item.id).into()),
                 item.selected,
                 cx,
@@ -159,7 +159,6 @@ impl Segmented {
             .px(px(pad))
             .track_focus(&focus)
             .on_click(move |event, window, cx| click(event, window, cx))
-            .tooltip(name.clone())
             .disabled(item.disabled)
             .child(match item.icon {
                 Some(icon) => h_flex()
@@ -192,6 +191,9 @@ impl Segmented {
                     }))
                     .into_any_element(),
             });
+            if item.detail.is_some() {
+                toggle = toggle.tooltip(name.clone());
+            }
             let cell = div()
                 .id(ElementId::Name(item.id.clone()))
                 .h_full()

@@ -146,6 +146,19 @@ fn the_theme_grid_wraps_at_the_fifth_tile(cx: &mut TestAppContext) {
     }
     assert!((f32::from(first.size.height) - 72.).abs() < 0.5);
     assert!(x(&second) > x(&first) && x(&third) > x(&second) && x(&fourth) > x(&third));
+    // Choosing a tile reserves the check's whole box, so choosing moves nothing.
+    let chosen_name = bounds_of(cx, window, "theme-name-night");
+    let rest_name = bounds_of(cx, window, "theme-name-fjord");
+    assert_eq!(
+        f32::from(chosen_name.origin.y),
+        f32::from(rest_name.origin.y),
+        "choosing a theme does not move its name"
+    );
+    let source = bounds_of(cx, window, "theme-source-night");
+    assert!(
+        f32::from(source.bottom()) <= f32::from(fourth.bottom()) + 0.5,
+        "the tile's source sits inside its border"
+    );
     assert!(
         (x(&fifth) - x(&first)).abs() < 0.5,
         "a fifth tile wraps to the left"
