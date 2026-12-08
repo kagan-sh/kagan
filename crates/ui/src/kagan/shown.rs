@@ -30,7 +30,7 @@ use crate::theme::terminal_color;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-const WELCOME_MARK_FADE: f32 = 0.3;
+const WELCOME_MARK_FADE: f32 = 0.58;
 
 pub(in crate::kagan) fn ended_text(id: &ThreadId, cx: &gpui_kit::App) -> String {
     let workspace = Workspace::global(cx);
@@ -476,7 +476,7 @@ impl Kagan {
         h_flex()
             .id("ended")
             .w_full()
-            .bg(terminal_color(Color::Background, cx))
+            .bg(crate::design::terminal_ground(cx))
             .gap_2()
             .px_4()
             .h_9()
@@ -701,17 +701,15 @@ impl Kagan {
                     .id("welcome-mark")
                     .ui_container()
                     .mb_2()
-                    .child(crate::brand::mark(
-                        cx.theme().muted_foreground.opacity(WELCOME_MARK_FADE),
-                        64.,
+                    .child(crate::brand::ringed_mark(
+                        cx.theme().foreground.opacity(WELCOME_MARK_FADE),
+                        crate::design::fixed::WELCOME_MARK,
                     )),
             )
             .child(
-                div()
+                crate::design::display_serif(cx)
                     .id("welcome-title")
                     .ui_container()
-                    .type_title(cx)
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                     .child("Run your agent in a thread"),
             )
             .children(actions)
@@ -727,6 +725,7 @@ impl Kagan {
             "Its folder or thread file was removed.",
             gpui_kit::assets::IconName::FileX,
         )
+        .page()
         .into_any_element()
     }
 }

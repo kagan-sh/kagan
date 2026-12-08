@@ -216,6 +216,7 @@ fn archived_body(
             "Archive a thread from its menu; Restore brings it back.",
             gpui_kit::assets::IconName::Archive,
         )
+        .page()
         .into_any_element();
     }
     if matched.is_empty() {
@@ -225,6 +226,7 @@ fn archived_body(
             "Clear the search to see them all.",
             gpui_kit::assets::IconName::Search,
         )
+        .page()
         .into_any_element();
     }
     let shown = kagan.shown_thread(cx);

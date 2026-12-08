@@ -97,7 +97,19 @@ impl Row {
             })
             .focus_visible(|line| line.border_1().border_color(cx.theme().ring));
         if let Some(mark) = self.leading {
-            row = row.child(mark);
+            let ink = cx.theme().foreground;
+            let muted = cx.theme().muted_foreground;
+            row = row.child(
+                div()
+                    .flex_shrink_0()
+                    .text_color(if self.selected || self.focused {
+                        ink
+                    } else {
+                        muted
+                    })
+                    .group_hover("design-row", move |lead| lead.text_color(ink))
+                    .child(mark),
+            );
         }
         row = row.child(
             div()

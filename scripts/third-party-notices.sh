@@ -23,7 +23,7 @@ notice=$(dirname "$stdlib")/NOTICE
   echo
   echo "kagan itself is Apache-2.0. See LICENSE."
   echo
-  echo "The window, the terminal, and the wordmark use these fonts. Each is under the SIL Open Font License 1.1."
+  echo "The window, the terminal, the wordmark and the welcome title use these fonts. Each is under the SIL Open Font License 1.1."
   echo
   echo "--------------------------------------------------------------------------------"
   echo "Inter"
@@ -34,6 +34,11 @@ notice=$(dirname "$stdlib")/NOTICE
   echo "JetBrains Mono"
   echo "--------------------------------------------------------------------------------"
   cat assets/fonts/JetBrainsMono-OFL.txt
+  echo
+  echo "--------------------------------------------------------------------------------"
+  echo "Instrument Serif"
+  echo "--------------------------------------------------------------------------------"
+  cat assets/fonts/InstrumentSerif-OFL.txt
   echo
   echo "--------------------------------------------------------------------------------"
   echo "Agent marks in the program picker"
@@ -61,6 +66,7 @@ needles = [
     "SIL Open Font License",
     "Inter",
     "JetBrains Mono",
+    "Instrument Serif",
     "Copyright Amazon.com, Inc. or its affiliates.",
     "Apache License",
     "Permission is hereby granted",
