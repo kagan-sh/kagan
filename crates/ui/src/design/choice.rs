@@ -31,6 +31,7 @@ impl<E: Styled> ChoiceExt for E {}
 pub(crate) fn slot(mark: Option<AnyElement>) -> AnyElement {
     div()
         .w(px(CHECK))
+        .h(px(CHECK))
         .flex()
         .flex_shrink_0()
         .children(mark)

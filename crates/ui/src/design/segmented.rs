@@ -1,0 +1,273 @@
+//! One choice among two or three: a `line` frame, equal segments, and the chosen one in `raised`
+//! with a semibold ink label. The form draws it full width; a settings row draws it at content
+//! width on the right of its title line.
+
+use std::rc::Rc;
+
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex};
+use gpui_kit::{
+    AnyElement, App, ClickEvent, ElementId, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Styled as _, Window, div, px,
+};
+
+use super::choice::ChoiceExt as _;
+use super::{SpaceStep, TypeScale as _, space};
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
+
+// The room inside the frame that the chosen segment's own border paints in.
+const FRAME_INSET: f32 = 2.;
+// The frame's own hairline, one point on each of its two edges.
+const FRAME_EDGE: f32 = 1.;
+// The narrowest a full-width segment may become before the set is unreadable.
+pub(crate) const SEGMENT_MIN: f32 = 96.;
+
+type Click = dyn Fn(&ClickEvent, &mut Window, &mut App);
+
+/// One segment: its name, its chosen state, and what a press does.
+pub(crate) struct Segment {
+    id: SharedString,
+    label: SharedString,
+    detail: Option<SharedString>,
+    icon: Option<gpui_kit::assets::IconName>,
+    selected: bool,
+    disabled: bool,
+    click: Rc<Click>,
+}
+
+impl Segment {
+    pub(crate) fn new(
+        id: impl Into<SharedString>,
+        label: impl Into<SharedString>,
+        selected: bool,
+        click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            detail: None,
+            icon: None,
+            selected,
+            disabled: false,
+            click: Rc::new(click),
+        }
+    }
+
+    /// A muted tail on the segment, such as the branch after `Project folder`.
+    pub(crate) fn detail(mut self, detail: impl Into<SharedString>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+
+    pub(crate) fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub(crate) fn icon(mut self, icon: gpui_kit::assets::IconName) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    fn name(&self) -> SharedString {
+        match &self.detail {
+            Some(detail) => format!("{} · {detail}", self.label).into(),
+            None => self.label.clone(),
+        }
+    }
+}
+
+/// The one segmented choice.
+pub(crate) struct Segmented {
+    id: SharedString,
+    name: SharedString,
+    height: Option<f32>,
+    full_width: bool,
+    segments: Vec<Segment>,
+}
+
+impl Segmented {
+    pub(crate) fn new(id: impl Into<SharedString>, name: impl Into<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            height: None,
+            full_width: false,
+            segments: Vec::new(),
+        }
+    }
+
+    /// The form's width: every segment takes an equal share of the column.
+    pub(crate) fn full_width(mut self) -> Self {
+        self.full_width = true;
+        self
+    }
+
+    /// The row's own height: 32 in a form, the control height in a settings row.
+    pub(crate) fn height(mut self, height: f32) -> Self {
+        self.height = Some(height);
+        self
+    }
+
+    pub(crate) fn segment(mut self, segment: Segment) -> Self {
+        self.segments.push(segment);
+        self
+    }
+
+    pub(crate) fn render(self, window: &mut Window, cx: &mut App) -> AnyElement {
+        let height = self
+            .height
+            .unwrap_or_else(|| crate::theme::control_height(cx));
+        let pad = space(SpaceStep::Sm, cx);
+        let widest = (!self.full_width).then(|| widest(&self.segments, pad, window, cx));
+        let mut frame = h_flex()
+            .id(ElementId::Name(self.id.clone()))
+            .h(px(height))
+            .p(px(FRAME_INSET))
+            .gap(px(FRAME_INSET))
+            .border_1()
+            .border_color(cx.theme().border)
+            .rounded(cx.theme().radius)
+            .bg(cx.theme().tab_bar_segmented)
+            .ui_observe_as(Facts {
+                role: gpui_kit::Role::RadioGroup,
+                ..Facts::button(self.name.clone())
+            });
+        if self.full_width {
+            frame = frame.w_full();
+        } else if let Some(width) = widest {
+            // Content width means the row's right end, never the column's.
+            let count = f32::from(u16::try_from(self.segments.len()).unwrap_or(u16::MAX));
+            let gaps = (count - 1.).max(0.) * FRAME_INSET;
+            frame = frame.w(px(count * width
+                + gaps
+                + 2. * FRAME_INSET
+                + 2. * FRAME_EDGE));
+        }
+        for item in self.segments {
+            let focus = crate::kagan::tab_stop(window, cx, format!("{}-focus", item.id));
+            let name = item.name();
+            let click = item.click.clone();
+            let mut toggle = segment(
+                ElementId::Name(format!("{}-button", item.id).into()),
+                item.selected,
+                cx,
+            )
+            .w_full()
+            .h_full()
+            .px(px(pad))
+            .track_focus(&focus)
+            .on_click(move |event, window, cx| click(event, window, cx))
+            .disabled(item.disabled)
+            .child(match item.icon {
+                Some(icon) => h_flex()
+                    .items_center()
+                    .justify_center()
+                    .child(Icon::new(icon).with_size(px(16.)))
+                    .into_any_element(),
+                None => h_flex()
+                    .items_center()
+                    .justify_center()
+                    .min_w_0()
+                    .gap(px(space(SpaceStep::Xs, cx)))
+                    .child(
+                        div()
+                            .id(ElementId::Name(format!("{}-label", item.id).into()))
+                            .ui_container()
+                            .flex_shrink_0()
+                            .type_body(cx)
+                            .child(item.label.clone()),
+                    )
+                    .children(item.detail.clone().map(|detail| {
+                        div()
+                            .id(ElementId::Name(format!("{}-detail", item.id).into()))
+                            .ui_container()
+                            .min_w_0()
+                            .text_ellipsis()
+                            .type_caption(cx)
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!("· {detail}"))
+                    }))
+                    .into_any_element(),
+            });
+            if item.detail.is_some() {
+                toggle = toggle.tooltip(name.clone());
+            }
+            let cell = div()
+                .id(ElementId::Name(item.id.clone()))
+                .h_full()
+                .occlude()
+                .ui_report_as(Facts {
+                    role: gpui_kit::Role::RadioButton,
+                    disabled: item.disabled,
+                    selected: Some(item.selected),
+                    focus: Some(focus),
+                    ..Facts::button(name)
+                })
+                .child(toggle);
+            let cell = if self.full_width {
+                cell.flex_1().min_w(px(SEGMENT_MIN))
+            } else if let Some(width) = widest {
+                cell.w(px(width))
+            } else {
+                cell
+            };
+            frame = frame.child(cell);
+        }
+        frame.into_any_element()
+    }
+}
+
+// The width every segment takes at content width: the widest label or detail, plus its padding.
+fn widest(segments: &[Segment], pad: f32, window: &mut Window, cx: &App) -> f32 {
+    segments
+        .iter()
+        .map(|segment| {
+            let mut width = if segment.icon.is_some() {
+                16.
+            } else {
+                crate::kagan::text_width(
+                    &segment.label,
+                    &cx.theme().font_family,
+                    crate::theme::type_body(cx),
+                    FontWeight::SEMIBOLD,
+                    window,
+                )
+            };
+            if let Some(detail) = &segment.detail {
+                width += space(SpaceStep::Xs, cx)
+                    + crate::kagan::text_width(
+                        detail,
+                        &cx.theme().font_family,
+                        crate::theme::type_caption(cx),
+                        FontWeight::NORMAL,
+                        window,
+                    );
+            }
+            width + 2. * pad
+        })
+        .fold(0., f32::max)
+}
+
+/// One segment's look, shared by the group and by a standalone toggle such as the review's
+/// scope buttons: `raised` and semibold when chosen, a muted label otherwise.
+fn segment(id: impl Into<ElementId>, selected: bool, cx: &App) -> Button {
+    let button = Button::new(id)
+        .small()
+        .h_full()
+        .rounded(cx.theme().radius / 2.)
+        .text_color(if selected {
+            cx.theme().foreground
+        } else {
+            cx.theme().muted_foreground
+        });
+    if selected {
+        button
+            .with_variant(gpui_kit::component::button::ButtonVariant::Secondary)
+            .font_weight(FontWeight::SEMIBOLD)
+            .chosen(cx)
+    } else {
+        button.ghost()
+    }
+}

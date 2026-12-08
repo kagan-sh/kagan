@@ -99,21 +99,15 @@ pub(crate) const TITLE: &str = "Kagan";
 const MIN_HEIGHT: f32 = 360.;
 pub(crate) const CONTEXT: &str = kg_plugins::keys::WINDOW_CONTEXT;
 
-fn tab_stop(window: &mut Window, cx: &mut App, key: impl Into<ElementId>) -> FocusHandle {
-    window
-        .use_keyed_state(key, cx, |_, cx| cx.focus_handle().tab_stop(true))
-        .read(cx)
-        .clone()
-}
+pub(crate) use controls::text_width;
 
-// A named group that reports the focus of a control inside it without taking a Tab stop itself.
-pub(in crate::kagan) fn focus_group(
+pub(crate) fn tab_stop(
     window: &mut Window,
     cx: &mut App,
     key: impl Into<ElementId>,
 ) -> FocusHandle {
     window
-        .use_keyed_state(key, cx, |_, cx| cx.focus_handle())
+        .use_keyed_state(key, cx, |_, cx| cx.focus_handle().tab_stop(true))
         .read(cx)
         .clone()
 }
@@ -255,6 +249,8 @@ pub(crate) struct Kagan {
     return_row: Option<String>,
     // The frame that first draws an opened right panel gives its selected tab the keyboard.
     focus_panel_on_paint: Option<()>,
+    // The frame that first draws a new approval gives its card the keyboard, on the safe answer.
+    focus_card_on_paint: Option<String>,
     focus_walk: Option<FocusWalk>,
 }
 

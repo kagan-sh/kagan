@@ -1,11 +1,13 @@
 //! The design gallery: every token, every control state, on one page for `kg ui design`.
 
+use gpui_kit::component::FocusableExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::Input;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, FocusHandle, FontWeight, InteractiveElement as _,
+    AnyElement, App, AppContext as _, Context, FocusHandle, FontWeight, InteractiveElement as _,
     IntoElement, KeyBinding, ParentElement as _, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, Window, actions, div, px,
 };
@@ -97,6 +99,9 @@ pub(in crate::kagan) struct Page {
     stops: Vec<Stop>,
     scroll: ScrollHandle,
     kagan: gpui_kit::WeakEntity<Kagan>,
+    field: gpui_kit::Entity<gpui_kit::component::input::InputState>,
+    error_field: gpui_kit::Entity<gpui_kit::component::input::InputState>,
+    search: gpui_kit::Entity<gpui_kit::component::input::InputState>,
 }
 
 struct Stop {
@@ -108,6 +113,7 @@ struct Stop {
 impl Page {
     pub(in crate::kagan) fn new(
         kagan: gpui_kit::WeakEntity<Kagan>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut stops = vec![Stop {
@@ -118,9 +124,22 @@ impl Page {
             focus: cx.focus_handle().tab_stop(true),
             reveal: Some(variant.normal_id()),
         }));
+        let field = cx.new(|cx| {
+            gpui_kit::component::input::InputState::new(window, cx)
+                .placeholder("Name this thread (optional)")
+        });
+        let error_field = cx.new(|cx| {
+            gpui_kit::component::input::InputState::new(window, cx).placeholder("claude")
+        });
+        let search = cx.new(|cx| {
+            gpui_kit::component::input::InputState::new(window, cx).placeholder("Search settings")
+        });
         Self {
             scroll: ScrollHandle::new(),
             kagan,
+            field,
+            error_field,
+            search,
             stops,
         }
     }
@@ -186,6 +205,131 @@ impl Page {
                 Close,
             ))
             .into_any_element()
+    }
+
+    // The log the list foot opens, with one row per kind of thing it says happened.
+    fn activity_section(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        use super::activity::{Entry, Subject, What};
+        let now = super::activity::now();
+        let rows: [(Subject, What, i64); 4] = [
+            (
+                Subject::Named("Rename the Kanban columns".into()),
+                What::NeedsYou,
+                0,
+            ),
+            (
+                Subject::Named("Check the deploy script".into()),
+                What::Failed("exit 1".into()),
+                120_000,
+            ),
+            (
+                Subject::Named("Hero clipping on short windows".into()),
+                What::Finished,
+                180_000,
+            ),
+            (
+                Subject::Named("Compact chat".into()),
+                What::Installed,
+                840_000,
+            ),
+        ];
+        let entries: Vec<Entry> = rows
+            .into_iter()
+            .enumerate()
+            .map(|(seq, (subject, what, ago))| Entry {
+                seq: seq as u64,
+                at: kg_domain::Timestamp(now.0 - ago),
+                subject,
+                what,
+            })
+            .collect();
+        let card = super::activity::log::card(
+            &entries,
+            now,
+            &ScrollHandle::new(),
+            &self.kagan,
+            window,
+            cx,
+        );
+        section(
+            "design-activity",
+            "Activity log",
+            v_flex().gap_sm(cx).child(card),
+            cx,
+        )
+    }
+
+    // The three form pieces: one field with its help line, one with an error, a search with its
+    // clear slot, and the inline form that lines fields under one label column.
+    fn field_section(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let input = |state: &gpui_kit::Entity<gpui_kit::component::input::InputState>,
+                     id: &'static str,
+                     cx: &App| {
+            Input::new(state)
+                .id(id)
+                .bordered(false)
+                .focus_ring(false)
+                .text_size(px(crate::theme::type_body(cx)))
+                .min_h(px(fixed::FORM_CONTROL_HEIGHT))
+        };
+        let field = design::Field::new("design-field")
+            .label("Thread title")
+            .note(design::FieldNote::Help(
+                "A name typed here is the thread's title.".into(),
+            ))
+            .facts(Facts::input("Thread title", &self.field, cx))
+            .render(input(&self.field, "design-field-input", cx), cx);
+        let error = design::Field::new("design-field-error")
+            .label("Program")
+            .note(design::FieldNote::Error("Enter a program to start.".into()))
+            .facts(Facts::input("Program", &self.error_field, cx))
+            .render(input(&self.error_field, "design-field-error-input", cx), cx);
+        let search =
+            design::search_field("design-search", "Search settings", &self.search, window, cx);
+        let row = |id: &'static str, label: &'static str, value: &'static str, cx: &App| {
+            let body = div()
+                .h(px(fixed::FORM_CONTROL_HEIGHT))
+                .px(px(space(design::SpaceStep::Sm, cx)))
+                .flex()
+                .items_center()
+                .type_body(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child(value);
+            (label, design::Field::new(id).render(body, cx))
+        };
+        let actions = vec![
+            Button::new("design-inline-cancel")
+                .small()
+                .ghost()
+                .label("Cancel")
+                .into_any_element(),
+            Button::new("design-inline-save")
+                .small()
+                .primary()
+                .label("Save")
+                .into_any_element(),
+        ];
+        let form = design::inline_form(
+            "design-inline-form",
+            vec![
+                row("design-inline-program", "Program", "claude", cx),
+                row("design-inline-arguments", "Arguments", "--model opus", cx),
+                row("design-inline-name", "Name", "Fast review", cx),
+            ],
+            actions,
+            cx,
+        );
+        section(
+            "design-fields",
+            "Fields",
+            v_flex()
+                .gap_sm(cx)
+                .child(field)
+                .child(error)
+                .child(search)
+                .child(form),
+            cx,
+        )
     }
 
     fn components_section(cx: &mut Context<Self>) -> AnyElement {
@@ -297,7 +441,7 @@ impl Page {
                     .child(
                         div()
                             .type_caption(cx)
-                            .w(px(design::gallery::LABEL))
+                            .w(px(design::FORM_LABEL))
                             .text_color(cx.theme().muted_foreground)
                             .child(name),
                     )
@@ -333,7 +477,7 @@ impl Page {
                         .child(
                             div()
                                 .type_caption(cx)
-                                .w(px(design::gallery::LABEL))
+                                .w(px(design::FORM_LABEL))
                                 .text_color(cx.theme().muted_foreground)
                                 .child(name),
                         )
@@ -483,7 +627,7 @@ impl Page {
                     .child(
                         div()
                             .type_caption(cx)
-                            .w(px(design::gallery::LABEL))
+                            .w(px(design::FORM_LABEL))
                             .text_color(cx.theme().muted_foreground)
                             .child(variant.id()),
                     )
@@ -610,7 +754,7 @@ impl Page {
         )
     }
 
-    fn choice_section(cx: &mut Context<Self>) -> AnyElement {
+    fn choice_section(window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let sample = |id: &'static str, label: &'static str, chosen: bool| {
             let mut row = h_flex()
                 .min_h_row(cx)
@@ -661,24 +805,25 @@ impl Page {
             )
             .into_any_element()
         };
-        let segment = {
-            let on = Button::new("design-choice-segment-on-control")
-                .small()
-                .label("Chosen");
-            let off = Button::new("design-choice-segment-off-control")
-                .small()
-                .label("Rest")
-                .outline();
-            control(
-                "design-choice-segment",
-                Facts::label("Chosen segment", "chosen"),
-                h_flex()
-                    .gap_sm(cx)
-                    .child(crate::kagan::controls::chosen(on, cx))
-                    .child(off),
-            )
-            .into_any_element()
-        };
+        let segment = control(
+            "design-choice-segment",
+            Facts::label("Segmented choice", "Chosen"),
+            design::Segmented::new("design-segment", "Segmented choice")
+                .segment(design::Segment::new(
+                    "design-segment-chosen",
+                    "Chosen",
+                    true,
+                    |_, _, _| {},
+                ))
+                .segment(design::Segment::new(
+                    "design-segment-rest",
+                    "Rest",
+                    false,
+                    |_, _, _| {},
+                ))
+                .render(window, cx),
+        )
+        .into_any_element();
         section(
             "design-choice",
             "Selection",
@@ -787,13 +932,13 @@ impl Page {
                 "design-scrim",
                 Facts::label("Scrim", "Wash under a sheet"),
                 div()
-                    .w(px(design::gallery::LABEL + fixed::GAP_TIGHT * 2.))
+                    .w(px(design::FORM_LABEL + fixed::GAP_TIGHT * 2.))
                     .p(px(fixed::GAP_TIGHT))
                     .rounded(cx.theme().radius)
                     .bg(cx.theme().secondary)
                     .child(
                         div()
-                            .w(px(design::gallery::LABEL))
+                            .w(px(design::FORM_LABEL))
                             .h(px(fixed::BAR_HEIGHT))
                             .rounded(cx.theme().radius)
                             .bg(design::scrim(cx)),
@@ -848,7 +993,7 @@ impl Page {
                         .child(
                             div()
                                 .type_caption(cx)
-                                .w(px(design::gallery::LABEL))
+                                .w(px(design::FORM_LABEL))
                                 .text_color(cx.theme().muted_foreground)
                                 .child(name),
                         )
@@ -984,7 +1129,7 @@ fn section(
 }
 
 impl Render for Page {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = v_flex()
             .gap_xl(cx)
             .child(Self::type_section(cx))
@@ -994,11 +1139,13 @@ impl Render for Page {
             .child(Self::palette_section(cx))
             .child(self.buttons_section(cx))
             .child(Self::rows_section(cx))
+            .child(self.field_section(window, cx))
             .child(Self::icon_buttons_section(cx))
             .child(Self::marks_section(cx))
-            .child(Self::choice_section(cx))
+            .child(Self::choice_section(window, cx))
             .child(Self::components_section(cx))
             .child(Self::overlays_section(cx))
+            .child(self.activity_section(window, cx))
             .child(Self::note_section(cx))
             .child(Self::tokens_section(cx));
         v_flex()
@@ -1041,7 +1188,7 @@ impl Kagan {
         // A window opened by this command would otherwise paint the first thread row over Close.
         self.focus_row_on_paint = None;
         let kagan = cx.entity().downgrade();
-        let page = cx.new(|cx| Page::new(kagan, cx));
+        let page = cx.new(|cx| Page::new(kagan, window, cx));
         let focus = page.read(cx).focus();
         self.open_center(Center::Design(page), window, cx);
         window.focus(&focus, cx);

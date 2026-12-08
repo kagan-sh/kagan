@@ -10,14 +10,17 @@ pub(super) enum OverlayFocus {
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
-    AnyElement, App, Context, IntoElement, ParentElement as _, Styled as _, Window, div,
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use kg_core::{Approval, Workspace};
-use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId};
+use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId, ThreadId};
 
 use super::changes::line;
 use super::screen::Side;
 use super::{Kagan, Shown, question};
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 
 impl Kagan {
     pub(super) fn render_needs(
@@ -45,12 +48,37 @@ impl Kagan {
             }
         }
         let questions = self.questions.read(cx).questions.clone();
+        // Per thread, the permission its chat draws is the first one the list holds; a later one
+        // waits behind it and cannot own a focus target of its own.
+        let in_place: Vec<&PendingInteraction> = questions
+            .iter()
+            .filter(|asked| asked.is_permission() && self.drawn_in_a_chat(asked, cx))
+            .collect();
         for asked in &questions {
             if !self.pane_question(asked, cx) {
                 continue;
             }
             if self.holds(&asked.id) {
                 held += 1;
+                continue;
+            }
+            if asked.is_permission() && self.drawn_in_a_chat(asked, cx) {
+                // The card is in the dock, where the keyboard is: one row keeps the count and
+                // points at it, so the same approval is never drawn twice.
+                let here: Vec<&PendingInteraction> = in_place
+                    .iter()
+                    .copied()
+                    .filter(|other| other.thread_id == asked.thread_id)
+                    .collect();
+                let drawn = here.first().copied().unwrap_or(asked);
+                let queue = here.len().saturating_sub(1);
+                // One row points at the card, and one row counts the whole queue behind it,
+                // whatever its size: no two rows ever say the same number.
+                if drawn.id == asked.id {
+                    cards.push(Self::waiting_in_chat(true, queue, drawn, window, cx));
+                } else if here.get(1).is_some_and(|second| second.id == asked.id) {
+                    cards.push(Self::waiting_in_chat(false, queue, drawn, window, cx));
+                }
                 continue;
             }
             let thread = self
@@ -105,6 +133,62 @@ impl Kagan {
         self.typing && !self.on_screen.contains(id)
     }
 
+    // The drawer keeps the count of an approval the chat already draws, and points at it.
+    fn waiting_in_chat(
+        drawn: bool,
+        behind: usize,
+        card: &PendingInteraction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let words = if drawn {
+            "Waiting in the chat below".to_owned()
+        } else {
+            format!("{behind} more waiting")
+        };
+        // The drawn row and the queue row keep ids of their own, so a row never moves as the
+        // queue drains.
+        let key = if drawn {
+            format!("needs-in-chat-{}", card.id.0)
+        } else {
+            format!("needs-in-chat-queue-{}", card.id.0)
+        };
+        let focus = super::tab_stop(window, cx, ElementId::Name(format!("{key}-focus").into()));
+        let answer = question::opening_option(&card.options, card.is_permission()).map(|option| {
+            let answer = question::answer_focus(&format!("chat-{}", card.id.0), &option.id);
+            super::tab_stop(window, cx, ElementId::Name(answer.into()))
+        });
+        let click = answer.clone();
+        let keyed = answer;
+        let name = words.clone();
+        let title = div()
+            .type_body(cx)
+            .text_color(cx.theme().muted_foreground)
+            .child(words);
+        crate::design::Row::new(key, title)
+            .build(cx)
+            .bg(cx.theme().sidebar)
+            .ui_observe_as(Facts {
+                focus: Some(focus.clone()),
+                ..Facts::button(name)
+            })
+            .track_focus(&focus)
+            .tab_stop(true)
+            .on_click(move |_, window, cx| {
+                if let Some(card) = click.as_ref() {
+                    window.focus(card, cx);
+                }
+            })
+            .on_key_down(move |event, window, cx| {
+                if matches!(event.keystroke.key.as_str(), "enter" | "space")
+                    && let Some(card) = keyed.as_ref()
+                {
+                    window.focus(card, cx);
+                }
+            })
+            .into_any_element()
+    }
+
     pub(super) fn waiting_count(&self, cx: &App) -> usize {
         self.waiting(cx).count()
     }
@@ -135,10 +219,8 @@ impl Kagan {
     }
 
     pub(super) fn announce_questions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let in_place: BTreeSet<PendingInteractionId> = self
-            .questions
-            .read(cx)
-            .questions
+        let listed = self.questions.read(cx).questions.clone();
+        let in_place: BTreeSet<PendingInteractionId> = listed
             .iter()
             .filter(|asked| self.drawn_in_a_chat(asked, cx))
             .map(|asked| asked.id.clone())
@@ -151,7 +233,40 @@ impl Kagan {
                 .filter(|id| !in_place.contains(id))
                 .collect()
         };
-        self.announced.retain(|id| person.contains(id));
+        // In the list's own order, so per thread the first one is the card the chat draws.
+        let fresh: Vec<PendingInteractionId> = listed
+            .iter()
+            .filter(|asked| in_place.contains(&asked.id) && !self.announced.contains(&asked.id))
+            .map(|asked| asked.id.clone())
+            .collect();
+        self.announced
+            .retain(|id| person.contains(id) || in_place.contains(id));
+        // An approval's card waits in the dock, where the keyboard is: the drawer selects its
+        // Questions tab and the card takes the keyboard on the answer that grants nothing.
+        if self.screen.review().is_none() && !self.in_settings() {
+            if !fresh.is_empty() {
+                self.select_right_tab(crate::kagan::right::Tab::Questions, cx);
+            }
+            // A queued arrival still points at the card its thread draws, the first one.
+            let mut focused: BTreeSet<ThreadId> = BTreeSet::new();
+            for id in &fresh {
+                let Some(thread) = listed
+                    .iter()
+                    .find(|asked| &asked.id == id)
+                    .map(|asked| asked.thread_id.clone())
+                else {
+                    continue;
+                };
+                if !focused.insert(thread.clone()) {
+                    continue;
+                }
+                let drawn = listed
+                    .iter()
+                    .find(|asked| asked.thread_id == thread && in_place.contains(&asked.id))
+                    .map_or_else(|| id.clone(), |asked| asked.id.clone());
+                self.focus_approval_card(&drawn, cx);
+            }
+        }
         // The app brings the panels to the front for a waiting question. Once nothing waits, the
         // ones it drew go again; a panel the person opened for the thread stays.
         if self.screen.drawn_for_question(Side::Right)
@@ -179,6 +294,25 @@ impl Kagan {
                 self.open_question_overlay(window, cx);
             }
         }
+    }
+
+    // The dock card's first answer, the one that grants nothing, for a new approval.
+    fn focus_approval_card(&mut self, id: &PendingInteractionId, cx: &mut Context<Self>) {
+        let asked = self
+            .questions
+            .read(cx)
+            .questions
+            .iter()
+            .find(|asked| &asked.id == id);
+        let Some(option) =
+            asked.and_then(|asked| question::opening_option(&asked.options, asked.is_permission()))
+        else {
+            return;
+        };
+        let key = question::answer_focus(&format!("chat-{}", id.0), &option.id);
+        // The card is drawn later in this frame; the frame after places the keyboard on it.
+        self.focus_card_on_paint = Some(key);
+        cx.notify();
     }
 
     pub(super) fn overlay_focus(&self, cx: &App) -> OverlayFocus {

@@ -1,5 +1,6 @@
 use gpui_kit::{
-    Action, App, Global, KeyBinding, KeyBindingContextPredicate, NoAction, Subscription,
+    Action, App, Global, KeyBinding, KeyBindingContextPredicate, NoAction, Subscription, Unbind,
+    is_unbind,
 };
 use kg_core::{Workspace, keymap_file};
 use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope, expand_secondary};
@@ -18,6 +19,7 @@ const COPY: &str = if cfg!(target_os = "macos") {
 pub(crate) const NAV_CONTEXT: &str = "ReviewNav";
 // A composer card closes on Tab instead of walking out and leaving itself open.
 pub(crate) const CHAT_MENU: &str = "ChatMenu";
+const INSPECTOR: &str = "inspector::ToggleInspector";
 
 fn contextual_bindings() -> Vec<KeyBinding> {
     terminal_bindings()
@@ -106,7 +108,7 @@ fn chord_bindings(keymap: &Keymap, cx: &App) -> Vec<KeyBinding> {
                 let result = cx
                     .build_action(shortcut.action, None)
                     .map_err(|error| error.to_string())
-                    .and_then(|action| bind(&chord, action, context, cx));
+                    .and_then(|action| bind(&chord, action, Some(*context), cx));
                 match result {
                     Ok(binding) => Some(binding),
                     Err(error) => {
@@ -116,6 +118,35 @@ fn chord_bindings(keymap: &Keymap, cx: &App) -> Vec<KeyBinding> {
                 }
             })
         })
+        .collect()
+}
+
+fn shortcut_chords(keymap: &Keymap) -> Vec<String> {
+    SHORTCUTS
+        .iter()
+        .map(|shortcut| chord_for(shortcut.name, keymap, KeyPlatform::host()))
+        .filter(|chord| !chord.is_empty())
+        .collect()
+}
+
+// A binding with no context ranks deeper than the window's, and the kit's development inspector
+// binds one: off macOS it takes Ctrl+Shift+I, the chord saved prompts answer to, so the list never
+// opened from inside a panel. A shortcut keeps its chord; the inspector keeps every other one.
+fn inspector_unbinds(chords: &[String], cx: &App) -> Vec<KeyBinding> {
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    let holds = |chord: &str| {
+        let keys = kg_plugins::keys::text_sequence(chord, KeyPlatform::host());
+        keymap.bindings().any(|binding| {
+            binding.predicate().is_none()
+                && binding.action().name() == INSPECTOR
+                && kg_plugins::keys::sequence(binding) == keys
+        })
+    };
+    chords
+        .iter()
+        .filter(|chord| holds(chord))
+        .filter_map(|chord| bind(chord, Box::new(Unbind(INSPECTOR.into())), None, cx).ok())
         .collect()
 }
 
@@ -284,7 +315,8 @@ pub(crate) fn install_keys(cx: &mut App) {
     cx.bind_keys(draft_bindings());
     let workspace = Workspace::global(cx);
     let mut applied = workspace.read(cx).keymap().clone();
-    let bindings = chord_bindings(&applied, cx);
+    let mut bindings = chord_bindings(&applied, cx);
+    bindings.extend(inspector_unbinds(&shortcut_chords(&applied), cx));
     cx.bind_keys(bindings);
     super::menus::refresh(cx);
     let watch = cx.observe(&workspace, move |workspace, cx| {
@@ -296,10 +328,11 @@ pub(crate) fn install_keys(cx: &mut App) {
             .key_bindings()
             .borrow()
             .bindings()
-            .filter(|binding| !is_chord(binding.action()))
+            .filter(|binding| !is_chord(binding.action()) && !is_unbind(binding.action()))
             .cloned()
             .collect();
         kept.extend(chord_bindings(&keymap, cx));
+        kept.extend(inspector_unbinds(&shortcut_chords(&keymap), cx));
         applied = keymap;
         cx.clear_key_bindings();
         cx.bind_keys(kept);
@@ -342,15 +375,19 @@ fn file_stamp(path: &std::path::Path) -> Option<(std::time::SystemTime, u64)> {
 }
 
 // A binding for a key known only at run time, read the way this host spells it. GPUI's
-// `KeyBinding::new` panics on a key it cannot parse, such as `secondary-` without a host.
+// `KeyBinding::new` panics on a key it cannot parse, such as `secondary-` without a host. `None`
+// binds in every context.
 pub(crate) fn bind(
     key: &str,
     action: Box<dyn Action>,
-    context: &str,
+    context: Option<&str>,
     cx: &App,
 ) -> Result<KeyBinding, String> {
-    let context = KeyBindingContextPredicate::parse(context).map_err(|error| error.to_string())?;
-    KeyBinding::load(key, action, Some(context.into()), false, None, cx)
+    let context = context
+        .map(KeyBindingContextPredicate::parse)
+        .transpose()
+        .map_err(|error| error.to_string())?;
+    KeyBinding::load(key, action, context.map(Into::into), false, None, cx)
         .map_err(|error| error.to_string())
 }
 
