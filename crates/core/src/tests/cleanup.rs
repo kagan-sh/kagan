@@ -218,6 +218,29 @@ async fn the_age_limit_never_destroys_a_personal_folder(cx: &mut TestAppContext)
     drop(fixture);
 }
 
+#[gpui_kit::test]
+async fn the_archived_delete_takes_a_chat_thread_too(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = super::acp::Agent::new(&["ses_chat"], &[]);
+    let chat = super::acp::started(&fixture, &agent, cx).await;
+    archive(&chat, cx).await;
+
+    let deleting = cx.update(|cx| Workspace::dispatch(delete_archived(), cx));
+    cx.run_until_parked();
+    let (approval, question) = pending_delete(cx);
+    assert!(question.contains("1 archived thread"), "{question}");
+    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
+        .await
+        .unwrap();
+    deleting.await.unwrap();
+
+    assert!(
+        op(Op::Thread(ThreadOp::Get { id: chat }), cx)
+            .await
+            .is_err()
+    );
+}
+
 #[test]
 fn a_vacuum_needs_free_disk_the_size_of_the_file() {
     assert!(!room_to_vacuum(2_000_000_000, Some(1_999_999_999)));
