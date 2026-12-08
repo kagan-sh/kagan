@@ -165,39 +165,22 @@ impl SettingsState {
         });
         let filter = cx.new(|_| ShortcutFilter::default());
         let filter_watch = cx.observe(&filter, |_, _, cx| cx.notify());
-        // The prefix is saved on Enter or when the field loses focus; a bad one stays unsaved.
-        let branch_prefix = cx.new(|cx| InputState::new(window, cx).placeholder("feat/"));
-        let branch_watch = cx.subscribe_in(
-            &branch_prefix,
-            window,
-            |_, input, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                    let text = input.read(cx).value().trim().to_owned();
-                    if kg_domain::prefs::valid_branch_prefix(&text) {
-                        super::layout::save(kg_domain::prefs::BRANCH_PREFIX, text, cx);
-                    }
-                }
-            },
-        );
-        let archive_days = cx.new(|cx| InputState::new(window, cx).placeholder("30"));
-        // A whole number of days, saved on Enter or when the field loses focus; anything else
-        // stays unsaved and the row's note says what it takes.
-        let archive_days_watch = cx.subscribe_in(
-            &archive_days,
-            window,
-            |_, input, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                    let text = input.read(cx).value().trim().to_owned();
-                    if let Some(days) = text
-                        .parse::<u64>()
-                        .ok()
-                        .and_then(kg_domain::prefs::delete_archived_days)
-                    {
-                        super::layout::save(kg_domain::prefs::DELETE_ARCHIVED_DAYS, days, cx);
-                    }
-                }
-            },
-        );
+        // Each is saved on Enter or when the field loses focus; a bad value stays unsaved and
+        // the days row's note says what it takes.
+        let (branch_prefix, branch_watch) = saved_field("feat/", window, cx, |text, cx| {
+            if kg_domain::prefs::valid_branch_prefix(text) {
+                super::layout::save(kg_domain::prefs::BRANCH_PREFIX, text.to_owned(), cx);
+            }
+        });
+        let (archive_days, archive_days_watch) = saved_field("30", window, cx, |text, cx| {
+            if let Some(days) = text
+                .parse::<u64>()
+                .ok()
+                .and_then(kg_domain::prefs::delete_archived_days)
+            {
+                super::layout::save(kg_domain::prefs::DELETE_ARCHIVED_DAYS, days, cx);
+            }
+        });
         let variables = cx.new(|cx| Variables::new(None, window, cx));
         let rules = cx.new(|cx| RulesEditor::new(None, window, cx));
         let ui_font = cx.new(|cx| {
@@ -253,6 +236,25 @@ impl SettingsState {
             rules,
         }
     }
+}
+
+fn saved_field(
+    placeholder: &'static str,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+    save: impl Fn(&str, &mut Context<Kagan>) + 'static,
+) -> (Entity<InputState>, Subscription) {
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+    let watch = cx.subscribe_in(
+        &input,
+        window,
+        move |_, input, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                save(input.read(cx).value().trim(), cx);
+            }
+        },
+    );
+    (input, watch)
 }
 
 pub(super) fn state(cx: &mut App) -> Entity<Prefs> {
