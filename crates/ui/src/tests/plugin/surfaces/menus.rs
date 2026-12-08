@@ -1,7 +1,8 @@
 #[cfg(unix)]
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, TestAppContext};
+use gpui_kit::{AnyWindowHandle, TestAppContext, px, size};
+use serde_json::json;
 
 #[cfg(unix)]
 use super::use_environment;
@@ -44,6 +45,8 @@ fn new_plugin_shows_the_real_discovery_error_and_can_try_again(cx: &mut TestAppC
 }
 
 /// Checks that a menu opened from `button` sits under it, with its right edge on the button's.
+/// A menu wider than the room to the button's left slides to the window's edge instead, never
+/// beside the button, so its right edge may then fall short of the button's by that overflow.
 pub(in crate::tests) fn assert_under_button(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
@@ -55,12 +58,13 @@ pub(in crate::tests) fn assert_under_button(
     let (mx, my) = (origin_x(cx, window, menu), origin_y(cx, window, menu));
     let mw = width_of(cx, window, menu);
     assert!(
-        (my - (by + bh)).abs() < 8.,
+        (my - (by + bh)).abs() < 1.,
         "menu top {my}, button bottom {}",
         by + bh
     );
+    assert!(mx >= 0., "menu left {mx} is outside the window");
     assert!(
-        (mx + mw - (bx + bw)).abs() < 8.,
+        (mx + mw - (bx + bw).max(mw)).abs() < 1.,
         "menu right {}, button right {}",
         mx + mw,
         bx + bw
@@ -77,6 +81,105 @@ fn the_thread_menu_from_a_row_opens_under_the_row_button(cx: &mut TestAppContext
     click(cx, window, &button);
     wait_until(cx, |cx| shows(cx, window, "popup-menu"));
     assert_under_button(cx, window, &button, "popup-menu");
+}
+
+#[gpui_kit::test]
+fn a_row_menu_wider_than_the_room_to_its_left_still_opens_under_the_button(
+    cx: &mut TestAppContext,
+) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
+    let id = run_shell(cx);
+    wide(cx, window);
+    crate::tests::kagan::set_preference(cx, "main.left-width", json!(200.));
+    cx.run_until_parked();
+    click(cx, window, &format!("thread-{}", id.0));
+    let button = format!("thread-actions-{}", id.0);
+    click(cx, window, &button);
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    assert_under_button(cx, window, &button, "popup-menu");
+}
+
+#[gpui_kit::test]
+fn a_row_menu_at_the_bottom_stays_off_its_button(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
+    // A list longer than the window has a row with no room under it for the menu.
+    let ids: Vec<_> = (0..14).map(|_| run_shell(cx)).collect();
+    cx.simulate_window_resize(window, size(px(1400.), px(600.)));
+    cx.run_until_parked();
+    // The list orders threads by attention, so the lowest row is the one lowest on screen.
+    let lowest = ids
+        .iter()
+        .map(|id| {
+            (
+                origin_y(cx, window, &format!("thread-actions-{}", id.0)),
+                id,
+            )
+        })
+        .max_by(|left, right| left.0.total_cmp(&right.0))
+        .unwrap()
+        .1;
+    let button = format!("thread-actions-{}", lowest.0);
+    click(cx, window, &format!("thread-{}", lowest.0));
+    click(cx, window, &button);
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    let (by, bh) = (
+        origin_y(cx, window, &button),
+        height_of(cx, window, &button),
+    );
+    let (my, mh) = (
+        origin_y(cx, window, "popup-menu"),
+        height_of(cx, window, "popup-menu"),
+    );
+    // No room under this row, so the menu opens over it: its bottom on the button's top, off the
+    // button the pointer is still on.
+    assert!(
+        ((my + mh) - by).abs() < 1.,
+        "menu {my}..{} is not over button {by}..{}",
+        my + mh,
+        by + bh
+    );
+}
+
+#[gpui_kit::test]
+fn a_row_menu_stays_inside_a_short_window(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
+    let ids: Vec<_> = (0..3).map(|_| run_shell(cx)).collect();
+    // A window at the app's minimum height is shorter than the menu plus a row below the first.
+    cx.simulate_window_resize(window, size(px(1400.), px(360.)));
+    cx.run_until_parked();
+    let lowest = ids
+        .iter()
+        .max_by(|left, right| {
+            origin_y(cx, window, &format!("thread-actions-{}", left.0)).total_cmp(&origin_y(
+                cx,
+                window,
+                &format!("thread-actions-{}", right.0),
+            ))
+        })
+        .unwrap();
+    let button = format!("thread-actions-{}", lowest.0);
+    click(cx, window, &format!("thread-{}", lowest.0));
+    click(cx, window, &button);
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    let (by, bh) = (
+        origin_y(cx, window, &button),
+        height_of(cx, window, &button),
+    );
+    let (my, mh) = (
+        origin_y(cx, window, "popup-menu"),
+        height_of(cx, window, "popup-menu"),
+    );
+    // Neither side has room, so the menu is clamped inside the window and covers the button.
+    assert!(
+        by + bh + mh > 360.,
+        "the row has room under it: top {by}, menu {mh}"
+    );
+    assert!(by < mh, "the row has room over it: top {by}, menu {mh}");
+    assert!(
+        my >= 0. && my + mh <= 360.,
+        "menu {my}..{} is outside the window 0..360",
+        my + mh
+    );
 }
 
 #[gpui_kit::test]
