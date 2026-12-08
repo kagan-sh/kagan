@@ -328,18 +328,20 @@ fn the_working_line_is_status_and_its_only_door(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "activity-log"));
 }
 
-// Twenty entries keep eight whole 28 pt rows and scroll the rest, instead of shrinking them.
+// Twenty finished programs keep eight whole 28 pt rows and scroll the rest, instead of shrinking
+// them. Each run's row is waited for before the next starts, so the test follows the end event
+// rather than racing twenty pty closes at once.
 #[cfg(unix)]
 #[gpui_kit::test]
 fn the_log_keeps_eight_rows_and_scrolls_the_rest(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    let busy = run_program(cx, &busy_program());
-    click(cx, window, &format!("thread-{}", busy.0));
-    open_log(cx, window);
-    for _ in 0..20 {
+    cx.dispatch_action(window, crate::kagan::ToggleActivityLog);
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "activity-log"));
+    for seq in 0..20 {
         run_program(cx, "sh -c 'exit 0'");
+        wait_until(cx, |cx| shows(cx, window, &format!("activity-row-{seq}")));
     }
-    wait_until(cx, |cx| bounds_of(cx, window, "activity-row-19").3 > 0.);
     for n in 0..20 {
         let (_, _, _, height) = bounds_of(cx, window, &format!("activity-row-{n}"));
         assert!((height - 28.).abs() < 0.5, "row {n} is {height} high");
