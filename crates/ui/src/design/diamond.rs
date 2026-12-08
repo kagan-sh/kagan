@@ -1,50 +1,47 @@
-//! The one shape C37 draws: a diamond. Filled is yours, hollow is the agent's.
+//! The one shape C37 draws: a diamond, filled for a run that ended fine, hatched for one that
+//! failed, hollow for the run that has not happened yet.
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{
-    AnyElement, App, Bounds, IntoElement, PathBuilder, Pixels, Styled as _, canvas, point, px,
-};
+use gpui_kit::{AnyElement, App, IntoElement, ParentElement as _, Styled as _, div, px, svg};
 
-/// A diamond's fill: yours, or the agent's.
+/// What one diamond says about a run, as a shape so it reads without the colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Diamond {
-    Yours,
-    Agent,
+    /// A run that started and has not failed.
+    Ran,
+    /// A run whose thread ended in an error.
+    Failed,
+    /// The run that has not happened yet.
+    Next,
 }
 
 impl Diamond {
-    /// A `size`-point diamond, in the ink of its speaker.
+    /// A `size`-point diamond in the ink of its state.
     pub(crate) fn mark(self, size: f32, cx: &App) -> AnyElement {
-        let (filled, color) = match self {
-            Self::Yours => (true, cx.theme().foreground),
-            Self::Agent => (false, cx.theme().muted_foreground),
+        let (path, color) = match self {
+            Self::Ran => ("marks/run.svg", cx.theme().muted_foreground),
+            // The hatch is what tells a failed run apart, so it stays when the colour is gone.
+            Self::Failed => ("marks/run-failed.svg", cx.theme().danger),
+            Self::Next => ("marks/next.svg", cx.theme().muted_foreground),
         };
-        canvas(
-            |_, _, _| {},
-            move |bounds: Bounds<Pixels>, (), window: &mut gpui_kit::Window, _: &mut App| {
-                let centre = bounds.center();
-                let points = [
-                    point(centre.x, bounds.origin.y),
-                    point(bounds.right(), centre.y),
-                    point(centre.x, bounds.bottom()),
-                    point(bounds.origin.x, centre.y),
-                ];
-                let mut path = if filled {
-                    PathBuilder::fill()
-                } else {
-                    PathBuilder::stroke(px(1.))
-                };
-                path.move_to(points[0]);
-                for point in &points[1..] {
-                    path.line_to(*point);
-                }
-                path.close();
-                if let Ok(path) = path.build() {
-                    window.paint_path(path, color);
-                }
-            },
-        )
-        .size(px(size))
-        .into_any_element()
+        div()
+            .flex_shrink_0()
+            .size(px(size))
+            .child(svg().path(path).size(px(size)).text_color(color))
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_diamond_is_bundled() {
+        use gpui_kit::AssetSource as _;
+        for name in ["marks/run.svg", "marks/run-failed.svg", "marks/next.svg"] {
+            assert!(
+                crate::brand::Assets.load(name).unwrap().is_some(),
+                "the diamond {name} is not bundled"
+            );
+        }
     }
 }

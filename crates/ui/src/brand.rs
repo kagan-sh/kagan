@@ -92,6 +92,18 @@ const BRAND: &[(&str, &[u8])] = &[
         "agents/opencode.svg",
         include_bytes!("../../../assets/agents/opencode.svg"),
     ),
+    (
+        "marks/run.svg",
+        include_bytes!("../../../assets/marks/run.svg"),
+    ),
+    (
+        "marks/run-failed.svg",
+        include_bytes!("../../../assets/marks/run-failed.svg"),
+    ),
+    (
+        "marks/next.svg",
+        include_bytes!("../../../assets/marks/next.svg"),
+    ),
 ];
 
 #[derive(Clone, Copy, Debug, Default)]

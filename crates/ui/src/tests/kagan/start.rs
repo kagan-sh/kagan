@@ -347,6 +347,7 @@ fn a_disabled_start_says_why_beside_it(cx: &mut TestAppContext) {
     assert_eq!(disabled(cx, window, "start"), Some(false));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn enter_in_the_program_search_starts_exactly_one_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_plain_form(cx);

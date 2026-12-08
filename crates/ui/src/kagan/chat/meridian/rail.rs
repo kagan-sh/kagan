@@ -147,7 +147,7 @@ fn tick(
                 .right(px(fixed::MERIDIAN_INSET
                     - fixed::MERIDIAN_AIM
                     - fixed::MERIDIAN_TICK / 2.))
-                .child(Diamond::Yours.mark(fixed::MERIDIAN_TICK, cx)),
+                .child(Diamond::Ran.mark(fixed::MERIDIAN_TICK, cx)),
         )
         .into_any_element()
 }

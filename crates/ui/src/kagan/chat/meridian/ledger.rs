@@ -156,9 +156,9 @@ fn row(
                 .child(super::super::message::clock(mark.at)),
         )
         .child(if user {
-            Diamond::Yours.mark(fixed::MERIDIAN_TICK, cx)
+            Diamond::Ran.mark(fixed::MERIDIAN_TICK, cx)
         } else {
-            Diamond::Agent.mark(fixed::MERIDIAN_TICK, cx)
+            Diamond::Next.mark(fixed::MERIDIAN_TICK, cx)
         })
         .child(
             div()

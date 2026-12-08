@@ -78,6 +78,6 @@ answer.
 kg automation open [--project-id <id>]
 ```
 
-Opens the automations page in the window, with the new-automation form filled for that project.
+Opens the automations page in the window, with a new automation's sentence waiting for its time in that project.
 An automation that keeps failing pauses itself after three failed runs in a row and says so in the
 activity log; `resume` starts a new streak.

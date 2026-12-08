@@ -19,8 +19,8 @@ use super::screen::{Center, FocusReturn};
 use crate::design::choice::ChoiceExt as _;
 use crate::design::note::ComposerNote;
 use crate::design::{
-    self, FOCUS_WIDTH, Glyph as SealGlyph, SpaceScale as _, SpaceStep, TypeScale as _, fixed,
-    prose, radius, space,
+    self, FOCUS_WIDTH, Glyph as SealGlyph, SpaceScale as _, TypeScale as _, fixed, prose, radius,
+    space,
 };
 use crate::kagan::controls::control;
 use crate::ui_observe::UiObserveExt as _;
@@ -1117,6 +1117,55 @@ impl Page {
         )
     }
 
+    // C37's one shape, at the two sizes the almanac draws it: a run that ran, one that failed,
+    // and the one still to come.
+    fn diamonds_section(cx: &mut Context<Self>) -> AnyElement {
+        let samples = [
+            ("ran", design::Diamond::Ran),
+            ("failed", design::Diamond::Failed),
+            ("next", design::Diamond::Next),
+        ];
+        let small = samples.into_iter().map(|(name, diamond)| {
+            control(
+                format!("design-diamond-{name}"),
+                Facts::label(format!("Diamond {name}"), name),
+                h_flex()
+                    .min_h_row(cx)
+                    .items_center()
+                    .gap_sm(cx)
+                    .child(diamond.mark(design::almanac::DIAMOND, cx))
+                    .child(
+                        div()
+                            .type_caption(cx)
+                            .text_color(cx.theme().muted_foreground)
+                            .child(name),
+                    ),
+            )
+        });
+        let large = samples.into_iter().map(|(name, diamond)| {
+            h_flex()
+                .min_h_row(cx)
+                .items_center()
+                .gap_sm(cx)
+                .child(diamond.mark(design::almanac::TIMELINE_DIAMOND, cx))
+                .child(
+                    div()
+                        .type_caption(cx)
+                        .text_color(cx.theme().muted_foreground)
+                        .child(name),
+                )
+        });
+        section(
+            "design-diamonds",
+            "Diamonds",
+            h_flex()
+                .flex_wrap()
+                .gap_xl(cx)
+                .children(small)
+                .child(h_flex().gap_xl(cx).children(large)),
+            cx,
+        )
+    }
     #[expect(
         clippy::too_many_lines,
         reason = "one gallery sample: the strip, its ticks and the ledger beside it"
@@ -1135,8 +1184,8 @@ impl Page {
                     .ui_observe_as(Facts::button(format!("Message {}", index + 1)))
                     .absolute()
                     .top(relative(at))
-                    .right(px(space(SpaceStep::Sm, cx)))
-                    .child(design::Diamond::Yours.mark(fixed::MERIDIAN_TICK, cx))
+                    .right(px(space(design::SpaceStep::Sm, cx)))
+                    .child(design::Diamond::Ran.mark(fixed::MERIDIAN_TICK, cx))
                     .into_any_element()
             })
             .collect();
@@ -1149,9 +1198,9 @@ impl Page {
             .child(
                 div()
                     .absolute()
-                    .top(px(space(SpaceStep::Sm, cx)))
-                    .bottom(px(space(SpaceStep::Sm, cx)))
-                    .right(px(space(SpaceStep::Sm, cx)))
+                    .top(px(space(design::SpaceStep::Sm, cx)))
+                    .bottom(px(space(design::SpaceStep::Sm, cx)))
+                    .right(px(space(design::SpaceStep::Sm, cx)))
                     .w(px(fixed::HAIRLINE))
                     .bg(line),
             )
@@ -1162,7 +1211,7 @@ impl Page {
                     .ui_observe_as(Facts::label("Message in view", "in view"))
                     .absolute()
                     .top(relative(0.56))
-                    .right(px(space(SpaceStep::Sm, cx)))
+                    .right(px(space(design::SpaceStep::Sm, cx)))
                     .w(px(fixed::MERIDIAN_BAR))
                     .h(px(fixed::GAP_TIGHT))
                     .rounded(px(fixed::GAP_TIGHT / 2.))
@@ -1179,19 +1228,19 @@ impl Page {
                 div()
                     .id("design-diamond-yours")
                     .ui_observe_as(Facts::label("Filled diamond", "yours"))
-                    .child(design::Diamond::Yours.mark(fixed::MERIDIAN_TICK, cx))
+                    .child(design::Diamond::Ran.mark(fixed::MERIDIAN_TICK, cx))
                     .into_any_element()
             } else {
                 div()
                     .id("design-diamond-agent")
                     .ui_observe_as(Facts::label("Hollow diamond", "the agent's"))
-                    .child(design::Diamond::Agent.mark(fixed::MERIDIAN_TICK, cx))
+                    .child(design::Diamond::Next.mark(fixed::MERIDIAN_TICK, cx))
                     .into_any_element()
             };
             h_flex()
                 .h(px(design::ROW_ONE_LINE))
-                .gap(px(space(SpaceStep::Sm, cx)))
-                .px(px(space(SpaceStep::Sm, cx)))
+                .gap(px(space(design::SpaceStep::Sm, cx)))
+                .px(px(space(design::SpaceStep::Sm, cx)))
                 .rounded(px(radius(cx)))
                 .when(view, |row| row.bg(cx.theme().sidebar_accent))
                 .child(
@@ -1227,7 +1276,7 @@ impl Page {
             "Meridian and ledger",
             h_flex()
                 .items_start()
-                .gap(px(space(SpaceStep::Xl, cx)))
+                .gap(px(space(design::SpaceStep::Xl, cx)))
                 .child(strip)
                 .child(ledger),
             cx,
@@ -1301,6 +1350,7 @@ impl Render for Page {
             .child(self.field_section(window, cx))
             .child(Self::icon_buttons_section(cx))
             .child(Self::marks_section(cx))
+            .child(Self::diamonds_section(cx))
             .child(Self::meridian_section(cx))
             .child(Self::choice_section(window, cx))
             .child(Self::components_section(cx))

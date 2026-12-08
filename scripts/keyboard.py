@@ -49,6 +49,9 @@ NOT_RUN = {
 }
 
 
+AGENTS = ("opencode", "claude", "codex", "gemini", "cursor-agent", "kimi", "amp", "copilot", "pi", "grok", "goose", "aider")
+
+
 class TaskFailed(Exception):
     pass
 
@@ -75,6 +78,18 @@ class Kagan:
             KG_NO_START="1",
             HOME=str(root / "home"),
         )
+        # The app also finds programs through `$SHELL -l`, so the login shell and PATH lead only to
+        # stand-ins: a real agent program refuses, and the person's accounts stay out of reach.
+        blocked = root / "blocked"
+        blocked.mkdir(parents=True, exist_ok=True)
+        for name in AGENTS:
+            stub = blocked / name
+            stub.write_text(f"#!/bin/sh\necho 'keyboard.py: {name} is a real agent program' >&2\nexit 127\n")
+            stub.chmod(0o755)
+        login = root / "login-shell"
+        login.write_text('#!/bin/sh\n[ "$1" = -l ] && shift\nexec /bin/sh "$@"\n')
+        login.chmod(0o755)
+        self.env.update(PATH=f"{blocked}:{self.env.get('PATH', '')}", SHELL=str(login))
         self.app: subprocess.Popen[bytes] | None = None
         # Clients that wait for the person, such as `kg thread ask`, so a seed can start one and
         # a task can answer it without holding the run.
@@ -611,7 +626,15 @@ class Harness:
                 lambda snap: snap.value(element_id) == before,
                 f"{element_id} to return",
             )
-        # The activity log's door is the working count, so it cannot open with no program busy.
+        self.app.key("cmd-shift-y")
+        self.app.wait(
+            lambda snap: snap.one("activity-log") is not None, "the activity log"
+        )
+        self.app.key("cmd-shift-y")
+        self.app.wait(
+            lambda snap: snap.one("activity-log") is None,
+            "the activity log to close",
+        )
 
     def drawer(self) -> None:
         state = self.app.snapshot().value("right-sidebar-toggle") or ""
