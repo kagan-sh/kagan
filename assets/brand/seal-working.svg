@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
 <title>seal, working</title>
 <g fill="none" stroke="#000">
-<circle cx="16" cy="16" r="15.25" stroke-width="1.5" stroke-opacity="0.35"/>
-<path d="M16 0.75A15.25 15.25 0 0 1 29.21 23.63" stroke-width="1.5"/>
+<circle cx="16" cy="16" r="15.1" stroke-width="1.6" stroke-opacity="0.4"/>
+<path d="M16 0.9A15.1 15.1 0 0 1 29.07 23.55" stroke-width="2.0" stroke-linecap="round"/>
 </g>
 </svg>

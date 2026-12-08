@@ -1,6 +1,46 @@
+use std::path::Path;
+
 use gpui_kit::{Role, TestAppContext};
 
 use crate::tests::kagan::{click, focused_of, label, open, role_of, shows, wait_until};
+
+// The welcome title is the one display line, and the serif face is its only caller.
+#[test]
+fn the_welcome_title_is_the_one_serif_user() {
+    fn scan(dir: &Path, root: &Path, users: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).expect("the UI source tree reads") {
+            let path = entry.expect("a source entry").path();
+            if path.is_dir() {
+                scan(&path, root, users);
+                continue;
+            }
+            if path.extension().is_none_or(|ext| ext != "rs") {
+                continue;
+            }
+            let relative = path
+                .strip_prefix(root)
+                .expect("a file under the UI source")
+                .to_string_lossy()
+                .into_owned();
+            if relative.starts_with("tests/") || relative == "theme/mod.rs" {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).expect("a UTF-8 source file");
+            if source.contains("welcome_font") {
+                users.push(relative);
+            }
+        }
+    }
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut users = Vec::new();
+    scan(&root, &root, &mut users);
+    assert_eq!(
+        users,
+        ["kagan/shown.rs"],
+        "the serif face is drawn outside the welcome title"
+    );
+}
 
 #[gpui_kit::test]
 fn the_list_foot_holds_the_navigation_icons(cx: &mut TestAppContext) {

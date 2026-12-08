@@ -189,6 +189,11 @@ pub(crate) fn mono_font(cx: &App) -> Font {
     font
 }
 
+/// The serif of the one display line: the welcome title, and nothing else.
+pub(crate) fn welcome_font() -> Font {
+    gpui_kit::font("Instrument Serif")
+}
+
 pub(crate) fn load_fonts(cx: &mut App) {
     use std::borrow::Cow;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -200,11 +205,13 @@ pub(crate) fn load_fonts(cx: &mut App) {
     let semibold = include_bytes!("../../../../assets/fonts/Inter-SemiBold.ttf");
     let mono = include_bytes!("../../../../assets/fonts/JetBrainsMono-Regular.ttf");
     let mono_bold = include_bytes!("../../../../assets/fonts/JetBrainsMono-Bold.ttf");
+    let serif = include_bytes!("../../../../assets/fonts/InstrumentSerif-Italic.ttf");
     if let Err(error) = cx.text_system().add_fonts(vec![
         Cow::Borrowed(regular.as_slice()),
         Cow::Borrowed(semibold.as_slice()),
         Cow::Borrowed(mono.as_slice()),
         Cow::Borrowed(mono_bold.as_slice()),
+        Cow::Borrowed(serif.as_slice()),
     ]) {
         eprintln!("kg: the bundled fonts could not load: {error}");
     }

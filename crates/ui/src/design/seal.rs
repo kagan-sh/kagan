@@ -82,6 +82,7 @@ impl Seal {
             .size(px(SEAL))
             .flex_shrink_0()
             .relative()
+            .rounded_full()
             .flex()
             .justify_center()
             .items_center()
