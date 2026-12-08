@@ -6,8 +6,8 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Bounds, ElementId, Entity, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathBuilder, StatefulInteractiveElement as _, Styled as _, canvas, div,
-    fill, point, px, size,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, canvas, div, fill, point, px,
+    relative, size,
 };
 use kg_domain::{UsageAccount, UsageOp, UsageProvider, UsageStatus, UsageWindow, resets_in};
 
@@ -329,16 +329,15 @@ fn limit_row(index: usize, window: &UsageWindow, now: i64, cx: &mut App) -> AnyE
 }
 
 // The limit's meter: a dotted hairline for the whole window, a 2-point line for what is used, and
-// the C37 diamond where that line ends. GPUI cannot turn a box, so the diamond is a painted path.
+// the C37 diamond where that line ends. The dots are painted, because a hairline of 2-on, 2-off is
+// not a border; the line and its diamond are elements, so the diamond is the one shape C37 draws.
 fn meter(fraction: f32, tone: Hsla, line: Hsla) -> AnyElement {
-    canvas(
+    let dotted = canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
-            let top = bounds.origin.y;
-            let middle = top + px(METER / 2.);
-            let left = bounds.origin.x;
-            let end = left + bounds.size.width;
-            let mut at = left;
+            let middle = bounds.origin.y + px(METER / 2.);
+            let end = bounds.origin.x + bounds.size.width;
+            let mut at = bounds.origin.x;
             while at < end {
                 let width = px(2.).min(end - at);
                 window.paint_quad(fill(
@@ -350,32 +349,30 @@ fn meter(fraction: f32, tone: Hsla, line: Hsla) -> AnyElement {
                 ));
                 at += px(4.);
             }
-            let used = bounds.size.width * fraction;
-            if used <= px(0.) {
-                return;
-            }
-            window.paint_quad(fill(
-                Bounds {
-                    origin: point(left, middle - px(1.)),
-                    size: size(used, px(2.)),
-                },
-                tone,
-            ));
-            let tip = left + used;
-            let mut diamond = PathBuilder::fill();
-            diamond.move_to(point(tip, middle - px(3.)));
-            diamond.line_to(point(tip + px(3.), middle));
-            diamond.line_to(point(tip, middle + px(3.)));
-            diamond.line_to(point(tip - px(3.), middle));
-            diamond.close();
-            if let Ok(path) = diamond.build() {
-                window.paint_path(path, tone);
-            }
         },
     )
-    .flex_1()
-    .h(px(METER))
-    .into_any_element()
+    .absolute()
+    .inset_0();
+    div()
+        .relative()
+        .flex_1()
+        .h(px(METER))
+        .child(dotted)
+        .child(
+            h_flex()
+                .absolute()
+                .top(px(fixed::USAGE_LINE_TOP))
+                .left_0()
+                .items_center()
+                .child(
+                    div()
+                        .h(px(fixed::USAGE_LINE))
+                        .w(relative(fraction))
+                        .bg(tone),
+                )
+                .child(crate::design::Diamond::filled(fixed::USAGE_DIAMOND, tone)),
+        )
+        .into_any_element()
 }
 
 // The agent's seal: the one mark every screen uses for what runs a thread (C35, C36). A sign-in has

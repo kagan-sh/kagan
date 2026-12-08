@@ -57,6 +57,10 @@ pub(crate) mod fixed {
     pub(crate) const USAGE_METER: f32 = 10.;
     /// The widest a sign-in's account is drawn before it is cut.
     pub(crate) const USAGE_ACCOUNT: f32 = 130.;
+    /// The used line inside the usage meter, where it sits, and the diamond that ends it.
+    pub(crate) const USAGE_LINE: f32 = 2.;
+    pub(crate) const USAGE_LINE_TOP: f32 = 4.;
+    pub(crate) const USAGE_DIAMOND: f32 = 6.;
     /// A limit row's label, percent and time-left columns.
     pub(crate) const USAGE_LABEL: f32 = 92.;
     pub(crate) const USAGE_PERCENT: f32 = 40.;
