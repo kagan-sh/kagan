@@ -10,7 +10,7 @@ use crate::kagan::screen_read;
 #[cfg(unix)]
 use crate::tests::kagan::{
     click, focused_of, label, open, open_with_plugins_then, role_of, run_shell, shown, shows,
-    value_of, wait_until,
+    thread_record, value_of, wait_until,
 };
 
 #[cfg(unix)]
@@ -322,6 +322,32 @@ fn the_working_line_is_status_and_its_only_door(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "activity-log"));
 }
 
+// Enter on a row opens that row's thread, reached by the keyboard alone.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn enter_on_a_log_row_opens_that_thread(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let busy = run_program(cx, &busy_program());
+    click(cx, window, &format!("thread-{}", busy.0));
+    open_log(cx, window);
+    let done = run_program(cx, "sh -c 'exit 0'");
+    let title = thread_record(cx, &done).title;
+    wait_until(cx, |cx| {
+        shows(cx, window, "activity-row-0") && label(cx, window, "activity-row-0") == title
+    });
+    let mut reached = false;
+    for _ in 0..6 {
+        if focused_of(cx, window, "activity-row-0") == Some(true) {
+            reached = true;
+            break;
+        }
+        crate::tests::kagan::press_key(cx, window, "tab");
+    }
+    assert!(reached, "Tab never reached the log's first row");
+    crate::tests::kagan::press_key(cx, window, "enter");
+    wait_until(cx, |cx| shown(cx, &kagan) == Some(done.clone()));
+}
+
 #[gpui_kit::test]
 fn the_open_log_says_nothing_has_happened_yet(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -535,10 +561,8 @@ fn a_plugin_install_shows_its_source_and_a_log_line(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "activity-install"));
     open_log(cx, window);
     wait_until(cx, |cx| shows(cx, window, "activity-row-0"));
-    assert_eq!(
-        label(cx, window, "activity-row-0-event"),
-        "Installed widget"
-    );
+    assert_eq!(label(cx, window, "activity-row-0"), "widget");
+    assert_eq!(label(cx, window, "activity-row-0-event"), "Installed");
 }
 
 #[cfg(unix)]

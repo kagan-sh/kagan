@@ -90,13 +90,22 @@ impl ChatView {
         let Some(tool) = self.transcript.approval(id) else {
             return (None, None);
         };
-        let environment = Workspace::global(cx)
-            .read(cx)
-            .thread(&self.thread)
-            .is_some_and(|thread| thread.read(cx).record().environment_id.is_some());
+        let workspace = Workspace::global(cx);
+        let workspace = workspace.read(cx);
+        // A thread's own environment is a worktree only when its provider says so: a project
+        // folder and a personal folder have an environment record too.
+        let worktree = workspace.thread(&self.thread).is_some_and(|thread| {
+            let record = thread.read(cx).record();
+            record.environment_id.as_ref().is_some_and(|id| {
+                workspace.environment(id).is_some_and(|environment| {
+                    environment.read(cx).record().provider
+                        == kg_domain::EnvironmentProvider::Worktree
+                })
+            })
+        });
         (
             kind::title_of(tool, self.folder(cx).as_deref()),
-            runs_in(tool.call.kind, environment),
+            runs_in(tool.call.kind, worktree),
         )
     }
 }

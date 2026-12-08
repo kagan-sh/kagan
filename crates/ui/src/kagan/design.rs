@@ -210,7 +210,7 @@ impl Page {
             ),
             (
                 Subject::Named("Compact chat".into()),
-                What::Installed("Compact chat".into()),
+                What::Installed,
                 840_000,
             ),
         ];

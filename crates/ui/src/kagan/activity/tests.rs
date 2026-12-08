@@ -125,7 +125,8 @@ fn a_repeated_install_line_is_written_once_and_its_end_names_the_plugin(
         "the strip names the plugin, never the raw path"
     );
     strip.installing(None, Timestamp(3));
-    assert_eq!(titles(&strip), ["Installed demo"]);
+    assert_eq!(titles(&strip), ["Installed"]);
+    assert_eq!(strip.entries[0].title(), "demo");
 }
 
 #[gpui_kit::test]

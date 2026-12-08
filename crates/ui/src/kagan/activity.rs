@@ -32,7 +32,7 @@ pub(super) enum What {
     Stopped,
     NeedsYou,
     Failed(String),
-    Installed(String),
+    Installed,
     Command,
     Paused(String),
 }
@@ -234,7 +234,7 @@ impl Strip {
                     .unwrap_or(done)
                     .to_owned();
                 self.install = None;
-                self.push(Subject::Named(name.clone()), What::Installed(name), at);
+                self.push(Subject::Named(name), What::Installed, at);
             }
             (_, line) => self.install = line.map(SharedString::from),
         }

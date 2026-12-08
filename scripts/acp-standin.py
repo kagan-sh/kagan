@@ -35,7 +35,22 @@ HOLD = [
 
 COPY = [{"message": "A line for the copy."}]
 
-SCRIPTS = {"steps": STEPS, "hold": HOLD, "copy": COPY}
+# A turn that asks before it runs a command, and a second one that asks about an edit.
+ASK = [
+    {"message": "I need to run the tests before I change the command."},
+    {
+        "permission": {
+            "id": "call_1",
+            "title": "Run the tests",
+            "kind": "execute",
+        }
+    },
+    {"message": "The tests pass now."},
+]
+
+SCRIPTS = {"steps": STEPS, "hold": HOLD, "copy": COPY, "ask": ASK}
+
+PERMISSION_ID = 4242
 
 
 def send(message: dict) -> None:
@@ -72,13 +87,36 @@ def tool_call(session: str, tool: dict) -> dict:
     )
 
 
+def permission_request(session: str, tool: dict) -> dict:
+    """An agent asking the person before it runs a command."""
+    return {
+        "jsonrpc": "2.0",
+        "id": PERMISSION_ID,
+        "method": "session/request_permission",
+        "params": {
+            "sessionId": session,
+            "toolCall": {
+                "toolCallId": tool["id"],
+                "title": tool["title"],
+                "kind": tool["kind"],
+                "status": "pending",
+            },
+            "options": [
+                {"optionId": "allow-once", "name": "Allow once", "kind": "allow_once"},
+                {"optionId": "allow-always", "name": "Always allow", "kind": "allow_always"},
+                {"optionId": "reject-once", "name": "Deny", "kind": "reject_once"},
+            ],
+        },
+    }
+
+
 def tool_update(session: str, change: dict) -> dict:
     return update(
         session, "tool_call_update", {"toolCallId": change["id"], "status": change["status"]}
     )
 
 
-def play(session: str, script: list[dict]) -> bool:
+def play(session: str, script: list[dict], lines) -> bool:
     """Replay the steps; True when the turn stays open."""
     for step in script:
         if "message" in step:
@@ -87,6 +125,16 @@ def play(session: str, script: list[dict]) -> bool:
             send(tool_call(session, step["tool"]))
         elif "tool_update" in step:
             send(tool_update(session, step["tool_update"]))
+        elif "permission" in step:
+            send(permission_request(session, step["permission"]))
+            # The person answers in kagan, which replies with this request's own id.
+            for line in lines:
+                try:
+                    reply = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if reply.get("id") == PERMISSION_ID:
+                    break
         elif "sleep" in step:
             time.sleep(step["sleep"])
         elif "hold" in step:
@@ -107,7 +155,8 @@ def main() -> int:
         with open(args.script, encoding="utf-8") as file:
             replay = json.load(file)
 
-    for line in sys.stdin:
+    lines = iter(sys.stdin)
+    for line in lines:
         line = line.strip()
         if not line:
             continue
@@ -147,7 +196,7 @@ def main() -> int:
             if script is None:
                 word = prompt.strip().split(" ")[0].lower() if prompt.strip() else "copy"
                 script = SCRIPTS.get(word, COPY)
-            held = play(SESSION, script)
+            held = play(SESSION, script, lines)
             if not held:
                 send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
         elif method in ("session/set_mode", "session/set_config_option"):
