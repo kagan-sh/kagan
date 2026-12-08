@@ -1181,6 +1181,56 @@ impl Page {
             cx,
         )
     }
+
+    // C37's one shape, at the two sizes the almanac draws it: a run that ran, one that failed,
+    // and the one still to come.
+    fn diamonds_section(cx: &mut Context<Self>) -> AnyElement {
+        let samples = [
+            ("ran", design::Diamond::Ran),
+            ("failed", design::Diamond::Failed),
+            ("next", design::Diamond::Next),
+        ];
+        let small = samples.into_iter().map(|(name, diamond)| {
+            control(
+                format!("design-diamond-{name}"),
+                Facts::label(format!("Diamond {name}"), name),
+                h_flex()
+                    .min_h_row(cx)
+                    .items_center()
+                    .gap_sm(cx)
+                    .child(diamond.mark(design::almanac::DIAMOND, cx))
+                    .child(
+                        div()
+                            .type_caption(cx)
+                            .text_color(cx.theme().muted_foreground)
+                            .child(name),
+                    ),
+            )
+        });
+        let large = samples.into_iter().map(|(name, diamond)| {
+            h_flex()
+                .min_h_row(cx)
+                .items_center()
+                .gap_sm(cx)
+                .child(diamond.mark(design::almanac::TIMELINE_DIAMOND, cx))
+                .child(
+                    div()
+                        .type_caption(cx)
+                        .text_color(cx.theme().muted_foreground)
+                        .child(name),
+                )
+        });
+        section(
+            "design-diamonds",
+            "Diamonds",
+            h_flex()
+                .flex_wrap()
+                .gap_xl(cx)
+                .children(small)
+                .child(h_flex().gap_xl(cx).children(large)),
+            cx,
+        )
+    }
 }
 
 fn sample_row(
@@ -1250,6 +1300,7 @@ impl Render for Page {
             .child(Self::icon_buttons_section(cx))
             .child(Self::marks_section(cx))
             .child(Self::keycaps_section(cx))
+            .child(Self::diamonds_section(cx))
             .child(Self::choice_section(window, cx))
             .child(Self::components_section(cx))
             .child(Self::overlays_section(cx))

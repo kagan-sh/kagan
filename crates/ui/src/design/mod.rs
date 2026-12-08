@@ -7,6 +7,7 @@ pub(crate) use crate::theme::{
 };
 
 pub(crate) mod choice;
+mod diamond;
 mod field;
 mod icon_button;
 pub(crate) mod keycap;
@@ -17,6 +18,11 @@ pub(crate) mod popover;
 mod row;
 mod seal;
 mod segmented;
+
+pub(crate) use diamond::Diamond;
+pub(crate) use field::{
+    FORM_LABEL, Field, FieldNote, flush_body, flush_input, inline_form, search_field,
+};
 
 /// The one serif style: the display size in the bundled Instrument Serif italic. Its three product
 /// callers are the welcome title, a page-filling `Empty` title, and kagan's name in About; the
@@ -30,8 +36,6 @@ pub(crate) fn display_serif(cx: &gpui_kit::App) -> gpui_kit::Div {
     line.text_style().font_style = Some(gpui_kit::FontStyle::Italic);
     line
 }
-
-pub(crate) use field::{FORM_LABEL, Field, FieldNote, inline_form, search_field};
 pub(crate) use icon_button::IconButton;
 pub(crate) use keycap::{Keycap, Ring, keycaps};
 pub(crate) use page::{Empty, PageClose, PageHeader};
@@ -179,4 +183,33 @@ pub(crate) mod prose {
 pub(crate) mod gallery {
     /// A swatch's box, and the wider column the token names need.
     pub(crate) const SWATCH: f32 = 120.;
+}
+
+/// The almanac page's own columns: page geometry, not a theme size.
+pub(crate) mod almanac {
+    /// The one measure the sentence, the engraved block, the timeline and the note share.
+    pub(crate) const COLUMN: f32 = 760.;
+    /// A row of the list: two lines, the seal and the constellation.
+    pub(crate) const ROW: f32 = 44.;
+    /// A schedule's own width in the sentence: a clock, an interval, a cron expression.
+    pub(crate) const CLOCK: f32 = 64.;
+    pub(crate) const MINUTES: f32 = 48.;
+    pub(crate) const CRON: f32 = 160.;
+    /// The engraved block's least height, three lines of text.
+    pub(crate) const BODY_MIN: f32 = 72.;
+    /// The timeline's height, and where its hairline runs through the marks.
+    pub(crate) const TIMELINE: f32 = 48.;
+    pub(crate) const TIMELINE_LINE: f32 = 23.5;
+    /// The room one run's diamond takes on the timeline, so neighbouring marks never touch.
+    pub(crate) const TIMELINE_MARK: f32 = 16.;
+    /// A run's diamond in the list's constellation.
+    pub(crate) const DIAMOND: f32 = 6.;
+    /// A run's diamond on the page's timeline.
+    pub(crate) const TIMELINE_DIAMOND: f32 = 8.;
+    /// A program line typed in the sentence, and the options beside it.
+    pub(crate) const PROGRAM: f32 = 180.;
+    pub(crate) const OPTIONS: f32 = 200.;
+    /// A row's leading seal: its circle, and the agent's mark inside it.
+    pub(crate) const SEAL: f32 = 16.;
+    pub(crate) const SEAL_MARK: f32 = 12.;
 }

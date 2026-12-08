@@ -170,7 +170,7 @@ impl Kagan {
                 true
             }
             Center::Automations(page) => {
-                let focus = page.read(cx).focus();
+                let focus = page.read(cx).focus(cx);
                 window.focus(&focus, cx);
                 true
             }
