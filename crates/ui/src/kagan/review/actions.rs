@@ -14,8 +14,10 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     Action, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, IntoElement, Keystroke,
-    ParentElement as _, Role, Styled as _, Window, div,
+    ParentElement as _, Role, Styled as _, Window, div, px,
 };
+
+use crate::theme::{SpaceStep, space};
 
 impl Kagan {
     pub(super) fn review_actions(&self, review: &Review, cx: &mut Context<Self>) -> AnyElement {
@@ -168,7 +170,7 @@ fn more_item(
     checked: Option<bool>,
     run: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> PopupMenuItem {
-    let item = PopupMenuItem::element(move |_, _| {
+    let item = PopupMenuItem::element(move |_, cx| {
         control(
             ElementId::Name(id.into()),
             Facts {
@@ -179,7 +181,7 @@ fn more_item(
                 .w_full()
                 .min_w_0()
                 .justify_between()
-                .gap_2()
+                .gap(px(space(SpaceStep::Md, cx)))
                 .child(label)
                 .children(keys.iter().cloned().map(Kbd::new)),
         )

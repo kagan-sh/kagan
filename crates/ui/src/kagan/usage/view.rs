@@ -15,16 +15,14 @@ use super::Usage;
 use crate::design::IconButton;
 use crate::kagan::controls::control;
 use crate::kagan::picker::mark::command_mark;
-use crate::theme::{SpaceStep, Tone, TypeScale as _, space};
+use crate::theme::{SpaceStep, Tone, TypeScale as _, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-const WIDTH: f32 = 340.;
-// The popover's header row, its limit rows, and where the list starts to scroll: eight limits.
-const HEAD_ROW: f32 = 32.;
-const LIMIT_ROW: f32 = 28.;
-const LIMIT_ROWS: f32 = 8.;
-const METER: f32 = 10.;
+use fixed::{USAGE_HEAD as HEAD_ROW, USAGE_LABEL, USAGE_LEFT, USAGE_METER as METER};
+use fixed::{
+    USAGE_PERCENT, USAGE_ROW as LIMIT_ROW, USAGE_ROWS as LIMIT_ROWS, USAGE_WIDTH as WIDTH,
+};
 
 pub(super) fn panel(usage: &Entity<Usage>, cx: &mut App) -> AnyElement {
     let state = usage.read(cx);
@@ -187,11 +185,11 @@ fn section(usage: &Entity<Usage>, account: &UsageAccount, now: i64, cx: &mut App
     if let Some(plan) = &account.plan {
         head = head.child(
             div()
-                .h(px(18.))
-                .px(px(space(SpaceStep::Xs, cx) + 3.))
+                .h(px(fixed::SEGMENT_ITEM))
+                .px(px(space(SpaceStep::Sm, cx)))
                 .flex()
                 .items_center()
-                .rounded(px(999.))
+                .rounded_full()
                 .border_1()
                 .border_color(cx.theme().border)
                 .child(mono(title_case(plan), muted, cx)),
@@ -201,7 +199,7 @@ fn section(usage: &Entity<Usage>, account: &UsageAccount, now: i64, cx: &mut App
         head = head.child(div().flex_1()).child(
             div()
                 .min_w_0()
-                .max_w(px(130.))
+                .max_w(px(fixed::USAGE_ACCOUNT))
                 .overflow_hidden()
                 .text_ellipsis()
                 .whitespace_nowrap()
@@ -302,7 +300,7 @@ fn limit_row(index: usize, window: &UsageWindow, now: i64, cx: &mut App) -> AnyE
         .tooltip(move |window, cx| Tooltip::new(reset.clone()).build(window, cx))
         .child(
             div()
-                .w(px(92.))
+                .w(px(USAGE_LABEL))
                 .flex_shrink_0()
                 .overflow_hidden()
                 .text_ellipsis()
@@ -312,14 +310,16 @@ fn limit_row(index: usize, window: &UsageWindow, now: i64, cx: &mut App) -> AnyE
                 .child(words),
         )
         .child(meter(fraction, tone, line_color))
-        .child(div().w(px(40.)).flex_shrink_0().text_right().child(mono(
-            format!("{:.0}%", window.percent),
-            tone,
-            cx,
-        )))
         .child(
             div()
-                .w(px(64.))
+                .w(px(USAGE_PERCENT))
+                .flex_shrink_0()
+                .text_right()
+                .child(mono(format!("{:.0}%", window.percent), tone, cx)),
+        )
+        .child(
+            div()
+                .w(px(USAGE_LEFT))
                 .flex_shrink_0()
                 .text_right()
                 .whitespace_nowrap()

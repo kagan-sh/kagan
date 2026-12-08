@@ -253,7 +253,7 @@ impl Kagan {
                         .right_0()
                         .top_0()
                         .bottom_0()
-                        .w(px(2.))
+                        .w(px(crate::theme::FOCUS_WIDTH))
                         .bg(cx.theme().ring),
                 )
             })
