@@ -220,3 +220,13 @@ fn a_page_over_the_cap_stays_a_code_block() {
         "This prototype is over the 64 KB limit, so it stays as text."
     );
 }
+
+#[test]
+fn webview2_loads_the_page_at_a_data_url() {
+    assert!(
+        is_own_load(
+            "data:text/html;charset=utf-8;base64,PHN0eWxlPmh0bWwsYm9keXtiYWNrZ3JvdW5kOiNmZjAwODB9PC9zdHlsZT4="
+        ),
+        "WebView2's NavigateToString reports its own document as a data: URL"
+    );
+}
