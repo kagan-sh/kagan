@@ -253,6 +253,23 @@ fn the_archive_age_limit_is_off_until_the_person_turns_it_on(cx: &mut TestAppCon
         json!(14),
         "a limit under one day is not saved"
     );
+    let note = aria_label(cx, window, "setting-row-archived-cleanup-note").unwrap_or_default();
+    assert!(note.contains("Not a whole number of days"), "{note}");
+    assert!(
+        note.contains("1 to 3650"),
+        "the note names the range: {note}"
+    );
+
+    click(cx, window, "delete-archived-days");
+    cx.simulate_keystrokes(window, "secondary-a");
+    cx.simulate_input(window, "5000");
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert_eq!(
+        saved_preference(cx, "delete-archived-days"),
+        json!(14),
+        "a limit above ten years is not saved"
+    );
 }
 
 #[gpui_kit::test]

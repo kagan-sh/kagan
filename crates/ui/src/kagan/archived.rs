@@ -150,6 +150,11 @@ pub(super) fn list(
         };
         window.focus(&target, cx);
     }
+    // The delete removes the search and the button from the tree; Close is the page's control left.
+    if freeing && !kagan.archive_was_freeing {
+        window.focus(&close, cx);
+    }
+    kagan.archive_was_freeing = freeing;
     if listed.is_some() {
         // A search or a row that held the keyboard was just removed; the page's one control left
         // is Close. `window.focused` can still name the removed handle, so the count decides.

@@ -1,10 +1,11 @@
-use gpui_kit::TestAppContext;
+use gpui_kit::{TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{Op, ThreadId, ThreadOp};
 
 use super::approvals_waiting;
 use super::{
-    click, focused_of, label, open, press_key, run_shell, shows, thread_record, wait_until,
+    bounds_of, click, focused_of, label, open, press_key, run_shell, shows, thread_record,
+    wait_until,
 };
 
 fn archive(cx: &mut TestAppContext, id: &ThreadId) {
@@ -100,9 +101,40 @@ fn the_archived_page_says_it_is_freeing_space_while_the_file_shrinks(cx: &mut Te
 
     wait_until(cx, |cx| shows(cx, window, "archived-cleaning"));
     assert_eq!(label(cx, window, "archived-cleaning"), "Freeing space…");
+    assert_eq!(
+        focused_of(cx, window, "archived-close"),
+        Some(true),
+        "the keyboard moves to Close while the page is busy"
+    );
 
     released.send_blocking(()).unwrap();
     wait_until(cx, |cx| shows(cx, window, "archived-empty"));
+}
+
+#[gpui_kit::test]
+fn a_narrow_archived_page_keeps_the_note_clear_of_delete(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    for _ in 0..3 {
+        let id = run_shell(cx);
+        archive(cx, &id);
+    }
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, "archived-delete"));
+
+    cx.simulate_window_resize(window, size(px(680.), px(720.)));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "archived-delete"));
+
+    let delete = bounds_of(cx, window, "archived-delete");
+    let note = bounds_of(cx, window, "archived-note");
+    assert!(
+        f32::from(delete.origin.x) + f32::from(delete.size.width) <= 680.,
+        "the button stays inside a 680-point window: {delete:?}"
+    );
+    assert!(
+        !note.intersects(&delete),
+        "the note wraps instead of running under the button: {note:?} {delete:?}"
+    );
 }
 
 #[gpui_kit::test]

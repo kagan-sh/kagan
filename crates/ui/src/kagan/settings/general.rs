@@ -111,6 +111,24 @@ pub(super) fn general(agent: bool, notify: NotifyLevel, confirm_archive: bool, c
 pub(super) fn archived_group(kagan: &Kagan, window: &Window, cx: &App) -> Group {
     let on = kagan.prefs.read(cx).delete_archived;
     let days = &kagan.settings.archive_days;
+    let typed = days.read(cx).value().trim().to_owned();
+    let days_ok = typed.is_empty()
+        || typed
+            .parse::<u64>()
+            .ok()
+            .and_then(kg_domain::prefs::delete_archived_days)
+            .is_some();
+    let (low, high) = (
+        kg_domain::prefs::DELETE_ARCHIVED_DAYS_MIN,
+        kg_domain::prefs::DELETE_ARCHIVED_DAYS_MAX,
+    );
+    let note = if days_ok {
+        format!(
+            "Kagan checks while it runs: a thread archived longer than this is deleted with its history. A thread in a personal folder stays archived, and its files are kept. From {low} to {high} days."
+        )
+    } else {
+        format!("Not a whole number of days. Use {low} to {high}.")
+    };
     let field = crate::design::Field::new("delete-archived-days")
         .facts(Facts::input("Days an archived thread is kept", days, cx))
         .focused(days.focus_handle(cx).is_focused(window))
@@ -142,16 +160,21 @@ pub(super) fn archived_group(kagan: &Kagan, window: &Window, cx: &App) -> Group 
             },
         ))
         .into_any_element();
-    group(
-        "archived",
-        "Archived",
-        vec![row(
-            "archived-cleanup",
-            "Delete archived threads after",
-            "Kagan checks while it runs: a thread archived longer than this is deleted with its history. A thread in a personal folder stays archived, and its files are kept. One day or more.",
-            control,
-        )],
-    )
+    let mut archived = row(
+        "archived-cleanup",
+        "Delete archived threads after",
+        &note,
+        control,
+    );
+    if !days_ok {
+        archived.note_content = Some(
+            div()
+                .text_color(cx.theme().danger)
+                .child(note)
+                .into_any_element(),
+        );
+    }
+    group("archived", "Archived", vec![archived])
 }
 
 pub(super) fn notify_row(level: NotifyLevel, cx: &App) -> Row {

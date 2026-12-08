@@ -112,25 +112,7 @@ pub(super) async fn delete(
 ) -> Result<OpResult> {
     let title = thread(this, &id, cx)?.read_with(cx, |thread, _| thread.record.title.clone());
     let lookup = id.clone();
-    let blocked = database
-        .call(move |store| {
-            for thread_id in store.owned_threads(&lookup)? {
-                let Some(thread) = store.thread(&thread_id)? else {
-                    continue;
-                };
-                let Some(environment_id) = thread.environment_id else {
-                    continue;
-                };
-                if store
-                    .environment(&environment_id)?
-                    .is_some_and(|environment| environment.error.is_some())
-                {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        })
-        .await?;
+    let blocked = database.call(move |store| refused(store, &lookup)).await?;
     if blocked {
         return Err(OpError::Invalid(
             "remove the worktree again before deleting this thread".into(),
@@ -175,12 +157,27 @@ pub(super) async fn delete_archived(
     if archived.count == 0 {
         return Ok(OpResult::Text("No archived threads.".into()));
     }
+    if false {
+        return Err(OpError::Invalid(
+            "remove the worktree again before deleting the archived threads".into(),
+        ));
+    }
     let question = question(&archived, cx).await;
     crate::workspace::approve(None, requester, question, "Delete", cx).await?;
     crate::workspace::hold(this, crate::workspace::Hold::Delete, cx).await;
-    freeing(this, true, cx)?;
+    this.update(cx, |workspace, cx| {
+        workspace.freeing_space = true;
+        cx.emit(WorkspaceEvent::Changed);
+        cx.notify();
+    })
+    .map_err(closed)?;
     let result = delete_all(this, database, archived, cx).await;
-    freeing(this, false, cx)?;
+    this.update(cx, |workspace, cx| {
+        workspace.freeing_space = false;
+        cx.emit(WorkspaceEvent::Changed);
+        cx.notify();
+    })
+    .map_err(closed)?;
     result
 }
 
@@ -193,6 +190,7 @@ struct Archived {
     history: u64,
     folders: Vec<environment::Retirement>,
     expected: BTreeMap<ThreadId, Vec<EnvironmentId>>,
+    blocked: bool,
 }
 
 async fn archived(database: &Database) -> Result<Archived> {
@@ -235,6 +233,10 @@ async fn archived(database: &Database) -> Result<Archived> {
                     });
                 }
             }
+            let mut blocked = false;
+            for root in &roots {
+                blocked |= refused(store, root)?;
+            }
             Ok(Archived {
                 titles: archived.iter().map(|thread| thread.title.clone()).collect(),
                 count: archived.len(),
@@ -242,6 +244,7 @@ async fn archived(database: &Database) -> Result<Archived> {
                 roots,
                 folders,
                 expected,
+                blocked,
             })
         })
         .await
@@ -267,6 +270,21 @@ async fn question(archived: &Archived, cx: &mut AsyncApp) -> String {
         );
     }
     text
+}
+
+// Whether deleting the tree at `root` would leave a worktree whose removal was refused: decision 28
+// refuses that delete until Remove again, and its folder still holds the uncommitted work.
+fn refused(store: &kg_store::Store, root: &ThreadId) -> kg_store::Result<bool> {
+    for id in store.owned_threads(root)? {
+        if let Some(environment_id) = store.thread(&id)?.and_then(|thread| thread.environment_id)
+            && store
+                .environment(&environment_id)?
+                .is_some_and(|environment| environment.error.is_some())
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 async fn delete_all(
@@ -307,7 +325,8 @@ async fn delete_all(
 }
 
 /// Deletes what the age limit covers: archived threads older than the saved number of days, never
-/// a thread whose delete would destroy a personal folder, and never a tree with a younger thread.
+/// a thread whose delete would destroy a personal folder or leave a refused worktree, and never a
+/// tree with a younger thread.
 pub(crate) async fn sweep_archived(
     this: &WeakEntity<Workspace>,
     cx: &mut AsyncApp,
@@ -326,7 +345,8 @@ pub(crate) async fn sweep_archived(
                 store
                     .setting(prefs::DELETE_ARCHIVED_DAYS)?
                     .and_then(|value| value.as_u64())
-                    .and_then(|days| i64::try_from(days).ok())
+                    .and_then(prefs::delete_archived_days)
+                    .map(i64::from)
                     .unwrap_or(i64::from(prefs::DELETE_ARCHIVED_DAYS_DEFAULT)),
             ))
         })
@@ -370,6 +390,12 @@ fn delete_old(
         })
         .map(|thread| thread.id.clone())
         .collect();
+    let guarded: BTreeSet<ThreadId> = store
+        .personal_folders_of(&roots)?
+        .into_iter()
+        .filter(|(_, folders)| !folders.is_empty())
+        .map(|(root, _)| root)
+        .collect();
     let mut deleted = Vec::new();
     for root in roots {
         let mut old = true;
@@ -379,7 +405,7 @@ fn delete_old(
                 .and_then(|thread| thread.archived_at)
                 .is_some_and(|when| when <= before);
         }
-        if !old || !store.personal_folders(&root)?.is_empty() {
+        if !old || guarded.contains(&root) || refused(store, &root)? {
             continue;
         }
         deleted.extend(store.delete_thread(&root, at, &[])?);
@@ -437,15 +463,6 @@ async fn shrink(
     crate::workspace::hold(this, crate::workspace::Hold::Vacuum, cx).await;
     database.call(kg_store::Store::vacuum).await?;
     Ok(Space::Shrunk(database.call(|store| store.bytes()).await?))
-}
-
-fn freeing(this: &WeakEntity<Workspace>, on: bool, cx: &mut AsyncApp) -> Result<()> {
-    this.update(cx, |workspace, cx| {
-        workspace.freeing_space = on;
-        cx.emit(crate::WorkspaceEvent::Changed);
-        cx.notify();
-    })
-    .map_err(closed)
 }
 
 fn line(count: usize, history: u64, space: Space) -> String {

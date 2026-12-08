@@ -101,7 +101,6 @@ pub(super) struct Prefs {
     pub(super) links_in_tab: bool,
     pub(super) setup_guide: Option<bool>,
     pub(super) delete_archived: bool,
-    pub(super) delete_archived_days: u32,
     pub(super) agent_ready: Option<bool>,
     pub(super) kg_check: Option<command::Check>,
     pub(super) loaded: bool,
@@ -247,7 +246,6 @@ pub(super) fn state(cx: &mut App) -> Entity<Prefs> {
         links_in_tab: false,
         setup_guide: None,
         delete_archived: false,
-        delete_archived_days: kg_domain::prefs::DELETE_ARCHIVED_DAYS_DEFAULT,
         agent_ready: None,
         kg_check: None,
         loaded: false,
@@ -435,7 +433,6 @@ impl Kagan {
                 prefs.links_in_tab = links_in_tab;
                 prefs.setup_guide = setup_guide;
                 prefs.delete_archived = delete_archived;
-                prefs.delete_archived_days = archive_days;
                 prefs.loaded = true;
                 cx.notify();
             });

@@ -160,7 +160,7 @@ impl Folders {
                 let users = self.users.get(&environment.id);
                 let doomed = environment.provider == EnvironmentProvider::Personal
                     && users.is_some_and(|users| users.iter().any(|thread| owned.contains(thread)));
-                if !doomed || self.shared(environment, users, &owned) {
+                if !doomed || self.shared(environment, users.map(Vec::as_slice), &owned) {
                     continue;
                 }
                 if !folders.contains(environment) {
@@ -172,12 +172,7 @@ impl Folders {
         Ok(out)
     }
 
-    fn shared(
-        &self,
-        folder: &Environment,
-        users: Option<&Vec<ThreadId>>,
-        owned: &[ThreadId],
-    ) -> bool {
+    fn shared(&self, folder: &Environment, users: Option<&[ThreadId]>, owned: &[ThreadId]) -> bool {
         users.is_some_and(|users| users.iter().any(|thread| !owned.contains(thread)))
             || self
                 .environments
