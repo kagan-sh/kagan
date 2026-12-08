@@ -6,8 +6,8 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, ClipboardItem, Context, FocusHandle,
-    FontWeight, Global, InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _,
-    Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
+    Global, InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
     TitlebarOptions, Window, WindowBounds, WindowOptions, actions, div, point, px, size,
 };
 
@@ -267,11 +267,9 @@ impl Render for AboutWindow {
                     }),
             )
             .child(
-                div()
+                crate::design::display_serif(cx)
                     .id("about-name")
                     .mt_4()
-                    .type_title(cx)
-                    .font_weight(FontWeight::SEMIBOLD)
                     .child("kagan")
                     .ui_observe_as(label("kagan")),
             )

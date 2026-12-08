@@ -472,6 +472,80 @@ fn uneven_turns(count: usize) -> Vec<EventKind> {
 }
 
 #[gpui_kit::test]
+fn the_composer_keeps_attach_until_the_box_is_reached(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat(cx);
+    // A chat opens with the box focused, so the box's own chrome is there from the start.
+    assert_eq!(
+        value_of(cx, window, "chat-controls").as_deref(),
+        Some("shown")
+    );
+    click(cx, window, "chat-transcript");
+    assert!(
+        !shows(cx, window, "chat-controls"),
+        "the composer draws attach and the model after someone reaches for the box"
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-controls").as_deref(),
+        Some("hidden"),
+        "the composer draws attach and the model after someone reaches for the box"
+    );
+    click(cx, window, "chat-prompt");
+    assert!(
+        shows(cx, window, "chat-controls"),
+        "focusing the box does not bring its controls"
+    );
+}
+
+#[gpui_kit::test]
+fn the_page_header_keeps_its_actions_until_the_keyboard_reaches_them(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat(cx);
+    assert_eq!(
+        value_of(cx, window, "header-actions").as_deref(),
+        Some("hidden"),
+        "the header draws its actions before the keyboard reaches it"
+    );
+    assert!(
+        !shows(cx, window, "header-actions"),
+        "the header paints its actions before the keyboard reaches it"
+    );
+    for _ in 0..80 {
+        if focused_of(cx, window, "thread-actions-trigger") == Some(true) {
+            break;
+        }
+        press_key(cx, window, "tab");
+    }
+    assert_eq!(
+        focused_of(cx, window, "thread-actions-trigger"),
+        Some(true),
+        "Tab never reached the header's menu"
+    );
+    assert!(
+        shows(cx, window, "header-actions"),
+        "the header's actions do not come with its focus"
+    );
+}
+
+#[gpui_kit::test]
+fn f6_lands_on_the_page_header_in_a_terminal_thread(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    let row = format!("thread-{}", id.0);
+    wait_until(cx, |cx| shows(cx, window, &row));
+    click(cx, window, &row);
+    wait_until(cx, |cx| shows(cx, window, "terminal"));
+    press_key(cx, window, "f6");
+    assert_eq!(
+        focused_of(cx, window, "stop"),
+        Some(true),
+        "F6 from the terminal did not land on the header's Stop"
+    );
+    assert!(
+        shows(cx, window, "header-actions"),
+        "the header's actions did not come with its focus"
+    );
+}
+
+#[gpui_kit::test]
 fn an_acp_thread_shows_its_transcript_and_prompt_box(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat(cx);
     assert!(!shows(cx, window, "terminal"));

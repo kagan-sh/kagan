@@ -179,7 +179,8 @@ fn f6_walks_the_sections_and_shift_f6_walks_back(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes(window, "f6");
     cx.run_until_parked();
-    assert_eq!(focused_of(cx, window, "terminal"), Some(true));
+    // A terminal owns Tab, so the center step is its page header; the terminal is next on Tab.
+    assert_eq!(focused_of(cx, window, "stop"), Some(true));
 
     cx.simulate_keystrokes(window, "f6");
     cx.run_until_parked();
@@ -353,7 +354,7 @@ fn f6_walks_the_list_the_page_and_the_drawer(cx: &mut TestAppContext) {
     for _ in 0..4 {
         cx.simulate_keystrokes(window, "f6");
         cx.run_until_parked();
-        if focused_name(cx, window).as_deref() == Some("terminal") {
+        if focused_of(cx, window, "stop") == Some(true) {
             seen_page = true;
         }
         if focused_of(cx, window, "needs-you-header") == Some(true) {

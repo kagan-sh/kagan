@@ -3,27 +3,40 @@
 
 pub(crate) use crate::theme::{
     FOCUS_WIDTH, SpaceScale, SpaceStep, TypeScale, disabled_ink, fixed, palette_tokens, radius,
-    scrim, sky, space, theme_summary, token_color,
+    scrim, sky, space, terminal_ground, theme_summary, token_color,
 };
 
 pub(crate) mod choice;
 mod field;
 mod icon_button;
 pub(crate) mod keycap;
-mod mark;
 pub(crate) mod note;
 pub(crate) mod overlay;
 mod page;
 pub(crate) mod popover;
 mod row;
+mod seal;
 mod segmented;
+
+/// The one serif style: the display size in the bundled Instrument Serif italic. Its three product
+/// callers are the welcome title, a page-filling `Empty` title, and kagan's name in About; the
+/// gallery's Display sample demonstrates it.
+pub(crate) fn display_serif(cx: &gpui_kit::App) -> gpui_kit::Div {
+    use crate::theme::TypeScale as _;
+    use gpui_kit::Styled as _;
+    let mut line = gpui_kit::div()
+        .type_display(cx)
+        .font(crate::theme::serif_font());
+    line.text_style().font_style = Some(gpui_kit::FontStyle::Italic);
+    line
+}
 
 pub(crate) use field::{FORM_LABEL, Field, FieldNote, inline_form, search_field};
 pub(crate) use icon_button::IconButton;
 pub(crate) use keycap::{Keycap, Ring, keycaps};
-pub(crate) use mark::Mark;
 pub(crate) use page::{Empty, PageClose, PageHeader};
 pub(crate) use row::Row;
+pub(crate) use seal::{Glyph, Seal};
 pub(crate) use segmented::{Segment, Segmented};
 
 /// A control's own label at body size, so a kit button never falls back to its 14 pt `text_sm`.

@@ -132,7 +132,8 @@ prints the command list's and the shortcut sheet's keys while no thread is open.
 
 Settings → Keyboard groups a row by where it applies. A window key can fire while a panel is open; a
 panel key wins while that panel has the keyboard. A key another action already holds in the same
-context is refused, and **Replace** gives it to the action you just bound. A fixed system key such as
+context is refused, and **Use anyway** gives it to the action you just bound and leaves the other
+action with no key. A fixed system key such as
 **Quit** or the context-menu key keeps its key in every context, so no row can take it; a saved key it
 owns is not bound, and its row says so. A plugin command's key is changed or removed on that
 command's own row. Two actions in contexts that can be open at once may share a key; both rows say

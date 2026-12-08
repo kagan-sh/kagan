@@ -41,6 +41,8 @@ pub(crate) mod fixed {
     pub(crate) const TILE_MIN: f32 = 140.;
     /// An empty column's mark.
     pub(crate) const EMPTY_MARK: f32 = 40.;
+    /// The welcome mark: the kg outline filled with engraved rings.
+    pub(crate) const WELCOME_MARK: f32 = 160.;
     /// An empty column's one line, at its widest.
     pub(crate) const EMPTY_LINE: f32 = 360.;
     /// A prototype's page in a message: a small page the person scrolls inside.

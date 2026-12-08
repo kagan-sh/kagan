@@ -2,7 +2,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Pixels, TestAppContext,
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, UiOp};
 
-use crate::tests::kagan::{focused_name, label, open_empty, shows};
+use crate::tests::kagan::{focused_name, label, open_empty, shows, value_of};
 use crate::ui_registry;
 
 fn bounds(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> Option<Bounds<Pixels>> {
@@ -111,6 +111,17 @@ fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
             "{id} is not labelled with the theme file's name"
         );
     }
+}
+
+// The gallery's ended sample is the terminal's, so its tooltip and name never call it Claude Code.
+#[gpui_kit::test]
+fn the_gallery_ended_sample_is_the_terminals(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    assert_eq!(label(cx, window, "design-mark-ended"), "Terminal");
+    assert_eq!(
+        value_of(cx, window, "design-mark-ended"),
+        Some("ended".into())
+    );
 }
 
 // The gallery names each note's tone, so the three the composer draws are on the page a reviewer
