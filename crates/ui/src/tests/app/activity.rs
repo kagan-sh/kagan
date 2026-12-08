@@ -200,6 +200,7 @@ fn busy_program() -> String {
 }
 
 // The door is the working count, so a test that opens the log needs one agent working.
+#[cfg(unix)]
 fn open_log(cx: &mut TestAppContext, window: AnyWindowHandle) {
     if !shows(cx, window, "activity-toggle") {
         let id = run_program(cx, &busy_program());
@@ -258,6 +259,7 @@ fn terminal_focused(
     .unwrap()
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_foot_is_quiet_until_an_agent_works(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -276,6 +278,7 @@ fn the_foot_is_quiet_until_an_agent_works(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "activity-toggle"));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_open_strip_sits_under_the_center_and_inside_the_window(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -283,6 +286,7 @@ fn the_open_strip_sits_under_the_center_and_inside_the_window(cx: &mut TestAppCo
     assert_open_strip_clears_center(cx, window);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_open_strip_clears_the_center_at_the_minimum_height(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -303,6 +307,7 @@ fn assert_open_strip_clears_center(cx: &mut TestAppContext, window: AnyWindowHan
     assert!(shows(cx, window, "activity-log"));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_working_line_is_status_and_its_only_door(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -348,6 +353,7 @@ fn enter_on_a_log_row_opens_that_thread(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shown(cx, &kagan) == Some(done.clone()));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_open_log_says_nothing_has_happened_yet(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -434,6 +440,7 @@ fn a_waiting_question_shows_and_its_click_opens_the_next_thread_needing_you(
     drop(asked);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_log_button_opens_the_log_and_escape_closes_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
@@ -520,6 +527,7 @@ fn assert_log_toggle_inside(cx: &mut TestAppContext, window: AnyWindowHandle) {
     );
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_plugin_install_shows_its_source_and_a_log_line(cx: &mut TestAppContext) {
     let (kagan, window, data) = open_with_plugins_then(cx, |_| {});
@@ -757,6 +765,7 @@ fn the_update_button_is_a_button_and_does_not_open_the_log(cx: &mut TestAppConte
     assert!(!shows(cx, window, "activity-log"));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn clicking_a_status_line_with_a_command_runs_that_command(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| {
@@ -787,6 +796,7 @@ fn clicking_a_status_line_with_a_command_runs_that_command(cx: &mut TestAppConte
     assert_eq!(label(cx, window, "activity-row-0-event"), "Ran a command");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_activity_log_op_shows_and_hides_the_log(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -806,6 +816,7 @@ fn the_activity_log_op_shows_and_hides_the_log(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !shows(cx, window, "activity-log"));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn long_plugin_command_items_keep_the_log_toggle_inside_the_window(cx: &mut TestAppContext) {
     let long = "word ".repeat(24);
@@ -834,6 +845,7 @@ fn long_plugin_command_items_keep_the_log_toggle_inside_the_window(cx: &mut Test
     assert_log_toggle_inside(cx, window);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_long_install_source_keeps_the_log_toggle_inside_the_window(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, |_| {});
