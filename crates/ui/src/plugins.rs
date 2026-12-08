@@ -126,7 +126,7 @@ impl Bindings {
             let binding = match crate::kagan::bind(
                 key,
                 Box::new(RunCommand::new(plugin.clone(), command.clone())),
-                &binding_context(*when),
+                Some(&binding_context(*when)),
                 cx,
             ) {
                 Ok(binding) => binding,

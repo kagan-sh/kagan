@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use gpui_kit::{App, KeyBinding, KeyBindingContextPredicate};
+use gpui_kit::{App, KeyBinding, KeyBindingContextPredicate, is_unbind};
 use kg_domain::KeyPlatform;
 
 use crate::commands::RunCommand;
@@ -14,14 +14,15 @@ pub const WINDOW_CONTEXT: &str = "Kagan";
 /// A key sequence that is taken, and what takes it, by its `kg keymap` name.
 pub type Taken = (Vec<String>, String);
 
-/// The window's own keys: every binding that is not a plugin command and can fire in the window.
-/// A built-in shortcut is named as `kg keymap` names it, such as `NewThread`.
+/// The window's own keys: every binding that is not a plugin command or an unbind marker and can
+/// fire in the window. A built-in shortcut is named as `kg keymap` names it, such as `NewThread`.
 #[must_use]
 pub fn window_keys(cx: &App) -> Vec<Taken> {
     cx.key_bindings()
         .borrow()
         .bindings()
         .filter(|binding| !binding.action().as_any().is::<RunCommand>())
+        .filter(|binding| !is_unbind(binding.action()))
         .filter(|binding| in_window(binding.predicate()))
         .map(|binding| {
             let action = binding.action().name();

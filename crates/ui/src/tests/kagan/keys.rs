@@ -3,7 +3,7 @@ use crate::kagan::screen_read;
 
 #[cfg(unix)]
 use gpui_kit::Modifiers;
-use gpui_kit::{AppContext as _, ClipboardItem, TestAppContext};
+use gpui_kit::{AppContext as _, ClipboardItem, KeyBinding, TestAppContext};
 #[cfg(unix)]
 use gpui_kit::{Entity, px, size};
 use kg_core::Workspace;
@@ -21,7 +21,10 @@ use super::value_of;
 use super::{
     cell_point, host_dimensions, press, release, run_program, selection, shown_row, thread_status,
 };
-use super::{click, grid_text, open, run_shell, shows, thread_record, wait_for_screen, wait_until};
+use super::{
+    click, focused_of, grid_text, open, run_shell, shows, thread_record, wait_for_screen,
+    wait_until,
+};
 
 #[test]
 fn off_macos_the_default_chord_stays_off_the_program_keys() {
@@ -83,6 +86,43 @@ fn a_plugin_key_reads_secondary_and_primary_as_a_shortcut_does() {
         kg_plugins::keys::text_sequence("primary-alt-z", KeyPlatform::Mac),
         ["alt-cmd-z"]
     );
+}
+
+// The kit's development inspector binds its key with no context off macOS, and GPUI ranks a
+// context-free binding deeper than the window's stated one. Off macOS that key is Ctrl+Shift+I,
+// which opens saved prompts from the window: the list must still open from inside a panel too.
+#[gpui_kit::test]
+fn the_saved_prompts_key_opens_the_list_inside_a_panel(cx: &mut TestAppContext) {
+    let saved = chord("OpenSavedPrompts");
+    let (kagan, window, _data) = super::chat::show_chat_then(cx, |cx| {
+        let inspector = cx
+            .build_action("inspector::ToggleInspector", None)
+            .expect("the kit registers its development inspector");
+        let bound = KeyBinding::load(&saved, inspector, None, false, None, cx)
+            .expect("the saved prompts chord");
+        cx.bind_keys([bound]);
+    });
+    click(cx, window, "chat-prompt");
+    wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
+
+    let runs = cx
+        .update_window(window, |_, window, cx| {
+            let key = kg_core::parse_key(&saved).expect("the saved prompts chord");
+            let keymap = cx.key_bindings();
+            let (bindings, _) = keymap
+                .borrow()
+                .bindings_for_input(&[key], &window.context_stack());
+            bindings
+                .iter()
+                .map(|binding| binding.action().name().to_owned())
+                .collect::<Vec<_>>()
+        })
+        .unwrap();
+    assert_eq!(runs, ["kagan::OpenSavedPrompts"], "{saved} runs {runs:?}");
+
+    cx.simulate_keystrokes(window, &saved);
+    wait_until(cx, |cx| shows(cx, window, "saved-prompts-empty"));
+    let _ = kagan;
 }
 
 #[gpui_kit::test]
