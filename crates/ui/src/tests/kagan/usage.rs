@@ -8,7 +8,7 @@ use kg_domain::{Op, OpResult, ThreadOp};
 use serde_json::json;
 
 #[cfg(unix)]
-use super::{bounds_of, label, shows};
+use super::{bounds_of, focused_of, label, press_key, shows};
 use super::{click, open, present, set_preference, wait_until};
 
 /// Nothing listens on port 1, so the usage request is refused at once and reaches no provider.
@@ -87,26 +87,38 @@ fn ten_limits_read_in_words_and_stop_at_eight_rows(cx: &mut TestAppContext) {
     let folder = data.path().join("claude-bin");
     std::fs::create_dir_all(&folder).unwrap();
     let program = folder.join("claude");
-    std::fs::write(&program, fake_claude()).unwrap();
+    let fixture = fake_claude();
+    std::fs::write(&program, fixture.script).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     cx.update(|cx| kg_core::use_claude_path(cx, Some(folder.into_os_string())));
     point_at(cx, data.path().join("no-codex"));
     set_preference(cx, "usage-limits", json!(true));
     wait_until(cx, |cx| present(cx, window, "usage"));
     click(cx, window, "usage");
-    wait_until(cx, |cx| present(cx, window, "usage-limit-0"));
+    wait_until(cx, |cx| present(cx, window, "usage-limit-claude-0"));
+    let now = kg_domain::unix_now();
     assert_eq!(
-        label(cx, window, "usage-limit-0"),
-        "5 hours 82%, 3d 4h left"
+        label(cx, window, "usage-limit-claude-0"),
+        format!(
+            "5 hours 82%, {} left",
+            kg_domain::resets_in(fixture.five_hour, now)
+        )
     );
-    assert_eq!(label(cx, window, "usage-limit-1"), "Week 40%, 10d 2h left");
     assert_eq!(
-        label(cx, window, "usage-limit-2"),
-        "Week · Fable 10%, 6d 1h left"
+        label(cx, window, "usage-limit-claude-1"),
+        format!("Week 40%, {} left", kg_domain::resets_in(fixture.week, now))
     );
+    assert_eq!(
+        label(cx, window, "usage-limit-claude-2"),
+        format!(
+            "Week · Fable 10%, {} left",
+            kg_domain::resets_in(fixture.scoped, now)
+        )
+    );
+    assert_eq!(label(cx, window, "usage-when"), "updated just now");
     // The tenth limit is drawn and scrolled out of the eight-row window.
-    assert!(present(cx, window, "usage-limit-9"));
-    assert!(!shows(cx, window, "usage-limit-9"));
+    assert!(present(cx, window, "usage-limit-claude-9"));
+    assert!(!shows(cx, window, "usage-limit-claude-9"));
     let list = bounds_of(cx, window, "usage-list");
     assert!(
         list.size.height.as_f32() <= 32. + 8. * 28. + 0.5,
@@ -124,14 +136,17 @@ fn a_signed_out_provider_says_so_and_offers_its_door(cx: &mut TestAppContext) {
     set_preference(cx, "usage-limits", json!(true));
     wait_until(cx, |cx| present(cx, window, "usage"));
     click(cx, window, "usage");
-    wait_until(cx, |cx| shows(cx, window, "usage-signed-out"));
-    assert!(shows(cx, window, "usage-sign-in"), "the door is drawn");
+    wait_until(cx, |cx| shows(cx, window, "usage-signed-out-codex"));
+    assert!(
+        shows(cx, window, "usage-sign-in-codex"),
+        "the door is drawn"
+    );
     assert!(
         !present(cx, window, "usage-retry"),
         "an expired sign-in is not a retry"
     );
     // The door starts the provider's own sign-in in a terminal thread of its own.
-    click(cx, window, "usage-sign-in");
+    click(cx, window, "usage-sign-in-codex");
     wait_until(cx, |cx| {
         let listed = cx.update(|cx| {
             Workspace::dispatch(
@@ -165,9 +180,21 @@ fn expired_sign_in(dir: &Path) -> PathBuf {
 }
 
 /// A Claude Code stand-in that answers the two control requests with ten limits, one over 80%.
+/// Every reset sits inside its own window, and the test reads the same times back.
 #[cfg(unix)]
-fn fake_claude() -> String {
+struct Claude {
+    script: String,
+    five_hour: i64,
+    week: i64,
+    scoped: i64,
+}
+
+#[cfg(unix)]
+fn fake_claude() -> Claude {
     let now = kg_domain::unix_now();
+    let five_hour = now + 2 * 3_600 + 1_800;
+    let week = now + 4 * 86_400;
+    let scoped_at = now + 3 * 86_400 + 7_200;
     let at = |seconds: i64| {
         jiff::Timestamp::from_second(now + seconds).map_or_default(|time| time.to_string())
     };
@@ -179,21 +206,71 @@ fn fake_claude() -> String {
             json!({
                 "display_name": "Fable",
                 "utilization": 10.0,
-                "resets_at": at(6 * 86_400 + 3_600 + index),
+                "resets_at": at(3 * 86_400 + 7_200 + index),
             })
             .to_string()
         })
         .collect();
     let rates = format!(
         "{{\"five_hour\":{},\"seven_day\":{},\"model_scoped\":[{}]}}",
-        window(82.0, 3 * 86_400 + 4 * 3_600 + 1_800),
-        window(40.0, 10 * 86_400 + 2 * 3_600 + 1_800),
+        window(82.0, 2 * 3_600 + 1_800),
+        window(40.0, 4 * 86_400),
         scoped.join(",")
     );
     let usage = format!("{{\"subscription_type\":\"max\",\"rate_limits\":{rates}}}");
     let initialize =
         "{\"account\":{\"email\":\"person@example.test\",\"subscriptionType\":\"max\"}}";
-    format!(
+    let script = format!(
         "#!/bin/sh\ncat > /dev/null\nprintf '%s\\n' '{{\"type\":\"control_response\",\"response\":{{\"request_id\":\"initialize\",\"subtype\":\"success\",\"response\":{initialize}}}}}'\nprintf '%s\\n' '{{\"type\":\"control_response\",\"response\":{{\"request_id\":\"usage\",\"subtype\":\"success\",\"response\":{usage}}}}}'\n"
-    )
+    );
+    Claude {
+        script,
+        five_hour,
+        week,
+        scoped: scoped_at,
+    }
+}
+
+// C38: a keyboard alone walks the popover's own controls, and Escape gives the pie back.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_keyboard_walks_the_usage_popover_and_escape_returns_to_the_pie(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    point_at(cx, expired_sign_in(data.path()));
+    set_preference(cx, "usage-limits", json!(true));
+    wait_until(cx, |cx| present(cx, window, "usage"));
+    let mut reached = false;
+    for _ in 0..24 {
+        press_key(cx, window, "tab");
+        cx.run_until_parked();
+        if focused_of(cx, window, "usage") == Some(true) {
+            reached = true;
+            break;
+        }
+    }
+    assert!(reached, "Tab reaches the pie");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "usage-refresh") == Some(true)
+    });
+    assert!(shows(cx, window, "usage-panel"));
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_of(cx, window, "usage-sign-in-codex"),
+        Some(true),
+        "Tab moves to the signed-out door"
+    );
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_of(cx, window, "usage-refresh"),
+        Some(true),
+        "Tab wraps back to Refresh"
+    );
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "usage-panel"));
+    assert_eq!(
+        focused_of(cx, window, "usage"),
+        Some(true),
+        "Escape gives the pie back"
+    );
 }

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::ButtonVariants as _;
-use gpui_kit::{Anchor, AnyElement, App, Context, Entity, IntoElement, Task, Window};
+use gpui_kit::{Anchor, AnyElement, App, Context, Entity, IntoElement, Task, Window, actions};
 use kg_core::Workspace;
 use kg_domain::{
     Op, OpError, OpResult, ProjectId, Run, ThreadOp, UsageOp, UsageProvider, UsageView,
@@ -15,18 +15,42 @@ use super::controls::control;
 use crate::ui_registry::Facts;
 use view::panel;
 
+mod limit;
 mod view;
 
+pub(crate) const CONTEXT: &str = "UsageCard";
 const FRESH_FOR: Duration = Duration::from_secs(120);
+
+// Tab and Shift-Tab walk the popover's own controls and stop there, so the window behind the card
+// is never reached. The bindings live with the app's keys, as the command list's do.
+actions!(usage, [Next, Previous]);
+
+// The card's own state: closed, just opened (so the next frame hands the keyboard over), or open.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Card {
+    #[default]
+    Closed,
+    Opening,
+    Open,
+}
+
+impl Card {
+    fn open(self) -> bool {
+        self != Self::Closed
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Usage {
     enabled: bool,
-    open: bool,
+    card: Card,
     view: Option<UsageView>,
     failure: Option<String>,
     loading: bool,
-    fetch: Option<Task<()>>,
+    // The reading in flight, and the sign-in a door started. They are separate slots so one
+    // cannot drop the other's task and cancel it.
+    reading: Option<Task<()>>,
+    door: Option<Task<()>>,
     timer: Option<Task<()>>,
 }
 
@@ -49,13 +73,13 @@ impl Usage {
 
     pub(crate) fn toggle(&mut self, cx: &mut Context<Self>) {
         if self.enabled {
-            let open = !self.open;
+            let open = !self.card.open();
             self.set_open(open, cx);
         }
     }
 
     fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
-        self.open = open;
+        self.card = if open { Card::Opening } else { Card::Closed };
         self.timer = None;
         if open {
             self.load(UsageOp::Show, cx);
@@ -77,7 +101,7 @@ impl Usage {
     fn load(&mut self, op: UsageOp, cx: &mut Context<Self>) {
         self.loading = true;
         let task = Workspace::dispatch(Op::Usage(op), cx);
-        self.fetch = Some(cx.spawn(async move |this, cx| {
+        self.reading = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             _ = this.update(cx, |usage, cx| usage.apply(result, cx));
         }));
@@ -95,6 +119,17 @@ impl Usage {
             Err(error) => self.failure = Some(error.to_string()),
         }
         cx.notify();
+    }
+
+    // The card has just opened: the next frame takes the keyboard, and the one after that is a
+    // settled card. `true` once.
+    fn settle(&mut self) -> bool {
+        if self.card == Card::Opening {
+            self.card = Card::Open;
+            true
+        } else {
+            false
+        }
     }
 
     // The door an expired sign-in offers: the provider's own sign-in, in a terminal thread of its
@@ -122,7 +157,7 @@ impl Usage {
             })),
             cx,
         );
-        self.fetch = Some(cx.spawn(async move |this, cx| {
+        self.door = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             _ = this.update(cx, |usage, cx| match result {
                 Ok(_) => usage.set_open(false, cx),
@@ -137,7 +172,7 @@ impl Usage {
 }
 
 pub(super) fn control_for(usage: &Entity<Usage>, window: &mut Window, cx: &mut App) -> AnyElement {
-    let open = usage.read(cx).open;
+    let open = usage.read(cx).card.open();
     let owner = usage.clone();
     let content = usage.clone();
     let focus = crate::kagan::tab_stop(window, cx, "usage-focus");
@@ -161,14 +196,14 @@ pub(super) fn control_for(usage: &Entity<Usage>, window: &mut Window, cx: &mut A
             .on_open_change(move |open, _, cx| {
                 owner.update(cx, |usage, cx| usage.set_open(*open, cx));
             })
-            .content(move |_, _, cx| {
+            .content(move |_, window, cx| {
                 control(
                     "usage-panel",
                     Facts {
                         role: gpui_kit::Role::Group,
                         ..Facts::button("Provider usage")
                     },
-                    panel(&content, cx),
+                    panel(&content, window, cx),
                 )
             }),
     )

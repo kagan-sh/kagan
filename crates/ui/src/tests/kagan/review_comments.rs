@@ -22,7 +22,8 @@ use gpui_kit::component::ActiveTheme as _;
 
 use super::{
     add_project, approvals_waiting, border_at_row, click, focused_of, git, hover_to, label, open,
-    present, repo_thread, run_shell, selected_of, shell, shows, two_changes, value_of, wait_until,
+    present, quad_at_row, repo_thread, run_shell, selected_of, shell, shows, two_changes, value_of,
+    wait_until,
 };
 #[cfg(unix)]
 use super::{grid_text, line, run_program, thread_status};
@@ -706,14 +707,18 @@ fn the_reviews_keys_are_a_real_area_and_the_cursor_follows_them(cx: &mut TestApp
         width > 100. && height > 100.,
         "a real area holds the keys: {width}x{height}"
     );
-    // The cursor's own line draws a ring too, so step off the first row before reading the
-    // body's border at its top edge.
+    // C19: the cursor's line is the pane's focus mark, a 2-point bar in its gutter; the patch
+    // draws no frame around itself.
     cx.simulate_keystrokes(window, "down down down");
     cx.run_until_parked();
     let ring = cx.update(|cx| cx.theme().ring);
     assert!(
-        border_at_row(cx, window, "review-keys", ring),
-        "the focused review draws its ring"
+        quad_at_row(cx, window, "comment-New-4", ring),
+        "the cursor's line draws the ring in its gutter"
+    );
+    assert!(
+        !border_at_row(cx, window, "review-keys", ring),
+        "the patch draws no frame around itself"
     );
 
     let downs = ["down"; 60].join(" ");

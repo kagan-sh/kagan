@@ -39,6 +39,12 @@ fn contextual_bindings() -> Vec<KeyBinding> {
                 super::commands::LayerPrevious,
                 Some("CommandList"),
             ),
+            KeyBinding::new("tab", super::usage::Next, Some(super::usage::CONTEXT)),
+            KeyBinding::new(
+                "shift-tab",
+                super::usage::Previous,
+                Some(super::usage::CONTEXT),
+            ),
             KeyBinding::new("tab", NoAction, Some(CHAT_MENU)),
             KeyBinding::new("shift-tab", NoAction, Some(CHAT_MENU)),
             KeyBinding::new("enter", super::chat::PickComposerRow, Some(CHAT_MENU)),

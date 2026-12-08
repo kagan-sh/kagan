@@ -101,7 +101,7 @@ impl Kagan {
                 Some(body) => h_flex()
                     .flex_1()
                     .min_h_0()
-                    .child(Self::review_keys(review, body, cx)),
+                    .child(Self::review_keys(review, body)),
                 None => h_flex()
                     .flex_1()
                     .min_h_0()
@@ -134,7 +134,7 @@ impl Kagan {
         cx.notify();
     }
 
-    fn review_keys(review: &Review, body: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+    fn review_keys(review: &Review, body: AnyElement) -> AnyElement {
         div()
             .id("review-keys")
             .ui_container()
@@ -143,7 +143,8 @@ impl Kagan {
             .key_context(crate::kagan::keys::NAV_CONTEXT)
             .track_focus(&review.focus)
             .tab_stop(true)
-            .focus(|keys| keys.border_1().border_color(cx.theme().ring))
+            // The gutter's 2-point bar is the pane's focus mark: a frame around the whole patch
+            // would box the one line C19 wants marked.
             .child(body)
             .into_any_element()
     }
@@ -198,7 +199,7 @@ impl Kagan {
             })
             // The body is the review's one Tab stop: a real area that draws its ring while it has
             // the keys, so the gutter's cursor is never a keyboard path into nowhere.
-            .child(Self::review_keys(review, body, cx))
+            .child(Self::review_keys(review, body))
             .into_any_element()
     }
 
