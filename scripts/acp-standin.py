@@ -35,7 +35,17 @@ HOLD = [
 
 COPY = [{"message": "A line for the copy."}]
 
-SCRIPTS = {"steps": STEPS, "hold": HOLD, "copy": COPY}
+# A reply that holds a prototype fence: the frame drew while its page stayed blank, so the page
+# must paint its own pink where the fence sits.
+PROTOTYPE = [
+    {
+        "message": "```prototype\n"
+        "<!doctype html><style>html,body{margin:0;background:#ff0080}</style><p>x</p>\n"
+        "```"
+    }
+]
+
+SCRIPTS = {"steps": STEPS, "hold": HOLD, "copy": COPY, "prototype": PROTOTYPE}
 
 
 def send(message: dict) -> None:
