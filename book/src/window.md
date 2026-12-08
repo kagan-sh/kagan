@@ -30,7 +30,7 @@ kagan forgets a removed project and its threads. Your folder stays. You cannot r
 | Dash | The program ended |
 | Pin | You pinned the thread |
 
-**Archived** at the bottom lists archived threads. **Restore** brings one back. Its program stays stopped.
+**Archived** at the bottom lists archived threads. **Restore** brings one back. Its program stays stopped. **Delete archived…** deletes every archived thread and its history after one question that names them, how much history goes, and any personal folder it would destroy; while it runs the page says **Freeing space…**, and it shrinks the database file when there is room for it.
 
 ## Rail
 
@@ -113,7 +113,7 @@ Type to filter. Each row shows its key. Enter runs the selected command. A comma
 
 ## Settings
 
-Press Cmd+, or click the gear at the bottom of the rail. Settings has Appearance, Agents, Updates, Keyboard, and Plugins. Updates shows the version, **Check now**, what the last check found, and **Check automatically**, which is off until you turn it on. Escape or **Close** leaves Settings.
+Press Cmd+, or click the gear at the bottom of the rail. Settings has Appearance, Agents, Updates, Keyboard, and Plugins. **Archived** holds **Delete archived threads after 30 days**: turn it on and set the days, and kagan deletes a thread archived longer than that with its history. A thread in a personal folder stays archived, because deleting it would remove the folder. Updates shows the version, **Check now**, what the last check found, and **Check automatically**, which is off until you turn it on. Escape or **Close** leaves Settings.
 
 ## Quit
 

@@ -116,7 +116,9 @@ pub(super) fn archived_group(kagan: &Kagan, cx: &App) -> Group {
             &kagan.settings.archive_days,
             cx,
         ),
-        Input::new(&kagan.settings.archive_days).small().w(px(48.)),
+        Input::new(&kagan.settings.archive_days)
+            .small()
+            .w(px(crate::design::fixed::NUMBER_FIELD)),
     );
     let control = h_flex()
         .gap(px(space(SpaceStep::Sm, cx)))
