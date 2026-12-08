@@ -495,9 +495,11 @@ fn latest_start(thread: &str) -> String {
     )
 }
 
-// The rows a rewind took back: its range opens at `beforeSeq` and closes at its own seq, the way
-// the `current_events` view reads them. `INDEXED BY` makes a dropped index fail here instead of
-// quietly walking every later event of the thread for every row.
+// The rows a rewind took back: its range opens at `beforeSeq` and closes at its own seq, the
+// same range the `current_events` view draws. No read here selects from that view any more, so
+// this range and the view's must be edited together until the view is dropped. `INDEXED BY`
+// makes a dropped index fail here instead of quietly walking every later event of the thread for
+// every row.
 fn not_rewound(row: &str) -> String {
     format!(
         "NOT EXISTS (SELECT 1 FROM events AS rewind INDEXED BY events_rewinds \
