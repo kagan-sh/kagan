@@ -22,6 +22,8 @@ const CLOSE_TIP: &str = "Close  Esc";
 pub(crate) struct PageHeader {
     id: &'static str,
     title: &'static str,
+    crumb: Option<AnyElement>,
+    title_element: Option<AnyElement>,
     subtitle: Option<SharedString>,
     actions: Option<AnyElement>,
     close: Option<PageClose>,
@@ -146,10 +148,24 @@ impl PageHeader {
         Self {
             id,
             title,
+            crumb: None,
+            title_element: None,
             subtitle: None,
             actions: None,
             close: None,
         }
+    }
+
+    /// A quiet line above the title, such as `Automations / project`.
+    pub(crate) fn crumb(mut self, crumb: impl IntoElement) -> Self {
+        self.crumb = Some(crumb.into_any_element());
+        self
+    }
+
+    /// The title drawn as something a person edits, in place of the title's words.
+    pub(crate) fn title_element(mut self, title: impl IntoElement) -> Self {
+        self.title_element = Some(title.into_any_element());
+        self
     }
 
     pub(crate) fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
@@ -175,23 +191,28 @@ impl RenderOnce for PageHeader {
         let PageHeader {
             id,
             title,
+            crumb,
+            title_element,
             subtitle,
             actions,
             close,
         } = self;
         let close = close.map(PageClose::element);
+        let title = title_element.unwrap_or_else(|| {
+            div()
+                .id(id)
+                .ui_container()
+                .aria_label(title)
+                .type_title(cx)
+                .font_semibold()
+                .child(title)
+                .into_any_element()
+        });
         let text = v_flex()
             .flex_1()
             .min_w_0()
-            .child(
-                div()
-                    .id(id)
-                    .ui_container()
-                    .aria_label(title)
-                    .type_title(cx)
-                    .font_semibold()
-                    .child(title),
-            )
+            .children(crumb)
+            .child(title)
             .when_some(subtitle, |column, subtitle| {
                 column.child(div().type_caption(cx).text_color(muted).child(subtitle))
             });

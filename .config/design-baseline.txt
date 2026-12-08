@@ -13,8 +13,6 @@ crates/ui/src/kagan/archive_prompt.rs: 2
 crates/ui/src/kagan/archived.rs: 7
 crates/ui/src/kagan/ask_card.rs: 10
 crates/ui/src/kagan/ask_form.rs: 6
-crates/ui/src/kagan/automations/form/mod.rs: 3
-crates/ui/src/kagan/automations/row.rs: 2
 crates/ui/src/kagan/browser.rs: 11
 crates/ui/src/kagan/browser/chrome.rs: 3
 crates/ui/src/kagan/changes.rs: 8
