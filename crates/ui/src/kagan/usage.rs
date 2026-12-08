@@ -1,31 +1,37 @@
-//! The provider usage button in the sidebar footer and its popup (decision 268). The window only
-//! shows what the `Op` returns; the popup refreshes itself while it is open.
+//! The provider usage button in the sidebar footer and its popover (decision 268, C38). The window
+//! only shows what the `Op` returns; the popover refreshes itself while it is open.
 
 use std::time::Duration;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::popover::Popover;
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, IconName, Selectable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
-    Anchor, AnyElement, App, Context, Div, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Task, Window, div, px,
-    relative, svg,
+    Anchor, AnyElement, App, Bounds, Context, ElementId, Entity, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, PathBuilder, StatefulInteractiveElement as _, Styled as _,
+    Task, Window, canvas, div, fill, point, px, size, svg,
 };
 use kg_core::Workspace;
 use kg_domain::{
-    Op, OpError, OpResult, UsageAccount, UsageOp, UsageProvider, UsageStatus, UsageView,
-    UsageWindow, resets_in,
+    Op, OpError, OpResult, ProjectId, Run, ThreadOp, UsageAccount, UsageOp, UsageProvider,
+    UsageStatus, UsageView, UsageWindow, resets_in,
 };
 
 use super::controls::control;
+use crate::design::IconButton;
 use crate::kagan::picker::mark::command_mark;
-use crate::theme::{SpaceStep, Tone, TypeScale as _, radius, space};
+use crate::theme::{SpaceStep, Tone, TypeScale as _, space};
+use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 const FRESH_FOR: Duration = Duration::from_secs(120);
-const WIDTH: f32 = 320.0;
+const WIDTH: f32 = 340.;
+// The popover's header row, its limit rows, and where the list starts to scroll: eight limits.
+const HEAD_ROW: f32 = 32.;
+const LIMIT_ROW: f32 = 28.;
+const LIMIT_ROWS: f32 = 8.;
+const METER: f32 = 10.;
 
 #[derive(Default)]
 pub(crate) struct Usage {
@@ -34,7 +40,6 @@ pub(crate) struct Usage {
     view: Option<UsageView>,
     failure: Option<String>,
     loading: bool,
-    tab: Option<UsageProvider>,
     fetch: Option<Task<()>>,
     timer: Option<Task<()>>,
 }
@@ -103,20 +108,44 @@ impl Usage {
             Ok(_) => {}
             Err(error) => self.failure = Some(error.to_string()),
         }
-        if let Some(tab) = self.tab {
-            let shown = self
-                .view
-                .as_ref()
-                .is_some_and(|view| view.accounts.iter().any(|a| a.provider == tab));
-            if !shown {
-                self.tab = None;
-            }
-        }
         cx.notify();
     }
 
-    fn select(&mut self, tab: Option<UsageProvider>, cx: &mut Context<Self>) {
-        self.tab = tab;
+    // The door an expired sign-in offers: the provider's own sign-in, in a terminal thread of its
+    // own, because that is where the provider asks for it.
+    fn sign_in(&mut self, provider: UsageProvider, cx: &mut Context<Self>) {
+        let program = match provider {
+            UsageProvider::Claude => "claude",
+            UsageProvider::Codex => "codex login",
+        }
+        .to_owned();
+        let title = format!("Sign in to {}", provider.label());
+        let task = Workspace::dispatch(
+            Op::Thread(ThreadOp::Run(Run {
+                link: kg_domain::Link::Terminal,
+                project_id: ProjectId::personal(),
+                program,
+                title: Some(title),
+                environment: kg_domain::EnvironmentSpec::Personal,
+                visibility: None,
+                parent_thread_id: None,
+                quiet: false,
+                lifecycle_owner_thread_id: None,
+                options: Vec::new(),
+                metadata: None,
+            })),
+            cx,
+        );
+        self.fetch = Some(cx.spawn(async move |this, cx| {
+            let result = task.await;
+            _ = this.update(cx, |usage, cx| match result {
+                Ok(_) => usage.set_open(false, cx),
+                Err(error) => {
+                    usage.failure = Some(error.to_string());
+                    cx.notify();
+                }
+            });
+        }));
         cx.notify();
     }
 }
@@ -126,10 +155,10 @@ pub(super) fn control_for(usage: &Entity<Usage>, window: &mut Window, cx: &mut A
     let owner = usage.clone();
     let content = usage.clone();
     let focus = crate::kagan::tab_stop(window, cx, "usage-focus");
-    let trigger = Button::new("usage-control")
+    let trigger = gpui_kit::component::button::Button::new("usage-control")
         .small()
         .ghost()
-        .icon(IconName::ChartPie)
+        .icon(gpui_kit::assets::IconName::ChartPie)
         .accessibility_label("Provider usage")
         .tooltip("Provider usage")
         .track_focus(&focus);
@@ -139,7 +168,7 @@ pub(super) fn control_for(usage: &Entity<Usage>, window: &mut Window, cx: &mut A
             focus: Some(focus),
             ..Facts::button("Provider usage")
         },
-        Popover::new("usage-popover")
+        gpui_kit::component::popover::Popover::new("usage-popover")
             .anchor(Anchor::BottomLeft)
             .trigger(trigger)
             .open(open)
@@ -165,292 +194,422 @@ fn panel(usage: &Entity<Usage>, cx: &mut App) -> AnyElement {
     let view = state.view.clone();
     let loading = state.loading;
     let failure = state.failure.clone();
-    let tab = state.tab;
-    let gap = px(space(SpaceStep::Sm, cx));
-    let mut body = v_flex()
-        .w(px(WIDTH))
-        .p(px(space(SpaceStep::Md, cx)))
-        .gap(gap);
+    let fetched = view
+        .as_ref()
+        .and_then(|view| view.accounts.iter().filter_map(|a| a.fetched_at).max());
+    let failed = failure.is_some()
+        || view.as_ref().is_some_and(|view| {
+            view.accounts
+                .iter()
+                .any(|a| matches!(a.status, UsageStatus::Stale | UsageStatus::Error { .. }))
+        });
+    let head = header(usage, fetched, failed, loading, cx);
     let Some(view) = view else {
-        let text = failure.unwrap_or_else(|| "Loading usage…".to_owned());
-        return body
-            .child(div().type_caption(cx).child(text))
-            .child(refresh_row(usage))
+        return v_flex()
+            .w(px(WIDTH))
+            .child(head)
+            .child(
+                line(
+                    "usage-loading",
+                    failure
+                        .clone()
+                        .unwrap_or_else(|| "Loading usage…".to_owned()),
+                    cx,
+                )
+                .into_any_element(),
+            )
             .into_any_element();
     };
     if !view.enabled {
-        return body
-            .child(div().type_caption(cx).child("Provider usage is off."))
+        return v_flex()
+            .w(px(WIDTH))
+            .child(head)
+            .child(line(
+                "usage-off",
+                "Provider usage is off. Turn it on with `kg preference set usage-limits true`."
+                    .to_owned(),
+                cx,
+            ))
             .into_any_element();
     }
     if view.accounts.is_empty() {
-        body = body.child(
-            div()
-                .type_caption(cx)
-                .text_color(cx.theme().muted_foreground)
-                .child("No signed-in providers found."),
-        );
-        return body.child(refresh_row(usage)).into_any_element();
+        return v_flex()
+            .w(px(WIDTH))
+            .child(head)
+            .child(line(
+                "usage-empty",
+                "No signed-in providers found. Sign in with `claude` or `codex login` in a terminal."
+                    .to_owned(),
+                cx,
+            ))
+            .into_any_element();
     }
-    body = body.child(tabs(usage, &view.accounts, tab, cx));
     let now = kg_domain::unix_now();
-    for account in view
+    // A sign-in with nothing to list still says its one line.
+    let rows: f32 = view
         .accounts
         .iter()
-        .filter(|a| tab.is_none_or(|t| t == a.provider))
-    {
-        body = body.child(account_block(usage, account, now, cx));
+        .map(|account| match account.status {
+            UsageStatus::Ok | UsageStatus::Stale => account.windows.len(),
+            _ => 1,
+        })
+        .map(|rows| f32::from(u16::try_from(rows).unwrap_or(u16::MAX)))
+        .sum();
+    // Eight limit rows and every sign-in's head stay in view; past that the list scrolls.
+    let heads = f32::from(u16::try_from(view.accounts.len()).unwrap_or(u16::MAX)) * HEAD_ROW;
+    let list = v_flex()
+        .children(
+            view.accounts
+                .iter()
+                .map(|account| section(usage, account, now, cx).into_any_element()),
+        )
+        .max_h(px(heads + rows.min(LIMIT_ROWS) * LIMIT_ROW))
+        .overflow_y_scrollbar();
+    let sections = div().id("usage-list").ui_container().child(list);
+    let mut body = v_flex().w(px(WIDTH)).child(head).child(sections);
+    if let Some(failure) = failure {
+        body = body.child(issue_line(
+            "usage-failure",
+            failure,
+            Tone::Needs.color(cx),
+            cx,
+        ));
     }
-    if loading {
-        body = body.child(
-            div()
-                .type_caption(cx)
-                .text_color(cx.theme().muted_foreground)
-                .child("Refreshing…"),
-        );
-    }
-    body.child(refresh_row(usage)).into_any_element()
+    body.into_any_element()
 }
 
-fn tabs(
+// The popover's one header: what it is, when it was read, and the refresh, which becomes the retry
+// when the last refresh failed.
+fn header(
     usage: &Entity<Usage>,
-    accounts: &[UsageAccount],
-    tab: Option<UsageProvider>,
-    cx: &mut App,
-) -> AnyElement {
-    let mut row = h_flex().gap(px(space(SpaceStep::Xs, cx))).flex_wrap();
-    let owner = usage.clone();
-    row = row.child(
-        Button::new("usage-tab-all")
-            .small()
-            .ghost()
-            .label("All")
-            .selected(tab.is_none())
-            .on_click(move |_, _, cx| owner.update(cx, |usage, cx| usage.select(None, cx))),
-    );
-    for account in accounts {
-        let provider = account.provider;
-        let owner = usage.clone();
-        row = row.child(
-            Button::new(ElementId::Name(
-                format!("usage-tab-{}", provider.label()).into(),
-            ))
-            .small()
-            .ghost()
-            .label(provider.label())
-            .icon(Icon::empty().path(provider_mark(provider)))
-            .selected(tab == Some(provider))
-            .on_click(move |_, _, cx| {
-                owner.update(cx, |usage, cx| usage.select(Some(provider), cx));
-            }),
-        );
-    }
-    row.into_any_element()
-}
-
-fn account_block(
-    usage: &Entity<Usage>,
-    account: &UsageAccount,
-    now: i64,
+    fetched: Option<i64>,
+    failed: bool,
+    loading: bool,
     cx: &mut App,
 ) -> AnyElement {
     let muted = cx.theme().muted_foreground;
-    let mut heading = h_flex().gap(px(space(SpaceStep::Xs, cx))).items_center();
-    heading = heading.child(
-        svg()
-            .path(provider_mark(account.provider))
-            .size(px(14.0))
-            .text_color(muted),
-    );
-    heading = heading.child(
-        div().type_caption(cx).child(
-            account
-                .email
-                .clone()
-                .unwrap_or_else(|| account.provider.label().to_owned()),
-        ),
-    );
-    if let Some(plan) = &account.plan {
-        heading = heading.child(
-            div()
-                .type_caption(cx)
-                .px(px(space(SpaceStep::Xs, cx)))
-                .rounded(cx.theme().radius)
-                .border_1()
-                .border_color(cx.theme().border)
-                .child(title_case(plan)),
-        );
-    }
-    let mut block = v_flex().gap(px(space(SpaceStep::Xs, cx))).child(heading);
-    if account.email.is_some() {
-        block = block.child(
-            div()
-                .type_caption(cx)
-                .text_color(muted)
-                .child(account.provider.label()),
-        );
-    }
-    block = match &account.status {
-        UsageStatus::Ok => windows(&account.windows, false, now, block, cx),
-        UsageStatus::Stale => {
-            let block = windows(&account.windows, true, now, block, cx);
-            block.child(retry_line(
-                usage,
-                "Couldn't refresh. Showing last update.",
-                cx,
-            ))
-        }
-        UsageStatus::Expired => block.child(
-            div()
-                .type_caption(cx)
-                .text_color(Tone::Failed.color(cx))
-                .child(format!(
-                    "Expired. Sign in again in {}.",
-                    account.provider.label().to_lowercase()
-                )),
-        ),
-        UsageStatus::NoLimits => block.child(
-            div()
-                .type_caption(cx)
-                .text_color(muted)
-                .child("No subscription limits for this sign-in."),
-        ),
-        UsageStatus::Error { message } => block.child(retry_line(usage, message, cx)),
+    let owner = usage.clone();
+    let now = kg_domain::unix_now();
+    let when = fetched.map(|at| match at {
+        at if failed => format!("showing {} old", resets_in(at, now)),
+        at => format!("updated {} ago", resets_in(at, now)),
+    });
+    let tone = if failed { Tone::Needs.color(cx) } else { muted };
+    let (id, label) = if failed {
+        ("usage-retry", "Retry")
+    } else {
+        ("usage-refresh", "Refresh")
     };
-    block.into_any_element()
+    let mut row = h_flex()
+        .id("usage-head")
+        .ui_container()
+        .h(px(HEAD_ROW))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .gap(px(space(SpaceStep::Sm, cx)))
+        .items_center()
+        .child(div().type_body(cx).font_semibold().child("Usage"));
+    if let Some(when) = when {
+        row = row.child(mono(when, tone, cx));
+    }
+    if loading {
+        row = row.child(mono("reading…".to_owned(), muted, cx));
+    }
+    row.child(div().flex_1())
+        .child(control(
+            id,
+            Facts::button(label),
+            IconButton::new(
+                format!("{id}-button"),
+                gpui_kit::assets::IconName::RotateCw,
+                label,
+            )
+            .tooltip(label)
+            .on_click(move |_, _, cx| {
+                owner.update(cx, |usage, cx| usage.load(UsageOp::Refresh, cx));
+            }),
+        ))
+        .into_any_element()
 }
 
-fn windows(windows: &[UsageWindow], stale: bool, now: i64, block: Div, cx: &mut App) -> Div {
+// One sign-in: its seal, its name, its plan and its account, then one row per limit.
+fn section(usage: &Entity<Usage>, account: &UsageAccount, now: i64, cx: &mut App) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let provider = account.provider;
+    let mut head = h_flex()
+        .id(ElementId::Name(
+            format!("usage-account-{}", provider.label()).into(),
+        ))
+        .ui_container()
+        .h(px(HEAD_ROW))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .gap(px(space(SpaceStep::Sm, cx)))
+        .items_center()
+        .child(seal(provider, cx))
+        .child(div().type_body(cx).child(provider.label()));
+    if let Some(plan) = &account.plan {
+        head = head.child(
+            div()
+                .h(px(18.))
+                .px(px(space(SpaceStep::Xs, cx) + 3.))
+                .flex()
+                .items_center()
+                .rounded(px(999.))
+                .border_1()
+                .border_color(cx.theme().border)
+                .child(mono(title_case(plan), muted, cx)),
+        );
+    }
+    if let Some(email) = &account.email {
+        head = head.child(div().flex_1()).child(
+            div()
+                .min_w_0()
+                .max_w(px(130.))
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(mono(email.clone(), muted, cx)),
+        );
+    }
+    let mut body = v_flex().child(head);
+    body = match &account.status {
+        UsageStatus::Ok | UsageStatus::Stale => windows(&account.windows, now, body, cx),
+        UsageStatus::Expired => {
+            let owner = usage.clone();
+            body.child(
+                h_flex()
+                    .id("usage-signed-out")
+                    .ui_container()
+                    .h(px(LIMIT_ROW))
+                    .px(px(space(SpaceStep::Sm, cx)))
+                    .gap(px(space(SpaceStep::Sm, cx)))
+                    .items_center()
+                    .child(
+                        div()
+                            .type_body(cx)
+                            .text_color(Tone::Needs.color(cx))
+                            .child("Signed out."),
+                    )
+                    .child(div().flex_1())
+                    .child(control(
+                        "usage-sign-in",
+                        Facts::button(format!("Sign in to {}", provider.label())),
+                        gpui_kit::component::button::Button::new("usage-sign-in-button")
+                            .small()
+                            .ghost()
+                            .label("Sign in…")
+                            .on_click(move |_, _, cx| {
+                                owner.update(cx, |usage, cx| usage.sign_in(provider, cx));
+                            }),
+                    )),
+            )
+        }
+        UsageStatus::NoLimits => body.child(line(
+            "usage-no-limits",
+            "No subscription limits.".to_owned(),
+            cx,
+        )),
+        UsageStatus::Error { message } => body.child(issue_line(
+            "usage-error",
+            message.clone(),
+            Tone::Needs.color(cx),
+            cx,
+        )),
+    };
+    body.into_any_element()
+}
+
+fn windows(windows: &[UsageWindow], now: i64, body: gpui_kit::Div, cx: &mut App) -> gpui_kit::Div {
     windows
         .iter()
         .enumerate()
-        .fold(block, |block, (index, window)| {
-            block.child(window_row(index, window, stale, now, cx))
+        .fold(body, |body, (index, window)| {
+            body.child(limit_row(index, window, now, cx))
         })
 }
 
-/// The agent mark the thread picker draws for a provider, from the picker's one table.
-fn provider_mark(provider: UsageProvider) -> &'static str {
-    let command = match provider {
-        UsageProvider::Claude => "claude",
-        UsageProvider::Codex => "codex",
-    };
-    command_mark(command).unwrap_or_default()
-}
-
-fn window_row(
-    index: usize,
-    window: &UsageWindow,
-    stale: bool,
-    now: i64,
-    cx: &mut App,
-) -> AnyElement {
-    let tone = if window.percent >= 95.0 {
-        Tone::Failed
-    } else if window.percent >= 80.0 {
-        Tone::Needs
+fn limit_row(index: usize, window: &UsageWindow, now: i64, cx: &mut App) -> AnyElement {
+    let hot = window.percent >= 80.;
+    let tone = if hot {
+        Tone::Needs.color(cx)
     } else {
-        Tone::Busy
+        cx.theme().foreground
     };
-    let fill = tone.color(cx);
     let muted = cx.theme().muted_foreground;
-    let full_label = window.label.clone();
-    let (reset, absolute) = match window.resets_at {
-        Some(at) => (format!("{} left", resets_in(at, now)), absolute_reset(at)),
-        None => (
-            "No reset time".to_owned(),
-            "The provider gave no reset time".to_owned(),
-        ),
-    };
+    let line_color = cx.theme().border;
     #[expect(
         clippy::cast_possible_truncation,
         reason = "a percentage is exact in f32"
     )]
     let fraction = (window.percent / 100.0) as f32;
-    let radius = px(radius(cx));
-    let track = cx.theme().secondary;
+    let reset = window.resets_at.map_or_else(
+        || "The provider gave no reset time".to_owned(),
+        |at| format!("Resets {}", absolute_reset(at)),
+    );
+    let left = window.resets_at.map_or_else(
+        || "no reset time".to_owned(),
+        |at| format!("{} left", resets_in(at, now)),
+    );
+    let words = limit_words(&window.label);
+    let said = format!("{words} {:.0}%, {left}", window.percent);
     h_flex()
-        .id(ElementId::Name(format!("usage-window-{index}").into()))
-        .gap(px(space(SpaceStep::Xs, cx)))
+        .id(ElementId::Name(format!("usage-limit-{index}").into()))
+        .ui_container()
+        .aria_label(said)
+        .h(px(LIMIT_ROW))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .gap(px(space(SpaceStep::Sm, cx)))
         .items_center()
-        .opacity(if stale { 0.6 } else { 1.0 })
+        .tooltip(move |window, cx| Tooltip::new(reset.clone()).build(window, cx))
         .child(
             div()
-                .id(ElementId::Name(format!("usage-label-{index}").into()))
-                .type_caption(cx)
-                .w(px(96.0))
-                .truncate()
-                .child(window.label.clone())
-                .tooltip(move |window, cx| Tooltip::new(full_label.clone()).build(window, cx)),
-        )
-        .child(
-            div().flex_1().h(px(6.0)).rounded(radius).bg(track).child(
-                div()
-                    .h_full()
-                    .w(relative(fraction))
-                    .rounded(radius)
-                    .bg(fill),
-            ),
-        )
-        .child(
-            div()
-                .type_caption(cx)
-                .w(px(36.0))
-                .text_right()
-                .child(format!("{:.0}%", window.percent)),
-        )
-        .child(
-            div()
-                .id(ElementId::Name(format!("usage-reset-{index}").into()))
-                .type_caption(cx)
-                .text_color(muted)
-                .w(px(96.0))
+                .w(px(92.))
+                .flex_shrink_0()
+                .overflow_hidden()
+                .text_ellipsis()
                 .whitespace_nowrap()
-                .child(reset)
-                .tooltip(move |window, cx| {
-                    Tooltip::new(format!("Resets {absolute}")).build(window, cx)
-                }),
+                .type_body(cx)
+                .text_color(muted)
+                .child(words),
+        )
+        .child(meter(fraction, tone, line_color))
+        .child(div().w(px(40.)).flex_shrink_0().text_right().child(mono(
+            format!("{:.0}%", window.percent),
+            tone,
+            cx,
+        )))
+        .child(
+            div()
+                .w(px(64.))
+                .flex_shrink_0()
+                .text_right()
+                .child(mono(left, muted, cx)),
         )
         .into_any_element()
 }
 
-fn retry_line(usage: &Entity<Usage>, text: &str, cx: &mut App) -> AnyElement {
-    let owner = usage.clone();
-    h_flex()
-        .gap(px(space(SpaceStep::Xs, cx)))
+// The limit's meter: a dotted hairline for the whole window, a 2-point line for what is used, and
+// the C37 diamond where that line ends. GPUI cannot turn a box, so the diamond is a painted path.
+fn meter(fraction: f32, tone: Hsla, line: Hsla) -> AnyElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            let top = bounds.origin.y;
+            let middle = top + px(METER / 2.);
+            let left = bounds.origin.x;
+            let end = left + bounds.size.width;
+            let mut at = left;
+            while at < end {
+                let width = px(2.).min(end - at);
+                window.paint_quad(fill(
+                    Bounds {
+                        origin: point(at, middle),
+                        size: size(width, px(1.)),
+                    },
+                    line,
+                ));
+                at += px(4.);
+            }
+            let used = bounds.size.width * fraction;
+            if used <= px(0.) {
+                return;
+            }
+            window.paint_quad(fill(
+                Bounds {
+                    origin: point(left, middle - px(1.)),
+                    size: size(used, px(2.)),
+                },
+                tone,
+            ));
+            let tip = left + used;
+            let mut diamond = PathBuilder::fill();
+            diamond.move_to(point(tip, middle - px(3.)));
+            diamond.line_to(point(tip + px(3.), middle));
+            diamond.line_to(point(tip, middle + px(3.)));
+            diamond.line_to(point(tip - px(3.), middle));
+            diamond.close();
+            if let Ok(path) = diamond.build() {
+                window.paint_path(path, tone);
+            }
+        },
+    )
+    .flex_1()
+    .h(px(METER))
+    .into_any_element()
+}
+
+// The agent's seal: its one-tone mark inside a hairline circle (C35, C36).
+fn seal(provider: UsageProvider, cx: &App) -> AnyElement {
+    let color = cx.theme().muted_foreground;
+    let command = match provider {
+        UsageProvider::Claude => "claude",
+        UsageProvider::Codex => "codex",
+    };
+    let mark = command_mark(command).unwrap_or_default();
+    div()
+        .size(px(18.))
+        .flex_shrink_0()
+        .flex()
         .items_center()
-        .child(div().type_caption(cx).flex_1().child(text.to_owned()))
-        .child(control(
-            "usage-retry",
-            Facts::button("Retry"),
-            Button::new("usage-retry-control")
-                .small()
-                .ghost()
-                .label("Retry")
-                .on_click(move |_, _, cx| {
-                    owner.update(cx, |usage, cx| usage.load(UsageOp::Refresh, cx));
-                }),
-        ))
+        .justify_center()
+        .rounded(px(999.))
+        .border_1()
+        .border_color(cx.theme().border)
+        .child(svg().path(mark).size(px(10.)).text_color(color))
         .into_any_element()
 }
 
-fn refresh_row(usage: &Entity<Usage>) -> AnyElement {
-    let owner = usage.clone();
-    h_flex()
-        .justify_end()
-        .child(control(
-            "usage-refresh",
-            Facts::button("Refresh"),
-            Button::new("usage-refresh-control")
-                .small()
-                .ghost()
-                .icon(IconName::RotateCw)
-                .label("Refresh")
-                .on_click(move |_, _, cx| {
-                    owner.update(cx, |usage, cx| usage.load(UsageOp::Refresh, cx));
-                }),
-        ))
+fn line(id: &'static str, text: String, cx: &App) -> AnyElement {
+    let tone = cx.theme().muted_foreground;
+    issue_line(id, text, tone, cx)
+}
+
+// One sentence under a sign-in: what is off, or what failed, at the row's own inset.
+fn issue_line(id: &'static str, text: String, tone: Hsla, cx: &App) -> AnyElement {
+    div()
+        .id(id)
+        .ui_container()
+        .px(px(space(SpaceStep::Sm, cx)))
+        .pb(px(space(SpaceStep::Xs, cx)))
+        .type_caption(cx)
+        .text_color(tone)
+        .child(text)
         .into_any_element()
+}
+
+/// An 11-point mono label, the tone its meaning carries.
+fn mono(text: String, tone: Hsla, cx: &App) -> AnyElement {
+    div()
+        .type_caption(cx)
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_color(tone)
+        .child(text)
+        .into_any_element()
+}
+
+/// A limit's length in words: `5h` is `5 hours`, `7d` is `Week`, `7d · Fable` is
+/// `Week · Fable`. A limit kagan cannot read stays as the provider wrote it.
+pub(super) fn limit_words(label: &str) -> String {
+    let (base, scope) = label
+        .split_once(" · ")
+        .map_or((label, None), |(base, scope)| (base, Some(scope)));
+    let words = match base {
+        "1d" | "24h" => "Day".to_owned(),
+        "7d" | "168h" => "Week".to_owned(),
+        "30d" | "720h" => "Month".to_owned(),
+        other => hours(other).unwrap_or_else(|| other.to_owned()),
+    };
+    match scope {
+        Some(scope) => format!("{words} · {scope}"),
+        None => words,
+    }
+}
+
+fn hours(label: &str) -> Option<String> {
+    let hours: u32 = label.strip_suffix('h')?.parse().ok()?;
+    Some(match hours {
+        1 => "1 hour".to_owned(),
+        hours => format!("{hours} hours"),
+    })
 }
 
 fn absolute_reset(at: i64) -> String {

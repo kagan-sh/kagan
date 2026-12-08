@@ -1,9 +1,11 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::TestAppContext;
+use kg_core::Workspace;
+use kg_domain::{Op, OpResult, ThreadOp};
 use serde_json::json;
 
-use super::{click, open, present, set_preference, wait_until};
+use super::{bounds_of, click, label, open, present, set_preference, shows, wait_until};
 
 /// Nothing listens on port 1, so the usage request is refused at once and reaches no provider.
 const REFUSED: &str = "http://127.0.0.1:1/wham/usage";
@@ -69,4 +71,125 @@ fn claude_is_started_only_when_the_popup_opens(cx: &mut TestAppContext) {
 
     click(cx, window, "usage");
     wait_until(cx, |_| marker.exists());
+}
+
+// C38: one section per sign-in, each limit in words with what is left, and eight rows in view.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn ten_limits_read_in_words_and_stop_at_eight_rows(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let (_kagan, window, data) = open(cx);
+    let folder = data.path().join("claude-bin");
+    std::fs::create_dir_all(&folder).unwrap();
+    let program = folder.join("claude");
+    std::fs::write(&program, fake_claude()).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    cx.update(|cx| kg_core::use_claude_path(cx, Some(folder.into_os_string())));
+    point_at(cx, data.path().join("no-codex"));
+    set_preference(cx, "usage-limits", json!(true));
+    wait_until(cx, |cx| present(cx, window, "usage"));
+    click(cx, window, "usage");
+    wait_until(cx, |cx| present(cx, window, "usage-limit-0"));
+    assert_eq!(
+        label(cx, window, "usage-limit-0"),
+        "5 hours 82%, 3d 4h left"
+    );
+    assert_eq!(label(cx, window, "usage-limit-1"), "Week 40%, 10d 2h left");
+    assert_eq!(
+        label(cx, window, "usage-limit-2"),
+        "Week · Fable 10%, 6d 1h left"
+    );
+    // The tenth limit is drawn and scrolled out of the eight-row window.
+    assert!(present(cx, window, "usage-limit-9"));
+    assert!(!shows(cx, window, "usage-limit-9"));
+    let list = bounds_of(cx, window, "usage-list");
+    assert_eq!(
+        list.size.height.as_f32(),
+        32. + 8. * 28.,
+        "eight rows and the sign-in's head stay in view"
+    );
+}
+
+// C38: a signed-out sign-in says so and keeps its door; a door that cannot start says why.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_signed_out_provider_says_so_and_offers_its_door(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    point_at(cx, expired_sign_in(data.path()));
+    set_preference(cx, "usage-limits", json!(true));
+    wait_until(cx, |cx| present(cx, window, "usage"));
+    click(cx, window, "usage");
+    wait_until(cx, |cx| shows(cx, window, "usage-signed-out"));
+    assert!(shows(cx, window, "usage-sign-in"), "the door is drawn");
+    assert!(
+        !present(cx, window, "usage-retry"),
+        "an expired sign-in is not a retry"
+    );
+    // The door starts the provider's own sign-in in a terminal thread of its own.
+    click(cx, window, "usage-sign-in");
+    wait_until(cx, |cx| {
+        let listed = cx.update(|cx| {
+            Workspace::dispatch(
+                Op::Thread(ThreadOp::List {
+                    project_id: None,
+                    archived: None,
+                    limit: None,
+                    before: None,
+                }),
+                cx,
+            )
+        });
+        cx.foreground_executor()
+            .block_test(listed)
+            .is_ok_and(|result| {
+                matches!(result, OpResult::Threads(threads)
+                if threads.iter().any(|thread| thread.title == "Sign in to Codex"))
+            })
+    });
+}
+
+/// A Codex sign-in whose access token expired in 2001: no request leaves the machine.
+#[cfg(unix)]
+fn expired_sign_in(dir: &Path) -> PathBuf {
+    let home = dir.join("expired-codex");
+    std::fs::create_dir_all(&home).unwrap();
+    let access = "eyJhbGciOiJub25lIn0.eyJleHAiOjEwMDAwMDAwMDB9.signature";
+    let auth = json!({ "tokens": { "access_token": access } });
+    std::fs::write(home.join("auth.json"), auth.to_string()).unwrap();
+    home
+}
+
+/// A Claude Code stand-in that answers the two control requests with ten limits, one over 80%.
+#[cfg(unix)]
+fn fake_claude() -> String {
+    let now = kg_domain::unix_now();
+    let at = |seconds: i64| {
+        jiff::Timestamp::from_second(now + seconds).map_or_default(|time| time.to_string())
+    };
+    let window = |percent: f64, seconds: i64| {
+        json!({ "utilization": percent, "resets_at": at(seconds) }).to_string()
+    };
+    let scoped: Vec<String> = (0..8)
+        .map(|index| {
+            json!({
+                "display_name": "Fable",
+                "utilization": 10.0,
+                "resets_at": at(6 * 86_400 + 3_600 + index),
+            })
+            .to_string()
+        })
+        .collect();
+    let rates = format!(
+        "{{\"five_hour\":{},\"seven_day\":{},\"model_scoped\":[{}]}}",
+        window(82.0, 3 * 86_400 + 4 * 3_600 + 1_800),
+        window(40.0, 10 * 86_400 + 2 * 3_600 + 1_800),
+        scoped.join(",")
+    );
+    let usage = format!("{{\"subscription_type\":\"max\",\"rate_limits\":{rates}}}");
+    let initialize =
+        "{\"account\":{\"email\":\"person@example.test\",\"subscriptionType\":\"max\"}}";
+    format!(
+        "#!/bin/sh\ncat > /dev/null\nprintf '%s\\n' '{{\"type\":\"control_response\",\"response\":{{\"request_id\":\"initialize\",\"subtype\":\"success\",\"response\":{initialize}}}}}'\nprintf '%s\\n' '{{\"type\":\"control_response\",\"response\":{{\"request_id\":\"usage\",\"subtype\":\"success\",\"response\":{usage}}}}}'\n"
+    )
 }
