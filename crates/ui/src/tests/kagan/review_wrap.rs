@@ -13,7 +13,7 @@ use crate::kagan::changes::POLL;
 
 #[cfg(unix)]
 use super::send;
-use super::{click, open, repo_thread, row_top, selected_of, show_panels, shows, wait_until};
+use super::{click, open, repo_thread, row_top, show_panels, shows, wait_until};
 
 #[gpui_kit::test]
 fn wrap_lines_fits_the_review_and_survives_reopening(cx: &mut TestAppContext) {
@@ -26,11 +26,11 @@ fn wrap_lines_fits_the_review_and_survives_reopening(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     click(cx, window, "change-notes.txt");
     wait_until(cx, |cx| shows(cx, window, "comment-New-3"));
-    assert_eq!(selected_of(cx, window, "review-wrap"), Some(false));
+    assert!(!cx.update(|cx| review_read::review_wrapped(kagan.read(cx))));
     let before = row_top(cx, window, "comment-New-3") - row_top(cx, window, "comment-New-2");
-    click(cx, window, "review-wrap");
+    cx.simulate_keystrokes(window, &chord("ToggleWrap"));
     wait_until(cx, |cx| {
-        selected_of(cx, window, "review-wrap") == Some(true)
+        cx.update(|cx| review_read::review_wrapped(kagan.read(cx)))
     });
     wait_until(cx, |cx| {
         row_top(cx, window, "comment-New-3") - row_top(cx, window, "comment-New-2") > before * 2.
@@ -48,7 +48,7 @@ fn wrap_lines_fits_the_review_and_survives_reopening(cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
     cx.run_until_parked();
-    let _reopened = cx.update(|cx| crate::kagan::open(cx).unwrap());
+    let reopened = cx.update(|cx| crate::kagan::open(cx).unwrap());
     cx.run_until_parked();
     let window = cx.update(|cx| cx.windows()[0]);
     click(cx, window, &format!("thread-{}", thread.0));
@@ -56,17 +56,17 @@ fn wrap_lines_fits_the_review_and_survives_reopening(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     click(cx, window, "change-notes.txt");
     wait_until(cx, |cx| {
-        selected_of(cx, window, "review-wrap") == Some(true)
+        cx.update(|cx| review_read::review_wrapped(reopened.read(cx)))
     });
     cx.simulate_keystrokes(window, &chord("ToggleWrap"));
     wait_until(cx, |cx| {
-        selected_of(cx, window, "review-wrap") == Some(false)
+        !cx.update(|cx| review_read::review_wrapped(reopened.read(cx)))
     });
     let toggle =
         cx.update(|cx| Workspace::dispatch(Op::Window(kg_domain::WindowOp::ToggleReviewWrap), cx));
     cx.foreground_executor().block_test(toggle).unwrap();
     wait_until(cx, |cx| {
-        selected_of(cx, window, "review-wrap") == Some(true)
+        cx.update(|cx| review_read::review_wrapped(reopened.read(cx)))
     });
 }
 

@@ -449,7 +449,7 @@ fn narrow_review_switches_between_file_and_tree(cx: &mut TestAppContext) {
         "review-next",
         "review-send",
         "review-close",
-        "review-find",
+        "review-more",
     ] {
         let (x, width) = crate::tests::sidebar::layout::span(cx, window, id).expect(id);
         assert!(x >= 0. && x + width <= 789.5, "{id}: {x}+{width}");
@@ -459,7 +459,7 @@ fn narrow_review_switches_between_file_and_tree(cx: &mut TestAppContext) {
     assert!(width > 40., "title width {width}");
     cx.simulate_window_resize(window, size(px(560.), px(720.)));
     cx.run_until_parked();
-    for id in ["review-close", "review-find", "review-viewed"] {
+    for id in ["review-close", "review-more", "review-viewed"] {
         let (x, width) = crate::tests::sidebar::layout::span(cx, window, id).expect(id);
         assert!(x >= 0. && x + width <= 560.5, "{id} at 560: {x}+{width}");
     }
@@ -488,17 +488,11 @@ fn review_closes_the_overlay_and_restores_navigation(cx: &mut TestAppContext) {
     click(cx, window, "changes-open-review");
     wait_until(cx, |cx| shows(cx, window, "review"));
     assert!(!shows(cx, window, "right-overlay-panel"));
-    assert_eq!(label(cx, window, "review-viewed-count"), "0 of 2 viewed");
     assert_eq!(
         label(cx, window, "review-comment-hint"),
         "Add a comment to send. Hover a line and click +, or press C on the gutter."
     );
-    for id in [
-        "review-viewed-count",
-        "review-comment-hint",
-        "review-send",
-        "review-discard",
-    ] {
+    for id in ["review-comment-hint", "review-send", "review-discard"] {
         let (x, width) = crate::tests::sidebar::layout::span(cx, window, id).expect(id);
         assert!(x >= 0. && x + width <= 528.5, "{id}: {x}+{width}");
     }
@@ -750,4 +744,62 @@ fn bounds(
         })
     })
     .unwrap()
+}
+
+// C19: the file is the header's breadcrumb and the counts sit on that same row, not a second one.
+#[gpui_kit::test]
+fn the_breadcrumb_and_the_counts_share_the_reviews_one_row(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    cx.simulate_window_resize(window, size(px(1400.), px(720.)));
+    let (_thread, _repo) = repo_thread(cx, window, data.path());
+    wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
+    click(cx, window, "change-notes.txt");
+    wait_until(cx, |cx| shows(cx, window, "review"));
+    let head = crate::tests::kagan::bounds_of(cx, window, "review-head");
+    let counts = crate::tests::kagan::bounds_of(cx, window, "review-viewed-count");
+    assert!(
+        counts.origin.y >= head.origin.y
+            && counts.origin.y + counts.size.height <= head.origin.y + head.size.height,
+        "the counts are on the breadcrumb's row: {counts:?} in {head:?}"
+    );
+    assert_eq!(label(cx, window, "review-viewed-count"), "0 of 1 viewed");
+    assert!(
+        label(cx, window, "review-title").ends_with("notes.txt"),
+        "the breadcrumb names the file"
+    );
+}
+
+// C19: Find, wrap lines and the file list live in the file bar's one `…`.
+#[gpui_kit::test]
+fn find_wrap_and_the_file_list_live_in_the_more_menu(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    cx.simulate_window_resize(window, size(px(1400.), px(720.)));
+    let (_thread, _repo) = repo_thread(cx, window, data.path());
+    wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
+    click(cx, window, "change-notes.txt");
+    wait_until(cx, |cx| shows(cx, window, "review"));
+    assert!(shows(cx, window, "review-tree-bar"), "the tree shows");
+    click(cx, window, "review-more");
+    wait_until(cx, |cx| shows(cx, window, "review-find"));
+    click(cx, window, "review-find");
+    wait_until(cx, |cx| shows(cx, window, "review-search"));
+    press_escape(cx, window);
+    click(cx, window, "review-more");
+    wait_until(cx, |cx| shows(cx, window, "review-files-action"));
+    click(cx, window, "review-files-action");
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, "review-tree-bar"),
+        "Files hides the tree"
+    );
+    click(cx, window, "review-more");
+    wait_until(cx, |cx| shows(cx, window, "review-files-action"));
+    click(cx, window, "review-files-action");
+    cx.run_until_parked();
+    assert!(shows(cx, window, "review-tree-bar"), "Files shows it again");
+}
+
+fn press_escape(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) {
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
 }
