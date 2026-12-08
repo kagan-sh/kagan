@@ -289,10 +289,6 @@ pub(super) fn hint(
 // The menu, under the button it is wrapped in: its top right corner sits on the button's bottom
 // right corner. The zero-size holder is placed there, because an anchored child on its own sits at
 // the button's top left.
-//
-// A menu stays under its button, so it slides into the window instead of switching sides. A row's
-// `...` sits near the window's left edge, and off macOS its keys read "Ctrl+Shift+Backspace", which
-// makes the menu wider than the room to its left and moved all of it beside the button, over the page.
 pub(super) fn menu_popup(
     menu: &Entity<PopupMenu>,
     layer: &'static str,
@@ -333,7 +329,7 @@ fn menu_popup_at(
         .w_0()
         .h_0()
         .child(deferred(
-            anchored().anchor(anchor).snap_to_window().child(
+            anchored().anchor(anchor).child(
                 div()
                     .id(layer)
                     .on_click(|_, _, cx| cx.stop_propagation())
