@@ -309,7 +309,7 @@ fn overflow_button(hidden: usize, kagan: &Kagan, cx: &mut Context<Kagan>) -> Any
             Button::new("right-tab-all-button")
                 .small()
                 .ghost()
-                .label(label.clone())
+                .child(crate::design::control_label(label.clone(), cx))
                 .selected(menu.is_some())
                 .accessibility_label("All tabs")
                 .tooltip("All tabs")

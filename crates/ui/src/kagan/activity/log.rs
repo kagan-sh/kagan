@@ -81,9 +81,13 @@ pub(in crate::kagan) fn card(
     };
     let border = cx.theme().border;
     let muted = cx.theme().muted_foreground;
+    // Eight whole rows at most, then the list scrolls: the rows never shrink to fit.
+    let shown = u8::try_from(entries.len().clamp(1, VISIBLE)).unwrap_or(8);
     let list = v_flex()
         .id("activity-scroll")
-        .max_h(px(VISIBLE * super::ROW))
+        .ui_container()
+        .h(px(f32::from(shown) * super::ROW))
+        .flex_shrink_0()
         .overflow_y_scroll()
         .track_scroll(scroll)
         .children(rows);
@@ -117,7 +121,7 @@ pub(in crate::kagan) fn card(
                 Button::new("activity-clear")
                     .small()
                     .ghost()
-                    .label("Clear")
+                    .child(design::control_label("Clear", cx))
                     .on_click({
                         let kagan = kagan.clone();
                         move |_, _, cx| {
@@ -166,6 +170,7 @@ fn row(
         .h(px(super::ROW))
         .w_full()
         .min_w_0()
+        .flex_shrink_0()
         .items_center()
         .gap(px(space(SpaceStep::Sm, cx)))
         .px(px(space(SpaceStep::Sm, cx)))

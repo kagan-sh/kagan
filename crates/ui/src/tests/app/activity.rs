@@ -327,6 +327,51 @@ fn the_working_line_is_status_and_its_only_door(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "activity-log"));
 }
 
+// Twenty entries keep eight whole 28 pt rows and scroll the rest, instead of shrinking them.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_log_keeps_eight_rows_and_scrolls_the_rest(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let busy = run_program(cx, &busy_program());
+    click(cx, window, &format!("thread-{}", busy.0));
+    open_log(cx, window);
+    for _ in 0..20 {
+        run_program(cx, "sh -c 'exit 0'");
+    }
+    wait_until(cx, |cx| bounds_of(cx, window, "activity-row-19").3 > 0.);
+    for n in 0..20 {
+        let (_, _, _, height) = bounds_of(cx, window, &format!("activity-row-{n}"));
+        assert!((height - 28.).abs() < 0.5, "row {n} is {height} high");
+    }
+    let (_, _, _, list) = bounds_of(cx, window, "activity-scroll");
+    assert!((list - 8. * 28.).abs() < 0.5, "the list is {list} high");
+    let (_, _, _, card) = bounds_of(cx, window, "activity-log");
+    assert!(
+        card < list + 60.,
+        "the card grew to {card} for a {list} list"
+    );
+}
+
+// One stop is one end, so the log writes one row for it.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_stop_writes_one_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let busy = run_program(cx, &busy_program());
+    click(cx, window, &format!("thread-{}", busy.0));
+    open_log(cx, window);
+    let stopped =
+        cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Stop { id: busy.clone() }), cx));
+    cx.foreground_executor().block_test(stopped).unwrap();
+    wait_until(cx, |cx| {
+        label(cx, window, "activity-row-0-event") == "Stopped"
+    });
+    assert!(
+        !shows(cx, window, "activity-row-1"),
+        "the stop wrote a second row"
+    );
+}
+
 // Enter on a row opens that row's thread, reached by the keyboard alone.
 #[cfg(unix)]
 #[gpui_kit::test]

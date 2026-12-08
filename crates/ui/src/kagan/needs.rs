@@ -8,18 +8,17 @@ pub(super) enum OverlayFocus {
 }
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use kg_core::{Approval, Workspace};
-use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId};
+use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId, ThreadId};
 
 use super::changes::line;
 use super::screen::Side;
 use super::{Kagan, Shown, question};
-use crate::theme::{SpaceStep, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -49,6 +48,12 @@ impl Kagan {
             }
         }
         let questions = self.questions.read(cx).questions.clone();
+        // Per thread, the permission its chat draws is the first one the list holds; a later one
+        // waits behind it and cannot own a focus target of its own.
+        let in_place: Vec<&PendingInteraction> = questions
+            .iter()
+            .filter(|asked| asked.is_permission() && self.drawn_in_a_chat(asked, cx))
+            .collect();
         for asked in &questions {
             if !self.pane_question(asked, cx) {
                 continue;
@@ -60,7 +65,21 @@ impl Kagan {
             if asked.is_permission() && self.drawn_in_a_chat(asked, cx) {
                 // The card is in the dock, where the keyboard is: one row keeps the count and
                 // points at it, so the same approval is never drawn twice.
-                cards.push(Self::waiting_in_chat(asked, window, cx));
+                let here: Vec<&PendingInteraction> = in_place
+                    .iter()
+                    .copied()
+                    .filter(|other| other.thread_id == asked.thread_id)
+                    .collect();
+                let drawn = here.first().copied().unwrap_or(asked);
+                let is_drawn = drawn.id == asked.id;
+                cards.push(Self::waiting_in_chat(
+                    asked,
+                    is_drawn,
+                    here.len().saturating_sub(1),
+                    drawn,
+                    window,
+                    cx,
+                ));
                 continue;
             }
             let thread = self
@@ -118,35 +137,39 @@ impl Kagan {
     // The drawer keeps the count of an approval the chat already draws, and points at it.
     fn waiting_in_chat(
         asked: &PendingInteraction,
+        drawn: bool,
+        behind: usize,
+        card: &PendingInteraction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        const WORDS: &str = "Waiting in the chat below";
+        let words = if drawn {
+            "Waiting in the chat below".to_owned()
+        } else {
+            format!("{behind} more waiting")
+        };
         let key = format!("needs-in-chat-{}", asked.id.0);
         let focus = super::tab_stop(window, cx, ElementId::Name(format!("{key}-focus").into()));
-        let card = question::opening_option(&asked.options, asked.is_permission()).map(|option| {
-            let answer = question::answer_focus(&format!("chat-{}", asked.id.0), &option.id);
+        let answer = question::opening_option(&card.options, card.is_permission()).map(|option| {
+            let answer = question::answer_focus(&format!("chat-{}", card.id.0), &option.id);
             super::tab_stop(window, cx, ElementId::Name(answer.into()))
         });
-        let ring = cx.theme().ring;
-        let click = card.clone();
-        let keyed = card.clone();
-        h_flex()
-            .id(ElementId::Name(key.into()))
+        let click = answer.clone();
+        let keyed = answer;
+        let name = words.clone();
+        let title = div()
+            .type_body(cx)
+            .text_color(cx.theme().muted_foreground)
+            .child(words);
+        crate::design::Row::new(key, title)
+            .build(cx)
+            .bg(cx.theme().sidebar)
             .ui_observe_as(Facts {
                 focus: Some(focus.clone()),
-                ..Facts::button(WORDS)
+                ..Facts::button(name)
             })
             .track_focus(&focus)
             .tab_stop(true)
-            .px(px(space(SpaceStep::Sm, cx)))
-            .py(px(space(SpaceStep::Xs, cx)))
-            .rounded(px(crate::theme::radius(cx)))
-            .border_1()
-            .border_color(cx.theme().border)
-            .text_color(cx.theme().muted_foreground)
-            .type_caption(cx)
-            .focus_visible(move |row| row.border_color(ring))
             .on_click(move |_, window, cx| {
                 if let Some(card) = click.as_ref() {
                     window.focus(card, cx);
@@ -159,7 +182,6 @@ impl Kagan {
                     window.focus(card, cx);
                 }
             })
-            .child(WORDS)
             .into_any_element()
     }
 
@@ -193,10 +215,8 @@ impl Kagan {
     }
 
     pub(super) fn announce_questions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let in_place: BTreeSet<PendingInteractionId> = self
-            .questions
-            .read(cx)
-            .questions
+        let listed = self.questions.read(cx).questions.clone();
+        let in_place: BTreeSet<PendingInteractionId> = listed
             .iter()
             .filter(|asked| self.drawn_in_a_chat(asked, cx))
             .map(|asked| asked.id.clone())
@@ -209,10 +229,11 @@ impl Kagan {
                 .filter(|id| !in_place.contains(id))
                 .collect()
         };
-        let fresh: Vec<PendingInteractionId> = in_place
+        // In the list's own order, so per thread the first one is the card the chat draws.
+        let fresh: Vec<PendingInteractionId> = listed
             .iter()
-            .filter(|id| !self.announced.contains(*id))
-            .cloned()
+            .filter(|asked| in_place.contains(&asked.id) && !self.announced.contains(&asked.id))
+            .map(|asked| asked.id.clone())
             .collect();
         self.announced
             .retain(|id| person.contains(id) || in_place.contains(id));
@@ -222,8 +243,15 @@ impl Kagan {
             if !fresh.is_empty() {
                 self.select_right_tab(crate::kagan::right::Tab::Questions, cx);
             }
+            let mut focused: BTreeSet<ThreadId> = BTreeSet::new();
             for id in &fresh {
-                self.focus_approval_card(id, cx);
+                let thread = listed
+                    .iter()
+                    .find(|asked| &asked.id == id)
+                    .map(|asked| asked.thread_id.clone());
+                if thread.is_some_and(|thread| focused.insert(thread)) {
+                    self.focus_approval_card(id, cx);
+                }
             }
         }
         // The app brings the panels to the front for a waiting question. Once nothing waits, the

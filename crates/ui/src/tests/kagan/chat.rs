@@ -1142,6 +1142,37 @@ fn a_new_approval_selects_the_questions_tab(cx: &mut TestAppContext) {
         shows(cx, window, &format!("needs-in-chat-{second}"))
     });
     assert!(shows(cx, window, "needs-in-chat-pn_1"));
+    assert_eq!(
+        label(cx, window, "needs-in-chat-pn_1"),
+        "Waiting in the chat below",
+        "the drawn approval's row"
+    );
+    let queued = format!("needs-in-chat-{second}");
+    assert_eq!(label(cx, window, &queued), "1 more waiting");
+    let title = value_of(cx, window, "question-title-chat-pn_1").unwrap_or_default();
+    assert!(title.contains("1 more waiting"), "{title}");
+    // The queued row reaches a card, and the only card drawn is the first approval's.
+    let mut reached = false;
+    for _ in 0..40 {
+        if focused_of(cx, window, &queued) == Some(true) {
+            reached = true;
+            break;
+        }
+        press_key(cx, window, "tab");
+    }
+    assert!(reached, "Tab never reached the queued row");
+    press_key(cx, window, "enter");
+    cx.run_until_parked();
+    assert_eq!(
+        focused_of(cx, window, "answer-chat-pn_1-reject-once"),
+        Some(true),
+        "the queued row's Enter did not focus the card that is drawn"
+    );
+    assert!(!shows(
+        cx,
+        window,
+        &format!("answer-chat-{second}-reject-once")
+    ));
     drop(asked);
 }
 
@@ -1178,7 +1209,7 @@ fn two_permissions_name_how_many_wait(cx: &mut TestAppContext) {
         .clone();
     let title = format!("question-title-chat-{}", first.0);
     wait_until(cx, |cx| {
-        value_of(cx, window, &title).is_some_and(|text| text.ends_with("· 1 of 2"))
+        value_of(cx, window, &title).is_some_and(|text| text.ends_with("· 1 more waiting"))
     });
 }
 

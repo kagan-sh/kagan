@@ -71,6 +71,67 @@ fn the_log_reads_newest_first(cx: &mut gpui_kit::TestAppContext) {
     assert_eq!(titles(&strip), ["Failed: exit 1", "Finished"]);
 }
 
+// One stop is one batch of events at one time, and it is one row.
+#[gpui_kit::test]
+fn a_stop_batch_is_one_row(cx: &mut gpui_kit::TestAppContext) {
+    let mut strip = strip(cx);
+    for (seq, kind) in [
+        (
+            1,
+            EventKind::TurnEnded {
+                outcome: TurnOutcome::Interrupted,
+                error: None,
+            },
+        ),
+        (2, EventKind::Stopped),
+        (3, EventKind::Idle),
+    ] {
+        strip.thread(&event(seq, 7, kind), "One");
+    }
+    assert_eq!(titles(&strip), ["Stopped"]);
+}
+
+// A failed end is one row, and it keeps the exit code a batch also carries.
+#[gpui_kit::test]
+fn a_failed_end_is_one_row_with_its_exit_code(cx: &mut gpui_kit::TestAppContext) {
+    let mut strip = strip(cx);
+    for (seq, kind) in [
+        (
+            1,
+            EventKind::Exited {
+                code: Some(1),
+                signal: None,
+            },
+        ),
+        (
+            2,
+            EventKind::Failed {
+                error: Some("the agent failed".into()),
+            },
+        ),
+    ] {
+        strip.thread(&event(seq, 7, kind), "One");
+    }
+    assert_eq!(titles(&strip), ["Failed: exit 1"]);
+}
+
+// An agent that fails its own turn writes one `failed` event, and the log says why.
+#[gpui_kit::test]
+fn a_bare_failed_end_says_its_reason(cx: &mut gpui_kit::TestAppContext) {
+    let mut strip = strip(cx);
+    strip.thread(
+        &event(
+            1,
+            7,
+            EventKind::Failed {
+                error: Some("the model refused the call".into()),
+            },
+        ),
+        "One",
+    );
+    assert_eq!(titles(&strip), ["Failed: the model refused the call"]);
+}
+
 // A turn starting is not something the person did or needs; the typed log cannot say it happened.
 #[gpui_kit::test]
 fn a_turn_started_never_writes_a_row(cx: &mut gpui_kit::TestAppContext) {

@@ -20,7 +20,7 @@ mod summary;
 pub(super) const CONTEXT: &str = "ActivityStrip";
 // What the log keeps and how many rows it shows before it scrolls.
 const KEEP: usize = 100;
-pub(super) const VISIBLE: f32 = 8.;
+pub(super) const VISIBLE: usize = 8;
 const ROW: f32 = 28.;
 const PLUGIN_ITEM_MAX: f32 = 200.;
 const PLUGIN_ITEMS: usize = 4;
@@ -138,6 +138,16 @@ impl Strip {
     }
 
     fn push(&mut self, subject: Subject, what: What, at: Timestamp) {
+        // One end can arrive as a batch of events with one time: a stop writes `turn.ended`
+        // and `stopped`, a failed exit writes `exited` and `failed`. One end, one row.
+        if let Some(last) = self.entries.back_mut()
+            && last.at == at
+            && last.subject == subject
+            && let Some(merged) = end_row(&last.what, &what)
+        {
+            last.what = merged;
+            return;
+        }
         if self.entries.len() == KEEP {
             self.entries.pop_front();
         }
@@ -174,6 +184,9 @@ impl Strip {
                 signal: Some(signal),
                 ..
             } => What::Failed(format!("signal {signal}")),
+            EventKind::Failed { error } => {
+                What::Failed(error.clone().unwrap_or_else(|| "failed".to_owned()))
+            }
             _ => return,
         };
         self.push(
@@ -252,6 +265,29 @@ impl Strip {
     fn kept(&self) -> usize {
         self.entries.len()
     }
+}
+
+// The one row two end events of the same batch become: the failure keeps its exit code, else
+// the newer words win.
+fn end_row(old: &What, new: &What) -> Option<What> {
+    let end = |what: &What| matches!(what, What::Finished | What::Stopped | What::Failed(_));
+    if !end(old) || !end(new) {
+        return None;
+    }
+    let coded = |reason: &str| reason.starts_with("exit ") || reason.starts_with("signal ");
+    Some(match (old, new) {
+        (What::Failed(before), What::Failed(after)) => {
+            let reason = if coded(after) {
+                after
+            } else if coded(before) {
+                before
+            } else {
+                after
+            };
+            What::Failed(reason.clone())
+        }
+        (_, new) => new.clone(),
+    })
 }
 
 fn install_name(source: &str) -> &str {
