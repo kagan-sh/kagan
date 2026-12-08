@@ -4,7 +4,7 @@ use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProgramList, ProgramOp};
 
 use super::list::custom_command;
-use super::{Cards, Mode, Picker, Programs, Start};
+use super::{Cards, Mode, Picker, Programs, Start, VISIBLE_CARDS};
 
 impl Picker {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -60,6 +60,7 @@ impl Picker {
             load_task: None,
             project: None,
             saving: false,
+            expanded: false,
         }
     }
 
@@ -78,6 +79,7 @@ impl Picker {
         self.search
             .update(cx, |state, cx| state.set_value("", window, cx));
         self.set_mode(Mode::Catalog, cx);
+        self.expanded = false;
         self.state = Programs::Loading;
         self.cards.loading = true;
         self.reload(project, window, cx);
@@ -176,6 +178,11 @@ impl Picker {
             .saturating_sub(1)
             .cast_signed();
         let next = (self.cards.search.cursor.cast_signed() + step).clamp(0, last);
+        // Moving past the sixth card opens the rest, so the keyboard never selects a card the
+        // grid is holding back.
+        if next >= isize::try_from(VISIBLE_CARDS).unwrap_or(isize::MAX) {
+            self.expanded = true;
+        }
         self.cards.search.cursor = next.cast_unsigned();
         self.scroll.scroll_to_item(self.cards.search.cursor);
         cx.notify();
@@ -209,6 +216,10 @@ impl Picker {
                 .position(|p| &p.command == default)
         {
             self.cards.search.cursor = row;
+        }
+        // A program the screen opens on is never behind the six-card fold.
+        if self.cards.search.cursor >= VISIBLE_CARDS {
+            self.expanded = true;
         }
         cx.notify();
     }

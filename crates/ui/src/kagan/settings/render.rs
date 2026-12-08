@@ -70,22 +70,15 @@ pub(super) fn group_block(group: row::Group, cx: &App) -> AnyElement {
     }
 }
 
-pub(super) fn row_element(
-    row: row::Row,
-    last: bool,
-    line: Hsla,
+// A row's title and note, with a floor so a long control never squeezes the title to one letter.
+fn row_text(
+    row: &row::Row,
+    note: AnyElement,
+    show_text: bool,
     muted: Hsla,
     cx: &App,
 ) -> AnyElement {
-    let show_text = !row.bare;
-    let alias = row.alias;
-    let mark = row.mark;
-    let note = row
-        .note_content
-        .unwrap_or_else(|| row.note.clone().into_any_element());
-    // A floor, not `min_w_0`. `min_w_0` let a long choice shrink the title to one
-    // letter a line. The choice wraps in the width that is left.
-    let text = v_flex()
+    v_flex()
         .flex_1()
         .min_w(px(160.))
         .gap_0p5()
@@ -95,7 +88,7 @@ pub(super) fn row_element(
                 .ui_container()
                 .type_body(cx)
                 .child(row.title.clone());
-            match alias {
+            match row.alias {
                 Some(alias) => text.child(
                     div()
                         .id(ElementId::Name(format!("settings-heading-{alias}").into()))
@@ -117,7 +110,25 @@ pub(super) fn row_element(
                     .text_color(muted)
                     .child(note),
             )
-        });
+        })
+        .into_any_element()
+}
+
+pub(super) fn row_element(
+    mut row: row::Row,
+    last: bool,
+    line: Hsla,
+    muted: Hsla,
+    cx: &App,
+) -> AnyElement {
+    let show_text = !row.bare;
+    let alias = row.alias;
+    let note = row
+        .note_content
+        .take()
+        .unwrap_or_else(|| row.note.clone().into_any_element());
+    let text = row_text(&row, note, show_text, muted, cx);
+    let mark = row.mark;
     let frame = if row.wide {
         v_flex().gap(px(space(SpaceStep::Md, cx)))
     } else {
@@ -130,7 +141,21 @@ pub(super) fn row_element(
         .when_some(mark, gpui_kit::ParentElement::child)
         .when(
             show_text && (!row.title.is_empty() || !row.note.is_empty()),
-            |frame| frame.child(text),
+            |frame| {
+                if row.wide {
+                    frame.child(
+                        h_flex()
+                            .w_full()
+                            .items_start()
+                            .justify_between()
+                            .gap(px(space(SpaceStep::Lg, cx)))
+                            .child(text)
+                            .children(row.title_actions),
+                    )
+                } else {
+                    frame.child(text)
+                }
+            },
         )
         .child(if row.wide {
             row.control

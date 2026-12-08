@@ -57,7 +57,6 @@ pub(crate) struct ThemeState {
     plugins: Vec<CatalogEntry>,
     applied: ThemeFile,
     applied_id: Option<String>,
-    warned: Option<String>,
     builtins: Vec<CatalogEntry>,
     system: ThemeMode,
     pub(crate) mode: ThemeMode,
@@ -138,6 +137,14 @@ impl ThemeState {
         cx.global::<ThemeOwner>().0.clone()
     }
 
+    /// The file behind one of the person's own themes, when the theme is theirs.
+    pub(crate) fn file_of(&self, id: &str) -> Option<PathBuf> {
+        self.catalog
+            .iter()
+            .any(|entry| entry.id == id && entry.source == Source::User)
+            .then(|| self.dir.join(format!("{id}.json")))
+    }
+
     // Reads the user folder only when its files change, so an idle window does no theme work
     // between edits.
     fn watch(folder: PathBuf, cx: &mut Context<Self>) -> Task<()> {
@@ -203,7 +210,6 @@ impl ThemeState {
             plugins: Vec::new(),
             applied: file,
             applied_id,
-            warned: None,
             system,
             mode,
             _watch: watch,
@@ -373,23 +379,17 @@ impl ThemeState {
             ),
         };
         let notice = match &broken {
-            Some(problem) if self.warned.as_ref() != Some(id) => Some(format!(
-                "Theme {id} has an error, so the window keeps {}: {problem}",
-                file.name
-            )),
             _ if held && applied_id.is_none() => Some(format!(
                 "Theme {id} went away, so the window uses {}.",
                 file.name
             )),
             _ => None,
         };
-        let warned = broken.map(|_| id.clone());
         if self.catalog == catalog
             && self.settings == settings
             && self.applied == file
             && self.applied_id == applied_id
             && self.error == error
-            && self.warned == warned
         {
             return;
         }
@@ -398,7 +398,6 @@ impl ThemeState {
         self.catalog = catalog;
         self.settings = settings;
         self.error = error;
-        self.warned = warned;
         self.paint(cx);
         if let Some(notice) = notice {
             cx.emit(Notice(notice));

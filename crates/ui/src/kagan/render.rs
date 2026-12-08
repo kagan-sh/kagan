@@ -296,6 +296,7 @@ impl Render for Kagan {
             .on_action(cx.listener(Self::begin_rename))
             .on_action(cx.listener(Self::copy_shown_thread_id))
             .on_action(cx.listener(Self::close_settings))
+            .on_action(cx.listener(Self::escape_settings))
             .on_action(cx.listener(settings::next_control))
             .on_action(cx.listener(settings::previous_control))
             .on_action(cx.listener(Self::close_page))

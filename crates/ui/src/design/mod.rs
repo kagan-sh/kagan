@@ -7,6 +7,7 @@ pub(crate) use crate::theme::{
 };
 
 pub(crate) mod choice;
+mod field;
 mod icon_button;
 mod mark;
 pub(crate) mod note;
@@ -14,11 +15,14 @@ pub(crate) mod overlay;
 mod page;
 pub(crate) mod popover;
 mod row;
+mod segmented;
 
+pub(crate) use field::{FORM_LABEL, Field, FieldNote, inline_form, search_field};
 pub(crate) use icon_button::IconButton;
 pub(crate) use mark::Mark;
 pub(crate) use page::{Empty, PageClose, PageHeader};
 pub(crate) use row::Row;
+pub(crate) use segmented::{Segment, Segmented};
 
 /// A control's own label at body size, so a kit button never falls back to its 14 pt `text_sm`.
 pub(crate) fn control_label(
@@ -158,8 +162,6 @@ pub(crate) mod prose {
 
 /// The gallery page's own columns: page geometry, not a theme size.
 pub(crate) mod gallery {
-    /// A row's label column.
-    pub(crate) const LABEL: f32 = 80.;
     /// A swatch's box, and the wider column the token names need.
     pub(crate) const SWATCH: f32 = 120.;
 }
