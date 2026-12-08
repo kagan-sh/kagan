@@ -372,11 +372,6 @@ fn shortcut_row(
     row
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one row's control reads its keys, its recorder, the key a decision waits on, and its \
-              focus, which are separate facts about that one row"
-)]
 fn keys_control(
     shortcut: &Shortcut,
     recording: Recording<'_>,
@@ -392,8 +387,8 @@ fn keys_control(
     } else {
         Ring::Off
     };
-    // A key another command holds draws in the waiting look while the row waits for Use anyway,
-    // so the person sees the key the decision would set.
+    // A key another command holds draws in the waiting look, so the person sees the key that Use
+    // anyway hands to this row.
     let caps = match (recording, take) {
         (Recording::Off, Some(key)) => parse(key)
             .iter()
@@ -409,7 +404,6 @@ fn keys_control(
             vec![Keycap::unset(format!("shortcut-{id}-0"), NOT_SET)]
         }
         (Recording::Off, None) => caps(id, &shortcut.keys),
-        (_, _) if recording.is_off() => caps(id, &shortcut.keys),
         (Recording::Start, _) => vec![Keycap::waiting(format!("shortcut-{id}-0"))],
         (Recording::Next(first), _) => {
             let mut keys = caps(id, &parse(first));
