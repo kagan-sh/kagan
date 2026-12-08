@@ -1,10 +1,10 @@
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use kg_core::{Target, Updater, Workspace};
-#[cfg(unix)]
-use kg_domain::WindowOp;
 use kg_domain::{
-    InteractionOption, Op, OpResult, Plugin, PluginId, PluginOp, ThreadId, ThreadOp, UpdateState,
+    InteractionOption, Op, Plugin, PluginId, PluginOp, ThreadId, ThreadOp, UpdateState,
 };
+#[cfg(unix)]
+use kg_domain::{OpResult, WindowOp};
 
 use crate::kagan::ActivityPart;
 use crate::kagan::screen_read;
@@ -298,6 +298,7 @@ fn the_open_strip_clears_the_center_at_the_minimum_height(cx: &mut TestAppContex
     assert_open_strip_clears_center(cx, window);
 }
 
+#[cfg(unix)]
 fn assert_open_strip_clears_center(cx: &mut TestAppContext, window: AnyWindowHandle) {
     let (strip_x, _, strip_width, _) = bounds_of(cx, window, "activity-strip");
     let (page_x, _, _, _) = bounds_of(cx, window, "page");
@@ -564,6 +565,7 @@ fn the_log_button_opens_the_log_and_escape_closes_it(cx: &mut TestAppContext) {
 }
 
 // Starts an install of a new plugin folder. The install waits for the person's OK.
+#[cfg(unix)]
 fn start_install(
     cx: &mut TestAppContext,
     folder: &std::path::Path,
