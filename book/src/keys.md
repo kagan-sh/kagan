@@ -132,7 +132,8 @@ prints the command list's and the shortcut sheet's keys while no thread is open.
 
 Settings → Keyboard groups a row by where it applies. A window key can fire while a panel is open; a
 panel key wins while that panel has the keyboard. A key another action already holds in the same
-context is refused, and **Replace** gives it to the action you just bound. A fixed system key such as
+context is refused, and **Use anyway** gives it to the action you just bound and leaves the other
+action with no key. A fixed system key such as
 **Quit** or the context-menu key keeps its key in every context, so no row can take it; a saved key it
 owns is not bound, and its row says so. A plugin command's key is changed or removed on that
 command's own row. Two actions in contexts that can be open at once may share a key; both rows say
@@ -158,9 +159,13 @@ be open at once. `kg keymap check --platform windows` checks the Windows keys on
 
 ## Change a key
 
-1. Open Settings → Keyboard.
-2. Click **Change** or **Bind**.
-3. Press the new key, or a key and then the second one.
+1. Open Settings → Keyboard. **All | Changed** narrows the list to the keys you changed; the search
+   box beside it matches a shortcut's name or its key.
+2. Click the keycap, or press Enter on a row, and press the new key, or a key and then the second
+   one. Escape cancels and keeps the old key.
+3. A key another shortcut already holds is a decision: the row says whose it is and offers **Use
+   anyway**, which takes the key and leaves that shortcut with no key, or **Cancel**.
+4. `…` on a row holds **Reset to default**, when the key differs from the default, and **Remove**.
 
 ```bash
 kg keymap get
@@ -173,7 +178,7 @@ kg keymap export ~/keys.json
 kg keymap import ~/keys.json
 ```
 
-To take the key off a built-in shortcut, remove it in Settings → Keyboard, or run
+To take the key off a built-in shortcut, use **Remove** in the row's `…` menu, or run
 `kg keymap remove <shortcut>`. `kg keymap set <shortcut> "" --reset` puts its default key back.
 `kg keymap reset` drops every saved key; `kg keymap reset <context>` drops one context's.
 `kg keymap import` prints what changes and refuses a key another shortcut holds, unless `--force`.
