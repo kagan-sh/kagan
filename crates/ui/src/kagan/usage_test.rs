@@ -1,6 +1,6 @@
 use jiff::tz::{TimeZone, offset};
 
-use super::{limit_words, reset_text};
+use super::view::{limit_words, reset_text};
 
 #[test]
 fn a_reset_is_written_in_the_local_zone_not_utc() {
