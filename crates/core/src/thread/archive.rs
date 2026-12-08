@@ -346,8 +346,7 @@ pub(crate) async fn sweep_archived(
                     .setting(prefs::DELETE_ARCHIVED_DAYS)?
                     .and_then(|value| value.as_u64())
                     .and_then(prefs::delete_archived_days)
-                    .map(i64::from)
-                    .unwrap_or(i64::from(prefs::DELETE_ARCHIVED_DAYS_DEFAULT)),
+                    .map_or(i64::from(prefs::DELETE_ARCHIVED_DAYS_DEFAULT), i64::from),
             ))
         })
         .await?;
