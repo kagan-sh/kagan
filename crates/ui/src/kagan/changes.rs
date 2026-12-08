@@ -379,7 +379,6 @@ impl Kagan {
                 "Add this folder to a git repository to see changes.",
                 IconName::FileDiff,
             )
-            .inline()
             .into_any_element();
         }
         if self.changes.files.is_empty() {
@@ -397,9 +396,7 @@ impl Kagan {
                     "Pick another commit to review.",
                 ),
             };
-            return Empty::new("changes-empty", title, line, IconName::FileDiff)
-                .inline()
-                .into_any_element();
+            return Empty::new("changes-empty", title, line, IconName::FileDiff).into_any_element();
         }
         let added: u32 = self.changes.files.iter().map(|file| file.added).sum();
         let removed: u32 = self.changes.files.iter().map(|file| file.removed).sum();

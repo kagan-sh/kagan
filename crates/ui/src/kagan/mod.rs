@@ -201,6 +201,9 @@ pub(crate) struct Kagan {
     chats: BTreeMap<ThreadId, Entity<ChatView>>,
     focus: FocusHandle,
     center_focus: FocusHandle,
+    // The shown terminal header's first Tab stop, so F6 (which cannot make a keyed state outside a
+    // frame) can land on it.
+    header_first: Option<FocusHandle>,
     surface_close_focus: FocusHandle,
     archive_close_focus: FocusHandle,
     slots: surface::SlotState,

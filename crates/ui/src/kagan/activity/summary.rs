@@ -132,6 +132,7 @@ impl Kagan {
 
     fn install_part(&self, focus: &FocusHandle, cx: &mut Context<Self>) -> Option<AnyElement> {
         let install: SharedString = self.activity.install.clone()?;
+        let source = self.activity.install_source.clone();
         Some(
             control(
                 "activity-install",
@@ -148,7 +149,7 @@ impl Kagan {
                     .small()
                     .ghost()
                     .max_w(px(INSTALL_MAX))
-                    .tooltip(install.clone())
+                    .tooltip(source.unwrap_or_else(|| install.clone()))
                     .child(crate::design::control_label(install, cx))
                     .text_color(cx.theme().muted_foreground)
                     .track_focus(focus)

@@ -408,6 +408,7 @@ fn toolbar(
         more(view, cx)
     };
     let action = action(view, shown, window, cx);
+    let controls_focus = view.controls_focus.clone();
     h_flex()
         .items_center()
         .gap_2()
@@ -415,6 +416,7 @@ fn toolbar(
         .child(
             div()
                 .id("chat-controls")
+                .track_focus(&controls_focus)
                 .flex()
                 .items_center()
                 .gap_sm(cx)
@@ -441,15 +443,8 @@ fn controls_revealed(view: &ChatView, window: &mut Window, cx: &mut Context<Chat
     if view.picker.is_some() || view.composer_menu.is_some() || view.option_menu.is_some() {
         return true;
     }
-    let mut held = vec![
-        crate::kagan::tab_stop(window, cx, "chat-attach-focus"),
-        crate::kagan::tab_stop(window, cx, "chat-model-chip-focus"),
-    ];
-    held.extend(view.transcript.options.iter().map(|option| {
-        crate::kagan::tab_stop(window, cx, format!("chat-option-{}-focus", option.id))
-    }));
     view.prompt.read(cx).focus_handle(cx).is_focused(window)
-        || held.iter().any(|focus| focus.is_focused(window))
+        || view.controls_focus.contains_focused(window, cx)
 }
 
 fn more(view: &ChatView, cx: &App) -> Option<AnyElement> {

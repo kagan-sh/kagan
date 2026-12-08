@@ -24,7 +24,7 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 116178
+ceiling 116258
 # Cost: product Rust went from the merged 115530 to 115653 (+123): one settled tool status with its event, the store's open turn with the time it was last seen, the close of the turn a quit left open with one notice for its parent, and the thread clock that follows its log, with the tell's derive one line more. Decision 401 records it.
 # Cost: a saved prompt sends to a chat thread: product Rust went from the merged 115229 to 115227 (-2), no ceiling change. The lane carries no decision; the behaviour is one line in docs/behaviour.md.
 # Cost: the test prune drops tests a larger sibling covers and adds the saved-width pane measure: product Rust unchanged at 115653, and the lane carries no decision.
@@ -54,7 +54,7 @@ ceiling 116178
 allow_expect 13
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 773
-crates/ui/src/kagan/chat.rs 1323
+crates/ui/src/kagan/chat.rs 1327
 crates/domain/src/event.rs 629
 crates/domain/src/op/thread.rs 667
 crates/ui/src/kagan/chat/part.rs 923
@@ -71,7 +71,7 @@ crates/ui/src/kagan/shown.rs 749
 crates/ui/src/kagan/commands.rs 836
 crates/ui/src/kagan/chat/option_menu.rs 827
 crates/ui/src/kagan/commands/saved.rs 872
-crates/ui/src/kagan/design.rs 1084
+crates/ui/src/kagan/design.rs 1097
 crates/ui/src/kagan/chat/composer.rs 770
 # Cost: product Rust went from the merged 114538 to 115229 (+691): the chat prose measure and its heading style in `crates/ui/src/design`, the time and Copy chip in the prose's margin or on a pill, work rows that drop a label their title already says, folder-relative edit paths with the whole one in the tooltip, a file header per diff in chat, a content-sized Open in review, and the ended bar's full exit line with Save diagnostics behind `...`. `crates/ui/src/kagan/design.rs` is listed at 1001 and `crates/ui/src/kagan/shown.rs` at 665. Decision 397 records it.
 crates/ui/src/kagan/automations/mod.rs 639
@@ -140,4 +140,4 @@ crates/core/src/thread/acp/mod.rs 776
 # Cost: product Rust went from the merged 115227 to 115475 (+248): the move op and its `--self` row beside the other own-thread commands, the store's one update, the core move with its refusals, the project guard that no longer counts a folder the sweep retired, the window's project submenu and its row-aware action that files a row without showing it, and the tests that hold them. `crates/domain/src/op/thread.rs` is listed at 667 and `crates/ui/src/kagan/shown.rs` at 718. Decision 398 records it.
 # Cost: the surfacedrive lane adds 276 product lines on top of the release's 115528 (115804): `PageAction` and one script builder for the six verbs, `kg surface snapshot` and the six acting verbs with their input checks, the preview-only gate in core, the panel runner and the evaluate seam it shares with the Browser tab, the panel lookup, and the `SurfaceSnapshot` result. The D-surfacedrive entry in docs/decisions.md records it.
 # Cost: product Rust went from the release's 115804 to 115808 (+4): seven store writes take &mut self and a checked transaction, and rustfmt wraps four of their signatures. The refactor carries no decision.
-# Cost: product Rust went from the merged 115808 to 116178 (+370 on the release): the seal (a new design piece, the sidebar row's agent mark and state rim, and the cameo assets), the progressive page header and composer, the ring-engraved welcome mark, the terminal ground rule with its theme helper, and the serif style, its face, and its three callers; `crates/ui/src/kagan/chat/composer.rs` is listed at 770 and `crates/ui/src/kagan/design.rs` at 1084. Decision D-nightsky2 records it.
+# Cost: product Rust went from the merged 115808 to 116258 (+450 on the release): the seal (a new design piece, the sidebar row's agent mark and state rim, and the cameo assets), the progressive page header and composer, the ring-engraved welcome mark, the terminal ground rule with its theme helper, the serif style, its face, its three callers, the page/inline empty choice, and the footer install word; `crates/ui/src/kagan/chat/composer.rs` is listed at 770 and `crates/ui/src/kagan/design.rs` at 1084. Decision D-nightsky2 records it.

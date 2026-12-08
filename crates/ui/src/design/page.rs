@@ -221,7 +221,7 @@ pub(crate) struct Empty {
     line: &'static str,
     mark: IconName,
     action: Option<AnyElement>,
-    inline: bool,
+    page: bool,
 }
 
 impl Empty {
@@ -237,13 +237,14 @@ impl Empty {
             line,
             mark,
             action: None,
-            inline: false,
+            page: false,
         }
     }
 
-    /// An empty column inside a column, not a page of its own: its title stays the body semibold.
-    pub(crate) fn inline(mut self) -> Self {
-        self.inline = true;
+    /// The empty state fills a page of its own, so its title is the serif display moment. A caller
+    /// inside a column leaves it off and keeps the body semibold.
+    pub(crate) fn page(mut self) -> Self {
+        self.page = true;
         self
     }
 
@@ -268,15 +269,15 @@ impl RenderOnce for Empty {
                     .size(px(fixed::EMPTY_MARK))
                     .text_color(muted),
             )
-            .child(if self.inline {
-                div()
-                    .type_body(cx)
-                    .font_semibold()
+            .child(if self.page {
+                crate::design::display_serif(cx)
                     .text_center()
                     .child(self.title)
                     .into_any_element()
             } else {
-                crate::design::display_serif(cx)
+                div()
+                    .type_body(cx)
+                    .font_semibold()
                     .text_center()
                     .child(self.title)
                     .into_any_element()

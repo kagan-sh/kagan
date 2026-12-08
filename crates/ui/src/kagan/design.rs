@@ -246,12 +246,16 @@ impl Page {
         ];
         let mut children = Vec::new();
         for (name, label, size, weight) in rows {
-            let mut sample = div().font_weight(weight).child(label);
-            sample = match name {
-                "caption" => sample.type_caption(cx),
-                "title" => sample.type_title(cx),
-                "display" => sample.type_display(cx),
-                _ => sample.type_body(cx),
+            let sample: gpui_kit::Div = if name == "display" {
+                design::display_serif(cx).child(label)
+            } else {
+                let mut sample = div().font_weight(weight).child(label);
+                sample = match name {
+                    "caption" => sample.type_caption(cx),
+                    "title" => sample.type_title(cx),
+                    _ => sample.type_body(cx),
+                };
+                sample
             };
             children.push(control(
                 format!("design-type-{name}"),
@@ -910,27 +914,36 @@ impl Page {
                 "idle",
                 crate::theme::Tone::Idle,
                 SealGlyph::Agent("agents/claude.svg"),
+                "Claude Code",
             ),
             (
                 "working",
                 crate::theme::Tone::Busy,
                 SealGlyph::Agent("agents/claude.svg"),
+                "Claude Code",
             ),
             (
                 "needs",
                 crate::theme::Tone::Needs,
                 SealGlyph::Agent("agents/codex.svg"),
+                "Codex",
             ),
             (
                 "failed",
                 crate::theme::Tone::Failed,
                 SealGlyph::Agent("agents/gemini.svg"),
+                "Gemini CLI",
             ),
-            ("ended", crate::theme::Tone::Ended, SealGlyph::Terminal),
+            (
+                "ended",
+                crate::theme::Tone::Ended,
+                SealGlyph::Terminal,
+                "Terminal",
+            ),
         ];
         let samples: Vec<AnyElement> = marks
             .into_iter()
-            .map(|(name, tone, glyph)| {
+            .map(|(name, tone, glyph, who)| {
                 control(
                     format!("design-mark-{name}"),
                     Facts::label(format!("Seal {name}"), tone.word()),
@@ -939,7 +952,7 @@ impl Page {
                         .items_center()
                         .gap_sm(cx)
                         .text_color(cx.theme().foreground)
-                        .child(design::Seal::new(name, tone, glyph, "Claude Code").build(cx))
+                        .child(design::Seal::new(name, tone, glyph, who).build(cx))
                         .child(
                             div()
                                 .type_caption(cx)

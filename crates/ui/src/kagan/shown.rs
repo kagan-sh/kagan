@@ -725,6 +725,7 @@ impl Kagan {
             "Its folder or thread file was removed.",
             gpui_kit::assets::IconName::FileX,
         )
+        .page()
         .into_any_element()
     }
 }

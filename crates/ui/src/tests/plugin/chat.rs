@@ -11,7 +11,8 @@ use serde_json::json;
 use super::replace::answer_standalone;
 use crate::kagan::{Kagan, replace_read};
 use crate::tests::kagan::{
-    chord, click, label, open_with_plugins_then, plugin_log, shows, value_of, wait_until,
+    chord, click, focused_name, label, open_with_plugins_then, plugin_log, press_key, shows,
+    value_of, wait_until,
 };
 use kg_plugins::HostUi;
 
@@ -444,6 +445,35 @@ fn a_prompt_button_sits_before_the_prompt_action_and_runs_for_the_shown_thread(
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-prompt").as_deref() == Some("improve: ")
     });
+}
+
+#[gpui_kit::test]
+fn a_prompt_button_keeps_the_composer_controls_drawn(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = opened(cx, BODY);
+    choose(cx, Slot::Chat, SWAP);
+    click(cx, window, &format!("thread-{CHAT}"));
+    wait_until(cx, |cx| shows(cx, window, "chat-body"));
+    click(cx, window, "chat-prompt");
+    let mut reached = None;
+    for _ in 0..20 {
+        if let Some(name) = focused_name(cx, window)
+            && name.starts_with("prompt/")
+        {
+            reached = Some(name);
+            break;
+        }
+        press_key(cx, window, "tab");
+    }
+    let reached = reached.expect("Tab never reached the prompt button");
+    cx.run_until_parked();
+    assert!(
+        reached.starts_with("prompt/"),
+        "the prompt button is not a Tab stop: {reached}"
+    );
+    assert!(
+        shows(cx, window, "chat-controls"),
+        "the composer's controls went with the prompt button's focus"
+    );
 }
 
 #[gpui_kit::test]

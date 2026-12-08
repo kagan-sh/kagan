@@ -501,6 +501,26 @@ fn the_page_header_keeps_its_actions_until_the_keyboard_reaches_them(cx: &mut Te
 }
 
 #[gpui_kit::test]
+fn f6_lands_on_the_page_header_in_a_terminal_thread(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    let row = format!("thread-{}", id.0);
+    wait_until(cx, |cx| shows(cx, window, &row));
+    click(cx, window, &row);
+    wait_until(cx, |cx| shows(cx, window, "terminal"));
+    press_key(cx, window, "f6");
+    assert_eq!(
+        focused_of(cx, window, "stop"),
+        Some(true),
+        "F6 from the terminal did not land on the header's Stop"
+    );
+    assert!(
+        shows(cx, window, "header-actions"),
+        "the header's actions did not come with its focus"
+    );
+}
+
+#[gpui_kit::test]
 fn an_acp_thread_shows_its_transcript_and_prompt_box(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat(cx);
     assert!(!shows(cx, window, "terminal"));

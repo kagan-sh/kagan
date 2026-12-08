@@ -99,7 +99,7 @@ impl Seal {
             }
             State::Working => seal = seal.child(working_rim(self.tone.color(cx), cx)),
             State::Failed => seal = seal.child(rim(SEAL_FAILED, self.tone.color(cx))),
-            State::Ended => seal = seal.child(rim(SEAL_ENDED, cx.theme().border)),
+            State::Ended => seal = seal.child(rim(SEAL_ENDED, cx.theme().muted_foreground)),
         }
         seal.ui_container().into_any_element()
     }

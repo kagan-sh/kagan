@@ -49,6 +49,7 @@ pub(super) struct Strip {
     lines: VecDeque<(u64, SharedString)>,
     update: Option<SharedString>,
     install: Option<SharedString>,
+    install_source: Option<SharedString>,
 }
 
 impl Strip {
@@ -63,6 +64,7 @@ impl Strip {
             lines: VecDeque::new(),
             update: None,
             install: None,
+            install_source: None,
         }
     }
 
@@ -143,15 +145,17 @@ impl Strip {
     }
 
     pub(super) fn installing(&mut self, running: Option<&str>) {
-        let line = running.map(|name| format!("Installing {name}"));
+        let line = running.map(|source| format!("Installing {}", install_word(source)));
         if self.install.as_deref() == line.as_deref() {
             return;
         }
         if let Some(line) = line {
             self.install = Some(line.clone().into());
+            self.install_source = running.map(|source| source.to_owned().into());
             self.say(line);
         } else {
             self.install = None;
+            self.install_source = None;
         }
     }
 
@@ -274,3 +278,15 @@ impl Kagan {
 
 #[cfg(test)]
 mod tests;
+
+// A source that is a path names itself as "a plugin": a path is data, not a word the foot can read,
+// and the whole path is kept for the tooltip.
+fn install_word(source: &str) -> &str {
+    if source.starts_with("git:")
+        || !(source.contains('/') || source.contains('\\') || source.starts_with('~'))
+    {
+        source
+    } else {
+        "a plugin"
+    }
+}

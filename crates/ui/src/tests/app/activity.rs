@@ -493,7 +493,7 @@ fn assert_log_toggle_inside(cx: &mut TestAppContext, window: AnyWindowHandle) {
 }
 
 #[gpui_kit::test]
-fn a_plugin_install_shows_its_source_and_a_log_line(cx: &mut TestAppContext) {
+fn a_plugin_install_names_a_plugin_and_keeps_the_path_off_the_line(cx: &mut TestAppContext) {
     let (kagan, window, data) = open_with_plugins_then(cx, |_| {});
     cx.run_until_parked();
     let folder = data.path().join("widget");
@@ -503,11 +503,13 @@ fn a_plugin_install_shows_its_source_and_a_log_line(cx: &mut TestAppContext) {
         cx.update(|cx| Workspace::global(cx).read(cx).approvals().count()) == 1
     });
     assert!(shows(cx, window, "activity-install"));
+    assert_eq!(label(cx, window, "activity-install"), "Installing a plugin");
 
     open_log(cx, window);
-    assert_eq!(
-        label(cx, window, "activity-row-0"),
-        format!("Installing {source}")
+    assert_eq!(label(cx, window, "activity-row-0"), "Installing a plugin");
+    assert!(
+        !label(cx, window, "activity-row-0").contains(&source),
+        "the install line shows a source path"
     );
     click(cx, window, "activity-install");
     assert!(

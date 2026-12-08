@@ -23,6 +23,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        self.header_first = None;
         let id = match self.screen.current() {
             Center::Work(Shown::Thread(view)) => Some(view.read(cx).thread().clone()),
             Center::Work(Shown::Chat(view)) => Some(view.read(cx).thread().clone()),
@@ -57,6 +58,16 @@ impl Kagan {
                 )
             });
         let changed = self.changed_files(cx);
+        if let Some(thread) = thread.as_ref() {
+            let first = if thread.archived_at.is_some() {
+                super::tab_stop(window, cx, "restore-focus")
+            } else if thread.status.running() {
+                super::tab_stop(window, cx, "stop-focus")
+            } else {
+                super::tab_stop(window, cx, "thread-actions-focus")
+            };
+            self.header_first = Some(first);
+        }
         let controls = thread
             .as_ref()
             .map(|thread| self.thread_controls(thread, window, cx));

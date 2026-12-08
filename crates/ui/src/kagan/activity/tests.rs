@@ -48,6 +48,20 @@ fn a_repeated_update_or_install_line_is_written_once(cx: &mut gpui_kit::TestAppC
 }
 
 #[gpui_kit::test]
+fn an_install_from_a_path_reads_as_a_plugin_and_keeps_the_path_in_the_hint(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    let mut strip = strip(cx);
+    let path = "/Users/me/.kagan/worktrees/kagan/review-night-sky/plugin";
+    strip.installing(Some(path));
+    assert_eq!(strip.install.as_deref(), Some("Installing a plugin"));
+    assert_eq!(strip.install_source.as_deref(), Some(path));
+    strip.installing(Some("demo"));
+    assert_eq!(strip.install.as_deref(), Some("Installing demo"));
+    assert_eq!(strip.install_source.as_deref(), Some("demo"));
+}
+
+#[gpui_kit::test]
 fn an_automation_pause_is_written_to_the_log(cx: &mut gpui_kit::TestAppContext) {
     let mut strip = strip(cx);
     strip.automation_paused("Morning", "3 runs failed in a row");
