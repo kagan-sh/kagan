@@ -712,3 +712,103 @@ fn a_time_the_bracket_cannot_read_keeps_save_away(cx: &mut TestAppContext) {
     assert!(missing.contains("Pick a time."), "{missing}");
     assert!(rows(cx).is_empty());
 }
+
+#[gpui_kit::test]
+fn an_empty_page_offers_one_door_to_a_new_automation(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    open_page(cx, None);
+    assert!(
+        present(cx, window, "automations-empty"),
+        "the empty page says so"
+    );
+    assert!(present(cx, window, "automations-empty-new"));
+    click(cx, window, "automations-empty-new");
+    assert!(
+        present(cx, window, "automation-when-kind"),
+        "the empty page's one action opens a new sentence"
+    );
+}
+
+#[gpui_kit::test]
+fn twelve_automations_scroll_under_the_page(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    for index in 0..12 {
+        cx.update(|cx| {
+            Workspace::dispatch(
+                add(&ProjectId("prj_kagan".into()), &format!("Run {index}"), 60),
+                cx,
+            )
+        })
+        .detach();
+    }
+    cx.run_until_parked();
+    open_page(cx, None);
+    assert!(present(cx, window, "automations-scrollbar"));
+    let last = rows(cx)[0].id.clone();
+    click(cx, window, &format!("automation-{last}"));
+    assert!(
+        present(cx, window, "automation-when-kind"),
+        "a row below the fold still opens its automation"
+    );
+}
+
+#[gpui_kit::test]
+fn a_long_name_keeps_the_constellation_at_the_rows_end(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(1120.), gpui_kit::px(720.)),
+    );
+    cx.run_until_parked();
+    let long = "A weekly report that reads every message the agent has not yet learned from, and says what changed";
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), long, 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    let row = bounds_of(cx, window, &format!("automation-{id}"));
+    let marks = bounds_of(cx, window, &format!("automation-last-{id}"));
+    assert!(
+        marks.origin.x > row.origin.x && marks.right() <= row.right() + gpui_kit::px(0.5),
+        "the constellation stays inside the row's end: {row:?} {marks:?}"
+    );
+    assert_eq!(label(cx, window, &format!("automation-{id}")), long);
+}
+
+#[gpui_kit::test]
+fn a_row_is_one_tab_stop_and_enter_opens_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    let row = format!("automation-{id}");
+    let toggle = format!("automation-pause-{id}");
+    let menu = format!("automation-menu-{id}");
+    let mut reached: Vec<String> = Vec::new();
+    for _ in 0..4 {
+        if let Some(name) = focused_name(cx, window)
+            && [&row, &toggle, &menu].contains(&&name)
+        {
+            reached.push(name);
+            break;
+        }
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        reached.first().map(String::as_str),
+        Some(row.as_str()),
+        "Tab from the page's Close enters the list: {reached:?}"
+    );
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert!(
+        present(cx, window, "automation-when-kind"),
+        "Enter on a focused row opens its automation"
+    );
+}

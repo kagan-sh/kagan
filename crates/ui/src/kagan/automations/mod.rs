@@ -30,13 +30,17 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::{Facts, bounds};
 use draft::Draft;
 
-actions!(automations, [Close, Back, NextField, PreviousField]);
+actions!(
+    automations,
+    [Close, Back, NextField, PreviousField, OpenRow]
+);
 
 const CONTEXT: &str = "AutomationsPage";
 
 pub(in crate::kagan) fn bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("escape", Back, Some(CONTEXT)),
+        KeyBinding::new("enter", OpenRow, Some(CONTEXT)),
         KeyBinding::new("tab", NextField, Some(CONTEXT)),
         KeyBinding::new("shift-tab", PreviousField, Some(CONTEXT)),
     ]
@@ -110,13 +114,16 @@ impl Page {
     }
 
     pub(in crate::kagan) fn focus(&self, cx: &gpui_kit::App) -> FocusHandle {
-        self.open.as_ref().map_or_else(
-            || self.close_focus.clone(),
-            |open| match open.automation {
+        if let Some(open) = &self.open {
+            return match open.automation {
                 Some(_) => open.edit.name_focus(cx),
                 None => open.edit.kind_focus(),
-            },
-        )
+            };
+        }
+        self.rows
+            .first()
+            .and_then(|row| self.row_focus(&row.id))
+            .unwrap_or_else(|| self.close_focus.clone())
     }
 
     pub(super) fn close_focus(&self) -> FocusHandle {
@@ -280,7 +287,31 @@ impl Page {
         cx.notify();
     }
 
+    // Enter on a focused row opens it, so the list is a keyboard away from one automation.
+    fn open_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self
+            .focuses
+            .iter()
+            .find(|(_, focus)| focus.is_focused(window))
+            .map(|(id, _)| id.clone())
+        else {
+            return;
+        };
+        let Some(automation) = self.rows.iter().find(|row| row.id == id).cloned() else {
+            return;
+        };
+        self.open_one(automation, false, window, cx);
+    }
+
     fn next_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Tab from the page's Close enters the list it heads, so the rows are a keyboard away.
+        if self.open.is_none() && self.close_focus.is_focused(window) {
+            let first = self.rows.first().map(|row| row.id.clone());
+            if let Some(focus) = first.as_ref().and_then(|id| self.row_focus(id)) {
+                window.focus(&focus, cx);
+                return;
+            }
+        }
         window.focus_next(cx);
         self.reveal_focused(window, cx);
     }
@@ -538,6 +569,9 @@ impl Render for Page {
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &Close, window, cx| this.close(window, cx)))
             .on_action(cx.listener(|this, _: &Back, window, cx| this.back(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenRow, window, cx| {
+                this.open_focused(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &NextField, window, cx| {
                 this.next_field(window, cx);
             }))
