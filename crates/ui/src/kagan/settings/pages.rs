@@ -47,6 +47,7 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
             agents(kagan, agent, notify, confirm_archive, cx),
             Category::General,
         ),
+        within(super::general::archived_group(kagan, cx), Category::General),
         within(branch_group(kagan, cx), Category::General),
         within(
             group(

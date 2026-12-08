@@ -12,7 +12,7 @@ use super::Kagan;
 use super::pages::set_flag;
 use super::row::{Group, Row, group, row, save, switch};
 use crate::kagan::controls::{chosen, control};
-use crate::theme::radius;
+use crate::theme::{SpaceStep, TypeScale as _, radius, space};
 use crate::ui_registry::Facts;
 
 pub(super) fn setup_guide_group(cx: &mut Context<Kagan>) -> Group {
@@ -104,6 +104,48 @@ pub(super) fn general(agent: bool, notify: NotifyLevel, confirm_archive: bool, c
                 ),
             ),
         ],
+    )
+}
+
+pub(super) fn archived_group(kagan: &Kagan, cx: &App) -> Group {
+    let on = kagan.prefs.read(cx).delete_archived;
+    let field = control(
+        "delete-archived-days",
+        Facts::input(
+            "Days an archived thread is kept",
+            &kagan.settings.archive_days,
+            cx,
+        ),
+        Input::new(&kagan.settings.archive_days).small().w(px(48.)),
+    );
+    let control = h_flex()
+        .gap(px(space(SpaceStep::Sm, cx)))
+        .items_center()
+        .child(field)
+        .child(
+            div()
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child("days"),
+        )
+        .child(switch(
+            "delete-archived",
+            "Delete archived threads",
+            on,
+            |on, _, cx| {
+                set_flag(kg_domain::prefs::DELETE_ARCHIVED, on, cx);
+            },
+        ))
+        .into_any_element();
+    group(
+        "archived",
+        "Archived",
+        vec![row(
+            "archived-cleanup",
+            "Delete archived threads after",
+            "Kagan checks while it runs: a thread archived longer than this is deleted with its history. A thread in a personal folder stays archived, and its files are kept. One day or more.",
+            control,
+        )],
     )
 }
 

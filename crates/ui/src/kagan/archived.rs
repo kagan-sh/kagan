@@ -19,6 +19,7 @@ use kg_domain::{
 
 use super::Kagan;
 use super::controls::control;
+use super::toast::Toast;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -103,6 +104,20 @@ impl Kagan {
         matches!(self.screen.current(), super::screen::Center::Archived(_))
     }
 
+    fn delete_archived(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.run_then(
+            Op::Thread(ThreadOp::DeleteArchived),
+            cx,
+            |this, result, window, cx| {
+                if let Ok(OpResult::Text(ref said)) = result {
+                    this.show_toast(Toast::said(said.clone()), cx);
+                }
+                this.finish(result, "delete the archived threads", window, cx);
+                this.load_retired(cx);
+            },
+        );
+    }
+
     fn close_archived(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.shows_archived() {
             self.screen.close();
@@ -124,6 +139,7 @@ pub(super) fn list(
     };
     let count = listed.map_or(0, <[Thread]>::len);
     let empty = listed.is_some_and(<[Thread]>::is_empty);
+    let freeing = Workspace::global(cx).read(cx).freeing_space();
     let close = kagan.archive_close_focus.clone();
     let opened = listed.is_some() && std::mem::take(&mut kagan.archive_focus);
     if opened {
@@ -143,6 +159,9 @@ pub(super) fn list(
         kagan.archive_was_empty = empty;
     }
     let body = archived_body(kagan, &query, listed, window, cx);
+    let header = PageHeader::new("archived-title", "Archived")
+        .subtitle(archived_count(count))
+        .close(PageClose::action("archived-close", close, CloseArchived).context("ArchivedClose"));
     v_flex()
         .size_full()
         .min_h_0()
@@ -154,15 +173,11 @@ pub(super) fn list(
         .on_action(cx.listener(|this, _: &CloseArchived, window, cx| {
             this.close_archived(window, cx);
         }))
-        .child(
-            PageHeader::new("archived-title", "Archived")
-                .subtitle(archived_count(count))
-                .close(
-                    PageClose::action("archived-close", close, CloseArchived)
-                        .context("ArchivedClose"),
-                ),
-        )
-        .when(!(listed.is_some() && empty), |page| {
+        .child(header)
+        .when(freeing, |page| {
+            page.child(note(cx, "archived-cleaning", "Freeing space…"))
+        })
+        .when(!freeing && !(listed.is_some() && empty), |page| {
             page.child(
                 div()
                     .id("archived-search")
@@ -177,11 +192,19 @@ pub(super) fn list(
                             .prefix(IconName::Search),
                     ),
             )
-            .child(note(
-                cx,
-                "archived-note",
-                "Restoring brings the thread back. The program stays stopped.",
-            ))
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(space(SpaceStep::Sm, cx)))
+                    .child(note(
+                        cx,
+                        "archived-note",
+                        "Restoring brings the thread back. The program stays stopped.",
+                    ))
+                    .when(count > 0, |row| row.child(delete_control(window, cx))),
+            )
         })
         .child(
             div()
@@ -243,6 +266,25 @@ fn archived_count(count: usize) -> String {
     } else {
         format!("{count} threads")
     }
+}
+
+fn delete_control(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
+    let focus = super::tab_stop(window, cx, "archived-delete");
+    control(
+        "archived-delete",
+        Facts {
+            focus: Some(focus.clone()),
+            ..Facts::button("Delete archived…")
+        },
+        Button::new("archived-delete-button")
+            .small()
+            .outline()
+            .label("Delete archived…")
+            .track_focus(&focus)
+            .tab_stop(true)
+            .on_click(cx.listener(|this, _, window, cx| this.delete_archived(window, cx))),
+    )
+    .into_any_element()
 }
 
 fn note(cx: &App, id: &'static str, text: &'static str) -> AnyElement {

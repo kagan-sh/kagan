@@ -237,12 +237,14 @@ fn the_archive_age_limit_is_off_until_the_person_turns_it_on(cx: &mut TestAppCon
     assert_eq!(value_of(cx, window, "delete-archived"), Some("on".into()));
 
     click(cx, window, "delete-archived-days");
+    cx.simulate_keystrokes(window, "secondary-a");
     cx.simulate_input(window, "14");
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
     assert_eq!(saved_preference(cx, "delete-archived-days"), json!(14));
 
     click(cx, window, "delete-archived-days");
+    cx.simulate_keystrokes(window, "secondary-a");
     cx.simulate_input(window, "0");
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();

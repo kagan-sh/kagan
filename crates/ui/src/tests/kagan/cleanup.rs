@@ -3,7 +3,7 @@ use kg_core::Workspace;
 use kg_domain::{Op, ThreadId, ThreadOp};
 
 use super::approvals_waiting;
-use super::support::{
+use super::{
     click, focused_of, label, open, press_key, run_shell, shows, thread_record, wait_until,
 };
 
@@ -93,6 +93,10 @@ fn the_archived_page_says_it_is_freeing_space_while_the_file_shrinks(cx: &mut Te
     wait_until(cx, |cx| approvals_waiting(cx) == 1);
     answer(cx, "approve");
     cx.run_until_parked();
+    assert!(
+        cx.update(|cx| Workspace::global(cx).read(cx).freeing_space()),
+        "the delete is still running"
+    );
 
     wait_until(cx, |cx| shows(cx, window, "archived-cleaning"));
     assert_eq!(label(cx, window, "archived-cleaning"), "Freeing space…");
