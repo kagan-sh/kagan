@@ -211,7 +211,7 @@ fn plugin_groups(
                     title: command.title.clone(),
                     keys,
                     // A plugin's manifest key is not on the contribution, so a saved key counts as
-                    // a change, as D-keys says.
+                    // a change, as decision 415 says.
                     changed: command.source == KeySource::Saved,
                     fixed: None,
                     shadowed: Vec::new(),
