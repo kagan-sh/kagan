@@ -10,8 +10,9 @@ use serde_json::json;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
+use super::label;
 #[cfg(unix)]
-use super::{bounds_of, focused_of, label, press_key, send, shows};
+use super::{bounds_of, focused_of, press_key, send, shows};
 use super::{click, open, present, set_preference, wait_until};
 #[cfg(unix)]
 use gpui_kit::InputEvent as _;
