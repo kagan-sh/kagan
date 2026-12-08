@@ -690,6 +690,25 @@ fn a_saved_fixed_key_is_not_bound_and_its_row_says_why(cx: &mut TestAppContext) 
         key.as_deref(),
         Some(bound_keycap(cx, "NewSavedPrompt").as_str())
     );
+    // A saved chord a fixed key owns is still a change the person made: the file holds it, so the
+    // row offers Reset and Changed lists it, even though the window never binds it.
+    click(cx, window, "shortcut-NewSavedPrompt-menu");
+    cx.run_until_parked();
+    assert!(
+        present(cx, window, "shortcut-NewSavedPrompt-reset"),
+        "a saved chord a fixed key owns offered no Reset"
+    );
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    click(cx, window, "shortcuts-filter-changed");
+    cx.run_until_parked();
+    assert!(
+        present(cx, window, "setting-row-NewSavedPrompt"),
+        "a saved chord a fixed key owns is missing from Changed"
+    );
+    click(cx, window, "shortcuts-filter-all");
+    cx.run_until_parked();
+
     // A save the same fixed key refuses says it once, not on top of the row's own note.
     record(cx, window, "NewSavedPrompt");
     cx.simulate_keystrokes(window, chord);
