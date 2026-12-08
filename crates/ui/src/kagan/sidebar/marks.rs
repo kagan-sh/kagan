@@ -13,7 +13,7 @@ use gpui_kit::{
 use kg_domain::{AutomationOp, Op, Project, ProjectId, ProjectKind, SettingsOp};
 
 use super::rows::icon_command;
-use crate::design::Mark;
+use crate::design::{Glyph as SealGlyph, Seal};
 use crate::kagan::shown::ThreadPick;
 use crate::kagan::{ArchiveThread, CopyThreadId, RenameThread, ThreadActions, TogglePinned};
 
@@ -321,10 +321,20 @@ pub(super) fn row_marks(
             tone,
             pinned,
             muted,
+            agent,
+            link,
             ..
         } => (
             Some(tone.word().into()),
-            Some(Mark::new(id.0.clone(), *tone).build(cx)),
+            Some(
+                Seal::new(
+                    id.0.clone(),
+                    *tone,
+                    seal_glyph(*agent, *link),
+                    seal_name(*agent, *link),
+                )
+                .build(cx),
+            ),
             (*pinned || *muted).then(|| {
                 h_flex()
                     .flex_shrink_0()
@@ -348,6 +358,22 @@ pub(super) fn row_marks(
             }),
         ),
         Kind::Project { .. } => (None, None, None),
+    }
+}
+
+fn seal_glyph(agent: Option<(&'static str, &'static str)>, link: kg_domain::Link) -> SealGlyph {
+    match agent {
+        Some((_, path)) => SealGlyph::Agent(path),
+        None if link == kg_domain::Link::Acp => SealGlyph::Chat,
+        None => SealGlyph::Terminal,
+    }
+}
+
+fn seal_name(agent: Option<(&'static str, &'static str)>, link: kg_domain::Link) -> String {
+    match agent {
+        Some((command, _)) => kg_domain::program_label(command),
+        None if link == kg_domain::Link::Acp => "Chat".to_owned(),
+        None => "Terminal".to_owned(),
     }
 }
 
