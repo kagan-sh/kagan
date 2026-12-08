@@ -693,6 +693,26 @@ fn draft_view(
     let notice = notice_line(list.failed.clone(), cx);
     let gap = px(space(SpaceStep::Sm, cx));
     let body_text = body.read(cx).value().to_string();
+    let title_focus = title.read(cx).focus_handle(cx);
+    let body_focus = body.read(cx).focus_handle(cx);
+    let title_field = design::Field::new("saved-prompt-title")
+        .label("Title")
+        .focused(title_focus.is_focused(window))
+        .facts(Facts::input("Saved prompt title", &title, cx))
+        .render(Input::new(&title).bordered(false).small(), cx);
+    let body_field = design::Field::new("saved-prompt-body")
+        .label("Text")
+        .focused(body_focus.is_focused(window))
+        .facts(Facts {
+            role: gpui_kit::Role::TextInput,
+            name: "Saved prompt text".into(),
+            value: Some(body_text.into()),
+            disabled: false,
+            selected: None,
+            focus: Some(body_focus),
+            hint: None,
+        })
+        .render(Textarea::new(&body).bordered(false).small(), cx);
     let saving = this.clone();
     v_flex()
         .id("saved-prompt-draft")
@@ -712,28 +732,8 @@ fn draft_view(
                 .pt(gap)
                 .gap(gap)
                 .children(notice)
-                .child(field_label("saved-prompt-title-label", "Title", cx))
-                .child(
-                    div()
-                        .id("saved-prompt-title")
-                        .ui_observe_as(Facts::input("Saved prompt title", &title, cx))
-                        .child(Input::new(&title).small()),
-                )
-                .child(field_label("saved-prompt-body-label", "Text", cx))
-                .child(
-                    div()
-                        .id("saved-prompt-body")
-                        .ui_observe_as(Facts {
-                            role: gpui_kit::Role::TextInput,
-                            name: "Saved prompt text".into(),
-                            value: Some(body_text.into()),
-                            disabled: false,
-                            selected: None,
-                            focus: Some(body.read(cx).focus_handle(cx)),
-                            hint: None,
-                        })
-                        .child(Textarea::new(&body).small()),
-                ),
+                .child(title_field)
+                .child(body_field),
         )
         .child(draft_footer(this, window, cx))
         .into_any_element()
@@ -839,16 +839,6 @@ fn draft_footer(
         )
         .into_any_element();
     design::overlay::footer(Some(tail), design::overlay::Fade::None, cx)
-}
-
-fn field_label(id: &'static str, text: &'static str, cx: &App) -> AnyElement {
-    div()
-        .id(id)
-        .ui_observe_as(Facts::label(text, text))
-        .type_caption(cx)
-        .text_color(cx.theme().muted_foreground)
-        .child(text)
-        .into_any_element()
 }
 
 fn notice_line(notice: Option<SharedString>, cx: &App) -> Option<AnyElement> {
