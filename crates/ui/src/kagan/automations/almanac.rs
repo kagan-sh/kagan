@@ -4,7 +4,6 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, Focusable as _, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
@@ -16,7 +15,7 @@ use super::list::Pick;
 use super::{Open, sentence};
 use crate::design::{PageClose, PageHeader, almanac as geometry, flush_body, flush_input};
 use crate::kagan::controls::choice_item;
-use crate::theme::{SpaceStep, TypeScale as _, mono_font, space};
+use crate::theme::{SpaceStep, TypeScale as _, control_height, mono_font, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -88,12 +87,10 @@ fn crumb(
     project: Option<&Project>,
     cx: &mut Context<Page>,
 ) -> AnyElement {
-    let back = Button::new("button-automation-back")
-        .text()
-        .label("Automations")
+    let focus = open.edit.back_focus();
+    let back = sentence::quiet("Automations", &focus, cx)
         .tooltip("All automations")
         .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)));
-    let focus = open.edit.back_focus();
     let mut line = h_flex()
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
@@ -162,12 +159,8 @@ fn project_picker(
             })
     };
     let focus = open.edit.project_focus();
-    let trigger = Button::new(ElementId::Name("button-automation-project".into()))
-        .text()
-        .label(shown.clone())
+    let trigger = sentence::quiet_as("button-automation-project-quiet", shown.clone(), &focus, cx)
         .tooltip("Project")
-        .track_focus(&focus)
-        .tab_stop(true)
         .dropdown_menu(menu);
     div()
         .id("automation-project")
@@ -197,7 +190,6 @@ fn name(open: &Open, window: &Window, cx: &mut Context<Page>) -> AnyElement {
         .w_full()
         .rounded(cx.theme().radius)
         .border_b_1()
-        .when(focused, gpui_kit::Styled::border_b_2)
         .border_color(if focused { ring } else { cx.theme().background })
         .child(input)
         .into_any_element()
@@ -348,13 +340,22 @@ fn block(open: &Open, window: &Window, cx: &mut Context<Page>) -> AnyElement {
                 .relative()
                 .w_full()
                 .rounded(cx.theme().radius)
-                .when(focused, gpui_kit::Styled::border_1)
-                .border_color(if focused {
-                    ring
-                } else {
-                    cx.theme().transparent
-                })
                 .child(editor)
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .rounded(cx.theme().radius)
+                        .border_1()
+                        .border_color(if focused {
+                            ring
+                        } else {
+                            cx.theme().transparent
+                        }),
+                )
                 .children(empty.then(|| {
                     div()
                         .id("automation-text-empty")
@@ -400,10 +401,11 @@ fn meta(open: &Open, cx: &mut Context<Page>) -> AnyElement {
                     .id("automation-options")
                     .ui_observe_as(Facts::input("Agent options", state, cx))
                     .w(px(geometry::OPTIONS))
+                    .h(px(control_height(cx)))
                     .border_b_1()
                     .border_dashed()
                     .border_color(cx.theme().muted_foreground)
-                    .child(input),
+                    .child(input.h_full()),
             );
         // The words that say how the field is written sit under the field they explain.
         if let Some(word) = open.edit.options_problem(cx) {
@@ -455,6 +457,7 @@ fn link(open: &Open, agent: bool, cx: &mut Context<Page>) -> AnyElement {
     };
     let focus = open.edit.link_focus();
     let trigger = super::sentence::quiet(label, &focus, cx)
+        .h(px(control_height(cx)))
         .tooltip("Run as")
         .dropdown_menu(menu);
     div()

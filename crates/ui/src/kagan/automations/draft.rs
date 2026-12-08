@@ -58,6 +58,7 @@ pub(super) struct Draft {
     program_seeded: bool,
     kind_focus: FocusHandle,
     program_focus: FocusHandle,
+    program_pick_focus: FocusHandle,
     folder_focus: FocusHandle,
     link_focus: FocusHandle,
     project_focus: FocusHandle,
@@ -184,8 +185,6 @@ impl Draft {
             origin,
         } = opening;
         let seeded = (kind, value.clone());
-        let seeded_value = value.clone();
-        let _ = seeded_value;
         let origin = origin.cloned();
         let name = field(name, "Name", window, cx);
         let program_seeded = !program.trim().is_empty();
@@ -211,6 +210,7 @@ impl Draft {
             program_seeded,
             kind_focus: cx.focus_handle(),
             program_focus: cx.focus_handle(),
+            program_pick_focus: cx.focus_handle(),
             folder_focus: cx.focus_handle(),
             link_focus: cx.focus_handle(),
             project_focus: cx.focus_handle(),
@@ -346,6 +346,10 @@ impl Draft {
 
     pub(super) fn program_focus(&self) -> FocusHandle {
         self.program_focus.clone()
+    }
+
+    pub(super) fn program_pick_focus(&self) -> FocusHandle {
+        self.program_pick_focus.clone()
     }
 
     pub(super) fn folder_focus(&self) -> FocusHandle {

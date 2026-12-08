@@ -19,7 +19,7 @@ use super::draft::Draft;
 use super::runs::when;
 use super::words::{Folder, Kind};
 use crate::design::{almanac, flush_input};
-use crate::kagan::controls::{choice_item, control};
+use crate::kagan::controls::{choice_item, reported};
 use crate::theme::{SpaceStep, TypeScale as _, control_height, mono_font, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -274,13 +274,17 @@ fn program_line(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> An
                 )
             })
         };
-        line = line.child(control(
+        line = line.child(reported(
             "automation-program-pick",
-            Facts::button("Pick an installed program"),
+            Facts {
+                focus: Some(edit.program_pick_focus()),
+                ..Facts::button("Pick an installed program")
+            },
             Button::new("button-automation-program-pick")
                 .small()
                 .ghost()
                 .icon(gpui_kit::assets::IconName::Ellipsis)
+                .track_focus(&edit.program_pick_focus())
                 .tab_stop(true)
                 .tooltip("Pick an installed program")
                 .dropdown_menu(menu),
@@ -349,7 +353,22 @@ pub(super) fn quiet(
     cx: &App,
 ) -> Button {
     let label: SharedString = label.into();
-    Button::new(ElementId::Name(format!("button-quiet-{label}").into()))
+    quiet_as(
+        ElementId::Name(format!("button-quiet-{label}").into()),
+        label,
+        focus,
+        cx,
+    )
+}
+
+// The same door under an id of its own, for a label a person can set.
+pub(super) fn quiet_as(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    focus: &gpui_kit::FocusHandle,
+    cx: &App,
+) -> Button {
+    Button::new(id)
         .text()
         .label(label)
         .border_b_1()

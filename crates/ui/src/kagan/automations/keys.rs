@@ -65,7 +65,7 @@ impl Page {
         let Some(open) = self.open_state() else {
             return false;
         };
-        let order = open.tab_order(cx);
+        let order = open.tab_order(&self.programs, cx);
         let Some(current) = window.focused(cx) else {
             return false;
         };
@@ -121,6 +121,7 @@ impl Page {
             ("automation-when-kind", open.edit.kind_focus()),
             ("automation-when", open.edit.value_focus(cx)),
             ("automation-program", open.edit.program_line_focus(cx)),
+            ("automation-program-pick", open.edit.program_pick_focus()),
             ("automation-folder", open.edit.folder_focus()),
             ("automation-link", open.edit.link_focus()),
             (

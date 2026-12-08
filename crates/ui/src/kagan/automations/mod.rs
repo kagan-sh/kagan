@@ -77,7 +77,7 @@ pub(super) struct Open {
 impl Open {
     /// The controls the page draws right now, in the order the keyboard walks them. A handle whose
     /// control is not drawn is left out, or Tab would land on nothing.
-    fn tab_order(&self, cx: &gpui_kit::App) -> Vec<FocusHandle> {
+    fn tab_order(&self, programs: &[String], cx: &gpui_kit::App) -> Vec<FocusHandle> {
         let edit = &self.edit;
         let program = edit.program().read(cx).value().trim().to_owned();
         let agent = kg_domain::acp_command(&program).is_some();
@@ -90,6 +90,9 @@ impl Open {
         order.push(edit.value_focus(cx));
         if edit.custom() {
             order.push(edit.program_line_focus(cx));
+            if !programs.is_empty() {
+                order.push(edit.program_pick_focus());
+            }
         } else {
             order.push(edit.program_focus());
         }
@@ -286,7 +289,7 @@ impl Page {
         cx.notify();
     }
 
-    // A saved automation opens on its name; a new one on its first bracket.
+    // A new automation opens on its first bracket.
     fn focus_first_bracket(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(open) = &self.open {
             let focus = open.edit.kind_focus();

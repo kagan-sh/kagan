@@ -927,6 +927,45 @@ fn the_engraved_text_starts_under_its_label(cx: &mut TestAppContext) {
     assert!(text.size.height > gpui_kit::px(0.), "the block is drawn");
 }
 
+// B3: a focus ring is a colour on the line the page already draws, never a box that moves it.
+#[gpui_kit::test]
+fn focus_moves_nothing(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    click(cx, window, &format!("automation-{id}"));
+    let name = bounds_of(cx, window, "automation-name");
+    let text = bounds_of(cx, window, "automation-text");
+    click(cx, window, "automation-text");
+    redraw(cx, window);
+    assert_eq!(
+        bounds_of(cx, window, "automation-name"),
+        name,
+        "the title keeps its box while the block is focused"
+    );
+    assert_eq!(
+        bounds_of(cx, window, "automation-text"),
+        text,
+        "the block keeps its box when it takes the focus"
+    );
+    click(cx, window, "automation-name");
+    redraw(cx, window);
+    assert_eq!(
+        bounds_of(cx, window, "automation-name"),
+        name,
+        "the title keeps its box when it takes the focus"
+    );
+    assert_eq!(
+        bounds_of(cx, window, "automation-text"),
+        text,
+        "the block keeps its box when the title takes the focus"
+    );
+}
+
 // B4: All runs reads as a door, is a Tab stop, and Enter opens the list.
 #[gpui_kit::test]
 fn all_runs_is_a_door_the_keyboard_opens(cx: &mut TestAppContext) {
@@ -1166,9 +1205,58 @@ fn a_new_sentence_takes_the_first_installed_program_when_the_list_lands(cx: &mut
     wait_until(cx, |cx| {
         value_of(cx, window, "automation-program").as_deref() == Some("claude")
     });
-    assert!(
-        present(cx, window, "automation-program-pick") || present(cx, window, "automation-program"),
+    assert_eq!(
+        value_of(cx, window, "automation-program").as_deref(),
+        Some("claude"),
         "the sentence names the program the machine has"
+    );
+}
+
+// B2: the `…` back to the installed programs is on the page's Tab path, and Enter opens it.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_program_pick_is_a_tab_stop_that_enter_opens(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let (_kagan, window, data) = open(cx);
+    cx.run_until_parked();
+    let bin = data.path().join("programs");
+    std::fs::create_dir_all(&bin).unwrap();
+    for name in ["claude", "fixture-shell"] {
+        let path = bin.join(name);
+        std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let shell = bin.join("fixture-shell");
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, _| {
+            workspace.use_program_environment(&bin, &shell);
+        });
+    });
+    open_page(cx, Some(ProjectId("prj_kagan".into())));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "automation-program").as_deref() == Some("claude")
+    });
+    click(cx, window, "automation-program");
+    click(cx, window, "automation-program-custom");
+    redraw(cx, window);
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("automation-program"),
+        "the custom line opens with the keyboard in it"
+    );
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("automation-program-pick"),
+        "Tab reaches the `…` after the program line"
+    );
+    redraw(cx, window);
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert!(
+        present(cx, window, "automation-program-claude"),
+        "Enter opens the installed list"
     );
 }
 
@@ -1184,6 +1272,40 @@ fn the_sentence_controls_share_one_height(cx: &mut TestAppContext) {
         value.size.height, bracket.size.height,
         "the value field and the bracket share one height"
     );
+}
+
+// F1: a chat's options field and its link sit on the one 24-point control height.
+#[gpui_kit::test]
+fn the_chat_options_and_link_share_one_height(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    let options = vec![OptionChoice {
+        id: "model".into(),
+        value: "opus".into(),
+    }];
+    cx.update(|cx| {
+        Workspace::dispatch(
+            add_chat(&ProjectId("prj_kagan".into()), "Morning", options),
+            cx,
+        )
+    })
+    .detach();
+    cx.run_until_parked();
+    let id = rows(cx)[0].id.clone();
+    open_page(cx, None);
+    click(cx, window, &format!("automation-{id}"));
+    let options = bounds_of(cx, window, "automation-options");
+    let link = bounds_of(cx, window, "automation-link");
+    let control = cx.update(|cx| gpui_kit::px(crate::theme::control_height(cx)));
+    assert_eq!(
+        options.size.height, link.size.height,
+        "the two share a height"
+    );
+    assert_eq!(
+        options.size.height, control,
+        "the row is the control height"
+    );
+    assert_eq!(link.size.height, control, "the link is the control height");
 }
 
 // B2: the options field says its own parse word under itself; the sentence keeps to its own.
