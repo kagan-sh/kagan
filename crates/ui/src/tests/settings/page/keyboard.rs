@@ -5,7 +5,8 @@ use kg_domain::{FIXED_KEYS, KeyPlatform, KeymapOp, Op};
 
 use super::{aria_label, bound_keycap, keyboard_with_navigator, run_op, try_op};
 use crate::tests::kagan::{
-    chord, click, label, open, present, press_key, pressed, shows, shows_within, wait_until,
+    bounds_of, chord, click, label, open, present, press_key, pressed, shows, shows_within,
+    wait_until,
 };
 use crate::tests::sidebar::layout::span;
 
@@ -324,8 +325,8 @@ fn a_conflict_offers_use_anyway_and_cancel(cx: &mut TestAppContext) {
     assert!(present(cx, window, "shortcut-NewThread-cancel"));
     assert_eq!(
         aria_label(cx, window, "shortcut-NewThread").as_deref(),
-        Some(bound_keycap(cx, "NewThread").as_str()),
-        "the refused key took the row"
+        Some(super::keycap(&taken_key).as_str()),
+        "the cap does not show the key Use anyway would set"
     );
 
     // Cancel leaves both commands as they were.
@@ -338,6 +339,124 @@ fn a_conflict_offers_use_anyway_and_cancel(cx: &mut TestAppContext) {
         aria_label(cx, window, "shortcut-ToggleSidebar").as_deref(),
         Some(bound_keycap(cx, "ToggleSidebar").as_str()),
         "Cancel took the other command's key"
+    );
+}
+
+// A take of a two-key chord draws both of its caps, in the waiting look, 4 apart.
+#[gpui_kit::test]
+fn a_take_of_a_chord_draws_both_caps(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    run_op(
+        cx,
+        Op::Keymap(KeymapOp::Set {
+            action: "ToggleSidebar".into(),
+            key: "cmd-k cmd-j".into(),
+            reset: false,
+            replace: false,
+        }),
+    );
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-keyboard");
+    record(cx, window, "NewThread");
+    cx.simulate_keystrokes(window, "cmd-k");
+    cx.simulate_keystrokes(window, "cmd-j");
+    cx.executor().advance_clock(Duration::from_millis(1100));
+    cx.run_until_parked();
+    wait_until(cx, |cx| present(cx, window, "shortcut-NewThread-use"));
+    let first = bounds_of(cx, window, "shortcut-NewThread-0");
+    let second = bounds_of(cx, window, "shortcut-NewThread-1");
+    assert_eq!(first.size.height, px(24.));
+    assert_eq!(second.size.height, px(24.));
+    assert_eq!(
+        f32::from(second.origin.x - (first.origin.x + first.size.width)),
+        4.,
+        "the second cap is not 4 points after the first"
+    );
+    assert_eq!(
+        aria_label(cx, window, "shortcut-NewThread").as_deref(),
+        Some(super::keycap("cmd-k cmd-j").as_str())
+    );
+}
+
+// The `…` keeps its slot at rest and shows only while the row is in use, so the keys never move.
+#[gpui_kit::test]
+fn the_rows_menu_shows_on_hover_or_focus_only(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-keyboard");
+    let keys = bounds_of(cx, window, "shortcut-NewThread");
+    assert!(
+        !shows(cx, window, "shortcut-NewThread-menu"),
+        "the row drew its menu at rest"
+    );
+    crate::tests::sidebar::layout::hover_row(cx, window, "setting-row-NewThread");
+    assert!(
+        shows(cx, window, "shortcut-NewThread-menu"),
+        "the row did not show its menu on hover"
+    );
+    record(cx, window, "NewThread");
+    cx.simulate_keystrokes(window, "escape");
+    assert!(
+        shows(cx, window, "shortcut-NewThread-menu"),
+        "the row did not show its menu while its keys had the keyboard"
+    );
+    assert_eq!(
+        bounds_of(cx, window, "shortcut-NewThread"),
+        keys,
+        "the keys moved when the menu appeared"
+    );
+}
+
+// Recording a row's own default key is no change: no Reset in `…`, and not under Changed.
+#[gpui_kit::test]
+fn a_key_equal_to_the_default_is_no_change(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-keyboard");
+    let default = chord("NewThread");
+    record(cx, window, "NewThread");
+    cx.simulate_keystrokes(window, &default);
+    cx.executor().advance_clock(Duration::from_millis(1100));
+    cx.run_until_parked();
+    assert_eq!(
+        aria_label(cx, window, "shortcut-NewThread").as_deref(),
+        Some(bound_keycap(cx, "NewThread").as_str())
+    );
+    click(cx, window, "shortcut-NewThread-menu");
+    cx.run_until_parked();
+    assert!(
+        !present(cx, window, "shortcut-NewThread-reset"),
+        "a key equal to the default offered Reset"
+    );
+    assert!(
+        present(cx, window, "shortcut-NewThread-remove"),
+        "a default row lost its Remove"
+    );
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    click(cx, window, "shortcuts-filter-changed");
+    cx.run_until_parked();
+    assert!(
+        !present(cx, window, "setting-row-NewThread"),
+        "a key equal to the default was listed as changed"
+    );
+}
+
+// Reopening Settings clears the Changed choice with the searches.
+#[gpui_kit::test]
+fn reopening_settings_clears_the_changed_choice(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-keyboard");
+    click(cx, window, "shortcuts-filter-changed");
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    click(cx, window, "settings-gear");
+    cx.run_until_parked();
+    assert!(
+        present(cx, window, "setting-row-NewThread"),
+        "the list opened on the last visit's Changed choice"
     );
 }
 

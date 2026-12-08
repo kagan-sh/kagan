@@ -24,11 +24,18 @@ pub(super) struct Row {
     pub(super) line: Line,
     /// The row's menu, at its right end.
     pub(super) trailing: Option<AnyElement>,
+    /// The whole title, for a row whose name kagan did not write and may be cut.
+    pub(super) title_tip: Option<SharedString>,
     pub(super) wide: bool,
     pub(super) alias: Option<&'static str>,
     pub(super) bare: bool,
     pub(super) marked: bool,
 }
+
+/// The hover group a key row's line opens, so its `…` shows while the row is in use.
+pub(super) const KEY_ROW: &str = "key-row";
+/// The width a key row keeps for its `…`, so the keys never shift when it appears.
+pub(super) const SLOT: f32 = 24.;
 
 /// How a row is drawn: the settings title over its control, or one fixed line for a key.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -67,6 +74,7 @@ pub(super) fn row(id: &str, title: &str, note: &str, control: AnyElement) -> Row
         control,
         line: Line::Text,
         trailing: None,
+        title_tip: None,
         wide: false,
         alias: None,
         bare: false,

@@ -52,12 +52,7 @@ impl Kagan {
         self.dismiss_thread_menus(cx);
         // A search from the last visit is not carried into this one.
         self.settings.marked = None;
-        self.settings
-            .query
-            .update(cx, |query, cx| query.set_value("", window, cx));
-        self.settings
-            .shortcuts
-            .update(cx, |query, cx| query.set_value("", window, cx));
+        self.forget_searches(window, cx);
         // The section list takes the keyboard, so the Keyboard page is two keys away, not a pointer.
         window.focus(&self.settings.list, cx);
         self.sync_panels_keeping_widths(window, cx);

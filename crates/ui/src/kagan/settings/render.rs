@@ -131,10 +131,15 @@ fn key_line(mut row: row::Row, last: bool, line: Hsla, cx: &App) -> AnyElement {
                 .into_any_element()
         })
     });
-    let trailing = row
-        .trailing
-        .take()
-        .map(|action| div().flex().flex_shrink_0().items_center().child(action));
+    // The slot stays whether or not the row draws its menu, so the keys never shift; the button
+    // inside it shows while the row is used.
+    let slot = div()
+        .w(px(super::row::SLOT))
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_end()
+        .children(row.trailing.take());
     let marked = row.marked;
     // The line is the row: one fixed 36 points, the height every key row shares. Its note sits
     // under it, outside the line, so a sentence never changes the row's height.
@@ -158,6 +163,7 @@ fn key_line(mut row: row::Row, last: bool, line: Hsla, cx: &App) -> AnyElement {
                 .h(px(crate::theme::fixed::KEY_ROW))
                 .items_center()
                 .gap(px(space(SpaceStep::Lg, cx)))
+                .group(super::row::KEY_ROW)
                 .child(
                     div()
                         .id(ElementId::Name(format!("{}-title", row.id).into()))
@@ -166,14 +172,15 @@ fn key_line(mut row: row::Row, last: bool, line: Hsla, cx: &App) -> AnyElement {
                         .min_w_0()
                         .text_ellipsis()
                         .type_body(cx)
-                        .tooltip({
-                            let title = row.title.clone();
-                            move |window, cx| Tooltip::new(title.clone()).build(window, cx)
+                        .when_some(row.title_tip.take(), |title, tip| {
+                            title.tooltip(move |window, cx| {
+                                Tooltip::new(tip.clone()).build(window, cx)
+                            })
                         })
                         .child(row.title.clone()),
                 )
                 .child(row.control)
-                .children(trailing),
+                .child(slot),
         )
         .children(note.map(|note| {
             div()

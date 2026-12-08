@@ -68,6 +68,11 @@ fn item(id: String, label: &'static str, act: impl Fn(&mut App) + 'static) -> Po
 pub(super) fn menu_button(menu: &RowMenu) -> AnyElement {
     let id = format!("shortcut-{}-menu", menu.id);
     let opened = menu.clone();
+    let tip = match (menu.reset, menu.remove) {
+        (true, true) => "Reset this key to the default, or remove it",
+        (true, false) => "Reset this key to the default",
+        (false, _) => "Remove this key",
+    };
     control(
         id.clone(),
         Facts {
@@ -79,7 +84,7 @@ pub(super) fn menu_button(menu: &RowMenu) -> AnyElement {
             .ghost()
             .icon(IconName::Ellipsis)
             .accessibility_label("Shortcut actions")
-            .tooltip("Reset or remove this key")
+            .tooltip(tip)
             .tab_stop(false)
             .dropdown_menu(move |menu, _, _| opened.build(menu)),
     )

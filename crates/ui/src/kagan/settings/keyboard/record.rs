@@ -9,6 +9,16 @@ use super::label;
 use super::labels;
 use crate::kagan::controls::keys_text;
 
+// The recorded key is already spelled for this machine, and so is the default.
+fn is_default(action: &str, key: &str) -> bool {
+    let Ok(KeymapAction::BuiltIn(shortcut)) = KeymapAction::parse(action) else {
+        return false;
+    };
+    let default =
+        kg_domain::default_chord(shortcut.name, kg_domain::KeyPlatform::host()).unwrap_or_default();
+    !default.is_empty() && parse(key) == parse(&default)
+}
+
 #[derive(Default)]
 pub(in crate::kagan) struct Recorder {
     pub(super) recording: Option<(String, Subscription)>,
@@ -152,6 +162,14 @@ impl Kagan {
 
     pub(super) fn save_shortcut(&mut self, action: String, save: Save, cx: &mut Context<Self>) {
         let op = match &save {
+            // A key that is the shortcut's own default saves nothing: the default comes back when
+            // the file holds no binding, so the row never reads as changed for a no-op.
+            Save::Key(key) if is_default(&action, key) => KeymapOp::Set {
+                action: action.clone(),
+                key: String::new(),
+                reset: true,
+                replace: false,
+            },
             Save::Key(key) => KeymapOp::Set {
                 action: action.clone(),
                 key: key.clone(),

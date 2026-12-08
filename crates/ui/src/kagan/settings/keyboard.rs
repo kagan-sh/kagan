@@ -6,10 +6,11 @@ mod record;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::{Sizable as _, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
-    Keystroke, ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px,
+    Keystroke, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{FIXED_KEYS, Keymap, KeymapAction, PluginId, SHORTCUTS, ShortcutGroup};
@@ -63,8 +64,8 @@ struct Shortcut {
     id: String,
     title: String,
     keys: Vec<Keystroke>,
-    /// The person saved a key or removed one; Reset puts the default back.
-    overridden: bool,
+    /// The key differs from the default, so the row offers Reset and the Changed filter lists it.
+    changed: bool,
     /// The fixed key that owns the saved chord, so the row says why that chord is not used.
     fixed: Option<String>,
     /// Other shortcuts whose keys overlap this one in a context that can also be active.
@@ -143,6 +144,7 @@ fn built_in_groups(
             .rsplit("::")
             .next()
             .unwrap_or(shortcut.action);
+        let fixed = fixed_note(shortcut.name, keymap);
         built_in[section].push(Shortcut {
             target: KeymapAction::BuiltIn(shortcut),
             id: short.to_owned(),
@@ -152,8 +154,8 @@ fn built_in_groups(
                 keymap,
                 kg_domain::KeyPlatform::host(),
             )),
-            overridden: keymap.binding(shortcut.name).is_some(),
-            fixed: fixed_note(shortcut.name, keymap),
+            changed: changed(shortcut.name, keymap) || fixed.is_some(),
+            fixed,
             shadowed: warnings
                 .iter()
                 .filter(|(left, right)| left == shortcut.name || right == shortcut.name)
@@ -208,7 +210,9 @@ fn plugin_groups(
                     id: format!("plugin-{}-{}", plugin.0, command.id),
                     title: command.title.clone(),
                     keys,
-                    overridden: command.source == KeySource::Saved,
+                    // A plugin's manifest key is not on the contribution, so a saved key counts as
+                    // a change, as D-keys says.
+                    changed: command.source == KeySource::Saved,
                     fixed: None,
                     shadowed: Vec::new(),
                 }
@@ -238,7 +242,7 @@ fn rows_of(
     let changed_only = showing.changed_only;
     shortcuts
         .iter()
-        .filter(|shortcut| !changed_only || shortcut.overridden)
+        .filter(|shortcut| !changed_only || shortcut.changed)
         .map(|shortcut| shortcut_row(kagan, shortcut, refused, labels, window, cx))
         .filter(|row| row.matches(&showing.query))
         .collect()
@@ -307,6 +311,15 @@ fn fixed_note(action: &str, keymap: &Keymap) -> Option<String> {
     ))
 }
 
+/// Whether the row reads as changed: a saved chord that is not the default, a removed key, or one
+/// the person saved that a fixed key owns. A chord saved exactly as the default is no change.
+fn changed(name: &str, keymap: &Keymap) -> bool {
+    let platform = kg_domain::KeyPlatform::host();
+    keymap.binding(name).is_some()
+        && parse(&chord_for(name, keymap, platform))
+            != parse(&kg_domain::default_chord(name, platform).unwrap_or_default())
+}
+
 fn shortcut_row(
     kagan: &Kagan,
     shortcut: &Shortcut,
@@ -332,11 +345,21 @@ fn shortcut_row(
         remove: line.remove,
         kagan: cx.entity().downgrade(),
     };
-    let control = keys_control(shortcut, recording, &focus, &menu, window, cx);
+    let held = focus.is_focused(window) && window.last_input_was_keyboard();
+    let take = line.take.as_ref().map(|(key, _)| key.as_str());
+    let control = keys_control(shortcut, recording, take, held, &focus, &menu, cx);
     let mut row = row(&shortcut.id, &shortcut.title, &line.text, control);
     row.line = super::row::Line::Key;
     row.keywords = search_words(&shortcut.keys).into();
-    row.trailing = (line.reset || line.remove).then(|| menu_button(&menu));
+    row.title_tip = matches!(shortcut.target, KeymapAction::Plugin { .. })
+        .then(|| SharedString::from(shortcut.title.clone()));
+    row.trailing = (line.reset || line.remove).then(|| {
+        div()
+            .when(!held, gpui_kit::Styled::invisible)
+            .group_hover(super::row::KEY_ROW, gpui_kit::Styled::visible)
+            .child(menu_button(&menu))
+            .into_any_element()
+    });
     row.note_content = (!line.text.is_empty()).then(|| {
         note_line(
             &format!("setting-row-{}-note", shortcut.id),
@@ -349,40 +372,57 @@ fn shortcut_row(
     row
 }
 
-/// One row's one control: its keys, or the cap that waits for the person's next one. A click,
-/// Enter or Space starts recording, and Shift+F10 opens the row's menu.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one row's control reads its keys, its recorder, the key a decision waits on, and its \
+              focus, which are separate facts about that one row"
+)]
 fn keys_control(
     shortcut: &Shortcut,
     recording: Recording<'_>,
+    take: Option<&str>,
+    held: bool,
     focus: &FocusHandle,
     menu: &RowMenu,
-    window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
     let id = &shortcut.id;
-    let held = focus.is_focused(window) && window.last_input_was_keyboard();
-    let ring = if held || !recording.is_off() {
+    let ring = if held || !recording.is_off() || take.is_some() {
         Ring::On
     } else {
         Ring::Off
     };
-    let caps = match recording {
-        Recording::Off if shortcut.keys.is_empty() => {
+    // A key another command holds draws in the waiting look while the row waits for Use anyway,
+    // so the person sees the key the decision would set.
+    let caps = match (recording, take) {
+        (Recording::Off, Some(key)) => parse(key)
+            .iter()
+            .enumerate()
+            .map(|(at, stroke)| {
+                Keycap::waiting_for(
+                    format!("shortcut-{id}-{at}"),
+                    gpui_kit::component::kbd::Kbd::format(stroke),
+                )
+            })
+            .collect(),
+        (Recording::Off, None) if shortcut.keys.is_empty() => {
             vec![Keycap::unset(format!("shortcut-{id}-0"), NOT_SET)]
         }
-        Recording::Off => caps(id, &shortcut.keys),
-        Recording::Start => vec![Keycap::waiting(format!("shortcut-{id}-0"))],
-        Recording::Next(first) => {
-            let mut held = caps(id, &parse(first));
-            held.push(Keycap::waiting(format!("shortcut-{id}-next")));
-            held
+        (Recording::Off, None) => caps(id, &shortcut.keys),
+        (_, _) if recording.is_off() => caps(id, &shortcut.keys),
+        (Recording::Start, _) => vec![Keycap::waiting(format!("shortcut-{id}-0"))],
+        (Recording::Next(first), _) => {
+            let mut keys = caps(id, &parse(first));
+            keys.push(Keycap::waiting(format!("shortcut-{id}-next")));
+            keys
         }
     };
-    let name = match recording {
-        Recording::Off if shortcut.keys.is_empty() => NOT_SET.to_owned(),
-        Recording::Off => keys_text(&shortcut.keys),
-        Recording::Start => "Press a key".to_owned(),
-        Recording::Next(_) => "Press the next key".to_owned(),
+    let name = match (recording, take) {
+        (Recording::Off, Some(key)) => keys_text(&parse(key)),
+        (Recording::Off, None) if shortcut.keys.is_empty() => NOT_SET.to_owned(),
+        (Recording::Off, None) => keys_text(&shortcut.keys),
+        (Recording::Start, _) => "Press a key".to_owned(),
+        (Recording::Next(_), _) => "Press the next key".to_owned(),
     };
     let opened = menu.clone();
     let clicked = shortcut.target.to_string();

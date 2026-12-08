@@ -23,7 +23,7 @@ pub(super) struct Line {
     pub(super) text: String,
     tone: Tone,
     /// The key another command holds and that command, while the person may take it anyway.
-    take: Option<(String, String)>,
+    pub(super) take: Option<(String, String)>,
     /// The row's menu holds a Reset to default.
     pub(super) reset: bool,
     /// The row's menu holds a Remove.
@@ -49,7 +49,7 @@ pub(super) fn note_for(
         text: String::new(),
         tone: Tone::Muted,
         take: None,
-        reset: shortcut.overridden,
+        reset: shortcut.changed,
         remove: !shortcut.keys.is_empty(),
     };
     if !recording.is_off() {

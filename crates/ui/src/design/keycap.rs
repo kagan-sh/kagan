@@ -23,11 +23,12 @@ pub(crate) enum Ring {
     On,
 }
 
-/// What a cap holds: a key, nothing yet, or the person's next key.
+/// What a cap holds: a key, nothing yet, or the key the row waits on.
 enum Look {
     Key(SharedString),
     Unset(SharedString),
-    Waiting,
+    /// Empty while the person records, or holding the key a decision would take.
+    Waiting(Option<SharedString>),
 }
 
 /// One key of a shortcut: `muted` fill and its label, an outline while no key is set, or a
@@ -58,7 +59,15 @@ impl Keycap {
     pub(crate) fn waiting(id: impl Into<SharedString>) -> Self {
         Self {
             id: id.into(),
-            look: Look::Waiting,
+            look: Look::Waiting(None),
+        }
+    }
+
+    /// The key a row takes once the person says so, drawn in the waiting look.
+    pub(crate) fn waiting_for(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            look: Look::Waiting(Some(label.into())),
         }
     }
 }
@@ -81,10 +90,11 @@ impl RenderOnce for Keycap {
         match self.look {
             Look::Key(label) => cap.bg(cx.theme().secondary).child(label),
             Look::Unset(label) => cap.border_1().border_color(cx.theme().border).child(label),
-            Look::Waiting => cap
+            Look::Waiting(label) => cap
                 .border_1()
                 .border_dashed()
-                .border_color(cx.theme().border),
+                .border_color(cx.theme().border)
+                .children(label),
         }
     }
 }

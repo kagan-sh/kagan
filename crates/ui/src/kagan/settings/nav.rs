@@ -208,6 +208,21 @@ pub(super) fn section_position(section: &Category, cx: &App) -> usize {
 }
 
 impl Kagan {
+    // Both searches go back to empty, and so does the Keyboard page's All | Changed choice: a page
+    // never opens on the list the last visit narrowed.
+    pub(super) fn forget_searches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings
+            .query
+            .update(cx, |query, cx| query.set_value("", window, cx));
+        self.settings
+            .shortcuts
+            .update(cx, |query, cx| query.set_value("", window, cx));
+        self.settings.shortcuts_filter.update(cx, |filter, cx| {
+            filter.changed = false;
+            cx.notify();
+        });
+    }
+
     pub(super) fn select_section(
         &mut self,
         section: Category,
@@ -221,12 +236,7 @@ impl Kagan {
         self.stop_recording();
         self.plugins.index_error = None;
         ThemeState::global(cx).update(cx, ThemeState::end_preview);
-        self.settings
-            .query
-            .update(cx, |query, cx| query.set_value("", window, cx));
-        self.settings
-            .shortcuts
-            .update(cx, |query, cx| query.set_value("", window, cx));
+        self.forget_searches(window, cx);
         self.settings.scroll.set_offset(point(px(0.), px(0.)));
         cx.notify();
     }
