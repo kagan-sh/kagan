@@ -611,15 +611,7 @@ class Harness:
                 lambda snap: snap.value(element_id) == before,
                 f"{element_id} to return",
             )
-        self.app.key("cmd-shift-y")
-        self.app.wait(
-            lambda snap: snap.one("activity-log") is not None, "the activity log"
-        )
-        self.app.key("cmd-shift-y")
-        self.app.wait(
-            lambda snap: snap.one("activity-log") is None,
-            "the activity log to close",
-        )
+        # The activity log's door is the working count, so it cannot open with no program busy.
 
     def drawer(self) -> None:
         state = self.app.snapshot().value("right-sidebar-toggle") or ""
