@@ -330,18 +330,20 @@ fn the_working_line_is_status_and_its_only_door(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "activity-log"));
 }
 
-// Twenty entries keep eight whole 28 pt rows and scroll the rest, instead of shrinking them.
+// Twenty finished programs keep eight whole 28 pt rows and scroll the rest, instead of shrinking
+// them. Each run's row is waited for before the next starts, so the test follows the end event
+// rather than racing twenty pty closes at once.
 #[cfg(unix)]
 #[gpui_kit::test]
 fn the_log_keeps_eight_rows_and_scrolls_the_rest(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    let busy = run_program(cx, &busy_program());
-    click(cx, window, &format!("thread-{}", busy.0));
-    open_log(cx, window);
-    for _ in 0..20 {
+    cx.dispatch_action(window, crate::kagan::ToggleActivityLog);
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "activity-log"));
+    for seq in 0..20 {
         run_program(cx, "sh -c 'exit 0'");
+        wait_until(cx, |cx| shows(cx, window, &format!("activity-row-{seq}")));
     }
-    wait_until(cx, |cx| bounds_of(cx, window, "activity-row-19").3 > 0.);
     for n in 0..20 {
         let (_, _, _, height) = bounds_of(cx, window, &format!("activity-row-{n}"));
         assert!((height - 28.).abs() < 0.5, "row {n} is {height} high");
@@ -905,6 +907,59 @@ fn the_activity_log_op_shows_and_hides_the_log(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "activity-log"));
     toggle(cx);
     wait_until(cx, |cx| !shows(cx, window, "activity-log"));
+}
+
+#[gpui_kit::test]
+fn the_key_opens_the_log_with_nothing_running(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    assert!(!shows(cx, window, "activity-strip"));
+    let before = crate::tests::kagan::focused_name(cx, window);
+
+    crate::tests::kagan::press_key(cx, window, "secondary-shift-y");
+    wait_until(cx, |cx| shows(cx, window, "activity-log"));
+    assert_eq!(
+        label(cx, window, "activity-empty"),
+        "Nothing has happened yet."
+    );
+    let (_, _, width, _) = bounds_of(cx, window, "activity-log");
+    assert!((width - 360.).abs() < 0.5, "the log is {width} wide");
+
+    // Opening takes the keyboard into the log, so Escape closes it from there.
+    crate::tests::kagan::press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "activity-log"));
+    assert!(
+        !shows(cx, window, "activity-strip"),
+        "the quiet foot outlived its log"
+    );
+    assert_eq!(crate::tests::kagan::focused_name(cx, window), before);
+
+    crate::tests::kagan::press_key(cx, window, "secondary-shift-y");
+    wait_until(cx, |cx| shows(cx, window, "activity-log"));
+    crate::tests::kagan::press_key(cx, window, "secondary-shift-y");
+    wait_until(cx, |cx| !shows(cx, window, "activity-log"));
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_log_stays_open_when_the_count_falls_to_zero(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let busy = run_program(cx, &busy_program());
+    click(cx, window, &format!("thread-{}", busy.0));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "activity-summary").as_deref() == Some("1 working")
+    });
+    cx.dispatch_action(window, crate::kagan::ToggleActivityLog);
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "activity-log"));
+
+    let stopped =
+        cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Stop { id: busy.clone() }), cx));
+    cx.foreground_executor().block_test(stopped).unwrap();
+    wait_until(cx, |cx| value_of(cx, window, "activity-summary").is_none());
+    assert!(
+        shows(cx, window, "activity-log"),
+        "the log closed under the person when the count fell to 0"
+    );
 }
 
 #[cfg(unix)]
