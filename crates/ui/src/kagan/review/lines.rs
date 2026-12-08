@@ -236,6 +236,7 @@ impl Kagan {
     ) -> AnyElement {
         let mut gutter = h_flex()
             .id(ElementId::Name(format!("comment-{side:?}-{number}").into()))
+            .relative()
             .w(GUTTER)
             .h(ROW_HEIGHT)
             .flex_shrink_0()
@@ -243,9 +244,18 @@ impl Kagan {
             .pr_2()
             .text_color(color.unwrap_or(cx.theme().muted_foreground))
             // The cursor's line is marked in the gutter alone: a 2-point ring on its right edge,
-            // never a box over the whole row.
+            // never a box over the whole row. It is a bar of its own because an added or removed
+            // row already spends the gutter's one border colour on its own tint.
             .when(marked, |gutter| {
-                gutter.border_r_2().border_color(cx.theme().ring)
+                gutter.child(
+                    div()
+                        .absolute()
+                        .right_0()
+                        .top_0()
+                        .bottom_0()
+                        .w(px(2.))
+                        .bg(cx.theme().ring),
+                )
             })
             .when_some(color, |gutter, color| {
                 gutter

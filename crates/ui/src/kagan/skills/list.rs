@@ -401,7 +401,7 @@ fn create_form(
             ),
             (
                 "Template",
-                div()
+                h_flex()
                     .flex_1()
                     .min_w_0()
                     .child(template_menu(page, window, cx))
@@ -438,6 +438,7 @@ fn field(
 // What the new skill is saved in, and why Project is off when it is.
 fn scope_row(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> AnyElement {
     v_flex()
+        .items_start()
         .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
         .child(scope_menu(page, window, cx))
         .when(page.project.is_none(), |column| {
@@ -447,7 +448,8 @@ fn scope_row(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> AnyEle
 }
 
 fn template_menu(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> impl IntoElement {
-    let label = format!("Template: {}", template_label(page.template));
+    let label = template_label(page.template);
+    let name = format!("Template: {label}");
     let current = page.template;
     let weak = cx.entity().downgrade();
     let focus = crate::kagan::tab_stop(window, cx, "skills-template-focus");
@@ -455,7 +457,7 @@ fn template_menu(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> im
         "skills-template",
         Facts {
             focus: Some(focus.clone()),
-            ..Facts::button(label.clone())
+            ..Facts::button(name)
         },
         Button::new("skills-template-button")
             .small()
@@ -484,13 +486,11 @@ fn scope_menu(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> impl 
     } else {
         Save::Yours
     };
-    let label = format!(
-        "Save in: {}",
-        match current {
-            Save::Yours => "Yours",
-            Save::Project => "Project",
-        }
-    );
+    let label = match current {
+        Save::Yours => "Yours",
+        Save::Project => "Project",
+    };
+    let name = format!("Save in: {label}");
     let has_project = page.project.is_some();
     let weak = cx.entity().downgrade();
     let focus = crate::kagan::tab_stop(window, cx, "skills-scope-focus");
@@ -498,7 +498,7 @@ fn scope_menu(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> impl 
         "skills-scope",
         Facts {
             focus: Some(focus.clone()),
-            ..Facts::button(label.clone())
+            ..Facts::button(name)
         },
         Button::new("skills-scope-button")
             .small()
