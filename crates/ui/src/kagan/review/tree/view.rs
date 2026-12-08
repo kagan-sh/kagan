@@ -12,7 +12,6 @@ use gpui_kit::{
 };
 use kg_domain::{DiffFile, DiffStatus};
 
-use crate::kagan::controls::Selected;
 use crate::theme;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -195,18 +194,37 @@ impl Kagan {
                             ),
                     )
                     .child({
-                        let mode_focus =
-                            crate::kagan::focus_group(window, cx, "review-tree-mode-focus");
-                        div().flex_none().child(
-                            crate::kagan::controls::segments(cx)
-                                .ui_report_as(Facts {
-                                    role: gpui_kit::Role::RadioGroup,
-                                    focus: Some(mode_focus),
-                                    ..Facts::button("File list")
-                                })
-                                .child(Self::review_tree_toggle(review.tree, true, cx))
-                                .child(Self::review_tree_toggle(review.tree, false, cx)),
-                        )
+                        let kagan = cx.entity();
+                        let mut group =
+                            crate::design::Segmented::new("review-tree-mode", "File list");
+                        for target in [true, false] {
+                            let label = if target { "Tree" } else { "Path" };
+                            let id = if target { "review-tree" } else { "review-path" };
+                            let icon = if target {
+                                gpui_kit::assets::IconName::ListTree
+                            } else {
+                                gpui_kit::assets::IconName::List
+                            };
+                            let kagan = kagan.clone();
+                            group = group.segment(
+                                crate::design::Segment::new(
+                                    id,
+                                    label,
+                                    review.tree == target,
+                                    move |_, window, cx| {
+                                        kagan.update(cx, |this, cx| {
+                                            if let Some(review) = this.screen.review_mut() {
+                                                review.tree = target;
+                                            }
+                                            this.focus_review(window, cx);
+                                            cx.notify();
+                                        });
+                                    },
+                                )
+                                .icon(icon),
+                            );
+                        }
+                        div().flex_none().child(group.render(window, cx))
                     }),
             )
             .child(Self::tree_list(rows, &order, &query, files.is_empty(), cx))
@@ -266,38 +284,6 @@ impl Kagan {
                 this.tree_key(&row.path, &order, key, window, cx);
             }
         })
-    }
-
-    fn review_tree_toggle(tree: bool, target: bool, cx: &mut Context<Self>) -> AnyElement {
-        let label = if target { "Tree" } else { "Path" };
-        let id = if target { "review-tree" } else { "review-path" };
-        let chosen = tree == target;
-        crate::kagan::controls::control(
-            id,
-            Facts {
-                selected: Some(chosen),
-                ..Facts::button(label)
-            },
-            crate::kagan::controls::segment(
-                ElementId::Name(format!("button-{id}").into()),
-                if chosen { Selected::Yes } else { Selected::No },
-                cx,
-            )
-            .icon(if target {
-                gpui_kit::assets::IconName::ListTree
-            } else {
-                gpui_kit::assets::IconName::List
-            })
-            .tooltip(label)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                if let Some(review) = this.screen.review_mut() {
-                    review.tree = target;
-                }
-                this.focus_review(window, cx);
-                cx.notify();
-            })),
-        )
-        .into_any_element()
     }
 
     fn tree_rows(

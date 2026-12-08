@@ -1,5 +1,6 @@
 //! A `prototype` fence in a reply: a live page, inert, drawn where the fence sits.
 
+use base64::Engine as _;
 use gpui_kit::base::text::{MarkdownNode, MarkdownParseContext, markdown_ast};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -241,10 +242,18 @@ fn document(theme: &str, page: &str) -> String {
     format!("{before}{head}{after}")
 }
 
-// The view opens on `about:blank`, and the HTML string kagan gives it is the page that loads
-// there. Every later navigation is refused, so a link or a form cannot take the frame elsewhere.
-fn is_own_load(target: &str) -> bool {
-    target == "about:blank"
+// Each engine names the document kagan gives the view differently: WebKit loads it at
+// `about:blank`, and WebView2 at a `data:` URL holding that same HTML. Allow only those two,
+// and refuse every later navigation, so a link or a form cannot take the frame elsewhere.
+fn is_own_load(target: &str, document: &str) -> bool {
+    target == "about:blank" || target == data_url(document)
+}
+
+fn data_url(document: &str) -> String {
+    format!(
+        "data:text/html;charset=utf-8;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(document)
+    )
 }
 
 // Where kagan's head entries go: past a page's own comments, doctype or `<html>` tag, which
@@ -605,11 +614,12 @@ fn build(
     cx: &mut App,
 ) -> (Option<Entity<gpui_webview::WebView>>, Option<String>) {
     let html = document.to_owned();
+    let own = html.clone();
     match crate::web_page::open_view(window, cx, move |builder| {
         builder
             .with_transparent(true)
             .with_html(html)
-            .with_navigation_handler(|target| is_own_load(&target))
+            .with_navigation_handler(move |target| is_own_load(&target, &own))
             .with_file_dialog(false)
             .with_drag_drop_handler(|_| true)
     }) {

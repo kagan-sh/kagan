@@ -108,7 +108,7 @@ impl Kagan {
 }
 
 impl Kagan {
-    // Every tab the row draws, in its order, with the name it goes by. The `»` menu reads this,
+    // Every tab the row draws, in its order, with the name it goes by. The `+N` menu reads this,
     // so a tab that the strip cannot fit keeps its whole label.
     pub(in crate::kagan) fn right_tab_titles(&self, cx: &App) -> Vec<(Tab, String)> {
         let mut tabs = Vec::new();

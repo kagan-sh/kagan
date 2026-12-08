@@ -1,0 +1,251 @@
+//! One field: a label, a frame with one hairline, and one line under it. The input inside draws no
+//! border of its own, so the frame owns the rest and the focus ring and never doubles it.
+
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, ElementId, Entity, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px,
+};
+
+use super::{SpaceStep, TypeScale as _, fixed, space};
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
+
+/// The label column of the inline form.
+pub(crate) const FORM_LABEL: f32 = 80.;
+
+// The one line under a field: what it takes, or what is wrong with it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum FieldNote {
+    Help(SharedString),
+    Error(SharedString),
+}
+
+impl FieldNote {
+    fn text(&self) -> &str {
+        match self {
+            Self::Help(text) | Self::Error(text) => text,
+        }
+    }
+
+    fn is_error(&self) -> bool {
+        matches!(self, Self::Error(_))
+    }
+}
+
+/// A labelled field: label at body size, frame at the one radius, note at caption size.
+///
+/// The body must draw no border of its own (`Input::bordered(false)`), so the frame is the only
+/// hairline and the focus ring paints outside it without moving the text.
+pub(crate) struct Field {
+    id: SharedString,
+    label: Option<SharedString>,
+    note: Option<FieldNote>,
+    focused: bool,
+    facts: Option<Facts>,
+}
+
+impl Field {
+    pub(crate) fn new(id: impl Into<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            label: None,
+            note: None,
+            focused: false,
+            facts: None,
+        }
+    }
+
+    pub(crate) fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    pub(crate) fn note(mut self, note: FieldNote) -> Self {
+        self.note = Some(note);
+        self
+    }
+
+    pub(crate) fn focused(mut self, focused: bool) -> Self {
+        self.focused = focused;
+        self
+    }
+
+    pub(crate) fn facts(mut self, facts: Facts) -> Self {
+        self.facts = Some(facts);
+        self
+    }
+
+    /// The field's column: its label, its frame around `body`, and its note.
+    pub(crate) fn render(self, body: impl IntoElement, cx: &App) -> AnyElement {
+        let label = self.label.map(|label| {
+            div()
+                .id(ElementId::Name(format!("{}-label", self.id).into()))
+                .ui_container()
+                .type_body(cx)
+                .text_color(cx.theme().foreground)
+                .child(label)
+        });
+        let note = self.note.map(|note| {
+            let color = if note.is_error() {
+                cx.theme().danger
+            } else {
+                cx.theme().muted_foreground
+            };
+            let text = SharedString::from(note.text());
+            div()
+                .id(ElementId::Name(format!("{}-note", self.id).into()))
+                .ui_observe_as(Facts::label(text.clone(), text.clone()))
+                .type_caption(cx)
+                .text_color(color)
+                .child(text)
+        });
+        let ring = cx.theme().ring;
+        let radius = cx.theme().radius;
+        // The frame is drawn over the body, so its hairline never adds to the control's height:
+        // every field is the form's 32, and focus never reflows the text by a pixel.
+        let frame = div()
+            .id(ElementId::Name(self.id.clone()))
+            .relative()
+            .w_full()
+            .rounded(radius)
+            .child(body)
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .rounded(radius)
+                    .when(self.focused, gpui_kit::Styled::border_2)
+                    .when(!self.focused, gpui_kit::Styled::border_1)
+                    .border_color(if self.focused {
+                        ring
+                    } else {
+                        cx.theme().border
+                    }),
+            );
+        let frame = match self.facts {
+            Some(facts) => frame.ui_observe_as(facts).into_any_element(),
+            None => frame.into_any_element(),
+        };
+        v_flex()
+            .w_full()
+            .gap(px(space(SpaceStep::Sm, cx)))
+            .children(label)
+            .child(frame)
+            .children(note)
+            .into_any_element()
+    }
+}
+
+/// A search field: the one field, a magnifier, and a 24-point slot that clears the text.
+///
+/// Escape that clears and then closes belongs to the layer the field sits in, because only that
+/// layer knows what closing means.
+pub(crate) fn search_field(
+    id: &str,
+    name: impl Into<SharedString>,
+    state: &Entity<InputState>,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let focused = state.focus_handle(cx).is_focused(window);
+    let muted = cx.theme().muted_foreground;
+    let clear = (!state.read(cx).value().is_empty()).then(|| clear_control(id, state, muted, cx));
+    let mut input = Input::new(state)
+        .id(ElementId::Name(format!("{id}-input").into()))
+        .bordered(false)
+        .focus_ring(false)
+        .text_size(px(crate::theme::type_body(cx)))
+        .min_h(px(fixed::FORM_CONTROL_HEIGHT))
+        .prefix(
+            Icon::new(gpui_kit::assets::IconName::Search)
+                .with_size(px(16.))
+                .text_color(muted),
+        );
+    if let Some(clear) = clear {
+        input = input.suffix(clear);
+    }
+    Field::new(id)
+        .facts(Facts::input(name, state, cx))
+        .focused(focused)
+        .render(input, cx)
+}
+
+fn clear_control(
+    id: &str,
+    state: &Entity<InputState>,
+    muted: gpui_kit::Hsla,
+    cx: &App,
+) -> AnyElement {
+    let focus = state.focus_handle(cx);
+    let state = state.clone();
+    h_flex()
+        .id(ElementId::Name(format!("{id}-clear").into()))
+        .ui_observe_as(Facts::button("Clear search"))
+        .h(px(fixed::FORM_CONTROL_HEIGHT))
+        .w(px(24.))
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .rounded(cx.theme().radius)
+        .cursor_pointer()
+        .hover(|clear| clear.bg(cx.theme().muted))
+        .child(
+            Icon::new(gpui_kit::assets::IconName::X)
+                .with_size(px(16.))
+                .text_color(muted),
+        )
+        .on_click(move |_, window, cx| {
+            state.update(cx, |state, cx| state.set_value("", window, cx));
+            window.focus(&focus, cx);
+        })
+        .into_any_element()
+}
+
+/// The shared inline form: a label column, a field per row, and the form's own actions at the
+/// right end of its footer.
+pub(crate) fn inline_form(
+    id: &str,
+    rows: Vec<(&'static str, AnyElement)>,
+    actions: Vec<AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    let label_width = FORM_LABEL;
+    let rows = rows.into_iter().map(|(label, field)| {
+        h_flex()
+            .w_full()
+            .items_start()
+            .gap(px(space(SpaceStep::Lg, cx)))
+            .child(
+                div()
+                    .w(px(label_width))
+                    .flex_shrink_0()
+                    .pt(px(space(SpaceStep::Xs, cx)))
+                    .type_body(cx)
+                    .text_color(cx.theme().foreground)
+                    .child(label),
+            )
+            .child(div().flex_1().min_w_0().child(field))
+    });
+    v_flex()
+        .id(ElementId::Name(id.into()))
+        .ui_container()
+        .w_full()
+        .gap(px(space(SpaceStep::Md, cx)))
+        .children(rows)
+        .child(
+            h_flex()
+                .w_full()
+                .justify_end()
+                .gap(px(space(SpaceStep::Sm, cx)))
+                .children(actions),
+        )
+        .into_any_element()
+}

@@ -66,7 +66,7 @@ fn has_keys(
     .unwrap()
 }
 
-// A tab that does not fit is not drawn at all; it moves whole into the `»` list.
+// A tab that does not fit is not drawn at all; it moves whole into the `+N` list.
 #[gpui_kit::test]
 fn a_tab_that_does_not_fit_moves_whole_into_the_all_tabs_menu(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
@@ -289,11 +289,9 @@ fn the_page_shows_only_while_the_browser_tab_is_drawn(cx: &mut TestAppContext) {
     };
     add(cx, window, "right-add-browser");
     assert!(drawn(cx));
-    click(cx, window, "right-tab-all");
-    click(cx, window, "right-tab-all-changes");
+    click(cx, window, "changes");
     assert!(!drawn(cx));
-    click(cx, window, "right-tab-all");
-    click(cx, window, "right-tab-all-browser");
+    click(cx, window, "right-tab-browser");
     assert!(drawn(cx));
     click(cx, window, "right-sidebar-toggle");
     assert!(!drawn(cx));
@@ -334,7 +332,7 @@ fn closing_the_browser_or_leaving_the_thread_drops_its_page(cx: &mut TestAppCont
     assert_eq!(address(cx), "");
 }
 
-// At 320 points the row cannot hold five tabs, so the `»` menu names every one of them.
+// At 320 points the row cannot hold five tabs, so the `+N` menu names every one of them.
 #[gpui_kit::test]
 fn every_tab_is_reachable_through_the_all_tabs_menu(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
@@ -367,5 +365,18 @@ fn every_tab_is_reachable_through_the_all_tabs_menu(cx: &mut TestAppContext) {
         present(cx, window, "right-tab-terminal-2"),
         "the chosen tab is always drawn"
     );
-    assert!(!present(cx, window, "changes"));
+    let drawn = [
+        "changes",
+        "details",
+        "right-tab-browser",
+        "right-tab-terminal-1",
+        "right-tab-terminal-2",
+    ]
+    .into_iter()
+    .filter(|id| present(cx, window, id))
+    .count();
+    assert!(
+        drawn < 5,
+        "the row drew every tab, so the `+N` gate is lying"
+    );
 }

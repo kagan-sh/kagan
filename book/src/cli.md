@@ -3133,7 +3133,7 @@ Commands:
   focus-terminal               Focus the shown thread's terminal
   toggle-review-wrap           Toggle wrapping in the open diff review
   toggle-review-split          Toggle side by side in the open diff review
-  toggle-activity-log          Show or hide the activity log at the bottom of the window
+  toggle-activity-log          Show or hide the activity log above the list's foot
   command-list                 Open the command list
   shortcut-sheet               Show every shortcut with its key, read-only
   search-threads               Open the command list on thread search
@@ -3352,7 +3352,7 @@ Options:
 ## `kg window toggle-activity-log`
 
 ```text
-Show or hide the activity log at the bottom of the window
+Show or hide the activity log above the list's foot
 
 Usage: kg window toggle-activity-log
 

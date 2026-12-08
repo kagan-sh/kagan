@@ -1,13 +1,16 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::InputState;
-use gpui_kit::component::v_flex;
+use gpui_kit::component::FocusableExt as _;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::{
     AnyElement, Context, Entity, EventEmitter, FocusHandle, Focusable as _, IntoElement,
-    ParentElement as _, ScrollHandle, SharedString, Styled as _, Subscription, Task, Window,
+    ScrollHandle, SharedString, Styled as _, Subscription, Task, Window, px,
 };
 use kg_domain::{Program, split_program};
 
 use super::{CloseCustomCommand, RetryPrograms};
+use crate::kagan::controls::{CONTROL_HEIGHT, control, dispatch};
+use crate::ui_registry::Facts;
 
 pub(crate) const CONTEXT: &str = "ProgramPicker";
 // The card grid alone takes Enter: a focused button under it keeps its own Enter.
@@ -47,6 +50,8 @@ enum Programs {
 
 // The cards in a row, when the grid is at its widest. A narrower form draws two.
 const COLUMNS: u16 = 3;
+// The cards the grid shows before it offers the rest.
+pub(super) const VISIBLE_CARDS: usize = 6;
 // Under this much form width, three cards a row are too narrow.
 const TWO_COLUMN_WIDTH: f32 = 600.;
 
@@ -125,6 +130,8 @@ pub(crate) struct Picker {
     // A save or rename is in flight. A second submit meanwhile is ignored, so Enter twice cannot
     // rename the same program twice.
     saving: bool,
+    // The grid shows every card instead of the first six, until the screen is opened again.
+    expanded: bool,
 }
 
 impl EventEmitter<Start> for Picker {}
@@ -133,28 +140,51 @@ impl EventEmitter<Close> for Picker {}
 mod list;
 pub(crate) mod mark;
 
-use list::{Field, custom_command, custom_field};
+use list::{Field, custom_command};
 mod render;
 pub(crate) mod saved;
 mod state;
 impl Picker {
     fn render_custom(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
-        let focused = |input: &Entity<InputState>| input.focus_handle(cx).is_focused(window);
-        if self.editing.is_some() {
-            return v_flex()
-                .gap_2()
-                .child(custom_field(
-                    "custom-name",
-                    "Name",
-                    &self.name,
-                    None,
-                    muted,
-                    focused(&self.name),
+        let field = |id: &'static str,
+                     label: &'static str,
+                     input: &Entity<InputState>,
+                     note: Option<crate::design::FieldNote>| {
+            let mut field = crate::design::Field::new(id)
+                .facts(Facts::input(label, input, cx))
+                .focused(input.focus_handle(cx).is_focused(window));
+            if let Some(note) = note {
+                field = field.note(note);
+            }
+            (
+                label,
+                field.render(
+                    Input::new(input)
+                        .bordered(false)
+                        .focus_ring(false)
+                        .text_size(px(crate::theme::type_body(cx)))
+                        .min_h(px(CONTROL_HEIGHT)),
                     cx,
-                ))
-                .child(saved::save_control(true))
-                .into_any_element();
+                ),
+            )
+        };
+        let cancel = control(
+            "custom-cancel",
+            Facts::button("Cancel"),
+            Button::new("custom-cancel-button")
+                .small()
+                .ghost()
+                .label("Cancel")
+                .on_click(dispatch(crate::kagan::CloseCustomCommand)),
+        )
+        .into_any_element();
+        if self.editing.is_some() {
+            return crate::design::inline_form(
+                "custom-form",
+                vec![field("custom-name", "Name", &self.name, None)],
+                vec![cancel, saved::save_control(true).into_any_element()],
+                cx,
+            );
         }
         let (program_note, arguments_note) = match custom_command(
             self.program.read(cx).value().trim(),
@@ -169,41 +199,29 @@ impl Picker {
                         if count == 1 { "argument" } else { "arguments" }
                     ),
                 };
-                (None, Some(("custom-preview", preview)))
+                (None, Some(crate::design::FieldNote::Help(preview.into())))
             }
-            Err((Field::Program, message)) => (Some(("program-feedback", message)), None),
-            Err((Field::Arguments, message)) => (None, Some(("arguments-feedback", message))),
+            Err((Field::Program, message)) => {
+                (Some(crate::design::FieldNote::Error(message.into())), None)
+            }
+            Err((Field::Arguments, message)) => {
+                (None, Some(crate::design::FieldNote::Error(message.into())))
+            }
         };
-        v_flex()
-            .gap_2()
-            .child(custom_field(
-                "custom-program",
-                "Program",
-                &self.program,
-                program_note,
-                muted,
-                focused(&self.program),
-                cx,
-            ))
-            .child(custom_field(
-                "custom-arguments",
-                "Arguments",
-                &self.arguments,
-                arguments_note,
-                muted,
-                focused(&self.arguments),
-                cx,
-            ))
-            .child(custom_field(
-                "custom-name",
-                "Name",
-                &self.name,
-                None,
-                muted,
-                focused(&self.name),
-                cx,
-            ))
-            .child(saved::save_control(false))
-            .into_any_element()
+        crate::design::inline_form(
+            "custom-form",
+            vec![
+                field("custom-program", "Program", &self.program, program_note),
+                field(
+                    "custom-arguments",
+                    "Arguments",
+                    &self.arguments,
+                    arguments_note,
+                ),
+                field("custom-name", "Name", &self.name, None),
+            ],
+            vec![cancel, saved::save_control(false).into_any_element()],
+            cx,
+        )
     }
 }

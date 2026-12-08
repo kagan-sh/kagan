@@ -1,17 +1,4 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::FocusableExt as _;
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::v_flex;
-use gpui_kit::{
-    App, Entity, Focusable as _, Hsla, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Styled as _, div,
-};
 use kg_domain::{Program, split_program};
-
-use crate::kagan::controls::hint;
-use crate::theme::TypeScale as _;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
 
 pub(super) enum Field {
     Program,
@@ -60,50 +47,18 @@ pub(super) fn custom_command(program: &str, arguments: &str) -> Result<String, (
     Ok(command)
 }
 
-pub(super) fn custom_field(
-    id: &'static str,
-    title: &'static str,
-    input: &Entity<InputState>,
-    note: Option<(&'static str, String)>,
-    muted: Hsla,
-    focused: bool,
-    cx: &App,
-) -> impl IntoElement {
-    let focus = input.focus_handle(cx);
-    div()
-        .id(id)
-        .w_full()
-        .ui_observe_as(Facts::input(title, input, cx))
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            window.focus(&focus, cx);
-        })
-        .child(
-            v_flex()
-                .w_full()
-                .gap_2()
-                .child(div().type_caption(cx).text_color(muted).child(title))
-                .child(
-                    Input::new(input)
-                        .focus_ring(false)
-                        .border_color(focus_border(focused, cx))
-                        .text_size(gpui_kit::px(crate::theme::type_body(cx))),
-                )
-                .children(note.map(|(id, text)| hint(id, text, muted, cx))),
-        )
-}
-
 // The number alone: the first word that starts with a digit, without a build suffix or the
 // punctuation after it, so `codex-cli 0.16.0` shows `0.16.0` and `GitHub Copilot 1.0.10.` shows
-// `1.0.10`. The full first line is the tooltip.
+// `1.0.10`. The full first line is the tooltip. An agent with no readable version draws no line.
 pub(super) struct Version {
-    pub(super) shown: String,
+    pub(super) shown: Option<String>,
     pub(super) full: Option<String>,
 }
 
 pub(super) fn version_of(program: &Program) -> Version {
     if !program.installed() {
         return Version {
-            shown: "Not installed".to_owned(),
+            shown: Some("Not installed".to_owned()),
             full: None,
         };
     }
@@ -131,25 +86,8 @@ pub(super) fn version_of(program: &Program) -> Version {
         .next()
         .unwrap_or_default()
         .trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
-    // An agent whose version cannot be read still says so, so a blank line does not read as a
-    // failed load.
-    let shown = if number.is_empty() {
-        "version unknown".to_owned()
-    } else {
-        number.to_owned()
-    };
     Version {
-        shown,
+        shown: (!number.is_empty()).then(|| number.to_owned()),
         full: (!line.is_empty()).then(|| line.to_owned()),
-    }
-}
-
-// The focused field's border is the focus token; an unfocused one keeps the input border. The
-// input's own outer ring is off, so the focus is one ring inside the field's bounds.
-pub(super) fn focus_border(focused: bool, cx: &App) -> Hsla {
-    if focused {
-        cx.theme().ring
-    } else {
-        cx.theme().input
     }
 }

@@ -1,18 +1,17 @@
-use crate::theme::TypeScale as _;
+use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, AnyElement, App, Context, IntoElement, ParentElement as _, Role, SharedString,
-    Styled as _, Window, div, px,
+    AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
+    div, px,
 };
 use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
 
 use super::{BranchPick, Branches, Reuse, StartFolder, base_label};
-use crate::kagan::controls::{CONTROL_HEIGHT, SEGMENT_WIDTH, Selected, control, dispatch, hint};
+use crate::kagan::controls::{CONTROL_HEIGHT, control, dispatch, hint};
 use crate::kagan::{Kagan, RetryBranches, UseProjectFolder, UseWorktreeFolder};
 use crate::ui_registry::Facts;
 use kg_domain::{BranchList, ProjectKind};
@@ -54,11 +53,23 @@ pub(crate) fn short_path(shown: &str) -> String {
     let keep = &parts[parts.len() - 3..];
     format!("…{sep}{}", keep.join(&joiner))
 }
+
+// The field's own name, drawn even while the branches are still being read.
+fn runs_in_caption(cx: &App) -> AnyElement {
+    div()
+        .id("folder-caption")
+        .ui_container()
+        .type_caption(cx)
+        .text_color(cx.theme().muted_foreground)
+        .aria_label("Runs in")
+        .child("Runs in")
+        .into_any_element()
+}
 impl Kagan {
     pub(super) fn render_folder(
         &self,
         kind: ProjectKind,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
@@ -69,7 +80,14 @@ impl Kagan {
             return hint("folder", "Runs in your Personal folder.", muted, cx);
         }
         let branches = match &self.start.branches {
-            Branches::Loading => return hint("folder", "Checking the folder…", muted, cx),
+            Branches::Loading => {
+                return v_flex()
+                    .gap(px(space(SpaceStep::Sm, cx)))
+                    .items_start()
+                    .child(runs_in_caption(cx))
+                    .child(hint("folder", "Checking the folder…", muted, cx))
+                    .into_any_element();
+            }
             Branches::Failed(message) => {
                 return v_flex()
                     .gap_2()
@@ -119,15 +137,7 @@ impl Kagan {
         v_flex()
             .gap_2()
             .items_start()
-            .child(
-                div()
-                    .id("folder-caption")
-                    .ui_container()
-                    .type_caption(cx)
-                    .text_color(muted)
-                    .aria_label("Runs in")
-                    .child("Runs in"),
-            )
+            .child(runs_in_caption(cx))
             .child(self.folder_toggles(chosen, window, cx))
             .child(self.branch_control(branches, cx))
             .child(where_hint)
@@ -184,104 +194,47 @@ impl Kagan {
             .into_any_element()
     }
 
-    // The two segments are one row. The row takes the ring when either segment has keyboard focus.
+    // The two segments are one row, drawn by the shared segmented choice.
     pub(super) fn folder_toggles(
         &self,
         chosen: Option<StartFolder>,
-        window: &Window,
-        cx: &App,
+        window: &mut Window,
+        cx: &mut App,
     ) -> AnyElement {
         let starting = self.start.starting;
-        let focus = self.start.segments_focus.clone();
-        let muted = cx.theme().muted_foreground;
         // The Project folder half names the branch the agent will write to.
         let branch = match &self.start.branches {
             Branches::Loaded(list) => list.current.clone().map(SharedString::from),
             Branches::Loading | Branches::Failed(_) => None,
         };
-        // Keyboard only, as GPUI's focus_visible: a mouse click moves focus but draws no ring.
-        let focused = window.last_input_was_keyboard()
-            && focus
-                .as_ref()
-                .is_some_and(|focus| focus.contains_focused(window, cx));
-        let toggle = |id: &'static str,
-                      button: &'static str,
-                      label: &'static str,
-                      detail: Option<SharedString>,
-                      folder: StartFolder,
-                      action: Box<dyn Action>| {
-            let on = chosen == Some(folder);
-            let selected = if on { Selected::Yes } else { Selected::No };
-            let name: SharedString = match &detail {
-                Some(detail) => format!("{label} · {detail}").into(),
-                None => label.into(),
-            };
-            crate::kagan::controls::segment(button, selected, cx)
-                .type_body(cx)
-                .h_full()
-                .min_w(px(SEGMENT_WIDTH))
-                .flex_1()
-                .disabled(starting)
-                .tooltip(name.clone())
-                .child(control(
-                    id,
-                    Facts {
-                        role: Role::RadioButton,
-                        disabled: starting,
-                        selected: Some(on),
-                        ..Facts::button(name)
-                    },
-                    h_flex()
-                        .w_full()
-                        .min_w_0()
-                        .items_center()
-                        .justify_center()
-                        .gap_1()
-                        .child(div().flex_shrink_0().type_body(cx).child(label))
-                        .children(detail.map(|detail| {
-                            div()
-                                .min_w_0()
-                                .text_ellipsis()
-                                .type_caption(cx)
-                                .text_color(muted)
-                                .child(format!("· {detail}"))
-                        })),
-                ))
-                .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+        let project = crate::design::Segment::new(
+            "folder-project",
+            "Project folder",
+            chosen == Some(StartFolder::Project),
+            move |_, window, cx| {
+                window.dispatch_action(Box::new(UseProjectFolder), cx);
+            },
+        )
+        .disabled(starting);
+        let project = match branch {
+            Some(branch) => project.detail(branch),
+            None => project,
         };
-        let row = crate::kagan::controls::segments(cx)
-            .id("folder-segments")
-            .w_full()
-            .h(px(CONTROL_HEIGHT))
-            .when_some(focus.clone(), |row, focus| {
-                row.track_focus(&focus).tab_stop(false)
-            })
-            .when(focused, |row| row.border_color(cx.theme().ring))
-            .child(toggle(
-                "folder-project",
-                "folder-project-button",
-                "Project folder",
-                branch,
-                StartFolder::Project,
-                Box::new(UseProjectFolder),
-            ))
-            .child(toggle(
-                "folder-worktree",
-                "folder-worktree-button",
-                "New worktree",
-                None,
-                StartFolder::Worktree,
-                Box::new(UseWorktreeFolder),
-            ));
-        match focus {
-            Some(focus) => row
-                .ui_report_as(Facts {
-                    role: Role::RadioGroup,
-                    focus: Some(focus),
-                    ..Facts::button("Runs in")
-                })
-                .into_any_element(),
-            None => row.into_any_element(),
-        }
+        crate::design::Segmented::new("folder-segments", "Runs in")
+            .full_width()
+            .height(CONTROL_HEIGHT)
+            .segment(project)
+            .segment(
+                crate::design::Segment::new(
+                    "folder-worktree",
+                    "New worktree",
+                    chosen == Some(StartFolder::Worktree),
+                    move |_, window, cx| {
+                        window.dispatch_action(Box::new(UseWorktreeFolder), cx);
+                    },
+                )
+                .disabled(starting),
+            )
+            .render(window, cx)
     }
 }

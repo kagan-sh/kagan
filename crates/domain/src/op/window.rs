@@ -39,7 +39,7 @@ pub enum WindowOp {
     ToggleReviewWrap,
     /// Toggle side by side in the open diff review
     ToggleReviewSplit,
-    /// Show or hide the activity log at the bottom of the window
+    /// Show or hide the activity log above the list's foot
     ToggleActivityLog,
     /// Open the command list
     CommandList,

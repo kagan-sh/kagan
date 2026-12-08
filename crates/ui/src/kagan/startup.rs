@@ -104,6 +104,7 @@ impl Kagan {
             focus_row_on_paint: None,
             return_row: None,
             focus_panel_on_paint: None,
+            focus_card_on_paint: None,
             focus_walk: None,
         };
         this.started(window, cx);
@@ -284,7 +285,8 @@ fn listen(
                 }
                 WorkspaceEvent::Finished(id) => this.waited(id, window, cx),
                 WorkspaceEvent::AutomationPaused(name, reason) => {
-                    this.activity.automation_paused(name, reason);
+                    this.activity
+                        .automation_paused(name, reason, super::activity::now());
                 }
                 WorkspaceEvent::Open
                 | WorkspaceEvent::Settings

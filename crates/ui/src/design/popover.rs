@@ -14,6 +14,8 @@ use super::{SpaceStep, palette_tokens, space, token_color};
 pub(crate) const NARROW: f32 = 320.;
 /// The model list, which needs room for a name and its description.
 pub(crate) const MODEL: f32 = 480.;
+/// The activity log: a mark, a thread title, what happened, and how long ago.
+pub(crate) const LOG: f32 = 360.;
 
 /// How wide a menu opens: its own width, or the composer's column.
 #[derive(Clone, Copy)]

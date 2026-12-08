@@ -33,6 +33,10 @@ pub(crate) mod fixed {
     pub(crate) const SCROLL_THUMB_HOVER: f32 = 3.;
     /// A field or a button in a form.
     pub(crate) const FORM_CONTROL_HEIGHT: f32 = 32.;
+    /// One state mark's slot in a row.
+    pub(crate) const MARK_SLOT: f32 = 16.;
+    /// The narrowest a theme tile may be before the grid wraps: four fit the settings row.
+    pub(crate) const TILE_MIN: f32 = 140.;
     /// A settings row's number field, such as the days an archived thread is kept.
     pub(crate) const NUMBER_FIELD: f32 = 48.;
     /// An empty column's mark.

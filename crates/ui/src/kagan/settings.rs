@@ -1,5 +1,5 @@
 use crate::design::{PageClose, PageHeader};
-use crate::theme::{SpaceStep, space};
+use crate::theme::{SpaceStep, TypeScale as _, space};
 
 mod appearance;
 mod command;
@@ -29,7 +29,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{SelectEvent, SelectState};
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
     IntoElement, KeyBinding, ParentElement as _, ScrollHandle, SharedString,
@@ -57,6 +57,7 @@ actions!(
     settings,
     [
         CloseSettings,
+        EscapeSettings,
         ActivateItem,
         NextItem,
         PreviousItem,
@@ -73,7 +74,7 @@ const CONTEXT_SECTIONS: &str = "SettingsSections";
 
 pub(crate) fn bindings() -> Vec<KeyBinding> {
     vec![
-        KeyBinding::new("escape", CloseSettings, Some(CONTEXT)),
+        KeyBinding::new("escape", EscapeSettings, Some(CONTEXT)),
         KeyBinding::new("enter", ActivateItem, Some(ITEM)),
         KeyBinding::new("space", ActivateItem, Some(ITEM)),
         KeyBinding::new("down", NextItem, Some(ITEM)),
@@ -477,7 +478,17 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
                 .into_any_element(),
         );
     }
-    let section = nav::shown(&kagan.settings.section, cx);
+    let section = nav::preview(kagan, &entries, cx);
+    items.push(
+        div()
+            .id("settings-section-heading")
+            .ui_container()
+            .type_body(cx)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_color(cx.theme().foreground)
+            .child(nav::label_of(&section, cx))
+            .into_any_element(),
+    );
     items.extend(
         groups
             .into_iter()

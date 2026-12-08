@@ -51,6 +51,121 @@ fn the_chosen_theme_tile_is_a_quiet_choice(cx: &mut TestAppContext) {
     );
 }
 
+// The tiles fill the row: four share the first row at this width, and a fifth wraps to the first
+// tile's spine; every tile is 72 high and the same width.
+// The two theme doors sit on the Theme row's title line, at its right, above the notice and grid.
+#[gpui_kit::test]
+fn the_theme_doors_sit_on_the_title_line(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-appearance");
+    let title = bounds_of(cx, window, "setting-row-theme-title");
+    let new = bounds_of(cx, window, "theme-new");
+    let folder = bounds_of(cx, window, "theme-folder");
+    let grid = bounds_of(cx, window, "theme-fjord");
+    let y = |b: &gpui_kit::Bounds<gpui_kit::Pixels>| f32::from(b.origin.y);
+    assert!(
+        (y(&new) - y(&title)).abs() < 8.,
+        "New theme sits on the title line"
+    );
+    assert!((y(&folder) - y(&new)).abs() < 0.5);
+    assert!(
+        y(&new) + f32::from(new.size.height) <= y(&grid),
+        "the doors sit above the grid"
+    );
+    assert!(
+        f32::from(folder.origin.x + folder.size.width)
+            >= f32::from(title.origin.x + title.size.width) - 1.,
+        "the doors end on the row's right edge"
+    );
+}
+
+// A long theme name is one line with an ellipsis inside its tile; the whole name stays in its
+// accessible name and tooltip.
+#[gpui_kit::test]
+fn a_long_theme_name_keeps_one_line_inside_its_tile(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let path = data.path().join("themes");
+    std::fs::create_dir_all(&path).unwrap();
+    let name = "Quiet Morning by the Window";
+    std::fs::write(
+        path.join("long.json"),
+        TIDE.replace("\"Tide\"", &format!("\"{name}\"")),
+    )
+    .unwrap();
+    cx.executor().advance_clock(Duration::from_millis(500));
+    cx.run_until_parked();
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-appearance");
+    let tile = bounds_of(cx, window, "theme-long");
+    let label = bounds_of(cx, window, "theme-name-long");
+    assert!((f32::from(tile.size.height) - 72.).abs() < 0.5);
+    assert!(
+        f32::from(label.size.height) < 20.,
+        "the name wrapped out of its tile"
+    );
+    assert!(
+        f32::from(label.origin.y) + f32::from(label.size.height)
+            <= f32::from(tile.origin.y) + f32::from(tile.size.height),
+        "the name sits inside the tile"
+    );
+    assert!(
+        aria_label(cx, window, "theme-long")
+            .unwrap_or_default()
+            .contains(name),
+        "the whole name stays in the accessible name"
+    );
+}
+
+#[gpui_kit::test]
+fn the_theme_grid_wraps_at_the_fifth_tile(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let path = data.path().join("themes");
+    std::fs::create_dir_all(&path).unwrap();
+    std::fs::write(path.join("tide.json"), TIDE).unwrap();
+    cx.executor().advance_clock(Duration::from_millis(500));
+    cx.run_until_parked();
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-appearance");
+    let first = bounds_of(cx, window, "theme-fjord");
+    let second = bounds_of(cx, window, "theme-ember");
+    let third = bounds_of(cx, window, "theme-grey");
+    let fourth = bounds_of(cx, window, "theme-night");
+    let fifth = bounds_of(cx, window, "theme-tide");
+    let x = |b: &gpui_kit::Bounds<gpui_kit::Pixels>| f32::from(b.origin.x);
+    let y = |b: &gpui_kit::Bounds<gpui_kit::Pixels>| f32::from(b.origin.y);
+    let w = |b: &gpui_kit::Bounds<gpui_kit::Pixels>| f32::from(b.size.width);
+    for tile in [&second, &third, &fourth] {
+        assert!(
+            (y(tile) - y(&first)).abs() < 0.5,
+            "the built-in themes share one row: first {:?} tile {:?}",
+            (x(&first), y(&first), w(&first)),
+            (x(tile), y(tile), w(tile))
+        );
+        assert!((w(tile) - w(&first)).abs() < 1., "the tiles are one width");
+    }
+    assert!((f32::from(first.size.height) - 72.).abs() < 0.5);
+    assert!(x(&second) > x(&first) && x(&third) > x(&second) && x(&fourth) > x(&third));
+    // Choosing a tile reserves the check's whole box, so choosing moves nothing.
+    let chosen_name = bounds_of(cx, window, "theme-name-night");
+    let rest_name = bounds_of(cx, window, "theme-name-fjord");
+    assert_eq!(
+        f32::from(chosen_name.origin.y),
+        f32::from(rest_name.origin.y),
+        "choosing a theme does not move its name"
+    );
+    let source = bounds_of(cx, window, "theme-source-night");
+    assert!(
+        f32::from(source.bottom()) <= f32::from(fourth.bottom()) + 0.5,
+        "the tile's source sits inside its border"
+    );
+    assert!(
+        (x(&fifth) - x(&first)).abs() < 0.5,
+        "a fifth tile wraps to the left"
+    );
+    assert!(y(&fifth) > y(&first), "and starts a second row");
+}
+
 #[gpui_kit::test]
 fn a_saved_theme_missing_at_start_says_nothing_and_paints_night(cx: &mut TestAppContext) {
     let _data = setup(cx);
@@ -82,7 +197,7 @@ fn appearance_shows_a_missing_theme_and_keeps_its_id(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_broken_theme_file_shows_its_error_on_its_card(cx: &mut TestAppContext) {
+fn a_broken_theme_file_shows_one_notice_and_no_raw_parser_text(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let path = data.path().join("themes");
     std::fs::create_dir_all(&path).unwrap();
@@ -91,13 +206,20 @@ fn a_broken_theme_file_shows_its_error_on_its_card(cx: &mut TestAppContext) {
     cx.run_until_parked();
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-appearance");
+    let notice = aria_label(cx, window, "theme-broken-notice").unwrap_or_default();
+    assert_eq!(notice, "tide could not be read.", "{notice}");
+    assert_eq!(selected_of(cx, window, "theme-night"), Some(true));
+    assert!(
+        !shows(cx, window, "toast"),
+        "a broken file does not toast as well as its notice"
+    );
     let label = aria_label(cx, window, "theme-tide").unwrap_or_default();
     assert!(label.starts_with("tide theme, does not load: "), "{label}");
-    assert_eq!(selected_of(cx, window, "theme-night"), Some(true));
 
     std::fs::write(path.join("tide.json"), TIDE).unwrap();
     cx.executor().advance_clock(Duration::from_millis(500));
     cx.run_until_parked();
+    assert!(!shows(cx, window, "theme-broken-notice"));
     assert_eq!(
         aria_label(cx, window, "theme-tide").as_deref(),
         Some("Tide theme")
@@ -171,19 +293,15 @@ fn an_invalid_edit_keeps_the_last_good_theme_and_says_so_once(cx: &mut TestAppCo
     cx.executor().advance_clock(Duration::from_millis(500));
     cx.run_until_parked();
     assert_eq!(painted_bg(cx), tide, "the last good colors stay");
-    let message = aria_label(cx, window, "toast-message").unwrap_or_default();
     assert!(
-        message.starts_with("Theme tide has an error, so the window keeps Tide: "),
-        "{message}"
+        !shows(cx, window, "toast"),
+        "a broken file says so in its notice, not in a toast"
     );
-    assert!(
-        !bounds_of(cx, window, "toast").intersects(&bounds_of(cx, window, "settings-close")),
-        "the toast is over Settings' Close"
+    click(cx, window, "settings-section-appearance");
+    assert_eq!(
+        aria_label(cx, window, "theme-broken-notice").as_deref(),
+        Some("tide could not be read.")
     );
-    click(cx, window, "toast-dismiss");
-    cx.executor().advance_clock(Duration::from_millis(500));
-    cx.run_until_parked();
-    assert!(!shows(cx, window, "toast"), "the error is said once");
 
     std::fs::write(path.join("tide.json"), TIDE.replace("#f2f2f2", "#fafafa")).unwrap();
     cx.executor().advance_clock(Duration::from_millis(500));

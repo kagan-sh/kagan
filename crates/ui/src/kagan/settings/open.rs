@@ -1,6 +1,8 @@
 use gpui_kit::{Context, Window};
 
 use super::nav::Category;
+use gpui_kit::Focusable as _;
+
 use super::{CloseSettings, pages, plugins};
 use crate::kagan::{Kagan, OpenSettings as OpenSettingsAction};
 use crate::theme::ThemeState;
@@ -48,6 +50,11 @@ impl Kagan {
         }
         self.open_center(crate::kagan::screen::Center::Settings, window, cx);
         self.dismiss_thread_menus(cx);
+        // A search from the last visit is not carried into this one.
+        self.settings.marked = None;
+        self.settings
+            .query
+            .update(cx, |query, cx| query.set_value("", window, cx));
         // The section list takes the keyboard, so the Keyboard page is two keys away, not a pointer.
         window.focus(&self.settings.list, cx);
         self.sync_panels_keeping_widths(window, cx);
@@ -94,6 +101,26 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.leave_settings(window, cx);
+    }
+
+    /// Escape clears the search first, wherever the keyboard is, and closes on the second press.
+    pub(in crate::kagan) fn escape_settings(
+        &mut self,
+        _: &super::EscapeSettings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.settings.query.read(cx).value().is_empty() {
+            let focus = self.settings.query.read(cx).focus_handle(cx);
+            self.settings
+                .query
+                .update(cx, |query, cx| query.set_value("", window, cx));
+            // The result the keyboard was on is gone with the query, so the box takes it back.
+            window.focus(&focus, cx);
+            cx.notify();
+            return;
+        }
         self.leave_settings(window, cx);
     }
 
