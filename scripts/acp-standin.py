@@ -48,7 +48,19 @@ ASK = [
     {"message": "The tests pass now."},
 ]
 
-SCRIPTS = {"steps": STEPS, "hold": HOLD, "copy": COPY, "ask": ASK}
+# Two commands need a yes at once, so the second waits behind the first.
+ASKTWO = [
+    {"message": "Two commands need a yes."},
+    {
+        "permissions": [
+            {"request": 4201, "id": "call_1", "title": "Run the tests", "kind": "execute"},
+            {"request": 4202, "id": "call_2", "title": "Write the notes", "kind": "edit"},
+        ]
+    },
+    {"message": "Both are done."},
+]
+
+SCRIPTS = {"steps": STEPS, "hold": HOLD, "copy": COPY, "ask": ASK, "asktwo": ASKTWO}
 
 PERMISSION_ID = 4242
 
@@ -91,7 +103,7 @@ def permission_request(session: str, tool: dict) -> dict:
     """An agent asking the person before it runs a command."""
     return {
         "jsonrpc": "2.0",
-        "id": PERMISSION_ID,
+        "id": tool.get("request", PERMISSION_ID),
         "method": "session/request_permission",
         "params": {
             "sessionId": session,
@@ -108,6 +120,20 @@ def permission_request(session: str, tool: dict) -> dict:
             ],
         },
     }
+
+
+def wait_for(lines, wanted: set[int]) -> None:
+    """Read the agent's input until every request in `wanted` is answered."""
+    while wanted:
+        line = next(lines, None)
+        if line is None:
+            return
+        try:
+            reply = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if reply.get("id") in wanted:
+            wanted.discard(reply["id"])
 
 
 def tool_update(session: str, change: dict) -> dict:
@@ -128,13 +154,15 @@ def play(session: str, script: list[dict], lines) -> bool:
         elif "permission" in step:
             send(permission_request(session, step["permission"]))
             # The person answers in kagan, which replies with this request's own id.
-            for line in lines:
-                try:
-                    reply = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if reply.get("id") == PERMISSION_ID:
-                    break
+            wanted = {permission_request(session, step["permission"])["id"]}
+            wait_for(lines, wanted)
+        elif "permissions" in step:
+            wanted = set()
+            for tool in step["permissions"]:
+                send(permission_request(session, tool))
+                wanted.add(tool.get("request", PERMISSION_ID))
+            # Both answers arrive on this stream, in whichever order the person gives them.
+            wait_for(lines, wanted)
         elif "sleep" in step:
             time.sleep(step["sleep"])
         elif "hold" in step:
