@@ -74,6 +74,7 @@ impl Kagan {
         Some(
             h_flex()
                 .id("page-header")
+                .track_focus(&self.header_group)
                 .group("page-header")
                 .ui_container()
                 .flex_none()

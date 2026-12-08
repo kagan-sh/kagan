@@ -4,9 +4,9 @@ use gpui_kit::{Role, TestAppContext};
 
 use crate::tests::kagan::{click, focused_of, label, open, role_of, shows, wait_until};
 
-// The serif face is one design-layer style, and these are its three callers.
+// The serif face is one design-layer style: three product callers and the gallery's sample.
 #[test]
-fn the_serif_style_is_drawn_in_three_places() {
+fn the_serif_style_has_its_four_callers() {
     fn scan(dir: &Path, root: &Path, users: &mut Vec<String>) {
         for entry in std::fs::read_dir(dir).expect("the UI source tree reads") {
             let path = entry.expect("a source entry").path();
@@ -41,8 +41,13 @@ fn the_serif_style_is_drawn_in_three_places() {
     users.sort();
     assert_eq!(
         users,
-        ["about.rs", "design/page.rs", "kagan/shown.rs"],
-        "the serif style is drawn outside its three callers"
+        [
+            "about.rs",
+            "design/page.rs",
+            "kagan/design.rs",
+            "kagan/shown.rs"
+        ],
+        "the serif style is drawn outside its callers"
     );
 }
 

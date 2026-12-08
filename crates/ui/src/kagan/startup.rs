@@ -52,6 +52,7 @@ impl Kagan {
             focus: cx.focus_handle(),
             center_focus: cx.focus_handle(),
             header_first: None,
+            header_group: cx.focus_handle(),
             surface_close_focus: cx.focus_handle().tab_stop(true),
             archive_close_focus: cx.focus_handle().tab_stop(true),
             slots: surface::SlotState::default(),

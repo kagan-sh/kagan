@@ -66,7 +66,9 @@ impl Kagan {
             Some(Section::Right)
         } else if self.sidebar.read(cx).holds_focus(window, cx) {
             Some(Section::Left)
-        } else if self.center_focus.contains_focused(window, cx) {
+        } else if self.header_group.contains_focused(window, cx)
+            || self.center_focus.contains_focused(window, cx)
+        {
             Some(Section::Center)
         } else {
             None

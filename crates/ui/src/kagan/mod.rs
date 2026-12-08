@@ -204,6 +204,8 @@ pub(crate) struct Kagan {
     // The shown terminal header's first Tab stop, so F6 (which cannot make a keyed state outside a
     // frame) can land on it.
     header_first: Option<FocusHandle>,
+    // The header's own focus path, so F6 reads a focused header control as the page.
+    header_group: FocusHandle,
     surface_close_focus: FocusHandle,
     archive_close_focus: FocusHandle,
     slots: surface::SlotState,
