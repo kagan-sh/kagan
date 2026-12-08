@@ -409,6 +409,42 @@ fn the_open_log_says_nothing_has_happened_yet(cx: &mut TestAppContext) {
         "Nothing has happened yet."
     );
     assert!(!shows(cx, window, "activity-row-0"));
+    assert_eq!(
+        label(cx, window, "activity-clear"),
+        "Clear",
+        "the Clear control has no name"
+    );
+}
+
+// A long event is cut inside the row, with the whole of it in its tooltip, and it never takes
+// the title's width or the row's height.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_long_event_is_cut_inside_its_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let reason = "a reason that is far too long for one 360 point row ".repeat(8);
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |_, cx| {
+            cx.emit(kg_core::WorkspaceEvent::AutomationPaused(
+                "Morning".into(),
+                reason.clone(),
+            ));
+        });
+    });
+    open_log(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "activity-row-0"));
+    let row = bounds_of(cx, window, "activity-row-0");
+    let event = bounds_of(cx, window, "activity-row-0-event");
+    let title = bounds_of(cx, window, "activity-row-0-title");
+    assert!((row.3 - 28.).abs() < 0.5, "the row is {} high", row.3);
+    assert!(
+        event.0 + event.2 <= row.0 + row.2 + 0.5,
+        "the event runs past its row"
+    );
+    assert!(
+        title.2 > 0.,
+        "the title lost its width: title {title:?} event {event:?} row {row:?}"
+    );
 }
 
 #[cfg(unix)]

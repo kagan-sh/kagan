@@ -255,6 +255,7 @@ fn answer_buttons(
                 ))
                 .small()
                 .tab_stop(false)
+                .accessibility_label(option.label.clone())
                 .child(crate::design::control_label(option.label.clone(), cx));
                 // The one commit carries the action fill and sits last; every other answer is a
                 // plain ghost, so Deny reads as the safe answer rather than a failure.

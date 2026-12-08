@@ -82,11 +82,15 @@ pub(in crate::kagan) fn card(
     let border = cx.theme().border;
     let muted = cx.theme().muted_foreground;
     // Eight whole rows at most, then the list scrolls: the rows never shrink to fit.
-    let shown = u8::try_from(entries.len().clamp(1, VISIBLE)).unwrap_or(8);
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a row count clamped to eight is exact in f32"
+    )]
+    let shown = entries.len().clamp(1, VISIBLE) as f32;
     let list = v_flex()
         .id("activity-scroll")
         .ui_container()
-        .h(px(f32::from(shown) * super::ROW))
+        .h(px(shown * super::ROW))
         .flex_shrink_0()
         .overflow_y_scroll()
         .track_scroll(scroll)
@@ -117,10 +121,16 @@ pub(in crate::kagan) fn card(
                     .text_color(muted)
                     .child("Escape closes"),
             )
-            .child(
-                Button::new("activity-clear")
+            .child(crate::kagan::controls::control(
+                "activity-clear",
+                Facts {
+                    role: gpui_kit::Role::Button,
+                    ..Facts::button("Clear")
+                },
+                Button::new("activity-clear-button")
                     .small()
                     .ghost()
+                    .accessibility_label("Clear")
                     .child(design::control_label("Clear", cx))
                     .on_click({
                         let kagan = kagan.clone();
@@ -128,7 +138,7 @@ pub(in crate::kagan) fn card(
                             _ = kagan.update(cx, Kagan::clear_log);
                         }
                     }),
-            ),
+            )),
     )
     .into_any_element()
 }
@@ -144,6 +154,7 @@ fn row(
     let title = entry.title().to_owned();
     let tip = SharedString::from(title.clone());
     let event = event_text(&entry.what);
+    let event_tip = SharedString::from(event.clone());
     let mark = tone(&entry.what);
     let focus = crate::kagan::tab_stop(
         window,
@@ -192,6 +203,7 @@ fn row(
         .child(
             div()
                 .id(ElementId::Name(format!("activity-row-{seq}-title").into()))
+                .ui_container()
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .flex_1()
                 .min_w_0()
@@ -204,7 +216,10 @@ fn row(
                 .id(ElementId::Name(format!("activity-row-{seq}-event").into()))
                 .aria_label(event.clone())
                 .ui_container()
-                .flex_none()
+                .min_w_0()
+                .max_w(gpui_kit::relative(0.6))
+                .text_ellipsis()
+                .tooltip(move |window, cx| Tooltip::new(event_tip.clone()).build(window, cx))
                 .type_body(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(event),

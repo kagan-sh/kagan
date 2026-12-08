@@ -1063,6 +1063,12 @@ fn the_approval_card_answers_through_the_question(cx: &mut TestAppContext) {
     let (window, _data) = show_approval(cx, ToolKind::Execute, permission_options(), None);
     wait_until(cx, |cx| shows(cx, window, "answer-chat-pn_1-allow-once"));
     wait_until(cx, |cx| shows(cx, window, "answer-chat-pn_1-reject-once"));
+    assert_eq!(
+        label(cx, window, "answer-chat-pn_1-allow-once"),
+        "Allow once",
+        "the answer's button has no name"
+    );
+    assert_eq!(label(cx, window, "answer-chat-pn_1-reject-once"), "Deny");
     // The card takes the box's place: one thing to do, in one place.
     assert!(!shows(cx, window, "chat-prompt"), "the box steps aside");
     assert!(!shows(cx, window, "chat-box"), "the card replaces the box");
@@ -1138,16 +1144,14 @@ fn a_new_approval_selects_the_questions_tab(cx: &mut TestAppContext) {
         .expect("the second permission waits")
         .id
         .0;
-    wait_until(cx, |cx| {
-        shows(cx, window, &format!("needs-in-chat-{second}"))
-    });
+    wait_until(cx, |cx| shows(cx, window, "needs-in-chat-queue-pn_1"));
     assert!(shows(cx, window, "needs-in-chat-pn_1"));
     assert_eq!(
         label(cx, window, "needs-in-chat-pn_1"),
         "Waiting in the chat below",
         "the drawn approval's row"
     );
-    let queued = format!("needs-in-chat-{second}");
+    let queued = "needs-in-chat-queue-pn_1".to_owned();
     assert_eq!(label(cx, window, &queued), "1 more waiting");
     let title = value_of(cx, window, "question-title-chat-pn_1").unwrap_or_default();
     assert!(title.contains("1 more waiting"), "{title}");
@@ -1174,6 +1178,57 @@ fn a_new_approval_selects_the_questions_tab(cx: &mut TestAppContext) {
         &format!("answer-chat-{second}-reject-once")
     ));
     drop(asked);
+}
+
+// A queue of three draws one row for the card and one count for the whole queue, never a
+// repeated number.
+#[gpui_kit::test]
+fn a_queue_of_three_approvals_draws_one_count(cx: &mut TestAppContext) {
+    let (window, _data) = show_approval(cx, ToolKind::Execute, permission_options(), None);
+    show_panels(cx, window);
+    let thread = ThreadId("thr_chat".into());
+    let mut asks = Vec::new();
+    for title in ["The second command", "The third command"] {
+        asks.push(cx.update(|cx| {
+            kg_core::Workspace::ask_for_person(
+                Some(&thread),
+                None,
+                title.into(),
+                permission_options(),
+                cx,
+            )
+        }));
+    }
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "needs-in-chat-queue-pn_1"));
+    assert_eq!(
+        label(cx, window, "needs-in-chat-pn_1"),
+        "Waiting in the chat below"
+    );
+    assert_eq!(
+        label(cx, window, "needs-in-chat-queue-pn_1"),
+        "2 more waiting"
+    );
+    let rows: Vec<gpui_kit::SharedString> = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_registry::snapshots(window)
+                .into_iter()
+                .filter_map(|element| match element.path.last() {
+                    Some(ElementId::Name(name))
+                        if name.starts_with("needs-in-chat-")
+                            && !name.ends_with("-title")
+                            && !name.ends_with("-focus") =>
+                    {
+                        Some(element.label.unwrap_or_default())
+                    }
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap();
+    assert_eq!(rows.len(), 2, "the drawer drew {rows:?}");
+    assert_ne!(rows[0], rows[1], "two rows say the same count");
+    drop(asks);
 }
 
 #[gpui_kit::test]

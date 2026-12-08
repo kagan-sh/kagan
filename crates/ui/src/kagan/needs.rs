@@ -71,15 +71,14 @@ impl Kagan {
                     .filter(|other| other.thread_id == asked.thread_id)
                     .collect();
                 let drawn = here.first().copied().unwrap_or(asked);
-                let is_drawn = drawn.id == asked.id;
-                cards.push(Self::waiting_in_chat(
-                    asked,
-                    is_drawn,
-                    here.len().saturating_sub(1),
-                    drawn,
-                    window,
-                    cx,
-                ));
+                let queue = here.len().saturating_sub(1);
+                // One row points at the card, and one row counts the whole queue behind it,
+                // whatever its size: no two rows ever say the same number.
+                if drawn.id == asked.id {
+                    cards.push(Self::waiting_in_chat(true, queue, drawn, window, cx));
+                } else if here.get(1).is_some_and(|second| second.id == asked.id) {
+                    cards.push(Self::waiting_in_chat(false, queue, drawn, window, cx));
+                }
                 continue;
             }
             let thread = self
@@ -136,7 +135,6 @@ impl Kagan {
 
     // The drawer keeps the count of an approval the chat already draws, and points at it.
     fn waiting_in_chat(
-        asked: &PendingInteraction,
         drawn: bool,
         behind: usize,
         card: &PendingInteraction,
@@ -148,7 +146,13 @@ impl Kagan {
         } else {
             format!("{behind} more waiting")
         };
-        let key = format!("needs-in-chat-{}", asked.id.0);
+        // The drawn row and the queue row keep ids of their own, so a row never moves as the
+        // queue drains.
+        let key = if drawn {
+            format!("needs-in-chat-{}", card.id.0)
+        } else {
+            format!("needs-in-chat-queue-{}", card.id.0)
+        };
         let focus = super::tab_stop(window, cx, ElementId::Name(format!("{key}-focus").into()));
         let answer = question::opening_option(&card.options, card.is_permission()).map(|option| {
             let answer = question::answer_focus(&format!("chat-{}", card.id.0), &option.id);
@@ -243,15 +247,24 @@ impl Kagan {
             if !fresh.is_empty() {
                 self.select_right_tab(crate::kagan::right::Tab::Questions, cx);
             }
+            // A queued arrival still points at the card its thread draws, the first one.
             let mut focused: BTreeSet<ThreadId> = BTreeSet::new();
             for id in &fresh {
-                let thread = listed
+                let Some(thread) = listed
                     .iter()
                     .find(|asked| &asked.id == id)
-                    .map(|asked| asked.thread_id.clone());
-                if thread.is_some_and(|thread| focused.insert(thread)) {
-                    self.focus_approval_card(id, cx);
+                    .map(|asked| asked.thread_id.clone())
+                else {
+                    continue;
+                };
+                if !focused.insert(thread.clone()) {
+                    continue;
                 }
+                let drawn = listed
+                    .iter()
+                    .find(|asked| asked.thread_id == thread && in_place.contains(&asked.id))
+                    .map_or_else(|| id.clone(), |asked| asked.id.clone());
+                self.focus_approval_card(&drawn, cx);
             }
         }
         // The app brings the panels to the front for a waiting question. Once nothing waits, the
