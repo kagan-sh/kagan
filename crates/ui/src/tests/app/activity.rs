@@ -1,8 +1,9 @@
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use kg_core::{Target, Updater, Workspace};
+#[cfg(unix)]
+use kg_domain::WindowOp;
 use kg_domain::{
     InteractionOption, Op, OpResult, Plugin, PluginId, PluginOp, ThreadId, ThreadOp, UpdateState,
-    WindowOp,
 };
 
 use crate::kagan::ActivityPart;
