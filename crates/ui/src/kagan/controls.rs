@@ -340,14 +340,24 @@ enum Side {
 }
 
 // A menu beside the button whose box it fills: its right edge on the button's right edge, under
-// the button or over it. It stays inside the window by moving to its left edge, never by moving
-// beside the button: a row's `...` sits near the list's left edge, and off macOS the menu's key
-// column spells its chords in words ("Ctrl+Shift+C" where macOS draws "⇧⌘C"), which makes the menu
-// wider than the room to its left. A button with no room on its preferred side gets the other
-// side, so the menu never covers the button the pointer is on, where a click would run a row.
+// the button or over it. Horizontally it stays inside the window by moving to its left edge, never
+// by moving beside the button: a row's `...` sits near the list's left edge, and off macOS the
+// menu's key column spells its chords in words ("Ctrl+Shift+C" where macOS draws "⇧⌘C"), which
+// makes the menu wider than the room to its left. A button with no room on its preferred side gets
+// the other side, so the menu does not cover the button the pointer is on, where a click would run
+// a row. A window shorter than the menu plus the button leaves neither side room; the menu is then
+// clamped inside the window and covers the button, because an item past the window cannot be read
+// or clicked.
 struct MenuPlacement {
     side: Side,
     child: AnyElement,
+}
+
+// The vertical room a menu has on one side of its button, and whether the menu fits there.
+#[derive(Clone, Copy)]
+struct Room {
+    y: Pixels,
+    fits: bool,
 }
 
 impl MenuPlacement {
@@ -355,22 +365,30 @@ impl MenuPlacement {
         &self,
         button: Bounds<Pixels>,
         size: Size<Pixels>,
-        window: Size<Pixels>,
+        viewport: Size<Pixels>,
     ) -> Point<Pixels> {
-        let (below, above) = (button.bottom(), button.top() - size.height);
-        let fits_below = below + size.height <= window.height;
-        let fits_above = above >= px(0.);
-        let (preferred, other) = match self.side {
-            Side::Below => ((below, fits_below), (above, fits_above)),
-            Side::Above => ((above, fits_above), (below, fits_below)),
+        let below = Room {
+            y: button.bottom(),
+            fits: button.bottom() + size.height <= viewport.height,
         };
-        let y = match (preferred.1, other.1) {
-            (false, true) => other.0,
-            _ => preferred.0,
+        let above = Room {
+            y: button.top() - size.height,
+            fits: button.top() >= size.height,
+        };
+        let (preferred, other) = match self.side {
+            Side::Below => (below, above),
+            Side::Above => (above, below),
+        };
+        let y = if !preferred.fits && other.fits {
+            other.y
+        } else {
+            preferred.y
         };
         point(
             (button.right() - size.width).max(px(0.)).round(),
-            y.max(px(0.)).round(),
+            y.max(px(0.))
+                .min((viewport.height - size.height).max(px(0.)))
+                .round(),
         )
     }
 }

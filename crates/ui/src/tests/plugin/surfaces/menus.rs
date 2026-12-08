@@ -58,7 +58,7 @@ pub(in crate::tests) fn assert_under_button(
     let (mx, my) = (origin_x(cx, window, menu), origin_y(cx, window, menu));
     let mw = width_of(cx, window, menu);
     assert!(
-        (my - (by + bh)).abs() < 8.,
+        (my - (by + bh)).abs() < 1.,
         "menu top {my}, button bottom {}",
         by + bh
     );
@@ -139,6 +139,49 @@ fn a_row_menu_at_the_bottom_stays_off_its_button(cx: &mut TestAppContext) {
         by + bh
     );
 }
+
+#[gpui_kit::test]
+fn a_row_menu_stays_inside_a_short_window(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
+    let ids: Vec<_> = (0..3).map(|_| run_shell(cx)).collect();
+    // A window at the app's minimum height is shorter than the menu plus a row below the first.
+    cx.simulate_window_resize(window, size(px(1400.), px(360.)));
+    cx.run_until_parked();
+    let lowest = ids
+        .iter()
+        .max_by(|left, right| {
+            origin_y(cx, window, &format!("thread-actions-{}", left.0)).total_cmp(&origin_y(
+                cx,
+                window,
+                &format!("thread-actions-{}", right.0),
+            ))
+        })
+        .unwrap();
+    let button = format!("thread-actions-{}", lowest.0);
+    click(cx, window, &format!("thread-{}", lowest.0));
+    click(cx, window, &button);
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    let (by, bh) = (
+        origin_y(cx, window, &button),
+        height_of(cx, window, &button),
+    );
+    let (my, mh) = (
+        origin_y(cx, window, "popup-menu"),
+        height_of(cx, window, "popup-menu"),
+    );
+    // Neither side has room, so the menu is clamped inside the window and covers the button.
+    assert!(
+        by + bh + mh > 360.,
+        "the row has room under it: top {by}, menu {mh}"
+    );
+    assert!(by < mh, "the row has room over it: top {by}, menu {mh}");
+    assert!(
+        my >= 0. && my + mh <= 360.,
+        "menu {my}..{} is outside the window 0..360",
+        my + mh
+    );
+}
+
 #[gpui_kit::test]
 fn the_title_bar_menu_still_opens_under_its_button(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
