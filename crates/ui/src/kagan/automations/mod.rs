@@ -216,8 +216,8 @@ impl Page {
         else {
             return;
         };
-        let focus = automation.id.clone();
         let edit = Draft::from(&project, &automation, window, cx);
+        let focus = edit.name_focus(cx);
         self.open = Some(Open {
             automation: Some(automation),
             edit,
@@ -225,7 +225,7 @@ impl Page {
         });
         self.note = None;
         self.scroll_to_top();
-        self.focus_row(&focus, window, cx);
+        window.focus(&focus, cx);
         cx.notify();
     }
 
@@ -233,15 +233,6 @@ impl Page {
     fn focus_first_bracket(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(open) = &self.open {
             let focus = open.edit.kind_focus();
-            window.focus(&focus, cx);
-        }
-    }
-
-    fn focus_row(&self, id: &AutomationId, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(focus) = self.row_focus(id) {
-            window.focus(&focus, cx);
-        } else if let Some(open) = &self.open {
-            let focus = open.edit.name_focus(cx);
             window.focus(&focus, cx);
         }
     }
@@ -259,13 +250,14 @@ impl Page {
         else {
             return;
         };
-        let focus = automation.id.clone();
         let edit = Draft::from(&project, &automation, window, cx);
+        let focus = edit.name_focus(cx);
         if let Some(open) = &mut self.open {
+            open.automation = Some(automation);
             open.edit = edit;
         }
         self.note = None;
-        self.focus_row(&focus, window, cx);
+        window.focus(&focus, cx);
         cx.notify();
     }
 

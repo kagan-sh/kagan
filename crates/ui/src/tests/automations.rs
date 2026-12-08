@@ -812,3 +812,27 @@ fn a_row_is_one_tab_stop_and_enter_opens_it(cx: &mut TestAppContext) {
         "Enter on a focused row opens its automation"
     );
 }
+
+#[gpui_kit::test]
+fn a_saved_automation_keeps_the_keyboard_and_escape_goes_back(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    click(cx, window, &format!("automation-{id}"));
+    assert_eq!(
+        focused_of(cx, window, "automation-name"),
+        Some(true),
+        "one automation opens on its name"
+    );
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    assert!(
+        present(cx, window, &format!("automation-{id}")),
+        "Escape returns to the list"
+    );
+    assert_eq!(focused_of(cx, window, "automations-close"), Some(true));
+}
