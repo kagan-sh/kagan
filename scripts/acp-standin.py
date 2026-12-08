@@ -60,7 +60,17 @@ ASKTWO = [
     {"message": "Both are done."},
 ]
 
-SCRIPTS = {"steps": STEPS, "hold": HOLD, "copy": COPY, "ask": ASK, "asktwo": ASKTWO}
+# A reply that holds a prototype fence: the frame drew while its page stayed blank, so the page
+# must paint its own pink where the fence sits.
+PROTOTYPE = [
+    {
+        "message": "```prototype\n"
+        "<!doctype html><style>html,body{margin:0;background:#ff0080}</style><p>x</p>\n"
+        "```"
+    }
+]
+
+SCRIPTS = {"steps": STEPS, "hold": HOLD, "copy": COPY, "ask": ASK, "asktwo": ASKTWO, "prototype": PROTOTYPE}
 
 PERMISSION_ID = 4242
 

@@ -194,14 +194,20 @@ fn a_fragment_is_wrapped_in_a_document_kagan_builds() {
 
 #[test]
 fn the_page_loads_its_own_document_and_refuses_every_later_navigation() {
-    assert!(is_own_load("about:blank"));
+    let page = "<p>x</p>";
+    assert!(is_own_load("about:blank", page), "WebKit's own load");
+    assert!(
+        is_own_load(&data_url(page), page),
+        "WebView2 names its own load as a data: URL of the same page"
+    );
     for target in [
-        "https://example.com/",
-        "file:///etc/passwd",
-        "javascript:alert(1)",
-        "kagan-plugin://dev/page.html",
+        "https://example.com/".to_owned(),
+        "file:///etc/passwd".to_owned(),
+        "javascript:alert(1)".to_owned(),
+        "kagan-plugin://dev/page.html".to_owned(),
+        data_url("<p>another page</p>"),
     ] {
-        assert!(!is_own_load(target), "{target} was allowed");
+        assert!(!is_own_load(&target, page), "{target} was allowed");
     }
 }
 
