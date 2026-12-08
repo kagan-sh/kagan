@@ -207,6 +207,58 @@ impl Page {
             .into_any_element()
     }
 
+    // The log the list foot opens, with one row per kind of thing it says happened.
+    fn activity_section(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        use super::activity::{Entry, Subject, What};
+        let now = super::activity::now();
+        let rows: [(Subject, What, i64); 4] = [
+            (
+                Subject::Named("Rename the Kanban columns".into()),
+                What::NeedsYou,
+                0,
+            ),
+            (
+                Subject::Named("Check the deploy script".into()),
+                What::Failed("exit 1".into()),
+                120_000,
+            ),
+            (
+                Subject::Named("Hero clipping on short windows".into()),
+                What::Finished,
+                180_000,
+            ),
+            (
+                Subject::Named("Compact chat".into()),
+                What::Installed,
+                840_000,
+            ),
+        ];
+        let entries: Vec<Entry> = rows
+            .into_iter()
+            .enumerate()
+            .map(|(seq, (subject, what, ago))| Entry {
+                seq: seq as u64,
+                at: kg_domain::Timestamp(now.0 - ago),
+                subject,
+                what,
+            })
+            .collect();
+        let card = super::activity::log::card(
+            &entries,
+            now,
+            &ScrollHandle::new(),
+            &self.kagan,
+            window,
+            cx,
+        );
+        section(
+            "design-activity",
+            "Activity log",
+            v_flex().gap_sm(cx).child(card),
+            cx,
+        )
+    }
+
     // The three form pieces: one field with its help line, one with an error, a search with its
     // clear slot, and the inline form that lines fields under one label column.
     fn field_section(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -389,7 +441,7 @@ impl Page {
                     .child(
                         div()
                             .type_caption(cx)
-                            .w(px(design::gallery::LABEL))
+                            .w(px(design::FORM_LABEL))
                             .text_color(cx.theme().muted_foreground)
                             .child(name),
                     )
@@ -425,7 +477,7 @@ impl Page {
                         .child(
                             div()
                                 .type_caption(cx)
-                                .w(px(design::gallery::LABEL))
+                                .w(px(design::FORM_LABEL))
                                 .text_color(cx.theme().muted_foreground)
                                 .child(name),
                         )
@@ -575,7 +627,7 @@ impl Page {
                     .child(
                         div()
                             .type_caption(cx)
-                            .w(px(design::gallery::LABEL))
+                            .w(px(design::FORM_LABEL))
                             .text_color(cx.theme().muted_foreground)
                             .child(variant.id()),
                     )
@@ -702,7 +754,7 @@ impl Page {
         )
     }
 
-    fn choice_section(cx: &mut Context<Self>) -> AnyElement {
+    fn choice_section(window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let sample = |id: &'static str, label: &'static str, chosen: bool| {
             let mut row = h_flex()
                 .min_h_row(cx)
@@ -753,24 +805,25 @@ impl Page {
             )
             .into_any_element()
         };
-        let segment = {
-            let on = Button::new("design-choice-segment-on-control")
-                .small()
-                .label("Chosen");
-            let off = Button::new("design-choice-segment-off-control")
-                .small()
-                .label("Rest")
-                .outline();
-            control(
-                "design-choice-segment",
-                Facts::label("Chosen segment", "chosen"),
-                h_flex()
-                    .gap_sm(cx)
-                    .child(crate::kagan::controls::chosen(on, cx))
-                    .child(off),
-            )
-            .into_any_element()
-        };
+        let segment = control(
+            "design-choice-segment",
+            Facts::label("Segmented choice", "Chosen"),
+            design::Segmented::new("design-segment", "Segmented choice")
+                .segment(design::Segment::new(
+                    "design-segment-chosen",
+                    "Chosen",
+                    true,
+                    |_, _, _| {},
+                ))
+                .segment(design::Segment::new(
+                    "design-segment-rest",
+                    "Rest",
+                    false,
+                    |_, _, _| {},
+                ))
+                .render(window, cx),
+        )
+        .into_any_element();
         section(
             "design-choice",
             "Selection",
@@ -879,13 +932,13 @@ impl Page {
                 "design-scrim",
                 Facts::label("Scrim", "Wash under a sheet"),
                 div()
-                    .w(px(design::gallery::LABEL + fixed::GAP_TIGHT * 2.))
+                    .w(px(design::FORM_LABEL + fixed::GAP_TIGHT * 2.))
                     .p(px(fixed::GAP_TIGHT))
                     .rounded(cx.theme().radius)
                     .bg(cx.theme().secondary)
                     .child(
                         div()
-                            .w(px(design::gallery::LABEL))
+                            .w(px(design::FORM_LABEL))
                             .h(px(fixed::BAR_HEIGHT))
                             .rounded(cx.theme().radius)
                             .bg(design::scrim(cx)),
@@ -940,7 +993,7 @@ impl Page {
                         .child(
                             div()
                                 .type_caption(cx)
-                                .w(px(design::gallery::LABEL))
+                                .w(px(design::FORM_LABEL))
                                 .text_color(cx.theme().muted_foreground)
                                 .child(name),
                         )
@@ -1140,9 +1193,10 @@ impl Render for Page {
             .child(Self::icon_buttons_section(cx))
             .child(Self::marks_section(cx))
             .child(Self::diamonds_section(cx))
-            .child(Self::choice_section(cx))
+            .child(Self::choice_section(window, cx))
             .child(Self::components_section(cx))
             .child(Self::overlays_section(cx))
+            .child(self.activity_section(window, cx))
             .child(Self::note_section(cx))
             .child(Self::tokens_section(cx));
         v_flex()

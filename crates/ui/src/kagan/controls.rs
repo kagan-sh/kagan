@@ -1,5 +1,5 @@
 use gpui_kit::base::actions::{Cancel, Confirm};
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _, Toggle};
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::h_flex;
 use gpui_kit::component::kbd::Kbd;
@@ -16,7 +16,7 @@ use kg_domain::{PluginId, Program, ProgramSource};
 
 use super::Kagan;
 use crate::design::choice::ChoiceExt as _;
-use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
+use crate::theme::{TypeScale as _, fixed};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -176,8 +176,6 @@ fn choice(
 
 // One height for every control in the new-thread form: its search, segments, dropdown and buttons.
 pub(super) const CONTROL_HEIGHT: f32 = 32.;
-// Both segments of a control are at least this wide, so the pair reads as one bar.
-pub(super) const SEGMENT_WIDTH: f32 = 96.;
 
 pub(super) fn control(
     id: impl Into<gpui_kit::ElementId>,
@@ -195,47 +193,6 @@ pub(super) fn reported(
     child: impl IntoElement,
 ) -> impl gpui_kit::Styled + IntoElement {
     div().id(id).occlude().ui_report_as(facts).child(child)
-}
-
-pub(super) fn segments(cx: &App) -> gpui_kit::Div {
-    h_flex()
-        .self_start()
-        .h(px(crate::theme::control_height(cx)))
-        .p_0p5()
-        .border_1()
-        .border_color(cx.theme().border)
-        .rounded(cx.theme().radius)
-        .bg(cx.theme().tab_bar_segmented)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Selected {
-    No,
-    Yes,
-}
-
-pub(super) fn segment(id: impl Into<gpui_kit::ElementId>, selected: Selected, cx: &App) -> Toggle {
-    let selected = matches!(selected, Selected::Yes);
-    Toggle::new(id)
-        .checked(selected)
-        .h_5()
-        .px(px(space(SpaceStep::Sm, cx)))
-        .type_caption(cx)
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
-        .rounded(cx.theme().radius / 2.)
-        .text_color(if selected {
-            cx.theme().foreground
-        } else {
-            cx.theme().muted_foreground
-        })
-        // Both halves carry the border, so the selected one's edge never changes its width.
-        .border_1()
-        .border_color(cx.theme().transparent)
-        .when(selected, |button| {
-            button
-                .chosen(cx)
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-        })
 }
 
 pub(super) fn note(
@@ -475,7 +432,7 @@ pub(super) fn answer<A: Action, E: InteractiveElement>(
 
 // The width `text` takes in `family` at `size`, so a row can cut a title, or keep a tab whole,
 // to the room it really has.
-pub(super) fn text_width(
+pub(crate) fn text_width(
     text: &str,
     family: &SharedString,
     size: f32,

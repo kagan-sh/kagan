@@ -1,7 +1,7 @@
 use crate::theme::TypeScale as _;
 
 use gpui_kit::component::ThemeMode;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -15,7 +15,7 @@ use serde_json::json;
 use super::row::{Group, Row, group, row, save};
 use super::{ActivateItem, ITEM, Kagan};
 use crate::design::choice::ChoiceExt as _;
-use crate::kagan::controls::{chosen, control};
+use crate::kagan::controls::control;
 use crate::theme::{CatalogEntry, Density, Source, SpaceStep, ThemeState, space, swatches};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -27,6 +27,7 @@ pub(super) fn theme_group(window: &mut Window, cx: &mut App) -> Group {
         vec![Row {
             wide: true,
             alias: Some("theme"),
+            title_actions: Some(theme_actions(window, cx)),
             ..row(
                 "theme",
                 "Theme",
@@ -42,7 +43,6 @@ pub(super) struct CardLook {
     line: Hsla,
     radius: Pixels,
     ring: Hsla,
-    clear: Hsla,
     danger: Hsla,
     muted: Hsla,
 }
@@ -60,7 +60,6 @@ pub(super) fn theme_cards(window: &mut Window, cx: &mut App) -> AnyElement {
         line: theme.border,
         radius: theme.radius,
         ring: theme.ring,
-        clear: theme.transparent,
         danger: theme.danger,
         muted: theme.muted_foreground,
     };
@@ -104,15 +103,14 @@ pub(super) fn theme_cards(window: &mut Window, cx: &mut App) -> AnyElement {
             state.follow_focus(focused.as_deref(), cx);
         });
     });
-    // The grid fills the row, three tiles at a time, so the last row starts on the same spine as
-    // the first instead of hanging at the right edge.
-    let cards = div()
-        .grid()
-        .grid_cols(3)
+    // The tiles fill the row and wrap only when the row is too narrow for another one: four sit
+    // on the settings row at its widest, and the last row starts on the first tile's spine.
+    let cards = h_flex()
+        .flex_wrap()
         .gap(px(space(SpaceStep::Md, cx)))
         .w_full()
         .children(cards);
-    let mut column = v_flex().gap_2().child(theme_actions());
+    let mut column = v_flex().gap_2();
     if let Some(error) = error {
         column = column.child(
             div()
@@ -125,7 +123,9 @@ pub(super) fn theme_cards(window: &mut Window, cx: &mut App) -> AnyElement {
         );
     }
     if let Some((entry, problem)) = broken {
-        column = column.child(broken_notice(&entry.id, &problem, &applied, look, cx));
+        column = column.child(broken_notice(
+            &entry.id, &problem, &applied, look, window, cx,
+        ));
     }
     column.child(cards).into_any_element()
 }
@@ -137,6 +137,7 @@ fn broken_notice(
     problem: &str,
     applied: &str,
     look: CardLook,
+    window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let title = format!("{id} could not be read.");
@@ -145,13 +146,18 @@ fn broken_notice(
     let mut actions = h_flex().gap_1().justify_end().flex_shrink_0();
     if let Some(path) = ThemeState::global(cx).read(cx).file_of(id) {
         let url = url::Url::from_file_path(path).ok();
-        actions = actions.child(control(
+        let focus = super::super::tab_stop(window, cx, "theme-open-file-focus");
+        actions = actions.child(super::super::controls::reported(
             "theme-open-file",
-            Facts::button("Open the file"),
+            Facts {
+                focus: Some(focus.clone()),
+                ..Facts::button("Open the file")
+            },
             Button::new("button-theme-open-file")
                 .small()
-                .ghost()
+                .outline()
                 .label("Open the file")
+                .track_focus(&focus)
                 .on_click(move |_, _, cx| {
                     if let Some(url) = &url {
                         cx.open_url(url.as_str());
@@ -159,13 +165,18 @@ fn broken_notice(
                 }),
         ));
     }
-    actions = actions.child(control(
+    let focus = super::super::tab_stop(window, cx, "theme-choose-another-focus");
+    actions = actions.child(super::super::controls::reported(
         "theme-choose-another",
-        Facts::button("Choose another theme"),
+        Facts {
+            focus: Some(focus.clone()),
+            ..Facts::button("Choose another theme")
+        },
         Button::new("button-theme-choose-another")
             .small()
-            .ghost()
+            .outline()
             .label("Choose another theme")
+            .track_focus(&focus)
             .on_click(move |_, _, cx| save_theme(DEFAULT_THEME.into(), cx)),
     ));
     h_flex()
@@ -199,28 +210,39 @@ fn broken_notice(
         .into_any_element()
 }
 
-pub(super) fn theme_actions() -> impl IntoElement {
+pub(super) fn theme_actions(window: &mut Window, cx: &mut App) -> AnyElement {
+    let new_focus = super::super::tab_stop(window, cx, "theme-new-focus");
+    let folder_focus = super::super::tab_stop(window, cx, "theme-folder-focus");
     h_flex()
         .gap_1()
         .justify_end()
-        .child(control(
+        .child(super::super::controls::reported(
             "theme-new",
-            Facts::button("New theme…"),
+            Facts {
+                focus: Some(new_focus.clone()),
+                ..Facts::button("New theme…")
+            },
             Button::new("button-theme-new")
                 .small()
                 .outline()
                 .label("New theme…")
+                .track_focus(&new_focus)
                 .on_click(super::super::controls::dispatch(super::super::NewTheme)),
         ))
-        .child(control(
+        .child(super::super::controls::reported(
             "theme-folder",
-            Facts::button("Open themes folder"),
+            Facts {
+                focus: Some(folder_focus.clone()),
+                ..Facts::button("Open themes folder")
+            },
             Button::new("button-theme-folder")
                 .small()
                 .outline()
                 .label("Open themes folder")
+                .track_focus(&folder_focus)
                 .on_click(super::super::controls::dispatch(super::super::OpenThemes)),
         ))
+        .into_any_element()
 }
 
 #[derive(Clone, Copy)]
@@ -229,6 +251,38 @@ pub(super) struct Card<'a> {
     pub(super) file: &'a ThemeFile,
     pub(super) selected: bool,
     pub(super) focus: &'a FocusHandle,
+}
+
+// A tile's name over its source: the name is one line with an ellipsis and the whole name in its
+// tooltip; the source is the quiet line under it.
+fn tile_text(id: &str, name: SharedString, source: String, muted: Hsla, cx: &App) -> AnyElement {
+    let tip = name.clone();
+    v_flex()
+        .min_w_0()
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .child(
+            div()
+                .id(ElementId::Name(format!("theme-name-{id}").into()))
+                .ui_container()
+                .w_full()
+                .min_w_0()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .type_caption(cx)
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                })
+                .child(name),
+        )
+        .child(
+            div()
+                .id(ElementId::Name(format!("theme-source-{id}").into()))
+                .ui_container()
+                .type_caption(cx)
+                .text_color(muted)
+                .child(source),
+        )
+        .into_any_element()
 }
 
 pub(super) fn theme_card(
@@ -281,15 +335,21 @@ pub(super) fn theme_card(
                     crate::design::choice::check(format!("theme-check-{id}"), cx)
                 }))),
         )
-        .child(div().type_caption(cx).child(file.name.clone()))
-        .child(div().type_caption(cx).text_color(look.muted).child(source))
+        .child(tile_text(
+            &id,
+            file.name.clone().into(),
+            source,
+            look.muted,
+            cx,
+        ))
         .on_click(move |_, _, cx| save_theme(clicked.clone(), cx));
     let focused = focus.is_focused(window);
     let hover_id = id.clone();
     div()
         .id(ElementId::Name(format!("theme-{id}").into()))
-        .w_full()
         .relative()
+        .min_w(px(crate::design::fixed::TILE_MIN))
+        .flex_basis(px(crate::design::fixed::TILE_MIN))
         .on_hover(move |hovered, _, cx| {
             ThemeState::global(cx).update(cx, |state, cx| {
                 if *hovered {
@@ -331,6 +391,8 @@ pub(super) fn broken_card(id: &str, problem: &str, look: CardLook, cx: &App) -> 
     let tip = problem.to_owned();
     div()
         .id(ElementId::Name(format!("theme-{id}").into()))
+        .min_w(px(crate::design::fixed::TILE_MIN))
+        .flex_basis(px(crate::design::fixed::TILE_MIN))
         .ui_observe_as(Facts {
             role: Role::Label,
             ..Facts::button(label.clone())
@@ -339,8 +401,6 @@ pub(super) fn broken_card(id: &str, problem: &str, look: CardLook, cx: &App) -> 
             gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
         })
         .aria_label(label)
-        .border_2()
-        .border_color(look.clear)
         .child(
             v_flex()
                 .w_full()
@@ -418,19 +478,21 @@ pub(super) fn terminal_size(kagan: &Kagan) -> Row {
     )
 }
 
-pub(super) fn density_row(cx: &App) -> Row {
+pub(super) fn density_row(window: &mut Window, cx: &mut App) -> Row {
     let in_use = ThemeState::global(cx).read(cx).density;
     let choices = [
         (Density::Compact, "Compact"),
         (Density::Default, "Default"),
         (Density::Roomy, "Roomy"),
     ];
-    let control = h_flex().gap_1().children(choices.map(|(density, label)| {
+    let mut control = crate::design::Segmented::new("density", "Density");
+    for (density, label) in choices {
         let id = density.id();
-        let button = Button::new(ElementId::Name(format!("button-density-{id}").into()))
-            .small()
-            .label(label)
-            .on_click(move |_, _, cx| {
+        control = control.segment(crate::design::Segment::new(
+            format!("density-{id}"),
+            label,
+            density == in_use,
+            move |_, _, cx| {
                 save(
                     Op::Preference(PreferenceOp::Set {
                         key: kg_domain::prefs::DENSITY.into(),
@@ -438,60 +500,36 @@ pub(super) fn density_row(cx: &App) -> Row {
                     }),
                     cx,
                 );
-            });
-        let button = if density == in_use {
-            chosen(button, cx)
-        } else {
-            button.outline()
-        };
-        control(
-            format!("density-{id}"),
-            Facts {
-                role: Role::RadioButton,
-                selected: Some(density == in_use),
-                ..Facts::button(label)
             },
-            button,
-        )
-    }));
+        ));
+    }
     row(
         "density",
         "Density",
         "Compact fits more on screen. Roomy gives rows and spacing more air. Type sizes stay the same.",
-        control.into_any_element(),
+        control.render(window, cx),
     )
 }
 
-pub(super) fn mode_group(cx: &mut App) -> Group {
+pub(super) fn mode_group(window: &mut Window, cx: &mut App) -> Group {
     let in_use = current_mode(cx);
     let choices = [
         (Appearance::System, "system", "System"),
         (Appearance::Light, "light", "Light"),
         (Appearance::Dark, "dark", "Dark"),
     ];
-    let control = h_flex().gap_1().children(choices.map(|(mode, id, label)| {
-        let button = Button::new(ElementId::Name(format!("button-mode-{id}").into()))
-            .small()
-            .label(label)
-            .on_click(move |_, _, cx| {
+    let mut control = crate::design::Segmented::new("mode", "Mode");
+    for (mode, id, label) in choices {
+        control = control.segment(crate::design::Segment::new(
+            format!("mode-{id}"),
+            label,
+            mode == in_use,
+            move |_, _, cx| {
                 let theme = ThemeState::global(cx).read(cx).settings.theme.clone();
                 save(Op::Theme(ThemeOp::Set { theme, mode }), cx);
-            });
-        let button = if mode == in_use {
-            chosen(button, cx)
-        } else {
-            button.outline()
-        };
-        control(
-            format!("mode-{id}"),
-            Facts {
-                role: Role::RadioButton,
-                selected: Some(mode == in_use),
-                ..Facts::button(label)
             },
-            button,
-        )
-    }));
+        ));
+    }
     group(
         "mode",
         "Mode",
@@ -501,7 +539,7 @@ pub(super) fn mode_group(cx: &mut App) -> Group {
                 "mode",
                 "Mode",
                 "Follows the system appearance.",
-                control.into_any_element(),
+                control.render(window, cx),
             )
         }],
     )

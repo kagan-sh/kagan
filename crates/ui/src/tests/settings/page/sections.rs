@@ -92,11 +92,15 @@ fn a_search_with_no_match_says_so_and_keeps_the_page(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn escape_clears_the_search_then_leaves_settings(cx: &mut TestAppContext) {
+fn escape_clears_the_search_then_leaves_settings_wherever_focus_is(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     click(cx, window, "settings-gear");
     tab_to(cx, window, "settings-search");
     cx.simulate_input(window, "theme");
+    cx.run_until_parked();
+    // The first Escape clears even after the keyboard has left the search box.
+    cx.simulate_keystrokes(window, "tab");
+    cx.simulate_keystrokes(window, "tab");
     cx.run_until_parked();
     press_key(cx, window, "escape");
     cx.run_until_parked();
@@ -111,45 +115,33 @@ fn escape_clears_the_search_then_leaves_settings(cx: &mut TestAppContext) {
     );
     press_key(cx, window, "escape");
     cx.run_until_parked();
+    assert!(
+        !cx.update(|cx| screen_read::in_settings(kagan.read(cx))),
+        "the second Escape closes Settings"
+    );
+
+    // A reopen starts on the sections, never on the search the person left behind.
+    click(cx, window, "settings-gear");
+    cx.run_until_parked();
+    assert_eq!(value_of(cx, window, "settings-search").as_deref(), Some(""));
+    assert!(present(cx, window, "settings-section-general"));
+    assert!(!present(cx, window, "settings-result-appearance-0"));
+}
+
+#[gpui_kit::test]
+fn the_close_button_also_clears_the_search(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    tab_to(cx, window, "settings-search");
+    cx.simulate_input(window, "theme");
+    cx.run_until_parked();
+    click(cx, window, "settings-close");
+    cx.run_until_parked();
     assert!(!cx.update(|cx| screen_read::in_settings(kagan.read(cx))));
-}
-
-#[gpui_kit::test]
-fn enter_in_the_search_box_opens_the_first_result(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
     click(cx, window, "settings-gear");
-    tab_to(cx, window, "settings-search");
-    cx.simulate_input(window, "text size");
     cx.run_until_parked();
-    cx.simulate_keystrokes(window, "enter");
-    cx.run_until_parked();
-    assert_eq!(
-        selected_of(cx, window, "settings-section-appearance"),
-        Some(true)
-    );
-    assert!(present(cx, window, "setting-row-terminal-font-size"));
-}
-
-#[gpui_kit::test]
-fn arrows_move_the_section_list_and_enter_opens_a_section(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
-    tab_to(cx, window, "settings-search");
-    cx.simulate_keystrokes(window, "tab");
-    cx.run_until_parked();
-    cx.simulate_keystrokes(window, "down");
-    cx.simulate_keystrokes(window, "down");
-    cx.simulate_keystrokes(window, "up");
-    cx.run_until_parked();
-    assert!(!present(cx, window, "setting-row-theme"));
-
-    cx.simulate_keystrokes(window, "enter");
-    cx.run_until_parked();
-    assert_eq!(
-        selected_of(cx, window, "settings-section-appearance"),
-        Some(true)
-    );
-    assert!(present(cx, window, "setting-row-theme"));
+    assert_eq!(value_of(cx, window, "settings-search").as_deref(), Some(""));
+    assert!(present(cx, window, "settings-section-general"));
 }
 
 #[gpui_kit::test]

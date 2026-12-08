@@ -57,7 +57,7 @@ actions!(
     settings,
     [
         CloseSettings,
-        ClearSearch,
+        EscapeSettings,
         ActivateItem,
         NextItem,
         PreviousItem,
@@ -74,13 +74,12 @@ const CONTEXT_SECTIONS: &str = "SettingsSections";
 
 pub(crate) fn bindings() -> Vec<KeyBinding> {
     vec![
-        KeyBinding::new("escape", CloseSettings, Some(CONTEXT)),
+        KeyBinding::new("escape", EscapeSettings, Some(CONTEXT)),
         KeyBinding::new("enter", ActivateItem, Some(ITEM)),
         KeyBinding::new("space", ActivateItem, Some(ITEM)),
         KeyBinding::new("down", NextItem, Some(ITEM)),
         KeyBinding::new("up", PreviousItem, Some(ITEM)),
         KeyBinding::new("enter", OpenSection, Some(CONTEXT_SECTIONS)),
-        KeyBinding::new("escape", ClearSearch, Some(CONTEXT_SECTIONS)),
         // Settings is a page: Tab walks it and never leaves it for the window's chrome.
         KeyBinding::new("tab", NextControl, Some(CONTEXT)),
         KeyBinding::new("shift-tab", PreviousControl, Some(CONTEXT)),

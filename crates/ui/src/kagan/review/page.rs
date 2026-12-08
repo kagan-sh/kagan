@@ -1,62 +1,44 @@
 use super::{Kagan, renamed_from};
 use crate::kagan::changes::{counts, files_label};
-use crate::kagan::controls::Selected;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
 use gpui_kit::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use kg_core::Workspace;
 use kg_domain::{DiffOp, DiffScope, Op, OpResult};
 
 impl Kagan {
-    // The three segments are the Tab stops; the row reports their focus as one named group.
+    // The three segments are one shared segmented choice; each segment is its own named stop.
     fn review_scope_row(
         window: &mut Window,
         review: &super::Review,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let scope_focus = crate::kagan::focus_group(window, cx, "review-scope-focus");
-        let mut scopes = super::super::controls::segments(cx);
+        let kagan = cx.entity();
+        let mut group = crate::design::Segmented::new("review-scope", "Diff scope");
         for (scope, label) in [
             (DiffScope::Uncommitted, "Uncommitted"),
             (DiffScope::Branch, "Branch"),
             (DiffScope::Commit, "Last commit"),
         ] {
-            let selected = review.scope == scope;
-            scopes = scopes.child(super::super::controls::control(
-                ElementId::Name(format!("review-scope-{label}").into()),
-                Facts {
-                    selected: Some(selected),
-                    ..Facts::button(label)
+            let kagan = kagan.clone();
+            group = group.segment(crate::design::Segment::new(
+                format!("review-scope-{label}"),
+                label,
+                review.scope == scope,
+                move |_, window, cx| {
+                    kagan.update(cx, |this, cx| {
+                        this.set_scope(scope, cx);
+                        this.focus_review(window, cx);
+                    });
                 },
-                super::super::controls::segment(
-                    ElementId::Name(format!("button-review-scope-{label}").into()),
-                    if selected {
-                        Selected::Yes
-                    } else {
-                        Selected::No
-                    },
-                    cx,
-                )
-                .label(label)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.set_scope(scope, cx);
-                    this.focus_review(window, cx);
-                })),
             ));
         }
-        scopes
-            .ui_report_as(Facts {
-                role: gpui_kit::Role::RadioGroup,
-                focus: Some(scope_focus),
-                ..Facts::button("Diff scope")
-            })
-            .into_any_element()
+        group.render(window, cx)
     }
 
     pub(super) fn review_summary(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {

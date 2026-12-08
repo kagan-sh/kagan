@@ -12,7 +12,7 @@ use kg_core::Workspace;
 use kg_domain::PluginId;
 
 use super::row::Group;
-use super::{CONTEXT_SECTIONS, ClearSearch, Kagan, OpenSection, pages};
+use super::{CONTEXT_SECTIONS, Kagan, OpenSection, pages};
 use crate::kagan::controls::note;
 use crate::theme::{SpaceStep, ThemeState, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -118,19 +118,21 @@ pub(super) fn entries(kagan: &Kagan, groups: &[Group], cx: &App) -> Vec<Entry> {
             }
             // A shortcut lives on the Keyboard page, but its action lives on the page that draws
             // the control. The result names that page so the two agree.
-            let (section, key, row, at) = match page_of(&row.id, groups) {
-                Some((section, key, marked, at)) => (section, key, marked, at),
-                None => (group.section.clone(), group.key.clone(), row.id.clone(), at),
-            };
+            let target = page_of(&row.id, groups).unwrap_or_else(|| Target {
+                section: group.section.clone(),
+                group: group.key.clone(),
+                row: row.id.clone(),
+                at,
+            });
             let section_label = listed
                 .iter()
-                .find(|item| item.section == section)
+                .find(|item| item.section == target.section)
                 .map_or_default(|item| item.label.clone());
             out.push(Entry::Result {
-                section,
-                group: key,
-                row,
-                at,
+                section: target.section,
+                group: target.group,
+                row: target.row,
+                at: target.at,
                 title,
                 section_label,
             });
@@ -139,9 +141,17 @@ pub(super) fn entries(kagan: &Kagan, groups: &[Group], cx: &App) -> Vec<Entry> {
     out
 }
 
-// A settings command's shortcut row opens the page that draws its control, marked on that page's
-// own row: `New theme…` is an Appearance action, not a Keyboard one.
-fn page_of(row: &str, groups: &[Group]) -> Option<(Category, SharedString, SharedString, usize)> {
+// Where a settings command's shortcut row opens: the page that draws its control, the group and
+// row to mark there, and the group's position in the page.
+struct Target {
+    section: Category,
+    group: SharedString,
+    row: SharedString,
+    at: usize,
+}
+
+// `New theme…` is an Appearance action, not a Keyboard one.
+fn page_of(row: &str, groups: &[Group]) -> Option<Target> {
     let (section, group, marked) = match row {
         "setting-row-NewTheme" | "setting-row-OpenThemes" => {
             (Category::Appearance, "appearance", "setting-row-theme")
@@ -155,12 +165,12 @@ fn page_of(row: &str, groups: &[Group]) -> Option<(Category, SharedString, Share
         .iter()
         .filter(|item| item.section == section)
         .position(|item| item.key == group)?;
-    Some((
+    Some(Target {
         section,
-        SharedString::from(group),
-        SharedString::from(marked),
+        group: SharedString::from(group),
+        row: SharedString::from(marked),
         at,
-    ))
+    })
 }
 
 // The chosen section stays stored while its plugin is away, so it returns after a reload.
@@ -364,16 +374,6 @@ pub(super) fn sidebar(
                 .on_action(cx.listener(move |this, _: &OpenSection, window, cx| {
                     if let Some(entry) = open.clone() {
                         this.settings_activate(entry, window, cx);
-                    }
-                }))
-                .on_action(cx.listener(|this, _: &ClearSearch, window, cx| {
-                    if this.settings.query.read(cx).value().is_empty() {
-                        this.leave_settings(window, cx);
-                    } else {
-                        this.settings
-                            .query
-                            .update(cx, |query, cx| query.set_value("", window, cx));
-                        cx.notify();
                     }
                 }))
                 .child(crate::design::search_field(
