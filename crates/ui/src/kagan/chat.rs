@@ -207,6 +207,9 @@ pub(crate) struct ChatView {
     copying: Copying,
     notice: Option<ComposerNote>,
     sending: Option<gpui_kit::Task<()>>,
+    // The focus path of the composer's controls row, so the row's reveal covers every Tab stop in
+    // it, including a plugin's prompt buttons, without naming each handle.
+    controls_focus: FocusHandle,
     cards: above::Cards,
     children: Vec<(ThreadId, SharedString)>,
     asking: bool,
@@ -389,6 +392,7 @@ impl ChatView {
             copying: Copying::default(),
             notice: None,
             sending: None,
+            controls_focus: cx.focus_handle(),
             cards: above::Cards::default(),
             children: Vec::new(),
             asking: false,

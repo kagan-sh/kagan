@@ -466,6 +466,10 @@ enum Kind {
         depth: u16,
         children: bool,
         expanded: bool,
+        /// The agent's command name and mark path, when kagan bundles a mark for the provider.
+        agent: Option<(&'static str, &'static str)>,
+        /// What runs the thread when no mark names it: a terminal or a chat.
+        link: kg_domain::Link,
     },
 }
 

@@ -66,7 +66,9 @@ impl Kagan {
             Some(Section::Right)
         } else if self.sidebar.read(cx).holds_focus(window, cx) {
             Some(Section::Left)
-        } else if self.center_focus.contains_focused(window, cx) {
+        } else if self.header_group.contains_focused(window, cx)
+            || self.center_focus.contains_focused(window, cx)
+        {
             Some(Section::Center)
         } else {
             None
@@ -85,6 +87,15 @@ impl Kagan {
         if self.in_settings() {
             let focus = self.settings.list.clone();
             window.focus(&focus, cx);
+            return;
+        }
+        // A terminal owns Tab, so F6 steps it to the page header first; the next F6 leaves the
+        // center for the panels as every page does.
+        if next
+            && let Center::Work(Shown::Thread(view)) = self.screen.current()
+            && view.read(cx).focus_handle(cx).is_focused(window)
+            && self.focus_header_first(window, cx)
+        {
             return;
         }
         let mut section = match (next, self.section(window, cx)) {
@@ -135,7 +146,9 @@ impl Kagan {
             // The empty window has no center control: its two buttons are not Tab stops.
             Center::Work(Shown::Nothing) => false,
             Center::Work(_) => {
-                self.focus_work(window, cx);
+                if !self.focus_header_first(window, cx) {
+                    self.focus_work(window, cx);
+                }
                 true
             }
             Center::Archived(super::archived::List::Listed(threads)) if threads.is_empty() => {
@@ -167,6 +180,26 @@ impl Kagan {
                 true
             }
         }
+    }
+
+    // A terminal owns Tab, so F6 is its keyboard door to the page header: the center step lands on
+    // Stop, the thread menu or Restore, and that focus brings the header's actions out. A chat
+    // keeps landing on its box, which already reaches the header with Tab.
+    fn focus_header_first(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(id) = self.shown_thread(cx) else {
+            return false;
+        };
+        let Some(thread) = self.record(&id, cx) else {
+            return false;
+        };
+        if thread.link != kg_domain::Link::Terminal {
+            return false;
+        }
+        let Some(focus) = self.header_first.clone() else {
+            return false;
+        };
+        window.focus(&focus, cx);
+        true
     }
 
     pub(super) fn focus_right(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {

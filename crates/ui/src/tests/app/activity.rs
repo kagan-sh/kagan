@@ -8,9 +8,10 @@ use kg_domain::{
 use crate::kagan::ActivityPart;
 use crate::kagan::screen_read;
 #[cfg(unix)]
+use crate::tests::kagan::thread_record;
 use crate::tests::kagan::{
     click, focused_of, label, open, open_with_plugins_then, role_of, run_shell, shown, shows,
-    thread_record, value_of, wait_until,
+    value_of, wait_until,
 };
 
 #[cfg(unix)]
@@ -611,7 +612,7 @@ fn assert_log_toggle_inside(cx: &mut TestAppContext, window: AnyWindowHandle) {
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn a_plugin_install_shows_its_source_and_a_log_line(cx: &mut TestAppContext) {
+fn a_plugin_install_names_a_plugin_and_keeps_the_path_off_the_line(cx: &mut TestAppContext) {
     let (kagan, window, data) = open_with_plugins_then(cx, |_| {});
     cx.run_until_parked();
     let folder = data.path().join("widget");
@@ -626,6 +627,11 @@ fn a_plugin_install_shows_its_source_and_a_log_line(cx: &mut TestAppContext) {
         "Waiting to install widget",
         "the strip names the plugin, never the raw path {source}"
     );
+    assert!(
+        !label(cx, window, "activity-install").contains(&source),
+        "the install line shows a source path"
+    );
+    open_log(cx, window);
 
     click(cx, window, "activity-install");
     assert!(

@@ -334,7 +334,7 @@ impl Render for TerminalView {
             .key_context(CONTEXT)
             .track_focus(&self.focus)
             .size_full()
-            .bg(terminal_color(Color::Background, cx))
+            .bg(crate::design::terminal_ground(cx))
             .pl_4()
             .pt_2()
             .on_key_down(cx.listener(Self::key_down))

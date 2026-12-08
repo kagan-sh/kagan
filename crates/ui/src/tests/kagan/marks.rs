@@ -264,11 +264,11 @@ fn a_shown_thread_that_goes_idle_is_never_needs_you(cx: &mut TestAppContext) {
     );
 }
 
-// A rebuilt row keeps turning: the busy mark draws the angle the window's clock is at, so a row
+// A rebuilt row keeps turning: the working seal draws the angle the window's clock is at, so a row
 // built again in the middle of a turn joins that turn instead of starting again at the top.
 #[cfg(unix)]
 #[gpui_kit::test]
-fn a_rebuilt_busy_row_keeps_its_spinner_phase(cx: &mut TestAppContext) {
+fn a_rebuilt_working_seal_keeps_its_phase(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt;
     let (_kagan, window, _data) = open(cx);
     let folder = tempfile::tempdir().unwrap();
@@ -285,7 +285,8 @@ fn a_rebuilt_busy_row_keeps_its_spinner_phase(cx: &mut TestAppContext) {
     let row = format!("thread-{}", thread.0);
     let turn = |cx: &mut TestAppContext| {
         click(cx, window, &row);
-        crate::theme::busy_mark_phase().expect("the busy row drew a mark that reports no angle")
+        crate::theme::working_seal_phase()
+            .expect("the working row drew a seal that reports no angle")
     };
     let first = turn(cx);
     cx.executor().advance_clock(Duration::from_millis(200));

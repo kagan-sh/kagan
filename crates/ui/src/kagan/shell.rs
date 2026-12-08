@@ -23,6 +23,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        self.header_first = None;
         let id = match self.screen.current() {
             Center::Work(Shown::Thread(view)) => Some(view.read(cx).thread().clone()),
             Center::Work(Shown::Chat(view)) => Some(view.read(cx).thread().clone()),
@@ -36,6 +37,7 @@ impl Kagan {
             .as_ref()
             .and_then(|thread| self.sidebar.read(cx).project(&thread.project_id))
             .map(|project| project.name.clone());
+        let revealed = self.header_revealed(window, cx);
         let heading = h_flex()
             .id("thread-heading")
             .ui_container()
@@ -56,12 +58,24 @@ impl Kagan {
                 )
             });
         let changed = self.changed_files(cx);
+        if let Some(thread) = thread.as_ref() {
+            let first = if thread.archived_at.is_some() {
+                super::tab_stop(window, cx, "restore-focus")
+            } else if thread.status.running() {
+                super::tab_stop(window, cx, "stop-focus")
+            } else {
+                super::tab_stop(window, cx, "thread-actions-focus")
+            };
+            self.header_first = Some(first);
+        }
         let controls = thread
             .as_ref()
             .map(|thread| self.thread_controls(thread, window, cx));
         Some(
             h_flex()
                 .id("page-header")
+                .track_focus(&self.header_group)
+                .group("page-header")
                 .ui_container()
                 .flex_none()
                 .w_full()
@@ -71,10 +85,39 @@ impl Kagan {
                 .h(px(crate::design::fixed::HEADER_HEIGHT))
                 .when(!self.panes.left, |row| row.child(Self::show_list(cx)))
                 .child(heading)
-                .child(self.drawer_doors(changed, cx))
-                .children(controls)
+                .child(self.drawer_doors(changed, revealed, cx))
+                .child(
+                    div()
+                        .id("header-actions")
+                        .flex()
+                        .items_center()
+                        .gap(px(space(SpaceStep::Sm, cx)))
+                        .when(!revealed, |row| row.opacity(0.))
+                        .group_hover("page-header", |row| row.opacity(1.))
+                        .children(controls)
+                        .ui_observe_as(Facts {
+                            role: Role::Group,
+                            value: Some(if revealed { "shown" } else { "hidden" }.into()),
+                            ..Facts::button("Header actions")
+                        }),
+                )
                 .into_any_element(),
         )
+    }
+
+    // The header's controls wait for the pointer or the keyboard: nothing at rest but the title,
+    // its project and the change count.
+    fn header_revealed(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let held = [
+            super::tab_stop(window, cx, "stop-focus"),
+            super::tab_stop(window, cx, "thread-actions-focus"),
+            super::tab_stop(window, cx, "restore-focus"),
+            self.right.toggle_focus.clone(),
+        ];
+        held.iter().any(|focus| focus.is_focused(window))
+            || super::header::focuses(window, cx)
+                .iter()
+                .any(|focus| focus.is_focused(window))
     }
 
     // The door back to the list while it is hidden, so the key is not the only way.
@@ -118,7 +161,7 @@ impl Kagan {
     }
 
     // The one action has two looks: its count while the thread has changes, the mark when it has none.
-    fn drawer_doors(&self, changed: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn drawer_doors(&self, changed: usize, revealed: bool, cx: &mut Context<Self>) -> AnyElement {
         let open = self.right_drawn();
         let nothing = !open && !self.has_right_content(cx);
         let name: SharedString = if open {
@@ -187,6 +230,8 @@ impl Kagan {
         div()
             .id("right-sidebar-toggle")
             .ui_observe_as(facts)
+            .when(!revealed, |door| door.opacity(0.))
+            .group_hover("page-header", |door| door.opacity(1.))
             .child(
                 design::IconButton::new(
                     "right-sidebar-toggle-button",
