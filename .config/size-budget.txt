@@ -24,7 +24,7 @@ target 35000
 # Cost: product Rust went from main's 96128 to 108238 (+12110) with the combine's last fix round beside the chord rule: a closed chat is not a shown thread, and the Archived note is part of the toast's band.
 # Cost: product Rust went from main's 108241 to 108299 (+58): the plain title in a child's notice, the reserved `cancel` answer id, the empty search that lists every thread, the chat-only shortcut state, the composer menu cleared with its chip, the fixed-key note, the root Escape, the cron field's own range and the automations scrollbar's container. Decision 363 records it.
 # Cost: the follow-up fixes add 3 product lines on top of the merged 108238 (108241): one chord rule for a plugin key text and its manifest check, and the program picker keeping its mode when it rereads the catalog. Decision 362 records it.
-ceiling 115846
+ceiling 115856
 # Cost: product Rust went from the merged 115530 to 115653 (+123): one settled tool status with its event, the store's open turn with the time it was last seen, the close of the turn a quit left open with one notice for its parent, and the thread clock that follows its log, with the tell's derive one line more. Decision 401 records it.
 # Cost: a saved prompt sends to a chat thread: product Rust went from the merged 115229 to 115227 (-2), no ceiling change. The lane carries no decision; the behaviour is one line in docs/behaviour.md.
 # Cost: the test prune drops tests a larger sibling covers and adds the saved-width pane measure: product Rust unchanged at 115653, and the lane carries no decision.
@@ -52,6 +52,7 @@ ceiling 115846
 # Cost: product Rust went from main's 108403 to 108420 (+17): a message's time and Copy overlay the row so they take no height, and one guard moves a chat group's end. `crates/ui/src/kagan/chat/part.rs` is listed at 858. Decision 367 records it.
 # Cost: the merged tree is 108714 product lines, 158 above main's 108556: this round adds the confirm footer's focus ring drawn two points inside its fill, and the rest are the lane's earlier rounds. Decision 370 records it.
 allow_expect 13
+# Cost: the inline prototype loads on WebView2 too: the policy compares against the data URL WebView2 names the document by, so the frame is no longer cancelled there. 10 product lines on the merged 115808 (115818). `crates/ui/src/kagan/chat/prototype.rs` is listed at 632. D-winproto records it.
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/theme/catalog.rs 773
 crates/ui/src/kagan/chat.rs 1323
@@ -61,7 +62,7 @@ crates/ui/src/kagan/chat/part.rs 923
 crates/ui/src/kagan/chat/body.rs 751
 crates/ui/src/kagan/chat/attach.rs 877
 crates/ui/src/kagan/chat/mode.rs 713
-crates/ui/src/kagan/chat/prototype.rs 622
+crates/ui/src/kagan/chat/prototype.rs 632
 crates/ui/src/kagan/threads.rs 651
 crates/kg/src/socket.rs 665
 crates/plugins/src/authoring/manifest/mod.rs 603
