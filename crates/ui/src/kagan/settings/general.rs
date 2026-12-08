@@ -1,9 +1,10 @@
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, FocusableExt as _, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, ElementId, IntoElement, ParentElement as _, Role, Styled as _, div, px,
+    App, Context, ElementId, Focusable as _, IntoElement, ParentElement as _, Role, Styled as _,
+    Window, div, px,
 };
 use kg_domain::{NotifyLevel, Op, PreferenceOp};
 use serde_json::json;
@@ -107,23 +108,25 @@ pub(super) fn general(agent: bool, notify: NotifyLevel, confirm_archive: bool, c
     )
 }
 
-pub(super) fn archived_group(kagan: &Kagan, cx: &App) -> Group {
+pub(super) fn archived_group(kagan: &Kagan, window: &Window, cx: &App) -> Group {
     let on = kagan.prefs.read(cx).delete_archived;
-    let field = control(
-        "delete-archived-days",
-        Facts::input(
-            "Days an archived thread is kept",
-            &kagan.settings.archive_days,
+    let days = &kagan.settings.archive_days;
+    let field = crate::design::Field::new("delete-archived-days")
+        .facts(Facts::input("Days an archived thread is kept", days, cx))
+        .focused(days.focus_handle(cx).is_focused(window))
+        .render(
+            Input::new(days)
+                .bordered(false)
+                .focus_ring(false)
+                .text_size(px(crate::theme::type_body(cx)))
+                .w(px(crate::design::fixed::NUMBER_FIELD))
+                .min_h(px(crate::design::fixed::FORM_CONTROL_HEIGHT)),
             cx,
-        ),
-        Input::new(&kagan.settings.archive_days)
-            .small()
-            .w(px(crate::design::fixed::NUMBER_FIELD)),
-    );
+        );
     let control = h_flex()
         .gap(px(space(SpaceStep::Sm, cx)))
         .items_center()
-        .child(field)
+        .child(div().w(px(crate::design::fixed::NUMBER_FIELD)).child(field))
         .child(
             div()
                 .type_caption(cx)
