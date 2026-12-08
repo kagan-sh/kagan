@@ -134,7 +134,7 @@ fn key_line(mut row: row::Row, last: bool, line: Hsla, cx: &App) -> AnyElement {
     // The slot stays whether or not the row draws its menu, so the keys never shift; the button
     // inside it shows while the row is used.
     let slot = div()
-        .w(px(crate::theme::control_height(cx)))
+        .w(px(crate::theme::fixed::ICON_SLOT))
         .flex()
         .flex_shrink_0()
         .items_center()
