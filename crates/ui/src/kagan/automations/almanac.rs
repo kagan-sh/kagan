@@ -197,7 +197,7 @@ fn name(open: &Open, window: &Window, cx: &mut Context<Page>) -> AnyElement {
         .w_full()
         .rounded(cx.theme().radius)
         .border_b_1()
-        .when(focused, gpui_kit::Styled::border_2)
+        .when(focused, gpui_kit::Styled::border_b_2)
         .border_color(if focused { ring } else { cx.theme().background })
         .child(input)
         .into_any_element()

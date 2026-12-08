@@ -55,7 +55,7 @@ pub(super) fn page(
             .id("automation-missing")
             .ui_observe_as(Facts::label("The sentence is missing", missing.words()))
             .type_caption(cx)
-            .text_color(cx.theme().danger)
+            .text_color(cx.theme().muted_foreground)
             .child(missing.words())
     });
     v_flex()
