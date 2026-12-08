@@ -3,7 +3,7 @@
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
-use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, Focusable as _, InteractiveElement as _, IntoElement,
@@ -154,8 +154,20 @@ pub(crate) fn flush_input(state: &Entity<InputState>) -> Input {
 }
 
 /// The kit's body editor with no inset, for text that sits straight on the page's spine.
-pub(crate) fn flush_body(state: &Entity<TextareaState>) -> Textarea {
-    Textarea::new(state).bordered(false).px_0()
+///
+/// The kit gives a multi-line editor an inset of its own size on every render; the wrapper gives
+/// the same inset back on both sides, so the first ink starts on the spine and the width holds.
+pub(crate) fn flush_body(state: &Entity<TextareaState>, cx: &App) -> gpui_kit::Div {
+    let size = Size::Small;
+    let inset = size.input_px();
+    div().ml(-inset).mr(-inset).child(
+        Textarea::new(state)
+            .with_size(size)
+            .bordered(false)
+            .appearance(false)
+            .px_0()
+            .text_size(px(crate::theme::type_body(cx))),
+    )
 }
 
 /// A search field: the one field, a magnifier, and a 24-point slot that clears the text.

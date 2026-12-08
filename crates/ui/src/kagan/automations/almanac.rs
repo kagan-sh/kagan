@@ -305,14 +305,16 @@ fn block(open: &Open, window: &Window, cx: &mut Context<Page>) -> AnyElement {
     let agent = acp_command(open.edit.program().read(cx).value().trim()).is_some();
     let label = if agent { "PROMPT" } else { "SCRIPT" };
     let empty = state.read(cx).value().trim().is_empty();
-    let mut editor = flush_body(state)
-        .small()
+    let mut editor = flush_body(state, cx)
         .min_h(px(geometry::BODY_MIN))
         .bg(cx.theme().background)
         .text_size(px(crate::theme::type_body(cx)));
     if !agent {
         editor = editor.font(mono_font(cx));
     }
+    let editor = editor
+        .id("automation-text-editor")
+        .ui_report_as(Facts::label("The text's words", ""));
     v_flex()
         .id("automation-block")
         .w_full()
@@ -323,6 +325,8 @@ fn block(open: &Open, window: &Window, cx: &mut Context<Page>) -> AnyElement {
         .border_color(cx.theme().border)
         .child(
             div()
+                .id("automation-block-label")
+                .ui_observe_as(Facts::label("The block's label", label))
                 .type_caption(cx)
                 .font(mono_font(cx))
                 .text_color(cx.theme().muted_foreground)

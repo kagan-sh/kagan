@@ -919,12 +919,22 @@ fn the_engraved_text_starts_under_its_label(cx: &mut TestAppContext) {
     let id = rows(cx)[0].id.clone();
     click(cx, window, &format!("automation-{id}"));
     let name = bounds_of(cx, window, "automation-name");
-    let text = bounds_of(cx, window, "automation-text");
+    let label = bounds_of(cx, window, "automation-block-label");
+    let editor = bounds_of(cx, window, "automation-text-editor");
+    let inset = gpui_kit::component::Size::Small.input_px();
     assert_eq!(
-        text.origin.x, name.origin.x,
-        "the text starts on the page's spine, not 17 points in"
+        label.origin.x, name.origin.x,
+        "the block's label sits on the page's spine"
     );
-    assert!(text.size.height > gpui_kit::px(0.), "the block is drawn");
+    assert_eq!(
+        editor.origin.x + inset,
+        label.origin.x,
+        "the text's first ink, not its frame, starts under the label"
+    );
+    assert!(
+        bounds_of(cx, window, "automation-text").size.height > gpui_kit::px(0.),
+        "the block is drawn"
+    );
 }
 
 // B3: a focus ring is a colour on the line the page already draws, never a box that moves it.
