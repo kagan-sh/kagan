@@ -452,6 +452,7 @@ impl Page {
                                     "New automation starts one at a time you choose.",
                                     gpui_kit::assets::IconName::Clock,
                                 )
+                                .page()
                                 .into_any_element()
                             } else {
                                 v_flex()

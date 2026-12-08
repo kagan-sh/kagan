@@ -33,10 +33,14 @@ pub(crate) mod fixed {
     pub(crate) const SCROLL_THUMB_HOVER: f32 = 3.;
     /// A field or a button in a form.
     pub(crate) const FORM_CONTROL_HEIGHT: f32 = 32.;
+    /// One state mark's slot in a row.
+    pub(crate) const MARK_SLOT: f32 = 16.;
     /// The narrowest a theme tile may be before the grid wraps: four fit the settings row.
     pub(crate) const TILE_MIN: f32 = 140.;
     /// An empty column's mark.
     pub(crate) const EMPTY_MARK: f32 = 40.;
+    /// The welcome mark: the kg outline filled with engraved rings.
+    pub(crate) const WELCOME_MARK: f32 = 160.;
     /// An empty column's one line, at its widest.
     pub(crate) const EMPTY_LINE: f32 = 360.;
     /// A prototype's page in a message: a small page the person scrolls inside.

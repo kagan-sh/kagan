@@ -3,25 +3,38 @@
 
 pub(crate) use crate::theme::{
     FOCUS_WIDTH, SpaceScale, SpaceStep, TypeScale, disabled_ink, fixed, palette_tokens, radius,
-    scrim, sky, space, theme_summary, token_color,
+    scrim, sky, space, terminal_ground, theme_summary, token_color,
 };
 
 pub(crate) mod choice;
 mod field;
 mod icon_button;
-mod mark;
 pub(crate) mod note;
 pub(crate) mod overlay;
 mod page;
 pub(crate) mod popover;
 mod row;
+mod seal;
 mod segmented;
+
+/// The one serif style: the display size in the bundled Instrument Serif italic. Its three product
+/// callers are the welcome title, a page-filling `Empty` title, and kagan's name in About; the
+/// gallery's Display sample demonstrates it.
+pub(crate) fn display_serif(cx: &gpui_kit::App) -> gpui_kit::Div {
+    use crate::theme::TypeScale as _;
+    use gpui_kit::Styled as _;
+    let mut line = gpui_kit::div()
+        .type_display(cx)
+        .font(crate::theme::serif_font());
+    line.text_style().font_style = Some(gpui_kit::FontStyle::Italic);
+    line
+}
 
 pub(crate) use field::{FORM_LABEL, Field, FieldNote, inline_form, search_field};
 pub(crate) use icon_button::IconButton;
-pub(crate) use mark::Mark;
 pub(crate) use page::{Empty, PageClose, PageHeader};
 pub(crate) use row::Row;
+pub(crate) use seal::{Glyph, Seal};
 pub(crate) use segmented::{Segment, Segmented};
 
 /// A control's own label at body size, so a kit button never falls back to its 14 pt `text_sm`.
@@ -39,6 +52,8 @@ pub(crate) fn control_label(
 pub(crate) const ROW_ONE_LINE: f32 = 28.;
 /// A row that holds a name over its description.
 pub(crate) const ROW_TWO_LINE: f32 = 44.;
+/// The powers an approval card lists before it counts the rest.
+pub(crate) const POWERS: usize = 5;
 
 /// How much of a toast's message is drawn before its word-boundary cut: 320 points less its
 /// insets and close control hold about this many bytes of body text, which is what `chat::cut`

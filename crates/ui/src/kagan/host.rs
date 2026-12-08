@@ -35,16 +35,20 @@ impl Kagan {
             return;
         };
         self.slots.plugin_watch = Some(cx.observe_in(&host, window, |this, host, window, cx| {
-            this.activity
-                .installing(host.read(cx).installing().as_deref());
+            this.activity.installing(
+                host.read(cx).installing().as_deref(),
+                super::activity::now(),
+            );
             this.sync_slots(window, cx);
             this.sync_replaced(window, cx);
             this.reconcile_plugin_views(window, cx);
             this.sync_overlays(window, cx);
             cx.notify();
         }));
-        self.activity
-            .installing(host.read(cx).installing().as_deref());
+        self.activity.installing(
+            host.read(cx).installing().as_deref(),
+            super::activity::now(),
+        );
         self.sync_overlays(window, cx);
         if let Some(ui) = HostUi::global(cx) {
             self.slots.host_events.push(cx.subscribe_in(
@@ -213,7 +217,8 @@ impl Kagan {
         let Some(host) = PluginHost::try_global(cx) else {
             return;
         };
-        self.activity.plugin_command(&action.plugin().0);
+        self.activity
+            .plugin_command(&action.plugin().0, super::activity::now());
         let task = PluginHost::dispatch_command(
             &host,
             action.plugin(),

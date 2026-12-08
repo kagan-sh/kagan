@@ -51,6 +51,8 @@ impl Kagan {
             chats: BTreeMap::new(),
             focus: cx.focus_handle(),
             center_focus: cx.focus_handle(),
+            header_first: None,
+            header_group: cx.focus_handle(),
             surface_close_focus: cx.focus_handle().tab_stop(true),
             archive_close_focus: cx.focus_handle().tab_stop(true),
             slots: surface::SlotState::default(),
@@ -104,6 +106,7 @@ impl Kagan {
             focus_row_on_paint: None,
             return_row: None,
             focus_panel_on_paint: None,
+            focus_card_on_paint: None,
             focus_walk: None,
         };
         this.started(window, cx);
@@ -284,7 +287,8 @@ fn listen(
                 }
                 WorkspaceEvent::Finished(id) => this.waited(id, window, cx),
                 WorkspaceEvent::AutomationPaused(name, reason) => {
-                    this.activity.automation_paused(name, reason);
+                    this.activity
+                        .automation_paused(name, reason, super::activity::now());
                 }
                 WorkspaceEvent::Open
                 | WorkspaceEvent::Settings

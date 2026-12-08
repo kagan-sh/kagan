@@ -180,7 +180,7 @@ fn a_plugin_right_panel_mounts_a_web_view(cx: &mut TestAppContext) {
     assert_ne!(hidden, Some(true));
 
     // Three short tabs ask more room than the 320-point column draws, so the row keeps some in
-    // `»`; the app's own open step selects the page again and mounts it.
+    // `+N`; the app's own open step selects the page again and mounts it.
     open_surface(cx, WEB, "page").unwrap();
     wait_until(cx, |cx| shows(cx, window, "webview-editor"));
     cx.run_until_parked();

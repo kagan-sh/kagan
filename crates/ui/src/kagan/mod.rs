@@ -195,6 +195,11 @@ pub(crate) struct Kagan {
     chats: BTreeMap<ThreadId, Entity<ChatView>>,
     focus: FocusHandle,
     center_focus: FocusHandle,
+    // The shown terminal header's first Tab stop, so F6 (which cannot make a keyed state outside a
+    // frame) can land on it.
+    header_first: Option<FocusHandle>,
+    // The header's own focus path, so F6 reads a focused header control as the page.
+    header_group: FocusHandle,
     surface_close_focus: FocusHandle,
     archive_close_focus: FocusHandle,
     slots: surface::SlotState,
@@ -249,6 +254,8 @@ pub(crate) struct Kagan {
     return_row: Option<String>,
     // The frame that first draws an opened right panel gives its selected tab the keyboard.
     focus_panel_on_paint: Option<()>,
+    // The frame that first draws a new approval gives its card the keyboard, on the safe answer.
+    focus_card_on_paint: Option<String>,
     focus_walk: Option<FocusWalk>,
 }
 

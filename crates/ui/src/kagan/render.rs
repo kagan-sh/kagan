@@ -41,6 +41,15 @@ impl Kagan {
         window.focus(&focus, cx);
     }
 
+    // A new approval's card is drawn by the frame that set the key; the next frame focuses it.
+    fn focus_card_on_paint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(key) = self.focus_card_on_paint.take() else {
+            return;
+        };
+        let focus = super::tab_stop(window, cx, gpui_kit::ElementId::Name(key.into()));
+        window.focus(&focus, cx);
+    }
+
     fn sync_views(&mut self, cx: &mut Context<Self>) {
         super::chat::prototype::sync(cx);
         crate::components::sync_pages(&self.shown_plugin_views(cx), cx);
@@ -190,6 +199,7 @@ impl Render for Kagan {
         self.sync_ask_drafts(window, cx);
         self.sync_window_title(window, cx);
         let main = self.center_body(window, cx);
+        self.focus_card_on_paint(window, cx);
         self.fit_to_window(window, cx);
         // The grid must know a resize before its cards lay out; the setter notifies only on a change.
         self.fit_picker_columns(cx);
@@ -234,7 +244,9 @@ impl Render for Kagan {
             .on_action(cx.listener(Self::restore_thread))
             .on_action(cx.listener(Self::toggle_sidebar))
             .on_action(cx.listener(Self::toggle_right))
-            .on_action(cx.listener(|this, _: &CloseActivityLog, _, cx| this.close_log(cx)))
+            .on_action(
+                cx.listener(|this, _: &CloseActivityLog, window, cx| this.close_log(window, cx)),
+            )
             .on_action(cx.listener(Self::bigger))
             .on_action(cx.listener(Self::smaller))
             .on_action(cx.listener(Self::actual_size))

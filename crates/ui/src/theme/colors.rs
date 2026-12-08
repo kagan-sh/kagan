@@ -111,9 +111,6 @@ impl Tone {
                         .xsmall()
                         .text_color(cx.theme().foreground)
                         .with_animation("busy-spin", spin(), |icon, delta| {
-                            // The test recorder sees the angle the mark really drew.
-                            #[cfg(test)]
-                            crate::theme::drew_busy_mark(delta);
                             icon.transform(Transformation::rotate(percentage(delta)))
                         }),
                 )
@@ -169,6 +166,25 @@ pub(crate) fn terminal_color(color: kg_core::Color, cx: &App) -> Hsla {
         kg_core::Color::Background => token_color(terminal.bg),
         kg_core::Color::Ansi(name) => token_color(terminal::ansi(&terminal, name)),
         kg_core::Color::Rgb(r, g, b) => rgb(u32::from_be_bytes([0, r, g, b])).into(),
+    }
+}
+
+/// The ground a full-page terminal paints on.
+///
+/// A dark theme's terminal `bg` sits within a hair of `sky`, which leaves the lifted page reading
+/// as an extension of the window ground. There the page's own `bg` carries the work instead; in
+/// light the terminal keeps its dark ground. The terminal's text and ANSI colours never change.
+pub(crate) fn terminal_ground(cx: &App) -> Hsla {
+    let theme = cx.theme();
+    let state = ThemeState::global(cx);
+    token_color(terminal_ground_of(&state.read(cx).palette, theme.is_dark()))
+}
+
+pub(super) fn terminal_ground_of(palette: &kg_domain::Palette, dark: bool) -> Color {
+    if dark {
+        palette.bg
+    } else {
+        palette.terminal().bg
     }
 }
 

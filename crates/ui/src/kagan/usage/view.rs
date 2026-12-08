@@ -7,7 +7,7 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex
 use gpui_kit::{
     AnyElement, App, Bounds, ElementId, Entity, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, PathBuilder, StatefulInteractiveElement as _, Styled as _, canvas, div,
-    fill, point, px, size, svg,
+    fill, point, px, size,
 };
 use kg_domain::{UsageAccount, UsageOp, UsageProvider, UsageStatus, UsageWindow, resets_in};
 
@@ -378,25 +378,23 @@ fn meter(fraction: f32, tone: Hsla, line: Hsla) -> AnyElement {
     .into_any_element()
 }
 
-// The agent's seal: its one-tone mark inside a hairline circle (C35, C36).
-fn seal(provider: UsageProvider, cx: &App) -> AnyElement {
-    let color = cx.theme().muted_foreground;
+// The agent's seal: the one mark every screen uses for what runs a thread (C35, C36). A sign-in has
+// no thread state, so it wears the idle seal's mark.
+fn seal(provider: UsageProvider, cx: &mut App) -> AnyElement {
     let command = match provider {
         UsageProvider::Claude => "claude",
         UsageProvider::Codex => "codex",
     };
-    let mark = command_mark(command).unwrap_or_default();
-    div()
-        .size(px(18.))
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(999.))
-        .border_1()
-        .border_color(cx.theme().border)
-        .child(svg().path(mark).size(px(10.)).text_color(color))
-        .into_any_element()
+    let glyph = command_mark(command).map_or(crate::design::Glyph::Terminal, |path| {
+        crate::design::Glyph::Agent(path)
+    });
+    crate::design::Seal::new(
+        format!("usage-{}", provider.label()),
+        Tone::Idle,
+        glyph,
+        provider.label(),
+    )
+    .build(cx)
 }
 
 fn line(id: &'static str, text: String, cx: &App) -> AnyElement {

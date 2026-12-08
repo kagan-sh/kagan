@@ -31,6 +31,7 @@ pub(super) fn render(page: &Page, window: &mut Window, cx: &mut Context<Page>) -
             "Make one with New skill.",
             gpui_kit::assets::IconName::BookOpen,
         )
+        .page()
         .into_any_element()
     } else if skills.is_empty() && page.query_is_empty(cx) && page.yours_is_empty() {
         let line = if page.new.is_some() {
@@ -44,6 +45,7 @@ pub(super) fn render(page: &Page, window: &mut Window, cx: &mut Context<Page>) -
             line,
             gpui_kit::assets::IconName::BookOpen,
         )
+        .page()
         .into_any_element()
     } else if skills.is_empty() {
         Empty::new(
@@ -52,6 +54,7 @@ pub(super) fn render(page: &Page, window: &mut Window, cx: &mut Context<Page>) -
             "Clear the search or the filter.",
             gpui_kit::assets::IconName::BookOpen,
         )
+        .page()
         .into_any_element()
     } else {
         v_flex()

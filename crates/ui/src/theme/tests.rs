@@ -225,6 +225,25 @@ fn the_night_terminal_stays_dark_in_both_modes() {
 }
 
 #[test]
+fn a_dark_theme_stands_its_terminal_on_the_page_ground() {
+    for (id, file) in shipped() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let p = palette(&file, mode);
+            let ground = super::colors::terminal_ground_of(p, mode == ThemeMode::Dark);
+            let want = if mode == ThemeMode::Dark {
+                p.bg
+            } else {
+                p.terminal().bg
+            };
+            assert_eq!(
+                ground, want,
+                "{id} {mode:?}: the terminal does not stand on the page ground"
+            );
+        }
+    }
+}
+
+#[test]
 fn fjord_terminal_colors_are_all_different() {
     let mut seen = Vec::new();
     for name in NAMES {
