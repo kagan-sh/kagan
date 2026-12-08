@@ -1,5 +1,6 @@
 use crate::theme::TypeScale as _;
 
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ElementId, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -167,10 +168,7 @@ fn key_line(mut row: row::Row, last: bool, line: Hsla, cx: &App) -> AnyElement {
                         .type_body(cx)
                         .tooltip({
                             let title = row.title.clone();
-                            move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(title.clone())
-                                    .build(window, cx)
-                            }
+                            move |window, cx| Tooltip::new(title.clone()).build(window, cx)
                         })
                         .child(row.title.clone()),
                 )
