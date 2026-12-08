@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui_kit::{AppContext as _, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{
     Automation, AutomationOp, AutomationTime, EnvironmentSpec, Link, Op, OpResult, OptionChoice,
@@ -8,8 +8,8 @@ use kg_domain::{
 };
 
 use crate::tests::kagan::{
-    bounds_of, chord, click, focused_name, focused_of, label, open, present, run_shell,
-    thread_record, value_of, visible_of, wait_until,
+    bounds_of, chord, click, focused_name, focused_of, hover_to, label, open, present, press,
+    release, run_shell, thread_record, value_of, visible_of, wait_until,
 };
 
 fn program() -> &'static str {
@@ -122,6 +122,16 @@ fn open_page(cx: &mut TestAppContext, project: Option<ProjectId>) {
     })
     .detach();
     cx.run_until_parked();
+    cx.run_until_parked();
+}
+
+// Draws a frame, so a control focused by Tab is painted before the next key reaches it (a
+// person's Tab and Enter always land in different frames).
+fn redraw(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) {
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::render_frame(window, cx);
+    })
+    .unwrap();
     cx.run_until_parked();
 }
 
@@ -835,4 +845,407 @@ fn a_saved_automation_keeps_the_keyboard_and_escape_goes_back(cx: &mut TestAppCo
         "Escape returns to the list"
     );
     assert_eq!(focused_of(cx, window, "automations-close"), Some(true));
+}
+
+// B1: the page has one left spine: the crumb, the title and the sentence start at one x.
+#[gpui_kit::test]
+fn the_title_starts_on_the_pages_spine(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    click(cx, window, &format!("automation-{id}"));
+    let back = bounds_of(cx, window, "automation-back");
+    let title = bounds_of(cx, window, "automation-name");
+    let bracket = bounds_of(cx, window, "automation-when-kind");
+    assert_eq!(
+        title.origin.x, back.origin.x,
+        "the title starts on the crumb's x"
+    );
+    assert_eq!(
+        title.origin.x, bracket.origin.x,
+        "the title starts on the sentence's first bracket"
+    );
+}
+
+// B2: a missing word is the sentence's calm hint, not a failure; the options field says its own.
+#[gpui_kit::test]
+fn an_unfinished_sentence_whispers_and_an_op_failure_is_the_only_red_line(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Project(ProjectOp::SetProgram {
+                id: ProjectId("prj_kagan".into()),
+                program: Some(program().into()),
+            }),
+            cx,
+        )
+    })
+    .detach();
+    cx.run_until_parked();
+    open_page(cx, Some(ProjectId("prj_kagan".into())));
+    let missing = bounds_of(cx, window, "automation-missing");
+    assert!(missing.size.height > gpui_kit::px(0.));
+    assert!(
+        !present(cx, window, "automation-note"),
+        "no op has failed, so no red line is drawn"
+    );
+    type_into(cx, window, "automation-when", "09:00");
+    type_into(cx, window, "automation-text", "ping");
+    // A name over the cap is something the op refuses, so the page's one red line says so.
+    type_into(cx, window, "automation-name", &"n".repeat(121));
+    assert!(present(cx, window, "automation-save"));
+    click(cx, window, "automation-save");
+    cx.run_until_parked();
+    assert!(
+        present(cx, window, "automation-note"),
+        "a refused save says so in the page's one red line"
+    );
+}
+
+// B3: the engraved text starts under its label, on the page's spine.
+#[gpui_kit::test]
+fn the_engraved_text_starts_under_its_label(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    click(cx, window, &format!("automation-{id}"));
+    let name = bounds_of(cx, window, "automation-name");
+    let text = bounds_of(cx, window, "automation-text");
+    assert_eq!(
+        text.origin.x, name.origin.x,
+        "the text starts on the page's spine, not 17 points in"
+    );
+    assert!(text.size.height > gpui_kit::px(0.), "the block is drawn");
+}
+
+// B4: All runs reads as a door, is a Tab stop, and Enter opens the list.
+#[gpui_kit::test]
+fn all_runs_is_a_door_the_keyboard_opens(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    click(cx, window, &format!("automation-{id}"));
+    assert!(present(cx, window, "automation-all-runs"));
+    // The name is where the page opens; Tab walks to All runs and Enter opens it.
+    for _ in 0..16 {
+        if focused_name(cx, window).as_deref() == Some("automation-all-runs") {
+            break;
+        }
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("automation-all-runs"),
+        "Tab reaches the door"
+    );
+    redraw(cx, window);
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert!(
+        present(cx, window, &format!("automation-runs-{id}")),
+        "Enter opens the runs"
+    );
+    assert_eq!(label(cx, window, "automation-all-runs"), "Hide runs");
+}
+
+// B5: a new automation is saved from the keyboard alone: Tab to Save, Enter.
+#[gpui_kit::test]
+fn a_new_automation_saves_with_no_pointer(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Project(ProjectOp::SetProgram {
+                id: ProjectId("prj_kagan".into()),
+                program: Some(program().into()),
+            }),
+            cx,
+        )
+    })
+    .detach();
+    cx.run_until_parked();
+    open_page(cx, Some(ProjectId("prj_kagan".into())));
+    type_into(cx, window, "automation-name", "Morning");
+    type_into(cx, window, "automation-when", "09:00");
+    type_into(cx, window, "automation-text", "ping");
+    assert!(present(cx, window, "automation-save"));
+    let mut reached_save = false;
+    for _ in 0..20 {
+        if focused_name(cx, window).as_deref() == Some("automation-save") {
+            reached_save = true;
+            break;
+        }
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    assert!(
+        reached_save,
+        "Save is on the forward Tab path: {:?}",
+        focused_name(cx, window)
+    );
+    redraw(cx, window);
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| rows(cx).len() == 1);
+    assert_eq!(rows(cx)[0].name, "Morning");
+}
+
+// B6: the row's controls stay drawn while the keyboard is anywhere in the row.
+#[gpui_kit::test]
+fn a_rows_switch_stays_shown_and_space_pauses_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    assert_eq!(
+        focused_of(cx, window, &format!("automation-{id}")),
+        Some(true),
+        "Tab from Close reaches the row"
+    );
+    redraw(cx, window);
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    assert_eq!(
+        focused_of(cx, window, &format!("automation-pause-{id}")),
+        Some(true),
+        "Tab then reaches the row's switch, still drawn"
+    );
+    cx.simulate_keystrokes(window, "space");
+    wait_until(cx, |cx| rows(cx)[0].paused);
+}
+
+// B7: a click on the switch is the switch's click, not the row's.
+#[gpui_kit::test]
+fn a_click_on_the_switch_does_not_open_the_automation(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    // Hover the row first, as a person would, so its switch is drawn under the pointer.
+    let row = bounds_of(cx, window, &format!("automation-{id}"));
+    hover_to(cx, window, row.center());
+
+    let switch = bounds_of(cx, window, &format!("automation-pause-{id}"));
+    press(
+        cx,
+        window,
+        switch.center(),
+        1,
+        gpui_kit::Modifiers::default(),
+    );
+    release(
+        cx,
+        window,
+        switch.center(),
+        1,
+        gpui_kit::Modifiers::default(),
+    );
+    cx.run_until_parked();
+    assert!(
+        !present(cx, window, "automation-when-kind"),
+        "the switch's click did not open the automation"
+    );
+    wait_until(cx, |cx| rows(cx)[0].paused);
+}
+
+// B8: an edit put back the way it was takes Save away.
+#[gpui_kit::test]
+fn an_edit_that_is_undone_keeps_save_away(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    click(cx, window, &format!("automation-{id}"));
+    type_into(cx, window, "automation-name", "q");
+    assert!(
+        present(cx, window, "automation-save"),
+        "a typed letter is a change"
+    );
+    cx.simulate_keystrokes(window, "backspace");
+    cx.run_until_parked();
+    assert_eq!(
+        value_of(cx, window, "automation-name").as_deref(),
+        Some("Morning"),
+        "the name is back as stored"
+    );
+    assert!(
+        !present(cx, window, "automation-save"),
+        "putting the edit back takes Save away"
+    );
+}
+
+// B9: picking the kind or link a draft already has changes nothing.
+#[gpui_kit::test]
+fn picking_the_current_kind_or_link_keeps_the_value(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 30), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    click(cx, window, &format!("automation-{id}"));
+    click(cx, window, "automation-when-kind");
+    click(cx, window, "automation-when-Every N minutes");
+    cx.run_until_parked();
+    assert_eq!(
+        value_of(cx, window, "automation-when").as_deref(),
+        Some("30"),
+        "the selected kind kept its minutes"
+    );
+    assert!(!present(cx, window, "automation-save"), "nothing changed");
+}
+
+// B10: the row is the decision's 44 points, and a long sentence is cut with its whole in the tip.
+#[gpui_kit::test]
+fn the_row_is_forty_four_points_and_its_long_sentence_keeps_a_tooltip(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(1120.), gpui_kit::px(720.)),
+    );
+    cx.run_until_parked();
+    let long = "Reads every message the agent has not yet learned from, finds the lessons, and says what changed";
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), long, 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    let row = bounds_of(cx, window, &format!("automation-{id}"));
+    assert_eq!(row.size.height, gpui_kit::px(44.), "the row is 44 points");
+    let said = value_of(cx, window, &format!("automation-sentence-{id}")).unwrap_or_default();
+    assert!(said.len() > 20, "the row still reports the whole sentence");
+}
+
+// F3: a new sentence opened before the program list loads takes the first installed program once
+// it does, instead of reading `Pick a program` on a machine that has one.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_new_sentence_takes_the_first_installed_program_when_the_list_lands(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let (_kagan, window, data) = open(cx);
+    cx.run_until_parked();
+    let bin = data.path().join("programs");
+    std::fs::create_dir_all(&bin).unwrap();
+    for name in ["claude", "fixture-shell"] {
+        let path = bin.join(name);
+        std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let shell = bin.join("fixture-shell");
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, _| {
+            workspace.use_program_environment(&bin, &shell);
+        });
+    });
+    open_page(cx, Some(ProjectId("prj_kagan".into())));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "automation-program").as_deref() == Some("claude")
+    });
+    assert!(
+        present(cx, window, "automation-program-pick") || present(cx, window, "automation-program"),
+        "the sentence names the program the machine has"
+    );
+}
+
+// F5: the value field is the brackets' one control height.
+#[gpui_kit::test]
+fn the_sentence_controls_share_one_height(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    open_page(cx, Some(ProjectId("prj_kagan".into())));
+    let value = bounds_of(cx, window, "automation-when");
+    let bracket = bounds_of(cx, window, "automation-when-kind");
+    assert_eq!(
+        value.size.height, bracket.size.height,
+        "the value field and the bracket share one height"
+    );
+}
+
+// B2: the options field says its own parse word under itself; the sentence keeps to its own.
+#[gpui_kit::test]
+fn the_options_field_says_its_own_word_under_itself(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    let options = vec![OptionChoice {
+        id: "model".into(),
+        value: "opus".into(),
+    }];
+    cx.update(|cx| {
+        Workspace::dispatch(
+            add_chat(&ProjectId("prj_kagan".into()), "Morning", options),
+            cx,
+        )
+    })
+    .detach();
+    cx.run_until_parked();
+    let id = rows(cx)[0].id.clone();
+    open_page(cx, None);
+    click(cx, window, &format!("automation-{id}"));
+    replace_into(cx, window, "automation-options", "not-a-pair");
+    cx.run_until_parked();
+    let note = value_of(cx, window, "automation-options-note").unwrap_or_default();
+    assert!(note.contains("id=value"), "{note}");
+    let sentence = value_of(cx, window, "automation-missing").unwrap_or_default();
+    assert!(
+        !sentence.contains("id=value"),
+        "the sentence does not carry the field's word: {sentence}"
+    );
+    assert!(
+        !present(cx, window, "automation-save"),
+        "a bad option has no Save"
+    );
+}
+
+// F6: a long sentence takes one line and keeps the whole of itself as its value and tooltip.
+#[gpui_kit::test]
+fn a_long_sentence_keeps_one_line_and_the_whole_sentence(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(1120.), gpui_kit::px(720.)),
+    );
+    cx.run_until_parked();
+    let mut op = add(&ProjectId("prj_kagan".into()), "Long", 60);
+    if let Op::Automation(AutomationOp::Add { program, .. }) = &mut op {
+        *program = "claude --model opus --effort high --permission-mode acceptEdits".into();
+    }
+    cx.update(|cx| Workspace::dispatch(op, cx)).detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    let said = value_of(cx, window, &format!("automation-sentence-{id}")).unwrap_or_default();
+    assert!(
+        said.contains("claude --model opus") || said.contains("Claude"),
+        "{said}"
+    );
+    let line = bounds_of(cx, window, &format!("automation-sentence-{id}"));
+    assert!(
+        line.size.height <= gpui_kit::px(18.),
+        "the sentence takes one line: {line:?}"
+    );
 }

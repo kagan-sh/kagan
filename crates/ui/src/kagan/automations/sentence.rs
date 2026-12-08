@@ -4,7 +4,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{FocusableExt as _, h_flex, v_flex};
+use gpui_kit::component::{FocusableExt as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Focusable as _, Hsla, InteractiveElement as _,
@@ -18,8 +18,8 @@ use super::Page;
 use super::draft::Draft;
 use super::runs::when;
 use super::words::{Folder, Kind};
-use crate::design::almanac;
-use crate::kagan::controls::choice_item;
+use crate::design::{almanac, flush_input};
+use crate::kagan::controls::{choice_item, control};
 use crate::theme::{SpaceStep, TypeScale as _, control_height, mono_font, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -132,10 +132,13 @@ fn value_control(edit: &Draft, kind: Kind, window: &Window, cx: &mut Context<Pag
                 .id("automation-when")
                 .ui_observe_as(Facts::input("When it runs", state, cx))
                 .w(px(width))
+                .h(px(control_height(cx)))
+                .flex_shrink_0()
+                .overflow_hidden()
                 .when(focused, gpui_kit::Styled::border_b_2)
                 .when(!focused, gpui_kit::Styled::border_b_1)
                 .border_color(if focused { ring } else { muted })
-                .child(input),
+                .child(input.h_full()),
         )
         .when(comma, |line| {
             line.child(word(",", crate::theme::type_title(cx), cx))
@@ -148,7 +151,7 @@ fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) ->
     let state = edit.program();
     let line = state.read(cx).value().trim().to_owned();
     if edit.custom() {
-        return program_line(edit, cx);
+        return program_line(edit, programs, cx);
     }
     let label = if line.is_empty() {
         "Pick a program".to_owned()
@@ -216,28 +219,74 @@ fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) ->
     )
 }
 
-// The program line itself, for a command no installed program has.
-fn program_line(edit: &Draft, cx: &mut Context<Page>) -> AnyElement {
+// The program line itself, for a command no installed program has. Its `…` goes back to the
+// installed list, so a line of its own is never a one-way door.
+fn program_line(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> AnyElement {
     let state = edit.program();
     let width = almanac::PROGRAM;
     let muted = cx.theme().muted_foreground;
-    let input = Input::new(state)
+    let input = flush_input(state)
         .id(ElementId::Name("automation-program-input".into()))
-        .bordered(false)
-        .focus_ring(false)
         .bg(cx.theme().background)
         .text_size(px(crate::theme::type_body(cx)))
-        .font(mono_font(cx))
-        .w(px(width));
-    div()
-        .id("automation-program")
-        .ui_observe_as(Facts::input("Run", state, cx))
-        .w(px(width))
-        .rounded(cx.theme().radius)
-        .border_b_1()
-        .border_color(muted)
-        .child(input)
-        .into_any_element()
+        .font(mono_font(cx));
+    let mut line = h_flex().gap_0().items_center().child(
+        div()
+            .id("automation-program")
+            .ui_observe_as(Facts::input("Run", state, cx))
+            .w(px(width))
+            .border_b_1()
+            .border_dashed()
+            .border_color(muted)
+            .child(input),
+    );
+    if !programs.is_empty() {
+        let page = cx.entity().downgrade();
+        let choices = programs.to_vec();
+        let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
+            choices.iter().fold(menu.scrollable(true), |menu, program| {
+                let page = page.clone();
+                let chosen = program.clone();
+                menu.item(
+                    choice_item(
+                        format!("automation-program-{program}"),
+                        program_label(program),
+                        false,
+                    )
+                    .on_click(move |_, window, cx| {
+                        _ = page.update(cx, |page, cx| {
+                            if let Some(open) = &mut page.open {
+                                let state = open.edit.program().clone();
+                                state.update(cx, |state, cx| {
+                                    state.set_value(chosen.clone(), window, cx);
+                                });
+                                let run_as = if acp_command(&chosen).is_some() {
+                                    open.edit.link()
+                                } else {
+                                    kg_domain::Link::Terminal
+                                };
+                                open.edit.set_link(run_as);
+                                open.edit.set_custom(false);
+                            }
+                            cx.notify();
+                        });
+                    }),
+                )
+            })
+        };
+        line = line.child(control(
+            "automation-program-pick",
+            Facts::button("Pick an installed program"),
+            Button::new("button-automation-program-pick")
+                .small()
+                .ghost()
+                .icon(gpui_kit::assets::IconName::Ellipsis)
+                .tab_stop(true)
+                .tooltip("Pick an installed program")
+                .dropdown_menu(menu),
+        ));
+    }
+    line.into_any_element()
 }
 
 fn folder_bracket(
@@ -292,6 +341,24 @@ fn folder_bracket(
     )
 }
 
+/// The sentence's one quiet control: its words in ink over a dashed hairline, with its own Tab
+/// stop. The brackets, the link and `All runs` wear it, so a door reads as a door.
+pub(super) fn quiet(
+    label: impl Into<SharedString>,
+    focus: &gpui_kit::FocusHandle,
+    cx: &App,
+) -> Button {
+    let label: SharedString = label.into();
+    Button::new(ElementId::Name(format!("button-quiet-{label}").into()))
+        .text()
+        .label(label)
+        .border_b_1()
+        .border_dashed()
+        .border_color(cx.theme().muted_foreground)
+        .track_focus(focus)
+        .tab_stop(true)
+}
+
 /// One quiet bracket: a word of the sentence that opens its own small menu.
 fn bracket<M>(
     id: &'static str,
@@ -305,16 +372,9 @@ fn bracket<M>(
 where
     M: Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
 {
-    let trigger = Button::new(ElementId::Name(format!("button-{id}").into()))
-        .text()
+    let trigger = quiet(label, focus, cx)
         .h(px(control_height(cx)))
-        .label(label.into())
         .tooltip(name)
-        .border_b_1()
-        .border_dashed()
-        .border_color(cx.theme().muted_foreground)
-        .track_focus(focus)
-        .tab_stop(true)
         .dropdown_menu(menu);
     div()
         .id(id)
@@ -360,26 +420,42 @@ fn mono(text: &str, size: f32, color: Hsla, cx: &App) -> AnyElement {
 
 /// The list's sentence: the same automation said in one line.
 pub(super) fn row(automation: &Automation, project: &str, cx: &App) -> AnyElement {
-    let size = crate::theme::type_body(cx);
+    let size = crate::theme::type_caption(cx);
     let muted = cx.theme().muted_foreground;
     let (before, value, after) = schedule(automation);
-    let mut words = vec![word(before, size, cx), mono(&value, size, muted, cx)];
+    let mut head = vec![word(before, size, cx), mono(&value, size, muted, cx)];
     if !after.is_empty() {
-        words.push(word(after, size, cx));
+        head.push(word(after, size, cx));
     }
-    words.push(word("·", size, cx));
-    words.push(word(&program_label(&automation.program), size, cx));
-    words.push(word("in", size, cx));
-    words.push(word(
-        &Folder::from_spec(&automation.environment).words(project),
-        size,
-        cx,
-    ));
+    head.push(word("·", size, cx));
+    // What runs it and where keeps one line: it is the tail that gives way when the row is
+    // narrow, so the time always stays whole and the whole sentence is the row's tooltip.
+    let tail = format!(
+        "{} in {}",
+        program_label(&automation.program),
+        Folder::from_spec(&automation.environment).words(project)
+    );
     h_flex()
-        .flex_wrap()
+        .min_w_0()
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
-        .children(words)
+        .child(
+            h_flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap(px(space(SpaceStep::Xs, cx)))
+                .children(head),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .overflow_hidden()
+                .text_ellipsis()
+                .text_size(px(size))
+                .text_color(muted)
+                .child(tail),
+        )
         .into_any_element()
 }
 

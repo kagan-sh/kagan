@@ -4,7 +4,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -65,19 +64,28 @@ fn row(
     let id = automation.id.clone();
     let name = automation.name.clone();
     let focus = page.row_focus(&automation.id);
-    let focused = focus.as_ref().is_some_and(|focus| focus.is_focused(window));
+    // The row's controls stay drawn and reachable while the keyboard is anywhere in the row.
+    let focused = focus.is_some_and(|focus| {
+        [&focus.row, &focus.switch, &focus.menu]
+            .into_iter()
+            .any(|handle| handle.is_focused(window))
+    });
+    let fallback = cx.focus_handle();
     let threads = threads(cx);
     let project = page.project_name(&automation.project_id);
     let said = sentence_text(automation, &project);
     let mut face = h_flex()
         .id(ElementId::Name(format!("automation-{id}").into()))
+        .key_context(super::ROW_CONTEXT)
         .group("automation-row")
         .w_full()
+        .h(px(almanac::ROW))
         .min_h(px(almanac::ROW))
+        .max_h(px(almanac::ROW))
+        .flex_shrink_0()
         .items_center()
         .gap(px(space(SpaceStep::Md, cx)))
         .px(px(space(SpaceStep::Sm, cx)))
-        .py(px(space(SpaceStep::Sm, cx)))
         .rounded(cx.theme().radius)
         .when(after_another, |line| {
             line.border_t_1().border_color(cx.theme().border)
@@ -88,7 +96,6 @@ fn row(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap(px(space(SpaceStep::Xs, cx)))
                 .child(
                     div()
                         .id(ElementId::Name(format!("automation-name-{id}").into()))
@@ -105,22 +112,38 @@ fn row(
                         .ui_observe_as(Facts::label("Runs", said.clone()))
                         .min_w_0()
                         .overflow_hidden()
-                        .text_ellipsis()
                         .whitespace_nowrap()
+                        .type_caption(cx)
+                        .text_color(cx.theme().muted_foreground)
+                        .tooltip({
+                            let said = said.clone();
+                            move |window, cx| Tooltip::new(said.clone()).build(window, cx)
+                        })
                         .child(sentence::row(automation, &project, cx)),
                 ),
         )
         .child(super::runs::constellation(automation, &threads, cx))
-        .child(switch(automation, focused, cx))
-        .child(menu(automation, Pick::Open, focused, cx));
+        .child(switch(
+            automation,
+            focused,
+            focus.map_or(&fallback, |focus| &focus.switch),
+            cx,
+        ))
+        .child(menu(
+            automation,
+            Pick::Open,
+            focused,
+            focus.map(|focus| &focus.menu),
+            cx,
+        ));
     let facts = Facts {
         name: name.clone().into(),
         value: Some(said.into()),
-        focus: focus.clone(),
+        focus: focus.map(|focus| focus.row.clone()),
         ..Facts::button("Open automation")
     };
     if let Some(focus) = focus {
-        face = face.track_focus(&focus);
+        face = face.track_focus(&focus.row);
     }
     face.on_click(cx.listener(move |this, _, window, cx| {
         let picked = this.rows.iter().find(|row| row.id == id).cloned();
@@ -171,42 +194,65 @@ fn seal(program: &str, id: &kg_domain::AutomationId, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-// The switch rests out of sight until the row is hovered or its keyboard focus arrives.
-pub(super) fn switch(automation: &Automation, shown: bool, cx: &mut Context<Page>) -> AnyElement {
+// The switch rests out of sight until the row is hovered or its keyboard focus arrives. It is our
+// own focusable control around the design's switch, because the kit's switch keeps a handle the
+// page cannot track: Tab reaches it, Space toggles it, and its click never opens the row.
+pub(super) fn switch(
+    automation: &Automation,
+    shown: bool,
+    focus: &gpui_kit::FocusHandle,
+    cx: &mut Context<Page>,
+) -> AnyElement {
     let paused = automation.paused;
     let id = automation.id.clone();
-    let picked = automation.clone();
+    let clicked = automation.clone();
+    let keyed = automation.clone();
     let name = if paused {
         format!("Resume {}", automation.name)
     } else {
         format!("Pause {}", automation.name)
     };
-    let switch = Switch::new(ElementId::Name(
-        format!("automation-pause-{id}-switch").into(),
-    ))
-    .small()
-    .checked(!paused)
-    .color(popover::action(cx))
-    .accessibility_label(name.clone())
-    .tooltip(name.clone())
-    .tab_stop(shown)
-    .on_change(cx.listener(move |this, _, window, cx| {
-        this.toggle(&picked, window, cx);
-    }));
     div()
         .id(ElementId::Name(format!("automation-switch-{id}").into()))
         .flex_shrink_0()
         .when(!shown, gpui_kit::Styled::invisible)
         .group_hover("automation-row", gpui_kit::Styled::visible)
-        .child(control(
-            format!("automation-pause-{id}"),
-            Facts {
-                role: Role::Switch,
-                selected: Some(!paused),
-                ..Facts::button(name)
-            },
-            switch,
-        ))
+        .child(
+            div()
+                .id(ElementId::Name(format!("automation-pause-{id}").into()))
+                .track_focus(focus)
+                .tab_index(0)
+                .tab_stop(shown)
+                .cursor_pointer()
+                .ui_report_as(Facts {
+                    role: Role::Switch,
+                    selected: Some(!paused),
+                    focus: Some(focus.clone()),
+                    ..Facts::button(name)
+                })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.toggle(&clicked, window, cx);
+                }))
+                .on_key_down(cx.listener(
+                    move |this, event: &gpui_kit::KeyDownEvent, window, cx| {
+                        if event.keystroke.key != "space" && event.keystroke.key != "enter" {
+                            return;
+                        }
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        this.toggle(&keyed, window, cx);
+                    },
+                ))
+                .child(popover::switch(
+                    if paused {
+                        popover::Switch::Off
+                    } else {
+                        popover::Switch::On
+                    },
+                    cx,
+                )),
+        )
         .into_any_element()
 }
 
@@ -224,6 +270,7 @@ pub(super) fn menu(
     automation: &Automation,
     pick: Pick,
     shown: bool,
+    focus: Option<&gpui_kit::FocusHandle>,
     cx: &mut Context<Page>,
 ) -> AnyElement {
     let id = automation.id.clone();
@@ -280,7 +327,7 @@ pub(super) fn menu(
         )
     };
     let name = format!("Actions for {}", automation.name);
-    let trigger = Button::new(ElementId::Name(
+    let mut trigger = Button::new(ElementId::Name(
         format!("button-automation-menu-{id}").into(),
     ))
     .small()
@@ -288,17 +335,26 @@ pub(super) fn menu(
     .icon(IconName::Ellipsis)
     .accessibility_label(name.clone())
     .tooltip("Automation actions")
-    .dropdown_menu(menu);
+    .tab_stop(shown);
+    if let Some(focus) = focus {
+        trigger = trigger.track_focus(focus);
+    }
+    let trigger = trigger.dropdown_menu(menu);
     div()
         .id(ElementId::Name(format!("automation-menu-{id}").into()))
         .flex_shrink_0()
         .when(!shown, gpui_kit::Styled::invisible)
         .group_hover("automation-row", gpui_kit::Styled::visible)
-        .child(control(
-            format!("automation-menu-{id}"),
-            Facts::button(name),
-            trigger,
-        ))
+        .child(
+            div()
+                .id(ElementId::Name(format!("automation-menu-{id}").into()))
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .ui_report_as(Facts {
+                    focus: focus.cloned(),
+                    ..Facts::button(name)
+                })
+                .child(trigger),
+        )
         .into_any_element()
 }
 

@@ -2,9 +2,8 @@
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, Textarea};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
-use gpui_kit::component::{FocusableExt as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, Focusable as _, FontWeight, InteractiveElement as _,
@@ -15,8 +14,8 @@ use kg_domain::{Link, Project, acp_command};
 use super::Page;
 use super::list::Pick;
 use super::{Open, sentence};
-use crate::design::{PageClose, PageHeader, almanac as geometry};
-use crate::kagan::controls::{choice_item, control};
+use crate::design::{PageClose, PageHeader, almanac as geometry, flush_body, flush_input};
+use crate::kagan::controls::choice_item;
 use crate::theme::{SpaceStep, TypeScale as _, mono_font, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -94,13 +93,17 @@ fn crumb(
         .label("Automations")
         .tooltip("All automations")
         .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)));
+    let focus = open.edit.back_focus();
     let mut line = h_flex()
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
-        .child(control(
+        .child(door(
             "automation-back",
-            Facts::button("Automations"),
+            "Automations",
+            &focus,
             back,
+            Page::back,
+            cx,
         ))
         .child(div().text_color(cx.theme().muted_foreground).child("/"));
     match (open.edit.editing().is_none(), project) {
@@ -177,15 +180,14 @@ fn project_picker(
         .into_any_element()
 }
 
-// The name is the page's title: an input with no frame, so it reads as a title and edits in place.
+// The name is the page's title: an input with no frame or inset, so its words start on the
+// page's spine like the crumb and the sentence do, and it edits where it reads.
 fn name(open: &Open, window: &Window, cx: &mut Context<Page>) -> AnyElement {
     let state = open.edit.name();
     let focused = state.focus_handle(cx).is_focused(window);
     let ring = cx.theme().ring;
-    let input = Input::new(state)
+    let input = flush_input(state)
         .id(ElementId::Name("automation-name-input".into()))
-        .bordered(false)
-        .focus_ring(false)
         .bg(cx.theme().background)
         .text_size(px(crate::theme::type_title(cx)))
         .font_weight(FontWeight::SEMIBOLD);
@@ -202,42 +204,104 @@ fn name(open: &Open, window: &Window, cx: &mut Context<Page>) -> AnyElement {
 }
 
 // The page's own controls: the switch and its menu for a saved automation, Save and Cancel while
-// the sentence differs from what is stored, and Close.
+// the sentence has something to keep, and Close. Each is its own Tab stop, the way the brackets
+// are, so the keyboard reaches Save and Cancel after the sentence.
 fn controls(open: &Open, cx: &mut Context<Page>) -> AnyElement {
     let missing = open.edit.missing(cx);
-    let changed = open.edit.changed();
+    let changed = open.edit.changed(cx);
+    let draft = open.edit.editing().is_none();
     let mut row = h_flex()
         .flex_shrink_0()
         .items_center()
         .gap(px(space(SpaceStep::Sm, cx)));
     if let Some(automation) = &open.automation {
         row = row
-            .child(super::list::switch(automation, true, cx))
-            .child(super::list::menu(automation, Pick::Here, true, cx));
+            .child(super::list::switch(
+                automation,
+                true,
+                &open.edit.switch_focus(),
+                cx,
+            ))
+            .child(super::list::menu(
+                automation,
+                Pick::Here,
+                true,
+                Some(&open.edit.menu_focus()),
+                cx,
+            ));
     }
-    if changed {
-        row = row.child(control(
+    if changed || draft {
+        let focus = open.edit.cancel_focus();
+        row = row.child(door(
             "automation-cancel",
-            Facts::button("Cancel"),
+            "Cancel",
+            &focus,
             Button::new("button-automation-cancel")
                 .small()
                 .ghost()
                 .label("Cancel")
                 .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
+            Page::cancel,
+            cx,
         ));
     }
-    if changed && missing.is_none() {
-        row = row.child(control(
+    if changed && missing.is_none() && open.edit.saveable(cx) {
+        let focus = open.edit.save_focus();
+        row = row.child(door(
             "automation-save",
-            Facts::button("Save"),
+            "Save",
+            &focus,
             Button::new("button-automation-save")
                 .small()
                 .primary()
                 .label("Save")
                 .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
+            Page::save,
+            cx,
         ));
     }
     row.into_any_element()
+}
+
+// A page control with its own Tab stop and its own focus. The button tracks the handle and takes
+// its own Enter and Space; the frame only reports it, so one handle never sits on two painted
+// elements. The explicit key handler is PageClose's reason: a page's own Tab walk moves the
+// keyboard past the button's prepaint, which the kit's key-up activation needs.
+fn door(
+    id: &'static str,
+    name: &'static str,
+    focus: &gpui_kit::FocusHandle,
+    button: Button,
+    run: impl Fn(&mut Page, &mut Window, &mut Context<Page>) + 'static,
+    cx: &mut Context<Page>,
+) -> AnyElement {
+    let run = std::rc::Rc::new(run);
+    let keyed = run.clone();
+    div()
+        .id(id)
+        .ui_report_as(Facts {
+            focus: Some(focus.clone()),
+            ..Facts::button(name)
+        })
+        .child(
+            button
+                .track_focus(focus)
+                .tab_stop(true)
+                .on_key_down(cx.listener(
+                    move |this, event: &gpui_kit::KeyDownEvent, window, cx| {
+                        let stroke = &event.keystroke;
+                        if stroke.modifiers.modified()
+                            || (stroke.key != "enter" && stroke.key != "space")
+                        {
+                            return;
+                        }
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        keyed(this, window, cx);
+                    },
+                )),
+        )
+        .into_any_element()
 }
 
 // The text the automation sends, engraved on the page: a hairline above and below, the label in
@@ -248,10 +312,10 @@ fn block(open: &Open, window: &Window, cx: &mut Context<Page>) -> AnyElement {
     let ring = cx.theme().ring;
     let agent = acp_command(open.edit.program().read(cx).value().trim()).is_some();
     let label = if agent { "PROMPT" } else { "SCRIPT" };
-    let mut editor = Textarea::new(state)
+    let empty = state.read(cx).value().trim().is_empty();
+    let mut editor = flush_body(state)
         .small()
         .min_h(px(geometry::BODY_MIN))
-        .bordered(false)
         .bg(cx.theme().background)
         .text_size(px(crate::theme::type_body(cx)));
     if !agent {
@@ -281,17 +345,30 @@ fn block(open: &Open, window: &Window, cx: &mut Context<Page>) -> AnyElement {
                     value: Some(SharedString::from(state.read(cx).value().to_string())),
                     ..Facts::button("The text it sends")
                 })
+                .relative()
                 .w_full()
                 .rounded(cx.theme().radius)
-                .when(focused, gpui_kit::Styled::border_2)
-                .when(!focused, gpui_kit::Styled::border_1)
+                .when(focused, gpui_kit::Styled::border_1)
                 .border_color(if focused {
                     ring
                 } else {
                     cx.theme().transparent
                 })
-                .p(px(space(SpaceStep::Sm, cx)))
-                .child(editor),
+                .child(editor)
+                .children(empty.then(|| {
+                    div()
+                        .id("automation-text-empty")
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .type_body(cx)
+                        .text_color(cx.theme().muted_foreground)
+                        .child(if agent {
+                            "Write the text this automation sends."
+                        } else {
+                            "Write the script this automation runs."
+                        })
+                })),
         )
         .child(meta(open, cx))
         .into_any_element()
@@ -309,24 +386,37 @@ fn meta(open: &Open, cx: &mut Context<Page>) -> AnyElement {
         .child(link(open, agent, cx));
     if agent && open.edit.link() == Link::Acp {
         let state = open.edit.options();
-        let input = Input::new(state)
+        let input = flush_input(state)
             .id(ElementId::Name("automation-options-input".into()))
-            .bordered(false)
-            .focus_ring(false)
             .text_size(px(crate::theme::type_caption(cx)))
             .font(mono_font(cx))
             .bg(cx.theme().background)
             .w(px(geometry::OPTIONS));
-        line = line.child(
-            div()
-                .id("automation-options")
-                .ui_observe_as(Facts::input("Agent options", state, cx))
-                .w(px(geometry::OPTIONS))
-                .border_b_1()
-                .border_dashed()
-                .border_color(cx.theme().muted_foreground)
-                .child(input),
-        );
+        let mut field = h_flex()
+            .items_center()
+            .gap(px(space(SpaceStep::Sm, cx)))
+            .child(
+                div()
+                    .id("automation-options")
+                    .ui_observe_as(Facts::input("Agent options", state, cx))
+                    .w(px(geometry::OPTIONS))
+                    .border_b_1()
+                    .border_dashed()
+                    .border_color(cx.theme().muted_foreground)
+                    .child(input),
+            );
+        // The words that say how the field is written sit under the field they explain.
+        if let Some(word) = open.edit.options_problem(cx) {
+            field = field.child(
+                div()
+                    .id("automation-options-note")
+                    .ui_observe_as(Facts::label("Agent options note", word))
+                    .type_caption(cx)
+                    .text_color(cx.theme().muted_foreground)
+                    .child(word),
+            );
+        }
+        line = line.child(field);
     }
     line.into_any_element()
 }
@@ -364,15 +454,8 @@ fn link(open: &Open, agent: bool, cx: &mut Context<Page>) -> AnyElement {
             })
     };
     let focus = open.edit.link_focus();
-    let trigger = Button::new("button-automation-link")
-        .text()
-        .label(label)
+    let trigger = super::sentence::quiet(label, &focus, cx)
         .tooltip("Run as")
-        .border_b_1()
-        .border_dashed()
-        .border_color(cx.theme().muted_foreground)
-        .track_focus(&focus)
-        .tab_stop(true)
         .dropdown_menu(menu);
     div()
         .id("automation-link")
@@ -388,18 +471,17 @@ fn link(open: &Open, agent: bool, cx: &mut Context<Page>) -> AnyElement {
 fn all_runs_toggle(open: &Open, cx: &mut Context<Page>) -> AnyElement {
     let runs = open.runs;
     let label = if runs { "Hide runs" } else { "All runs" };
+    let focus = open.edit.runs_focus();
     h_flex()
-        .child(control(
+        .child(door(
             "automation-all-runs",
-            Facts {
-                selected: Some(runs),
-                ..Facts::button(label)
-            },
-            Button::new("button-automation-all-runs")
-                .text()
-                .label(label)
+            label,
+            &focus,
+            super::sentence::quiet(label, &open.edit.runs_focus(), cx)
                 .tooltip("Every run, newest first")
                 .on_click(cx.listener(move |this, _, _, cx| this.show_runs(!runs, cx))),
+            move |this, _, cx| this.show_runs(!runs, cx),
+            cx,
         ))
         .into_any_element()
 }

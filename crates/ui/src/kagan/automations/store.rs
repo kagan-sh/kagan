@@ -1,9 +1,9 @@
 //! The page's store: the automations it lists, the projects and programs behind them, and the
 //! copy of the one automation it has open.
 
-use gpui_kit::Context;
+use gpui_kit::{Context, Window};
 use kg_core::Workspace;
-use kg_domain::{AutomationOp, Op, OpResult, Program, ProgramOp, ProjectOp};
+use kg_domain::{AutomationOp, Link, Op, OpResult, Program, ProgramOp, ProjectOp, acp_command};
 
 use super::Page;
 
@@ -18,7 +18,7 @@ impl Page {
             let listed = listed.await;
             let projects = projects.await;
             let programs = programs.await;
-            _ = this.update(cx, |this, cx| {
+            _ = this.update_in(cx, |this, window, cx| {
                 if let Ok(OpResult::Automations(rows)) = listed {
                     this.rows = rows;
                     this.sync_focuses(cx);
@@ -34,10 +34,35 @@ impl Page {
                         .map(|program| program.command)
                         .collect();
                 }
+                this.seed_program(window, cx);
                 this.keep_open(cx);
                 cx.notify();
             });
         }));
+    }
+
+    // A new automation whose project names no program waits for the list, then runs the first
+    // installed one, so its sentence never reads `Pick a program` over a machine that has them.
+    fn seed_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(program) = self.programs.first().cloned() else {
+            return;
+        };
+        let Some(open) = &mut self.open else {
+            return;
+        };
+        if open.automation.is_some() || open.edit.program_seeded(cx) {
+            return;
+        }
+        let state = open.edit.program().clone();
+        let chosen = program.clone();
+        state.update(cx, |state, cx| state.set_value(chosen, window, cx));
+        let link = if acp_command(&program).is_some() {
+            Link::Acp
+        } else {
+            Link::Terminal
+        };
+        open.edit.set_link(link);
+        open.edit.mark_program_seeded();
     }
 
     // Every row keeps one focus handle while it is listed, so Tab and the switch stay on it.
@@ -47,12 +72,16 @@ impl Page {
             .into_iter()
             .map(|automation| {
                 let id = automation.id;
-                let focus = self
-                    .focuses
-                    .iter()
-                    .find(|(row, _)| *row == id)
-                    .map_or_else(|| cx.focus_handle(), |(_, focus)| focus.clone());
-                (id, focus)
+                let kept = self.focuses.iter().find(|row| row.id == id);
+                // A tracked handle keeps whatever `tab_stop` it was made with, so the three are
+                // made as stops; a hidden control is never painted, so it is never inserted.
+                let stop = || cx.focus_handle().tab_stop(true);
+                super::RowFocus {
+                    row: kept.map_or_else(&stop, |row| row.row.clone()),
+                    switch: kept.map_or_else(&stop, |row| row.switch.clone()),
+                    menu: kept.map_or_else(&stop, |row| row.menu.clone()),
+                    id,
+                }
             })
             .collect();
     }

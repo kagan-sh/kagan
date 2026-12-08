@@ -18,7 +18,7 @@ pub(crate) mod popover;
 mod row;
 
 pub(crate) use diamond::Diamond;
-pub(crate) use field::{Field, FieldNote, inline_form, search_field};
+pub(crate) use field::{Field, FieldNote, flush_body, flush_input, inline_form, search_field};
 pub(crate) use icon_button::IconButton;
 pub(crate) use mark::Mark;
 pub(crate) use page::{Empty, PageClose, PageHeader};

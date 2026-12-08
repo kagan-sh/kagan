@@ -9,22 +9,12 @@ use gpui_kit::{
 };
 use kg_core::Workspace;
 use kg_domain::{
-    Automation, AutomationId, AutomationOp, AutomationTime, Clock, Cron, EnvironmentId,
-    INTERVAL_MAX, Link, Op, OptionChoice, Project, ProjectId, Timestamp, acp_command,
+    Automation, AutomationId, AutomationTime, Clock, EnvironmentId, INTERVAL_MAX, Link,
+    OptionChoice, Project, ProjectId, Timestamp, acp_command,
 };
 
 use super::Page;
 use super::words::{Folder, Kind, Missing};
-
-/// The one time flag the draft names, as `AutomationOp` spreads it.
-#[derive(Default)]
-struct TimeFlags {
-    every: Option<u16>,
-    daily: Option<Clock>,
-    weekdays: Option<Clock>,
-    cron: Option<String>,
-    in_minutes: Option<u16>,
-}
 
 /// The fields a draft opens with: a new automation, an edited one, or a thread's setup.
 pub(super) struct Opening<'a> {
@@ -38,34 +28,45 @@ pub(super) struct Opening<'a> {
     pub value: String,
     pub thread: Option<EnvironmentId>,
     pub editing: Option<AutomationId>,
-    /// The stored time, so an edit that leaves the time alone keeps a one-time instant.
-    pub stored: Option<AutomationTime>,
+    /// The stored automation, so an edit that leaves a field alone keeps its value and "changed"
+    /// has something to be read against.
+    pub origin: Option<&'a Automation>,
 }
 
+// The page's own modules open its fields: `op` reads them to build the op, and the sentence draws
+// them; nothing outside `automations` reaches them.
 pub(super) struct Draft {
-    editing: Option<AutomationId>,
-    project: ProjectId,
-    name: Entity<InputState>,
-    text: Entity<TextareaState>,
-    value: Entity<InputState>,
-    program: Entity<InputState>,
-    options: Entity<InputState>,
-    kind: Kind,
-    /// The kind and the value the draft opened with, so an untouched time keeps its instant.
-    seeded: Option<(Kind, String)>,
-    stored: Option<AutomationTime>,
-    link: Link,
-    folder: Folder,
+    pub(super) editing: Option<AutomationId>,
+    pub(super) project: ProjectId,
+    pub(super) name: Entity<InputState>,
+    pub(super) text: Entity<TextareaState>,
+    pub(super) value: Entity<InputState>,
+    pub(super) program: Entity<InputState>,
+    pub(super) options: Entity<InputState>,
+    pub(super) kind: Kind,
+    /// The kind and the value the draft opened with, so an untouched time keeps its instant and
+    /// an edit put back the way it was reads as unchanged.
+    pub(super) seeded: Option<(Kind, String)>,
+    /// What is stored, so "changed" is read from the fields rather than remembered beside them.
+    pub(super) origin: Option<Automation>,
+    pub(super) link: Link,
+    pub(super) folder: Folder,
     thread: Option<EnvironmentId>,
     /// Whether the sentence shows the program line itself, for a line no installed program has.
     custom: bool,
+    /// Whether the draft has named a program yet, so the first installed one is offered once.
+    program_seeded: bool,
     kind_focus: FocusHandle,
     program_focus: FocusHandle,
     folder_focus: FocusHandle,
     link_focus: FocusHandle,
     project_focus: FocusHandle,
-    /// Every write marks the draft changed, so the page shows Save only with something to keep.
-    changed: bool,
+    save_focus: FocusHandle,
+    cancel_focus: FocusHandle,
+    back_focus: FocusHandle,
+    runs_focus: FocusHandle,
+    switch_focus: FocusHandle,
+    menu_focus: FocusHandle,
     watch: Vec<Subscription>,
 }
 
@@ -96,7 +97,7 @@ impl Draft {
                 value: String::new(),
                 thread: None,
                 editing: None,
-                stored: None,
+                origin: None,
             },
             window,
             cx,
@@ -125,7 +126,7 @@ impl Draft {
                 value,
                 thread: None,
                 editing: Some(automation.id.clone()),
-                stored: Some(automation.time.clone()),
+                origin: Some(automation),
             },
             window,
             cx,
@@ -156,7 +157,7 @@ impl Draft {
                 value: String::new(),
                 thread,
                 editing: None,
-                stored: None,
+                origin: None,
             },
             window,
             cx,
@@ -180,12 +181,16 @@ impl Draft {
             value,
             thread,
             editing,
-            stored,
+            origin,
         } = opening;
+        let seeded = (kind, value.clone());
+        let seeded_value = value.clone();
+        let _ = seeded_value;
+        let origin = origin.cloned();
         let name = field(name, "Name", window, cx);
+        let program_seeded = !program.trim().is_empty();
         let program = field(&program, "claude --model opus", window, cx);
         let options = field(&options, "options", window, cx);
-        let seeded = (kind, value.clone());
         let value = field(&value, "", window, cx);
         let text = textarea(text, window, cx);
         let mut draft = Self {
@@ -198,17 +203,23 @@ impl Draft {
             options: options.clone(),
             kind,
             seeded: Some(seeded),
-            stored,
+            origin,
             link,
             folder,
             thread,
             custom: false,
+            program_seeded,
             kind_focus: cx.focus_handle(),
             program_focus: cx.focus_handle(),
             folder_focus: cx.focus_handle(),
             link_focus: cx.focus_handle(),
             project_focus: cx.focus_handle(),
-            changed: false,
+            save_focus: cx.focus_handle(),
+            cancel_focus: cx.focus_handle(),
+            back_focus: cx.focus_handle(),
+            runs_focus: cx.focus_handle(),
+            switch_focus: cx.focus_handle(),
+            menu_focus: cx.focus_handle(),
             watch: Vec::new(),
         };
         for state in [&name, &value, &program, &options] {
@@ -226,27 +237,51 @@ impl Draft {
         window: &mut Window,
         cx: &mut Context<Page>,
     ) {
-        self.watch.push(
-            cx.subscribe_in(state, window, |this, _, _: &InputEvent, _, cx| {
-                if let Some(open) = &mut this.open {
-                    open.edit.changed = true;
-                }
-                cx.notify();
-            }),
-        );
+        self.watch
+            .push(cx.subscribe_in(state, window, |_, _, _: &InputEvent, _, cx| cx.notify()));
     }
 
-    /// Whether the draft differs from what is stored.
-    pub(super) fn changed(&self) -> bool {
-        self.changed
+    /// Whether the draft differs from what is stored: read from the fields, so putting an edit
+    /// back the way it was takes Save away again.
+    pub(super) fn changed(&self, cx: &gpui_kit::App) -> bool {
+        let Some(origin) = &self.origin else {
+            return true;
+        };
+        let name = self.name.read(cx).value().trim().to_owned();
+        let text = self.text.read(cx).value().to_string();
+        let program = self.program.read(cx).value().trim().to_owned();
+        let options = self.options.read(cx).value().trim().to_owned();
+        let time = self
+            .seeded
+            .as_ref()
+            .is_some_and(|(kind, value)| *kind != self.kind || *value != self.value_text(cx));
+        name != origin.name
+            || text != origin.body
+            || program != origin.program
+            || options != options_text(&origin.options)
+            || self.effective_link(&program) != origin.link
+            || self.folder.spec() != origin.environment
+            || time
     }
 
     /// A save keeps the sentence's fields where they are and marks them stored.
     pub(super) fn keep(&mut self, automation: &Automation, cx: &gpui_kit::App) {
         self.editing = Some(automation.id.clone());
-        self.stored = Some(automation.time.clone());
-        self.seeded = Some((self.kind, self.value.read(cx).value().trim().to_owned()));
-        self.changed = false;
+        self.seeded = Some((self.kind, self.value_text(cx)));
+        self.origin = Some(automation.clone());
+    }
+
+    fn value_text(&self, cx: &gpui_kit::App) -> String {
+        self.value.read(cx).value().trim().to_owned()
+    }
+
+    // The link a save would write: a terminal program always runs in a terminal.
+    fn effective_link(&self, program: &str) -> Link {
+        if acp_command(program).is_some() {
+            self.link
+        } else {
+            Link::Terminal
+        }
     }
 
     /// The automation this draft edits, if it edits one.
@@ -260,7 +295,6 @@ impl Draft {
 
     pub(super) fn set_project(&mut self, project: ProjectId) {
         self.project = project;
-        self.changed = true;
     }
 
     pub(super) fn name(&self) -> &Entity<InputState> {
@@ -304,6 +338,7 @@ impl Draft {
         self.value.read(cx).focus_handle(cx)
     }
 
+    /// The agent's options field's own words, when what is typed there is not `id=value`.
     /// One bracket's own Tab stop, so the keyboard reaches it and the page knows it did.
     pub(super) fn kind_focus(&self) -> FocusHandle {
         self.kind_focus.clone()
@@ -329,10 +364,47 @@ impl Draft {
         self.custom
     }
 
+    pub(super) fn program_seeded(&self, cx: &gpui_kit::App) -> bool {
+        self.program_seeded || !self.program.read(cx).value().trim().is_empty()
+    }
+
+    pub(super) fn mark_program_seeded(&mut self) {
+        self.program_seeded = true;
+    }
+
+    pub(super) fn save_focus(&self) -> FocusHandle {
+        self.save_focus.clone()
+    }
+
+    pub(super) fn cancel_focus(&self) -> FocusHandle {
+        self.cancel_focus.clone()
+    }
+
+    pub(super) fn back_focus(&self) -> FocusHandle {
+        self.back_focus.clone()
+    }
+
+    pub(super) fn runs_focus(&self) -> FocusHandle {
+        self.runs_focus.clone()
+    }
+
+    pub(super) fn switch_focus(&self) -> FocusHandle {
+        self.switch_focus.clone()
+    }
+
+    pub(super) fn menu_focus(&self) -> FocusHandle {
+        self.menu_focus.clone()
+    }
+
+    pub(super) fn options_problem(&self, cx: &gpui_kit::App) -> Option<&'static str> {
+        super::op::option_choices(self.options.read(cx).value().as_ref())
+            .err()
+            .map(Missing::words)
+    }
+
     /// A program line of its own, typed in the sentence rather than picked from the installed list.
     pub(super) fn set_custom(&mut self, custom: bool) {
         self.custom = custom;
-        self.changed = true;
     }
 
     pub(super) fn program_line_focus(&self, cx: &gpui_kit::App) -> FocusHandle {
@@ -343,7 +415,14 @@ impl Draft {
         self.name.read(cx).focus_handle(cx)
     }
 
+    pub(super) fn options_focus(&self, cx: &gpui_kit::App) -> FocusHandle {
+        self.options.read(cx).focus_handle(cx)
+    }
+
     pub(super) fn set_kind(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Page>) {
+        if kind == self.kind {
+            return;
+        }
         self.kind = kind;
         let value = match kind {
             Kind::Every | Kind::Once => "60",
@@ -352,117 +431,14 @@ impl Draft {
         };
         self.value
             .update(cx, |state, cx| state.set_value(value, window, cx));
-        self.changed = true;
     }
 
     pub(super) fn set_link(&mut self, link: Link) {
         self.link = link;
-        self.changed = true;
     }
 
     pub(super) fn set_folder(&mut self, folder: Folder) {
         self.folder = folder;
-        self.changed = true;
-    }
-
-    /// The op the sentence names, or the first word it is still missing.
-    pub(super) fn op(&self, cx: &gpui_kit::App) -> Result<Op, Missing> {
-        let name = self.name.read(cx).value().trim().to_owned();
-        if name.is_empty() {
-            return Err(Missing::Name);
-        }
-        let flags = self.time_flags(cx)?;
-        let program = self.program.read(cx).value().trim().to_owned();
-        if program.is_empty() {
-            return Err(Missing::Program);
-        }
-        let body = self.text.read(cx).value().to_string();
-        if body.trim().is_empty() {
-            return Err(Missing::Text);
-        }
-        let agent = acp_command(&program).is_some();
-        let options = if agent {
-            option_choices(self.options.read(cx).value().as_ref())?
-        } else {
-            Vec::new()
-        };
-        let link = if agent { self.link } else { Link::Terminal };
-        let environment = self.folder.spec();
-        Ok(match &self.editing {
-            Some(id) => Op::Automation(AutomationOp::Update {
-                id: id.clone(),
-                name: Some(name),
-                text: Some(body),
-                program: Some(program),
-                every: flags.every,
-                daily: flags.daily,
-                weekdays: flags.weekdays,
-                cron: flags.cron,
-                in_minutes: flags.in_minutes,
-                environment: Some(environment),
-                link: Some(link),
-                options: Some(options),
-            }),
-            None => Op::Automation(AutomationOp::Add {
-                name,
-                body,
-                project_id: self.project.clone(),
-                program,
-                link,
-                every: flags.every,
-                daily: flags.daily,
-                weekdays: flags.weekdays,
-                cron: flags.cron,
-                in_minutes: flags.in_minutes,
-                environment,
-                options,
-            }),
-        })
-    }
-
-    /// The sentence's missing word, when it has one.
-    pub(super) fn missing(&self, cx: &gpui_kit::App) -> Option<Missing> {
-        self.op(cx).err()
-    }
-
-    fn time_flags(&self, cx: &gpui_kit::App) -> Result<TimeFlags, Missing> {
-        let text = self.value.read(cx).value().trim().to_owned();
-        if self
-            .seeded
-            .as_ref()
-            .is_some_and(|(kind, seeded)| *kind == self.kind && *seeded == text)
-            && self.stored.is_some()
-        {
-            return Ok(TimeFlags::default());
-        }
-        if text.is_empty() {
-            return Err(Missing::Time);
-        }
-        Ok(match self.kind {
-            Kind::Every => TimeFlags {
-                every: Some(minutes(&text)?),
-                ..TimeFlags::default()
-            },
-            Kind::Once => TimeFlags {
-                in_minutes: Some(minutes(&text)?),
-                ..TimeFlags::default()
-            },
-            Kind::Daily => TimeFlags {
-                daily: Some(clock(&text)?),
-                ..TimeFlags::default()
-            },
-            Kind::Weekdays => TimeFlags {
-                weekdays: Some(clock(&text)?),
-                ..TimeFlags::default()
-            },
-            Kind::Cron => {
-                Cron::parse(&text).map_err(|_| Missing::Time)?;
-                TimeFlags {
-                    cron: Some(text),
-                    ..TimeFlags::default()
-                }
-            }
-        })
     }
 }
 
@@ -510,37 +486,6 @@ fn options_text(options: &[OptionChoice]) -> String {
         .join(", ")
 }
 
-fn minutes(text: &str) -> Result<u16, Missing> {
-    let value: u16 = text.trim().parse().map_err(|_| Missing::Time)?;
-    if (1..=INTERVAL_MAX).contains(&value) {
-        Ok(value)
-    } else {
-        Err(Missing::Time)
-    }
-}
-
-fn clock(text: &str) -> Result<Clock, Missing> {
-    text.trim().parse().map_err(|_| Missing::Time)
-}
-
-fn option_choices(text: &str) -> Result<Vec<OptionChoice>, Missing> {
-    text.split(',')
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
-        .map(|part| {
-            let (id, value) = part.split_once('=').ok_or(Missing::Options)?;
-            let (id, value) = (id.trim(), value.trim());
-            if id.is_empty() || value.is_empty() {
-                return Err(Missing::Options);
-            }
-            Ok(OptionChoice {
-                id: id.to_owned(),
-                value: value.to_owned(),
-            })
-        })
-        .collect()
-}
-
 /// The kind and value a stored time reads as, so the sentence opens where the automation is.
 pub(super) fn time_choice(time: &AutomationTime, now: Timestamp) -> (Kind, String) {
     match time {
@@ -571,24 +516,5 @@ pub(super) fn time_choice(time: &AutomationTime, now: Timestamp) -> (Kind, Strin
                 minutes.clamp(1, i64::from(INTERVAL_MAX)).to_string(),
             )
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::option_choices;
-
-    #[test]
-    fn a_typed_option_pair_reads_as_an_id_and_a_value() {
-        let options = option_choices("model=opus, effort=high").unwrap();
-        assert_eq!(options.len(), 2);
-        assert_eq!(options[1].id, "effort");
-        assert_eq!(options[1].value, "high");
-    }
-
-    #[test]
-    fn an_option_without_a_value_is_refused() {
-        assert!(option_choices("model").is_err());
-        assert!(option_choices("=opus").is_err());
     }
 }

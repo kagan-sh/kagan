@@ -2,7 +2,9 @@
 
 mod almanac;
 mod draft;
+mod keys;
 mod list;
+mod op;
 mod runs;
 mod sentence;
 mod store;
@@ -27,7 +29,7 @@ use crate::design::{PageClose, PageHeader, almanac as geometry};
 use crate::kagan::controls::control;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::{Facts, bounds};
+use crate::ui_registry::Facts;
 use draft::Draft;
 
 actions!(
@@ -36,11 +38,13 @@ actions!(
 );
 
 const CONTEXT: &str = "AutomationsPage";
+/// A list row's own key context, so Enter opens the row and never a button it does not own.
+pub(super) const ROW_CONTEXT: &str = "AutomationRow";
 
 pub(in crate::kagan) fn bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("escape", Back, Some(CONTEXT)),
-        KeyBinding::new("enter", OpenRow, Some(CONTEXT)),
+        KeyBinding::new("enter", OpenRow, Some(ROW_CONTEXT)),
         KeyBinding::new("tab", NextField, Some(CONTEXT)),
         KeyBinding::new("shift-tab", PreviousField, Some(CONTEXT)),
     ]
@@ -55,24 +59,75 @@ pub(in crate::kagan) struct Seed {
     pub environment: Option<EnvironmentId>,
 }
 
+/// A row's own focus handles: the row, its switch and its menu.
+pub(super) struct RowFocus {
+    pub id: AutomationId,
+    pub row: FocusHandle,
+    pub switch: FocusHandle,
+    pub menu: FocusHandle,
+}
+
 /// The one automation the page has open, and whether its runs are listed under it.
-struct Open {
+pub(super) struct Open {
     automation: Option<Automation>,
     edit: Draft,
     runs: bool,
 }
 
+impl Open {
+    /// The controls the page draws right now, in the order the keyboard walks them. A handle whose
+    /// control is not drawn is left out, or Tab would land on nothing.
+    fn tab_order(&self, cx: &gpui_kit::App) -> Vec<FocusHandle> {
+        let edit = &self.edit;
+        let program = edit.program().read(cx).value().trim().to_owned();
+        let agent = kg_domain::acp_command(&program).is_some();
+        let mut order = vec![edit.back_focus()];
+        if edit.editing().is_none() {
+            order.push(edit.project_focus());
+        }
+        order.push(edit.name_focus(cx));
+        order.push(edit.kind_focus());
+        order.push(edit.value_focus(cx));
+        if edit.custom() {
+            order.push(edit.program_line_focus(cx));
+        } else {
+            order.push(edit.program_focus());
+        }
+        order.push(edit.folder_focus());
+        if agent {
+            order.push(edit.link_focus());
+        }
+        order.push(edit.text().read(cx).focus_handle(cx));
+        if agent && edit.link() == Link::Acp {
+            order.push(edit.options_focus(cx));
+        }
+        if self.automation.is_some() {
+            order.push(edit.runs_focus());
+        }
+        if edit.changed(cx) || edit.editing().is_none() {
+            order.push(edit.cancel_focus());
+        }
+        if edit.changed(cx) && edit.saveable(cx) {
+            order.push(edit.save_focus());
+        }
+        order
+    }
+}
+
 pub(in crate::kagan) struct Page {
-    rows: Vec<Automation>,
+    pub(super) rows: Vec<Automation>,
     projects: Vec<Project>,
     programs: Vec<String>,
-    open: Option<Open>,
-    /// One focus handle per row, so Tab reaches a row and its controls show when it does.
-    focuses: Vec<(AutomationId, FocusHandle)>,
+    pub(super) open: Option<Open>,
+    /// One focus group per row: the row itself and the two controls it reveals, so Tab reaches
+    /// them and they stay drawn while the keyboard is anywhere in the row.
+    pub(super) focuses: Vec<RowFocus>,
+    /// One focus listener per row, so entering or leaving a row redraws the switch it reveals.
+    pub(super) row_watch: Vec<(AutomationId, Subscription)>,
     note: Option<SharedString>,
     focus: FocusHandle,
-    close_focus: FocusHandle,
-    scroll: gpui_kit::ScrollHandle,
+    pub(super) close_focus: FocusHandle,
+    pub(super) scroll: gpui_kit::ScrollHandle,
     load: Option<Task<()>>,
     change: Option<Task<()>>,
     kagan: gpui_kit::WeakEntity<Kagan>,
@@ -93,6 +148,7 @@ impl Page {
             programs: Vec::new(),
             open: None,
             focuses: Vec::new(),
+            row_watch: Vec::new(),
             note: None,
             focus: cx.focus_handle(),
             close_focus: cx.focus_handle().tab_stop(true),
@@ -122,7 +178,7 @@ impl Page {
         }
         self.rows
             .first()
-            .and_then(|row| self.row_focus(&row.id))
+            .and_then(|row| self.row_focus(&row.id).map(|focus| focus.row.clone()))
             .unwrap_or_else(|| self.close_focus.clone())
     }
 
@@ -130,11 +186,12 @@ impl Page {
         self.close_focus.clone()
     }
 
-    pub(super) fn row_focus(&self, id: &AutomationId) -> Option<FocusHandle> {
-        self.focuses
-            .iter()
-            .find(|(row, _)| row == id)
-            .map(|(_, focus)| focus.clone())
+    pub(super) fn open_state(&self) -> Option<&Open> {
+        self.open.as_ref()
+    }
+
+    pub(super) fn row_focus(&self, id: &AutomationId) -> Option<&RowFocus> {
+        self.focuses.iter().find(|row| &row.id == id)
     }
 
     // A new automation from a thread's own setup, or a project's empty sentence.
@@ -279,89 +336,6 @@ impl Page {
         cx.notify();
     }
 
-    // Enter on a focused row opens it, so the list is a keyboard away from one automation.
-    fn open_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self
-            .focuses
-            .iter()
-            .find(|(_, focus)| focus.is_focused(window))
-            .map(|(id, _)| id.clone())
-        else {
-            return;
-        };
-        let Some(automation) = self.rows.iter().find(|row| row.id == id).cloned() else {
-            return;
-        };
-        self.open_one(automation, false, window, cx);
-    }
-
-    fn next_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Tab from the page's Close enters the list it heads, so the rows are a keyboard away.
-        if self.open.is_none() && self.close_focus.is_focused(window) {
-            let first = self.rows.first().map(|row| row.id.clone());
-            if let Some(focus) = first.as_ref().and_then(|id| self.row_focus(id)) {
-                window.focus(&focus, cx);
-                return;
-            }
-        }
-        window.focus_next(cx);
-        self.reveal_focused(window, cx);
-    }
-
-    fn previous_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus_prev(cx);
-        self.reveal_focused(window, cx);
-    }
-
-    // The page scrolls the control the keyboard just reached into view.
-    fn reveal_focused(&self, window: &Window, cx: &gpui_kit::App) {
-        let Some(id) = self.focused_id(window, cx) else {
-            return;
-        };
-        let Some(field) = bounds(window, id) else {
-            return;
-        };
-        let viewport = self.scroll.bounds();
-        if viewport.size.height <= px(0.) {
-            return;
-        }
-        let margin = px(space(SpaceStep::Xl, cx));
-        let current = self.scroll.offset();
-        let y = if field.bottom() + margin > viewport.bottom() {
-            current.y - (field.bottom() + margin - viewport.bottom())
-        } else if field.top() - margin < viewport.top() {
-            current.y + (viewport.top() - (field.top() - margin))
-        } else {
-            return;
-        };
-        self.scroll.set_offset(gpui_kit::point(current.x, y));
-    }
-
-    // The id the page draws the focused control under, so Tab can scroll it into view.
-    fn focused_id(&self, window: &Window, cx: &gpui_kit::App) -> Option<&'static str> {
-        let focus = window.focused(cx)?;
-        if self.close_focus.contains(&focus, window) {
-            return Some("automations-close");
-        }
-        let open = self.open.as_ref()?;
-        let fields = [
-            ("automation-name", open.edit.name_focus(cx)),
-            ("automation-when-kind", open.edit.kind_focus()),
-            ("automation-when", open.edit.value_focus(cx)),
-            ("automation-program", open.edit.program_line_focus(cx)),
-            ("automation-folder", open.edit.folder_focus()),
-            ("automation-link", open.edit.link_focus()),
-            (
-                "automation-text",
-                open.edit.text().read(cx).focus_handle(cx),
-            ),
-        ];
-        fields
-            .into_iter()
-            .find(|(_, handle)| *handle == focus || handle.contains(&focus, window))
-            .map(|(id, _)| id)
-    }
-
     pub(super) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(open) = self.open.as_ref() else {
             return;
@@ -440,6 +414,25 @@ impl Page {
 
     fn scroll_to_top(&self) {
         self.scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
+    }
+
+    // A row's switch and menu are drawn from the row's focus, so the page redraws whenever the
+    // focus enters or leaves a row; a stale frame kept them out of the tab order.
+    fn watch_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rows: Vec<(AutomationId, FocusHandle)> = self
+            .focuses
+            .iter()
+            .map(|focus| (focus.id.clone(), focus.row.clone()))
+            .collect();
+        for (id, handle) in rows {
+            if self.row_watch.iter().any(|(seen, _)| *seen == id) {
+                continue;
+            }
+            let entered = cx.on_focus_in(&handle, window, |_, _, cx| cx.notify());
+            let left = cx.on_blur(&handle, window, |_, _, cx| cx.notify());
+            self.row_watch.push((id.clone(), entered));
+            self.row_watch.push((id, left));
+        }
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -544,6 +537,7 @@ impl Page {
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.watch_rows(window, cx);
         let note = self.note.clone();
         let head = match &self.open {
             Some(open) => {
