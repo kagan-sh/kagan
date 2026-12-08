@@ -1,19 +1,20 @@
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
-use kg_core::{Target, Updater, Workspace};
+use kg_core::{Target, Updater, Workspace, WorkspaceEvent};
 use kg_domain::{
-    InteractionOption, Op, Plugin, PluginId, PluginOp, ThreadId, ThreadOp, UpdateState,
+    Event, EventKind, InteractionOption, Op, Plugin, PluginId, PluginOp, ProjectId, ThreadId,
+    ThreadOp, Timestamp, TurnOutcome, UpdateState,
 };
 #[cfg(unix)]
 use kg_domain::{OpResult, WindowOp};
 
 use crate::kagan::ActivityPart;
 use crate::kagan::screen_read;
-#[cfg(unix)]
-use crate::tests::kagan::thread_record;
 use crate::tests::kagan::{
     click, focused_of, label, open, open_with_plugins_then, role_of, run_shell, shown, shows,
     value_of, wait_until,
 };
+#[cfg(unix)]
+use crate::tests::kagan::{thread_record, wait_for_output};
 
 #[cfg(unix)]
 use crate::tests::kagan::run_program;
@@ -330,20 +331,42 @@ fn the_working_line_is_status_and_its_only_door(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "activity-log"));
 }
 
-// Twenty finished programs keep eight whole 28 pt rows and scroll the rest, instead of shrinking
-// them. Each run's row is waited for before the next starts, so the test follows the end event
-// rather than racing twenty pty closes at once.
-#[cfg(unix)]
+// One ended turn, as the workspace announces the ends the log keeps.
+fn ended(cx: &mut TestAppContext, id: &ThreadId, seq: u64) {
+    cx.update(|cx| {
+        let now = Workspace::global(cx).read(cx).clock_now(cx);
+        let at = Timestamp(now.0 + i64::try_from(seq).unwrap_or(i64::MAX));
+        Workspace::global(cx).update(cx, |_, cx| {
+            cx.emit(WorkspaceEvent::Event {
+                event: Box::new(Event {
+                    thread_id: id.clone(),
+                    seq,
+                    at,
+                    kind: EventKind::TurnEnded {
+                        outcome: TurnOutcome::Completed,
+                        error: None,
+                    },
+                }),
+                project_id: ProjectId("prj_kagan".into()),
+            });
+        });
+    });
+}
+
+// Twenty finished turns keep eight whole 28 pt rows and scroll the rest, instead of shrinking
+// them. The rows come from the workspace's own end events, so the test reads layout and starts
+// no program: real program time is not layout.
 #[gpui_kit::test]
 fn the_log_keeps_eight_rows_and_scrolls_the_rest(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.dispatch_action(window, crate::kagan::ToggleActivityLog);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "activity-log"));
+    let id = ThreadId("thr_log".into());
     for seq in 0..20 {
-        run_program(cx, "sh -c 'exit 0'");
-        wait_until(cx, |cx| shows(cx, window, &format!("activity-row-{seq}")));
+        ended(cx, &id, seq);
     }
+    wait_until(cx, |cx| shows(cx, window, "activity-row-19"));
     for n in 0..20 {
         let (_, _, _, height) = bounds_of(cx, window, &format!("activity-row-{n}"));
         assert!((height - 28.).abs() < 0.5, "row {n} is {height} high");
@@ -361,14 +384,14 @@ fn the_log_keeps_eight_rows_and_scrolls_the_rest(cx: &mut TestAppContext) {
 #[cfg(unix)]
 #[gpui_kit::test]
 fn a_stop_writes_one_row(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+    let (kagan, window, _data) = open(cx);
     let busy = run_program(cx, &busy_program());
     click(cx, window, &format!("thread-{}", busy.0));
     open_log(cx, window);
     let stopped =
         cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Stop { id: busy.clone() }), cx));
     cx.foreground_executor().block_test(stopped).unwrap();
-    wait_until(cx, |cx| {
+    wait_for_output(cx, &kagan, |cx| {
         label(cx, window, "activity-row-0-event") == "Stopped"
     });
     assert!(
@@ -377,19 +400,21 @@ fn a_stop_writes_one_row(cx: &mut TestAppContext) {
     );
 }
 
-// Enter on a row opens that row's thread, reached by the keyboard alone.
+// One real run writes one row saying it finished. Enter on that row opens its thread, reached by
+// the keyboard alone.
 #[cfg(unix)]
 #[gpui_kit::test]
-fn enter_on_a_log_row_opens_that_thread(cx: &mut TestAppContext) {
+fn a_real_run_writes_one_row_and_enter_opens_that_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let busy = run_program(cx, &busy_program());
     click(cx, window, &format!("thread-{}", busy.0));
     open_log(cx, window);
     let done = run_program(cx, "sh -c 'exit 0'");
     let title = thread_record(cx, &done).title;
-    wait_until(cx, |cx| {
+    wait_for_output(cx, &kagan, |cx| {
         shows(cx, window, "activity-row-0") && label(cx, window, "activity-row-0") == title
     });
+    assert_eq!(label(cx, window, "activity-row-0-event"), "Finished");
     let mut reached = false;
     for _ in 0..6 {
         if focused_of(cx, window, "activity-row-0") == Some(true) {
