@@ -7,6 +7,7 @@ pub(crate) use crate::theme::{
 };
 
 pub(crate) mod choice;
+mod diamond;
 mod field;
 mod icon_button;
 pub(crate) mod note;
@@ -30,6 +31,7 @@ pub(crate) fn display_serif(cx: &gpui_kit::App) -> gpui_kit::Div {
     line
 }
 
+pub(crate) use diamond::Diamond;
 pub(crate) use field::{FORM_LABEL, Field, FieldNote, inline_form, search_field};
 pub(crate) use icon_button::IconButton;
 pub(crate) use page::{Empty, PageClose, PageHeader};
@@ -177,4 +179,7 @@ pub(crate) mod prose {
 pub(crate) mod gallery {
     /// A swatch's box, and the wider column the token names need.
     pub(crate) const SWATCH: f32 = 120.;
+    /// The meridian sample's box, and the ledger sample beside it.
+    pub(crate) const MERIDIAN: f32 = 200.;
+    pub(crate) const LEDGER: f32 = 240.;
 }

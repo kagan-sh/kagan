@@ -436,7 +436,7 @@ pub(super) fn notice_view(id: u64, text: &str, cx: &mut App) -> AnyElement {
         .into_any_element()
 }
 
-fn clock(at: Timestamp) -> SharedString {
+pub(super) fn clock(at: Timestamp) -> SharedString {
     jiff::Timestamp::from_millisecond(at.0).map_or_else(
         |_| SharedString::default(),
         |time| {

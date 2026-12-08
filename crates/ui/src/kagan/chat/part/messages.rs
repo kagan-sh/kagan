@@ -1,0 +1,43 @@
+use std::rc::Rc;
+
+use gpui_kit::SharedString;
+use kg_domain::{Role, Timestamp};
+
+use super::{Row, RowKind};
+
+// A message as the meridian's ledger reads it: the row it sits at, who spoke, when, and the line
+// its row carries.
+#[derive(Clone, Debug)]
+pub(in crate::kagan::chat) struct MessageMark {
+    pub(in crate::kagan::chat) index: usize,
+    // The row's event seq, so a fold that moves later indices leaves the mark alone.
+    pub(in crate::kagan::chat) key: u64,
+    pub(in crate::kagan::chat) role: Role,
+    pub(in crate::kagan::chat) at: Timestamp,
+    pub(in crate::kagan::chat) line: SharedString,
+}
+
+// The messages at or after `from`: a row change reaches no earlier row, so the caller keeps the
+// rest.
+pub(super) fn after(rows: &[Rc<Row>], from: usize) -> impl Iterator<Item = MessageMark> + '_ {
+    rows.iter()
+        .enumerate()
+        .skip(from)
+        .filter_map(|(index, row)| match &row.kind {
+            RowKind::Message { role, text, at, .. } => Some(MessageMark {
+                index,
+                key: row.id,
+                role: *role,
+                at: *at,
+                line: first_line(text),
+            }),
+            _ => None,
+        })
+}
+
+// The first line a message opens with, or the placeholder an empty one takes.
+pub(super) fn first_line(text: &str) -> SharedString {
+    text.lines()
+        .find(|line| !line.trim().is_empty())
+        .map_or_else(|| "Empty message".into(), |line| line.trim().into())
+}

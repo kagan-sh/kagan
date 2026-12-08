@@ -1,0 +1,491 @@
+//! The meridian: one hairline down the transcript's right margin, the person's messages engraved
+//! on it at their place in the thread, and the ledger it opens.
+
+use std::time::Duration;
+
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::{
+    AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, ScrollHandle,
+    Styled as _, Subscription, Task, WeakEntity, Window, div, point, px, size,
+};
+use kg_domain::Role;
+
+mod ledger;
+mod rail;
+
+use super::part::MessageMark;
+use super::{ChatView, ROW_INSET, composer};
+use crate::design::{SpaceStep, fixed, space};
+use crate::ui_observe::UiObserveExt as _;
+
+// A hover that survives this long is a person looking, not a pointer crossing the margin.
+const HOVER: Duration = Duration::from_millis(150);
+
+// How the ledger was opened: a hover closes with the pointer, the keyboard does not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Opened {
+    Hover,
+    Keys,
+}
+
+/// The meridian's state, kept with its chat: its Tab stop, its filter, and the ledger it opens.
+pub(super) struct Meridian {
+    pub(super) focus: FocusHandle,
+    pub(super) search: Entity<InputState>,
+    open: Option<Opened>,
+    // The message the keyboard stands on, by its row's event seq.
+    selected: Option<u64>,
+    // Escape closed the ledger and put the keyboard back here: the focus event that follows must
+    // not open it again.
+    dismissed: bool,
+    // The pointer is on the margin, and the timer that opens the ledger after `HOVER`.
+    hot: bool,
+    timer: Option<Task<()>>,
+    scroll: ScrollHandle,
+    focus_watch: Option<Subscription>,
+    blur_watch: Option<Subscription>,
+    search_blur_watch: Option<Subscription>,
+    keys_watch: Option<Subscription>,
+    search_watch: Option<Subscription>,
+}
+
+// One merged group of the person's messages on the line.
+pub(super) struct Plot<'a> {
+    first: &'a MessageMark,
+    count: usize,
+    top: f32,
+}
+
+pub(super) fn new(window: &mut Window, cx: &mut Context<ChatView>) -> Meridian {
+    let focus = cx.focus_handle().tab_stop(true);
+    let search = cx.new(|cx| InputState::new(window, cx).placeholder("Filter messages"));
+    Meridian {
+        focus,
+        search,
+        open: None,
+        selected: None,
+        dismissed: false,
+        hot: false,
+        timer: None,
+        scroll: ScrollHandle::new(),
+        focus_watch: None,
+        blur_watch: None,
+        search_blur_watch: None,
+        keys_watch: None,
+        search_watch: None,
+    }
+    .watched(window, cx)
+}
+
+impl Meridian {
+    fn watched(mut self, window: &mut Window, cx: &mut Context<ChatView>) -> Self {
+        self.watch(window, cx);
+        self
+    }
+
+    // Focus draws the ledger, so a Tab to the meridian is also a door to the list.
+    pub(super) fn watch(&mut self, window: &mut Window, cx: &mut Context<ChatView>) {
+        let focus = self.focus.clone();
+        let opened = cx.on_focus(&focus, window, |view, _, cx| view.meridian_focused(cx));
+        let closed = cx.on_blur(&focus, window, |view, window, cx| {
+            view.meridian_blurred(window, cx);
+        });
+        let search = self.search.read(cx).focus_handle(cx);
+        let left = cx.on_blur(&search, window, |view, window, cx| {
+            view.ledger_blurred(window, cx);
+        });
+        // The kit's field binds Up and Down for its caret, and bindings run before an element's
+        // key listener. An interceptor is the one door that sees the key first: while the ledger
+        // is open on its field, the arrows and Enter belong to the list.
+        let view = cx.weak_entity();
+        let keys = cx.intercept_keystrokes(move |event, window, cx| {
+            let key = event.keystroke.key.as_str();
+            if !matches!(key, "up" | "down" | "enter" | "escape") {
+                return;
+            }
+            let holding = view
+                .read_with(cx, |view, cx| {
+                    view.meridian.open.is_some()
+                        && view
+                            .meridian
+                            .search
+                            .read(cx)
+                            .focus_handle(cx)
+                            .is_focused(window)
+                })
+                .unwrap_or(false);
+            if !holding {
+                return;
+            }
+            cx.stop_propagation();
+            _ = view.update(cx, |view, cx| match key {
+                "escape" => view.meridian_escape(window, cx),
+                "down" => view.meridian_step(true, cx),
+                "up" => view.meridian_step(false, cx),
+                _ => view.meridian_pick(window, cx),
+            });
+        });
+        let typed = cx.subscribe_in(&self.search, window, |view, _, event, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                view.meridian_filtered(cx);
+            }
+        });
+        self.focus_watch = Some(opened);
+        self.blur_watch = Some(closed);
+        self.search_blur_watch = Some(left);
+        self.keys_watch = Some(keys);
+        self.search_watch = Some(typed);
+    }
+}
+
+impl ChatView {
+    pub(super) fn meridian_focused(&mut self, cx: &mut Context<Self>) {
+        if self.meridian.dismissed {
+            self.meridian.dismissed = false;
+            return;
+        }
+        if self.meridian.open.is_none() {
+            self.meridian.open = Some(Opened::Keys);
+            if self.meridian.selected.is_none() {
+                self.meridian.selected = self.meridian_active(cx);
+            }
+            self.meridian_reveal(cx);
+            cx.notify();
+        }
+    }
+
+    // A blur closes a ledger nobody holds. Focus that went to the ledger's field keeps it.
+    pub(super) fn meridian_blurred(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let search = self.meridian.search.read(cx).focus_handle(cx);
+        if window.focused(cx) == Some(search) {
+            return;
+        }
+        self.meridian_close(window, cx);
+    }
+
+    pub(super) fn ledger_blurred(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.meridian.open.is_none() {
+            return;
+        }
+        if window.focused(cx) == Some(self.meridian.focus.clone()) {
+            return;
+        }
+        self.meridian_close(window, cx);
+    }
+
+    // Enter or Down on the meridian: the ledger takes the keyboard on the message in view.
+    pub(super) fn meridian_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.meridian.open = Some(Opened::Keys);
+        if self.meridian.selected.is_none() {
+            self.meridian.selected = self.meridian_active(cx);
+        }
+        self.meridian_reveal(cx);
+        let search = self.meridian.search.read(cx).focus_handle(cx);
+        window.focus(&search, cx);
+        cx.notify();
+    }
+
+    pub(super) fn meridian_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.meridian.open.take().is_some() {
+            self.meridian.selected = None;
+            let search = self.meridian.search.clone();
+            search.update(cx, |search, cx| search.set_value("", window, cx));
+            cx.notify();
+        }
+    }
+
+    // Escape returns the keyboard to the meridian, whether the ledger was opened by keys or hover.
+    pub(super) fn meridian_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let search = self.meridian.search.read(cx).focus_handle(cx);
+        if search.is_focused(window) {
+            self.meridian.dismissed = true;
+        }
+        self.meridian_close(window, cx);
+        window.focus(&self.meridian.focus, cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn meridian_search_focus(&self, cx: &App) -> FocusHandle {
+        self.meridian.search.read(cx).focus_handle(cx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn meridian_query(&self, cx: &App) -> String {
+        self.meridian.search.read(cx).value().to_string()
+    }
+
+    // Typing narrows the list: a row the query hid is not the keyboard's row any more.
+    fn meridian_filtered(&mut self, cx: &mut Context<Self>) {
+        let query = self.meridian.search.read(cx).value().to_lowercase();
+        let visible = visible(self, &query);
+        let kept = self
+            .meridian
+            .selected
+            .is_some_and(|key| visible.iter().any(|(_, mark)| mark.key == key));
+        if !kept {
+            self.meridian.selected = visible.first().map(|(_, mark)| mark.key);
+            self.meridian.scroll.scroll_to_item(0);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn meridian_step(&mut self, down: bool, cx: &mut Context<Self>) {
+        let query = self.meridian.search.read(cx).value().to_lowercase();
+        let visible = visible(self, &query);
+        if visible.is_empty() {
+            return;
+        }
+        let current = self
+            .meridian
+            .selected
+            .and_then(|key| visible.iter().position(|(_, mark)| mark.key == key))
+            .unwrap_or(0);
+        let next = if down {
+            current.saturating_add(1).min(visible.len() - 1)
+        } else {
+            current.saturating_sub(1)
+        };
+        self.meridian.selected = Some(visible[next].1.key);
+        self.meridian.scroll.scroll_to_item(next);
+        cx.notify();
+    }
+
+    // Enter on a ledger row: read that message in the transcript.
+    pub(super) fn meridian_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(key) = self.meridian.selected else {
+            return;
+        };
+        self.meridian_close(window, cx);
+        self.meridian_jump(key, window, cx);
+    }
+
+    fn meridian_reveal(&mut self, cx: &mut Context<Self>) {
+        let query = self.meridian.search.read(cx).value().to_lowercase();
+        let visible = visible(self, &query);
+        let Some(key) = self.meridian.selected else {
+            return;
+        };
+        if let Some(position) = visible.iter().position(|(_, mark)| mark.key == key) {
+            self.meridian.scroll.scroll_to_item(position);
+        }
+    }
+
+    // The message at or above the top of the transcript: the bar's and the ledger's place.
+    pub(super) fn meridian_active(&self, cx: &App) -> Option<u64> {
+        let state = self.scroller.read(cx);
+        let marks = &self.transcript.messages;
+        if state.is_following_tail() {
+            return marks.last().map(|mark| mark.key);
+        }
+        let top = state.logical_scroll_top().item_ix;
+        marks
+            .iter()
+            .rev()
+            .find(|mark| mark.index <= top)
+            .map(|mark| mark.key)
+    }
+
+    // A click on a tick, or the ledger's Enter, reads that row and gives the keyboard to it.
+    pub(super) fn meridian_jump(&mut self, key: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self
+            .transcript
+            .messages
+            .iter()
+            .find(|mark| mark.key == key)
+            .map(|mark| mark.index)
+        else {
+            return;
+        };
+        self.scroller
+            .update(cx, |state, cx| state.scroll_to_item(index, cx));
+        self.meridian.dismissed = true;
+        window.focus(&self.meridian.focus, cx);
+        cx.notify();
+    }
+
+    // The pointer crossed the margin, or left it. Geometry is the container's right edge.
+    pub(super) fn meridian_hover(
+        &mut self,
+        position: Point<Pixels>,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let right = bounds.right();
+        let band_left = right - px(fixed::MERIDIAN_AIM + fixed::MERIDIAN_BAND);
+        let band_right = right - px(fixed::MERIDIAN_AIM);
+        let on_band = position.x >= band_left
+            && position.x <= band_right
+            && position.y >= bounds.origin.y
+            && position.y <= bounds.bottom();
+        let on_card = self.meridian.open.is_some() && card_rect(bounds, cx).contains(&position);
+        let on = on_band || on_card;
+        if self.meridian.hot == on {
+            return;
+        }
+        self.meridian.hot = on;
+        if on {
+            if self.meridian.open.is_none() && self.meridian.timer.is_none() {
+                self.meridian.timer = Some(cx.spawn(async move |view, cx| {
+                    cx.background_executor().timer(HOVER).await;
+                    _ = view.update(cx, ChatView::meridian_hovered);
+                }));
+            }
+            return;
+        }
+        self.meridian.timer = None;
+        let search = self.meridian.search.read(cx).focus_handle(cx);
+        if self.meridian.open == Some(Opened::Hover) && !search.is_focused(window) {
+            self.meridian_close(window, cx);
+        }
+    }
+
+    fn meridian_hovered(&mut self, cx: &mut Context<Self>) {
+        self.meridian.timer = None;
+        if self.meridian.hot && self.meridian.open.is_none() {
+            self.meridian.open = Some(Opened::Hover);
+            self.meridian.selected = self.meridian_active(cx);
+            self.meridian_reveal(cx);
+            cx.notify();
+        }
+    }
+
+    // Opt+Up and Opt+Down step between the person's messages from the transcript.
+    pub(super) fn meridian_step_prompt(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let top = self.scroller.read(cx).logical_scroll_top().item_ix;
+        let prompts: Vec<usize> = self
+            .transcript
+            .messages
+            .iter()
+            .filter(|mark| mark.role == Role::User)
+            .map(|mark| mark.index)
+            .collect();
+        let target = if forward {
+            prompts
+                .iter()
+                .copied()
+                .find(|index| *index > top)
+                .or_else(|| prompts.last().copied())
+        } else {
+            prompts
+                .iter()
+                .rev()
+                .copied()
+                .find(|index| *index < top)
+                .or_else(|| prompts.first().copied())
+        };
+        let Some(index) = target else {
+            return;
+        };
+        self.scroller
+            .update(cx, |state, cx| state.scroll_to_item(index, cx));
+        cx.notify();
+    }
+}
+
+fn visible<'a>(chat: &'a ChatView, query: &str) -> Vec<(usize, &'a MessageMark)> {
+    chat.transcript
+        .messages
+        .iter()
+        .enumerate()
+        .filter(|(_, mark)| query.is_empty() || mark.line.to_lowercase().contains(query))
+        .collect()
+}
+
+// Where the ledger's card sits, read from the margin's own box. Its right edge is 8 points left of
+// the aim band, so the list never covers the line.
+fn card_rect(bounds: Bounds<Pixels>, cx: &App) -> Bounds<Pixels> {
+    let pad = space(SpaceStep::Sm, cx);
+    let gap = space(SpaceStep::Sm, cx);
+    let reserved = fixed::MERIDIAN_AIM + fixed::MERIDIAN_BAND + gap;
+    let width = (bounds.size.width.as_f32() - reserved).max(0.);
+    let cap = (bounds.size.height.as_f32() - 2. * pad).clamp(0., fixed::LEDGER_MAX);
+    let origin = point(
+        bounds.right() - px(reserved + width),
+        bounds.origin.y + px(pad),
+    );
+    Bounds::new(origin, size(px(width), px(cap)))
+}
+
+// The person's messages at their row's share of the transcript, merged where the marks would
+// touch: the line holds at most one mark per 8 points, however long the thread.
+fn plot<'a>(marks: &'a [MessageMark], rows: usize, span: f32) -> Vec<Plot<'a>> {
+    let mut plots: Vec<Plot<'a>> = Vec::new();
+    for mark in marks.iter().filter(|mark| mark.role == Role::User) {
+        let top = (span * share(mark.index, rows)).min((span - fixed::MERIDIAN_TICK).max(0.));
+        match plots.last_mut() {
+            Some(plot) if top - plot.top < fixed::MERIDIAN_GAP => plot.count += 1,
+            _ => plots.push(Plot {
+                first: mark,
+                count: 1,
+                top,
+            }),
+        }
+    }
+    plots
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a list longer than f32 counts exactly draws fewer marks than the line holds"
+)]
+pub(super) fn share(index: usize, rows: usize) -> f32 {
+    index as f32 / rows.max(1) as f32
+}
+
+pub(super) fn render(
+    chat: &ChatView,
+    weak: &WeakEntity<ChatView>,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> Option<AnyElement> {
+    let height = chat.track_height.filter(|height| *height > 0.)?;
+    let rows = chat.transcript.rows.len();
+    let prompts = chat
+        .transcript
+        .messages
+        .iter()
+        .filter(|mark| mark.role == Role::User)
+        .count();
+    if rows == 0 || prompts < 3 {
+        return None;
+    }
+    let inset = space(SpaceStep::Sm, cx);
+    let span = height - 2. * inset;
+    if span <= fixed::MERIDIAN_TICK {
+        return None;
+    }
+    let active = chat.meridian_active(cx);
+    let plots = plot(&chat.transcript.messages, rows, span);
+    let width = ledger_width(chat, cx);
+    let gap = space(SpaceStep::Sm, cx);
+    let mut margin = div()
+        .id("chat-meridian-margin")
+        .ui_container()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right_0()
+        .w(px(fixed::MERIDIAN_AIM + fixed::MERIDIAN_BAND + gap + width))
+        .child(rail::pointer(weak));
+    if let Some(card) = ledger::card(chat, weak, active, width, height, window, cx) {
+        margin = margin.child(card);
+    }
+    Some(
+        margin
+            .child(rail::render(chat, weak, &plots, active, span, window, cx))
+            .into_any_element(),
+    )
+}
+
+fn ledger_width(chat: &ChatView, cx: &App) -> f32 {
+    let column = chat
+        .row_width
+        .map_or(composer::COLUMN, |width| width + 2. * ROW_INSET);
+    let reserved = fixed::MERIDIAN_AIM
+        + fixed::MERIDIAN_BAND
+        + space(SpaceStep::Sm, cx)
+        + space(SpaceStep::Sm, cx);
+    fixed::LEDGER_WIDTH.min((column - reserved).max(0.))
+}

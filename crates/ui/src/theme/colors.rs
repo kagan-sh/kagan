@@ -188,6 +188,7 @@ pub(super) fn terminal_ground_of(palette: &kg_domain::Palette, dark: bool) -> Co
     }
 }
 
+#[cfg(test)]
 pub(crate) fn brand_color(cx: &App) -> Hsla {
     let state = ThemeState::global(cx);
     token_color(state.read(cx).palette.accent)

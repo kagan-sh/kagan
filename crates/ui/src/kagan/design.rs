@@ -6,10 +6,11 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, FocusHandle, FontWeight, InteractiveElement as _,
     IntoElement, KeyBinding, ParentElement as _, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, Window, actions, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, actions, div, px, relative,
 };
 use kg_domain::Color;
 
@@ -18,8 +19,8 @@ use super::screen::{Center, FocusReturn};
 use crate::design::choice::ChoiceExt as _;
 use crate::design::note::ComposerNote;
 use crate::design::{
-    self, FOCUS_WIDTH, Glyph as SealGlyph, SpaceScale as _, TypeScale as _, fixed, prose, radius,
-    space,
+    self, FOCUS_WIDTH, Glyph as SealGlyph, SpaceScale as _, SpaceStep, TypeScale as _, fixed,
+    prose, radius, space,
 };
 use crate::kagan::controls::control;
 use crate::ui_observe::UiObserveExt as _;
@@ -1115,6 +1116,123 @@ impl Page {
             cx,
         )
     }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one gallery sample: the strip, its ticks and the ledger beside it"
+    )]
+    fn meridian_section(cx: &mut Context<Self>) -> AnyElement {
+        let line = cx.theme().border;
+        let ink = cx.theme().foreground;
+        let muted = cx.theme().muted_foreground;
+        let mono = cx.theme().mono_font_family.clone();
+        let ticks: Vec<AnyElement> = [0.18, 0.46, 0.74]
+            .into_iter()
+            .enumerate()
+            .map(|(index, at)| {
+                div()
+                    .id(format!("design-meridian-tick-{}", index + 1))
+                    .ui_observe_as(Facts::button(format!("Message {}", index + 1)))
+                    .absolute()
+                    .top(relative(at))
+                    .right(px(space(SpaceStep::Sm, cx)))
+                    .child(design::Diamond::Yours.mark(fixed::MERIDIAN_TICK, cx))
+                    .into_any_element()
+            })
+            .collect();
+        let strip = div()
+            .id("design-meridian")
+            .ui_observe_as(Facts::label("Meridian", "3 messages"))
+            .relative()
+            .w(px(design::gallery::MERIDIAN))
+            .h(px(design::gallery::MERIDIAN))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(space(SpaceStep::Sm, cx)))
+                    .bottom(px(space(SpaceStep::Sm, cx)))
+                    .right(px(space(SpaceStep::Sm, cx)))
+                    .w(px(fixed::HAIRLINE))
+                    .bg(line),
+            )
+            .children(ticks)
+            .child(
+                div()
+                    .id("design-meridian-bar")
+                    .ui_observe_as(Facts::label("Message in view", "in view"))
+                    .absolute()
+                    .top(relative(0.56))
+                    .right(px(space(SpaceStep::Sm, cx)))
+                    .w(px(fixed::MERIDIAN_BAR))
+                    .h(px(fixed::GAP_TIGHT))
+                    .rounded(px(fixed::GAP_TIGHT / 2.))
+                    .bg(ink),
+            );
+        let rows = [
+            ("09:41", true, "question 1", false),
+            ("09:42", false, "answer 1", true),
+            ("09:44", true, "question 2", false),
+        ]
+        .into_iter()
+        .map(|(time, yours, text, view)| {
+            let mark = if yours {
+                div()
+                    .id("design-diamond-yours")
+                    .ui_observe_as(Facts::label("Filled diamond", "yours"))
+                    .child(design::Diamond::Yours.mark(fixed::MERIDIAN_TICK, cx))
+                    .into_any_element()
+            } else {
+                div()
+                    .id("design-diamond-agent")
+                    .ui_observe_as(Facts::label("Hollow diamond", "the agent's"))
+                    .child(design::Diamond::Agent.mark(fixed::MERIDIAN_TICK, cx))
+                    .into_any_element()
+            };
+            h_flex()
+                .h(px(design::ROW_ONE_LINE))
+                .gap(px(space(SpaceStep::Sm, cx)))
+                .px(px(space(SpaceStep::Sm, cx)))
+                .rounded(px(radius(cx)))
+                .when(view, |row| row.bg(cx.theme().sidebar_accent))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .w(px(crate::theme::mono_width(5, cx)))
+                        .font_family(mono.clone())
+                        .type_caption(cx)
+                        .text_color(muted)
+                        .child((*time).to_owned()),
+                )
+                .child(mark)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_ellipsis()
+                        .type_body(cx)
+                        .text_color(if yours { ink } else { muted })
+                        .child((*text).to_owned()),
+                )
+                .into_any_element()
+        });
+        let ledger = design::popover::card(
+            "design-meridian-ledger",
+            design::popover::Width::At(design::gallery::LEDGER),
+            cx,
+        )
+        .ui_observe_as(Facts::label("Message ledger", "open"))
+        .child(v_flex().children(rows));
+        section(
+            "design-meridian-section",
+            "Meridian and ledger",
+            h_flex()
+                .items_start()
+                .gap(px(space(SpaceStep::Xl, cx)))
+                .child(strip)
+                .child(ledger),
+            cx,
+        )
+    }
 }
 
 fn sample_row(
@@ -1183,6 +1301,7 @@ impl Render for Page {
             .child(self.field_section(window, cx))
             .child(Self::icon_buttons_section(cx))
             .child(Self::marks_section(cx))
+            .child(Self::meridian_section(cx))
             .child(Self::choice_section(window, cx))
             .child(Self::components_section(cx))
             .child(Self::overlays_section(cx))

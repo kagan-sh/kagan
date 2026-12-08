@@ -6,12 +6,12 @@ use kg_domain::{
 };
 
 mod diff;
-mod ticks;
+mod messages;
 
 use super::kind;
 use crate::design::prose;
 use diff::DiffBody;
-pub(in crate::kagan::chat) use ticks::Tick;
+pub(in crate::kagan::chat) use messages::MessageMark;
 
 // id is the seq of the first event the row came from, so it is stable across appends.
 #[derive(Clone, Debug)]
@@ -188,8 +188,9 @@ struct Stream {
 pub(super) struct Transcript {
     // Rows are shared with the renderer, so a frame never copies a body's output or a diff.
     pub(super) rows: Vec<Rc<Row>>,
-    // The person's messages, rebuilt only where a change reached them, so a frame maps these.
-    pub(super) ticks: Vec<Tick>,
+    // Every message in the transcript, rebuilt only where a change reached it, so a frame maps
+    // these instead of walking the rows.
+    pub(super) messages: Vec<MessageMark>,
     pub(super) usage: Option<(u64, u64)>,
     // The modes and options the agent offers, whole; the box's chip and its menu read this.
     pub(super) options: Vec<ThreadOption>,
@@ -212,7 +213,7 @@ pub(super) struct Transcript {
     // The plan card over the box reads the turn's latest plan; the transcript draws no row for it.
     plan: Option<(u64, Vec<PlanEntry>)>,
     #[cfg(test)]
-    pub(super) tick_builds: usize,
+    pub(super) mark_builds: usize,
 }
 
 impl Transcript {
@@ -319,20 +320,20 @@ impl Transcript {
             _ => Fold::Ignored,
         };
         if let Fold::Dirty(from) = fold {
-            self.refresh_ticks(from);
+            self.refresh_messages(from);
         }
         fold
     }
 
-    // A row change is reported from the first row it touched, so only the ticks from there on are
-    // rebuilt: a streamed chunk formats the one label it rewrote, not the transcript.
-    fn refresh_ticks(&mut self, from: usize) {
+    // A row change is reported from the first row it touched, so only the marks from there on are
+    // rebuilt: a streamed chunk retakes the one line it rewrote, not the transcript.
+    fn refresh_messages(&mut self, from: usize) {
         #[cfg(test)]
         {
-            self.tick_builds += 1;
+            self.mark_builds += 1;
         }
-        self.ticks.retain(|tick| tick.index < from);
-        self.ticks.extend(ticks::after(&self.rows, from));
+        self.messages.retain(|message| message.index < from);
+        self.messages.extend(messages::after(&self.rows, from));
     }
 
     fn push(&mut self, row: Row) -> usize {

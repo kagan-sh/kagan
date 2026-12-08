@@ -30,10 +30,8 @@ crates/ui/src/kagan/chat/message.rs: 9
 crates/ui/src/kagan/chat/mode.rs: 8
 crates/ui/src/kagan/chat/option_menu.rs: 21
 crates/ui/src/kagan/chat/part/diff.rs: 1
-crates/ui/src/kagan/chat/part/ticks.rs: 1
 crates/ui/src/kagan/chat/picker/rows.rs: 10
 crates/ui/src/kagan/chat/queue.rs: 6
-crates/ui/src/kagan/chat/ticks.rs: 7
 crates/ui/src/kagan/chat/work.rs: 2
 crates/ui/src/kagan/chat/work/row.rs: 19
 crates/ui/src/kagan/commands.rs: 4

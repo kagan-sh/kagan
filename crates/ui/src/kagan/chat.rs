@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::theme::TypeScale as _;
 use gpui_kit::base::TextSelection;
@@ -34,6 +34,7 @@ mod composer;
 pub(crate) mod draft;
 mod embed;
 mod kind;
+mod meridian;
 mod message;
 mod mode;
 mod option_menu;
@@ -41,7 +42,6 @@ mod part;
 mod picker;
 pub(crate) mod prototype;
 mod queue;
-mod ticks;
 mod work;
 
 use message::{message_view, notice_view};
@@ -143,16 +143,6 @@ pub(super) struct Editing {
     pub(super) _watch: Subscription,
 }
 
-// The tick strip's state: the pointer is on the track, the scroll top it last saw, when the marks
-// come down again after a scroll, and the task that takes them down.
-#[derive(Default)]
-struct Ticks {
-    hovered: bool,
-    at: Option<(usize, f32)>,
-    until: Option<Instant>,
-    clear: Option<gpui_kit::Task<()>>,
-}
-
 // The one clock a transcript's live times tick on: while a row counts, the task brings a frame a
 // second; when the last one ends it stops, so an idle chat wakes for nothing.
 #[derive(Default)]
@@ -199,7 +189,7 @@ pub(crate) struct ChatView {
     // the height of the scroll track, which a tick's place in the transcript is mapped onto.
     row_width: Option<f32>,
     track_height: Option<f32>,
-    ticks: Ticks,
+    meridian: meridian::Meridian,
     ticker: Ticker,
     // The composer's column width at the last paint, so a card open over a column that moved asks
     // for the frame that redraws it at the new width.
@@ -386,7 +376,7 @@ impl ChatView {
             working: false,
             row_width: None,
             track_height: None,
-            ticks: Ticks::default(),
+            meridian: meridian::new(window, cx),
             ticker: Ticker::default(),
             column: None,
             copying: Copying::default(),
@@ -429,10 +419,10 @@ impl ChatView {
         )
     }
 
-    // How often the strip's labels have been built, for the test that a frame reads them.
+    // How often the meridian's marks have been built, for the test that a frame reads them.
     #[cfg(test)]
-    pub(crate) fn tick_builds(&self) -> usize {
-        self.transcript.tick_builds
+    pub(crate) fn mark_builds(&self) -> usize {
+        self.transcript.mark_builds
     }
 
     pub(crate) fn draft(&self, cx: &App) -> String {
@@ -1025,7 +1015,7 @@ impl ChatView {
         let muted = cx.theme().muted_foreground;
         let empty = self.transcript.rows.is_empty();
         let empty_text = composer::empty_text(self, cx);
-        let tick_strip = ticks::strip(self, &weak, window, cx);
+        let meridian = meridian::render(self, &weak, window, cx);
         // One rhythm for the whole transcript: 8 px at its ends, then 8 px under every top-level
         // row, so a turn, its answer and the next turn read as three blocks. The scroller fills the
         // panel and every row carries the 16 px inset, so the bar sits at the panel's edge and the
@@ -1055,6 +1045,20 @@ impl ChatView {
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| this.copied_release(window, cx)),
             )
+            // Opt+Up and Opt+Down step between the person's messages while they read. The chord
+            // is not bound anywhere else; in a text field the field keeps it.
+            .capture_key_down(cx.listener(|this, event: &gpui_kit::KeyDownEvent, _, cx| {
+                if !event.keystroke.modifiers.alt {
+                    return;
+                }
+                let forward = match event.keystroke.key.as_str() {
+                    "down" => true,
+                    "up" => false,
+                    _ => return,
+                };
+                this.meridian_step_prompt(forward, cx);
+                cx.stop_propagation();
+            }))
             .child(
                 v_flex()
                     .flex_1()
@@ -1112,7 +1116,7 @@ impl ChatView {
                         )
                     }),
             )
-            .children(tick_strip)
+            .children(meridian)
     }
 
     fn compact(tokens: u64) -> String {
