@@ -157,7 +157,7 @@ pub(super) async fn delete_archived(
     if archived.count == 0 {
         return Ok(OpResult::Text("No archived threads.".into()));
     }
-    if false {
+    if archived.blocked {
         return Err(OpError::Invalid(
             "remove the worktree again before deleting the archived threads".into(),
         ));
