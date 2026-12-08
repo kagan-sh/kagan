@@ -389,7 +389,7 @@ impl Page {
                     .child(
                         div()
                             .type_caption(cx)
-                            .w(px(design::gallery::LABEL))
+                            .w(px(design::FORM_LABEL))
                             .text_color(cx.theme().muted_foreground)
                             .child(name),
                     )
@@ -425,7 +425,7 @@ impl Page {
                         .child(
                             div()
                                 .type_caption(cx)
-                                .w(px(design::gallery::LABEL))
+                                .w(px(design::FORM_LABEL))
                                 .text_color(cx.theme().muted_foreground)
                                 .child(name),
                         )
@@ -575,7 +575,7 @@ impl Page {
                     .child(
                         div()
                             .type_caption(cx)
-                            .w(px(design::gallery::LABEL))
+                            .w(px(design::FORM_LABEL))
                             .text_color(cx.theme().muted_foreground)
                             .child(variant.id()),
                     )
@@ -702,7 +702,7 @@ impl Page {
         )
     }
 
-    fn choice_section(cx: &mut Context<Self>) -> AnyElement {
+    fn choice_section(window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let sample = |id: &'static str, label: &'static str, chosen: bool| {
             let mut row = h_flex()
                 .min_h_row(cx)
@@ -753,24 +753,25 @@ impl Page {
             )
             .into_any_element()
         };
-        let segment = {
-            let on = Button::new("design-choice-segment-on-control")
-                .small()
-                .label("Chosen");
-            let off = Button::new("design-choice-segment-off-control")
-                .small()
-                .label("Rest")
-                .outline();
-            control(
-                "design-choice-segment",
-                Facts::label("Chosen segment", "chosen"),
-                h_flex()
-                    .gap_sm(cx)
-                    .child(crate::kagan::controls::chosen(on, cx))
-                    .child(off),
-            )
-            .into_any_element()
-        };
+        let segment = control(
+            "design-choice-segment",
+            Facts::label("Segmented choice", "Chosen"),
+            design::Segmented::new("design-segment", "Segmented choice")
+                .segment(design::Segment::new(
+                    "design-segment-chosen",
+                    "Chosen",
+                    true,
+                    |_, _, _| {},
+                ))
+                .segment(design::Segment::new(
+                    "design-segment-rest",
+                    "Rest",
+                    false,
+                    |_, _, _| {},
+                ))
+                .render(window, cx),
+        )
+        .into_any_element();
         section(
             "design-choice",
             "Selection",
@@ -879,13 +880,13 @@ impl Page {
                 "design-scrim",
                 Facts::label("Scrim", "Wash under a sheet"),
                 div()
-                    .w(px(design::gallery::LABEL + fixed::GAP_TIGHT * 2.))
+                    .w(px(design::FORM_LABEL + fixed::GAP_TIGHT * 2.))
                     .p(px(fixed::GAP_TIGHT))
                     .rounded(cx.theme().radius)
                     .bg(cx.theme().secondary)
                     .child(
                         div()
-                            .w(px(design::gallery::LABEL))
+                            .w(px(design::FORM_LABEL))
                             .h(px(fixed::BAR_HEIGHT))
                             .rounded(cx.theme().radius)
                             .bg(design::scrim(cx)),
@@ -940,7 +941,7 @@ impl Page {
                         .child(
                             div()
                                 .type_caption(cx)
-                                .w(px(design::gallery::LABEL))
+                                .w(px(design::FORM_LABEL))
                                 .text_color(cx.theme().muted_foreground)
                                 .child(name),
                         )
@@ -1089,7 +1090,7 @@ impl Render for Page {
             .child(self.field_section(window, cx))
             .child(Self::icon_buttons_section(cx))
             .child(Self::marks_section(cx))
-            .child(Self::choice_section(cx))
+            .child(Self::choice_section(window, cx))
             .child(Self::components_section(cx))
             .child(Self::overlays_section(cx))
             .child(Self::note_section(cx))

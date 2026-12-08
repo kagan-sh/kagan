@@ -15,7 +15,10 @@ use super::{SpaceStep, TypeScale as _, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-/// The one line under a field: what it takes, or what is wrong with it.
+/// The label column of the inline form.
+pub(crate) const FORM_LABEL: f32 = 80.;
+
+// The one line under a field: what it takes, or what is wrong with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum FieldNote {
     Help(SharedString),
@@ -23,7 +26,7 @@ pub(crate) enum FieldNote {
 }
 
 impl FieldNote {
-    fn text(&self) -> &SharedString {
+    fn text(&self) -> &str {
         match self {
             Self::Help(text) | Self::Error(text) => text,
         }
@@ -93,12 +96,13 @@ impl Field {
             } else {
                 cx.theme().muted_foreground
             };
+            let text = SharedString::from(note.text());
             div()
                 .id(ElementId::Name(format!("{}-note", self.id).into()))
-                .ui_observe_as(Facts::label(note.text().clone(), note.text().clone()))
+                .ui_observe_as(Facts::label(text.clone(), text.clone()))
                 .type_caption(cx)
                 .text_color(color)
-                .child(note.text().clone())
+                .child(text)
         });
         let ring = cx.theme().ring;
         let radius = cx.theme().radius;
@@ -213,7 +217,7 @@ pub(crate) fn inline_form(
     actions: Vec<AnyElement>,
     cx: &App,
 ) -> AnyElement {
-    let label_width = super::gallery::LABEL;
+    let label_width = FORM_LABEL;
     let rows = rows.into_iter().map(|(label, field)| {
         h_flex()
             .w_full()

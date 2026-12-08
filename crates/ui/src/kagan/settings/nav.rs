@@ -12,7 +12,7 @@ use kg_core::Workspace;
 use kg_domain::PluginId;
 
 use super::row::Group;
-use super::{CONTEXT_SECTIONS, ClearSearch, Kagan, OpenSection, pages};
+use super::{CONTEXT_SECTIONS, Kagan, OpenSection, pages};
 use crate::kagan::controls::note;
 use crate::theme::{SpaceStep, ThemeState, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -364,16 +364,6 @@ pub(super) fn sidebar(
                 .on_action(cx.listener(move |this, _: &OpenSection, window, cx| {
                     if let Some(entry) = open.clone() {
                         this.settings_activate(entry, window, cx);
-                    }
-                }))
-                .on_action(cx.listener(|this, _: &ClearSearch, window, cx| {
-                    if this.settings.query.read(cx).value().is_empty() {
-                        this.leave_settings(window, cx);
-                    } else {
-                        this.settings
-                            .query
-                            .update(cx, |query, cx| query.set_value("", window, cx));
-                        cx.notify();
                     }
                 }))
                 .child(crate::design::search_field(

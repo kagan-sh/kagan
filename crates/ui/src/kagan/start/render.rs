@@ -10,7 +10,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, AnyElement, App, AppContext as _, Context, Focusable as _, Half as _, Hsla,
+    AnyElement, App, AppContext as _, Context, Focusable as _, Half as _, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
 };
@@ -19,9 +19,7 @@ use kg_domain::{Op, OpResult, ProjectId, ProjectKind, ProjectOp};
 use std::path::PathBuf;
 
 use super::{CONTROLS_CONTEXT, LeaveStart, START_CONTEXT, StartThread, project_kind};
-use crate::kagan::controls::{
-    CONTROL_HEIGHT, SEGMENT_WIDTH, Selected, bound_strokes, control, hint, keys_text, reported,
-};
+use crate::kagan::controls::{CONTROL_HEIGHT, bound_strokes, hint, keys_text, reported};
 use crate::kagan::{Kagan, UseChatLink, UseTerminalLink};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -154,7 +152,7 @@ impl Kagan {
         name: &str,
         heading: &str,
         kind: Option<ProjectKind>,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let section = space(SpaceStep::Xl, cx);
@@ -224,72 +222,32 @@ impl Kagan {
     }
 
     // Run as: Terminal or Chat, for an agent that answers ACP. Anything else only has a terminal.
-    fn run_as(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn run_as(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let program = self.picker.read(cx).command(cx).ok()?;
         kg_domain::acp_command(&program)?;
         let chat = self.start.link(&program) == kg_domain::Link::Acp;
         let starting = self.start.starting;
-        let focus = self.start.segments_focus.clone();
-        let focused = window.last_input_was_keyboard()
-            && focus
-                .as_ref()
-                .is_some_and(|focus| focus.contains_focused(window, cx));
-        let toggle =
-            |id: &'static str, name: SharedString, selected: bool, action: Box<dyn Action>| {
-                let mark = if selected {
-                    Selected::Yes
-                } else {
-                    Selected::No
-                };
-                crate::kagan::controls::segment(format!("{id}-segment"), mark, cx)
-                    .type_body(cx)
-                    .h_full()
-                    .min_w(px(SEGMENT_WIDTH))
-                    .flex_1()
-                    .disabled(starting)
-                    .child(control(
-                        id,
-                        Facts {
-                            role: Role::RadioButton,
-                            disabled: starting,
-                            selected: Some(selected),
-                            ..Facts::button(name.clone())
-                        },
-                        name,
-                    ))
-                    .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
-            };
-        let row = crate::kagan::controls::segments(cx)
-            .id("run-as-segments")
-            .w_full()
-            .h(px(CONTROL_HEIGHT))
-            .when_some(focus.clone(), |row, focus| {
-                row.track_focus(&focus).tab_stop(false)
-            })
-            .when(focused, |row| row.border_color(cx.theme().ring))
-            .child(toggle(
-                "run-as-terminal",
-                "Terminal".into(),
-                !chat,
-                Box::new(UseTerminalLink),
-            ))
-            .child(toggle(
-                "run-as-chat",
-                "Chat".into(),
-                chat,
-                Box::new(UseChatLink),
-            ));
-        // The two segments are the Tab stops; the row reports their focus as one named group.
-        let row = match focus {
-            Some(focus) => row
-                .ui_report_as(Facts {
-                    role: Role::RadioGroup,
-                    focus: Some(focus),
-                    ..Facts::button("Run as")
+        let group = crate::design::Segmented::new("run-as-segments", "Run as")
+            .full_width()
+            .height(CONTROL_HEIGHT)
+            .segment(
+                crate::design::Segment::new(
+                    "run-as-terminal",
+                    "Terminal",
+                    !chat,
+                    move |_, window, cx| {
+                        window.dispatch_action(Box::new(UseTerminalLink), cx);
+                    },
+                )
+                .disabled(starting),
+            )
+            .segment(
+                crate::design::Segment::new("run-as-chat", "Chat", chat, move |_, window, cx| {
+                    window.dispatch_action(Box::new(UseChatLink), cx);
                 })
-                .into_any_element(),
-            None => row.into_any_element(),
-        };
+                .disabled(starting),
+            )
+            .render(window, cx);
         Some(
             v_flex()
                 .gap_2()
@@ -302,7 +260,7 @@ impl Kagan {
                         .aria_label("Run as")
                         .child("Run as"),
                 )
-                .child(row)
+                .child(group)
                 // The footer already says where the first message goes; this note would only cost
                 // the folder below it room.
                 .children((chat && self.start.ask.is_none()).then(|| {

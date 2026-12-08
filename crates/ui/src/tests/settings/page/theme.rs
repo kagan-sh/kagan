@@ -51,38 +51,69 @@ fn the_chosen_theme_tile_is_a_quiet_choice(cx: &mut TestAppContext) {
     );
 }
 
-// Three fluid tiles a row: every tile is the same width and 72 high, and a fourth wraps to the
-// first column, not to the right edge.
+// The tiles fill the row: four share the first row at this width, and a fifth wraps to the first
+// tile's spine; every tile is 72 high and the same width.
+// The two theme doors sit on the Theme row's title line, at its right, above the notice and grid.
 #[gpui_kit::test]
-fn the_theme_grid_is_three_fluid_columns_of_72_point_tiles(cx: &mut TestAppContext) {
+fn the_theme_doors_sit_on_the_title_line(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-appearance");
+    let title = bounds_of(cx, window, "setting-row-theme-title");
+    let new = bounds_of(cx, window, "theme-new");
+    let folder = bounds_of(cx, window, "theme-folder");
+    let grid = bounds_of(cx, window, "theme-fjord");
+    let y = |b: &gpui_kit::Bounds<gpui_kit::Pixels>| f32::from(b.origin.y);
+    assert!(
+        (y(&new) - y(&title)).abs() < 8.,
+        "New theme sits on the title line"
+    );
+    assert!((y(&folder) - y(&new)).abs() < 0.5);
+    assert!(
+        y(&new) + f32::from(new.size.height) <= y(&grid),
+        "the doors sit above the grid"
+    );
+    assert!(
+        f32::from(folder.origin.x + folder.size.width)
+            >= f32::from(title.origin.x + title.size.width) - 1.,
+        "the doors end on the row's right edge"
+    );
+}
+
+#[gpui_kit::test]
+fn the_theme_grid_fills_the_row_and_wraps_when_narrow(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let path = data.path().join("themes");
+    std::fs::create_dir_all(&path).unwrap();
+    std::fs::write(path.join("tide.json"), TIDE).unwrap();
+    cx.executor().advance_clock(Duration::from_millis(500));
+    cx.run_until_parked();
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-appearance");
     let first = bounds_of(cx, window, "theme-fjord");
     let second = bounds_of(cx, window, "theme-ember");
     let third = bounds_of(cx, window, "theme-grey");
     let fourth = bounds_of(cx, window, "theme-night");
+    let fifth = bounds_of(cx, window, "theme-tide");
     let x = |b: &gpui_kit::Bounds<gpui_kit::Pixels>| f32::from(b.origin.x);
     let y = |b: &gpui_kit::Bounds<gpui_kit::Pixels>| f32::from(b.origin.y);
     let w = |b: &gpui_kit::Bounds<gpui_kit::Pixels>| f32::from(b.size.width);
-    assert!(
-        (y(&second) - y(&first)).abs() < 0.5 && (y(&third) - y(&first)).abs() < 0.5,
-        "three tiles share one row"
-    );
+    for tile in [&second, &third, &fourth] {
+        assert!(
+            (y(tile) - y(&first)).abs() < 0.5,
+            "the built-in themes share one row: first {:?} tile {:?}",
+            (x(&first), y(&first), w(&first)),
+            (x(tile), y(tile), w(tile))
+        );
+        assert!((w(tile) - w(&first)).abs() < 1., "the tiles are one width");
+    }
     assert!((f32::from(first.size.height) - 72.).abs() < 0.5);
-    assert!(x(&second) > x(&first) && x(&third) > x(&second));
+    assert!(x(&second) > x(&first) && x(&third) > x(&second) && x(&fourth) > x(&third));
     assert!(
-        (w(&first) - w(&second)).abs() < 1. && (w(&second) - w(&third)).abs() < 1.,
-        "widths {} {} {}",
-        w(&first),
-        w(&second),
-        w(&third)
+        (x(&fifth) - x(&first)).abs() < 0.5,
+        "a fifth tile wraps to the left"
     );
-    assert!(
-        (x(&fourth) - x(&first)).abs() < 0.5,
-        "a fourth tile wraps to the left"
-    );
-    assert!(y(&fourth) > y(&first), "and starts a second row");
+    assert!(y(&fifth) > y(&first), "and starts a second row");
 }
 
 #[gpui_kit::test]

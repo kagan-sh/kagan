@@ -1,6 +1,8 @@
 use gpui_kit::{Context, Window};
 
 use super::nav::Category;
+use gpui_kit::Focusable as _;
+
 use super::{CloseSettings, pages, plugins};
 use crate::kagan::{Kagan, OpenSettings as OpenSettingsAction};
 use crate::theme::ThemeState;
@@ -97,12 +99,36 @@ impl Kagan {
         self.leave_settings(window, cx);
     }
 
+    /// Escape clears the search first, wherever the keyboard is, and closes on the second press.
+    pub(in crate::kagan) fn escape_settings(
+        &mut self,
+        _: &super::EscapeSettings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.settings.query.read(cx).value().is_empty() {
+            let focus = self.settings.query.read(cx).focus_handle(cx);
+            self.settings
+                .query
+                .update(cx, |query, cx| query.set_value("", window, cx));
+            // The result the keyboard was on is gone with the query, so the box takes it back.
+            window.focus(&focus, cx);
+            cx.notify();
+            return;
+        }
+        self.leave_settings(window, cx);
+    }
+
     pub(in crate::kagan) fn leave_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.in_settings() {
             return;
         }
         ThemeState::global(cx).update(cx, ThemeState::end_preview);
         self.stop_recording();
+        self.settings.marked = None;
+        self.settings
+            .query
+            .update(cx, |query, cx| query.set_value("", window, cx));
         let work = self.screen.shown().clone();
         self.open_center(crate::kagan::screen::Center::Work(work), window, cx);
         self.announce_questions(window, cx);

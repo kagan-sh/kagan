@@ -521,7 +521,7 @@ fn escape_leaves_the_new_thread_screen_from_a_choice(cx: &mut TestAppContext) {
     click(cx, window, &format!("project-new-{}", project.id.0));
     wait_until(cx, |cx| shows(cx, window, "folder-project"));
     for _ in 0..40 {
-        if choice_focused(cx, window, "folder-project-button") == Some(true) {
+        if crate::tests::kagan::focused_of(cx, window, "folder-project") == Some(true) {
             break;
         }
         cx.update_window(window, |_, window, cx| window.focus_next(cx))
@@ -529,7 +529,7 @@ fn escape_leaves_the_new_thread_screen_from_a_choice(cx: &mut TestAppContext) {
         cx.run_until_parked();
     }
     assert_eq!(
-        choice_focused(cx, window, "folder-project-button"),
+        crate::tests::kagan::focused_of(cx, window, "folder-project"),
         Some(true)
     );
     press_key(cx, window, "escape");
@@ -678,7 +678,7 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
     assert_eq!(cx.update(|cx| cx.theme().radius), px(8.));
     for (left, right) in [
         ("folder-project-button", "folder-worktree-button"),
-        ("run-as-terminal-segment", "run-as-chat-segment"),
+        ("run-as-terminal-button", "run-as-chat-button"),
     ] {
         let left_width = drawn_width(cx, window, left);
         let right_width = drawn_width(cx, window, right);
@@ -823,19 +823,7 @@ fn drawn_width(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> 
     .unwrap()
 }
 
-/// Whether the element named `name` is checked, and whether it has focus.
-pub(in crate::tests) fn choice_checked(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    name: &str,
-) -> Option<bool> {
-    cx.update_window(window, |_, window, _| {
-        gpui_kit::base::test_support::find(window, &[], &ElementId::Name(name.to_owned().into()))
-            .and_then(|element| element.checked())
-    })
-    .unwrap()
-}
-
+/// Whether the element named `name` has focus.
 pub(in crate::tests) fn choice_focused(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
@@ -884,18 +872,12 @@ fn the_folder_choices_are_named_and_show_which_one_a_start_uses(cx: &mut TestApp
     assert_eq!(selected_of(cx, window, "folder-worktree"), Some(true));
     assert_eq!(selected_of(cx, window, "folder-project"), Some(false));
     assert!(shows(cx, window, "worktree-hint"));
-    assert_eq!(
-        choice_checked(cx, window, "folder-worktree-button"),
-        Some(true)
-    );
+    assert_eq!(selected_of(cx, window, "folder-worktree"), Some(true));
     click(cx, window, "folder-project");
     wait_until(cx, |cx| {
-        choice_checked(cx, window, "folder-project-button") == Some(true)
+        selected_of(cx, window, "folder-project") == Some(true)
     });
-    assert_eq!(
-        choice_checked(cx, window, "folder-worktree-button"),
-        Some(false)
-    );
+    assert_eq!(selected_of(cx, window, "folder-worktree"), Some(false));
     assert_eq!(selected_of(cx, window, "folder-worktree"), Some(false));
     assert_eq!(selected_of(cx, window, "folder-project"), Some(true));
 }
@@ -907,7 +889,7 @@ fn the_folder_choice_takes_the_keyboard(cx: &mut TestAppContext) {
     click(cx, window, &format!("project-new-{}", project.id.0));
     wait_until(cx, |cx| shows(cx, window, "folder-project"));
     for _ in 0..40 {
-        if choice_focused(cx, window, "folder-project-button") == Some(true) {
+        if crate::tests::kagan::focused_of(cx, window, "folder-project") == Some(true) {
             break;
         }
         cx.update_window(window, |_, window, cx| window.focus_next(cx))
@@ -915,15 +897,12 @@ fn the_folder_choice_takes_the_keyboard(cx: &mut TestAppContext) {
         cx.run_until_parked();
     }
     assert_eq!(
-        choice_focused(cx, window, "folder-project-button"),
+        crate::tests::kagan::focused_of(cx, window, "folder-project"),
         Some(true),
         "tab reaches the Project folder choice"
     );
     press_key(cx, window, "enter");
-    assert_eq!(
-        choice_checked(cx, window, "folder-project-button"),
-        Some(true)
-    );
+    assert_eq!(selected_of(cx, window, "folder-project"), Some(true));
     set_program(cx, window, &kagan, shell());
     click(cx, window, "start");
     wait_until(cx, |cx| shown(cx, &kagan).is_some());

@@ -57,7 +57,6 @@ pub(crate) struct ThemeState {
     plugins: Vec<CatalogEntry>,
     applied: ThemeFile,
     applied_id: Option<String>,
-    warned: Option<String>,
     builtins: Vec<CatalogEntry>,
     system: ThemeMode,
     pub(crate) mode: ThemeMode,
@@ -211,7 +210,6 @@ impl ThemeState {
             plugins: Vec::new(),
             applied: file,
             applied_id,
-            warned: None,
             system,
             mode,
             _watch: watch,
@@ -387,13 +385,11 @@ impl ThemeState {
             )),
             _ => None,
         };
-        let warned = broken.map(|_| id.clone());
         if self.catalog == catalog
             && self.settings == settings
             && self.applied == file
             && self.applied_id == applied_id
             && self.error == error
-            && self.warned == warned
         {
             return;
         }
@@ -402,7 +398,6 @@ impl ThemeState {
         self.catalog = catalog;
         self.settings = settings;
         self.error = error;
-        self.warned = warned;
         self.paint(cx);
         if let Some(notice) = notice {
             cx.emit(Notice(notice));
