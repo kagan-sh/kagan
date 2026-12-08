@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::TestAppContext;
+use gpui_kit::{AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{KeymapOp, Op, OpError, OpResult, Plugin, PluginId, PluginOp};
 use serde_json::{Value, json};
@@ -169,6 +169,27 @@ fn every_plugin_command_has_a_keyboard_row_and_a_clash_shows_on_both(cx: &mut Te
     assert!(
         taken.contains("Chord in Navigator also wants this key."),
         "{taken}"
+    );
+    // A narrow window wraps the long note; the row it sits under is still one 36-point line.
+    cx.simulate_window_resize(window, size(px(696.), px(720.)));
+    cx.run_until_parked();
+    let line = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_registry::bounds(window, "setting-row-NewThread")
+        })
+        .unwrap()
+        .expect("the row");
+    assert_eq!(f32::from(line.size.height), 36.);
+    let note = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_registry::bounds(window, "setting-row-NewThread-note")
+        })
+        .unwrap()
+        .expect("the note");
+    assert!(
+        note.size.height > px(18.),
+        "the long note did not wrap at 696 points: {:?}",
+        note.size.height
     );
 }
 

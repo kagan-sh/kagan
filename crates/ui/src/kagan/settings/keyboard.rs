@@ -429,6 +429,7 @@ pub(super) fn button(
         .clone();
     div()
         .id(ElementId::Name(control_id.into()))
+        .flex_shrink_0()
         .track_focus(&scope)
         .ui_observe_as(Facts {
             focus: Some(scope),

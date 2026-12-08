@@ -165,6 +165,13 @@ fn key_line(mut row: row::Row, last: bool, line: Hsla, cx: &App) -> AnyElement {
                         .min_w_0()
                         .text_ellipsis()
                         .type_body(cx)
+                        .tooltip({
+                            let title = row.title.clone();
+                            move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(title.clone())
+                                    .build(window, cx)
+                            }
+                        })
                         .child(row.title.clone()),
                 )
                 .child(row.control)
