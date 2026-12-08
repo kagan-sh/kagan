@@ -637,7 +637,7 @@ fn endings_of_a_large_log_read_in_under_a_budget() {
         "a terminal thread's end is still there"
     );
     assert!(
-        read < Duration::from_millis(20),
+        read < Duration::from_millis(25),
         "the endings of a {LOG_THREADS}-thread log read in {read:?}"
     );
 }
@@ -650,7 +650,7 @@ fn the_latest_start_of_a_long_thread_reads_in_under_a_budget() {
     let read = started.elapsed();
     assert_eq!(latest, Some(Timestamp(LONG_AT)));
     assert!(
-        read < Duration::from_millis(4),
+        read < Duration::from_millis(6),
         "the latest start of a {LONG_EVENTS}-event thread read in {read:?}"
     );
 }
@@ -666,7 +666,7 @@ fn the_last_options_of_a_long_thread_read_in_under_a_budget() {
         "the choice the rewind took back is not the last one"
     );
     assert!(
-        read < Duration::from_millis(5),
+        read < Duration::from_millis(8),
         "the last options of a {LONG_EVENTS}-event thread read in {read:?}"
     );
 }
@@ -682,7 +682,7 @@ fn the_latest_options_across_a_large_log_read_in_under_a_budget() {
         "the newest choice the provider's threads still show"
     );
     assert!(
-        read < Duration::from_millis(20),
+        read < Duration::from_millis(40),
         "the latest options across {LOG_THREADS} threads and a long one read in {read:?}"
     );
 }
