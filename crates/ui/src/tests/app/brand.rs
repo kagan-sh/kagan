@@ -21,7 +21,7 @@ fn the_serif_style_has_its_four_callers() {
                 .strip_prefix(root)
                 .expect("a file under the UI source")
                 .to_string_lossy()
-                .into_owned();
+                .replace('\\', "/");
             if relative.starts_with("tests/")
                 || relative == "theme/mod.rs"
                 || relative == "design/mod.rs"
