@@ -112,8 +112,6 @@ pub(crate) fn tab_stop(
         .clone()
 }
 
-// A named group that reports the focus of a control inside it without taking a Tab stop itself.
-
 actions!(
     kagan,
     [

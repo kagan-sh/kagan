@@ -18,6 +18,8 @@ use crate::ui_registry::Facts;
 
 // The room inside the frame that the chosen segment's own border paints in.
 const FRAME_INSET: f32 = 2.;
+// The frame's own hairline, one point on each of its two edges.
+const FRAME_EDGE: f32 = 1.;
 // The narrowest a full-width segment may become before the set is unreadable.
 pub(crate) const SEGMENT_MIN: f32 = 96.;
 
@@ -138,7 +140,10 @@ impl Segmented {
             // Content width means the row's right end, never the column's.
             let count = f32::from(u16::try_from(self.segments.len()).unwrap_or(u16::MAX));
             let gaps = (count - 1.).max(0.) * FRAME_INSET;
-            frame = frame.w(px(count * width + gaps + 2. * FRAME_INSET + 2.));
+            frame = frame.w(px(count * width
+                + gaps
+                + 2. * FRAME_INSET
+                + 2. * FRAME_EDGE));
         }
         for item in self.segments {
             let focus = crate::kagan::tab_stop(window, cx, format!("{}-focus", item.id));
@@ -154,6 +159,7 @@ impl Segmented {
             .px(px(pad))
             .track_focus(&focus)
             .on_click(move |event, window, cx| click(event, window, cx))
+            .tooltip(name.clone())
             .disabled(item.disabled)
             .child(match item.icon {
                 Some(icon) => h_flex()
@@ -164,10 +170,22 @@ impl Segmented {
                 None => h_flex()
                     .items_center()
                     .justify_center()
+                    .min_w_0()
                     .gap(px(space(SpaceStep::Xs, cx)))
-                    .child(div().type_body(cx).child(item.label.clone()))
+                    .child(
+                        div()
+                            .id(ElementId::Name(format!("{}-label", item.id).into()))
+                            .ui_container()
+                            .flex_shrink_0()
+                            .type_body(cx)
+                            .child(item.label.clone()),
+                    )
                     .children(item.detail.clone().map(|detail| {
                         div()
+                            .id(ElementId::Name(format!("{}-detail", item.id).into()))
+                            .ui_container()
+                            .min_w_0()
+                            .text_ellipsis()
                             .type_caption(cx)
                             .text_color(cx.theme().muted_foreground)
                             .child(format!("· {detail}"))

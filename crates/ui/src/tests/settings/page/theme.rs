@@ -80,8 +80,45 @@ fn the_theme_doors_sit_on_the_title_line(cx: &mut TestAppContext) {
     );
 }
 
+// A long theme name is one line with an ellipsis inside its tile; the whole name stays in its
+// accessible name and tooltip.
 #[gpui_kit::test]
-fn the_theme_grid_fills_the_row_and_wraps_when_narrow(cx: &mut TestAppContext) {
+fn a_long_theme_name_keeps_one_line_inside_its_tile(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let path = data.path().join("themes");
+    std::fs::create_dir_all(&path).unwrap();
+    let name = "Quiet Morning by the Window";
+    std::fs::write(
+        path.join("long.json"),
+        TIDE.replace("\"Tide\"", &format!("\"{name}\"")),
+    )
+    .unwrap();
+    cx.executor().advance_clock(Duration::from_millis(500));
+    cx.run_until_parked();
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-appearance");
+    let tile = bounds_of(cx, window, "theme-long");
+    let label = bounds_of(cx, window, "theme-name-long");
+    assert!((f32::from(tile.size.height) - 72.).abs() < 0.5);
+    assert!(
+        f32::from(label.size.height) < 20.,
+        "the name wrapped out of its tile"
+    );
+    assert!(
+        f32::from(label.origin.y) + f32::from(label.size.height)
+            <= f32::from(tile.origin.y) + f32::from(tile.size.height),
+        "the name sits inside the tile"
+    );
+    assert!(
+        aria_label(cx, window, "theme-long")
+            .unwrap_or_default()
+            .contains(name),
+        "the whole name stays in the accessible name"
+    );
+}
+
+#[gpui_kit::test]
+fn the_theme_grid_wraps_at_the_fifth_tile(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let path = data.path().join("themes");
     std::fs::create_dir_all(&path).unwrap();

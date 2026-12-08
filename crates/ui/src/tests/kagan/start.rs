@@ -14,7 +14,7 @@ use crate::kagan::{Kagan, NewThread, StopThread};
 
 use super::setup::disabled;
 use super::{
-    add_project, click, commit_setup, committed_repo, environment_of, label, open, run_shell,
+    add_project, click, commit_setup, committed_repo, environment_of, git, label, open, run_shell,
     scroll_form_to_end, selected_of, set_program, setup, shell, shown, shows, start_plugin,
     thread_status, wait_until,
 };
@@ -599,16 +599,57 @@ fn the_consent_script_starts_on_the_spine_of_the_note_above_it(cx: &mut TestAppC
     assert!((script_x - note_x).abs() < 0.5, "{script_x} vs {note_x}");
 }
 
-#[gpui_kit::test]
-fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    let (_repo, project) = committed_repo(cx, data.path());
-    click(cx, window, &format!("project-new-{}", project.id.0));
-    wait_until(cx, |cx| shows(cx, window, "program-search"));
-    set_program(cx, window, &kagan, "claude");
-    scroll_form_to_end(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
+// A long branch: the label stays whole and the branch shrinks inside the half with an ellipsis;
+// the whole branch stays in the segment's accessible name.
+fn long_branch_fits_in_its_half(cx: &mut TestAppContext, window: AnyWindowHandle, branch: &str) {
+    let (label_x, _, label_width, _) = bounds(cx, window, "folder-project-label").unwrap();
+    let (detail_x, _, detail_width, _) = bounds(cx, window, "folder-project-detail").unwrap();
+    let (folder_x, _, folder_width, _) = bounds(cx, window, "folder-project").unwrap();
+    let (full_label, full_detail) = cx
+        .update_window(window, |_, window, cx| {
+            let family = cx.theme().font_family.clone();
+            (
+                crate::kagan::text_width(
+                    "Project folder",
+                    &family,
+                    crate::theme::type_body(cx),
+                    gpui_kit::FontWeight::SEMIBOLD,
+                    window,
+                ),
+                crate::kagan::text_width(
+                    &format!("· {branch}"),
+                    &family,
+                    crate::theme::type_caption(cx),
+                    gpui_kit::FontWeight::NORMAL,
+                    window,
+                ),
+            )
+        })
+        .unwrap();
+    assert!(
+        label_width >= full_label - 0.5,
+        "the label is cut: {label_width} of {full_label}"
+    );
+    assert!(
+        detail_width < full_detail - 0.5,
+        "the branch did not shrink: {detail_width} of {full_detail}"
+    );
+    assert!(detail_x > label_x, "the branch follows the label");
+    assert!(
+        detail_x + detail_width <= folder_x + folder_width + 0.5,
+        "the branch stays inside its half"
+    );
+    assert!(
+        label(cx, window, "folder-project").ends_with(branch),
+        "the whole branch is the segment's accessible name"
+    );
+}
 
+// Every field and segmented control spans the form's column and is the form's one height.
+fn the_form_controls_share_the_column(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+) -> (f32, f32) {
     let (column_x, _, column_width, _) = bounds(cx, window, "start-fields").unwrap();
     // One left and right edge for every field and segmented control: they all span the column.
     for id in [
@@ -630,6 +671,22 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
             column_x + column_width
         );
     }
+    (column_x, column_width)
+}
+
+#[gpui_kit::test]
+fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (repo, project) = committed_repo(cx, data.path());
+    let branch = "feature/a-rather-long-branch-name-that-will-not-fit-in-half-the-column";
+    git(&repo, &["checkout", "-q", "-b", branch]);
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    wait_until(cx, |cx| shows(cx, window, "program-search"));
+    set_program(cx, window, &kagan, "claude");
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
+
+    let (column_x, column_width) = the_form_controls_share_the_column(cx, window);
     // The column is centred in the centre panel.
     let (center_x, _, center_width, _) = bounds(cx, window, "center").unwrap();
     assert!(
@@ -675,6 +732,7 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
         (card_height - 56.).abs() < 0.5,
         "a program card is {card_height} high, not 56"
     );
+    long_branch_fits_in_its_half(cx, window, branch);
     assert_eq!(cx.update(|cx| cx.theme().radius), px(8.));
     for (left, right) in [
         ("folder-project-button", "folder-worktree-button"),

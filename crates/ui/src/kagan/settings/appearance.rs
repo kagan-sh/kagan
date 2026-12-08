@@ -303,7 +303,21 @@ pub(super) fn theme_card(
                     crate::design::choice::check(format!("theme-check-{id}"), cx)
                 }))),
         )
-        .child(div().type_caption(cx).child(file.name.clone()))
+        .child({
+            let name = file.name.clone();
+            div()
+                .id(ElementId::Name(format!("theme-name-{id}").into()))
+                .ui_container()
+                .w_full()
+                .min_w_0()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .type_caption(cx)
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(name.clone()).build(window, cx)
+                })
+                .child(file.name.clone())
+        })
         .child(div().type_caption(cx).text_color(look.muted).child(source))
         .on_click(move |_, _, cx| save_theme(clicked.clone(), cx));
     let focused = focus.is_focused(window);
