@@ -240,11 +240,12 @@ fn the_time_reads_as_it_ages() {
 }
 
 #[test]
-fn a_folder_source_names_its_own_folder() {
+fn a_source_names_a_word_never_a_path() {
     assert_eq!(install_name("/tmp/work/demo"), "demo");
     assert_eq!(install_name("demo"), "demo");
     assert_eq!(
         install_name("git:https://example.com/acme/demo@main"),
-        "git:https://example.com/acme/demo@main"
+        "a plugin",
+        "a git address is not a word; the whole source goes in the tooltip"
     );
 }
