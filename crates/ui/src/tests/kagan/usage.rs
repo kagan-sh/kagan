@@ -1,11 +1,15 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::TestAppContext;
+#[cfg(unix)]
 use kg_core::Workspace;
+#[cfg(unix)]
 use kg_domain::{Op, OpResult, ThreadOp};
 use serde_json::json;
 
-use super::{bounds_of, click, label, open, present, set_preference, shows, wait_until};
+#[cfg(unix)]
+use super::{bounds_of, label, shows};
+use super::{click, open, present, set_preference, wait_until};
 
 /// Nothing listens on port 1, so the usage request is refused at once and reaches no provider.
 const REFUSED: &str = "http://127.0.0.1:1/wham/usage";
