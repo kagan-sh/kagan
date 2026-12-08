@@ -8,9 +8,10 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, Anchor, AnyElement, App, ClickEvent, Context, ElementId, Entity, FocusHandle, Font,
-    Hsla, InteractiveElement, IntoElement, Keystroke, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TextRun, Window, anchored, deferred, div, px,
+    Action, AnyElement, App, Bounds, ClickEvent, Context, Element, ElementId, Entity, FocusHandle,
+    Font, GlobalElementId, Hsla, InspectorElementId, InteractiveElement, IntoElement, Keystroke,
+    LayoutId, ParentElement as _, Pixels, Point, Position, Role, SharedString, Size,
+    StatefulInteractiveElement as _, Style, Styled as _, TextRun, Window, deferred, div, point, px,
 };
 use kg_domain::{PluginId, Program, ProgramSource};
 
@@ -286,31 +287,24 @@ pub(super) fn hint(
         .into_any_element()
 }
 
-// The menu, under the button it is wrapped in: its top right corner sits on the button's bottom
-// right corner. The zero-size holder is placed there, because an anchored child on its own sits at
-// the button's top left.
-//
-// A menu stays under its button, so it slides into the window instead of switching sides. A row's
-// `...` sits near the window's left edge, and off macOS its keys read "Ctrl+Shift+Backspace", which
-// makes the menu wider than the room to its left and moved all of it beside the button, over the page.
+// The menu, under the button it is wrapped in.
 pub(super) fn menu_popup(
     menu: &Entity<PopupMenu>,
     layer: &'static str,
     id: &'static str,
     label: &'static str,
 ) -> impl IntoElement {
-    menu_popup_at(menu, layer, id, label, false)
+    menu_popup_at(menu, layer, id, label, Side::Below)
 }
 
-// The menu over the button, for a row near the bottom of its card: its bottom right corner sits on
-// the button's top right corner, so every item stays inside the card.
+// The menu over the button, for a row near the bottom of its card.
 pub(super) fn menu_popup_above(
     menu: &Entity<PopupMenu>,
     layer: &'static str,
     id: &'static str,
     label: &'static str,
 ) -> impl IntoElement {
-    menu_popup_at(menu, layer, id, label, true)
+    menu_popup_at(menu, layer, id, label, Side::Above)
 }
 
 fn menu_popup_at(
@@ -318,35 +312,126 @@ fn menu_popup_at(
     layer: &'static str,
     id: &'static str,
     label: &'static str,
-    above: bool,
+    side: Side,
 ) -> impl IntoElement {
-    let anchor = if above {
-        Anchor::BottomRight
-    } else {
-        Anchor::TopRight
-    };
-    div()
-        .absolute()
-        .when(above, gpui_kit::Styled::top_0)
-        .when(!above, gpui_kit::Styled::bottom_0)
-        .right_0()
-        .w_0()
-        .h_0()
-        .child(deferred(
-            anchored().anchor(anchor).snap_to_window().child(
-                div()
-                    .id(layer)
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .child(control(
-                        id,
-                        Facts {
-                            role: Role::Menu,
-                            ..Facts::button(label)
-                        },
-                        menu.clone(),
-                    )),
-            ),
-        ))
+    div().absolute().inset_0().child(deferred(MenuPlacement {
+        side,
+        child: div()
+            .id(layer)
+            .absolute()
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(control(
+                id,
+                Facts {
+                    role: Role::Menu,
+                    ..Facts::button(label)
+                },
+                menu.clone(),
+            ))
+            .into_any_element(),
+    }))
+}
+
+// The side of its button a menu opens on when there is room for it there.
+#[derive(Clone, Copy)]
+enum Side {
+    Below,
+    Above,
+}
+
+// A menu beside the button whose box it fills: its right edge on the button's right edge, under
+// the button or over it. It stays inside the window by moving to its left edge, never by moving
+// beside the button: a row's `...` sits near the list's left edge, and off macOS the menu's key
+// column spells its chords in words ("Ctrl+Shift+C" where macOS draws "⇧⌘C"), which makes the menu
+// wider than the room to its left. A button with no room on its preferred side gets the other
+// side, so the menu never covers the button the pointer is on, where a click would run a row.
+struct MenuPlacement {
+    side: Side,
+    child: AnyElement,
+}
+
+impl MenuPlacement {
+    fn origin(
+        &self,
+        button: Bounds<Pixels>,
+        size: Size<Pixels>,
+        window: Size<Pixels>,
+    ) -> Point<Pixels> {
+        let (below, above) = (button.bottom(), button.top() - size.height);
+        let fits_below = below + size.height <= window.height;
+        let fits_above = above >= px(0.);
+        let (preferred, other) = match self.side {
+            Side::Below => ((below, fits_below), (above, fits_above)),
+            Side::Above => ((above, fits_above), (below, fits_below)),
+        };
+        let y = match (preferred.1, other.1) {
+            (false, true) => other.0,
+            _ => preferred.0,
+        };
+        point(
+            (button.right() - size.width).max(px(0.)).round(),
+            y.max(px(0.)).round(),
+        )
+    }
+}
+
+impl Element for MenuPlacement {
+    type RequestLayoutState = LayoutId;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, LayoutId) {
+        let child = self.child.request_layout(window, cx);
+        // The node fills the button, so `bounds` in `prepaint` is the button's box while the
+        // child keeps its own size at the node's origin.
+        let style = Style {
+            position: Position::Absolute,
+            size: Size::full(),
+            ..Style::default()
+        };
+        (window.request_layout(style, [child], cx), child)
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        button: Bounds<Pixels>,
+        layout: &mut LayoutId,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let size = window.layout_bounds(*layout).size;
+        let origin = self.origin(button, size, window.viewport_size());
+        let offset = point(origin.x - button.origin.x, origin.y - button.origin.y);
+        window.with_element_offset(offset, |window| self.child.prepaint(window, cx));
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut LayoutId,
+        (): &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
 }
 
 // The id part of a program's row or menu item. A saved program is keyed by its name, which is

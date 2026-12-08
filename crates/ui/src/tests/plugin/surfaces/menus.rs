@@ -1,7 +1,7 @@
 #[cfg(unix)]
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, TestAppContext};
+use gpui_kit::{AnyWindowHandle, TestAppContext, px, size};
 use serde_json::json;
 
 #[cfg(unix)]
@@ -99,6 +99,46 @@ fn a_row_menu_wider_than_the_room_to_its_left_still_opens_under_the_button(
     assert_under_button(cx, window, &button, "popup-menu");
 }
 
+#[gpui_kit::test]
+fn a_row_menu_at_the_bottom_stays_off_its_button(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
+    // A list longer than the window has a row with no room under it for the menu.
+    let ids: Vec<_> = (0..14).map(|_| run_shell(cx)).collect();
+    cx.simulate_window_resize(window, size(px(1400.), px(600.)));
+    cx.run_until_parked();
+    // The list orders threads by attention, so the lowest row is the one lowest on screen.
+    let lowest = ids
+        .iter()
+        .map(|id| {
+            (
+                origin_y(cx, window, &format!("thread-actions-{}", id.0)),
+                id,
+            )
+        })
+        .max_by(|left, right| left.0.total_cmp(&right.0))
+        .unwrap()
+        .1;
+    let button = format!("thread-actions-{}", lowest.0);
+    click(cx, window, &format!("thread-{}", lowest.0));
+    click(cx, window, &button);
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    let (by, bh) = (
+        origin_y(cx, window, &button),
+        height_of(cx, window, &button),
+    );
+    let (my, mh) = (
+        origin_y(cx, window, "popup-menu"),
+        height_of(cx, window, "popup-menu"),
+    );
+    // No room under this row, so the menu opens over it: its bottom on the button's top, off the
+    // button the pointer is still on.
+    assert!(
+        ((my + mh) - by).abs() < 1.,
+        "menu {my}..{} is not over button {by}..{}",
+        my + mh,
+        by + bh
+    );
+}
 #[gpui_kit::test]
 fn the_title_bar_menu_still_opens_under_its_button(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
