@@ -399,6 +399,8 @@ fn append_thread(
             depth,
             children,
             expanded,
+            agent: kg_domain::agent_mark(&thread.provider),
+            link: thread.link,
         },
         label: thread.title.clone().into(),
         detail: None,

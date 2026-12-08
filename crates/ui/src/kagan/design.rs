@@ -18,7 +18,8 @@ use super::screen::{Center, FocusReturn};
 use crate::design::choice::ChoiceExt as _;
 use crate::design::note::ComposerNote;
 use crate::design::{
-    self, FOCUS_WIDTH, SpaceScale as _, TypeScale as _, fixed, prose, radius, space,
+    self, FOCUS_WIDTH, Glyph as SealGlyph, SpaceScale as _, TypeScale as _, fixed, prose, radius,
+    space,
 };
 use crate::kagan::controls::control;
 use crate::ui_observe::UiObserveExt as _;
@@ -389,12 +390,16 @@ impl Page {
         ];
         let mut children = Vec::new();
         for (name, label, size, weight) in rows {
-            let mut sample = div().font_weight(weight).child(label);
-            sample = match name {
-                "caption" => sample.type_caption(cx),
-                "title" => sample.type_title(cx),
-                "display" => sample.type_display(cx),
-                _ => sample.type_body(cx),
+            let sample: gpui_kit::Div = if name == "display" {
+                design::display_serif(cx).child(label)
+            } else {
+                let mut sample = div().font_weight(weight).child(label);
+                sample = match name {
+                    "caption" => sample.type_caption(cx),
+                    "title" => sample.type_title(cx),
+                    _ => sample.type_body(cx),
+                };
+                sample
             };
             children.push(control(
                 format!("design-type-{name}"),
@@ -1050,34 +1055,62 @@ impl Page {
 
     fn marks_section(cx: &mut Context<Self>) -> AnyElement {
         let marks = [
-            ("busy", crate::theme::Tone::Busy),
-            ("waiting", crate::theme::Tone::Waiting),
-            ("needs", crate::theme::Tone::Needs),
-            ("failed", crate::theme::Tone::Failed),
-            ("done", crate::theme::Tone::Done),
-            ("idle", crate::theme::Tone::Idle),
-            ("ended", crate::theme::Tone::Ended),
+            (
+                "idle",
+                crate::theme::Tone::Idle,
+                SealGlyph::Agent("agents/claude.svg"),
+                "Claude Code",
+            ),
+            (
+                "working",
+                crate::theme::Tone::Busy,
+                SealGlyph::Agent("agents/claude.svg"),
+                "Claude Code",
+            ),
+            (
+                "needs",
+                crate::theme::Tone::Needs,
+                SealGlyph::Agent("agents/codex.svg"),
+                "Codex",
+            ),
+            (
+                "failed",
+                crate::theme::Tone::Failed,
+                SealGlyph::Agent("agents/gemini.svg"),
+                "Gemini CLI",
+            ),
+            (
+                "ended",
+                crate::theme::Tone::Ended,
+                SealGlyph::Terminal,
+                "Terminal",
+            ),
         ];
-        let samples = marks.into_iter().map(|(name, tone)| {
-            control(
-                format!("design-mark-{name}"),
-                Facts::label(format!("Mark {name}"), tone.word()),
-                h_flex()
-                    .min_h_row(cx)
-                    .items_center()
-                    .gap_sm(cx)
-                    .child(design::Mark::new(name, tone).build(cx))
-                    .child(
-                        div()
-                            .type_caption(cx)
-                            .text_color(cx.theme().muted_foreground)
-                            .child(name),
-                    ),
-            )
-        });
+        let samples: Vec<AnyElement> = marks
+            .into_iter()
+            .map(|(name, tone, glyph, who)| {
+                control(
+                    format!("design-mark-{name}"),
+                    Facts::label(who, tone.word()),
+                    h_flex()
+                        .min_h_row(cx)
+                        .items_center()
+                        .gap_sm(cx)
+                        .text_color(cx.theme().foreground)
+                        .child(design::Seal::new(name, tone, glyph, who).build(cx))
+                        .child(
+                            div()
+                                .type_caption(cx)
+                                .text_color(cx.theme().muted_foreground)
+                                .child(name),
+                        ),
+                )
+                .into_any_element()
+            })
+            .collect();
         section(
             "design-marks",
-            "Marks",
+            "Seal",
             h_flex().flex_wrap().gap_xl(cx).children(samples),
             cx,
         )
@@ -1097,7 +1130,15 @@ fn sample_row(
         id.clone(),
         div().min_w_0().text_ellipsis().child(title.to_owned()),
     )
-    .leading(design::Mark::new(name, crate::theme::Tone::Idle).build(cx))
+    .leading(
+        design::Seal::new(
+            name,
+            crate::theme::Tone::Idle,
+            SealGlyph::Agent("agents/claude.svg"),
+            "Claude Code",
+        )
+        .build(cx),
+    )
     .trailing(
         design::IconButton::new(format!("{id}-action"), IconName::Ellipsis, "Thread actions")
             .tab_stop(false),
