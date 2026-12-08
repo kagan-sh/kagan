@@ -64,7 +64,7 @@ pub(crate) mod fixed {
     /// A limit row's label, percent and time-left columns.
     pub(crate) const USAGE_LABEL: f32 = 92.;
     pub(crate) const USAGE_PERCENT: f32 = 40.;
-    pub(crate) const USAGE_LEFT: f32 = 64.;
+    pub(crate) const USAGE_LEFT: f32 = 80.;
     /// The widest label in the kit's popup menu: its 31.25rem cap less the menu's insets, because
     /// an element row does not shrink to that cap.
     pub(crate) const MENU_LABEL: f32 = 476.;

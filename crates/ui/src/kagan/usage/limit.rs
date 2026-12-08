@@ -74,7 +74,14 @@ pub(super) fn limit_row(
                 .w(px(USAGE_PERCENT))
                 .flex_shrink_0()
                 .text_right()
-                .child(mono(format!("{:.0}%", window.percent), tone, cx)),
+                .child(
+                    div()
+                        .id(ElementId::Name(
+                            format!("usage-percent-text-{slug}-{index}").into(),
+                        ))
+                        .ui_container()
+                        .child(mono(format!("{:.0}%", window.percent), tone, cx)),
+                ),
         )
         .child(
             div()
@@ -82,7 +89,14 @@ pub(super) fn limit_row(
                 .flex_shrink_0()
                 .text_right()
                 .whitespace_nowrap()
-                .child(mono(left, muted, cx)),
+                .child(
+                    div()
+                        .id(ElementId::Name(
+                            format!("usage-left-text-{slug}-{index}").into(),
+                        ))
+                        .ui_container()
+                        .child(mono(left, muted, cx)),
+                ),
         )
         .into_any_element()
 }

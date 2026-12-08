@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::ButtonVariants as _;
-use gpui_kit::{Anchor, AnyElement, App, Context, Entity, IntoElement, Task, Window, actions};
+use gpui_kit::{
+    Anchor, AnyElement, App, Context, Entity, IntoElement, ScrollHandle, Task, Window, actions,
+};
 use kg_core::Workspace;
 use kg_domain::{
     Op, OpError, OpResult, ProjectId, Run, ThreadOp, UsageOp, UsageProvider, UsageView,
@@ -52,6 +54,8 @@ pub(crate) struct Usage {
     reading: Option<Task<()>>,
     door: Option<Task<()>>,
     timer: Option<Task<()>>,
+    // The list's own scroll port, so its rows end before the same gutter as the thread list.
+    scroll: ScrollHandle,
 }
 
 impl Usage {

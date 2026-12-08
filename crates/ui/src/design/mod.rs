@@ -14,6 +14,7 @@ pub(crate) mod note;
 pub(crate) mod overlay;
 mod page;
 pub(crate) mod popover;
+mod port;
 mod row;
 mod seal;
 mod segmented;
@@ -37,6 +38,7 @@ pub(crate) fn display_serif(cx: &gpui_kit::App) -> gpui_kit::Div {
 }
 pub(crate) use icon_button::IconButton;
 pub(crate) use page::{Empty, PageClose, PageHeader};
+pub(crate) use port::scroll_port;
 pub(crate) use row::Row;
 pub(crate) use seal::{Glyph, Seal};
 pub(crate) use segmented::{Segment, Segmented};

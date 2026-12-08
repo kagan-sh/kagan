@@ -1,7 +1,6 @@
 //! What the usage popover draws: one header, one section per sign-in, and one row per limit.
 
 use gpui_kit::component::button::ButtonVariants as _;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
@@ -69,7 +68,8 @@ pub(super) fn panel(usage: &Entity<Usage>, window: &mut Window, cx: &mut App) ->
         return alone(stops, head, line("usage-off", text.to_owned(), cx));
     }
     if view.accounts.is_empty() {
-        let text = "No signed-in providers found. Sign in with `claude` or `codex login` in a                     terminal.";
+        let text =
+            "No signed-in providers found. Sign in with `claude` or `codex login` in a terminal.";
         return alone(stops, head, line("usage-empty", text.to_owned(), cx));
     }
     let now = kg_domain::unix_now();
@@ -83,19 +83,38 @@ pub(super) fn panel(usage: &Entity<Usage>, window: &mut Window, cx: &mut App) ->
         })
         .map(|rows| f32::from(u16::try_from(rows).unwrap_or(u16::MAX)))
         .sum();
-    // Eight limit rows and every sign-in's head stay in view; past that the list scrolls.
-    let heads = f32::from(u16::try_from(view.accounts.len()).unwrap_or(u16::MAX)) * HEAD_ROW;
-    let list = v_flex()
-        .children(view.accounts.iter().map(|account| {
+    // The window holds one head and eight limit rows; a later head and the ninth row scroll.
+    let heads = f32::from(u16::try_from(view.accounts.len()).unwrap_or(u16::MAX));
+    let natural = heads * HEAD_ROW + rows * LIMIT_ROW;
+    let height = natural.min(HEAD_ROW + LIMIT_ROWS * LIMIT_ROW);
+    let lines: Vec<AnyElement> = view
+        .accounts
+        .iter()
+        .map(|account| {
             let door = doors
                 .iter()
                 .find(|(provider, _)| *provider == account.provider)
                 .map(|(_, focus)| focus.clone());
             section(usage, account, now, door.as_ref(), cx).into_any_element()
-        }))
-        .max_h(px(heads + rows.min(LIMIT_ROWS) * LIMIT_ROW))
-        .overflow_y_scrollbar();
-    let sections = div().id("usage-list").ui_container().child(list);
+        })
+        .collect();
+    let scroll = usage.read(cx).scroll.clone();
+    let port = crate::design::scroll_port(
+        "usage-scroll",
+        "usage-rows",
+        "usage-scrollbar",
+        lines,
+        &scroll,
+        cx,
+    );
+    let sections = div()
+        .id("usage-list")
+        .ui_container()
+        .w_full()
+        .h(px(height))
+        .min_h(px(height))
+        .max_h(px(height))
+        .child(port);
     let mut body = v_flex().child(head).child(sections);
     if let Some(failure) = failure {
         body = body.child(issue_line(
@@ -370,9 +389,10 @@ fn line(id: &str, text: String, cx: &App) -> AnyElement {
 
 // One sentence under a sign-in: what is off, or what failed, at the row's own inset.
 fn issue_line(id: impl Into<ElementId>, text: String, tone: Hsla, cx: &App) -> AnyElement {
+    let label = text.clone();
     div()
         .id(id)
-        .ui_container()
+        .ui_observe_as(Facts::label(label.clone(), label))
         .px(px(space(SpaceStep::Sm, cx)))
         .pb(px(space(SpaceStep::Xs, cx)))
         .type_caption(cx)
@@ -391,7 +411,6 @@ pub(super) fn mono(text: String, tone: Hsla, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// How long ago a reading was taken, as the header says it.
 fn title_case(text: &str) -> String {
     let mut chars = text.chars();
     chars.next().map_or_else(String::new, |first| {

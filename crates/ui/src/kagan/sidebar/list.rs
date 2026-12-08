@@ -1,13 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::InteractiveElementExt as _;
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_domain::{ProjectId, Thread, ThreadId};
 
@@ -69,7 +67,7 @@ pub(in crate::kagan) fn list(
                         .min_h_0()
                         .overflow_hidden()
                         .child(threads.unwrap_or_else(|| {
-                            scroll_port(
+                            crate::design::scroll_port(
                                 "threads-scroll",
                                 "threads-rows",
                                 "threads-scrollbar",
@@ -206,83 +204,6 @@ fn thread_lines(
             Kind::Thread { .. } => row_line(row, sidebar, true, window, cx).into_any_element(),
         })
         .collect()
-}
-
-fn scroll_port(
-    id: &'static str,
-    rows_id: &'static str,
-    bar_id: &'static str,
-    lines: Vec<AnyElement>,
-    scroll: &ScrollHandle,
-    cx: &App,
-) -> impl IntoElement {
-    div()
-        .id(id)
-        .ui_container()
-        .w_full()
-        .overflow_hidden()
-        .min_h_0()
-        .flex_1()
-        .child(
-            div()
-                .relative()
-                .size_full()
-                .child(
-                    v_flex()
-                        .id(rows_id)
-                        .size_full()
-                        .pr(px(crate::design::fixed::SCROLL_GUTTER))
-                        .overflow_y_scroll()
-                        .track_scroll(scroll)
-                        .lock_scroll_axis()
-                        .ui_container()
-                        .children(lines),
-                )
-                .child(
-                    div()
-                        .id("threads-scroll-strip")
-                        .ui_container()
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .right_0()
-                        .w(px(crate::design::fixed::SCROLL_GUTTER))
-                        .child(
-                            Scrollbar::vertical(scroll)
-                                .id(bar_id)
-                                .mode(ScrollbarMode::Scrolling)
-                                .viewport_from_layout()
-                                .styles(|styles| {
-                                    let track = gpui_kit::transparent_black();
-                                    let thumb = crate::design::fixed::SCROLL_THUMB;
-                                    let hover = crate::design::fixed::SCROLL_THUMB_HOVER;
-                                    let gutter = crate::design::fixed::SCROLL_GUTTER;
-                                    styles
-                                        .track(|line| line.bg(track).width(px(gutter)))
-                                        .track_hover(|line| line.bg(track))
-                                        .track_active(|line| line.bg(track))
-                                        .thumb(|line| {
-                                            line.bg(cx.theme().scrollbar_thumb)
-                                                .width(px(thumb))
-                                                .inset(px((gutter - thumb) / 2.))
-                                                .radius(px(thumb / 2.))
-                                        })
-                                        .thumb_hover(|line| {
-                                            line.bg(cx.theme().scrollbar_thumb_hover)
-                                                .width(px(hover))
-                                                .inset(px((gutter - hover) / 2.))
-                                                .radius(px(hover / 2.))
-                                        })
-                                        .thumb_active(|line| {
-                                            line.bg(cx.theme().scrollbar_thumb_hover)
-                                                .width(px(hover))
-                                                .inset(px((gutter - hover) / 2.))
-                                                .radius(px(hover / 2.))
-                                        })
-                                }),
-                        ),
-                ),
-        )
 }
 
 pub(super) fn thread_scroll_index(row_order: &[String], id: &str) -> Option<usize> {
