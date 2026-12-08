@@ -534,7 +534,7 @@ fn only_a_settled_turn_or_a_failure_needs_the_person() {
 
 #[test]
 fn plugin_thread_metadata_is_separate_and_deleted_with_its_thread() {
-    let store = store();
+    let mut store = store();
     let thread = thread("thr_1", 0);
     let one = PluginId("one".into());
     let two = PluginId("two".into());
