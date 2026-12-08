@@ -363,6 +363,7 @@ fn meter(fraction: f32, tone: Hsla, line: Hsla) -> AnyElement {
                 .absolute()
                 .top(px(fixed::USAGE_LINE_TOP))
                 .left_0()
+                .right_0()
                 .items_center()
                 .child(
                     div()
