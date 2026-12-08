@@ -4,9 +4,9 @@ use gpui_kit::{Role, TestAppContext};
 
 use crate::tests::kagan::{click, focused_of, label, open, role_of, shows, wait_until};
 
-// The welcome title is the one display line, and the serif face is its only caller.
+// The serif face is one design-layer style, and these are its three callers.
 #[test]
-fn the_welcome_title_is_the_one_serif_user() {
+fn the_serif_style_is_drawn_in_three_places() {
     fn scan(dir: &Path, root: &Path, users: &mut Vec<String>) {
         for entry in std::fs::read_dir(dir).expect("the UI source tree reads") {
             let path = entry.expect("a source entry").path();
@@ -22,11 +22,14 @@ fn the_welcome_title_is_the_one_serif_user() {
                 .expect("a file under the UI source")
                 .to_string_lossy()
                 .into_owned();
-            if relative.starts_with("tests/") || relative == "theme/mod.rs" {
+            if relative.starts_with("tests/")
+                || relative == "theme/mod.rs"
+                || relative == "design/mod.rs"
+            {
                 continue;
             }
             let source = std::fs::read_to_string(&path).expect("a UTF-8 source file");
-            if source.contains("welcome_font") {
+            if source.contains("display_serif(") {
                 users.push(relative);
             }
         }
@@ -35,10 +38,11 @@ fn the_welcome_title_is_the_one_serif_user() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut users = Vec::new();
     scan(&root, &root, &mut users);
+    users.sort();
     assert_eq!(
         users,
-        ["kagan/shown.rs"],
-        "the serif face is drawn outside the welcome title"
+        ["about.rs", "design/page.rs", "kagan/shown.rs"],
+        "the serif style is drawn outside its three callers"
     );
 }
 

@@ -15,6 +15,18 @@ pub(crate) mod popover;
 mod row;
 mod seal;
 
+/// The one serif style: the display size in the bundled Instrument Serif italic. Its three
+/// callers are the welcome title, a page-filling `Empty` title, and kagan's name in About.
+pub(crate) fn display_serif(cx: &gpui_kit::App) -> gpui_kit::Div {
+    use crate::theme::TypeScale as _;
+    use gpui_kit::Styled as _;
+    let mut line = gpui_kit::div()
+        .type_display(cx)
+        .font(crate::theme::serif_font());
+    line.text_style().font_style = Some(gpui_kit::FontStyle::Italic);
+    line
+}
+
 pub(crate) use icon_button::IconButton;
 pub(crate) use page::{Empty, PageClose, PageHeader};
 pub(crate) use row::Row;

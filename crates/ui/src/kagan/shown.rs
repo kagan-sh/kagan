@@ -706,16 +706,12 @@ impl Kagan {
                         crate::design::fixed::WELCOME_MARK,
                     )),
             )
-            .child({
-                let mut title = div()
+            .child(
+                crate::design::display_serif(cx)
                     .id("welcome-title")
                     .ui_container()
-                    .type_display(cx)
-                    .font(crate::theme::welcome_font())
-                    .child("Run your agent in a thread");
-                title.text_style().font_style = Some(gpui_kit::FontStyle::Italic);
-                title
-            })
+                    .child("Run your agent in a thread"),
+            )
             .children(actions)
             .child(super::commands::welcome_hints(cx))
             .children(guide)

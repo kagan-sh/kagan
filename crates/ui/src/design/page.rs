@@ -221,6 +221,7 @@ pub(crate) struct Empty {
     line: &'static str,
     mark: IconName,
     action: Option<AnyElement>,
+    inline: bool,
 }
 
 impl Empty {
@@ -236,7 +237,14 @@ impl Empty {
             line,
             mark,
             action: None,
+            inline: false,
         }
+    }
+
+    /// An empty column inside a column, not a page of its own: its title stays the body semibold.
+    pub(crate) fn inline(mut self) -> Self {
+        self.inline = true;
+        self
     }
 
     pub(crate) fn action(mut self, action: impl IntoElement) -> Self {
@@ -260,13 +268,19 @@ impl RenderOnce for Empty {
                     .size(px(fixed::EMPTY_MARK))
                     .text_color(muted),
             )
-            .child(
+            .child(if self.inline {
                 div()
                     .type_body(cx)
                     .font_semibold()
                     .text_center()
-                    .child(self.title),
-            )
+                    .child(self.title)
+                    .into_any_element()
+            } else {
+                crate::design::display_serif(cx)
+                    .text_center()
+                    .child(self.title)
+                    .into_any_element()
+            })
             .child(
                 div()
                     .id(ElementId::Name(format!("{}-line", self.id).into()))

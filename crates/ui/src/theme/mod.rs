@@ -189,8 +189,8 @@ pub(crate) fn mono_font(cx: &App) -> Font {
     font
 }
 
-/// The serif of the one display line: the welcome title, and nothing else.
-pub(crate) fn welcome_font() -> Font {
+/// The serif face, reached only through the design layer's `display_serif` style.
+pub(crate) fn serif_font() -> Font {
     gpui_kit::font("Instrument Serif")
 }
 
