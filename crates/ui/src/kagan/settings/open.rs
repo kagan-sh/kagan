@@ -50,6 +50,11 @@ impl Kagan {
         }
         self.open_center(crate::kagan::screen::Center::Settings, window, cx);
         self.dismiss_thread_menus(cx);
+        // A search from the last visit is not carried into this one.
+        self.settings.marked = None;
+        self.settings
+            .query
+            .update(cx, |query, cx| query.set_value("", window, cx));
         // The section list takes the keyboard, so the Keyboard page is two keys away, not a pointer.
         window.focus(&self.settings.list, cx);
         self.sync_panels_keeping_widths(window, cx);
@@ -125,10 +130,6 @@ impl Kagan {
         }
         ThemeState::global(cx).update(cx, ThemeState::end_preview);
         self.stop_recording();
-        self.settings.marked = None;
-        self.settings
-            .query
-            .update(cx, |query, cx| query.set_value("", window, cx));
         let work = self.screen.shown().clone();
         self.open_center(crate::kagan::screen::Center::Work(work), window, cx);
         self.announce_questions(window, cx);
