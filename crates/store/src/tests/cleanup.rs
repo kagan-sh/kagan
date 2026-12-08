@@ -60,13 +60,48 @@ fn a_vacuum_gives_the_pages_a_delete_freed_back() {
     let before = store.bytes().unwrap();
 
     store
-        .delete_thread(&id("thr_1"), Timestamp(3), &[])
+        .delete_threads(&[id("thr_1")], Timestamp(3), &[])
         .unwrap();
     store.vacuum().unwrap();
 
     let after = store.bytes().unwrap();
     assert!(after < before, "the file kept {after} of {before} bytes");
     assert_eq!(store.thread(&id("thr_1")).unwrap(), None);
+}
+
+#[test]
+fn one_batch_deletes_two_roots_that_share_a_personal_folder() {
+    let mut store = store();
+    let folder = personal("env_1", "/code/kagan/personal/shared");
+    store.put_environment(&folder).unwrap();
+    let mut first = thread("thr_1", 1);
+    first.environment_id = Some(folder.id.clone());
+    store.put_thread(&first).unwrap();
+    let mut second = thread("thr_2", 2);
+    second.environment_id = Some(folder.id.clone());
+    store.put_thread(&second).unwrap();
+
+    let roots = [id("thr_1"), id("thr_2")];
+    let folders = store.personal_folders_of(&roots).unwrap();
+    assert_eq!(
+        folders,
+        vec![
+            (id("thr_1"), vec![folder.clone()]),
+            (id("thr_2"), vec![folder.clone()])
+        ],
+        "one decision names the shared folder under each root that takes it"
+    );
+
+    let deleted = store
+        .delete_threads(&roots, Timestamp(3), std::slice::from_ref(&folder.id))
+        .unwrap();
+    assert_eq!(deleted.len(), 2, "both threads go in one commit");
+    assert_eq!(store.thread(&id("thr_1")).unwrap(), None);
+    assert_eq!(store.thread(&id("thr_2")).unwrap(), None);
+    assert_eq!(
+        store.environment(&folder.id).unwrap().unwrap().status,
+        EnvironmentStatus::Destroyed
+    );
 }
 
 #[test]

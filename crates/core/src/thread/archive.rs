@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use gpui_kit::{AsyncApp, WeakEntity};
 use kg_domain::{
@@ -137,7 +137,7 @@ pub(super) async fn delete(
     let lookup = id.clone();
     let at = time(this, cx)?;
     let deleted = database
-        .call(move |store| store.delete_thread(&lookup, at, &expected))
+        .call(move |store| store.delete_threads(std::slice::from_ref(&lookup), at, &expected))
         .await?;
     let ids = forget(this, deleted, cx)?;
     Workspace::remove(this, folders, cx)?;
@@ -182,14 +182,14 @@ pub(super) async fn delete_archived(
 }
 
 /// What the delete question needs, read in one pass: the archived threads, their history, and the
-/// personal folders the delete would destroy, per ownership root.
+/// personal folders the whole delete would destroy.
 struct Archived {
     titles: Vec<String>,
     roots: Vec<ThreadId>,
     count: usize,
     history: u64,
     folders: Vec<environment::Retirement>,
-    expected: BTreeMap<ThreadId, Vec<EnvironmentId>>,
+    expected: Vec<EnvironmentId>,
     blocked: bool,
 }
 
@@ -213,15 +213,11 @@ async fn archived(database: &Database) -> Result<Archived> {
                 })
                 .map(|thread| thread.id.clone())
                 .collect();
-            let mut expected: BTreeMap<ThreadId, Vec<EnvironmentId>> = BTreeMap::new();
+            let mut expected = BTreeSet::new();
             let mut folders: Vec<environment::Retirement> = Vec::new();
-            for (root, found) in store.personal_folders_of(&roots)? {
-                expected.insert(root, found.iter().map(|folder| folder.id.clone()).collect());
+            for (_, found) in store.personal_folders_of(&roots)? {
                 for folder in found {
-                    if folders
-                        .iter()
-                        .any(|known| known.environment.id == folder.id)
-                    {
+                    if !expected.insert(folder.id.clone()) {
                         continue;
                     }
                     let project = store
@@ -243,7 +239,7 @@ async fn archived(database: &Database) -> Result<Archived> {
                 history: store.archived_history_bytes()?,
                 roots,
                 folders,
-                expected,
+                expected: expected.into_iter().collect(),
                 blocked,
             })
         })
@@ -302,20 +298,9 @@ async fn delete_all(
         ..
     } = archived;
     let at = time(this, cx)?;
-    let mut deleted = Vec::new();
-    for root in roots {
-        let expected = expected.get(&root).cloned().unwrap_or_default();
-        let id = root.clone();
-        match database
-            .call(move |store| store.delete_thread(&id, at, &expected))
-            .await
-        {
-            Ok(events) => deleted.extend(events),
-            // Its lifecycle owner was a root this loop already deleted.
-            Err(OpError::NotFound(_)) => {}
-            Err(error) => return Err(error),
-        }
-    }
+    let deleted = database
+        .call(move |store| store.delete_threads(&roots, at, &expected))
+        .await?;
     let ids = forget(this, deleted, cx)?;
     Workspace::remove(this, folders, cx)?;
     Workspace::refresh(this, cx).await?;
@@ -325,8 +310,8 @@ async fn delete_all(
 }
 
 /// Deletes what the age limit covers: archived threads older than the saved number of days, never
-/// a thread whose delete would destroy a personal folder or leave a refused worktree, and never a
-/// tree with a younger thread.
+/// a thread in a personal folder the batch would destroy or one that would leave a refused
+/// worktree, and never a tree with a younger thread.
 pub(crate) async fn sweep_archived(
     this: &WeakEntity<Workspace>,
     cx: &mut AsyncApp,
@@ -389,13 +374,15 @@ fn delete_old(
         })
         .map(|thread| thread.id.clone())
         .collect();
+    // A root that shares a personal folder with another root of this batch would ask one delete to
+    // destroy a folder the batch removes: the age limit never removes one, so both stay archived.
     let guarded: BTreeSet<ThreadId> = store
         .personal_folders_of(&roots)?
         .into_iter()
         .filter(|(_, folders)| !folders.is_empty())
         .map(|(root, _)| root)
         .collect();
-    let mut deleted = Vec::new();
+    let mut deletable = Vec::new();
     for root in roots {
         let mut old = true;
         for id in store.owned_threads(&root)? {
@@ -407,9 +394,12 @@ fn delete_old(
         if !old || guarded.contains(&root) || refused(store, &root)? {
             continue;
         }
-        deleted.extend(store.delete_thread(&root, at, &[])?);
+        deletable.push(root);
     }
-    Ok(deleted)
+    if deletable.is_empty() {
+        return Ok(Vec::new());
+    }
+    store.delete_threads(&deletable, at, &[])
 }
 
 // Forgets the deleted threads in the window: their attachments, their rows, their runs and their
@@ -487,7 +477,8 @@ fn threads(count: usize) -> &'static str {
     }
 }
 
-// Up to `NAMED` titles in quotes, then the rest as a count: "“A”, “B” and 2 more archived threads".
+// Up to `NAMED` titles in quotes, then the rest as one more item of the same list:
+// "“A”, “B”, “C” and 2 more archived threads", so no second "and" starts a new sentence.
 fn names(titles: &[String]) -> String {
     let quoted: Vec<String> = titles
         .iter()
@@ -495,15 +486,14 @@ fn names(titles: &[String]) -> String {
         .map(|title| format!("“{title}”"))
         .collect();
     let rest = titles.len().saturating_sub(quoted.len());
-    let listed = match quoted.split_last() {
+    if rest > 0 {
+        let threads = if rest == 1 { "thread" } else { "threads" };
+        return format!("{} and {rest} more archived {threads}", quoted.join(", "));
+    }
+    match quoted.split_last() {
         None => String::new(),
         Some((last, [])) => last.clone(),
         Some((last, first)) => format!("{} and {last}", first.join(", ")),
-    };
-    match rest {
-        0 => listed,
-        1 => format!("{listed} and 1 more archived thread"),
-        rest => format!("{listed} and {rest} more archived threads"),
     }
 }
 
@@ -539,4 +529,29 @@ pub(crate) fn forget_deleted(
         });
     }
     cx.notify();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::names;
+
+    fn titles(titles: &[&str]) -> Vec<String> {
+        titles.iter().map(|title| (*title).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_delete_question_names_three_titles_then_counts_the_rest_once() {
+        assert_eq!(
+            names(&titles(&["Notes", "Queues", "Retry"])),
+            "“Notes”, “Queues” and “Retry”"
+        );
+        assert_eq!(
+            names(&titles(&["Notes", "Queues", "Retry", "Audit"])),
+            "“Notes”, “Queues”, “Retry” and 1 more archived thread"
+        );
+        assert_eq!(
+            names(&titles(&["Notes", "Queues", "Retry", "Audit", "Ship"])),
+            "“Notes”, “Queues”, “Retry” and 2 more archived threads"
+        );
+    }
 }

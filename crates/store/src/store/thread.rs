@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use kg_domain::{
     Conversation, EnvironmentId, EnvironmentStatus, Event, EventKind, Metadata, PluginId,
     ProjectId, Thread, ThreadId, ThreadMark, ThreadNotify, ThreadStatus, Timestamp,
@@ -369,33 +371,45 @@ impl super::Store {
         owned_threads(&self.conn, id)
     }
 
-    /// Deletes the thread, its lifecycle dependents and all their history, and marks `folders` destroyed in the same
-    /// commit. `folders` must be what `personal_folders` returned; if it changed, nothing is deleted. Returns a `Deleted` event per thread and that thread's project, read before the row goes.
-    pub fn delete_thread(
+    /// Deletes every thread of `roots`, their lifecycle dependents and all their history in one
+    /// commit, and marks the personal folders the batch destroys. `folders` must be what
+    /// `personal_folders` returned for the same batch; if it changed, nothing is deleted. Returns a
+    /// `Deleted` event per thread and that thread's project, read before the row goes.
+    pub fn delete_threads(
         &mut self,
-        id: &ThreadId,
+        roots: &[ThreadId],
         at: Timestamp,
         folders: &[EnvironmentId],
     ) -> Result<Vec<(Event, ProjectId)>> {
+        let Some(first) = roots.first() else {
+            return Ok(Vec::new());
+        };
         let tx = self.conn.transaction()?;
-        let owned = owned_threads(&tx, id)?;
-        if owned.is_empty() {
-            return Err(not_found("thread", id));
+        let mut owned: Vec<ThreadId> = Vec::new();
+        for root in roots {
+            for id in owned_threads(&tx, root)? {
+                if !owned.contains(&id) {
+                    owned.push(id);
+                }
+            }
         }
-        let mut found: Vec<EnvironmentId> = personal_folders(&tx, id)?
+        if owned.is_empty() {
+            return Err(not_found("thread", first));
+        }
+        let found: BTreeSet<EnvironmentId> = personal_folders(&tx, roots)?
             .into_iter()
             .map(|folder| folder.id)
             .collect();
-        let mut expected = folders.to_vec();
-        found.sort();
-        expected.sort();
+        let expected: BTreeSet<EnvironmentId> = folders.iter().cloned().collect();
         if found != expected {
             return Err(Error::Conflict(
                 "a folder changed while you decided; delete again".into(),
             ));
         }
         let events = super::event::append_deleted(&tx, &owned, at)?;
-        tx.execute("DELETE FROM threads WHERE id = ?1", [Text(id)])?;
+        for root in roots {
+            tx.execute("DELETE FROM threads WHERE id = ?1", [Text(root)])?;
+        }
         for folder in &found {
             tx.execute(
                 "UPDATE environments SET status = ?2 WHERE id = ?1",

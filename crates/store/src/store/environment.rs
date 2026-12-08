@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use kg_domain::{
@@ -71,15 +71,17 @@ impl super::Store {
     /// The Personal folders that deleting `id` would remove: only `id` and its dependents use each,
     /// and no other thread, project or environment sits in or on it.
     pub fn personal_folders(&self, id: &ThreadId) -> Result<Vec<Environment>> {
-        Ok(Folders::load(&self.conn)?
-            .doomed(&self.conn, [id])?
+        Ok(self
+            .personal_folders_of(std::slice::from_ref(id))?
             .into_iter()
             .flat_map(|(_, folders)| folders)
             .collect())
     }
 
-    /// The Personal folders each of `ids` would remove, read from one pass over the folders and
-    /// their threads, paired with the thread that removes them.
+    /// The Personal folders that deleting `ids` together would remove, read from one pass over the
+    /// folders and their threads, paired with each thread that takes one. A folder some thread
+    /// outside the batch uses is left out, and one the whole batch removes is named under each of
+    /// its threads.
     pub fn personal_folders_of(
         &self,
         ids: &[ThreadId],
@@ -104,9 +106,9 @@ fn all_environments(conn: &Connection) -> Result<Vec<Environment>> {
     Ok(environments)
 }
 
-pub(super) fn personal_folders(conn: &Connection, id: &ThreadId) -> Result<Vec<Environment>> {
+pub(super) fn personal_folders(conn: &Connection, ids: &[ThreadId]) -> Result<Vec<Environment>> {
     Ok(Folders::load(conn)?
-        .doomed(conn, [id])?
+        .doomed(conn, ids)?
         .into_iter()
         .flat_map(|(_, folders)| folders)
         .collect())
@@ -147,33 +149,56 @@ impl Folders {
         })
     }
 
-    fn doomed<'a>(
+    // One decision for the whole batch: a folder is doomed only when every thread that uses it is
+    // one the batch deletes, so the question, its check and the deletes agree.
+    fn doomed(
         &self,
         conn: &Connection,
-        ids: impl IntoIterator<Item = &'a ThreadId>,
+        ids: &[ThreadId],
     ) -> Result<Vec<(ThreadId, Vec<Environment>)>> {
-        let mut out = Vec::new();
-        for id in ids {
-            let owned = owned_threads(conn, id)?;
-            let mut folders = Vec::new();
-            for environment in &self.environments {
+        let owned: Vec<(ThreadId, Vec<ThreadId>)> = ids
+            .iter()
+            .map(|id| Ok((id.clone(), owned_threads(conn, id)?)))
+            .collect::<Result<_>>()?;
+        let deleting: BTreeSet<ThreadId> = owned
+            .iter()
+            .flat_map(|(_, threads)| threads.iter().cloned())
+            .collect();
+        let doomed: Vec<&Environment> = self
+            .environments
+            .iter()
+            .filter(|environment| {
                 let users = self.users.get(&environment.id);
-                let doomed = environment.provider == EnvironmentProvider::Personal
-                    && users.is_some_and(|users| users.iter().any(|thread| owned.contains(thread)));
-                if !doomed || self.shared(environment, users.map(Vec::as_slice), &owned) {
-                    continue;
-                }
-                if !folders.contains(environment) {
-                    folders.push(environment.clone());
-                }
-            }
-            out.push((id.clone(), folders));
-        }
-        Ok(out)
+                environment.provider == EnvironmentProvider::Personal
+                    && users
+                        .is_some_and(|users| users.iter().any(|thread| deleting.contains(thread)))
+                    && !self.shared(environment, users.map(Vec::as_slice), &deleting)
+            })
+            .collect();
+        Ok(owned
+            .into_iter()
+            .map(|(id, threads)| {
+                let folders = doomed
+                    .iter()
+                    .filter(|environment| {
+                        self.users.get(&environment.id).is_some_and(|users| {
+                            users.iter().any(|thread| threads.contains(thread))
+                        })
+                    })
+                    .map(|environment| (*environment).clone())
+                    .collect();
+                (id, folders)
+            })
+            .collect())
     }
 
-    fn shared(&self, folder: &Environment, users: Option<&[ThreadId]>, owned: &[ThreadId]) -> bool {
-        users.is_some_and(|users| users.iter().any(|thread| !owned.contains(thread)))
+    fn shared(
+        &self,
+        folder: &Environment,
+        users: Option<&[ThreadId]>,
+        deleting: &BTreeSet<ThreadId>,
+    ) -> bool {
+        users.is_some_and(|users| users.iter().any(|thread| !deleting.contains(thread)))
             || self
                 .environments
                 .iter()

@@ -6,7 +6,9 @@ use kg_domain::*;
 use crate::Workspace;
 use crate::thread::archive::room_to_vacuum;
 
-use super::{Fixture, environment_of, op, pending_delete, program, started_personal, thread};
+use super::{
+    Fixture, environment_of, op, pending_delete, personal_run, program, started_personal, thread,
+};
 
 // The `kg thread delete-archived` op, read from its wire shape so the test names no new API.
 fn delete_archived() -> Op {
@@ -130,6 +132,103 @@ async fn deleting_the_archived_threads_removes_them_and_says_what_it_freed(
             .is_err()
     );
     assert!(!folder.exists(), "the personal folder is removed");
+}
+
+// Two archived threads that share one personal folder: the folder is named in the question and
+// removed once, and neither delete finds a folder the question did not name.
+#[gpui_kit::test]
+async fn deleting_two_threads_in_one_personal_folder_takes_both_and_names_the_folder(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::personal(cx).await;
+    let (first, environment_id) = started_personal(&fixture, cx).await;
+    let folder = environment_of(&environment_id, cx).await.path;
+    std::fs::write(folder.join("valuable-note.txt"), "gone soon").unwrap();
+    let OpResult::Thread(second) = op(
+        personal_run(
+            &fixture,
+            "again",
+            EnvironmentSpec::Reuse {
+                environment_id: environment_id.clone(),
+            },
+        ),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("a thread")
+    };
+    archive(&first, cx).await;
+    archive(&second.id, cx).await;
+
+    let deleting = cx.update(|cx| Workspace::dispatch(delete_archived(), cx));
+    cx.run_until_parked();
+    let (approval, question) = pending_delete(cx);
+    assert!(
+        question.contains(&folder.display().to_string()),
+        "the question names the shared personal folder: {question}"
+    );
+    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
+        .await
+        .unwrap();
+    let OpResult::Text(result) = deleting.await.unwrap() else {
+        panic!("a result line")
+    };
+    assert!(result.contains("Deleted 2 archived threads"), "{result}");
+    for id in [first, second.id] {
+        assert!(
+            op(Op::Thread(ThreadOp::Get { id }), cx).await.is_err(),
+            "the thread is gone"
+        );
+    }
+    assert!(!folder.exists(), "the personal folder is removed");
+}
+
+#[gpui_kit::test]
+async fn the_age_limit_keeps_the_threads_that_share_a_personal_folder(cx: &mut TestAppContext) {
+    let fixture = Fixture::personal(cx).await;
+    let (first, environment_id) = started_personal(&fixture, cx).await;
+    let folder = environment_of(&environment_id, cx).await.path;
+    std::fs::write(folder.join("valuable-note.txt"), "keep me").unwrap();
+    let OpResult::Thread(second) = op(
+        personal_run(
+            &fixture,
+            "again",
+            EnvironmentSpec::Reuse {
+                environment_id: environment_id.clone(),
+            },
+        ),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("a thread")
+    };
+    archive(&first, cx).await;
+    archive(&second.id, cx).await;
+    let fixture = archived_days_ago(fixture, &first, 2, cx).await;
+    let fixture = archived_days_ago(fixture, &second.id, 2, cx).await;
+    preference("delete-archived", serde_json::json!(true), cx).await;
+    preference("delete-archived-days", serde_json::json!(1), cx).await;
+
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+
+    let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    for id in [first, second.id] {
+        assert!(
+            store
+                .thread(&id)
+                .unwrap()
+                .is_some_and(|thread| thread.archived_at.is_some()),
+            "the thread stays archived"
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(folder.join("valuable-note.txt")).unwrap(),
+        "keep me"
+    );
+    drop(fixture);
 }
 
 #[gpui_kit::test]

@@ -458,7 +458,7 @@ fn delete_removes_dependents_and_history() {
     assert_eq!(
         sorted(
             store
-                .delete_thread(&id("thr_1"), Timestamp(3), &[])
+                .delete_threads(&[id("thr_1")], Timestamp(3), &[])
                 .unwrap()
                 .into_iter()
                 .map(|(event, _)| event.thread_id)
@@ -553,7 +553,9 @@ fn plugin_thread_metadata_is_separate_and_deleted_with_its_thread() {
         store.thread_metadata(&thread.id, &two).unwrap(),
         Some(json!({"role":"child"}))
     );
-    store.delete_thread(&thread.id, Timestamp(1), &[]).unwrap();
+    store
+        .delete_threads(std::slice::from_ref(&thread.id), Timestamp(1), &[])
+        .unwrap();
     assert_eq!(store.thread_metadata(&thread.id, &one).unwrap(), None);
 }
 
