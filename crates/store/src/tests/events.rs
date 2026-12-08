@@ -487,9 +487,28 @@ fn endings_are_the_newest_ends_since_the_latest_start() {
     store
         .append_events(&id("thr_2"), Timestamp(1), [EventKind::Started])
         .unwrap();
+    // An ending with no start before it still counts: the starts join leaves this thread at 0.
+    store.put_thread(&thread("thr_3", 1)).unwrap();
+    store
+        .append_events(
+            &id("thr_3"),
+            Timestamp(3),
+            [EventKind::Failed {
+                error: Some("no start".into()),
+            }],
+        )
+        .unwrap();
     assert_eq!(
         store.endings().unwrap(),
-        vec![(id("thr_1"), vec![failed, exited])]
+        vec![
+            (id("thr_1"), vec![failed.clone(), exited]),
+            (
+                id("thr_3"),
+                vec![EventKind::Failed {
+                    error: Some("no start".into()),
+                }]
+            ),
+        ]
     );
 }
 
