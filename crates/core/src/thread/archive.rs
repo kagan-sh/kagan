@@ -262,9 +262,9 @@ async fn question(archived: &Archived, cx: &mut AsyncApp) -> String {
         } else {
             "their"
         };
-        text.push_str(&format!(
-            " It also permanently deletes {described}; {files} files cannot be recovered."
-        ));
+        text = format!(
+            "{text} It also permanently deletes {described}; {files} files cannot be recovered."
+        );
     }
     text
 }
@@ -416,6 +416,7 @@ pub(crate) fn room_to_vacuum(file: u64, free: Option<u64>) -> bool {
     free.is_none_or(|free| free >= file)
 }
 
+#[derive(Clone, Copy)]
 enum Space {
     Shrunk(u64),
     Kept { needs: u64 },
@@ -434,7 +435,7 @@ async fn shrink(
         return Ok(Space::Kept { needs });
     }
     crate::workspace::hold(this, crate::workspace::Hold::Vacuum, cx).await;
-    database.call(|store| store.vacuum()).await?;
+    database.call(kg_store::Store::vacuum).await?;
     Ok(Space::Shrunk(database.call(|store| store.bytes()).await?))
 }
 
@@ -448,19 +449,18 @@ fn freeing(this: &WeakEntity<Workspace>, on: bool, cx: &mut AsyncApp) -> Result<
 }
 
 fn line(count: usize, history: u64, space: Space) -> String {
-    let mut text = format!(
+    let text = format!(
         "Deleted {count} {} and {} of history.",
         threads(count),
         size(history)
     );
     match space {
-        Space::Shrunk(bytes) => text.push_str(&format!(" The file is now {}.", size(bytes))),
-        Space::Kept { needs } => text.push_str(&format!(
-            " Not enough free disk to shrink it: that needs about {}.",
+        Space::Shrunk(bytes) => format!("{text} The file is now {}.", size(bytes)),
+        Space::Kept { needs } => format!(
+            "{text} Not enough free disk to shrink it: that needs about {}.",
             size(needs)
-        )),
+        ),
     }
-    text
 }
 
 fn threads(count: usize) -> &'static str {
@@ -494,17 +494,17 @@ fn names(titles: &[String]) -> String {
 const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
 
 fn size(bytes: u64) -> String {
-    let mut left = bytes as f64;
     let mut unit = 0;
-    while left >= 1024. && unit + 1 < UNITS.len() {
-        left /= 1024.;
+    let mut scale = 1_u64;
+    while bytes >= scale * 1024 && unit + 1 < UNITS.len() {
+        scale *= 1024;
         unit += 1;
     }
     if unit == 0 {
-        format!("{bytes} B")
-    } else {
-        format!("{left:.1} {}", UNITS[unit])
+        return format!("{bytes} B");
     }
+    let tenths = bytes * 10 / scale;
+    format!("{}.{} {}", tenths / 10, tenths % 10, UNITS[unit])
 }
 
 pub(crate) fn forget_deleted(

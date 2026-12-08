@@ -177,7 +177,7 @@ pub(super) fn list(
         .when(freeing, |page| {
             page.child(note(cx, "archived-cleaning", "Freeing space…"))
         })
-        .when(!freeing && !(listed.is_some() && empty), |page| {
+        .when(!freeing && !empty, |page| {
             page.child(
                 div()
                     .id("archived-search")
