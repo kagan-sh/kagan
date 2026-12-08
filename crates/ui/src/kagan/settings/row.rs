@@ -34,8 +34,6 @@ pub(super) struct Row {
 
 /// The hover group a key row's line opens, so its `…` shows while the row is in use.
 pub(super) const KEY_ROW: &str = "key-row";
-/// The width a key row keeps for its `…`, so the keys never shift when it appears.
-pub(super) const SLOT: f32 = 24.;
 
 /// How a row is drawn: the settings title over its control, or one fixed line for a key.
 #[derive(Clone, Copy, PartialEq, Eq)]
