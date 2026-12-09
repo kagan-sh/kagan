@@ -17,7 +17,6 @@ use crate::ui_registry::Facts;
 
 pub(super) fn render(
     chat: &ChatView,
-    weak: &WeakEntity<ChatView>,
     plots: &[Plot<'_>],
     active: Option<u64>,
     span: f32,
@@ -85,7 +84,7 @@ pub(super) fn render(
                 .bg(line),
         );
     for plot in plots {
-        band = band.child(tick(plot, inset, active, weak, cx));
+        band = band.child(tick(plot, inset, active, cx));
     }
     div()
         .absolute()
@@ -102,13 +101,7 @@ pub(super) fn render(
         .into_any_element()
 }
 
-fn tick(
-    plot: &Plot<'_>,
-    inset: f32,
-    active: Option<u64>,
-    weak: &WeakEntity<ChatView>,
-    cx: &App,
-) -> AnyElement {
+fn tick(plot: &Plot<'_>, inset: f32, active: Option<u64>, cx: &App) -> AnyElement {
     let count = plot.count;
     let label: SharedString = if count == 1 {
         plot.first.line.clone()
@@ -118,7 +111,6 @@ fn tick(
     let key = plot.first.key;
     let top = inset + plot.top - (fixed::MERIDIAN_GAP - fixed::MERIDIAN_TICK) / 2.;
     let picked = active == Some(key);
-    let weak = weak.clone();
     let tooltip = label.clone();
     let hit = label.clone();
     div()
@@ -133,9 +125,6 @@ fn tick(
         .h(px(fixed::MERIDIAN_GAP))
         .cursor_pointer()
         .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-        .on_click(move |_, window, cx| {
-            _ = weak.update(cx, |this, cx| this.meridian_jump(key, window, cx));
-        })
         .child(
             div()
                 .id(ElementId::Name(format!("chat-meridian-tick-{key}").into()))

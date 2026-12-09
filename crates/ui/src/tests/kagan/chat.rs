@@ -2779,6 +2779,221 @@ fn pointer_leaving_closes_a_hover_opened_ledger(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !shows(cx, window, "chat-ledger"));
 }
 
+// A hover-opened ledger waits for the pointer to arrive, so a path off both the rail and the card
+// for a few frames does not take the card away under the hand.
+#[gpui_kit::test]
+fn a_hover_opened_ledger_closes_after_the_linger(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
+    hover_meridian(cx, window);
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    let message = bounds_of(cx, window, "chat-message-49");
+    hover_to(cx, window, message.center());
+    assert!(
+        shows(cx, window, "chat-ledger"),
+        "the card closed on the first move off the rail"
+    );
+    cx.executor().advance_clock(Duration::from_millis(400));
+    cx.run_until_parked();
+    wait_until(cx, |cx| !shows(cx, window, "chat-ledger"));
+}
+
+// The pointer leaves a low tick for the far corner of the card: the card must survive the walk.
+#[gpui_kit::test]
+fn the_pointer_reaches_a_hover_opened_ledger_from_a_low_tick(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
+    let transcript = bounds_of(cx, window, "chat-transcript");
+    let from = gpui_kit::point(
+        transcript.right() - gpui_kit::px(30.),
+        transcript.bottom() - gpui_kit::px(50.),
+    );
+    hover_to(cx, window, from);
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    let card = bounds_of(cx, window, "chat-ledger");
+    let to = gpui_kit::point(
+        card.left() + gpui_kit::px(6.),
+        card.top() + gpui_kit::px(6.),
+    );
+    for step in [1_u8, 2, 3, 4, 5, 6, 7, 8] {
+        let share = f32::from(step) / 8.;
+        hover_to(
+            cx,
+            window,
+            gpui_kit::point(
+                from.x + (to.x - from.x) * share,
+                from.y + (to.y - from.y) * share,
+            ),
+        );
+        assert!(
+            shows(cx, window, "chat-ledger"),
+            "the card closed {step} steps out from the rail"
+        );
+    }
+}
+
+// The card stands on the point the person aimed at, and never leaves the transcript.
+#[gpui_kit::test]
+fn the_ledger_opens_at_the_point_that_was_hovered(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
+    let transcript = bounds_of(cx, window, "chat-transcript");
+    let inset = gpui_kit::px(8.);
+    let x = transcript.right() - gpui_kit::px(30.);
+    hover_to(
+        cx,
+        window,
+        gpui_kit::point(x, transcript.top() + gpui_kit::px(10.)),
+    );
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    let high = bounds_of(cx, window, "chat-ledger");
+    assert!(
+        (high.top() - transcript.top() - inset).abs() < gpui_kit::px(1.),
+        "a point at the top put the card at {}, not {}",
+        high.top(),
+        transcript.top() + inset
+    );
+    // A low point centres the card on itself, and the bottom inset clamps it inside the chat.
+    hover_to(
+        cx,
+        window,
+        gpui_kit::point(x, transcript.bottom() - gpui_kit::px(50.)),
+    );
+    wait_until(cx, |cx| {
+        let card = bounds_of(cx, window, "chat-ledger");
+        (card.bottom() - (transcript.bottom() - inset)).abs() < gpui_kit::px(1.)
+    });
+    let low = bounds_of(cx, window, "chat-ledger");
+    assert!(
+        low.top() > transcript.top() + gpui_kit::px(100.),
+        "the card stayed at the top: {low:?}"
+    );
+}
+
+// Keyboard opening places the card at the message in view's own place on the line.
+#[gpui_kit::test]
+fn tab_to_the_meridian_opens_the_ledger_at_the_message_in_view(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian-in-view"));
+    let at_tail = row_top(cx, window, "chat-meridian-in-view");
+    scroll_transcript(cx, window, 1200.);
+    wait_until(cx, |cx| {
+        (row_top(cx, window, "chat-meridian-in-view") - at_tail).abs() > 1.
+    });
+    cx.update_window(window, |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+    click(cx, window, "chat-prompt");
+    wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
+    press_key(cx, window, "shift-tab");
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    let transcript = bounds_of(cx, window, "chat-transcript");
+    let inset = gpui_kit::px(8.);
+    let bar = gpui_kit::px(row_top(cx, window, "chat-meridian-in-view"));
+    let card = bounds_of(cx, window, "chat-ledger");
+    let want = (bar - card.size.height / 2.).clamp(
+        transcript.top() + inset,
+        transcript.bottom() - inset - card.size.height,
+    );
+    assert!(
+        (card.top() - want).abs() < gpui_kit::px(2.),
+        "the keys opened the card at {}, not at the message in view's {want}",
+        card.top()
+    );
+}
+
+// Crossing from the rail into the card through the reserved gap moves no pixel of the card.
+#[gpui_kit::test]
+fn crossing_from_the_rail_to_the_card_moves_nothing(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
+    let transcript = bounds_of(cx, window, "chat-transcript");
+    let from = gpui_kit::point(
+        transcript.right() - gpui_kit::px(30.),
+        transcript.bottom() - gpui_kit::px(50.),
+    );
+    hover_to(cx, window, from);
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    let card = bounds_of(cx, window, "chat-ledger");
+    // Cross to the card itself, then into the gap beside it: the card keeps every pixel.
+    let to = card.center();
+    for step in [1_u8, 2, 3, 4, 5, 6, 7, 8] {
+        let share = f32::from(step) / 8.;
+        hover_to(
+            cx,
+            window,
+            gpui_kit::point(
+                from.x + (to.x - from.x) * share,
+                from.y + (to.y - from.y) * share,
+            ),
+        );
+        assert!(
+            shows(cx, window, "chat-ledger"),
+            "the card closed {step} steps out from the rail"
+        );
+        assert_eq!(
+            bounds_of(cx, window, "chat-ledger"),
+            card,
+            "the card moved {step} steps out from the rail"
+        );
+    }
+    let gap = gpui_kit::point(card.right() + gpui_kit::px(4.), card.center().y);
+    hover_to(cx, window, gap);
+    assert_eq!(
+        bounds_of(cx, window, "chat-ledger"),
+        card,
+        "the card moved as the pointer crossed the gap"
+    );
+    hover_to(cx, window, card.center());
+    assert_eq!(
+        bounds_of(cx, window, "chat-ledger"),
+        card,
+        "the card moved back under the pointer"
+    );
+}
+
+// A click on the rail opens the card at that place and pins it past the pointer leaving.
+#[gpui_kit::test]
+fn a_click_on_the_rail_pins_the_ledger_open(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-41"));
+    // 6 points into the tick's own 8-point band, the way a person aims at the mark.
+    let band = bounds_of(cx, window, "chat-meridian-tick-band-41");
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::click_at(
+            window,
+            gpui_kit::point(band.center().x, band.origin.y + gpui_kit::px(6.)),
+            cx,
+        );
+    })
+    .unwrap();
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    let transcript = bounds_of(cx, window, "chat-transcript");
+    let card = bounds_of(cx, window, "chat-ledger");
+    assert!(
+        card.top() > transcript.top() + gpui_kit::px(60.),
+        "the card opened at the top, not at the clicked tick: {card:?}"
+    );
+    let message = bounds_of(cx, window, "chat-message-49");
+    hover_to(cx, window, message.center());
+    cx.executor().advance_clock(Duration::from_millis(600));
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "chat-ledger"),
+        "the pinned card closed when the pointer left"
+    );
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "chat-ledger"));
+}
+
 #[gpui_kit::test]
 fn opt_arrows_step_between_prompts_without_the_ledger(cx: &mut TestAppContext) {
     let (kagan, window, _data) = show_chat_with(cx, turns(25));
@@ -2964,34 +3179,27 @@ fn a_chat_shown_again_keeps_its_fold(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_tick_brings_its_message_into_view_and_is_the_turn_in_view(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-49"));
+fn a_ledger_row_brings_its_message_into_view_and_is_the_turn_in_view(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-43"));
     assert!(
         !shows(cx, window, "chat-message-1"),
         "the first message is far above the tail"
     );
-    click(cx, window, "chat-meridian-tick-1");
+    click(cx, window, "chat-meridian");
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "chat-ledger-search") == Some(true)
+    });
+    cx.simulate_keystrokes(window, "question");
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger-row-1"));
+    press_key(cx, window, "enter");
     wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
     assert_eq!(selected_of(cx, window, "chat-meridian-tick-1"), Some(true));
     assert_ne!(selected_of(cx, window, "chat-meridian-tick-49"), Some(true));
-}
-
-#[gpui_kit::test]
-fn a_click_below_the_tick_still_takes_its_message(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-1"));
-    let band = bounds_of(cx, window, "chat-meridian-tick-band-1");
-    cx.update_window(window, |_, window, cx| {
-        // 6 px below the tick is still inside its 8-point band.
-        crate::ui_dispatch::click_at(
-            window,
-            gpui_kit::point(band.center().x, band.origin.y + gpui_kit::px(6.)),
-            cx,
-        );
-    })
-    .unwrap();
-    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    assert_eq!(chat_top(cx, &kagan), 0, "the ledger read the oldest row");
 }
 
 #[gpui_kit::test]
@@ -3085,7 +3293,7 @@ fn hover_meridian(cx: &mut TestAppContext, window: AnyWindowHandle) {
         window,
         gpui_kit::point(
             transcript.right() - gpui_kit::px(30.),
-            transcript.origin.y + gpui_kit::px(40.),
+            transcript.top() + gpui_kit::px(40.),
         ),
     );
 }
