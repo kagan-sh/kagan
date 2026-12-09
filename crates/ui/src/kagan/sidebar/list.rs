@@ -283,7 +283,7 @@ impl Layout {
         self.total
     }
 
-    /// The rows a list `view` points tall shows with `offset` points above it.
+    // The rows a list `view` points tall shows with `offset` points above it.
     fn window(&self, offset: f32, view: f32) -> Range<usize> {
         let bottom = offset + view;
         let start = self
