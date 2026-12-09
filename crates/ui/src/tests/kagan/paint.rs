@@ -563,6 +563,40 @@ pub(in crate::tests) fn filled_with(
     .unwrap()
 }
 
+/// Whether the named element draws a border of `color`, in window pixels.
+pub(in crate::tests) fn outlined_with(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    name: &str,
+    color: gpui_kit::Hsla,
+) -> bool {
+    cx.update_window(window, |_, window, _| {
+        let bounds = crate::ui_registry::find(window, &ElementId::Name(name.into()))
+            .expect("an element")
+            .bounds;
+        let scale = window.scale_factor();
+        let (left, top) = (
+            f32::from(bounds.origin.x) * scale,
+            f32::from(bounds.origin.y) * scale,
+        );
+        let (right, bottom) = (
+            left + f32::from(bounds.size.width) * scale,
+            top + f32::from(bounds.size.height) * scale,
+        );
+        window.painted_quads().iter().any(|quad| {
+            let middle = quad.bounds.center();
+            let (x, y) = (middle.x.as_f32(), middle.y.as_f32());
+            quad.border_color == color
+                && quad.border_widths.top.as_f32() > 0.
+                && x > left
+                && x < right
+                && y > top
+                && y < bottom
+        })
+    })
+    .unwrap()
+}
+
 /// The WCAG contrast ratio between two opaque colours.
 pub(in crate::tests) fn contrast(a: gpui_kit::Hsla, b: gpui_kit::Hsla) -> f32 {
     let luminance = |color: gpui_kit::Hsla| {

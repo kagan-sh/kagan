@@ -55,8 +55,9 @@ pub(in crate::tests) use marks::{install_navigator, plugin_log, wait_for_mark};
 pub(in crate::tests) use paint::host_dimensions;
 pub(in crate::tests) use paint::{
     border_at_row, bounds_of, contrast, filled_with, focused_name, focused_of, highlighted_at,
-    hint_of, label, painted, point_at, present, quad_at_row, ringed_box, ringed_inside,
-    ringed_with, role_of, row_top, selected_of, shows, shows_within, value_of, visible_of,
+    hint_of, label, outlined_with, painted, point_at, present, quad_at_row, ringed_box,
+    ringed_inside, ringed_with, role_of, row_top, selected_of, shows, shows_within, value_of,
+    visible_of,
 };
 #[cfg(unix)]
 pub(in crate::tests) use plugins::host;

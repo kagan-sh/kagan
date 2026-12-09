@@ -148,8 +148,8 @@ pub(super) fn quiet_ink_of(palette: &kg_domain::Palette) -> Color {
     Color::new(channel(16) << 16 | channel(8) << 8 | channel(0))
 }
 
-// A terminal's fill is its own theme set in each mode, where the accent wash barely moves it:
-// a block of terminal colours selects in the terminal's own foreground instead.
+// A terminal's fill is its own theme set in each mode; its own foreground wash keeps the output's
+// colours untinted, where the accent would hue them, so a terminal block selects in that instead.
 pub(crate) fn terminal_selection(cx: &App) -> Hsla {
     terminal_selection_of(&ThemeState::global(cx).read(cx).palette.terminal())
 }
