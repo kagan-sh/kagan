@@ -106,6 +106,12 @@ fn one_panels_door_closes_an_open_drawer(cx: &mut TestAppContext) {
     let column = bounds_of(cx, window, "page-drawer-column");
     let door_right = f32::from(door.origin.x + door.size.width);
     let column_right = f32::from(column.origin.x + column.size.width);
+    let width = viewport_width(cx, window);
+    assert!(
+        (width - door_right - 20.).abs() < 1.,
+        "the door ends {} from the window's right, not the sky's 8 and the column's 12",
+        width - door_right
+    );
     assert!(
         (column_right - door_right - 12.).abs() < 1.,
         "the door ends {} inside the drawer column, not 12",
