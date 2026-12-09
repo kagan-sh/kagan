@@ -80,7 +80,7 @@ If a very large screen does not fit, the thread keeps less of it and tells you.
 
 When a thread has child threads nested under it, the window asks first with one line, `Also archives N child threads.`, before anything happens, and Archive takes them with it. **Archive** is the default, Escape cancels, and **Don’t ask again** saves the choice; the **Ask before archiving** switch in Settings turns it back on. `kg thread archive` never asks.
 
-**Delete** removes the thread and its history. kagan asks you first.
+**Delete** removes the thread and its history. kagan asks you first. In **Archived**, **Delete archived…** does the same for every archived thread at once, and then shrinks the database file; Settings can also delete archived threads older than a number of days you set.
 
 ```bash
 kg thread archive <id>

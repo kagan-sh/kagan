@@ -374,7 +374,7 @@ fn run_options(op: &ThreadOp) -> Result<(), String> {
 
 fn thread_ids(op: &ThreadOp) -> Vec<&ThreadId> {
     match op {
-        ThreadOp::List { .. } | ThreadOp::Search { .. } => Vec::new(),
+        ThreadOp::List { .. } | ThreadOp::Search { .. } | ThreadOp::DeleteArchived => Vec::new(),
         ThreadOp::Run(run) => run
             .parent_thread_id
             .as_ref()

@@ -100,6 +100,7 @@ pub(super) struct Prefs {
     pub(super) copy_on_select: bool,
     pub(super) links_in_tab: bool,
     pub(super) setup_guide: Option<bool>,
+    pub(super) delete_archived: bool,
     pub(super) agent_ready: Option<bool>,
     pub(super) kg_check: Option<command::Check>,
     pub(super) loaded: bool,
@@ -132,6 +133,8 @@ pub(super) struct SettingsState {
     pub(super) page: FocusHandle,
     pub(super) branch_prefix: Entity<InputState>,
     _branch_watch: Subscription,
+    pub(super) archive_days: Entity<InputState>,
+    _archive_days_watch: Subscription,
     pub(super) ui_font: Entity<FontSelect>,
     pub(super) terminal_font: Entity<FontSelect>,
     _font_watch: [Subscription; 2],
@@ -162,20 +165,22 @@ impl SettingsState {
         });
         let filter = cx.new(|_| ShortcutFilter::default());
         let filter_watch = cx.observe(&filter, |_, _, cx| cx.notify());
-        // The prefix is saved on Enter or when the field loses focus; a bad one stays unsaved.
-        let branch_prefix = cx.new(|cx| InputState::new(window, cx).placeholder("feat/"));
-        let branch_watch = cx.subscribe_in(
-            &branch_prefix,
-            window,
-            |_, input, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                    let text = input.read(cx).value().trim().to_owned();
-                    if kg_domain::prefs::valid_branch_prefix(&text) {
-                        super::layout::save(kg_domain::prefs::BRANCH_PREFIX, text, cx);
-                    }
-                }
-            },
-        );
+        // Each is saved on Enter or when the field loses focus; a bad value stays unsaved and
+        // the days row's note says what it takes.
+        let (branch_prefix, branch_watch) = saved_field("feat/", window, cx, |text, cx| {
+            if kg_domain::prefs::valid_branch_prefix(text) {
+                super::layout::save(kg_domain::prefs::BRANCH_PREFIX, text.to_owned(), cx);
+            }
+        });
+        let (archive_days, archive_days_watch) = saved_field("30", window, cx, |text, cx| {
+            if let Some(days) = text
+                .parse::<u64>()
+                .ok()
+                .and_then(kg_domain::prefs::delete_archived_days)
+            {
+                super::layout::save(kg_domain::prefs::DELETE_ARCHIVED_DAYS, days, cx);
+            }
+        });
         let variables = cx.new(|cx| Variables::new(None, window, cx));
         let rules = cx.new(|cx| RulesEditor::new(None, window, cx));
         let ui_font = cx.new(|cx| {
@@ -223,12 +228,33 @@ impl SettingsState {
             page: cx.focus_handle(),
             branch_prefix,
             _branch_watch: branch_watch,
+            archive_days,
+            _archive_days_watch: archive_days_watch,
             ui_font,
             terminal_font,
             _font_watch: [ui_watch, terminal_watch],
             rules,
         }
     }
+}
+
+fn saved_field(
+    placeholder: &'static str,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+    save: impl Fn(&str, &mut Context<Kagan>) + 'static,
+) -> (Entity<InputState>, Subscription) {
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+    let watch = cx.subscribe_in(
+        &input,
+        window,
+        move |_, input, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                save(input.read(cx).value().trim(), cx);
+            }
+        },
+    );
+    (input, watch)
 }
 
 pub(super) fn state(cx: &mut App) -> Entity<Prefs> {
@@ -242,6 +268,7 @@ pub(super) fn state(cx: &mut App) -> Entity<Prefs> {
         copy_on_select: true,
         links_in_tab: false,
         setup_guide: None,
+        delete_archived: false,
         agent_ready: None,
         kg_check: None,
         loaded: false,
@@ -352,6 +379,8 @@ impl Kagan {
         let update = super::layout::read::<bool>(kg_domain::prefs::UPDATE_CHECK, cx);
         let confirm = super::layout::read::<bool>(kg_domain::prefs::CONFIRM_ARCHIVE, cx);
         let branch = super::layout::read::<String>(kg_domain::prefs::BRANCH_PREFIX, cx);
+        let delete_archived = super::layout::read::<bool>(kg_domain::prefs::DELETE_ARCHIVED, cx);
+        let archive_days = super::layout::read::<u32>(kg_domain::prefs::DELETE_ARCHIVED_DAYS, cx);
         let ui_name = super::layout::read::<String>(kg_domain::prefs::FONT_UI, cx);
         let terminal_name = super::layout::read::<String>(kg_domain::prefs::FONT_TERMINAL, cx);
         let ui_fonts = font_items(cx, false);
@@ -361,6 +390,7 @@ impl Kagan {
         let copy = super::layout::read::<bool>(kg_domain::prefs::TERMINAL_COPY_ON_SELECT, cx);
         let links = super::layout::read::<bool>(kg_domain::prefs::TERMINAL_LINKS_BROWSER, cx);
         let branch_input = self.settings.branch_prefix.clone();
+        let archive_days_input = self.settings.archive_days.clone();
         let window = self.window;
         let setup = super::layout::read::<bool>(kg_domain::prefs::SETUP_GUIDE, cx);
         let list_order = super::layout::read::<String>(kg_domain::prefs::SIDEBAR_ORDER, cx);
@@ -386,10 +416,18 @@ impl Kagan {
                 sidebar.apply_hidden_rail(hidden_rail, cx);
             });
             let branch_prefix = branch.await.ok().flatten().unwrap_or_default();
+            let delete_archived = delete_archived.await.ok().flatten().unwrap_or(false);
+            let archive_days = archive_days
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or(kg_domain::prefs::DELETE_ARCHIVED_DAYS_DEFAULT);
             let ui_name = ui_name.await.ok().flatten().unwrap_or_default();
             let terminal_name = terminal_name.await.ok().flatten().unwrap_or_default();
             _ = cx.update_window(window, |_, window, cx| {
                 branch_input.update(cx, |state, cx| state.set_value(branch_prefix, window, cx));
+                let days = archive_days.to_string();
+                archive_days_input.update(cx, |state, cx| state.set_value(days, window, cx));
                 ui_font.update(cx, |state, cx| {
                     state.set_items(SearchableVec::new(ui_fonts), window, cx);
                     state.set_selected_value(&ui_name, window, cx);
@@ -417,6 +455,7 @@ impl Kagan {
                 prefs.copy_on_select = copy_on_select;
                 prefs.links_in_tab = links_in_tab;
                 prefs.setup_guide = setup_guide;
+                prefs.delete_archived = delete_archived;
                 prefs.loaded = true;
                 cx.notify();
             });

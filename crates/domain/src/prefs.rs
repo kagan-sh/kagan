@@ -26,6 +26,22 @@ pub const SIDEBAR_ORDER_ATTENTION: &str = "attention";
 pub const SIDEBAR_ORDERS: [&str; 2] = [SIDEBAR_ORDER_CURRENT, SIDEBAR_ORDER_ATTENTION];
 pub const SIDEBAR_HIDE_EMPTY_PROJECTS: &str = "sidebar-hide-empty-projects";
 pub const SIDEBAR_UNREAD_FIRST: &str = "sidebar-unread-first";
+/// Whether the maintenance pass deletes archived threads older than `DELETE_ARCHIVED_DAYS`.
+pub const DELETE_ARCHIVED: &str = "delete-archived";
+pub const DELETE_ARCHIVED_DAYS: &str = "delete-archived-days";
+pub const DELETE_ARCHIVED_DAYS_DEFAULT: u32 = 30;
+pub const DELETE_ARCHIVED_DAYS_MIN: u32 = 1;
+/// Ten years, which is past any age a person would set; it only bounds a typed number.
+pub const DELETE_ARCHIVED_DAYS_MAX: u32 = 3650;
+
+/// The number of days a saved or typed value names, or `None` when it is outside the range.
+#[must_use]
+pub fn delete_archived_days(days: u64) -> Option<u32> {
+    let days = u32::try_from(days).ok()?;
+    (DELETE_ARCHIVED_DAYS_MIN..=DELETE_ARCHIVED_DAYS_MAX)
+        .contains(&days)
+        .then_some(days)
+}
 pub const RAIL_HIDDEN: &str = "rail-hidden";
 /// Set in a preview app's own folder when a person approved its plugin there; it is never a window setting.
 pub const PREVIEW: &str = "preview";

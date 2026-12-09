@@ -16,6 +16,7 @@ mod agent_rules;
 mod approvals;
 mod browser_tab;
 mod chat;
+mod cleanup;
 mod commands;
 mod ended;
 mod focus;

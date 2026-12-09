@@ -50,6 +50,7 @@ pub(crate) enum Hold {
     Queue,
     Archive,
     Read,
+    Vacuum,
 }
 
 #[cfg(any(test, feature = "test"))]
@@ -156,6 +157,8 @@ pub struct Workspace {
     pub(crate) watching: bool,
     /// Environments whose folder removal is running outside the operation loop.
     pub(crate) removing: BTreeSet<EnvironmentId>,
+    /// Whether the archived delete is removing threads and shrinking the file.
+    pub(crate) freeing_space: bool,
     pub(crate) diffs: std::sync::Arc<crate::diff::Cache>,
     pub(crate) usage: crate::usage::Cache,
     keymap: kg_domain::Keymap,
@@ -302,6 +305,7 @@ impl Workspace {
                         runs: BTreeMap::new(),
                         watching: false,
                         removing: BTreeSet::new(),
+                        freeing_space: false,
                         diffs: crate::diff::Cache::new(),
                         usage: crate::usage::Cache::new(),
                         keymap: kg_domain::Keymap::default(),
