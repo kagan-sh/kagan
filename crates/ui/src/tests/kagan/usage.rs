@@ -15,6 +15,8 @@ use super::label;
 use super::{bounds_of, focused_of, press_key, send, shows};
 use super::{click, open, present, set_preference, wait_until};
 #[cfg(unix)]
+use gpui_kit::AppContext as _;
+#[cfg(unix)]
 use gpui_kit::InputEvent as _;
 #[cfg(unix)]
 use gpui_kit::px;
@@ -143,6 +145,36 @@ fn ten_limits_read_in_words_and_stop_at_eight_rows(cx: &mut TestAppContext) {
         list.bottom()
     );
     assert!(present(cx, window, "usage-limit-claude-9"));
+    // The port fills the card's window instead of growing to its rows, so nothing below the
+    // edge is painted over the foot.
+    let port = bounds_of(cx, window, "usage-scroll");
+    assert!(
+        port.bottom() <= list.bottom() + px(0.5),
+        "the port ends at {} under the card's bottom {}",
+        port.bottom(),
+        list.bottom()
+    );
+    for index in 0..10 {
+        let row = bounds_of(cx, window, &format!("usage-limit-claude-{index}"));
+        if row.top() < list.bottom() - px(0.5) {
+            assert!(
+                row.bottom() <= list.bottom() + px(0.5),
+                "row {index} ends at {} under the card's bottom {}",
+                row.bottom(),
+                list.bottom()
+            );
+        }
+    }
+    let card = bounds_of(cx, window, "usage-panel");
+    let viewport = cx
+        .update_window(window, |_, window, _| window.viewport_size())
+        .unwrap();
+    assert!(
+        card.bottom() <= viewport.height,
+        "the card's bottom {} stays inside the window {}",
+        card.bottom(),
+        viewport.height
+    );
 }
 
 /// A Claude stand-in whose one limit reads `100%` and resets in the longest time `resets_in`
@@ -252,6 +284,7 @@ fn the_usage_list_keeps_the_scroll_gutter(cx: &mut TestAppContext) {
     let list = bounds_of(cx, window, "usage-list");
     let strip = bounds_of(cx, window, "usage-scroll-strip");
     // Scroll the list the way a wheel would, then read the row's right edge against the gutter.
+    let before = bounds_of(cx, window, "usage-left-text-claude-0").top();
     let center = list.center();
     send(
         cx,
@@ -266,6 +299,11 @@ fn the_usage_list_keeps_the_scroll_gutter(cx: &mut TestAppContext) {
         .to_platform_input(),
     );
     cx.run_until_parked();
+    let after = bounds_of(cx, window, "usage-left-text-claude-0").top();
+    assert!(
+        after < before,
+        "the wheel moves the rows (before {before}, after {after})"
+    );
     let row = bounds_of(cx, window, "usage-left-text-claude-6");
     assert!(
         row.right() <= strip.left() + px(0.5),

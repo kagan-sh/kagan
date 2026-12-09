@@ -24,10 +24,8 @@ pub(crate) fn scroll_port(
     div()
         .id(id.to_owned())
         .ui_container()
-        .w_full()
+        .size_full()
         .overflow_hidden()
-        .min_h_0()
-        .flex_1()
         .child(
             div()
                 .relative()
