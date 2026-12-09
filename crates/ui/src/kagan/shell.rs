@@ -348,20 +348,29 @@ impl Kagan {
         )
     }
 
-    /// The drawer's home inside the lifted page: a hairline, 280 wide, beside the work.
+    /// The drawer's home on the sky beside the page: 8 points clear of both, no fill or edge.
     pub(super) fn drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let inset = crate::design::fixed::PAGE_INSET;
         div()
             .id("page-drawer")
             .ui_container()
             .key_context("RightDrawer")
             .flex_none()
-            .w(px(super::right::WIDTH))
+            .w(px(super::right::WIDTH + inset))
             .h_full()
             .min_h_0()
-            .border_l_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().sidebar)
-            .child(super::right::render(self, window, cx))
+            .pt(px(inset))
+            .pb(px(inset))
+            .pr(px(inset))
+            .child(
+                div()
+                    .id("page-drawer-column")
+                    .ui_container()
+                    .w(px(super::right::WIDTH))
+                    .h_full()
+                    .min_h_0()
+                    .child(super::right::render(self, window, cx)),
+            )
             .into_any_element()
     }
 
@@ -380,13 +389,8 @@ impl Kagan {
     }
 }
 
-/// The lifted page: `bg` over the sky, the one radius, a hairline edge, and the shell header.
-pub(super) fn page_frame(
-    header: Option<AnyElement>,
-    work: AnyElement,
-    drawer: Option<AnyElement>,
-    cx: &App,
-) -> AnyElement {
+/// The lifted page: `bg` over the sky, the one radius, a hairline edge, and the work alone.
+pub(super) fn page_frame(header: Option<AnyElement>, work: AnyElement, cx: &App) -> AnyElement {
     div()
         .id("page")
         .ui_container()
@@ -409,14 +413,11 @@ pub(super) fn page_frame(
                 .border_1()
                 .border_color(cx.theme().border)
                 .child(
-                    v_flex().size_full().min_h_0().children(header).child(
-                        h_flex()
-                            .flex_1()
-                            .min_h_0()
-                            .min_w_0()
-                            .child(div().flex_1().min_w_0().h_full().child(work))
-                            .children(drawer),
-                    ),
+                    v_flex()
+                        .size_full()
+                        .min_h_0()
+                        .children(header)
+                        .child(div().flex_1().min_h_0().min_w_0().child(work)),
                 )
                 // A rounded clip hides the scene's quads from a screenshot; four masks carve
                 // the corners instead, so the work never paints past the page's radius.

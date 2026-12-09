@@ -1,10 +1,9 @@
 use std::collections::BTreeMap;
 
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::{
-    Action, App, Context, InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _,
-    Styled as _, Window, actions, div,
+    Action, AnyElement, App, Context, InteractiveElement as _, IntoElement, KeyBinding,
+    ParentElement as _, Styled as _, Window, actions, div,
 };
 use kg_domain::{PluginId, ThreadId};
 
@@ -32,7 +31,8 @@ pub(super) struct Sidebar {
         gpui_kit::Entity<gpui_kit::component::menu::PopupMenu>,
         gpui_kit::Subscription,
     )>,
-    pub(super) add_focus: gpui_kit::FocusHandle,
+    pub(super) close_focus: gpui_kit::FocusHandle,
+    pub(super) scroll: gpui_kit::ScrollHandle,
     pub(super) fill: Fill,
     pub(super) panels: Vec<super::surface::Declared>,
     pub(super) toggle_focus: gpui_kit::FocusHandle,
@@ -75,7 +75,8 @@ impl Sidebar {
             thread: None,
             parked: BTreeMap::new(),
             menu: None,
-            add_focus: cx.focus_handle().tab_stop(true),
+            close_focus: cx.focus_handle().tab_stop(true),
+            scroll: gpui_kit::ScrollHandle::default(),
             fill: Fill::Column,
             panels: Vec::new(),
             toggle_focus: cx.focus_handle().tab_stop(true),
@@ -156,7 +157,6 @@ pub(super) fn render(
             ..crate::ui_registry::Facts::button("Panels")
         })
         .id("right-sidebar")
-        .bg(cx.theme().sidebar)
         .child(tab_bar(kagan, selected.as_ref(), window, cx))
         .child({
             let body_row = div()
@@ -167,9 +167,16 @@ pub(super) fn render(
             if whole {
                 body_row.overflow_hidden().children(body).into_any_element()
             } else {
+                let lines: Vec<AnyElement> = body.into_iter().collect();
                 body_row
-                    .overflow_y_scrollbar()
-                    .children(body)
+                    .child(crate::design::scroll_port(
+                        "right-scroll",
+                        "right-rows",
+                        "right-scrollbar",
+                        lines,
+                        &kagan.right.scroll,
+                        cx,
+                    ))
                     .into_any_element()
             }
         })

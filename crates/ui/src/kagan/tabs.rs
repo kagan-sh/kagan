@@ -1,12 +1,12 @@
 use crate::theme::{SpaceStep, TypeScale as _, radius, space};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{IconName, Selectable as _, Sizable as _, h_flex};
+use gpui_kit::component::{IconName, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, Styled as _,
-    Subscription, Task, Window, actions, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, SurfaceOp, TerminalOp, ThreadId, ThreadOp, WindowOp};
@@ -202,7 +202,7 @@ impl Kagan {
     }
 
     pub(super) fn right_holds_focus(&self, window: &Window, cx: &App) -> bool {
-        self.right.add_focus.is_focused(window)
+        self.right.overflow_focus.is_focused(window)
             || self.right.header_holds_focus(window, cx)
             || self.browser.holds_focus(window, cx)
             || self
@@ -316,6 +316,7 @@ impl Kagan {
                 tab(
                     "right-tab-browser",
                     title,
+                    None,
                     selected == Some(&Tab::Browser),
                     |this, window, cx| this.show_right_tab(Tab::Browser, window, cx),
                     Some(close),
@@ -341,6 +342,7 @@ impl Kagan {
                     tab(
                         format!("right-tab-{id}"),
                         title,
+                        None,
                         selected,
                         move |this, window, cx| {
                             this.show_right_tab(Tab::Terminal(number), window, cx);
@@ -364,6 +366,7 @@ impl Kagan {
                 tab(
                     "right-tab-preview",
                     title,
+                    None,
                     selected == Some(&Tab::Preview),
                     |this, window, cx| this.show_right_tab(Tab::Preview, window, cx),
                     Some(close),
@@ -463,6 +466,7 @@ pub(super) type CloseTab = (
 pub(super) fn tab(
     id: impl Into<SharedString>,
     label: SharedString,
+    count: Option<usize>,
     selected: bool,
     on_select: impl Fn(&mut Kagan, &mut Window, &mut Context<Kagan>) + Clone + 'static,
     close: Option<CloseTab>,
@@ -471,12 +475,43 @@ pub(super) fn tab(
 ) -> AnyElement {
     let id: SharedString = id.into();
     let select = on_select.clone();
-    let button = Button::new(SharedString::from(format!("{id}-button")))
-        .small()
-        .ghost()
-        .selected(selected)
-        .child(crate::design::control_label(label.clone(), cx))
-        .when(focus.is_some(), |button| button.tab_stop(false))
+    let (ink, muted) = (cx.theme().foreground, cx.theme().muted_foreground);
+    let hover = cx.theme().list_hover;
+    let needs = crate::theme::Tone::Needs.color(cx);
+    let mono = cx.theme().mono_font_family.clone();
+    let name: SharedString = match count {
+        Some(count) => format!("{label}, {count} waiting").into(),
+        None => label.clone(),
+    };
+    let face = h_flex()
+        .id(SharedString::from(format!("{id}-face")))
+        .items_center()
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .h(px(crate::theme::row_height(cx)))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .rounded(px(radius(cx)))
+        .when(selected, |face| face.bg(cx.theme().secondary))
+        .when(!selected, move |face| {
+            face.hover(move |face| face.bg(hover))
+        })
+        .child(
+            div()
+                .type_body(cx)
+                .font_weight(if selected {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(if selected { ink } else { muted })
+                .child(label.clone()),
+        )
+        .children(count.map(|count| {
+            div()
+                .type_caption(cx)
+                .font_family(mono.clone())
+                .text_color(needs)
+                .child(count.to_string())
+        }))
         .on_click(cx.listener(move |this, _, window, cx| on_select(this, window, cx)));
     let close = close.map(|(close_id, close)| {
         let name = format!("Close {label}");
@@ -502,9 +537,9 @@ pub(super) fn tab(
                 role: Role::Tab,
                 selected: Some(selected),
                 focus: focus.clone(),
-                ..Facts::button(label)
+                ..Facts::button(name)
             },
-            button,
+            face,
         ))
         .children(close);
     match focus {

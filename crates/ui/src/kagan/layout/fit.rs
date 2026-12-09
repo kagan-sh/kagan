@@ -86,10 +86,10 @@ impl Kagan {
             0.
         };
         let page = f32::from(self.viewport) - left - PAGE_INSET * 2.;
-        page >= CENTER_MIN + right::WIDTH
+        page >= CENTER_MIN + right::WIDTH + PAGE_INSET
     }
 
-    /// Whether the drawer has room inside the page beside a 480 point work column.
+    /// Whether the drawer has room on the sky beside a 480 point work column.
     pub(in crate::kagan) fn drawer_fits(&self) -> bool {
         let room = (f32::from(self.viewport) - CENTER_MIN - PAGE_INSET * 2.).max(LEFT_RANGE.0);
         let left = if self.panes.left {
@@ -98,7 +98,7 @@ impl Kagan {
             0.
         };
         let page = f32::from(self.viewport) - left - PAGE_INSET * 2.;
-        page >= CENTER_MIN + right::WIDTH
+        page >= CENTER_MIN + right::WIDTH + PAGE_INSET
     }
 
     pub(in crate::kagan) fn room_panes(&self, left_open: bool, right_open: bool) -> Panes {
@@ -231,7 +231,11 @@ impl Kagan {
     }
 
     fn side_fits(&self, width: Pixels) -> bool {
-        let right = if self.panes.right { right::WIDTH } else { 0. };
+        let right = if self.panes.right {
+            right::WIDTH + PAGE_INSET
+        } else {
+            0.
+        };
         f32::from(self.viewport) - CENTER_MIN - PAGE_INSET * 2. - right + 0.5 >= f32::from(width)
     }
 

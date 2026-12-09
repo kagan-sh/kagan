@@ -143,12 +143,15 @@ impl Kagan {
             return;
         }
         let tabs = self.right_tab_titles(cx);
-        if tabs.is_empty() {
+        let panel = self.closed_right_panels().next().is_some()
+            || self.can_open_browser(cx)
+            || self.can_open_terminal(cx);
+        if tabs.is_empty() && !panel {
             return;
         }
         let kagan = cx.entity().downgrade();
         let menu = PopupMenu::build(window, cx, move |menu, _, _| {
-            tabs.into_iter().fold(menu, |menu, (tab, title)| {
+            let menu = tabs.into_iter().fold(menu, |menu, (tab, title)| {
                 let id = format!("right-tab-all-{}", tab.id());
                 let kagan = kagan.clone();
                 menu.item(
@@ -167,6 +170,27 @@ impl Kagan {
                         _ = kagan.update(cx, |this, cx| {
                             this.select_right_tab(tab, cx);
                             this.focus_right_tab(window, cx);
+                        });
+                    }),
+                )
+            });
+            let open = kagan.clone();
+            menu.when(panel, |menu| {
+                menu.item(
+                    PopupMenuItem::element(|_, _| {
+                        control(
+                            "right-tab-add",
+                            Facts {
+                                role: Role::MenuItem,
+                                ..Facts::button("Open a panel…")
+                            },
+                            "Open a panel…",
+                        )
+                    })
+                    .on_click(move |_, window, cx| {
+                        _ = open.update(cx, |this, cx| {
+                            this.right.overflow_menu = None;
+                            this.open_right_menu(window, cx);
                         });
                     }),
                 )

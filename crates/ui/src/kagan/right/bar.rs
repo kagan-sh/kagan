@@ -1,7 +1,5 @@
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IconName, Selectable as _, Sizable as _, h_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, IconName, Selectable as _, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
@@ -14,6 +12,7 @@ use crate::theme::{SpaceStep, radius, space};
 
 use super::tabs::{self, CloseTab};
 use super::{ActivatePanelHeader, BUILT_IN, Fill, Tab, plugin_body};
+use crate::design;
 use crate::kagan::controls::{control, menu_popup, text_width};
 use crate::kagan::screen;
 use crate::kagan::surface::{Slot, body_id, fills};
@@ -73,16 +72,19 @@ pub(super) fn tab_bar(
     let mut tabs: Vec<(Tab, AnyElement, f32)> = Vec::new();
     for (tab, title) in BUILT_IN {
         if tab.available(kagan, cx) {
-            let width = tab_width(title, &tab, window, cx);
+            let count = (tab == Tab::Questions)
+                .then(|| kagan.pane_count(cx))
+                .filter(|count| *count > 0);
+            let width = tab_width(title, &tab, count, window, cx);
             tabs.push((
                 tab.clone(),
-                built_in_tab(kagan, &tab, title, selected, window, cx),
+                built_in_tab(kagan, &tab, title, count, selected, window, cx),
                 width,
             ));
         }
     }
     for slot in &kagan.right.slots {
-        let width = tab_width(&slot.title, &Tab::Plugin(slot.id.clone()), window, cx);
+        let width = tab_width(&slot.title, &Tab::Plugin(slot.id.clone()), None, window, cx);
         tabs.push((
             Tab::Plugin(slot.id.clone()),
             plugin_tab(slot, selected, cx),
@@ -91,29 +93,44 @@ pub(super) fn tab_bar(
     }
     if kagan.thread_visible(cx) {
         for (tab, title, drawn) in kagan.right_tabs(selected, cx) {
-            let width = tab_width(&title, &tab, window, cx);
+            let width = tab_width(&title, &tab, None, window, cx);
             tabs.push((tab, drawn, width));
         }
     }
-    // A tab that does not fit goes whole into the `+N` list; the row never shows half a label.
+    // A tab that does not fit goes whole into the `+N` gate; the row never shows half a label.
     let widths: Vec<f32> = tabs.iter().map(|(_, _, width)| *width).collect();
     let chosen = selected.and_then(|selected| tabs.iter().position(|(tab, _, _)| tab == selected));
     // A waiting Questions tab is always drawn, whatever the person chose.
     let waiting = tabs.iter().position(|(tab, _, _)| *tab == Tab::Questions);
-    // The `+N` gate costs a button of its own, so the row first asks what fits beside `+` alone.
-    let mut drawn = run(&widths, room(kagan, window, cx, 1), chosen, waiting, cx);
-    if drawn.len() < tabs.len() {
+    // The close is always there; the gate is there whenever a panel can open, so the `+` door
+    // has a home even when every tab fits.
+    let door = kagan.closed_right_panels().next().is_some()
+        || kagan.can_open_browser(cx)
+        || kagan.can_open_terminal(cx);
+    let buttons = 1 + u8::from(door);
+    let mut drawn = run(
+        &widths,
+        room(kagan, window, cx, buttons),
+        chosen,
+        waiting,
+        cx,
+    );
+    let mut hidden = tabs.len() - drawn.len();
+    if hidden > 0 && !door {
         drawn = run(&widths, room(kagan, window, cx, 2), chosen, waiting, cx);
+        hidden = tabs.len() - drawn.len();
     }
-    let hidden = tabs.len() - drawn.len();
+    let gate = hidden > 0 || door;
+    let count = hidden + usize::from(door);
     h_flex()
         .id("right-tab-bar")
         .ui_container()
         .flex_none()
         .w_full()
         .min_w_0()
+        .items_center()
         .h_9()
-        .gap(px(space(SpaceStep::Sm, cx)))
+        .gap(px(space(SpaceStep::Xs, cx)))
         .px(px(space(SpaceStep::Sm, cx)))
         .border_b_1()
         .border_color(cx.theme().border)
@@ -133,10 +150,8 @@ pub(super) fn tab_bar(
                         .map(|(_, (_, tab, _))| tab),
                 ),
         )
-        .when(hidden > 0, |bar| {
-            bar.child(overflow_button(hidden, kagan, cx))
-        })
-        .child(plus_button(kagan, cx))
+        .when(gate, |bar| bar.child(overflow_button(count, kagan, cx)))
+        .child(close_button(kagan, window, cx))
         .into_any_element()
 }
 
@@ -150,11 +165,23 @@ const BAR_BUTTON: f32 = 24.;
 // The rail at the left edge is 48 points wide.
 const RAIL: f32 = 48.;
 
-fn tab_width(title: &str, tab: &Tab, window: &mut Window, cx: &App) -> f32 {
+fn tab_width(title: &str, tab: &Tab, count: Option<usize>, window: &mut Window, cx: &App) -> f32 {
     let family = cx.theme().font_family.clone();
     let size = crate::theme::type_body(cx);
-    let label = text_width(title, &family, size, FontWeight::NORMAL, window);
-    label + TAB_PAD + if tab.closes() { TAB_CLOSE } else { 0. } + TAB_SLACK
+    let mut width = text_width(title, &family, size, FontWeight::NORMAL, window);
+    if let Some(count) = count {
+        let mono = cx.theme().mono_font_family.clone();
+        let caption = crate::theme::type_caption(cx);
+        width += space(SpaceStep::Xs, cx)
+            + text_width(
+                &count.to_string(),
+                &mono,
+                caption,
+                FontWeight::NORMAL,
+                window,
+            );
+    }
+    width + TAB_PAD + if tab.closes() { TAB_CLOSE } else { 0. } + TAB_SLACK
 }
 
 // The points the tabs get: the panel's drawn width, less the bar's 8-point side padding and each
@@ -221,6 +248,7 @@ fn built_in_tab(
     kagan: &mut Kagan,
     tab: &Tab,
     title: &str,
+    count: Option<usize>,
     selected: Option<&Tab>,
     window: &mut Window,
     cx: &mut Context<Kagan>,
@@ -235,6 +263,7 @@ fn built_in_tab(
     let tab = tabs::tab(
         header,
         title.to_owned().into(),
+        count,
         active,
         move |this, window, cx| {
             window.focus(&take, cx);
@@ -271,6 +300,7 @@ fn plugin_tab(slot: &Slot, selected: Option<&Tab>, cx: &mut Context<Kagan>) -> A
     tabs::tab(
         format!("right-tab-{}", slot.id),
         slot.title.clone().into(),
+        None,
         selected == Some(&select),
         move |this, _, cx| this.select_right_tab(select.clone(), cx),
         Some(close),
@@ -279,8 +309,8 @@ fn plugin_tab(slot: &Slot, selected: Option<&Tab>, cx: &mut Context<Kagan>) -> A
     )
 }
 
-fn overflow_button(hidden: usize, kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
-    let label = format!("+{hidden}");
+fn overflow_button(count: usize, kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
+    let label = format!("+{count}");
     let menu = kagan
         .right
         .overflow_menu
@@ -304,15 +334,15 @@ fn overflow_button(hidden: usize, kagan: &Kagan, cx: &mut Context<Kagan>) -> Any
             Facts {
                 selected: Some(menu.is_some()),
                 focus: Some(focus.clone()),
-                ..Facts::button("All tabs")
+                ..Facts::button("More tabs")
             },
             Button::new("right-tab-all-button")
                 .small()
                 .ghost()
                 .child(crate::design::control_label(label.clone(), cx))
                 .selected(menu.is_some())
-                .accessibility_label("All tabs")
-                .tooltip("All tabs")
+                .accessibility_label("More tabs")
+                .tooltip("More tabs")
                 .tab_stop(false)
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.open_right_overflow(window, cx);
@@ -329,54 +359,29 @@ fn overflow_button(hidden: usize, kagan: &Kagan, cx: &mut Context<Kagan>) -> Any
         .into_any_element()
 }
 
-fn plus_button(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
-    let menu = kagan.right.menu.as_ref().map(|(menu, _)| menu.clone());
-    let enabled = kagan.closed_right_panels().next().is_some()
-        || kagan.can_open_browser(cx)
-        || kagan.can_open_terminal(cx)
-        || menu.is_some();
-    let focus = kagan.right.add_focus.clone();
+fn close_button(kagan: &Kagan, _window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
+    let focus = kagan.right.close_focus.clone();
+    let focus_for = focus.clone();
     div()
-        .id("right-tab-plus")
-        .relative()
+        .id("right-tab-close")
         .flex_shrink_0()
         .track_focus(&focus)
         .tab_stop(true)
         .key_context("PanelHeader")
         .rounded(px(radius(cx)))
-        .focus(|add| add.border_1().border_color(cx.theme().ring))
-        .on_action(cx.listener(|this, _: &ActivatePanelHeader, window, cx| {
-            this.open_right_menu(window, cx);
+        .focus(|door| door.border_1().border_color(cx.theme().ring))
+        .on_action(cx.listener(|_, _: &ActivatePanelHeader, window, cx| {
+            window.dispatch_action(Box::new(crate::kagan::ToggleRightSidebar), cx);
         }))
-        .child(control(
-            "right-tab-add",
-            Facts {
-                disabled: !enabled,
-                selected: Some(menu.is_some()),
-                focus: Some(focus),
-                ..Facts::button("Add tab")
-            },
-            Button::new("right-tab-add-button")
-                .small()
-                .ghost()
-                .icon(IconName::Plus)
-                .disabled(!enabled)
-                .selected(menu.is_some())
-                .accessibility_label("Add tab")
-                .tooltip("Add tab")
+        .child(
+            design::IconButton::new("right-tab-close-button", IconName::Close, "Close")
+                .tooltip("Close  ⌘⌥B")
+                .focus(&focus_for)
                 .tab_stop(false)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.open_right_menu(window, cx);
-                })),
-        ))
-        .when_some(menu, |wrap, menu| {
-            wrap.child(menu_popup(
-                &menu,
-                "right-tab-menu-layer",
-                "right-tab-menu",
-                "Add tab",
-            ))
-        })
+                .on_click(|_, window, cx| {
+                    window.dispatch_action(Box::new(crate::kagan::ToggleRightSidebar), cx);
+                }),
+        )
         .into_any_element()
 }
 

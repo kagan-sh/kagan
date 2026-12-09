@@ -464,7 +464,14 @@ impl Kagan {
             .into_any_element();
         resizable_panel()
             .size_range(px(layout::CENTER_MIN)..px(f32::MAX))
-            .child(super::shell::page_frame(header, content, drawer, cx))
+            .child(
+                h_flex()
+                    .size_full()
+                    .min_h_0()
+                    .min_w_0()
+                    .child(super::shell::page_frame(header, content, cx))
+                    .children(drawer),
+            )
     }
 
     pub(super) fn center_body(
