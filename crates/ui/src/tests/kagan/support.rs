@@ -480,11 +480,19 @@ pub(in crate::tests) fn scroll_form_to_start(cx: &mut TestAppContext, window: An
     cx.run_until_parked();
 }
 
+// The form's door opens the controls it holds: the sentence's own door, whether the fold holds
+// only `Run as` or the folder's controls too.
+pub(in crate::tests) fn open_change(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    if !shows(cx, window, "run-as-segments") && !shows(cx, window, "folder-segments") {
+        scroll_form_to_end(cx, window);
+        click(cx, window, "start-change");
+    }
+}
+
 // The form's rest is folded: the door opens the controls the one sentence stands for.
 pub(in crate::tests) fn open_fold(cx: &mut TestAppContext, window: AnyWindowHandle) {
     if !shows(cx, window, "folder-segments") {
-        scroll_form_to_end(cx, window);
-        click(cx, window, "start-change");
+        open_change(cx, window);
         wait_until(cx, |cx| shows(cx, window, "folder-segments"));
     }
 }

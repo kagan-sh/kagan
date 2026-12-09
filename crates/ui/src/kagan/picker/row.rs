@@ -57,6 +57,7 @@ impl RenderOnce for ProgramRow {
             })
             .w_full()
             .h(px(ROW_ONE_LINE))
+            .flex_shrink_0()
             .items_center()
             .gap(px(space(SpaceStep::Sm, cx)))
             .px(px(space(SpaceStep::Sm, cx)))

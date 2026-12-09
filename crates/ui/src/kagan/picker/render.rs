@@ -86,6 +86,10 @@ impl RenderOnce for ProgramSeal {
             cx.theme().muted_foreground
         };
         let group = format!("program-seal-{key}");
+        let hover_group = group.clone();
+        let hover = cx.theme().list_hover;
+        let ink = cx.theme().foreground;
+        let selected = self.selected;
         let actions = saved::card_actions(&self.program, &self.picker, &group, self.selected);
         let picker = self.picker.clone();
         let index = self.index;
@@ -128,6 +132,16 @@ impl RenderOnce for ProgramSeal {
                             })
                             .when(!self.selected, |seal| {
                                 seal.border_1().border_color(cx.theme().border)
+                            })
+                            // The mock's quiet hover: the circle fills and its rim steps to ink,
+                            // and nothing moves.
+                            .group_hover(hover_group, move |seal| {
+                                let seal = seal.bg(hover);
+                                if selected {
+                                    seal
+                                } else {
+                                    seal.border_color(ink)
+                                }
                             })
                             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                             .on_click(move |_, window, cx| {
@@ -195,6 +209,9 @@ fn more_seal(
     } else {
         format!("{hidden} more programs")
     };
+    // The face and the caption say the same word, so a one-program form never draws `⋯` over
+    // `More` with no count.
+    let caption = if hidden == 0 { "All programs" } else { "More" };
     let focus = crate::kagan::tab_stop(window, cx, "program-more-focus");
     let face: AnyElement = if hidden == 0 {
         Icon::new(IconName::Ellipsis)
@@ -211,6 +228,7 @@ fn more_seal(
     };
     let cell = v_flex()
         .w(px(PROGRAM_CELL))
+        .h(px(PROGRAM_CELL_HEIGHT))
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
         .child(reported(
@@ -236,10 +254,16 @@ fn more_seal(
             div()
                 .id("program-more-name")
                 .ui_container()
+                .w_full()
+                .min_w_0()
+                .px_0p5()
                 .type_caption(cx)
+                .text_center()
+                .whitespace_nowrap()
+                .text_ellipsis()
                 .text_color(cx.theme().muted_foreground)
-                .aria_label("More")
-                .child("More"),
+                .aria_label(caption)
+                .child(caption),
         );
     let Some(card) = card else {
         return cell.into_any_element();
@@ -248,15 +272,17 @@ fn more_seal(
         .relative()
         .child(cell)
         .child(
+            // Anchored on the cell's right edge: the card opens under its opener and never past
+            // the column into the page, where it would sit over the sentence and the actions.
             div()
                 .absolute()
                 .bottom_0()
-                .left_0()
+                .right_0()
                 .w_0()
                 .h_0()
                 .child(deferred(
                     anchored()
-                        .anchor(Anchor::TopLeft)
+                        .anchor(Anchor::TopRight)
                         .snap_to_window_with_margin(Edges::all(px(8.)))
                         .child(card),
                 )),
@@ -530,8 +556,12 @@ impl Render for Picker {
                     })
             }))
             .on_action(cx.listener(|this, _: &CloseCustomCommand, window, cx| {
+                // One layer at a time: the custom fields, then the card, then the screen. A
+                // title typed under the card stays, because closing the card does not reload it.
                 if this.mode == Mode::Custom {
                     this.close_custom(window, cx);
+                } else if this.open {
+                    this.close_list(window, cx);
                 } else {
                     cx.emit(super::Close);
                 }

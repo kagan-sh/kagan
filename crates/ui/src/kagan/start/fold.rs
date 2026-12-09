@@ -30,7 +30,7 @@ impl Kagan {
             Some(strong) => format!("{before} {strong}"),
             None => before.clone(),
         };
-        let choosable = self.fold_choosable(kind);
+        let choosable = self.fold_choosable(kind, cx);
         let tip = self.start.reuse.as_ref().map(|reuse| reuse.shown.clone());
         h_flex()
             .id("start-summary-row")
@@ -123,9 +123,26 @@ impl Kagan {
         }
     }
 
-    // A choice the fold holds, and only then: with one folder and one mode there is nothing to
-    // open, and the sentence alone says where the run writes.
-    fn fold_choosable(&self, kind: Option<ProjectKind>) -> bool {
+    // A choice the fold holds, and only then. A program that answers ACP always offers `Run as`,
+    // whatever the folder, so its fold is reachable in a Personal, non-git, loading, failed or
+    // ended-thread folder too; the folder's controls join it where the folder is a choice.
+    fn fold_choosable(&self, kind: Option<ProjectKind>, cx: &App) -> bool {
+        self.run_as_available(cx) || self.folder_choosable(kind)
+    }
+
+    fn run_as_available(&self, cx: &App) -> bool {
+        self.acp_program(cx).is_some()
+    }
+
+    // The chosen command when it answers ACP, which is what `Run as` exists for.
+    fn acp_program(&self, cx: &App) -> Option<String> {
+        let program = self.picker.read(cx).command(cx).ok()?;
+        kg_domain::acp_command(&program)
+            .is_some()
+            .then_some(program)
+    }
+
+    fn folder_choosable(&self, kind: Option<ProjectKind>) -> bool {
         matches!(kind, Some(ProjectKind::Standard))
             && self.start.reuse.is_none()
             && matches!(&self.start.branches, Branches::Loaded(branches) if branches.head.is_some())
@@ -167,7 +184,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        (self.start.fold == Fold::Open).then(|| {
+        (self.start.fold == Fold::Open && self.fold_choosable(kind, cx)).then(|| {
             v_flex()
                 .w_full()
                 .gap(px(space(SpaceStep::Xl, cx)))
@@ -182,8 +199,7 @@ impl Kagan {
 
     // Run as: Terminal or Chat, for an agent that answers ACP. Anything else only has a terminal.
     fn run_as(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let program = self.picker.read(cx).command(cx).ok()?;
-        kg_domain::acp_command(&program)?;
+        let program = self.acp_program(cx)?;
         let chat = self.start.link(&program) == kg_domain::Link::Acp;
         let starting = self.start.starting;
         let group = crate::design::Segmented::new("run-as-segments", "Run as")

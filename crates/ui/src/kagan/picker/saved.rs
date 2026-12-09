@@ -4,11 +4,11 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{Sizable as _, h_flex};
+use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::{
     AnyElement, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
-    WeakEntity, Window, div,
+    WeakEntity, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, Program, ProgramOp, ProgramSource};
@@ -20,6 +20,9 @@ use crate::kagan::controls::{control, dispatch, program_key};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+
+// The corner the 48-point seal's circle leaves free inside its 72-point cell.
+const ACTION_SIZE: f32 = 12.;
 
 impl Picker {
     pub(crate) fn save_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -166,7 +169,8 @@ pub(super) fn notice(text: SharedString, cx: &gpui_kit::App) -> impl IntoElement
 }
 
 // A saved program's seal menu: pin or unpin, rename, and delete. Other seals have none. The menu
-// sits on the cell's corner, so it never changes the seal's size.
+// sits in the cell's free top-right corner, clear of the seal's circle, so it never lands on the
+// ring and it never changes the seal's size.
 pub(super) fn card_actions(
     program: &Program,
     picker: &WeakEntity<Picker>,
@@ -185,15 +189,18 @@ pub(super) fn card_actions(
         .absolute()
         .top_0()
         .right_0()
-        .flex_shrink_0()
+        .size(px(ACTION_SIZE))
         .invisible()
         .group_hover(card_group.to_owned(), gpui_kit::Styled::visible);
     let picker = picker.clone();
     let menu_key = key.clone();
     let button = Button::new(format!("program-actions-{key}-button"))
-        .small()
         .ghost()
-        .icon(IconName::Ellipsis)
+        .p_0()
+        .size(px(ACTION_SIZE))
+        .min_w(px(ACTION_SIZE))
+        .min_h(px(ACTION_SIZE))
+        .child(Icon::new(IconName::Ellipsis).with_size(px(ACTION_SIZE)))
         .accessibility_label(format!("Actions for {name}"))
         .tooltip("Program actions")
         // Only the selected card shows the button, and only then is it a Tab stop: Enter opens the

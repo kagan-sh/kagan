@@ -16,9 +16,9 @@ use crate::kagan::{Kagan, NewThread, StopThread};
 
 use super::setup::disabled;
 use super::{
-    add_project, click, commit_setup, committed_repo, environment_of, git, label, open, open_fold,
-    run_shell, scroll_form_to_end, scroll_form_to_start, selected_of, set_program, setup, shell,
-    shown, shows, start_plugin, thread_status, wait_until,
+    add_project, click, commit_setup, committed_repo, environment_of, git, label, open,
+    open_change, open_fold, run_shell, scroll_form_to_end, scroll_form_to_start, selected_of,
+    set_program, setup, shell, shown, shows, start_plugin, thread_status, wait_until,
 };
 use crate::tests::app::picker::open_programs;
 #[cfg(unix)]
@@ -613,10 +613,13 @@ fn new_thread_here_is_offered_only_by_an_ended_thread(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn new_thread_here_opens_the_start_screen_with_the_folder_fixed(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+    let (kagan, window, _data) = open(cx);
     end_shell_thread(cx, window);
     click(cx, window, "new-thread-here");
     wait_until(cx, |cx| shows(cx, window, "start-summary"));
+    // The shell runs only in a terminal, so nothing is left to choose: the folder is fixed and
+    // the program has no `Run as`.
+    set_program(cx, window, &kagan, shell());
     let hint = label(cx, window, "start-summary");
     assert!(hint.contains("runs in "), "{hint}");
     let heading = label(cx, window, "start-prompt");
@@ -964,6 +967,65 @@ fn a_project_with_no_commit_says_the_run_stays_in_the_project_folder(cx: &mut Te
     let sentence = label(cx, window, "start-summary");
     assert!(sentence.ends_with("project folder"), "{sentence}");
     assert!(!sentence.contains("new worktree"), "{sentence}");
+}
+
+// B2: a folder that is not a choice still leaves the program's own choice reachable.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_folder_without_a_choice_still_offers_run_as(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["claude"]);
+    start_in_plain_folder(cx, window, data.path());
+    assert_eq!(label(cx, window, "start-summary"), "Chat · project folder");
+    assert!(shows(cx, window, "start-change"));
+    open_change(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "run-as-terminal"));
+    click(cx, window, "run-as-terminal");
+    wait_until(cx, |cx| {
+        label(cx, window, "start-summary") == "Terminal · project folder"
+    });
+}
+
+// B2: a Personal folder has no folder choice, and still leaves `Run as` reachable.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_personal_folder_still_offers_run_as(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["claude"]);
+    click(cx, window, "setup-guide-dismiss");
+    click(cx, window, "new-personal-thread");
+    wait_until(cx, |cx| shows(cx, window, "program-claude"));
+    assert_eq!(
+        label(cx, window, "start-summary"),
+        "Chat · your Personal folder"
+    );
+    assert!(shows(cx, window, "start-change"));
+    open_change(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "run-as-terminal"));
+    click(cx, window, "run-as-terminal");
+    wait_until(cx, |cx| {
+        label(cx, window, "start-summary") == "Terminal · your Personal folder"
+    });
+}
+
+// B2: an ended thread's folder is fixed, and still leaves `Run as` reachable.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn an_ended_threads_folder_still_offers_run_as(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["claude"]);
+    let _ended = end_shell_thread(cx, window);
+    click(cx, window, "new-thread-here");
+    wait_until(cx, |cx| shows(cx, window, "program-claude"));
+    let sentence = label(cx, window, "start-summary");
+    assert!(sentence.starts_with("Chat · runs in "), "{sentence}");
+    assert!(shows(cx, window, "start-change"));
+    open_change(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "run-as-terminal"));
+    click(cx, window, "run-as-terminal");
+    wait_until(cx, |cx| {
+        label(cx, window, "start-summary").starts_with("Terminal · runs in ")
+    });
 }
 
 // A project whose name runs past the column: the heading keeps one line and cuts the project,

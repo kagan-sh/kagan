@@ -383,6 +383,43 @@ fn a_saved_row_shows_its_menu_only_while_it_is_selected(cx: &mut TestAppContext)
     assert!(shows(cx, window, "program-delete-saved-Zulu"));
 }
 
+#[gpui_kit::test]
+fn a_saved_seals_menu_never_sits_on_its_ring(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    save(cx, "Zulu", "codex --zulu");
+    fixture_programs(cx, data.path(), &["codex"]);
+    start_in_plain_folder(cx, window, data.path());
+    search(cx, window, "zulu");
+    assert!(shows(cx, window, "program-actions-saved-Zulu"));
+    let (seal_x, seal_y, seal_width, seal_height) = bounds(cx, window, "program-saved-Zulu");
+    let (action_x, action_y, action_width, action_height) =
+        bounds(cx, window, "program-actions-saved-Zulu");
+    assert!(
+        !(action_x < seal_x + seal_width
+            && seal_x < action_x + action_width
+            && action_y < seal_y + seal_height
+            && seal_y < action_y + action_height),
+        "the menu {action_x},{action_y} {action_width}x{action_height} sits on the seal \
+         {seal_x},{seal_y} {seal_width}x{seal_height}"
+    );
+}
+
+#[cfg(unix)]
+fn bounds(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> (f32, f32, f32, f32) {
+    cx.update_window(window, |_, window, _| {
+        let element = crate::ui_registry::find(window, &gpui_kit::ElementId::Name(id.into()))
+            .unwrap_or_else(|| panic!("{id} is drawn"));
+        let bounds = element.bounds;
+        (
+            f32::from(bounds.origin.x),
+            f32::from(bounds.origin.y),
+            f32::from(bounds.size.width),
+            f32::from(bounds.size.height),
+        )
+    })
+    .unwrap()
+}
+
 // The selected card's menu is a Tab stop, so the keyboard reaches Pin, Rename and Delete.
 #[gpui_kit::test]
 fn the_keyboard_opens_a_saved_cards_menu(cx: &mut TestAppContext) {

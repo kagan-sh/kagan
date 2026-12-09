@@ -590,10 +590,15 @@ fn escape_leaves_the_program_picker(cx: &mut TestAppContext) {
     open_programs(cx, window);
     click(cx, window, "custom-command-toggle");
     wait_until(cx, |cx| shows(cx, window, "custom-program"));
+    // One layer at a time: the fields, then the card, then the screen.
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
     assert!(!shows(cx, window, "custom-program"));
     assert!(shows(cx, window, "program-search"));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "program-search"));
+    assert!(shows(cx, window, "start-cancel"), "the form stays");
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
     assert_eq!(
@@ -605,10 +610,12 @@ fn escape_leaves_the_program_picker(cx: &mut TestAppContext) {
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn escape_in_the_program_list_leaves_the_screen_and_keeps_the_program(cx: &mut TestAppContext) {
+fn escape_in_the_program_list_closes_only_the_card_and_keeps_the_title(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex"]);
     start_in_plain_folder(cx, window, data.path());
+    click(cx, window, "start-title");
+    cx.simulate_input(window, "A kept name");
     open_programs(cx, window);
     let picker = picker(cx, &kagan);
     cx.update_window(window, |_, window, cx| {
@@ -619,10 +626,23 @@ fn escape_in_the_program_list_leaves_the_screen_and_keeps_the_program(cx: &mut T
     assert_eq!(command(cx, &kagan), Ok("codex".to_owned()));
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
-    assert!(!shows(cx, window, "program-list"));
+    assert!(
+        !shows(cx, window, "program-list"),
+        "the first Escape closes the card"
+    );
+    assert!(shows(cx, window, "start-cancel"), "the form stays");
+    assert_eq!(
+        value_of(cx, window, "start-title").as_deref(),
+        Some("A kept name"),
+        "the name typed under the card stays"
+    );
+    assert_eq!(command(cx, &kagan), Ok("codex".to_owned()));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
     assert_eq!(
         cx.update(|cx| screen_read::start_project(kagan.read(cx))),
-        None
+        None,
+        "the second Escape leaves the form"
     );
     assert_eq!(command(cx, &kagan), Ok("codex".to_owned()));
 }
@@ -1480,6 +1500,67 @@ fn a_narrow_form_holds_fewer_seals_in_its_row(cx: &mut TestAppContext) {
     );
     cx.simulate_window_resize(window, size(px(528.), px(720.)));
     wait_until(cx, |cx| count(cx) > wide);
+}
+
+// The card opens under its opener, inside the column, and inside the window when the window is
+// narrower than the column. It draws four whole rows of `ROW_ONE_LINE`, never shrunk to fit.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_program_card_stays_inside_the_column_and_the_window(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &ROW_NAMES);
+    start_in_plain_folder(cx, window, data.path());
+    assert_card_in_its_column(cx, window);
+    cx.simulate_window_resize(window, size(px(528.), px(720.)));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "program-list"));
+    assert_card_in_its_column(cx, window);
+}
+
+#[cfg(unix)]
+fn assert_card_in_its_column(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    use crate::design::ROW_ONE_LINE;
+    open_programs(cx, window);
+    let (card_x, card_y, card_width, card_height) =
+        bounds(cx, window, "program-list-card").expect("the card");
+    let (column_x, _, column_width, _) = bounds(cx, window, "start-fields").expect("the column");
+    let (opener_x, _, opener_width, _) = bounds(cx, window, "program-more").expect("the opener");
+    let (_, name_y, _, name_height) = bounds(cx, window, "program-more-name").expect("its name");
+    assert!(
+        card_x >= column_x - 0.5 && card_x + card_width <= column_x + column_width + 0.5,
+        "the card {card_x}..{} leaves the column {column_x}..{}",
+        card_x + card_width,
+        column_x + column_width
+    );
+    assert!(
+        card_x + card_width >= opener_x + opener_width - 0.5,
+        "the card is not under its opener"
+    );
+    assert!(
+        card_y >= name_y + name_height - 0.5,
+        "the card covers its opener"
+    );
+    let (viewport_width, viewport_height) = cx
+        .update_window(window, |_, window, _| window.viewport_size())
+        .map(|size| (f32::from(size.width), f32::from(size.height)))
+        .unwrap();
+    assert!(
+        card_x >= 0.
+            && card_y >= 0.
+            && card_x + card_width <= viewport_width + 0.5
+            && card_y + card_height <= viewport_height + 0.5,
+        "the card leaves the {viewport_width} by {viewport_height} window"
+    );
+    let (_, _, _, list_height) = bounds(cx, window, "program-list").expect("the list");
+    assert!(
+        (list_height - ROW_ONE_LINE * 4.).abs() < 0.5,
+        "the list is {list_height} high, not four whole rows"
+    );
+    let (_, _, _, row_height) = bounds(cx, window, "program-option-claude").expect("a program row");
+    assert!(
+        (row_height - ROW_ONE_LINE).abs() < 0.5,
+        "a row is {row_height} high, not {ROW_ONE_LINE}"
+    );
 }
 
 #[cfg(unix)]
