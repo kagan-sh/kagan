@@ -59,9 +59,15 @@ fn empty_panels_do_not_open_from_the_button_or_shortcut(cx: &mut TestAppContext)
         cx.simulate_window_resize(window, size(px(width), px(720.)));
         cx.run_until_parked();
         let center = span(cx, window, "center").expect("center");
+        assert!(shows(cx, window, "right-sidebar-toggle"));
         assert_eq!(
             crate::tests::plugin::panels::disabled_of(cx, window, "right-sidebar-toggle"),
             Some(true)
+        );
+        assert!(
+            hint_of(cx, window, "right-sidebar-toggle")
+                .is_some_and(|hint| hint.contains("belong to a thread")),
+            "the disabled door does not say why"
         );
         click(cx, window, "right-sidebar-toggle");
         assert!(!shows(cx, window, "right-overlay-panel"));
@@ -75,6 +81,66 @@ fn empty_panels_do_not_open_from_the_button_or_shortcut(cx: &mut TestAppContext)
             Some("hidden")
         );
     }
+}
+
+// The Panels door is on every page, in the header row's last place, and says why a page with no
+// thread cannot open it.
+#[gpui_kit::test]
+fn the_panels_door_is_drawn_on_every_page(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let door = "right-sidebar-toggle";
+    assert!(
+        shows(cx, window, door),
+        "the welcome page has no Panels door"
+    );
+    assert_eq!(
+        crate::tests::plugin::panels::disabled_of(cx, window, door),
+        Some(true),
+        "the welcome's door opens nothing"
+    );
+
+    cx.simulate_keystrokes(window, &chord("NewThread"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, door), "the new-thread form has no door");
+    assert_eq!(
+        crate::tests::plugin::panels::disabled_of(cx, window, door),
+        Some(true),
+        "the new-thread form's door opens nothing"
+    );
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    assert!(
+        shows(cx, window, door),
+        "the thread page has no Panels door"
+    );
+    assert_eq!(
+        crate::tests::plugin::panels::disabled_of(cx, window, door),
+        Some(false)
+    );
+    click(cx, window, door);
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "right-sidebar"),
+        "the door opened no drawer"
+    );
+    assert!(shows(cx, window, door), "the open drawer took the door");
+    click(cx, window, door);
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, door), "the hidden list took the door");
+
+    cx.simulate_keystrokes(window, &chord("OpenSettings"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, door), "Settings has no Panels door");
+    assert_eq!(
+        crate::tests::plugin::panels::disabled_of(cx, window, door),
+        Some(true),
+        "Settings' door opens nothing"
+    );
 }
 
 #[gpui_kit::test]
@@ -896,6 +962,25 @@ fn the_move_list_cuts_a_long_project_name_at_the_menu(cx: &mut TestAppContext) {
         label.origin.x.as_f32() + label.size.width.as_f32()
             <= menu.origin.x.as_f32() + menu.size.width.as_f32() + 1.,
         "the name runs past the menu's edge: {label:?} in {menu:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn the_move_heading_cuts_a_long_thread_title_at_the_menu(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = named_thread(
+        cx,
+        "A very long thread title that should not fit in a menu heading but keeps going",
+    );
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    let menu = bounds_of(cx, window, "popup-menu");
+    let heading = bounds_of(cx, window, "thread-move-heading");
+    assert!(
+        heading.origin.x.as_f32() + heading.size.width.as_f32()
+            <= menu.origin.x.as_f32() + menu.size.width.as_f32() + 1.,
+        "the heading runs past the menu's edge: {heading:?} in {menu:?}"
     );
 }
 

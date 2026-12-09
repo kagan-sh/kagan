@@ -32,6 +32,11 @@ use crate::ui_registry::Facts;
 
 const WELCOME_MARK_FADE: f32 = 0.58;
 
+// A menu is as tall as its rows; past the window's own inset it scrolls rather than reaching off.
+fn menu_cap(window: &Window) -> gpui_kit::Pixels {
+    window.viewport_size().height - px(2. * crate::design::fixed::PAGE_INSET)
+}
+
 pub(in crate::kagan) fn ended_text(id: &ThreadId, cx: &gpui_kit::App) -> String {
     let workspace = Workspace::global(cx);
     let workspace = workspace.read(cx);
@@ -88,8 +93,7 @@ pub(super) fn thread_menu(
     let notify = thread.notify;
     let current = thread.project_id.clone();
     let projects = projects.to_vec();
-    // As tall as its rows, and past the window it scrolls rather than reaching off the edge.
-    let max_height = window.viewport_size().height - px(2. * crate::design::fixed::PAGE_INSET);
+    let max_height = menu_cap(window);
     PopupMenu::build(window, cx, move |menu, window, cx| {
         let height = crate::theme::row_height(cx);
         let gap = crate::theme::space(crate::theme::SpaceStep::Lg, cx);
@@ -243,21 +247,37 @@ fn move_row(id: String, label: String) -> PopupMenuItem {
     })
 }
 
-// A group's title row: it names the choices under it and the keyboard walks past it.
+// A group's title row: it names the choices under it and the keyboard walks past it. Its text is
+// cut to the menu's width, with the whole name in the tooltip, so a long title cannot run out of
+// the card or the window.
 fn menu_group(menu: PopupMenu, id: &'static str, name: &str, height: f32) -> PopupMenu {
     let shown = SharedString::from(name);
     menu.item(
         PopupMenuItem::element(move |_, cx| {
+            let tip = shown.clone();
             control(
                 ElementId::Name(id.into()),
                 Facts::label(shown.clone(), shown.clone()),
-                div()
+                h_flex()
+                    .w_full()
                     .h(px(height))
-                    .flex()
                     .items_center()
-                    .type_caption(cx)
-                    .text_color(cx.theme().muted_foreground)
-                    .child(shown.clone()),
+                    .min_w_0()
+                    .child(
+                        div()
+                            .id(ElementId::Name(format!("{id}-label").into()))
+                            .max_w(px(crate::design::fixed::MENU_LABEL))
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .tooltip(move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                    .build(window, cx)
+                            })
+                            .type_caption(cx)
+                            .text_color(cx.theme().muted_foreground)
+                            .child(shown.clone()),
+                    ),
             )
         })
         .disabled(true),
@@ -357,7 +377,7 @@ impl Kagan {
         // which thread it moves.
         let heading = format!("Move “{}” to…", thread.title);
         let height = crate::theme::row_height(cx);
-        let max_height = window.viewport_size().height - px(2. * crate::design::fixed::PAGE_INSET);
+        let max_height = menu_cap(window);
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
             picks(
                 menu_group(

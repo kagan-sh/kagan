@@ -2,7 +2,9 @@
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::ButtonVariants as _;
-use gpui_kit::component::{IconName, Selectable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{
+    Disableable as _, IconName, Selectable as _, Sizable as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Role,
@@ -17,18 +19,19 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 impl Kagan {
-    /// The header of the one lifted page, for the thread or chat it shows. A page draws its own.
+    /// The one row at the top of the page: the shown thread's name and controls, and the Panels door
+    /// every page carries so the drawer is never out of reach.
     pub(super) fn page_header(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> AnyElement {
         self.header_first = None;
+        let work = matches!(self.screen.current(), Center::Work(_));
         let id = match self.screen.current() {
             Center::Work(Shown::Thread(view)) => Some(view.read(cx).thread().clone()),
             Center::Work(Shown::Chat(view)) => Some(view.read(cx).thread().clone()),
-            Center::Work(_) => None,
-            _ => return None,
+            _ => None,
         };
         let thread = id
             .and_then(|id| self.record(&id, cx).cloned())
@@ -76,38 +79,37 @@ impl Kagan {
         let controls = thread
             .as_ref()
             .map(|thread| self.thread_controls(thread, window, cx));
-        Some(
-            h_flex()
-                .id("page-header")
-                .track_focus(&self.header_group)
-                .ui_container()
-                .flex_none()
-                .w_full()
-                .items_center()
-                .gap_sm(cx)
-                .px(px(space(SpaceStep::Md, cx)))
-                .h(px(crate::design::fixed::HEADER_HEIGHT))
-                // The window's buttons own the header's leading edge while the list is hidden.
-                .when(!self.panes.left, |row| {
-                    row.pl(px(crate::design::fixed::TRAFFIC_LIGHT_INSET))
-                        .child(Self::show_list(cx))
-                })
-                .child(heading)
-                .child(self.drawer_doors(changed, window, cx))
-                .child(
-                    div()
-                        .id("header-actions")
-                        .flex()
-                        .items_center()
-                        .gap(px(space(SpaceStep::Sm, cx)))
-                        .children(controls)
-                        .ui_observe_as(Facts {
-                            role: Role::Group,
-                            ..Facts::button("Header actions")
-                        }),
-                )
-                .into_any_element(),
-        )
+        h_flex()
+            .id("page-header")
+            .track_focus(&self.header_group)
+            .ui_container()
+            .flex_none()
+            .w_full()
+            .items_center()
+            .gap_sm(cx)
+            .px(px(space(SpaceStep::Md, cx)))
+            .h(px(crate::design::fixed::HEADER_HEIGHT))
+            // The window's buttons own the header's leading edge while the list is hidden.
+            .when(work && !self.panes.left, |row| {
+                row.pl(px(crate::design::fixed::TRAFFIC_LIGHT_INSET))
+                    .child(Self::show_list(cx))
+            })
+            .child(heading)
+            .child(
+                div()
+                    .id("header-actions")
+                    .flex()
+                    .items_center()
+                    .gap(px(space(SpaceStep::Sm, cx)))
+                    .children(controls)
+                    .ui_observe_as(Facts {
+                        role: Role::Group,
+                        ..Facts::button("Header actions")
+                    }),
+            )
+            // The door is the row's last control, mirrored with the list's at its start.
+            .child(self.drawer_doors(changed, window, cx))
+            .into_any_element()
     }
 
     // The door back to the list while it is hidden, so the key is not the only way.
@@ -160,8 +162,11 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let open = self.right_drawn();
-        let nothing = !open && !self.has_right_content(cx);
         let waiting = self.pane_count(cx);
+        // The door is on every page, so a page with nothing behind it says why in its tooltip
+        // rather than hiding the control the person looks for.
+        let nothing = !open && !self.has_right_content(cx);
+        let disabled = self.in_settings() || nothing;
         let counted = if open {
             None
         } else if waiting > 0 {
@@ -191,8 +196,8 @@ impl Kagan {
             (Some((line, ..)), false) => format!("hidden, {line}").into(),
             (None, false) => "hidden".into(),
         };
-        let tip = if nothing {
-            "Open a thread to see its changes, or wait for a question."
+        let tip = if disabled {
+            "Panels belong to a thread. Open one to see its changes and questions."
         } else if waiting > 0 && !open {
             "A question waits for you. Show panels  ⌘⌥B."
         } else if changed > 0 && !open {
@@ -204,13 +209,15 @@ impl Kagan {
             role: Role::Button,
             name,
             value: Some(value),
-            disabled: self.in_settings() || nothing,
+            disabled,
             selected: Some(open),
             focus: Some(self.right.toggle_focus.clone()),
             hint: Some(tip.into()),
         };
         let ink = if open {
             cx.theme().foreground
+        } else if disabled {
+            crate::design::disabled_ink(cx)
         } else {
             super::header::ink(&self.right.toggle_focus, window, cx)
         };
@@ -221,6 +228,7 @@ impl Kagan {
             .accessibility_label("Panels")
             .tooltip(tip)
             .selected(open)
+            .disabled(disabled)
             .text_color(ink)
             .track_focus(&self.right.toggle_focus)
             .on_click(cx.listener(|_, _: &gpui_kit::ClickEvent, window, cx| {
@@ -411,7 +419,7 @@ impl Kagan {
 }
 
 /// The lifted page: `bg` over the sky, the one radius, a hairline edge, and the work alone.
-pub(super) fn page_frame(header: Option<AnyElement>, work: AnyElement, cx: &App) -> AnyElement {
+pub(super) fn page_frame(header: AnyElement, work: AnyElement, cx: &App) -> AnyElement {
     div()
         .id("page")
         .ui_container()
@@ -437,7 +445,7 @@ pub(super) fn page_frame(header: Option<AnyElement>, work: AnyElement, cx: &App)
                     v_flex()
                         .size_full()
                         .min_h_0()
-                        .children(header)
+                        .child(header)
                         .child(div().flex_1().min_h_0().min_w_0().child(work)),
                 )
                 // A rounded clip hides the scene's quads from a screenshot; four masks carve

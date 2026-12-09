@@ -522,10 +522,6 @@ fn f6_lands_on_the_page_header_in_a_terminal_thread(cx: &mut TestAppContext) {
         Some(true),
         "F6 from the terminal did not land on the header's Stop"
     );
-    assert!(
-        shows(cx, window, "header-actions"),
-        "the header's actions did not come with its focus"
-    );
 }
 
 #[gpui_kit::test]
