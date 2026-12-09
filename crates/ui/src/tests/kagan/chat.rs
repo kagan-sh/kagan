@@ -2689,6 +2689,51 @@ fn escape_closes_the_ledger_back_to_the_meridian(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn tab_to_the_meridian_draws_its_ledger(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
+    // A window that is not active dispatches no focus path, so the test activates it first.
+    cx.update_window(window, |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+    click(cx, window, "chat-prompt");
+    wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
+    press_key(cx, window, "shift-tab");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "chat-meridian") == Some(true)
+    });
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+}
+
+#[gpui_kit::test]
+fn a_click_away_closes_a_keys_opened_ledger(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
+    click(cx, window, "chat-meridian");
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "chat-ledger-search") == Some(true)
+    });
+    click(cx, window, "chat-message-49");
+    wait_until(cx, |cx| !shows(cx, window, "chat-ledger"));
+}
+
+#[gpui_kit::test]
+fn tab_away_closes_a_keys_opened_ledger(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
+    click(cx, window, "chat-meridian");
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "chat-ledger-search") == Some(true)
+    });
+    press_key(cx, window, "tab");
+    wait_until(cx, |cx| !shows(cx, window, "chat-ledger"));
+}
+
+#[gpui_kit::test]
 fn pointer_leaving_closes_a_hover_opened_ledger(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
@@ -2923,6 +2968,7 @@ fn a_tick_and_its_target_leave_the_thumb_alone(cx: &mut TestAppContext) {
     let transcript = bounds_of(cx, window, "chat-transcript");
     let tick = bounds_of(cx, window, "chat-meridian-tick-1");
     let band = bounds_of(cx, window, "chat-meridian");
+    let line = bounds_of(cx, window, "chat-meridian-line");
     let bar = bounds_of(cx, window, "chat-meridian-in-view");
     // The kit's thumb keeps the 12 points nearest the panel edge, so no tick may paint over the
     // thumb's own lane; the tick is 9 points clear of it, the aim band 8.
@@ -2942,6 +2988,14 @@ fn a_tick_and_its_target_leave_the_thumb_alone(cx: &mut TestAppContext) {
     assert!(
         bar.right() <= transcript.right() - gpui_kit::px(12.),
         "the in-view bar runs into the thumb's lane: {bar:?}"
+    );
+    assert!(
+        bar.left() <= line.left() && bar.right() >= line.right(),
+        "the in-view bar does not cover the line: {bar:?} {line:?}"
+    );
+    assert!(
+        (bar.center().x - line.center().x).abs() < gpui_kit::px(0.5),
+        "the in-view bar is not centred on the line: {bar:?} {line:?}"
     );
 }
 

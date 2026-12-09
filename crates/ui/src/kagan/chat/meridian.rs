@@ -44,8 +44,6 @@ pub(super) struct Meridian {
     timer: Option<Task<()>>,
     scroll: ScrollHandle,
     focus_watch: Option<Subscription>,
-    blur_watch: Option<Subscription>,
-    search_blur_watch: Option<Subscription>,
     keys_watch: Option<Subscription>,
     search_watch: Option<Subscription>,
 }
@@ -70,8 +68,6 @@ pub(super) fn new(window: &mut Window, cx: &mut Context<ChatView>) -> Meridian {
         timer: None,
         scroll: ScrollHandle::new(),
         focus_watch: None,
-        blur_watch: None,
-        search_blur_watch: None,
         keys_watch: None,
         search_watch: None,
     }
@@ -84,38 +80,51 @@ impl Meridian {
         self
     }
 
-    // Focus draws the ledger, so a Tab to the meridian is also a door to the list.
+    // Focus draws the ledger. The window reports no blur to a listener while it is inactive, so
+    // a Tab or a press elsewhere is what closes one, not `on_blur`.
     fn watch(&mut self, window: &mut Window, cx: &mut Context<ChatView>) {
         let focus = self.focus.clone();
-        let opened = cx.on_focus(&focus, window, |view, _, cx| view.meridian_focused(cx));
-        let closed = cx.on_blur(&focus, window, |view, window, cx| {
-            view.meridian_blurred(window, cx);
-        });
-        let search = self.search.read(cx).focus_handle(cx);
-        let left = cx.on_blur(&search, window, |view, window, cx| {
-            view.ledger_blurred(window, cx);
+        let opened = cx.on_focus(&focus, window, |_view, window, cx| {
+            // The focus event fires inside the frame that moved the keyboard; a notify here would
+            // be cleared with that frame, so the ledger opens in a frame of its own.
+            cx.defer_in(window, |view, window, cx| {
+                if window.focused(cx) == Some(view.meridian.focus.clone()) {
+                    view.meridian_focused(cx);
+                }
+            });
         });
         // The kit's field binds Up and Down for its caret, and bindings run before an element's
         // key listener. An interceptor is the one door that sees the key first: while the ledger
-        // is open on its field, the arrows and Enter belong to the list.
+        // is open on its field, the arrows and Enter belong to the list, and Tab closes it.
         let view = cx.weak_entity();
         let keys = cx.intercept_keystrokes(move |event, window, cx| {
             let key = event.keystroke.key.as_str();
-            if !matches!(key, "up" | "down" | "enter" | "escape") {
+            if !matches!(key, "up" | "down" | "enter" | "escape" | "tab") {
                 return;
             }
-            let holding = view
+            let (open, on_meridian, on_field) = view
                 .read_with(cx, |view, cx| {
-                    view.meridian.open.is_some()
-                        && view
-                            .meridian
+                    (
+                        view.meridian.open.is_some(),
+                        view.meridian.focus.is_focused(window),
+                        view.meridian
                             .search
                             .read(cx)
                             .focus_handle(cx)
-                            .is_focused(window)
+                            .is_focused(window),
+                    )
                 })
-                .unwrap_or(false);
-            if !holding {
+                .unwrap_or((false, false, false));
+            if !open {
+                return;
+            }
+            if key == "tab" {
+                if on_meridian || on_field {
+                    _ = view.update(cx, |view, cx| view.meridian_close(window, cx));
+                }
+                return;
+            }
+            if !on_field {
                 return;
             }
             cx.stop_propagation();
@@ -132,8 +141,6 @@ impl Meridian {
             }
         });
         self.focus_watch = Some(opened);
-        self.blur_watch = Some(closed);
-        self.search_blur_watch = Some(left);
         self.keys_watch = Some(keys);
         self.search_watch = Some(typed);
     }
@@ -153,25 +160,6 @@ impl ChatView {
             self.meridian_reveal(cx);
             cx.notify();
         }
-    }
-
-    // A blur closes a ledger nobody holds. Focus that went to the ledger's field keeps it.
-    pub(super) fn meridian_blurred(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let search = self.meridian.search.read(cx).focus_handle(cx);
-        if window.focused(cx) == Some(search) {
-            return;
-        }
-        self.meridian_close(window, cx);
-    }
-
-    pub(super) fn ledger_blurred(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.meridian.open.is_none() {
-            return;
-        }
-        if window.focused(cx) == Some(self.meridian.focus.clone()) {
-            return;
-        }
-        self.meridian_close(window, cx);
     }
 
     // Enter or Down on the meridian: the ledger takes the keyboard on the message in view.
@@ -304,6 +292,25 @@ impl ChatView {
         cx.notify();
     }
 
+    // A press outside the margin closes the ledger it opened.
+    pub(super) fn meridian_pressed(
+        &mut self,
+        position: Point<Pixels>,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        eprintln!(
+            "PRESSED {position:?} bounds {:?} open {}",
+            bounds,
+            self.meridian.open.is_some()
+        );
+        if self.meridian.open.is_some() && !over_ledger(self, position, bounds, cx) {
+            eprintln!("CLOSING");
+            self.meridian_close(window, cx);
+        }
+    }
+
     // The pointer crossed the margin, or left it. Geometry is the container's right edge.
     pub(super) fn meridian_hover(
         &mut self,
@@ -409,12 +416,12 @@ fn visible<'a>(chat: &'a ChatView, query: &str) -> Vec<(usize, &'a MessageMark)>
 // The ledger's card once, for its own paint and for the pointer's hit test: its right edge is a
 // gap left of the aim band, and its height is the list it holds rather than the room it may take.
 #[derive(Clone, Copy)]
-pub(super) struct Card {
-    pub(super) width: f32,
-    pub(super) right: f32,
-    pub(super) top: f32,
-    pub(super) height: f32,
-    pub(super) list: f32,
+struct Card {
+    width: f32,
+    right: f32,
+    top: f32,
+    height: f32,
+    list: f32,
 }
 
 fn card_box(chat: &ChatView, height: f32, cx: &App) -> Card {
@@ -437,6 +444,22 @@ fn card_box(chat: &ChatView, height: f32, cx: &App) -> Card {
 
 // The person's messages at their row's share of the transcript, merged where the marks would
 // touch: the line holds at most one mark per 8 points, however long the thread.
+// The aim band and the ledger's card: a press on either leaves the ledger open.
+fn over_ledger(chat: &ChatView, position: Point<Pixels>, bounds: Bounds<Pixels>, cx: &App) -> bool {
+    let right = bounds.right();
+    let band_left = right - px(fixed::MERIDIAN_AIM + fixed::MERIDIAN_BAND);
+    if position.x >= band_left && position.x <= right - px(fixed::MERIDIAN_AIM) {
+        return true;
+    }
+    let card = card_box(chat, bounds.size.height.as_f32(), cx);
+    let card_left = right - px(card.right + card.width);
+    let card_top = bounds.origin.y + px(card.top);
+    position.x >= card_left
+        && position.x <= right - px(card.right)
+        && position.y >= card_top
+        && position.y <= card_top + px(card.height)
+}
+
 fn plot<'a>(marks: &'a [MessageMark], rows: usize, span: f32) -> Vec<Plot<'a>> {
     let mut plots: Vec<Plot<'a>> = Vec::new();
     for mark in marks.iter().filter(|mark| mark.role == Role::User) {

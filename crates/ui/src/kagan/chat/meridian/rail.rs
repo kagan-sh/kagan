@@ -4,8 +4,9 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     AnyElement, App, Bounds, Context, ElementId, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, MouseMoveEvent, ParentElement as _, Pixels, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div, px,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _, Pixels,
+    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div,
+    px,
 };
 
 use super::super::part::MessageMark;
@@ -172,7 +173,9 @@ fn bar(
         .ui_observe_as(Facts::label("Message in view", "in view"))
         .absolute()
         .top(px(top))
-        .right(px(fixed::MERIDIAN_INSET - fixed::MERIDIAN_BAR / 2.))
+        .right(px(
+            fixed::MERIDIAN_INSET - (fixed::MERIDIAN_BAR - fixed::HAIRLINE) / 2.
+        ))
         .h(px(fixed::GAP_TIGHT))
         .w(px(fixed::MERIDIAN_BAR))
         .rounded(px(fixed::GAP_TIGHT / 2.))
@@ -192,6 +195,14 @@ pub(super) fn pointer(weak: &WeakEntity<ChatView>) -> AnyElement {
                 if phase.bubble() {
                     _ = moved.update(cx, |view, cx| {
                         view.meridian_hover(event.position, bounds, window, cx);
+                    });
+                }
+            });
+            let pressed = pointer.clone();
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                if phase.bubble() && event.button == MouseButton::Left {
+                    _ = pressed.update(cx, |view, cx| {
+                        view.meridian_pressed(event.position, bounds, window, cx);
                     });
                 }
             });
