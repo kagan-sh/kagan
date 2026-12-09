@@ -212,7 +212,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     bind("About", "kagan::About", "", "About kagan", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind("ShowAll", "kagan::ShowAll", "", "Show all", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind("CheckForUpdates", "kagan::CheckForUpdates", "", "Check for updates", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
-    bind("NewTheme", "kagan::NewTheme", "", "New theme…", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
+    bind("NewTheme", "kagan::NewTheme", "", "Copy theme…", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
     bind("OpenThemes", "kagan::OpenThemes", "", "Open themes folder", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
 ];
 

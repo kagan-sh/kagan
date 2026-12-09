@@ -145,21 +145,24 @@ pub(super) fn choice_item(id: String, label: String, selected: bool) -> PopupMen
 }
 
 pub(super) fn choice_trigger(
+    focus: &FocusHandle,
     id: &str,
     shown: String,
     menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
 ) -> AnyElement {
-    choice(id, shown, menu)
+    choice(id, shown, focus, menu)
 }
 
 fn choice(
     id: &str,
     shown: String,
+    focus: &FocusHandle,
     menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
 ) -> AnyElement {
     control(
         id.to_owned(),
         Facts {
+            focus: Some(focus.clone()),
             value: Some(shown.clone().into()),
             ..Facts::button(shown.clone())
         },
@@ -169,6 +172,7 @@ fn choice(
             .h(px(CONTROL_HEIGHT))
             .label(shown)
             .dropdown_caret(true)
+            .track_focus(focus)
             .dropdown_menu(menu),
     )
     .into_any_element()

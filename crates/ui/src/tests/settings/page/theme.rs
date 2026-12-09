@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, ElementId, Pixels, Point, TestAppContext, point, px,
+    AnyWindowHandle, AppContext as _, ElementId, Pixels, Point, TestAppContext, point, px, size,
 };
 use kg_domain::{Color, Op, OpResult, PluginId, PluginOp, ThemeFile, ThemeOp};
 use serde_json::json;
@@ -66,7 +66,7 @@ fn the_theme_doors_sit_on_the_title_line(cx: &mut TestAppContext) {
     let y = |b: &gpui_kit::Bounds<gpui_kit::Pixels>| f32::from(b.origin.y);
     assert!(
         (y(&new) - y(&title)).abs() < 8.,
-        "New theme sits on the title line"
+        "Copy theme sits on the title line"
     );
     assert!((y(&folder) - y(&new)).abs() < 0.5);
     assert!(
@@ -114,6 +114,46 @@ fn a_long_theme_name_keeps_one_line_inside_its_tile(cx: &mut TestAppContext) {
             .unwrap_or_default()
             .contains(name),
         "the whole name stays in the accessible name"
+    );
+}
+
+// A name at the documented 64 characters shrinks the copy door's label; it never pushes the
+// folder door past the row.
+#[gpui_kit::test]
+fn a_long_theme_name_leaves_the_folder_door_on_screen(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let path = data.path().join("themes");
+    std::fs::create_dir_all(&path).unwrap();
+    let name = "Twilight Engraving of the Long Northern Winter Sky Before Dawn X";
+    assert_eq!(name.chars().count(), 64);
+    std::fs::write(
+        path.join("long.json"),
+        TIDE.replace("\"Tide\"", &format!("\"{name}\"")),
+    )
+    .unwrap();
+    cx.executor().advance_clock(Duration::from_millis(500));
+    cx.run_until_parked();
+    set_theme(cx, "long");
+    cx.simulate_window_resize(window, size(px(1120.), px(721.)));
+    cx.run_until_parked();
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-appearance");
+    let row = bounds_of(cx, window, "setting-row-theme");
+    let copy = bounds_of(cx, window, "theme-new");
+    let folder = bounds_of(cx, window, "theme-folder");
+    assert_eq!(label(cx, window, "theme-new"), format!("Copy {name}"));
+    assert!(
+        shows(cx, window, "theme-folder"),
+        "the folder door is drawn"
+    );
+    assert!(
+        f32::from(copy.origin.x + copy.size.width) <= f32::from(folder.origin.x),
+        "the copy door was not bounded, so it covers the folder door"
+    );
+    assert!(
+        f32::from(folder.origin.x + folder.size.width)
+            <= f32::from(row.origin.x + row.size.width) + 1.,
+        "the folder door ran past the row"
     );
 }
 

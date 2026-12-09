@@ -63,7 +63,7 @@ it, and Ctrl alone goes to the terminal program except the few chords the window
 | Not set | Not set | About kagan | The window |
 | Not set | Not set | Show all | The window |
 | Not set | Not set | Check for updates | The window |
-| Not set | Not set | New theme… | The window |
+| Not set | Not set | Copy theme… | The window |
 | Not set | Not set | Open themes folder | The window |
 
 ## Thread keys

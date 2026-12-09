@@ -280,17 +280,20 @@ fn plugin_row(
             let (note, control) = string_control(title, &scope, &field, cx);
             (title, note, control)
         }
-        Setting::Select { title, options, .. } => (
-            title,
-            fault,
-            select_control(&weak, id, key, &scope, options, value),
-        ),
+        Setting::Select { title, options, .. } => {
+            let focus = crate::kagan::tab_stop(window, cx, format!("setting-select-{scope}-focus"));
+            (
+                title,
+                fault,
+                select_control(&weak, id, key, &scope, options, value, &focus),
+            )
+        }
         Setting::Folder { title } => {
             let shown = value.as_str().unwrap_or("Not chosen").to_owned();
             (
                 title,
                 fault,
-                folder_control(&weak, &scope, id, key, shown, cx),
+                folder_control(&weak, &scope, id, key, shown, window, cx),
             )
         }
         Setting::Project { title } => {

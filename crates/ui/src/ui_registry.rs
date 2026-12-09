@@ -190,14 +190,6 @@ pub(crate) fn focused_bounds(window: &Window, cx: &App) -> Option<Bounds<Pixels>
     elements
         .iter()
         .find(|element| element.focus.as_ref() == Some(&focused))
-        .or_else(|| {
-            elements.iter().find(|element| {
-                element
-                    .focus
-                    .as_ref()
-                    .is_some_and(|handle| handle.contains(&focused, window))
-            })
-        })
         .map(|element| element.bounds)
 }
 

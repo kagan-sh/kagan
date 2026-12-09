@@ -216,34 +216,47 @@ pub(super) fn theme_actions(window: &mut Window, cx: &mut App) -> AnyElement {
     // The action writes a copy at once, so its label says Copy and names the theme it copies.
     let copy = format!("Copy {}", crate::theme::theme_summary(cx).0);
     h_flex()
+        .min_w_0()
         .gap_1()
         .justify_end()
-        .child(super::super::controls::reported(
-            "theme-new",
-            Facts {
-                focus: Some(new_focus.clone()),
-                ..Facts::button(copy.clone())
-            },
-            Button::new("button-theme-new")
-                .small()
-                .outline()
-                .label(copy)
-                .track_focus(&new_focus)
-                .on_click(super::super::controls::dispatch(super::super::NewTheme)),
-        ))
-        .child(super::super::controls::reported(
-            "theme-folder",
-            Facts {
-                focus: Some(folder_focus.clone()),
-                ..Facts::button("Open themes folder")
-            },
-            Button::new("button-theme-folder")
-                .small()
-                .outline()
-                .label("Open themes folder")
-                .track_focus(&folder_focus)
-                .on_click(super::super::controls::dispatch(super::super::OpenThemes)),
-        ))
+        // The copy's label shrinks and ellipsizes, with the whole sentence in its tooltip, so a
+        // long theme name never pushes the folder door past the row.
+        .child(
+            super::super::controls::reported(
+                "theme-new",
+                Facts {
+                    focus: Some(new_focus.clone()),
+                    ..Facts::button(copy.clone())
+                },
+                Button::new("button-theme-new")
+                    .small()
+                    .outline()
+                    .label(copy.clone())
+                    .tooltip(copy)
+                    .min_w_0()
+                    .flex_shrink(1.)
+                    .track_focus(&new_focus)
+                    .on_click(super::super::controls::dispatch(super::super::NewTheme)),
+            )
+            .min_w_0()
+            .flex_shrink(1.),
+        )
+        .child(
+            super::super::controls::reported(
+                "theme-folder",
+                Facts {
+                    focus: Some(folder_focus.clone()),
+                    ..Facts::button("Open themes folder")
+                },
+                Button::new("button-theme-folder")
+                    .small()
+                    .outline()
+                    .label("Open themes folder")
+                    .track_focus(&folder_focus)
+                    .on_click(super::super::controls::dispatch(super::super::OpenThemes)),
+            )
+            .flex_shrink_0(),
+        )
         .into_any_element()
 }
 

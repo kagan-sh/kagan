@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 
 use serde_json::json;
 
@@ -62,10 +62,10 @@ fn a_settings_shortcut_names_the_page_that_draws_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     click(cx, window, "settings-gear");
     tab_to(cx, window, "settings-search");
-    cx.simulate_input(window, "new theme");
+    cx.simulate_input(window, "copy theme");
     cx.run_until_parked();
     let result = "settings-result-appearance-0";
-    assert_eq!(label(cx, window, result), "New theme…");
+    assert_eq!(label(cx, window, result), "Copy theme…");
     assert!(
         shows(cx, window, "setting-row-theme"),
         "the preview shows Appearance"
@@ -485,6 +485,33 @@ fn tabbing_to_a_control_below_the_fold_brings_it_into_view(cx: &mut TestAppConte
     assert!(
         shows(cx, window, "delete-archived-days"),
         "Tab landed on a control below the fold without scrolling to it"
+    );
+}
+
+// C-1: a plugin page's Select and Choose… report their own focus, so the reveal sees them.
+#[gpui_kit::test]
+fn tabbing_to_a_plugin_select_and_choose_brings_them_into_view(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
+    cx.run_until_parked();
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-plugin-dev.test.prefs");
+    cx.simulate_window_resize(window, size(px(640.), px(220.)));
+    cx.run_until_parked();
+    let select = "setting-select-dev.test.prefs/tier";
+    let choose = "choose-dev.test.prefs/folder";
+    assert!(
+        !shows(cx, window, select),
+        "the select is already on screen, so this test proves nothing"
+    );
+    tab_to(cx, window, select);
+    assert!(
+        shows(cx, window, select),
+        "Tab landed on the plugin's select below the fold without scrolling to it"
+    );
+    tab_to(cx, window, choose);
+    assert!(
+        shows(cx, window, choose),
+        "Tab landed on the plugin's Choose… below the fold without scrolling to it"
     );
 }
 

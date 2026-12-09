@@ -79,7 +79,7 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
     );
     let mut installed = installed::group(kagan, window, cx);
     installed.title = "Installed".into();
-    let slots = Slot::ALL.map(|slot| super::slots::row(kagan, slot, cx));
+    let slots = Slot::ALL.map(|slot| super::slots::row(kagan, slot, window, cx));
     out.push(within(installed, Category::Installed));
     // The disclosure is the last row of the card above, so the machinery it opens sits next.
     if kagan.settings.advanced {
