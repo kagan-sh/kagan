@@ -1,0 +1,26 @@
+# Maintainer: Paco Navarrete <paco.j.navarrete@gmail.com>
+
+pkgname=kagan-bin
+pkgver=__PKGVER__
+pkgrel=1
+pkgdesc='Desktop app for coding with agents'
+arch=('x86_64' 'aarch64')
+url='https://kagan.sh/'
+license=('Apache-2.0')
+depends=('webkit2gtk-4.1' 'libxkbcommon-x11' 'hicolor-icon-theme')
+provides=('kagan')
+conflicts=('kagan' 'kagan-appimage')
+options=('!strip' '!debug')
+source_x86_64=("kagan-$pkgver-amd64.deb::https://github.com/kagan-sh/kagan/releases/download/v$pkgver/kagan_${pkgver}_amd64.deb")
+source_aarch64=("kagan-$pkgver-arm64.deb::https://github.com/kagan-sh/kagan/releases/download/v$pkgver/kagan_${pkgver}_arm64.deb")
+sha256sums_x86_64=('__SHA_DEB_X86_64__')
+sha256sums_aarch64=('__SHA_DEB_AARCH64__')
+
+package() {
+  case "$CARCH" in
+    x86_64) local debarch=amd64 ;;
+    aarch64) local debarch=arm64 ;;
+  esac
+  bsdtar -xOf "$srcdir/kagan-${pkgver}-${debarch}.deb" data.tar.gz \
+    | bsdtar -xf - -C "$pkgdir"
+}

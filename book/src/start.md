@@ -43,6 +43,7 @@ The app needs WebKitGTK 4.1 and `libxkbcommon-x11.so.0` (`libwebkit2gtk-4.1-0` a
 1. Download the file for your architecture from [Releases](https://github.com/kagan-sh/kagan/releases). The names look like `kagan_<version>_amd64.deb`, `kagan_<version>_arm64.deb`, `kagan_<version>_x86_64.AppImage`, and `kagan_<version>_aarch64.AppImage`.
 2. For a `.deb`, install that file. The package name is `kagan`. For example: `sudo apt install ./kagan_<version>_amd64.deb`.
 3. For an AppImage, mark it executable and open it. For example: `chmod +x kagan_<version>_x86_64.AppImage`, then run that file.
+4. On Arch, install `kagan-bin` from the AUR with your helper. `kagan-appimage` installs the AppImage's contents, and `kagan` builds from source.
 
 ### Build from source
 

@@ -609,3 +609,42 @@ jobs:
           chmod 600 "$key"
           GIT_SSH_COMMAND="ssh -i $(printf '%q' "$key") -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$(printf '%q' "$known")" \
             git push git@github.com:kagan-sh/homebrew-tap.git HEAD:main
+
+  aur:
+    needs: [tag, publish]
+    if: needs.tag.outputs.prerelease != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    # makepkg regenerates .SRCINFO, and the AUR refuses a push without it.
+    container: archlinux:base-devel
+    steps:
+      - name: Install git for the checkout
+        run: pacman -Syu --noconfirm --needed git openssh curl shadow
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish the packages
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.tag.outputs.tag }}
+          VERSION: ${{ needs.tag.outputs.version }}
+        run: |
+          set -eu
+          if [ -z "$AUR_SSH_KEY" ]; then
+            echo "::error::AUR_SSH_KEY is unset; a release needs a key the AUR account accepts" >&2
+            exit 1
+          fi
+          useradd -m -s /bin/bash builder
+          install -d -m 700 -o builder /home/builder/.ssh
+          printf '%s\n' "$AUR_SSH_KEY" > /home/builder/.ssh/id_ed25519
+          chmod 600 /home/builder/.ssh/id_ed25519
+          # The AUR's ed25519 host key, from ssh-keyscan on 2026-12-09.
+          printf 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN\n' \
+            > /home/builder/.ssh/known_hosts
+          chown -R builder:builder /home/builder/.ssh
+          # makepkg refuses to run as root, and the AUR account's key belongs to
+          # builder; AUR_BASE is left unset so the script pushes to aur.archlinux.org.
+          su - builder -c "GIT_SSH_COMMAND='ssh -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15' GH_REPO='$GH_REPO' TAG='$TAG' VERSION='$VERSION' '$GITHUB_WORKSPACE/packaging/aur/publish.sh'"
