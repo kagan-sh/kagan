@@ -18,8 +18,9 @@ use super::{
     run_shell, scroll_form_to_end, selected_of, set_program, setup, shell, shown, shows,
     start_plugin, thread_status, wait_until,
 };
+use crate::tests::app::picker::open_programs;
 #[cfg(unix)]
-use crate::tests::app::picker::{fixture_programs, open_programs, start_in_plain_folder};
+use crate::tests::app::picker::{fixture_programs, start_in_plain_folder};
 
 #[gpui_kit::test]
 fn stop_ends_the_program(cx: &mut TestAppContext) {

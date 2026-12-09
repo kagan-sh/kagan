@@ -305,6 +305,7 @@ fn a_row_that_holds_every_seal_ends_in_all_programs(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "program-row"));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_form_with_no_agents_still_offers_the_shell(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
