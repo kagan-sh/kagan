@@ -112,6 +112,71 @@ fn focus_sidebar_from_hidden_sidebar_selects_the_thread_row(cx: &mut TestAppCont
     });
 }
 
+// C26, checked against the code: the popup's own cursor moves with the arrows, Enter runs the
+// highlighted row, and Enter with nothing highlighted runs nothing.
+#[gpui_kit::test]
+fn the_thread_menu_cursor_moves_with_the_arrows(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("ThreadActions"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "popup-menu"));
+    press_key(cx, window, "enter");
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "popup-menu"),
+        "Enter ran a row no arrow had reached"
+    );
+    assert!(!thread_record(cx, &id).pinned);
+    assert!(thread_record(cx, &id).archived_at.is_none());
+    press_key(cx, window, "down");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| thread_record(cx, &id).pinned);
+}
+
+// Q3-5: Shift+F10 is listed in the shortcut sheet, so the focused thread row answers it with the
+// same menu its `...` opens.
+#[gpui_kit::test]
+fn shift_f10_opens_the_menu_of_the_focused_thread_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    press_key(cx, window, "shift-f10");
+    cx.run_until_parked();
+    assert!(shows(cx, window, "popup-menu"), "Shift+F10 drew no menu");
+    cx.simulate_keystrokes(window, "down enter");
+    wait_until(cx, |cx| thread_record(cx, &id).pinned);
+}
+
+// C34: every icon in the foot's row is one Tab stop, Automations included.
+#[gpui_kit::test]
+fn tab_walks_from_skills_to_the_automations_icon(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    for _ in 0..40 {
+        if focused_of(cx, window, "skills-rail") == Some(true) {
+            break;
+        }
+        press_key(cx, window, "tab");
+        cx.run_until_parked();
+    }
+    assert_eq!(focused_of(cx, window, "skills-rail"), Some(true));
+    press_key(cx, window, "tab");
+    cx.run_until_parked();
+    assert_eq!(
+        focused_of(cx, window, "automations-rail"),
+        Some(true),
+        "Tab skipped the Automations icon"
+    );
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "automations-title"));
+    cx.simulate_keystrokes(window, "escape");
+}
+
 #[gpui_kit::test]
 fn space_on_the_project_selects_it_and_opens_nothing(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);

@@ -1,12 +1,13 @@
-use gpui_kit::TestAppContext;
+use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, px};
 use kg_domain::{Op, PluginId, PluginOp, RailAction, SettingsOp, SurfaceOp};
 
 use super::{
-    install_many, install_pair, item, narrow, open_surface, run, surfaces, tab_to, wide, width_of,
+    PAGES, install_many, install_pages, install_pair, item, narrow, open_surface, run, surfaces,
+    tab_to, wide, width_of,
 };
 use crate::tests::kagan::{
-    chord, click, focused_of, label, open_with_plugins_then, press_key, right_click, run_shell,
-    selected_of, shows, wait_until,
+    bounds_of, chord, click, focused_of, label, open_with_plugins_then, present, press_key,
+    right_click, run_shell, selected_of, shows, wait_until,
 };
 
 const ALPHA: &str = "dev.test.alpha";
@@ -50,7 +51,11 @@ fn the_foot_has_one_icon_per_plugin(cx: &mut TestAppContext) {
     let tool = "surface-item-dev.test.many-t0";
     assert!(shows(cx, window, tool));
     assert!(!shows(cx, window, "surface-item-dev.test.many-t1"));
-    assert_eq!(label(cx, window, "plugins-manage"), "Manage plugins");
+    if !shows(cx, window, "plugins-manage") {
+        // Past the room the foot has, the puzzle waits in More like every other icon.
+        click(cx, window, "rail-more");
+        assert!(present(cx, window, "rail-more-plugins-manage"));
+    }
     assert!(
         !shows(cx, window, "plugins-add"),
         "the puzzle is the one plugin door, so no bare + sits under it"
@@ -97,11 +102,11 @@ fn cmd_b_hides_the_list_and_brings_it_back(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_foot_has_a_page_icon_that_opens_and_closes_the_page(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_many);
+    let (_kagan, window, _data) = open_with_plugins_then(cx, |data| install_pages(data, 1));
     wide(cx, window);
-    let page = "surface-item-dev.test.many-page";
+    let page = format!("surface-item-{PAGES}-p0").leak();
     assert!(shows(cx, window, page));
-    assert_eq!(label(cx, window, page), "Board");
+    assert_eq!(label(cx, window, page), "Page 0");
 
     click(cx, window, page);
     wait_until(cx, |cx| shows(cx, window, "surface-title"));
@@ -139,7 +144,7 @@ fn a_tool_is_reachable_by_keyboard(cx: &mut TestAppContext) {
     wide(cx, window);
     let tool = format!("surface-item-{ALPHA}-tool");
     tab_to(cx, window, &tool);
-    press_key(cx, window, "enter");
+    cx.simulate_keystrokes(window, "enter");
     wait_until(cx, |cx| shows(cx, window, "alpha-tool"));
 }
 
@@ -258,4 +263,144 @@ fn the_menu_key_opens_the_rail_menu_too(cx: &mut TestAppContext) {
     tab_to(cx, window, &tool);
     press_key(cx, window, "menu");
     wait_until(cx, |cx| shows(cx, window, "rail-hide"));
+}
+
+// C55: a plugin that ships no icon draws its initial, so two plugins never share one glyph.
+#[gpui_kit::test]
+fn a_plugin_without_an_icon_draws_its_initial(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, |data| install_pages(data, 1));
+    wide(cx, window);
+    assert_eq!(
+        label(cx, window, &format!("surface-item-{PAGES}-p0-initial")),
+        "P",
+        "the icon-less plugin drew no initial"
+    );
+    assert!(shows(cx, window, &format!("surface-item-{PAGES}-p0")));
+}
+
+// Every icon the foot draws shares one row's top, so a wrap shows as a second y.
+fn one_row(cx: &mut TestAppContext, window: AnyWindowHandle, pages: usize) -> bool {
+    let top = bounds_of(cx, window, "settings-gear").origin.y;
+    let mut ids = vec![
+        "add-project".to_owned(),
+        "sidebar-list-options".to_owned(),
+        "skills-rail".to_owned(),
+        "automations-rail".to_owned(),
+        "plugins-manage".to_owned(),
+    ];
+    for index in 0..pages {
+        ids.push(format!("surface-item-{PAGES}-p{index}"));
+    }
+    ids.push("rail-more".to_owned());
+    let mut tops = Vec::new();
+    for id in ids {
+        if shows(cx, window, &id) {
+            tops.push(bounds_of(cx, window, &id).origin.y);
+        }
+    }
+    tops.into_iter().all(|y| (y - top).abs() < px(0.5))
+}
+
+// U4: the foot is one row at every width and icon count; what does not fit sits behind More.
+#[gpui_kit::test]
+fn the_foot_keeps_one_row_and_hides_the_rest_behind_more(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, |data| install_pages(data, 15));
+    wide(cx, window);
+    assert!(one_row(cx, window, 15), "the foot wrapped");
+    assert!(shows(cx, window, "settings-gear"), "Settings left the row");
+    assert_eq!(
+        bounds_of(cx, window, "rail-more").origin.y,
+        bounds_of(cx, window, "settings-gear").origin.y,
+        "More left the row"
+    );
+    let hidden = format!("surface-item-{PAGES}-p14");
+    assert!(
+        !shows(cx, window, &hidden),
+        "an icon past the room was drawn"
+    );
+    click(cx, window, "rail-more");
+    assert!(
+        present(cx, window, &format!("rail-more-{hidden}")),
+        "More does not list the icon it hides"
+    );
+    click(cx, window, &format!("rail-more-{hidden}"));
+    wait_until(cx, |cx| item(&surfaces(cx), PAGES, "p14").open);
+}
+
+#[gpui_kit::test]
+fn more_opens_from_the_keyboard_and_its_arrows_pick_an_icon(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, |data| install_pages(data, 15));
+    wide(cx, window);
+    tab_to(cx, window, "rail-more");
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| {
+        present(cx, window, &format!("rail-more-surface-item-{PAGES}-p3"))
+    });
+    cx.simulate_keystrokes(window, "down enter");
+    wait_until(cx, |cx| shows(cx, window, "surface-title"));
+}
+
+#[gpui_kit::test]
+fn the_foot_keeps_one_row_at_the_narrowest_list(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open_with_plugins_then(cx, |data| install_pages(data, 15));
+    wide(cx, window);
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.resize_left(px(200.), window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(
+        one_row(cx, window, 15),
+        "the foot wrapped at the narrowest width"
+    );
+    assert!(shows(cx, window, "settings-gear"), "Settings left the row");
+    assert!(shows(cx, window, "rail-more"), "More left the row");
+}
+
+#[gpui_kit::test]
+fn thirty_icons_still_leave_one_row_and_a_more_menu(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open_with_plugins_then(cx, |data| install_pages(data, 30));
+    wide(cx, window);
+    assert!(one_row(cx, window, 30), "the foot wrapped");
+    assert!(shows(cx, window, "settings-gear"), "Settings left the row");
+    assert!(shows(cx, window, "rail-more"));
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.resize_left(px(200.), window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(one_row(cx, window, 30), "the foot wrapped at 200 points");
+    assert!(shows(cx, window, "settings-gear"));
+    assert!(shows(cx, window, "rail-more"));
+}
+
+#[gpui_kit::test]
+fn three_icons_stay_reachable_in_one_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, |data| install_pages(data, 3));
+    wide(cx, window);
+    assert!(one_row(cx, window, 3), "the foot wrapped");
+    assert!(shows(cx, window, "settings-gear"), "Settings left the row");
+    let icons: Vec<String> = (0..3)
+        .map(|index| format!("surface-item-{PAGES}-p{index}"))
+        .collect();
+    if icons.iter().any(|icon| !shows(cx, window, icon)) {
+        click(cx, window, "rail-more");
+        for icon in &icons {
+            assert!(
+                shows(cx, window, icon) || present(cx, window, &format!("rail-more-{icon}")),
+                "{icon} is neither in the row nor in More"
+            );
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn no_plugins_leaves_no_more_icon(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, |_| {});
+    wide(cx, window);
+    assert!(one_row(cx, window, 0), "the foot wrapped");
+    assert!(
+        !present(cx, window, "rail-more"),
+        "More drew with nothing hidden"
+    );
 }

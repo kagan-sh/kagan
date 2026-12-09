@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Component;
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::{IconName, h_flex};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem, ShowContextMenu};
+use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
@@ -18,6 +18,7 @@ use crate::kagan::shown::ThreadPick;
 use crate::kagan::{ArchiveThread, CopyThreadId, RenameThread, ThreadActions, TogglePinned};
 
 use crate::kagan::controls::{menu_popup, state_mark, tip};
+use crate::theme::Tone;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -80,16 +81,21 @@ pub(super) fn row_actions<
         this.focus_row(true, window, cx);
     }))
     .when_some(menu, |line, id| {
-        let (archive, pin, rename, copy, move_row, actions) = (
+        let (archive, pin, rename, copy, move_row, actions, context) = (
             id.clone(),
             id.clone(),
             id.clone(),
             id.clone(),
             id.clone(),
             id.clone(),
+            id,
         );
         line.on_action(cx.listener(move |_, _: &ThreadActions, _, cx| {
             cx.emit(Event::ThreadActions(actions.clone()));
+        }))
+        // Shift+F10, the fixed key the shortcut sheet lists, opens the same menu as `...`.
+        .on_action(cx.listener(move |_, _: &ShowContextMenu, _, cx| {
+            cx.emit(Event::ThreadActions(context.clone()));
         }))
         .on_action(cx.listener(move |_, _: &ArchiveThread, _, cx| {
             cx.emit(Event::RowPick(archive.clone(), ThreadPick::Archive));
@@ -326,15 +332,7 @@ pub(super) fn row_marks(
             ..
         } => (
             Some(tone.word().into()),
-            Some(
-                Seal::new(
-                    id.0.clone(),
-                    *tone,
-                    seal_glyph(*agent, *link),
-                    seal_name(*agent, *link),
-                )
-                .build(cx),
-            ),
+            Some(seal(&id.0, *tone, *agent, *link, cx)),
             (*pinned || *muted).then(|| {
                 h_flex()
                     .flex_shrink_0()
@@ -359,6 +357,39 @@ pub(super) fn row_marks(
         ),
         Kind::Project { .. } => (None, None, None),
     }
+}
+
+// A finished turn the person has not opened shows a small check at the seal's corner, and goes
+// when opening the thread marks it read. Idle keeps the plain seal.
+fn seal(
+    id: &str,
+    tone: Tone,
+    agent: Option<(&'static str, &'static str)>,
+    link: kg_domain::Link,
+    cx: &mut App,
+) -> AnyElement {
+    let seal = Seal::new(id, tone, seal_glyph(agent, link), seal_name(agent, link)).build(cx);
+    if tone != Tone::Done {
+        return seal;
+    }
+    let mark = crate::theme::fixed::MARK_SLOT / 2.;
+    div()
+        .relative()
+        .size(px(crate::theme::fixed::MARK_SLOT))
+        .flex_shrink_0()
+        .child(seal)
+        .child(
+            div()
+                .id(ElementId::Name(format!("thread-done-{id}").into()))
+                .absolute()
+                .right(px(-crate::theme::fixed::GAP_TIGHT))
+                .bottom(px(-crate::theme::fixed::GAP_TIGHT))
+                .ui_container()
+                .aria_label("done")
+                .text_color(tone.color(cx))
+                .child(Icon::new(IconName::Check).with_size(px(mark))),
+        )
+        .into_any_element()
 }
 
 fn seal_glyph(agent: Option<(&'static str, &'static str)>, link: kg_domain::Link) -> SealGlyph {

@@ -34,6 +34,12 @@ fn a_thread_marks_busy_then_done_then_idle_once_read(cx: &mut TestAppContext) {
     click(cx, window, &format!("thread-{}", other.0));
     show_panels(cx, window);
     wait_for_mark(cx, window, &mark, "done");
+    // R9: the turn finished while another thread was on screen, so its seal keeps a small done
+    // mark until the person opens it.
+    assert!(
+        shows(cx, window, &format!("thread-done-{}", thread.0)),
+        "a finished turn on an unopened thread drew no done mark"
+    );
     let asking = cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Ask {
@@ -75,6 +81,10 @@ fn a_thread_marks_busy_then_done_then_idle_once_read(cx: &mut TestAppContext) {
     click(cx, window, &format!("ask-submit-{}", question.id.0));
     cx.foreground_executor().block_test(asking).unwrap();
     wait_for_mark(cx, window, &mark, "idle");
+    assert!(
+        !shows(cx, window, &format!("thread-done-{}", thread.0)),
+        "opening the thread kept its done mark"
+    );
 }
 
 #[gpui_kit::test]

@@ -13,7 +13,7 @@ use crate::tests::kagan::{
     add_project, bounds_of, chord, click, drag_to, filled_with, focused_name, focused_of, hover_to,
     label, open, painted, present, press, press_key, release, repo_thread, run_child, run_program,
     run_shell, selected_of, set_preference, show_panels, shown, shows, shows_within, thread_record,
-    value_of, wait_until,
+    value_of, visible_of, wait_until,
 };
 
 fn saved(cx: &mut TestAppContext, key: &str) -> Value {
@@ -1283,11 +1283,10 @@ fn duplicate_names_keep_the_suffix_at_the_minimum_width(cx: &mut TestAppContext)
         let (_beta_x, beta_w) = span(cx, window, &beta_id).expect("beta");
         assert!(alpha_w > 32., "alpha suffix {alpha_w}");
         assert!(beta_w > 32., "beta suffix {beta_w}");
-        let (button_x, _) =
-            span(cx, window, &format!("project-new-{}", alpha.id.0)).expect("new thread");
-        assert!(
-            button_x - (alpha_x + alpha_w) >= 7.,
-            "suffix {alpha_x}+{alpha_w} touches the button at {button_x} (width {width})"
+        assert_eq!(
+            visible_of(cx, window, &format!("project-new-{}", alpha.id.0)),
+            Some(false),
+            "the row's controls take room at rest (width {width})"
         );
         let (row_x, row_w) = span(cx, window, &format!("project-{}", alpha.id.0)).expect("row");
         assert!(
@@ -1659,21 +1658,18 @@ fn new_thread_on_a_focused_project_starts_it_there(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_hidden_zero_width_disclose_is_not_clicked(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let name = ElementId::Name("project-disclose-prj_kagan".into());
-    let result = cx
-        .update_window(window, |_, window, cx| {
-            crate::ui_dispatch::click(window, &name, cx)
-        })
-        .unwrap();
-    assert!(
-        matches!(result, Err(kg_domain::OpError::NotFound(ref message)) if message.contains("is not visible")),
-        "{result:?}"
-    );
+fn the_project_controls_are_hidden_at_rest_and_drawn_on_hover(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
     assert_eq!(
-        cx.update(|cx| screen_read::start_project(kagan.read(cx))),
-        None
+        visible_of(cx, window, "project-disclose-prj_kagan"),
+        Some(false),
+        "the controls are drawn at rest"
+    );
+    hover_row(cx, window, "project-prj_kagan");
+    assert_eq!(
+        visible_of(cx, window, "project-disclose-prj_kagan"),
+        Some(true),
+        "hovering the row did not draw its controls"
     );
 }
 
@@ -1938,6 +1934,7 @@ fn a_selected_project_row_is_one_fill_across_the_row(cx: &mut TestAppContext) {
     use gpui_kit::component::ActiveTheme as _;
     let (_kagan, window, data) = open(cx);
     let (_repo, project) = crate::tests::kagan::committed_repo(cx, data.path());
+    hover_row(cx, window, &format!("project-{}", project.id.0));
     click(cx, window, &format!("project-new-{}", project.id.0));
     wait_until(cx, |cx| shows(cx, window, "program-search"));
     let id = format!("project-{}", project.id.0);
@@ -1955,7 +1952,7 @@ fn a_selected_project_row_is_one_fill_across_the_row(cx: &mut TestAppContext) {
             )
         })
         .unwrap();
-    // The row's hidden controls still lay out at its right end, on the same fill.
+    // The chosen row keeps its controls in view at the row's right end, on the same fill.
     let actions = span(cx, window, &actions_id).expect("the project controls");
     let right = actions.0 + actions.1;
     assert!(right > x + width, "the controls extend past the face");
@@ -1984,6 +1981,89 @@ fn a_selected_project_row_is_one_fill_across_the_row(cx: &mut TestAppContext) {
         })
         .unwrap();
     assert!(covered, "the selected fill ends before the row's controls");
+}
+
+// C76: a project's hover controls take no room until the row shows them, so its name and suffix
+// keep the width they used to reserve, and hovering the row does not re-cut either.
+#[gpui_kit::test]
+fn a_long_project_name_keeps_the_room_its_controls_would_take(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let alpha = data
+        .path()
+        .join("thr_ab12cd34-1/a-project-with-a-long-name");
+    let beta = data.path().join("projects/a-project-with-a-long-name");
+    std::fs::create_dir_all(&alpha).unwrap();
+    std::fs::create_dir_all(&beta).unwrap();
+    let alpha = add_project(cx, &alpha);
+    let _beta = add_project(cx, &beta);
+    cx.run_until_parked();
+    let suffix = format!("project-suffix-{}", alpha.id.0);
+    let (suffix_x, suffix_w) = span(cx, window, &suffix).expect("the suffix");
+    let (list_x, list_w) = span(cx, window, "threads-rows").expect("the list");
+    assert!(
+        suffix_x + suffix_w > list_x + list_w - 24.,
+        "the suffix ends at {} of the list's {}",
+        suffix_x + suffix_w,
+        list_x + list_w
+    );
+    hover_row(cx, window, &format!("project-{}", alpha.id.0));
+    let (_, hovered) = span(cx, window, &suffix).expect("the suffix");
+    assert_eq!(hovered, suffix_w, "hovering the row re-cut its name");
+}
+
+// B: the chosen row keeps its one action in view at rest, and it takes its room from the title,
+// so the pointer arriving does not move anything.
+#[gpui_kit::test]
+fn the_chosen_thread_row_keeps_its_action_in_view_without_moving(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown = run_shell(cx);
+    let other = run_shell(cx);
+    click(cx, window, &format!("thread-{}", shown.0));
+    let action = format!("thread-actions-{}", shown.0);
+    assert_eq!(
+        visible_of(cx, window, &action),
+        Some(true),
+        "the chosen row hid its action"
+    );
+    assert_eq!(
+        visible_of(cx, window, &format!("thread-actions-{}", other.0)),
+        Some(false),
+        "a row at rest drew its action"
+    );
+    let title = format!("thread-{}-title", shown.0);
+    let (title_x, title_w) = span(cx, window, &title).expect("the title");
+    let (action_x, _) = span(cx, window, &action).expect("the action");
+    assert!(
+        title_x + title_w <= action_x + 0.5,
+        "the title runs under its action"
+    );
+    hover_row(cx, window, &format!("thread-{}", shown.0));
+    let (_, hovered) = span(cx, window, &title).expect("the title");
+    assert_eq!(hovered, title_w, "hovering the row moved its title");
+}
+
+// B, on a project: the chosen header keeps its `+` and `...` in view, and they take their room
+// from the name rather than drawing over it.
+#[gpui_kit::test]
+fn the_chosen_project_row_keeps_its_controls_in_view_without_moving(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let path = data.path().join("chosen-project");
+    std::fs::create_dir_all(&path).unwrap();
+    let project = add_project(cx, &path);
+    cx.run_until_parked();
+    let row = format!("project-{}", project.id.0);
+    click(cx, window, &row);
+    cx.run_until_parked();
+    let new = format!("project-new-{}", project.id.0);
+    assert_eq!(
+        visible_of(cx, window, &new),
+        Some(true),
+        "the chosen row hid its controls"
+    );
+    let (_, rest) = span(cx, window, &new).expect("the controls");
+    hover_row(cx, window, &row);
+    let (_, hovered) = span(cx, window, &new).expect("the controls");
+    assert_eq!(hovered, rest, "hovering the row moved its controls");
 }
 
 #[gpui_kit::test]

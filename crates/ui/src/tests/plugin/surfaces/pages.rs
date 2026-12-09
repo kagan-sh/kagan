@@ -11,8 +11,8 @@ use super::{
     set_mode, surfaces, wide, width_of,
 };
 use crate::tests::kagan::{
-    click, focused_of, label, open_with_plugins_then, press_key, run_shell, selected_of, shows,
-    thread_record, wait_until,
+    click, focused_of, label, open_with_plugins_then, present, press_key, run_shell, selected_of,
+    shows, thread_record, wait_until,
 };
 
 const ALPHA: &str = "dev.test.alpha";
@@ -43,8 +43,9 @@ fn list_open_and_close_reach_every_placement(cx: &mut TestAppContext) {
     let tool = format!("surface-item-{ALPHA}-tool");
     let page = format!("surface-item-{ALPHA}-page");
     assert!(shows(cx, window, &tool));
-    assert!(shows(cx, window, &page));
-    assert!(shows(cx, window, "plugins-manage"));
+    // The foot is one row: what it cannot hold is still one More menu away.
+    assert!(shown_or_in_more(cx, window, &page));
+    assert!(shown_or_in_more(cx, window, "plugins-manage"));
     assert!(!shows(cx, window, "plugins"));
     assert!(!shows(cx, window, &format!("surface-item-{ALPHA}-side")));
     assert!(shows(cx, window, "project-prj_kagan"));
@@ -75,6 +76,18 @@ fn list_open_and_close_reach_every_placement(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "alpha-side"));
 
     let _ = kagan;
+}
+
+// Whether the foot draws the icon, or lists it in the More menu it opens over the row.
+fn shown_or_in_more(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> bool {
+    if shows(cx, window, id) {
+        return true;
+    }
+    click(cx, window, "rail-more");
+    let listed = present(cx, window, &format!("rail-more-{id}"));
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+    listed
 }
 
 pub(in crate::tests) fn open_and_close_the_page(cx: &mut TestAppContext, window: AnyWindowHandle) {

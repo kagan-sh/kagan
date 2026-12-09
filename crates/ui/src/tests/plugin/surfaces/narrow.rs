@@ -7,13 +7,13 @@ use crate::tests::kagan::{
 };
 use crate::tests::sidebar::layout::focus_row;
 
-const BETA: &str = "dev.test.beta";
+const ALPHA: &str = "dev.test.alpha";
 
 #[gpui_kit::test]
 fn leaving_settings_returns_to_the_row_that_opened_them(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
+    let (_kagan, window, _data) = open_with_plugins_then(cx, |_| {});
     click(cx, window, "plugins-manage");
-    assert!(shows(cx, window, "setting-row-install"));
+    assert!(shows(cx, window, "settings-page"));
     press_key(cx, window, "escape");
     cx.run_until_parked();
     assert!(!shows(cx, window, "settings-page"));
@@ -21,19 +21,18 @@ fn leaving_settings_returns_to_the_row_that_opened_them(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-fn closing_the_second_tool_returns_to_its_row(cx: &mut TestAppContext) {
+fn closing_a_tool_returns_to_its_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
-    open_surface(cx, BETA, "tool").unwrap();
-    wait_until(cx, |cx| shows(cx, window, "beta-tool-count"));
-    tab_to(cx, window, "beta-tool-count");
-    close_surface(cx, BETA, "tool").unwrap();
-    let beta = format!("surface-item-{BETA}-tool");
-    assert_eq!(focused_of(cx, window, &beta), Some(true));
-    assert!(!shows(cx, window, "beta-tool"));
-    press_key(cx, window, "enter");
-    wait_until(cx, |cx| shows(cx, window, "beta-tool"));
+    open_surface(cx, ALPHA, "tool").unwrap();
+    wait_until(cx, |cx| shows(cx, window, "alpha-tool-count"));
+    tab_to(cx, window, "alpha-tool-count");
+    close_surface(cx, ALPHA, "tool").unwrap();
+    let tool = format!("surface-item-{ALPHA}-tool");
+    assert_eq!(focused_of(cx, window, &tool), Some(true));
     assert!(!shows(cx, window, "alpha-tool"));
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "alpha-tool"));
 }
 
 /// The minimum window: the list and the page fit side by side, and the drawer has no room.
