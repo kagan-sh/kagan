@@ -1182,6 +1182,83 @@ fn a_long_thread_title_is_cut_at_the_row_it_shares_with_the_controls(cx: &mut Te
         "the title paints to {title_right}, past its row's edge at {heading_right}"
     );
     assert!(title.size.width.as_f32() > 0., "the long title is erased");
+    let project = bounds_of(cx, window, "thread-project");
+    assert!(
+        project.size.width.as_f32() > 0.,
+        "a long title squeezed the project to nothing"
+    );
+    assert!(
+        project.size.width.as_f32() <= crate::design::fixed::HEADER_PROJECT + 1.,
+        "the project paints {} points, past its {} cap",
+        project.size.width.as_f32(),
+        crate::design::fixed::HEADER_PROJECT
+    );
+}
+
+// A long title is cut at its row while a long project keeps its 240-point cap, so neither erases
+// the other.
+#[gpui_kit::test]
+fn a_long_thread_title_and_a_long_project_name_keep_their_rooms(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = named_thread(
+        cx,
+        &"A title that runs past the row, twice over, so the row must cut it ".repeat(3),
+    );
+    click(cx, window, &format!("thread-{}", id.0));
+    let folder = data.path().join("a".repeat(120));
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    let moved = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Move {
+                id: id.clone(),
+                project_id: project.id.clone(),
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(moved).unwrap();
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_window_resize(window, size(px(800.), px(720.)));
+    cx.run_until_parked();
+
+    let title = bounds_of(cx, window, "thread-title");
+    let heading = bounds_of(cx, window, "thread-heading");
+    let title_right = f32::from(title.origin.x + title.size.width);
+    let heading_right = f32::from(heading.origin.x + heading.size.width);
+    assert!(
+        title_right <= heading_right + 1.,
+        "the title paints to {title_right}, past its row's edge at {heading_right}"
+    );
+    assert!(title.size.width.as_f32() > 0., "the long title is erased");
+    let project = bounds_of(cx, window, "thread-project");
+    assert!(
+        (project.size.width.as_f32() - crate::design::fixed::HEADER_PROJECT).abs() < 1.,
+        "the long project paints {} points, not its {} cap",
+        project.size.width.as_f32(),
+        crate::design::fixed::HEADER_PROJECT
+    );
+}
+
+// The rename field takes the row it sits in; only the static title sizes to its own name.
+#[gpui_kit::test]
+fn a_rename_field_takes_the_header_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, "thread-actions-trigger");
+    click(cx, window, "thread-rename");
+    assert!(shows(cx, window, "thread-title-input"));
+    let heading = bounds_of(cx, window, "thread-heading");
+    let field = bounds_of(cx, window, "thread-title-input");
+    let project = bounds_of(cx, window, "thread-project");
+    let gap = cx.update(|cx| crate::theme::space(crate::theme::SpaceStep::Sm, cx));
+    let room = heading.size.width.as_f32() - project.size.width.as_f32() - gap;
+    assert!(
+        (field.size.width.as_f32() - room).abs() < 1.,
+        "the rename field is {} points, not the {room} its row has left",
+        field.size.width.as_f32()
+    );
 }
 
 #[gpui_kit::test]
@@ -2690,8 +2767,8 @@ fn the_gate_counts_the_tabs_the_row_hides_and_never_the_panel_door(cx: &mut Test
         value_of(cx, window, "right-tab-all").as_deref(),
         Some(format!("+{hidden}").as_str())
     );
-    // The gate and the popup it opens are named `Panels`, the word its button reads as.
-    assert_eq!(label(cx, window, "right-tab-all"), "Panels");
+    // The gate and the popup it opens name themselves apart from the Panels door beside them.
+    assert_eq!(label(cx, window, "right-tab-all"), "More panels");
     click(cx, window, "right-tab-more");
-    assert_eq!(label(cx, window, "right-tab-all-menu"), "Panels");
+    assert_eq!(label(cx, window, "right-tab-all-menu"), "More panels");
 }

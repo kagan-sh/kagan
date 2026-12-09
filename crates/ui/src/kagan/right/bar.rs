@@ -312,14 +312,13 @@ fn plugin_tab(slot: &Slot, selected: Option<&Tab>, cx: &mut Context<Kagan>) -> A
 
 fn overflow_button(hidden: usize, kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
     // The count names the tabs the row had to hide; the `Open a panel…` door is not a tab, so with
-    // nothing hidden the gate is the `+` alone. The gate and its popup are named `Panels`, the
-    // same word its button reads as.
+    // nothing hidden the gate is the `+` alone. Its name tells it apart from the Panels door.
     let label = if hidden > 0 {
         format!("+{hidden}")
     } else {
         "+".to_owned()
     };
-    let name = "Panels";
+    let name = "More panels";
     let menu = kagan
         .right
         .overflow_menu

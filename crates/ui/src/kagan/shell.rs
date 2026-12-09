@@ -40,6 +40,7 @@ impl Kagan {
             .as_ref()
             .and_then(|thread| self.sidebar.read(cx).project(&thread.project_id))
             .map(|project| project.name.clone());
+        let renaming = self.title.rename.is_some();
         let heading = h_flex()
             .id("thread-heading")
             .ui_container()
@@ -48,12 +49,12 @@ impl Kagan {
             .items_center()
             .gap_sm(cx)
             .when_some(thread.as_ref(), |row, thread| {
-                // The title takes its natural width and the project yields first; only a title longer
-                // than the row is cut, at the row's own edge rather than over the controls beside it.
+                // The field takes the row while it is open; otherwise the title takes its own width
+                // and the project keeps its cap, so only a title outgrowing its room is cut.
                 row.child(
                     div()
-                        .flex_shrink_0()
-                        .max_w_full()
+                        .when(renaming, |room| room.flex_1().min_w_0())
+                        .when(!renaming, |room| room.flex_initial().min_w_0().max_w_full())
                         .child(self.title_line(thread, cx)),
                 )
             })
@@ -62,6 +63,7 @@ impl Kagan {
                     div()
                         .id("thread-project")
                         .ui_container()
+                        .flex_shrink_0()
                         .min_w_0()
                         .max_w(px(crate::design::fixed::HEADER_PROJECT))
                         .text_ellipsis()
