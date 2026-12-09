@@ -6,8 +6,8 @@ use kg_domain::{
 
 use crate::tests::app::picker::start_in_plain_folder;
 use crate::tests::kagan::{
-    chord, click, filled_with, focused_of, open, press_key, repo_thread, run_shell, selected_of,
-    show_panels, shows, value_of, wait_until,
+    chord, click, filled_with, focused_of, open, open_settings, press_key, repo_thread, run_shell,
+    selected_of, show_panels, shows, value_of, wait_until,
 };
 
 fn install_options() -> Vec<InteractionOption> {
@@ -184,7 +184,7 @@ fn a_question_that_arrives_in_settings_shows_when_settings_closes(cx: &mut TestA
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(696.), px(720.)));
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     let asked = ask_install(cx);
     assert!(!shows(cx, window, "needs-you-header"));
     cx.simulate_keystrokes(window, "escape");

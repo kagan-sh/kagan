@@ -414,6 +414,12 @@ class Harness:
             if self.app.snapshot().one("start-title") is None:
                 break
             self.app.key("escape")
+        # A previous task may have left the keyboard on a project row, where Cmd+N opens that
+        # project's form; show the seeded thread so the answer does not depend on the walk.
+        self.tab_to(
+            lambda element: element["id"] == f'Name("thread-{self.ids["ask"]}")',
+            "the seeded thread's row",
+        )
         self.app.key("cmd-n")
         self.focus("start-title")
         snap = self.app.snapshot()

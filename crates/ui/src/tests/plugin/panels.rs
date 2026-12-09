@@ -10,8 +10,8 @@ use kg_plugins::PluginHost;
 use serde_json::json;
 
 use crate::tests::kagan::{
-    PAGE, PAGE_FRAME, click, focused_of, install_page, open, open_with_plugins_then, present,
-    press_key, shows, value_of, wait_until,
+    PAGE, PAGE_FRAME, click, focused_of, install_page, open, open_manage_plugins, open_settings,
+    open_with_plugins_then, present, press_key, shows, value_of, wait_until,
 };
 
 const BROKEN: &str = "panel-dev.test.broken-hello";
@@ -193,7 +193,7 @@ fn a_panel_that_fails_to_draw_says_so_and_its_failure_reaches_status_and_the_log
 fn manage_plugins_opens_the_installed_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_frame);
     cx.run_until_parked();
-    click(cx, window, "plugins-manage");
+    open_manage_plugins(cx, window);
     cx.run_until_parked();
     assert!(shows(cx, window, "settings-page"));
     assert!(shows(cx, window, "settings-group-installed"));
@@ -395,7 +395,7 @@ fn the_install_form_is_disabled_while_an_install_runs_and_follows_the_host(
     )
     .unwrap();
     std::fs::write(folder.join("main.js"), "export default class Plugin {}\n").unwrap();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     click(cx, window, "plugin-install-open");
     cx.run_until_parked();
@@ -443,7 +443,7 @@ fn a_focused_plugin_row_answers_its_keys_through_its_actions(cx: &mut TestAppCon
     wait_until(cx, |cx| {
         plugin_log(cx, "dev.test.broken").contains("boom in render")
     });
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
 
     let row = "plugin-row-dev.test.broken";
@@ -676,7 +676,7 @@ fn x_on_a_plugin_row_asks_before_removing_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();
     open_tool(cx, "dev.test.broken");
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
 
     let row = "plugin-row-dev.test.broken";

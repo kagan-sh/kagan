@@ -2137,7 +2137,7 @@ Commands:
   search          Plugins the indexes list whose name or description holds the text
   enable          Enable a plugin
   disable         Disable a plugin
-  rail            Hide a plugin's icons from the rail, or show them again. The plugin keeps working
+  rail            Hide a plugin's doors from the shelf, or show them again. The plugin keeps working
   config          Read or change a plugin setting
   use             Fill a slot with a plugin that offers it. `kagan` is the built-in
   help            Print this message or the help of the given subcommand(s)
@@ -2596,7 +2596,7 @@ Options:
 ## `kg plugin rail`
 
 ```text
-Hide a plugin's icons from the rail, or show them again. The plugin keeps working
+Hide a plugin's doors from the shelf, or show them again. The plugin keeps working
 
 Usage: kg plugin rail <ID> <ACTION>
 

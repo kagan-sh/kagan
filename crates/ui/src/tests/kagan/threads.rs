@@ -1,5 +1,6 @@
 use super::chord;
 use crate::kagan::screen_read;
+use crate::tests::kagan::open_settings;
 
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, point, px, size};
@@ -429,7 +430,7 @@ fn the_move_action_files_the_thread_under_the_picked_project(cx: &mut TestAppCon
 #[gpui_kit::test]
 fn the_plugin_folder_field_reports_its_text_and_focus(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins(cx, false);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     click(cx, window, "plugin-install-open");
     click(cx, window, "plugin-source");

@@ -5,7 +5,9 @@ use kg_core::Workspace;
 use kg_domain::{ConfigOp, Op, OpResult, PluginId, PluginOp, UiOp};
 use serde_json::{Value, json};
 
-use crate::tests::kagan::{click, open_with_plugins_then, present, value_of, wait_until};
+use crate::tests::kagan::{
+    click, open_settings, open_with_plugins_then, present, value_of, wait_until,
+};
 use crate::tests::settings::page::write_plugin;
 
 const PLUGIN: &str = "dev.test.secret";
@@ -74,7 +76,7 @@ fn type_into_field(cx: &mut TestAppContext, window: AnyWindowHandle, text: &str)
 fn a_secret_field_masks_what_is_typed_and_never_shows_it_back(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.secret");
     assert!(present(cx, window, FIELD));
     assert!(!present(cx, window, CLEAR), "nothing to clear yet");

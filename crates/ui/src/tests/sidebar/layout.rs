@@ -11,9 +11,9 @@ use serde_json::{Value, json};
 use crate::kagan::changes::POLL;
 use crate::tests::kagan::{
     add_project, bounds_of, chord, click, drag_to, filled_with, focused_name, focused_of, hover_to,
-    label, open, painted, present, press, press_key, release, repo_thread, run_child, run_program,
-    run_shell, selected_of, set_preference, show_panels, shown, shows, shows_within, thread_record,
-    value_of, visible_of, wait_until,
+    label, open, open_settings, painted, present, press, press_key, release, repo_thread,
+    run_child, run_program, run_shell, selected_of, set_preference, show_panels, shown, shows,
+    shows_within, thread_record, value_of, visible_of, wait_until,
 };
 
 fn saved(cx: &mut TestAppContext, key: &str) -> Value {
@@ -453,7 +453,7 @@ fn a_saved_left_width_is_shown_at_once(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_saved_left_width_is_shown_after_settings(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
     set_preference(cx, "main.left-width", json!(330.));
@@ -989,7 +989,7 @@ fn settings_hides_the_drawn_panels_and_does_not_bring_them_back(cx: &mut TestApp
     // The person-only question has already opened the panels.
     assert!(shows(cx, window, "right-overlay-panel"));
     assert!(shows(cx, window, "needs-you"));
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     assert!(!shows(cx, window, "right-overlay-panel"));
     assert!(!shows(cx, window, "needs-you"));
     cx.simulate_keystrokes(window, "escape");
@@ -1324,7 +1324,7 @@ fn the_left_width_survives_resizes_and_settings(cx: &mut TestAppContext) {
         let left = span(cx, window, "sidebar-pane").expect("sidebar").1;
         assert!((left - 300.).abs() < 2., "sidebar {left} at {width}");
     }
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     cx.run_until_parked();
     assert!(!shows(cx, window, "sidebar-pane"));
     cx.simulate_keystrokes(window, "escape");
@@ -1665,6 +1665,19 @@ fn the_project_controls_are_hidden_at_rest_and_drawn_on_hover(cx: &mut TestAppCo
         Some(false),
         "the controls are drawn at rest"
     );
+    let refused = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_dispatch::located(
+                window,
+                &ElementId::Name("project-disclose-prj_kagan".into()),
+                None,
+            )
+        })
+        .unwrap();
+    match refused {
+        Err(OpError::NotFound(why)) if why.contains("is not visible") => {}
+        other => panic!("a click reached a control drawn out of sight: {other:?}"),
+    }
     hover_row(cx, window, "project-prj_kagan");
     assert_eq!(
         visible_of(cx, window, "project-disclose-prj_kagan"),
@@ -2098,18 +2111,18 @@ fn a_thread_row_at_rest_keeps_the_sky(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn list_options_moves_from_the_top_row_to_the_foot(cx: &mut TestAppContext) {
+fn list_options_sits_with_new_thread_and_search(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     assert!(shows_within(
         cx,
         window,
         "sidebar-list-options",
-        "sidebar-foot"
+        "sidebar-top"
     ));
     assert!(!shows_within(
         cx,
         window,
         "sidebar-list-options",
-        "sidebar-top"
+        "sidebar-foot"
     ));
 }

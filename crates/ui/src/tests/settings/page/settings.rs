@@ -10,8 +10,8 @@ use super::{
     write_plugin,
 };
 use crate::tests::kagan::{
-    add_project, click, label, open, open_with_plugins_then, present, selected_of, set_preference,
-    shows, value_of, wait_until,
+    add_project, click, label, open, open_settings, open_with_plugins_then, present, selected_of,
+    set_preference, shows, value_of, wait_until,
 };
 
 const PREFS: &str = "dev.test.prefs";
@@ -28,7 +28,7 @@ fn agent_integration_saved_as_off_shows_off_at_start(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_theme_card_reports_whether_it_is_the_chosen_theme(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     let before = get_theme(cx).theme;
     assert_eq!(
@@ -50,7 +50,7 @@ fn a_theme_card_reports_whether_it_is_the_chosen_theme(cx: &mut TestAppContext) 
 #[gpui_kit::test]
 fn the_theme_picker_saves_the_theme(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     click(cx, window, "theme-ember");
     assert_eq!(get_theme(cx).theme, "ember");
@@ -59,7 +59,7 @@ fn the_theme_picker_saves_the_theme(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_mode_choice_saves_the_mode(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     click(cx, window, "mode-dark");
     assert_eq!(get_theme(cx).mode, Appearance::Dark);
@@ -71,7 +71,7 @@ fn the_mode_choice_saves_the_mode(cx: &mut TestAppContext) {
 fn a_plugin_setting_saves_from_its_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     assert!(present(cx, window, "setting-row-dev.test.prefs/sounds"));
 
@@ -98,7 +98,7 @@ fn a_plugin_setting_saves_from_its_page(cx: &mut TestAppContext) {
 fn a_select_with_no_default_or_saved_value_says_not_chosen(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     let select = "setting-select-dev.test.prefs/tier";
     assert_eq!(label(cx, window, select), "Not chosen");
@@ -109,7 +109,7 @@ fn a_select_with_no_default_or_saved_value_says_not_chosen(cx: &mut TestAppConte
 fn a_project_setting_picks_from_a_dropdown(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     assert_eq!(
         label(cx, window, "setting-project-dev.test.prefs/board"),
@@ -155,7 +155,7 @@ fn a_missing_project_setting_keeps_its_id(cx: &mut TestAppContext) {
             thread_id: None,
         }),
     );
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     assert_eq!(plugin_config(cx, "board"), json!("prj_gone"));
     assert_eq!(
@@ -182,7 +182,7 @@ fn a_project_menu_scrolls_to_its_last_of_25_projects(cx: &mut TestAppContext) {
     let last = last.unwrap();
     cx.simulate_window_resize(window, size(px(1100.), px(420.)));
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     click(cx, window, "setting-project-dev.test.prefs/board");
     let pick = format!("project-pick-dev.test.prefs/board/{}", last.0);
@@ -228,7 +228,7 @@ fn removing_the_project_while_settings_is_open_shows_missing(cx: &mut TestAppCon
     std::fs::create_dir(&folder).unwrap();
     let project = add_project(cx, &folder);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     click(cx, window, "setting-project-dev.test.prefs/board");
     let pick = format!("project-pick-dev.test.prefs/board/{}", project.id.0);
@@ -276,7 +276,7 @@ fn review_number_type_after_reload(cx: &mut TestAppContext) {
     } else {
         "ctrl-a"
     };
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     let field = format!("plugin-text-{PREFS}/retries");
     click(cx, window, &field);
@@ -334,7 +334,7 @@ pub(in crate::tests) fn reload_prefs(cx: &mut TestAppContext) {
 fn a_multiline_setting_saves_its_lines_from_the_editor(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     let field = format!("plugin-text-{PREFS}/log");
     assert!(present(cx, window, &field));
@@ -386,7 +386,7 @@ fn a_reload_that_toggles_multiline_swaps_the_row_widget_and_saves_both_ways(
 ) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     let field = format!("plugin-text-{PREFS}/label");
     let select_all = if cfg!(target_os = "macos") {
@@ -464,7 +464,7 @@ fn a_long_choice_keeps_its_title_wider_than_it_is_tall(cx: &mut TestAppContext) 
             "// @ts-check\nexport default class Plugin {}\n",
         );
     });
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.programs");
     let title = "setting-row-dev.test.programs/program-title";
     assert!(present(cx, window, title));

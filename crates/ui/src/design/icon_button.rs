@@ -1,11 +1,11 @@
-//! One 24 px ghost icon button, named and tooltipped, for a row or the rail.
+//! One 24 px ghost icon button, named and tooltipped, for a row or the foot.
 
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Icon, Selectable as _, Sizable as _};
 use gpui_kit::{
-    App, ClickEvent, ElementId, FocusHandle, IntoElement, RenderOnce, SharedString, Window, px,
+    App, ClickEvent, ElementId, FocusHandle, IntoElement, RenderOnce, SharedString, Window,
 };
 
 /// The callback one icon button runs when pressed.
@@ -21,7 +21,6 @@ pub(crate) struct IconButton {
     selected: bool,
     focus: Option<FocusHandle>,
     tab_stop: bool,
-    rounded: Option<f32>,
     on_click: Option<Rc<Pressed>>,
 }
 
@@ -40,7 +39,6 @@ impl IconButton {
             selected: false,
             focus: None,
             tab_stop: true,
-            rounded: None,
             on_click: None,
         }
     }
@@ -65,11 +63,6 @@ impl IconButton {
         self
     }
 
-    pub(crate) fn rounded(mut self, radius: f32) -> Self {
-        self.rounded = Some(radius);
-        self
-    }
-
     pub(crate) fn on_click(
         mut self,
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -89,9 +82,6 @@ impl RenderOnce for IconButton {
             .tooltip(self.tooltip)
             .selected(self.selected)
             .tab_stop(self.tab_stop);
-        if let Some(radius) = self.rounded {
-            button = button.rounded(px(radius));
-        }
         if let Some(focus) = &self.focus {
             button = button.track_focus(focus);
         }

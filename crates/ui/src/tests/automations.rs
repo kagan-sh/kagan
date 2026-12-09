@@ -8,8 +8,8 @@ use kg_domain::{
 };
 
 use crate::tests::kagan::{
-    bounds_of, chord, click, focused_name, focused_of, hover_to, label, open, present, press,
-    release, run_shell, thread_record, value_of, visible_of, wait_until,
+    bounds_of, chord, click, focused_name, focused_of, hover_to, label, open, open_kagan_menu,
+    present, press, release, run_shell, thread_record, value_of, visible_of, wait_until,
 };
 
 fn program() -> &'static str {
@@ -397,11 +397,12 @@ fn the_shortcut_opens_the_page_and_its_foot_icon_does_too(cx: &mut TestAppContex
         !present(cx, window, "automations-close"),
         "Escape closed the page"
     );
-    click(cx, window, "automations-rail");
+    open_kagan_menu(cx, window);
+    click(cx, window, "kagan-menu-automations");
     cx.run_until_parked();
     assert!(
         present(cx, window, "automations-close"),
-        "the foot icon opened the page"
+        "kagan's menu opened the page"
     );
 }
 

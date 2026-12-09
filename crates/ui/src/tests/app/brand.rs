@@ -2,7 +2,9 @@ use std::path::Path;
 
 use gpui_kit::{Role, TestAppContext};
 
-use crate::tests::kagan::{click, focused_of, label, open, role_of, shows, wait_until};
+use crate::tests::kagan::{
+    click, focused_of, label, open, open_settings, role_of, shows, value_of, wait_until,
+};
 
 // The serif face is one design-layer style: three product callers and the gallery's sample.
 #[test]
@@ -52,28 +54,28 @@ fn the_serif_style_has_its_four_callers() {
 }
 
 #[gpui_kit::test]
-fn the_list_foot_holds_the_navigation_icons(cx: &mut TestAppContext) {
+fn the_list_foot_holds_two_named_doors(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    for (id, name) in [
-        ("skills-rail", "Skills"),
-        ("automations-rail", "Automations"),
-        ("plugins-manage", "Manage plugins"),
-        ("settings-gear", "Settings"),
-    ] {
+    for (id, name) in [("kagan-door", "kagan"), ("plugins-door", "Plugins")] {
         assert!(shows(cx, window, id), "{id} is drawn");
         assert_eq!(label(cx, window, id), name);
+        assert_eq!(role_of(cx, window, id), Some(Role::Button));
     }
-    assert!(
-        !shows(cx, window, "sidebar-rail"),
-        "the rail column is gone"
+    assert_eq!(
+        value_of(cx, window, "plugins-door"),
+        None,
+        "a plugin count is announced only when there is one"
     );
-    assert_eq!(role_of(cx, window, "settings-gear"), Some(Role::Button));
+    assert!(
+        !shows(cx, window, "settings-gear"),
+        "the foot is the two doors again"
+    );
 }
 
 #[gpui_kit::test]
-fn the_list_foot_settings_icon_opens_settings(cx: &mut TestAppContext) {
+fn the_kagan_door_opens_settings(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     wait_until(cx, |cx| shows(cx, window, "settings-page"));
     assert_eq!(focused_of(cx, window, "settings-page"), None);
 }

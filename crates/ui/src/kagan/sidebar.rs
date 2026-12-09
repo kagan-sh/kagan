@@ -13,6 +13,7 @@ use kg_domain::{PluginId, Project, ProjectId, ProjectKind, Thread, ThreadId};
 mod menu;
 mod options;
 mod order;
+mod shelf;
 
 use super::shown::{ThreadPick, thread_menu};
 use super::surface::OpenSurface;
@@ -34,8 +35,7 @@ actions!(
         Collapse,
         Expand,
         Threads,
-        ManagePlugins,
-        OpenRailMenu
+        ManagePlugins
     ]
 );
 
@@ -47,15 +47,7 @@ pub(super) fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("down", FocusNextRow, Some("SidebarRow")),
         KeyBinding::new("left", Collapse, Some("SidebarRow")),
         KeyBinding::new("right", Expand, Some("SidebarRow")),
-        KeyBinding::new("shift-f10", OpenRailMenu, Some("RailIcon")),
-        KeyBinding::new("menu", OpenRailMenu, Some("RailIcon")),
     ]
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum ArchivedFooter {
-    Hidden,
-    Shown,
 }
 
 pub(super) enum Event {
@@ -81,14 +73,16 @@ pub(super) enum Event {
 }
 
 /// The window's own pages, each drawn in the center.
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 pub(super) struct Pages {
     pub(super) archived: bool,
     pub(super) skills: bool,
     pub(super) automations: bool,
 }
 
-// What the window shows, read for each frame, so the sidebar keeps no copy of it.
+// What the window shows, read for each frame. A door opened between frames keeps the frame's
+// copy, so its rows know what is already open.
+#[derive(Clone)]
 pub(super) struct Shows {
     pub(super) thread: Option<ThreadId>,
     pub(super) page: Option<(PluginId, String)>,
@@ -108,7 +102,13 @@ pub(super) fn surface_event(page: bool, selected: bool, open: &OpenSurface) -> E
 
 pub(super) struct Sidebar {
     pub(super) listing: kg_domain::Sidebar,
-    archived_footer: ArchivedFooter,
+    // Archived threads the list's tail offers, and where they are.
+    archived: usize,
+    // The frame's shown state, so a door opened between frames builds its rows from it.
+    shown: Option<Shows>,
+    // The door whose shelf is open, and the width the foot last measured.
+    shelf: Option<(shelf::Which, Entity<shelf::Shelf>)>,
+    room: Option<gpui_kit::Pixels>,
     chosen: Option<ProjectId>,
     // Projects whose threads are hidden. Kept on this window only, and not saved.
     closed: BTreeSet<ProjectId>,
@@ -124,8 +124,6 @@ pub(super) struct Sidebar {
     row_menu: Option<(Entity<PopupMenu>, Subscription, ThreadId)>,
     options: ListOptions,
     pub(super) hidden_rail: BTreeSet<PluginId>,
-    // The rail icon's menu that is open, the row it belongs to, and its dismiss subscription.
-    pub(super) rail_menu: Option<(Entity<PopupMenu>, Subscription, String)>,
     list_focus: FocusHandle,
     list_menu: Option<(Entity<PopupMenu>, Subscription)>,
     drag: Option<ProjectId>,
@@ -140,7 +138,10 @@ impl Sidebar {
     pub(super) fn new(listing: kg_domain::Sidebar, cx: &mut Context<Self>) -> Self {
         Self {
             listing,
-            archived_footer: ArchivedFooter::Hidden,
+            archived: 0,
+            shown: None,
+            shelf: None,
+            room: None,
             chosen: None,
             closed: BTreeSet::new(),
             closed_threads: BTreeSet::new(),
@@ -153,7 +154,6 @@ impl Sidebar {
             row_menu: None,
             options: ListOptions::default(),
             hidden_rail: BTreeSet::new(),
-            rail_menu: None,
             list_focus: cx.focus_handle().tab_stop(true),
             list_menu: None,
             drag: None,
@@ -170,9 +170,9 @@ impl Sidebar {
             .find(|project| project.id == *id)
     }
 
-    pub(super) fn replace(&mut self, listing: kg_domain::Sidebar, footer: ArchivedFooter) {
+    pub(super) fn replace(&mut self, listing: kg_domain::Sidebar, archived: usize) {
         self.listing = listing;
-        self.archived_footer = footer;
+        self.archived = archived;
         if self
             .drag
             .as_ref()
@@ -533,7 +533,15 @@ use list::{sidebar_rows, thread_scroll_index};
 
 pub(in crate::kagan) use list::Shell;
 pub(super) use list::list;
-pub(super) use rail::archived_footer;
+
+// The threads the list's Archived row counts. Zero hides the row, so the list never opens an empty
+// page.
+pub(in crate::kagan) fn archived_count(records: &[Thread]) -> usize {
+    records
+        .iter()
+        .filter(|thread| crate::kagan::archived::in_archived_list(thread))
+        .count()
+}
 #[cfg(test)]
 mod options_test;
 #[cfg(test)]

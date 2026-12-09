@@ -9,7 +9,7 @@ use super::{
     BLANK, body, focus_page_input, install_blank, install_pair, item, open_surface, run,
     show_thread, surfaces, tab_to, terminal_focused, wide,
 };
-use crate::tests::kagan::{focused_of, label, open_with_plugins_then, shows, wait_until};
+use crate::tests::kagan::{focused_of, label, open_with_plugins_then, shows, value_of, wait_until};
 
 const ALPHA: &str = "dev.test.alpha";
 
@@ -20,7 +20,10 @@ fn a_right_panel_opens_as_a_tab_and_the_tool_still_opens(cx: &mut TestAppContext
     open_surface(cx, BLANK, "side").unwrap();
     wait_until(cx, |cx| shows(cx, window, &body(BLANK, "side")));
     assert!(item(&surfaces(cx), BLANK, "side").visible);
-    assert!(shows(cx, window, &format!("surface-item-{BLANK}-tool")));
+    assert_eq!(
+        value_of(cx, window, "plugins-door").as_deref(),
+        Some("2 doors")
+    );
     assert!(shows(cx, window, "right-tab-bar"));
 }
 
@@ -58,7 +61,7 @@ fn removing_a_focused_plugin_view_moves_focus_and_leaves_other_focus(cx: &mut Te
     reload_moves_focus_to_close(cx, window, data.path());
     disable_moves_focus_to_the_terminal(cx, window, &kagan);
     disable_leaves_terminal_focus(cx, window, &kagan);
-    disable_moves_tool_focus_to_the_work(cx, window, &kagan);
+    disable_moves_tool_focus_to_the_door(cx, window);
     removal_moves_focus_to_the_terminal(cx, window, &kagan);
 }
 
@@ -116,18 +119,17 @@ pub(in crate::tests) fn disable_leaves_terminal_focus(
     assert!(!shows(cx, window, "surface-page"));
 }
 
-// With both plugin icons in More, no rail row is left to take the keyboard, so the work does.
-pub(in crate::tests) fn disable_moves_tool_focus_to_the_work(
+// The door stays when the plugin goes, so the keyboard returns there rather than to the work.
+pub(in crate::tests) fn disable_moves_tool_focus_to_the_door(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
-    kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
 ) {
     set_plugin(cx, true);
     open_surface(cx, ALPHA, "tool").unwrap();
     wait_until(cx, |cx| shows(cx, window, "alpha-tool-count"));
     tab_to(cx, window, "alpha-tool-count");
     set_plugin(cx, false);
-    assert!(terminal_focused(cx, window, kagan));
+    assert_eq!(focused_of(cx, window, "plugins-door"), Some(true));
 }
 
 pub(in crate::tests) fn removal_moves_focus_to_the_terminal(

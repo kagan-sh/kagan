@@ -4,7 +4,7 @@ Plugins are how you extend the IDE. kagan ships with threads, a terminal, review
 
 A plugin can add a tool, a page, a command, an agent tool, a skill, a theme, or one status line. Nothing from a plugin runs until you approve it. An agent cannot approve a plugin.
 
-Small plugins you can install and read are in [`examples/plugins`](https://github.com/kagan-sh/kagan/tree/main/examples/plugins). To write your own, see [Build a plugin](build-plugin.md). Each tool or page has an icon on the rail. [The window](window.md#rail) explains the icons.
+Small plugins you can install and read are in [`examples/plugins`](https://github.com/kagan-sh/kagan/tree/main/examples/plugins). To write your own, see [Build a plugin](build-plugin.md). Each tool or page is a named row in the **Plugins** shelf at the foot of the list. [The window](window.md#the-foot) explains the shelf.
 
 ## Install
 
@@ -72,7 +72,7 @@ A plugin id looks like `dev.kagan.hello`.
 
 ## What a plugin can change
 
-A **tool** sits below the threads. A **page** replaces the center. A **right panel** is a tab in the right sidebar. Click the rail icon to open it, and click again, or **Close**, to return.
+A **tool** sits below the threads. A **page** replaces the center. A **right panel** is a tab in the right sidebar. Open the **Plugins** door and click the row to open it, and click the row again, or **Close**, to return.
 
 A plugin can offer to draw the thread list, the review, or both. Nothing changes until you pick it in Settings → Installed → Replace parts.
 
@@ -82,7 +82,7 @@ kg plugin use review <id>
 kg plugin use threads kagan
 ```
 
-`kagan` is the built-in version. kagan always keeps the rail, New thread, Questions, and the review buttons. Only kagan sends your review comments to the agent.
+`kagan` is the built-in version. kagan always keeps its two doors, New thread, Questions, and the review buttons. Only kagan sends your review comments to the agent.
 
 A plugin can put one short status line at the right of the [activity strip](window.md#activity-strip). A line with a command is a button that runs that command. Otherwise you cannot click it. Turn **Plugin status** off in Settings → Installed to hide every line, or turn that plugin off in Installed. [Build a plugin](build-plugin.md#status-line) shows the manifest.
 

@@ -203,9 +203,9 @@ impl Kagan {
         self.announce_questions(window, cx);
         let listing = Workspace::global(cx).read(cx).sidebar(cx);
         let records = Workspace::global(cx).read(cx).thread_records(cx);
-        let footer = sidebar::archived_footer(&records);
+        let archived = sidebar::archived_count(&records);
         self.sidebar
-            .update(cx, |sidebar, _| sidebar.replace(listing, footer));
+            .update(cx, |sidebar, _| sidebar.replace(listing, archived));
         chat::draft::retain(
             &records.iter().map(|thread| thread.id.clone()).collect(),
             cx,

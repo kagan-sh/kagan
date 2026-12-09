@@ -7,7 +7,8 @@ use serde_json::json;
 
 use super::{TIDE, aria_label, install_plugins, plugin_config, run_op, tab_to, write_plugin};
 use crate::tests::kagan::{
-    click, focused_of, open, open_with_plugins_then, present, run_shell, shows, value_of,
+    click, focused_of, open, open_settings, open_with_plugins_then, present, run_shell, shows,
+    value_of,
 };
 
 const PREFS: &str = "dev.test.prefs";
@@ -54,7 +55,7 @@ pub(in crate::tests) fn install_theme_plugin(data: &Path) {
 #[gpui_kit::test]
 fn general_agent_note_is_one_line(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-general");
     let note = aria_label(cx, window, "setting-row-agent-integration-note").unwrap_or_default();
     assert_eq!(note, "Off keeps kagan’s tools out of the agents it starts.");
@@ -65,7 +66,7 @@ fn close_leaves_settings_and_enter_on_the_page_does_not(cx: &mut TestAppContext)
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
     assert!(shows(cx, window, "settings-page"));
@@ -80,7 +81,7 @@ fn close_leaves_settings_and_enter_on_the_page_does_not(cx: &mut TestAppContext)
 fn a_text_draft_waits_for_enter_and_revert_puts_the_saved_value_back(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     let field = format!("plugin-text-{PREFS}/label");
     click(cx, window, &field);
@@ -114,7 +115,7 @@ fn a_text_draft_waits_for_enter_and_revert_puts_the_saved_value_back(cx: &mut Te
 fn a_newer_draft_survives_the_reply(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     let field = format!("plugin-text-{PREFS}/label");
     click(cx, window, &field);
@@ -133,7 +134,7 @@ fn a_newer_draft_survives_the_reply(cx: &mut TestAppContext) {
 fn a_failed_text_save_keeps_the_draft_until_revert(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     let field = format!("plugin-text-{PREFS}/label");
     click(cx, window, &field);
@@ -167,7 +168,7 @@ fn a_failed_text_save_keeps_the_draft_until_revert(cx: &mut TestAppContext) {
 fn a_failed_switch_keeps_the_saved_value_and_shows_the_error(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::click(
@@ -219,7 +220,7 @@ fn saved_preference(cx: &mut TestAppContext, key: &str) -> serde_json::Value {
 #[gpui_kit::test]
 fn the_archive_age_limit_is_off_until_the_person_turns_it_on(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-general");
     assert_eq!(
         value_of(cx, window, "delete-archived"),
@@ -275,7 +276,7 @@ fn the_archive_age_limit_is_off_until_the_person_turns_it_on(cx: &mut TestAppCon
 #[gpui_kit::test]
 fn the_branch_prefix_saves_on_enter_and_a_bad_one_is_not_saved(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-general");
     click(cx, window, "branch-prefix");
     cx.simulate_input(window, "feat/");

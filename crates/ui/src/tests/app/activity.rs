@@ -10,8 +10,8 @@ use kg_domain::{OpResult, WindowOp};
 use crate::kagan::ActivityPart;
 use crate::kagan::screen_read;
 use crate::tests::kagan::{
-    click, focused_of, label, open, open_with_plugins_then, role_of, run_shell, shown, shows,
-    value_of, wait_until,
+    click, focused_of, label, open, open_settings, open_with_plugins_then, role_of, run_shell,
+    shown, shows, value_of, wait_until,
 };
 #[cfg(unix)]
 use crate::tests::kagan::{thread_record, wait_for_output};
@@ -742,7 +742,7 @@ fn the_plugin_status_preference_hides_and_shows_every_item(cx: &mut TestAppConte
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_status);
     wait_until(cx, |cx| shows(cx, window, STATUS_ITEM));
 
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     click(cx, window, "plugin-status");
     wait_until(cx, |cx| {
@@ -752,7 +752,7 @@ fn the_plugin_status_preference_hides_and_shows_every_item(cx: &mut TestAppConte
     cx.run_until_parked();
     assert!(!shows(cx, window, STATUS_ITEM));
 
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     click(cx, window, "plugin-status");
     wait_until(cx, |cx| {

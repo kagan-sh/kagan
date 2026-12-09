@@ -205,6 +205,39 @@ pub(super) fn nav_items(cx: &App) -> Vec<NavItem> {
         .collect()
 }
 
+// Every door a plugin adds to the foot's shelf and the command list: its left tool once, however
+// many tools it declares, then each page. A right panel has its own tab.
+pub(super) fn doors(cx: &App) -> Vec<NavItem> {
+    let (mut tools, mut pages): (Vec<_>, Vec<_>) =
+        nav_items(cx)
+            .into_iter()
+            .fold((Vec::new(), Vec::new()), |(mut tools, mut pages), item| {
+                if item.page {
+                    pages.push(item);
+                } else if !tools
+                    .iter()
+                    .any(|tool: &NavItem| tool.plugin == item.plugin)
+                {
+                    tools.push(item);
+                }
+                (tools, pages)
+            });
+    tools.append(&mut pages);
+    tools
+}
+
+pub(super) fn plugin_title(plugin: &PluginId, cx: &App) -> String {
+    kg_plugins::PluginHost::try_global(cx)
+        .and_then(|host| {
+            host.read(cx)
+                .status()
+                .iter()
+                .find(|status| status.id == *plugin)
+                .map(|status| status.name.clone())
+        })
+        .unwrap_or_else(|| plugin.0.clone())
+}
+
 fn panels(cx: &App) -> Vec<Declared> {
     let Ok(list) = kg_plugins::contributions(cx) else {
         return Vec::new();

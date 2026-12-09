@@ -9,8 +9,8 @@ use super::{
     aria_label, keyboard_with_navigator, keycap, nav, nav_note, plugin_keys, run_op, try_op,
 };
 use crate::tests::kagan::{
-    NAVIGATOR, chord, click, focused_of, open, open_with_plugins_then, plugin_log, present,
-    press_key, pressed, shows, wait_until,
+    NAVIGATOR, chord, click, focused_of, open, open_settings, open_with_plugins_then, plugin_log,
+    present, press_key, pressed, shows, wait_until,
 };
 
 pub(in crate::tests) const TWIN: &str = "dev.kagan.twin";
@@ -276,7 +276,7 @@ fn a_plugin_key_is_removed_and_its_rows_go_with_the_plugin(cx: &mut TestAppConte
 #[gpui_kit::test]
 fn change_on_a_review_shortcut_saves_it_under_its_keymap_name(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     click(cx, window, "shortcut-NextChange");
     cx.simulate_keystrokes(window, "f9");
@@ -381,7 +381,7 @@ fn a_saved_key_wins_over_a_plugin_installed_later(cx: &mut TestAppContext) {
             id: PluginId(AA.into()),
         }),
     );
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     let zz = format!("shortcut-plugin-{ZZ}-run");
     let aa = format!("shortcut-plugin-{AA}-run");

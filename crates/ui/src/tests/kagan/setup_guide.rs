@@ -6,8 +6,8 @@ use serde_json::Value;
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    add_project, click, filled_with, open, open_empty, open_with_plugins_then, setup_with, shell,
-    shows, value_of, wait_until,
+    add_project, click, filled_with, open, open_empty, open_settings, open_with_plugins_then,
+    setup_with, shell, shows, value_of, wait_until,
 };
 use crate::tests::settings::page::install_plugins;
 
@@ -25,7 +25,7 @@ fn stored(cx: &mut TestAppContext) -> Value {
 
 fn replay(cx: &mut TestAppContext, kagan: &Entity<Kagan>, window: AnyWindowHandle) {
     let _ = kagan;
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "setup-guide-show");
     cx.run_until_parked();
     cx.simulate_keystrokes(window, "escape");
@@ -154,7 +154,7 @@ fn an_installed_plugin_marks_step_four_done(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn general_settings_has_the_command_line_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     cx.run_until_parked();
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::scroll_within(
