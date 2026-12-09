@@ -8,7 +8,7 @@ use kg_domain::{
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use super::{Kagan, Shown};
+use super::{Kagan, Shown, ToggleStartFold};
 
 pub(super) const NO_AGENT: &str =
     "No agent is installed, so kagan cannot start a thread. Install an agent, then try again.";
@@ -37,6 +37,14 @@ pub(super) enum ProjectIntent {
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Panel {
+    #[default]
+    Closed,
+    Open,
+}
+
+// The form's rest, folded into one sentence until the person asks for its controls.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Fold {
     #[default]
     Closed,
     Open,
@@ -133,6 +141,7 @@ pub(super) struct StartState {
     pick: BranchPick,
     intent: ProjectIntent,
     panel: Panel,
+    fold: Fold,
     // The thread's own name, typed first. Empty keeps the program's name.
     pub(super) title: Option<Entity<InputState>>,
     pub(super) title_watch: Option<Subscription>,
@@ -190,6 +199,7 @@ impl StartState {
         self.pick = BranchPick::Current;
         self.intent = ProjectIntent::Current;
         self.panel = Panel::Closed;
+        self.fold = Fold::Closed;
         self.prompt = None;
         self.clear_ask();
         self.branch_query = None;
@@ -324,6 +334,7 @@ async fn follow_prompt(id: ThreadId, text: String, cx: &mut AsyncApp) -> bool {
 
 mod branches;
 mod build;
+mod fold;
 pub(crate) mod folder;
 mod menu;
 mod render;
@@ -434,6 +445,55 @@ impl Kagan {
                 self.start.ask_title.as_deref().unwrap_or("New thread")
             ),
         }
+    }
+
+    // Tab walks the form and scrolls the control it lands on into view, so the foot is reachable
+    // without a pointer even when the form is taller than the page.
+    pub(super) fn start_next_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus_next(cx);
+        self.reveal_start(window, cx);
+    }
+
+    pub(super) fn start_previous_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus_prev(cx);
+        self.reveal_start(window, cx);
+    }
+
+    fn reveal_start(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(focus) = window.focused(cx) else {
+            return;
+        };
+        let Some(field) = crate::ui_registry::bounds_for_focus(window, &focus) else {
+            return;
+        };
+        let viewport = self.start.scroll.bounds();
+        if viewport.size.height <= gpui_kit::px(0.) {
+            return;
+        }
+        let margin = gpui_kit::px(crate::theme::space(crate::theme::SpaceStep::Xl, cx));
+        let current = self.start.scroll.offset();
+        let y = if field.bottom() + margin > viewport.bottom() {
+            current.y - (field.bottom() + margin - viewport.bottom())
+        } else if field.top() - margin < viewport.top() {
+            current.y + (viewport.top() - (field.top() - margin))
+        } else {
+            return;
+        };
+        self.start.scroll.set_offset(gpui_kit::point(current.x, y));
+        cx.notify();
+    }
+
+    pub(super) fn toggle_start_fold(
+        &mut self,
+        _: &ToggleStartFold,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.start.fold = match self.start.fold {
+            Fold::Open => Fold::Closed,
+            Fold::Closed => Fold::Open,
+        };
+        cx.notify();
     }
 
     pub(super) fn remember_worktree_root(&mut self, cx: &App) {

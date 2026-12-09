@@ -253,6 +253,7 @@ fn the_switch_and_the_custom_command_input_state_their_values(cx: &mut TestAppCo
     click(cx, window, "setup-guide-dismiss");
     click(cx, window, "new-personal-thread");
     cx.run_until_parked();
+    crate::tests::app::picker::open_programs(cx, window);
     click(cx, window, "custom-command-toggle");
     click(cx, window, "custom-program");
     cx.simulate_input(window, "zsh");

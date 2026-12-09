@@ -4,7 +4,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{Sizable as _, h_flex};
+use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::{
     AnyElement, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
@@ -17,7 +17,8 @@ use super::list::custom_command;
 use super::{Mode, Picker};
 use crate::kagan::SaveSavedProgram;
 use crate::kagan::controls::{control, dispatch, program_key};
-use crate::theme::{SpaceStep, TypeScale as _, space};
+use crate::theme::TypeScale as _;
+use crate::theme::fixed::PROGRAM_ACTION;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -165,14 +166,14 @@ pub(super) fn notice(text: SharedString, cx: &gpui_kit::App) -> impl IntoElement
         .child(text)
 }
 
-// A saved program's card menu: pin or unpin, rename, and delete. Other cards have none. The menu
-// keeps the card at its one height, where a strip of buttons would shorten every name.
+// A saved program's seal menu: pin or unpin, rename, and delete. Other seals have none. The menu
+// sits in the cell's free top-right corner, clear of the seal's circle, so it never lands on the
+// ring and it never changes the seal's size.
 pub(super) fn card_actions(
     program: &Program,
     picker: &WeakEntity<Picker>,
     card_group: &str,
     selected: bool,
-    cx: &gpui_kit::App,
 ) -> Option<AnyElement> {
     if program.source != ProgramSource::Saved {
         return None;
@@ -183,16 +184,21 @@ pub(super) fn card_actions(
     // The button shows on the selected card or the one under the pointer, so a grid of names is
     // not a grid of menus.
     let shown = h_flex()
-        .pr(px(space(SpaceStep::Sm, cx)))
-        .flex_shrink_0()
+        .absolute()
+        .top_0()
+        .right_0()
+        .size(px(PROGRAM_ACTION))
         .invisible()
         .group_hover(card_group.to_owned(), gpui_kit::Styled::visible);
     let picker = picker.clone();
     let menu_key = key.clone();
     let button = Button::new(format!("program-actions-{key}-button"))
-        .small()
         .ghost()
-        .icon(IconName::Ellipsis)
+        .p_0()
+        .size(px(PROGRAM_ACTION))
+        .min_w(px(PROGRAM_ACTION))
+        .min_h(px(PROGRAM_ACTION))
+        .child(Icon::new(IconName::Ellipsis).with_size(px(PROGRAM_ACTION)))
         .accessibility_label(format!("Actions for {name}"))
         .tooltip("Program actions")
         // Only the selected card shows the button, and only then is it a Tab stop: Enter opens the

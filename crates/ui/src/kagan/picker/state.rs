@@ -4,7 +4,7 @@ use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProgramList, ProgramOp};
 
 use super::list::custom_command;
-use super::{Cards, Mode, Picker, Programs, Start, VISIBLE_CARDS};
+use super::{Cards, Mode, Picker, Programs, Start};
 
 impl Picker {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -15,9 +15,9 @@ impl Picker {
         let name = cx.new(|cx| InputState::new(window, cx).placeholder("Name, to save it"));
         let mut subscriptions =
             vec![
-                cx.subscribe_in(&search, window, |this, _, event, _, cx| match event {
+                cx.subscribe_in(&search, window, |this, _, event, window, cx| match event {
                     InputEvent::Change => this.search_changed(cx),
-                    InputEvent::PressEnter { .. } => this.confirm(cx),
+                    InputEvent::PressEnter { .. } => this.pick_cursor(window, cx),
                     InputEvent::Focus | InputEvent::Blur => {}
                 }),
             ];
@@ -47,6 +47,7 @@ impl Picker {
         Self {
             state: Programs::default(),
             cards: Cards::new(),
+            open: false,
             grid: cx.focus_handle().tab_stop(true),
             scroll: gpui_kit::ScrollHandle::new(),
             search,
@@ -60,7 +61,6 @@ impl Picker {
             load_task: None,
             project: None,
             saving: false,
-            expanded: false,
         }
     }
 
@@ -79,7 +79,7 @@ impl Picker {
         self.search
             .update(cx, |state, cx| state.set_value("", window, cx));
         self.set_mode(Mode::Catalog, cx);
-        self.expanded = false;
+        self.open = false;
         self.state = Programs::Loading;
         self.cards.loading = true;
         self.reload(project, window, cx);
@@ -146,14 +146,21 @@ impl Picker {
         }));
     }
 
-    // Enter and the search's Enter start the selected program. A card's click selects it instead,
-    // so one click never starts a thread the person has not looked over.
-    pub(super) fn confirm(&mut self, cx: &mut Context<Self>) {
-        self.set_mode(Mode::Catalog, cx);
-        if self.command(cx).is_ok() {
-            cx.emit(Start);
-        }
+    // Enter picks the program under the keyboard, in the row or in the search, and closes the list:
+    // Start is the only door that starts a thread, so Enter never spends one by surprise.
+    pub(super) fn pick_cursor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let index = self.cards.search.cursor;
+        self.select(index, window, cx);
+        self.open = false;
+        window.focus(&self.grid, cx);
         cx.notify();
+    }
+
+    // A click in the card picks the row and closes it: the row's seals keep the same choice, and
+    // Start stays the one door that starts.
+    pub(super) fn pick_row(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.cards.search.cursor = index;
+        self.pick_cursor(window, cx);
     }
 
     pub(super) fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -178,11 +185,6 @@ impl Picker {
             .saturating_sub(1)
             .cast_signed();
         let next = (self.cards.search.cursor.cast_signed() + step).clamp(0, last);
-        // Moving past the sixth card opens the rest, so the keyboard never selects a card the
-        // grid is holding back.
-        if next >= isize::try_from(VISIBLE_CARDS).unwrap_or(isize::MAX) {
-            self.expanded = true;
-        }
         self.cards.search.cursor = next.cast_unsigned();
         self.scroll.scroll_to_item(self.cards.search.cursor);
         cx.notify();
@@ -217,10 +219,6 @@ impl Picker {
         {
             self.cards.search.cursor = row;
         }
-        // A program the screen opens on is never behind the six-card fold.
-        if self.cards.search.cursor >= VISIBLE_CARDS {
-            self.expanded = true;
-        }
         cx.notify();
     }
 
@@ -233,6 +231,7 @@ impl Picker {
         cx: &mut Context<Self>,
     ) {
         self.set_mode(Mode::Custom, cx);
+        self.open = true;
         self.program
             .update(cx, |state, cx| state.set_value(program, window, cx));
         self.arguments
@@ -246,10 +245,43 @@ impl Picker {
             Mode::Custom => self.close_custom(window, cx),
             Mode::Catalog => {
                 self.set_mode(Mode::Custom, cx);
+                self.open_list(window, cx);
                 self.focus_custom(window, cx);
                 cx.notify();
             }
         }
+    }
+
+    // The opener seal shows the searchable list; the same list closes back to the row. The custom
+    // fields take the card's place, so the opener leaves them and shows the programs.
+    pub(crate) fn toggle_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mode == Mode::Custom {
+            self.close_custom(window, cx);
+            self.open_list(window, cx);
+        } else if self.open {
+            self.close_list(window, cx);
+        } else {
+            self.open_list(window, cx);
+        }
+    }
+
+    pub(crate) fn list_open(&self) -> bool {
+        self.open
+    }
+
+    pub(crate) fn open_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open = true;
+        self.focus(window, cx);
+        // The card shows the chosen row even when it sits past its first few.
+        self.scroll.scroll_to_item(self.cards.search.cursor);
+        cx.notify();
+    }
+
+    pub(crate) fn close_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_custom(window, cx);
+        self.open = false;
+        window.focus(&self.grid, cx);
+        cx.notify();
     }
 
     pub(super) fn close_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -275,7 +307,11 @@ impl Picker {
     }
 
     pub(crate) fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.search.focus_handle(cx), cx);
+        if self.open {
+            window.focus(&self.search.focus_handle(cx), cx);
+        } else {
+            window.focus(&self.grid, cx);
+        }
     }
 
     #[cfg(test)]

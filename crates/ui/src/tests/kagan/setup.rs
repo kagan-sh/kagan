@@ -7,7 +7,7 @@ use kg_core::Workspace;
 use kg_domain::EnvironmentStatus;
 
 use super::{
-    click, committed_repo, environment_of, git, head_commit, label, open, press_key,
+    click, committed_repo, environment_of, git, head_commit, label, open, open_fold, press_key,
     scroll_form_to_end, set_program, shell, shown, shows, wait_until,
 };
 #[cfg(unix)]
@@ -67,6 +67,7 @@ fn the_project_folder_choice_does_not_name_setup(cx: &mut TestAppContext) {
     let (repo, project) = committed_repo(cx, data.path());
     commit_setup(&repo, "exit 0\n");
     click(cx, window, &format!("project-new-{}", project.id.0));
+    open_fold(cx, window);
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "setup-consent-note"));
     click(cx, window, "folder-project");
@@ -170,6 +171,7 @@ fn an_uncommitted_setup_is_not_named(cx: &mut TestAppContext) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, "exit 1\n").unwrap();
     click(cx, window, &format!("project-new-{}", project.id.0));
+    open_fold(cx, window);
     wait_until(cx, |cx| shows(cx, window, "folder-worktree"));
     cx.run_until_parked();
     assert!(!shows(cx, window, "setup-consent-note"));
@@ -283,6 +285,7 @@ fn escape_closes_the_branch_menu_before_it_skips_the_setup(cx: &mut TestAppConte
     click(cx, window, &format!("project-new-{}", project.id.0));
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "setup-consent-note"));
+    open_fold(cx, window);
     click(cx, window, "branch-from");
     wait_until(cx, |cx| shows(cx, window, "branch-panel"));
     // The menu's own Escape closes it; the person's key reaches the screen when the form has

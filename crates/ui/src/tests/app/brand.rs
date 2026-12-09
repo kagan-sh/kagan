@@ -6,9 +6,9 @@ use crate::tests::kagan::{
     click, focused_of, label, open, open_settings, role_of, shows, value_of, wait_until,
 };
 
-// The serif face is one design-layer style: three product callers and the gallery's sample.
+// The serif face is one design-layer style: four product callers and the gallery's sample.
 #[test]
-fn the_serif_style_has_its_four_callers() {
+fn the_serif_style_has_its_five_callers() {
     fn scan(dir: &Path, root: &Path, users: &mut Vec<String>) {
         for entry in std::fs::read_dir(dir).expect("the UI source tree reads") {
             let path = entry.expect("a source entry").path();
@@ -47,7 +47,8 @@ fn the_serif_style_has_its_four_callers() {
             "about.rs",
             "design/page.rs",
             "kagan/design.rs",
-            "kagan/shown.rs"
+            "kagan/shown.rs",
+            "kagan/start/render.rs"
         ],
         "the serif style is drawn outside its callers"
     );

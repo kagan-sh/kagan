@@ -5,7 +5,7 @@ use gpui_kit::{
 };
 
 use crate::kagan::screen::{Activation, Side};
-use crate::kagan::{Kagan, ToggleRightSidebar, right};
+use crate::kagan::{Kagan, Shown, ToggleRightSidebar, right};
 use crate::ui_observe::UiObserveExt as _;
 
 use crate::design::fixed::PAGE_INSET;
@@ -72,6 +72,16 @@ impl Kagan {
         self.open_overlay(Side::Right, Activation::Focus, window, cx);
     }
 
+    // The drawer drawn over the page takes its right edge; a page whose actions sit there keeps
+    // clear of it.
+    pub(in crate::kagan) fn drawer_inset(&self) -> f32 {
+        if self.screen.drawn(Side::Right) && !self.panes.right && !self.in_settings() {
+            right::WIDTH + 2. * PAGE_INSET
+        } else {
+            0.
+        }
+    }
+
     pub(in crate::kagan) fn right_layer(
         &mut self,
         window: &mut Window,
@@ -92,15 +102,19 @@ impl Kagan {
             } + PAGE_INSET;
             let dismiss =
                 cx.listener(|this, _, window, cx| this.dismiss_overlay(Side::Right, window, cx));
-            div()
+            let layer = div()
                 .id("right-overlay")
                 .ui_container()
                 .absolute()
                 .top(px(PAGE_INSET + crate::design::fixed::HEADER_HEIGHT))
                 .bottom(px(PAGE_INSET))
                 .right(px(PAGE_INSET))
-                .left(px(left))
-                .child(
+                .left(px(left));
+            // The start form keeps composing under a waiting question, so its controls stay live:
+            // there is no scrim over it, and Escape or the toggle still closes the drawer.
+            let layer = match self.screen.shown() {
+                Shown::Start(_) => layer,
+                _ => layer.child(
                     div()
                         .id("right-overlay-scrim")
                         .ui_container()
@@ -108,7 +122,9 @@ impl Kagan {
                         .inset_0()
                         .occlude()
                         .on_click(dismiss),
-                )
+                ),
+            };
+            layer
                 .child(
                     div()
                         .id("right-overlay-panel")

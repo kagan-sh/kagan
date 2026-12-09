@@ -481,3 +481,36 @@ pub(in crate::tests) fn scroll_form_to_end(cx: &mut TestAppContext, window: AnyW
     .unwrap();
     cx.run_until_parked();
 }
+
+// A form taller than the window: the top of the page, where its heading and sentence are.
+pub(in crate::tests) fn scroll_form_to_start(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::scroll_within(
+            window,
+            &ElementId::Name("start-fields".into()),
+            None,
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(10_000.))),
+            cx,
+        )
+        .unwrap();
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+// The form's door opens the controls it holds: the sentence's own door, whether the fold holds
+// only `Run as` or the folder's controls too.
+pub(in crate::tests) fn open_change(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    if !shows(cx, window, "run-as-segments") && !shows(cx, window, "folder-segments") {
+        scroll_form_to_end(cx, window);
+        click(cx, window, "start-change");
+    }
+}
+
+// The form's rest is folded: the door opens the controls the one sentence stands for.
+pub(in crate::tests) fn open_fold(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    if !shows(cx, window, "folder-segments") {
+        open_change(cx, window);
+        wait_until(cx, |cx| shows(cx, window, "folder-segments"));
+    }
+}

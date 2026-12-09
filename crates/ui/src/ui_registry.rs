@@ -14,6 +14,7 @@ use std::{
 pub(crate) struct ElementSnapshot {
     pub(crate) role: Option<gpui_kit::Role>,
     pub(crate) path: Vec<ElementId>,
+    pub(crate) focus: Option<gpui_kit::FocusHandle>,
     pub(crate) value: Option<SharedString>,
     pub(crate) bounds: Bounds<Pixels>,
     pub(crate) clipped: Bounds<Pixels>,
@@ -29,6 +30,7 @@ impl fmt::Debug for ElementSnapshot {
         f.debug_struct("ElementSnapshot")
             .field("role", &self.role)
             .field("path", &self.path)
+            .field("focus", &self.focus)
             .field("value", &self.value)
             .field("bounds", &self.bounds)
             .field("clipped", &self.clipped)
@@ -179,6 +181,18 @@ pub(crate) fn find(window: &Window, id: &ElementId) -> Option<ElementSnapshot> {
     }
 }
 
+/// The bounds the last frame gave the element that reports `focus`, when one does.
+pub(crate) fn bounds_for_focus(
+    window: &Window,
+    focus: &gpui_kit::FocusHandle,
+) -> Option<Bounds<Pixels>> {
+    snapshots(window)
+        .into_iter()
+        .filter(|element| element.focus.as_ref() == Some(focus))
+        .max_by_key(|element| element.path.len())
+        .map(|element| element.bounds)
+}
+
 /// The bounds the last frame gave the one element named `name`, when exactly one has that name.
 /// It reads only that entry, so a view can ask every frame.
 pub(crate) fn bounds(window: &Window, name: &str) -> Option<Bounds<Pixels>> {
@@ -224,6 +238,7 @@ pub(crate) fn snapshots(window: &Window) -> Vec<ElementSnapshot> {
             .map(|element| ElementSnapshot {
                 role: None,
                 path: element.path,
+                focus: None,
                 value: None,
                 bounds: element.bounds,
                 clipped: element.clipped,
@@ -304,6 +319,7 @@ impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement> Element fo
         let facts = ElementSnapshot {
             role,
             path: global_id.to_vec(),
+            focus: stated.and_then(|stated| stated.focus.clone()),
             value: match stated {
                 Some(stated) => stated.value.clone(),
                 None => node.value().map(|value| value.to_owned().into()),

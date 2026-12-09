@@ -10,7 +10,7 @@ use kg_plugins::PluginHost;
 use serde_json::json;
 
 use crate::tests::kagan::{
-    PAGE, PAGE_FRAME, click, focused_of, install_page, open, open_manage_plugins, open_settings,
+    PAGE, PAGE_FRAME, click, install_page, open, open_manage_plugins, open_settings,
     open_with_plugins_then, present, press_key, shows, value_of, wait_until,
 };
 

@@ -2481,7 +2481,7 @@ fn a_selected_project_row_is_one_fill_across_the_row(cx: &mut TestAppContext) {
     let (_repo, project) = crate::tests::kagan::committed_repo(cx, data.path());
     hover_row(cx, window, &format!("project-{}", project.id.0));
     click(cx, window, &format!("project-new-{}", project.id.0));
-    wait_until(cx, |cx| shows(cx, window, "program-search"));
+    wait_until(cx, |cx| shows(cx, window, "program-row"));
     let id = format!("project-{}", project.id.0);
     let actions_id = format!("project-actions-{}", project.id.0);
     let (x, y, width, height) = cx

@@ -66,6 +66,8 @@ pub(crate) mod fixed {
     pub(crate) const SHELF_MAX: f32 = 320.;
     /// The shelf's whole rows before it scrolls.
     pub(crate) const SHELF_ROWS: f32 = 8.;
+    /// The branch picker's own card, opened under its control.
+    pub(crate) const BRANCH_MENU: f32 = 340.;
     /// One 24-point control's slot at a row's end, such as its `…`.
     pub(crate) const ICON_SLOT: f32 = 24.;
     /// One state mark's slot in a row.
@@ -78,6 +80,22 @@ pub(crate) mod fixed {
     pub(crate) const EMPTY_MARK: f32 = 40.;
     /// The welcome mark: the kg outline filled with engraved rings.
     pub(crate) const WELCOME_MARK: f32 = 160.;
+    /// The start form's mark: the same ringed mark, smaller.
+    pub(crate) const FORM_MARK: f32 = 84.;
+    /// A program's seal in the new-thread form: the circle, the mark inside it, and its cell.
+    pub(crate) const PROGRAM_SEAL: f32 = 48.;
+    pub(crate) const PROGRAM_MARK: f32 = 20.;
+    pub(crate) const PROGRAM_CELL: f32 = 72.;
+    pub(crate) const PROGRAM_CELL_HEIGHT: f32 = 72.;
+    /// The searchable card the opener shows, and a row's circle, mark and trailing detail.
+    pub(crate) const PROGRAM_MENU: f32 = 300.;
+    pub(crate) const PROGRAM_ROW_SEAL: f32 = 16.;
+    pub(crate) const PROGRAM_ROW_MARK: f32 = 12.;
+    pub(crate) const PROGRAM_DETAIL: f32 = 120.;
+    /// A saved seal's own menu: the free corner its 48-point circle leaves in the 72-point cell.
+    pub(crate) const PROGRAM_ACTION: f32 = 12.;
+    /// The brand mark's fade on a moment screen: the welcome and the start form.
+    pub(crate) const MARK_FADE: f32 = 0.58;
     /// An empty column's one line, at its widest.
     pub(crate) const EMPTY_LINE: f32 = 360.;
     /// A prototype's page in a message: a small page the person scrolls inside.

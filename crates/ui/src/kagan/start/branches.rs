@@ -272,6 +272,10 @@ impl Kagan {
         }
     }
 
+    pub(in crate::kagan) fn branch_menu_open(&self) -> bool {
+        self.start.panel == super::Panel::Open
+    }
+
     pub(in crate::kagan) fn close_branch_menu(
         &mut self,
         window: &mut Window,

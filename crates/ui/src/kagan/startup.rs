@@ -312,6 +312,11 @@ fn listen(
             this.escape_start(window, cx);
         }),
         cx.observe_in(picker, window, |this, picker, window, cx| {
+            // The two cards would stack over the fold, so the programs' card dismisses the
+            // branch menu it was opened over.
+            if picker.read(cx).list_open() && this.branch_menu_open() {
+                this.close_branch_menu(window, cx);
+            }
             if this.start_on_load.is_some() && picker.read(cx).command(cx).is_ok() {
                 this.start_on_load = None;
                 this.start(window, cx);

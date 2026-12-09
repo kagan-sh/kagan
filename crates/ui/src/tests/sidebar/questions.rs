@@ -4,7 +4,7 @@ use kg_domain::{
     AskField, InteractionOption, Op, OpError, OpResult, OptionRole, ThreadId, ThreadOp,
 };
 
-use crate::tests::app::picker::start_in_plain_folder;
+use crate::tests::app::picker::{open_programs, start_in_plain_folder};
 use crate::tests::kagan::{
     chord, click, filled_with, focused_of, open, open_settings, press_key, repo_thread, run_shell,
     selected_of, show_panels, shows, value_of, wait_until,
@@ -66,6 +66,7 @@ fn decline(cx: &mut TestAppContext, asked: Task<Result<String, OpError>>) {
 fn a_person_question_opens_the_panels_and_keeps_the_typing_focus(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
+    open_programs(cx, window);
     cx.simulate_window_resize(window, size(px(528.), px(720.)));
     cx.run_until_parked();
     let picker = cx.update(|cx| kagan.read(cx).picker_entity());
@@ -120,6 +121,7 @@ fn a_stopped_command_takes_its_thread_question_and_the_overlay_away(cx: &mut Tes
 fn closing_the_last_question_restores_focus_from_the_panels(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
+    open_programs(cx, window);
     cx.simulate_window_resize(window, size(px(528.), px(720.)));
     cx.run_until_parked();
     let picker = cx.update(|cx| kagan.read(cx).picker_entity());
@@ -146,6 +148,7 @@ fn closing_the_last_question_restores_focus_from_the_panels(cx: &mut TestAppCont
 fn a_question_draws_the_drawer_and_keeps_the_typing_focus(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
+    open_programs(cx, window);
     cx.simulate_window_resize(window, size(px(696.), px(720.)));
     cx.run_until_parked();
     let picker = cx.update(|cx| kagan.read(cx).picker_entity());
