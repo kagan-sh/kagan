@@ -2,7 +2,7 @@ use crate::kagan::dispatch;
 use std::rc::Rc;
 
 use crate::theme::TypeScale as _;
-use gpui_kit::base::actions::Cancel;
+use gpui_kit::base::actions::{Cancel, SelectDown, SelectUp};
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
 use gpui_kit::component::input::Escape;
 use gpui_kit::component::kbd::Kbd;
@@ -10,8 +10,8 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, IndexPath, h_flex,
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
-    Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Task, WeakEntity, Window, actions, div, px, relative,
+    Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
+    SharedString, Styled as _, Task, WeakEntity, Window, actions, div, px, relative,
 };
 use kg_domain::{Found, Link, Op, PluginOp, SHORTCUTS, SettingsOp, ShortcutWhen, WindowOp};
 use kg_plugins::{CommandWhen, RunCommand};
@@ -376,6 +376,9 @@ pub(super) fn layer(
         Mode::Saved => saved::view(list, &this, window, cx),
         Mode::Sheet => Content::List(Box::new(sheet::view(list, this, cx))),
     };
+    // A draft's Textarea keeps the page keys for its own text; only a list takes them for its rows.
+    let paged = matches!(content, Content::List(_));
+    let rows = list.state.clone();
     let card = layer_card(
         if sheet {
             "shortcut-sheet"
@@ -385,6 +388,22 @@ pub(super) fn layer(
         list.mode,
         cx,
     )
+    // The search field owns PageUp and PageDown and can only move its own cursor with them, so a
+    // page of rows is out of reach until the card takes the keys first.
+    .when(paged, move |card| {
+        card.capture_key_down(move |event: &KeyDownEvent, window, cx| {
+            let page: &dyn Action = match event.keystroke.key.as_str() {
+                "pagedown" => &SelectDown,
+                "pageup" => &SelectUp,
+                _ => return,
+            };
+            let list = rows.read(cx).focus_handle(cx);
+            cx.stop_propagation();
+            for _ in 0..design::PAGE_ROWS {
+                list.dispatch_action(page, window, cx);
+            }
+        })
+    })
     .on_action({
         let stops = stops.clone();
         move |_: &LayerNext, window: &mut Window, cx: &mut App| {

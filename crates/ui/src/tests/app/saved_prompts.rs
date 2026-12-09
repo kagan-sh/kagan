@@ -11,6 +11,7 @@ use crate::tests::kagan::run_shell;
 use crate::tests::kagan::{
     chord, click, focused_name, label, open, press_key, shows, value_of, wait_until,
 };
+use crate::tests::plugin::panels::disabled_of;
 
 fn dispatch(cx: &mut TestAppContext, op: Op) -> OpResult {
     outcome(cx, op).unwrap()
@@ -145,6 +146,46 @@ fn the_command_list_opens_saved_prompts_and_can_search_star_delete_and_add(
     click(cx, window, "saved-prompt-save");
     cx.run_until_parked();
     assert!(has_value(cx, window, "fresh body"));
+}
+
+// An empty draft never reaches the store: Save is off and the footer says what it still needs.
+#[gpui_kit::test]
+fn an_empty_saved_prompt_says_what_save_needs(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    dispatch(cx, Op::Window(WindowOp::SavedPrompts));
+    cx.run_until_parked();
+    click(cx, window, "saved-prompt-new");
+    cx.run_until_parked();
+    assert_eq!(disabled_of(cx, window, "saved-prompt-save"), Some(true));
+    assert_eq!(
+        label(cx, window, "saved-prompt-needs"),
+        "A saved prompt needs a title."
+    );
+    // The send key saves a draft too, and takes the same rule.
+    cx.simulate_keystrokes(window, &chord("SendChat"));
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "saved-prompt-title"),
+        "an empty draft saved"
+    );
+    click(cx, window, "saved-prompt-title");
+    cx.simulate_input(window, "Fresh");
+    cx.run_until_parked();
+    assert_eq!(
+        label(cx, window, "saved-prompt-needs"),
+        "A saved prompt needs text."
+    );
+    click(cx, window, "saved-prompt-body");
+    cx.simulate_input(window, "fresh body");
+    cx.run_until_parked();
+    assert_eq!(disabled_of(cx, window, "saved-prompt-save"), Some(false));
+    assert!(!shows(cx, window, "saved-prompt-needs"));
+    click(cx, window, "saved-prompt-save");
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, "saved-prompt-title"),
+        "Save did not close"
+    );
 }
 
 fn has_value(cx: &mut TestAppContext, window: AnyWindowHandle, value: &str) -> bool {

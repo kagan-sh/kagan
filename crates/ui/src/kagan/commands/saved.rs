@@ -9,7 +9,8 @@ use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, IndexPath, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IndexPath, Sizable as _, StyledExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -211,6 +212,11 @@ impl Kagan {
         };
         let title = draft.title.read(cx).value().to_string();
         let body = draft.body.read(cx).value().to_string();
+        // Save is off and the footer says what it still needs, so nothing is sent for a draft
+        // the store would refuse.
+        if needs(&title, &body).is_some() {
+            return;
+        }
         let op = match draft.editing {
             Some(id) => SavedPromptOp::Edit { id, title, body },
             None => SavedPromptOp::Add {
@@ -693,6 +699,7 @@ fn draft_view(
     let notice = notice_line(list.failed.clone(), cx);
     let gap = px(space(SpaceStep::Sm, cx));
     let body_text = body.read(cx).value().to_string();
+    let needs = needs(&title.read(cx).value(), &body_text);
     let title_focus = title.read(cx).focus_handle(cx);
     let body_focus = body.read(cx).focus_handle(cx);
     let title_field = design::Field::new("saved-prompt-title")
@@ -735,7 +742,7 @@ fn draft_view(
                 .child(title_field)
                 .child(body_field),
         )
-        .child(draft_footer(this, window, cx))
+        .child(draft_footer(needs, this, window, cx))
         .into_any_element()
 }
 
@@ -785,7 +792,18 @@ fn draft_header(
         .into_any_element()
 }
 
+fn needs(title: &str, body: &str) -> Option<&'static str> {
+    if title.trim().is_empty() {
+        Some("A saved prompt needs a title.")
+    } else if body.trim().is_empty() {
+        Some("A saved prompt needs text.")
+    } else {
+        None
+    }
+}
+
 fn draft_footer(
+    needs: Option<&'static str>,
     this: &WeakEntity<Kagan>,
     window: &mut Window,
     cx: &mut Context<Kagan>,
@@ -797,6 +815,9 @@ fn draft_footer(
     let tail = h_flex()
         .items_center()
         .gap(px(space(SpaceStep::Sm, cx)))
+        .children(needs.map(|text| {
+            controls::hint("saved-prompt-needs", text, cx.theme().muted_foreground, cx)
+        }))
         .child(
             div()
                 .id("saved-prompt-cancel")
@@ -822,6 +843,8 @@ fn draft_footer(
                 .id("saved-prompt-save")
                 .ui_report_as(Facts {
                     focus: Some(save_focus.clone()),
+                    disabled: needs.is_some(),
+                    hint: needs.map(SharedString::from),
                     ..Facts::button("Save saved prompt")
                 })
                 .key_context(CONTEXT)
@@ -830,6 +853,7 @@ fn draft_footer(
                         .small()
                         .primary()
                         .label("Save")
+                        .disabled(needs.is_some())
                         .track_focus(&save_focus)
                         .tab_stop(true)
                         .on_click(move |_, window, cx| {

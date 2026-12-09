@@ -707,6 +707,49 @@ fn the_shortcut_sheet_lists_every_key_and_closes(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "shortcut-sheet"));
 }
 
+// C28: a long list is reachable a page at a time, and PageUp pages back.
+#[gpui_kit::test]
+fn a_page_key_moves_the_shortcut_sheet_a_page_and_scrolls_it(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    cx.simulate_keystrokes(window, &chord("ShortcutSheet"));
+    cx.run_until_parked();
+    let state = cx
+        .update(|cx| commands_state(kagan.read(cx)))
+        .expect("the sheet is open");
+    let selected = |cx: &mut TestAppContext| {
+        cx.update(|cx| state.read(cx).selected_index().map(|index| index.row))
+    };
+    assert_eq!(
+        selected(cx),
+        None,
+        "a read-only sheet opens with no row chosen"
+    );
+    assert!(shows(cx, window, "sheet-Bigger"));
+    press_key(cx, window, "pagedown");
+    cx.run_until_parked();
+    assert_eq!(
+        selected(cx),
+        Some(9),
+        "a page of ten rows lands on the tenth"
+    );
+    // A second page passes what the first showed, so the list scrolled rather than standing still.
+    press_key(cx, window, "pagedown");
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, "sheet-Bigger"),
+        "the list did not scroll"
+    );
+    press_key(cx, window, "pageup");
+    cx.run_until_parked();
+    assert_eq!(selected(cx), Some(9), "PageUp pages back");
+    // An empty list has no row to page, and says so.
+    query(cx, window, &kagan, "no key is spelled like this");
+    press_key(cx, window, "pagedown");
+    cx.run_until_parked();
+    assert!(shows(cx, window, "shortcut-sheet-empty"));
+    assert_eq!(selected(cx), None);
+}
+
 // Escape closes the sheet from outside its card too: F6 moves the keyboard to another section
 // while the sheet stays drawn, and the close key must not depend on the card holding the keyboard.
 #[cfg(unix)]
