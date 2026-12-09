@@ -382,12 +382,10 @@ fn escape_closes_the_branch_menu_before_the_start_screen(cx: &mut TestAppContext
     click(cx, window, "branch-from");
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "branch-pick-topic"));
+    // Opening the programs dismisses the branch menu, so the two cards never stack.
     crate::tests::app::picker::open_programs(cx, window);
-    click(cx, window, "program-search");
-    cx.simulate_keystrokes(window, "escape");
-    cx.run_until_parked();
-    assert!(!shows(cx, window, "branch-pick-topic"));
-    assert!(shows(cx, window, "folder-worktree"));
+    crate::tests::kagan::wait_until(cx, |cx| !shows(cx, window, "branch-pick-topic"));
+    assert!(shows(cx, window, "start-cancel"));
 }
 
 pub(in crate::tests) fn current_branch(repo: &Path) -> String {

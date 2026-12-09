@@ -458,19 +458,20 @@ fn pinning_the_picked_row_keeps_it_selected_and_on_screen(cx: &mut TestAppContex
     search(cx, window, "codex");
     focus_grid(cx, window, &kagan);
     for _ in 0..40 {
-        if label(cx, window, &row_id("Prog10")).contains("selected") {
+        if label(cx, window, "program-option-saved-Prog10").contains("selected") {
             break;
         }
         cx.simulate_keystrokes(window, "right");
     }
     cx.run_until_parked();
-    assert!(label(cx, window, &row_id("Prog10")).contains("selected"));
+    let option = "program-option-saved-Prog10";
+    assert!(label(cx, window, option).contains("selected"));
     cx.simulate_keystrokes(window, &chord("PinSavedProgram"));
     wait_until(cx, |cx| pinned(cx, "Prog10"));
     cx.run_until_parked();
-    assert!(label(cx, window, &row_id("Prog10")).contains("selected"));
+    assert!(label(cx, window, option).contains("selected"));
     assert!(
-        inside_list(cx, window, &row_id("Prog10")),
+        inside_list(cx, window, option),
         "the picked row is still in the visible list"
     );
 }

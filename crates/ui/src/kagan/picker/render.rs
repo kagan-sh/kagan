@@ -1,4 +1,4 @@
-use crate::design::IconButton;
+use crate::design::{ROW_ONE_LINE, search_field};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use gpui_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
 use gpui_kit::component::ActiveTheme as _;
@@ -7,35 +7,38 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, px,
+    Anchor, AnyElement, App, BoxShadow, Context, Edges, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, WeakEntity, Window, anchored, deferred, div, px,
 };
 use kg_domain::{Program, ProgramSource};
 
 use super::list::version_of;
 use super::mark::program_mark;
+use super::row::ProgramRow;
 use super::saved;
 use super::{CONTEXT, CUSTOM_CONTEXT, GRID_CONTEXT, Mode, Picker, Programs};
 use super::{CloseCustomCommand, RetryPrograms};
 use crate::kagan::controls::program_key;
-use crate::kagan::controls::{CONTROL_HEIGHT, control, dispatch, hint, reported};
-use crate::theme::fixed::{PROGRAM_CELL, PROGRAM_CELL_HEIGHT, PROGRAM_SEAL};
+use crate::kagan::controls::{control, dispatch, hint, reported};
+use crate::theme::fixed::{
+    PROGRAM_CELL, PROGRAM_CELL_HEIGHT, PROGRAM_MARK, PROGRAM_MENU, PROGRAM_SEAL,
+};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 const RING: f32 = 2.;
-// The rows the list draws before it scrolls; the custom command's fields fold it to one.
-const VISIBLE_ROWS: usize = 3;
+// The rows the card shows before it scrolls.
+const VISIBLE_ROWS: usize = 4;
 
-// What a seal says under its name: an installed agent's version, or the line a shell or saved
+// What a program says under its name: an installed agent's version, or the line a shell or saved
 // program runs. It stays off the seal's face, in its tip and its value.
-struct Detail {
-    value: String,
-    tip: String,
+pub(super) struct Detail {
+    pub(super) value: String,
+    pub(super) tip: String,
 }
 
-fn seal_detail(program: &Program) -> Option<Detail> {
+pub(super) fn seal_detail(program: &Program) -> Option<Detail> {
     match program.source {
         ProgramSource::Known => {
             let version = version_of(program);
@@ -89,6 +92,7 @@ impl RenderOnce for ProgramSeal {
         v_flex()
             .relative()
             .w(px(PROGRAM_CELL))
+            .h(px(PROGRAM_CELL_HEIGHT))
             .items_center()
             .gap(px(space(SpaceStep::Xs, cx)))
             .group(group)
@@ -114,7 +118,7 @@ impl RenderOnce for ProgramSeal {
                                 seal.border_2()
                                     .border_color(crate::design::brand(cx))
                                     .shadow(vec![
-                                        gpui_kit::BoxShadow::new(
+                                        BoxShadow::new(
                                             px(0.),
                                             px(0.),
                                             crate::design::brand(cx).opacity(0.14),
@@ -129,7 +133,13 @@ impl RenderOnce for ProgramSeal {
                             .on_click(move |_, window, cx| {
                                 _ = picker.update(cx, |this, cx| this.select(index, window, cx));
                             })
-                            .child(program_mark(&self.program, mark_color, cx)),
+                            .child(program_mark(
+                                &self.program,
+                                mark_color,
+                                PROGRAM_MARK,
+                                "",
+                                cx,
+                            )),
                     )
                     // Its own frame just outside the circle, so the choice and the keyboard focus
                     // never read alike.
@@ -146,31 +156,40 @@ impl RenderOnce for ProgramSeal {
                     })),
             )
             .children(actions)
-            .child(
-                div()
-                    .id(format!("program-name-{key}"))
-                    .ui_container()
-                    .w_full()
-                    .min_w_0()
-                    .px_0p5()
-                    .type_caption(cx)
-                    .text_center()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .text_color(if self.selected {
-                        cx.theme().foreground
-                    } else {
-                        cx.theme().muted_foreground
-                    })
-                    .aria_label(label.clone())
-                    .child(label),
-            )
+            .child(seal_name(&key, &label, self.selected, cx))
     }
 }
 
+// The name under a seal, cut with an ellipsis when the cell is narrower than it.
+fn seal_name(key: &str, label: &str, selected: bool, cx: &App) -> AnyElement {
+    div()
+        .id(format!("program-name-{key}"))
+        .ui_container()
+        .w_full()
+        .min_w_0()
+        .px_0p5()
+        .type_caption(cx)
+        .text_center()
+        .whitespace_nowrap()
+        .text_ellipsis()
+        .text_color(if selected {
+            cx.theme().foreground
+        } else {
+            cx.theme().muted_foreground
+        })
+        .aria_label(label.to_owned())
+        .child(label.to_owned())
+        .into_any_element()
+}
+
 // The end of the row: `+N` when programs sit past it, `⋯` when they all fit. Both open the
-// searchable list in their place.
-fn more_seal(hidden: usize, window: &mut Window, cx: &mut Context<Picker>) -> AnyElement {
+// searchable card.
+fn more_seal(
+    hidden: usize,
+    card: Option<AnyElement>,
+    window: &mut Window,
+    cx: &mut Context<Picker>,
+) -> AnyElement {
     let name = if hidden == 0 {
         "All programs".to_owned()
     } else {
@@ -190,7 +209,7 @@ fn more_seal(hidden: usize, window: &mut Window, cx: &mut Context<Picker>) -> An
             .child(format!("+{hidden}"))
             .into_any_element()
     };
-    v_flex()
+    let cell = v_flex()
         .w(px(PROGRAM_CELL))
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
@@ -221,78 +240,27 @@ fn more_seal(hidden: usize, window: &mut Window, cx: &mut Context<Picker>) -> An
                 .text_color(cx.theme().muted_foreground)
                 .aria_label("More")
                 .child("More"),
-        )
-        .into_any_element()
-}
-
-// The search, and the door that closes the list back to its row.
-fn search_row(picker: &Picker, window: &mut Window, cx: &mut Context<Picker>) -> AnyElement {
-    h_flex()
-        .w_full()
-        .items_center()
-        .gap_2()
-        .child(div().flex_1().min_w_0().child(crate::design::search_field(
-            "program-search",
-            "Search programs",
-            &picker.search,
-            window,
-            cx,
-        )))
-        .child({
-            let focus = crate::kagan::tab_stop(window, cx, "program-close-focus");
-            reported(
-                "program-close",
-                Facts {
-                    focus: Some(focus.clone()),
-                    ..Facts::button("Close programs")
-                },
-                IconButton::new("program-close", IconName::ChevronUp, "Close programs")
-                    .focus(&focus)
-                    .on_click(cx.listener(|this, _, window, cx| this.close_list(window, cx))),
-            )
-        })
-        .into_any_element()
-}
-
-// The Custom command entry at the end of the list: it opens the program lines, and is the way to
-// run a command kagan does not know.
-fn custom_toggle(open: bool, window: &mut Window, cx: &mut Context<Picker>) -> AnyElement {
-    let label = if open {
-        "Hide custom command"
-    } else {
-        "Custom command…"
+        );
+    let Some(card) = card else {
+        return cell.into_any_element();
     };
-    let focus = crate::kagan::tab_stop(window, cx, "custom-command-focus");
-    h_flex()
-        .w_full()
-        .flex_shrink_0()
-        .key_context(CUSTOM_CONTEXT)
-        .child(reported(
-            "custom-command-toggle",
-            Facts {
-                focus: Some(focus.clone()),
-                ..Facts::button(label)
-            },
-            Button::new("custom-command-toggle-button")
-                .ghost()
-                .h(px(CONTROL_HEIGHT))
-                .w_full()
-                .justify_start()
-                .px(px(space(SpaceStep::Sm, cx)))
-                .track_focus(&focus)
-                .child(
-                    h_flex()
-                        .gap(px(space(SpaceStep::Sm, cx)))
-                        .items_center()
-                        .child(
-                            Icon::new(IconName::SquareTerminal)
-                                .with_size(px(14.))
-                                .text_color(cx.theme().muted_foreground),
-                        )
-                        .child(div().type_body(cx).child(label)),
-                )
-                .on_click(dispatch(crate::kagan::ToggleCustomCommand)),
-        ))
+    div()
+        .relative()
+        .child(cell)
+        .child(
+            div()
+                .absolute()
+                .bottom_0()
+                .left_0()
+                .w_0()
+                .h_0()
+                .child(deferred(
+                    anchored()
+                        .anchor(Anchor::TopLeft)
+                        .snap_to_window_with_margin(Edges::all(px(8.)))
+                        .child(card),
+                )),
+        )
         .into_any_element()
 }
 
@@ -349,10 +317,55 @@ fn empty_line(query: &str, muted: Hsla, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+// The list's last row: it opens the program line fields in the form, and is the way to run a
+// command kagan does not know.
+fn custom_row(window: &mut Window, cx: &mut Context<Picker>) -> AnyElement {
+    let focus = crate::kagan::tab_stop(window, cx, "custom-command-focus");
+    h_flex()
+        .w_full()
+        .flex_shrink_0()
+        .key_context(CUSTOM_CONTEXT)
+        .child(reported(
+            "custom-command-toggle",
+            Facts {
+                focus: Some(focus.clone()),
+                ..Facts::button("Custom command…")
+            },
+            Button::new("custom-command-toggle-button")
+                .ghost()
+                .h(px(ROW_ONE_LINE))
+                .w_full()
+                .justify_start()
+                .px(px(space(SpaceStep::Sm, cx)))
+                .track_focus(&focus)
+                .child(
+                    h_flex()
+                        .gap(px(space(SpaceStep::Sm, cx)))
+                        .items_center()
+                        .child(
+                            Icon::new(IconName::SquareTerminal)
+                                .with_size(px(14.))
+                                .text_color(cx.theme().muted_foreground),
+                        )
+                        .child(div().type_body(cx).child("Custom command…")),
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.toggle_custom(window, cx);
+                })),
+        ))
+        .into_any_element()
+}
+
 impl Picker {
-    // The seals that fit the row, the opener, and nothing else: the searchable list is one click
+    // The seals that fit the row, the opener, and nothing else: the searchable card is one press
     // away, where it is wanted, instead of always on screen.
-    fn row(&self, focused: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn row(
+        &self,
+        focused: bool,
+        card: Option<AnyElement>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let gap = space(SpaceStep::Lg, cx);
         let picker: WeakEntity<Picker> = cx.weak_entity();
@@ -400,67 +413,72 @@ impl Picker {
                         picker: picker.clone(),
                     });
                 }
-                row.child(more_seal(hidden, window, cx)).into_any_element()
+                row.child(more_seal(hidden, card, window, cx))
+                    .into_any_element()
             }
         };
-        let mut column = v_flex().gap_2();
-        if self.cards.search.matches.is_empty() && matches!(self.state, Programs::Loaded) {
+        let mut column = v_flex().w_full().gap_2();
+        // The card says it while it is open; the row says it once the card is closed.
+        if !self.open
+            && self.cards.search.matches.is_empty()
+            && matches!(self.state, Programs::Loaded)
+        {
             column = column.child(empty_line(self.cards.search.query.trim(), muted, cx));
         }
         column.child(body).into_any_element()
     }
 
-    // The list the opener shows: the search, every match as a seal, then Custom command.
-    fn list(&self, focused: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    // The searchable card the opener shows: the search, every program as a row, then the program
+    // line entry.
+    fn card(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
-        let custom = self.mode == Mode::Custom;
         let empty = self.cards.search.matches.is_empty();
         let body: AnyElement = match &self.state {
             Programs::Failed(message) => programs_failed(message, muted, cx),
             Programs::Loading => loading_line(muted, cx),
             Programs::Loaded if empty => empty_line(self.cards.search.query.trim(), muted, cx),
-            Programs::Loaded => self.grid(focused, cx),
+            Programs::Loaded => self.rows(cx),
         };
         // Off while the custom command is open: its field shows the same reason beside it.
-        // Off with no match too: the list's own line says what to do.
+        // Off with no match too: the card's own line says what to do.
         let matched = !empty;
-        let reason = self.command(cx).err().filter(|_| !custom && matched);
+        let reason = self.command(cx).err().filter(|_| matched);
         v_flex()
-            .gap_2()
-            .child(search_row(self, window, cx))
+            .id("program-list-card")
+            .ui_container()
+            .w(px(PROGRAM_MENU))
+            .p(px(space(SpaceStep::Sm, cx)))
+            .gap(px(space(SpaceStep::Sm, cx)))
+            .rounded(cx.theme().radius)
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().popover)
+            .child(search_field(
+                "program-search",
+                "Search programs",
+                &self.search,
+                window,
+                cx,
+            ))
             .child(body)
-            .child(custom_toggle(custom, window, cx))
+            .child(div().w_full().h(px(1.)).bg(cx.theme().border))
+            .child(custom_row(window, cx))
             .when_some(reason, |this, reason| {
                 this.child(hint("program-reason", reason, muted, cx))
             })
             .when_some(self.notice.clone(), |this, text| {
                 this.child(saved::notice(text, cx))
             })
-            .when(custom, |this| this.child(self.render_custom(window, cx)))
             .into_any_element()
     }
 
-    // The custom command needs its fields in view, so the list draws one row of seals; every other
-    // list draws three and scrolls the rest.
-    fn rows(&self) -> usize {
-        if self.mode == Mode::Custom {
-            1
-        } else {
-            VISIBLE_ROWS
-        }
-    }
-
-    fn grid(&self, focused: bool, cx: &mut Context<Self>) -> AnyElement {
-        let gap = space(SpaceStep::Lg, cx);
-        let rows = self.rows();
-        let rows_drawn = f32::from(u16::try_from(rows).unwrap_or(1));
-        let height = rows_drawn * PROGRAM_CELL_HEIGHT + (rows_drawn - 1.) * gap;
+    fn rows(&self, cx: &mut Context<Self>) -> AnyElement {
+        let rows = f32::from(u16::try_from(VISIBLE_ROWS).unwrap_or(1));
+        let height = ROW_ONE_LINE * rows;
         let picker: WeakEntity<Picker> = cx.weak_entity();
-        let columns = self.cards.per_row();
-        let mut grid = div()
+        let mut list = v_flex()
             .id("program-list")
-            .key_context(GRID_CONTEXT)
-            .ui_observe_as(Facts {
+            .ui_report_as(Facts {
                 role: Role::ListBox,
                 focus: Some(self.grid.clone()),
                 ..Facts::button("Programs")
@@ -468,26 +486,16 @@ impl Picker {
             .track_scroll(&self.scroll)
             .overflow_y_scroll()
             .w_full()
-            .grid()
-            // A narrower form moves the seals to fewer a row, so names still read.
-            .grid_cols(u16::try_from(columns).unwrap_or(1))
-            .gap(px(gap))
-            // The padding and its equal negative margin are the room the focus ring paints in, so
-            // the seals sit exactly where they did and the scroll never clips the ring's top or
-            // bottom. The ring's sides need no room: this scroll clips only downwards.
-            .py(px(RING))
-            .my(px(-RING))
-            .max_h(px(height + 2. * RING));
+            .max_h(px(height));
         for (index, program) in self.cards.search.matches.iter().enumerate() {
-            grid = grid.child(ProgramSeal {
+            list = list.child(ProgramRow {
                 program: program.clone(),
-                selected: self.cards.search.cursor == index && self.mode == Mode::Catalog,
-                focused: focused && self.cards.search.cursor == index && self.mode == Mode::Catalog,
+                selected: self.cards.search.cursor == index,
                 index,
                 picker: picker.clone(),
             });
         }
-        grid.into_any_element()
+        list.into_any_element()
     }
 }
 
@@ -495,6 +503,8 @@ impl Render for Picker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The seals' own focus draws their ring; a click into the search keeps it off.
         let focused = self.grid.is_focused(window);
+        let custom = self.mode == Mode::Custom;
+        let card = (!custom && self.open).then(|| self.card(window, cx));
         v_flex()
             .key_context(CONTEXT)
             .gap(px(space(SpaceStep::Md, cx)))
@@ -509,6 +519,16 @@ impl Render for Picker {
                     .aria_label("Agent")
                     .child("AGENT"),
             )
+            .child(self.row(focused, card, window, cx))
+            .children(self.mode.eq(&Mode::Custom).then(|| {
+                v_flex()
+                    .gap_2()
+                    .w_full()
+                    .child(self.render_custom(window, cx))
+                    .when_some(self.notice.clone(), |this, text| {
+                        this.child(saved::notice(text, cx))
+                    })
+            }))
             .on_action(cx.listener(|this, _: &CloseCustomCommand, window, cx| {
                 if this.mode == Mode::Custom {
                     this.close_custom(window, cx);
@@ -519,15 +539,11 @@ impl Render for Picker {
             .on_action(
                 cx.listener(|this, _: &crate::kagan::SelectCard, window, cx| {
                     let row = this.cards.search.cursor;
-                    this.select(row, window, cx);
+                    this.pick_row(row, window, cx);
                 }),
             )
-            .on_action(cx.listener(|this, _: &SelectUp, _, cx| {
-                this.move_by(-(this.cards.per_row().cast_signed()), cx);
-            }))
-            .on_action(cx.listener(|this, _: &SelectDown, _, cx| {
-                this.move_by(this.cards.per_row().cast_signed(), cx);
-            }))
+            .on_action(cx.listener(|this, _: &SelectUp, _, cx| this.move_by(-1, cx)))
+            .on_action(cx.listener(|this, _: &SelectDown, _, cx| this.move_by(1, cx)))
             .on_action(cx.listener(|this, _: &SelectLeft, _, cx| this.move_by(-1, cx)))
             .on_action(cx.listener(|this, _: &SelectRight, _, cx| this.move_by(1, cx)))
             .on_action(cx.listener(|this, _: &Confirm, window, cx| {
@@ -537,11 +553,6 @@ impl Render for Picker {
                 }
                 this.pick_cursor(window, cx);
             }))
-            .child(if self.open {
-                self.list(focused, window, cx)
-            } else {
-                self.row(focused, window, cx)
-            })
     }
 }
 

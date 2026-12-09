@@ -151,6 +151,7 @@ pub(crate) mod mark;
 
 use list::{Field, custom_command};
 mod render;
+mod row;
 pub(crate) mod saved;
 mod state;
 impl Picker {

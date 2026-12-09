@@ -288,7 +288,7 @@ fn thread_count(cx: &mut TestAppContext) -> usize {
 }
 
 fn tab_to(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) {
-    for _ in 0..12 {
+    for _ in 0..30 {
         if choice_focused(cx, window, name) == Some(true) {
             return;
         }
@@ -485,6 +485,12 @@ fn a_waiting_question_leaves_the_start_actions_clickable(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn tab_onto_the_last_control_scrolls_it_into_view(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_plain_form(cx);
+    // A shorter window leaves the foot below the clip.
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(900.), gpui_kit::px(560.)),
+    );
+    cx.run_until_parked();
     // A program line makes the form taller than the page, so the foot starts below the clip.
     set_program(cx, window, &kagan, "aider");
     wait_until(cx, |cx| shows(cx, window, "custom-program"));
@@ -790,23 +796,19 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
     wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
 
     let (column_x, _, column_width, _) = bounds(cx, window, "start-fields").unwrap();
-    // The fields the form opens with span the column; its fold labels a control in an 80-point
-    // column, and the search shares the left edge with the close at the column's right.
-    for id in ["start-title", "program-search", "program-list"] {
-        let (x, _, width, _) = bounds(cx, window, id).unwrap();
-        assert!(
-            (x - column_x).abs() < 0.5,
-            "{id} starts at {x}, not {column_x}"
-        );
-        if id != "program-search" {
-            assert!(
-                (x + width - (column_x + column_width)).abs() < 0.5,
-                "{id} ends at {}, not {}",
-                x + width,
-                column_x + column_width
-            );
-        }
-    }
+    // The name spans the column; the fold labels a control in an 80-point column. The search and
+    // its card float over the page, so they are not part of the column's spine.
+    let (title_x, _, title_width, _) = bounds(cx, window, "start-title").unwrap();
+    assert!(
+        (title_x - column_x).abs() < 0.5,
+        "the name starts at {title_x}"
+    );
+    assert!(
+        (title_x + title_width - (column_x + column_width)).abs() < 0.5,
+        "the name ends at {}, not {}",
+        title_x + title_width,
+        column_x + column_width
+    );
     let indent = crate::design::FORM_LABEL
         + cx.update(|cx| crate::theme::space(crate::theme::SpaceStep::Md, cx));
     for id in ["folder-segments", "run-as-segments", "branch-from"] {
@@ -832,7 +834,6 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
         center_x + center_width / 2.
     );
     for id in [
-        "program-search",
         "folder-segments",
         "run-as-segments",
         "branch-from",
@@ -876,13 +877,14 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
     the_ask_shares_the_column(cx, window, column_x, column_width);
 }
 
-// The seals are round 48-point seals, and Custom command ends the list under them.
+// The seals are round 48-point seals, and Custom command ends the card under them.
 fn the_seals_and_custom_command_share_that_form(cx: &mut TestAppContext, window: AnyWindowHandle) {
     let (_, _, seal_width, seal_height) = bounds(cx, window, "program-claude").unwrap();
     assert!(
         (seal_height - 48.).abs() < 0.5 && (seal_width - 48.).abs() < 0.5,
         "a seal is {seal_width} by {seal_height}, not 48"
     );
+    crate::tests::app::picker::open_programs(cx, window);
     let (_, _, _, list_bottom) = bounds(cx, window, "program-list").unwrap();
     let (_, custom_y, _, custom_height) = bounds(cx, window, "custom-command-toggle").unwrap();
     assert!(
@@ -890,8 +892,8 @@ fn the_seals_and_custom_command_share_that_form(cx: &mut TestAppContext, window:
         "Custom command follows the list: {custom_y} against {list_bottom}"
     );
     assert!(
-        (custom_height - 32.).abs() < 0.5,
-        "Custom command is {custom_height} high, not 32"
+        (custom_height - 28.).abs() < 0.5,
+        "Custom command is {custom_height} high, not 28"
     );
 }
 
@@ -950,6 +952,18 @@ fn the_fold_opens_and_its_controls_change_the_sentence(cx: &mut TestAppContext) 
         label(cx, window, "start-summary"),
         "Terminal · project folder"
     );
+}
+
+// Q1: a project with no commit has no worktree to start, so the sentence names the folder.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_project_with_no_commit_says_the_run_stays_in_the_project_folder(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["aider"]);
+    start_in_plain_folder(cx, window, data.path());
+    let sentence = label(cx, window, "start-summary");
+    assert!(sentence.ends_with("project folder"), "{sentence}");
+    assert!(!sentence.contains("new worktree"), "{sentence}");
 }
 
 // A project whose name runs past the column: the heading keeps one line and cuts the project,

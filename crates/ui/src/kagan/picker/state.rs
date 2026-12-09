@@ -156,6 +156,13 @@ impl Picker {
         cx.notify();
     }
 
+    // A click in the card picks the row and closes it: the row's seals keep the same choice, and
+    // Start stays the one door that starts.
+    pub(super) fn pick_row(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.cards.search.cursor = index;
+        self.pick_cursor(window, cx);
+    }
+
     pub(super) fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.grid, cx);
         self.set_mode(Mode::Catalog, cx);
@@ -245,18 +252,28 @@ impl Picker {
         }
     }
 
-    // The opener seal shows the searchable list; the same list closes back to the row.
+    // The opener seal shows the searchable list; the same list closes back to the row. The custom
+    // fields take the card's place, so the opener leaves them and shows the programs.
     pub(crate) fn toggle_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.open {
+        if self.mode == Mode::Custom {
+            self.close_custom(window, cx);
+            self.open_list(window, cx);
+        } else if self.open {
             self.close_list(window, cx);
         } else {
             self.open_list(window, cx);
         }
     }
 
+    pub(crate) fn list_open(&self) -> bool {
+        self.open
+    }
+
     pub(crate) fn open_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open = true;
         self.focus(window, cx);
+        // The card shows the chosen row even when it sits past its first few.
+        self.scroll.scroll_to_item(self.cards.search.cursor);
         cx.notify();
     }
 

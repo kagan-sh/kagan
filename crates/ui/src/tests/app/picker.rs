@@ -314,7 +314,7 @@ fn a_row_that_holds_every_seal_ends_in_all_programs(cx: &mut TestAppContext) {
     click(cx, window, "program-more");
     wait_until(cx, |cx| shows(cx, window, "program-list"));
     assert!(shows(cx, window, "program-codex"));
-    click(cx, window, "program-close");
+    click(cx, window, "program-more");
     wait_until(cx, |cx| !shows(cx, window, "program-list"));
     assert!(shows(cx, window, "program-row"));
 }
@@ -370,7 +370,7 @@ fn reopening_keeps_the_search_and_its_selection(cx: &mut TestAppContext) {
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn escape_closes_the_custom_command_from_its_fields_and_from_the_list(cx: &mut TestAppContext) {
+fn escape_closes_the_custom_command_from_its_fields_and_its_opener(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex"]);
     start_in_plain_folder(cx, window, data.path());
@@ -387,16 +387,11 @@ fn escape_closes_the_custom_command_from_its_fields_and_from_the_list(cx: &mut T
     click(cx, window, "custom-arguments");
     cx.simulate_keystrokes(window, "escape");
     wait_until(cx, |cx| !shows(cx, window, "custom-program"));
-    // From the list, where focus goes back when the custom command closes.
+    // From the list's opener, which closes the fields and leaves the row.
     open_programs(cx, window);
     click(cx, window, "custom-command-toggle");
     wait_until(cx, |cx| shows(cx, window, "custom-program"));
-    let picker = picker(cx, &kagan);
-    cx.update_window(window, |_, window, cx| {
-        picker.update(cx, |picker, cx| picker.focus(window, cx));
-    })
-    .unwrap();
-    cx.simulate_keystrokes(window, "escape");
+    click(cx, window, "program-more");
     wait_until(cx, |cx| !shows(cx, window, "custom-program"));
     assert_eq!(command(cx, &kagan), Ok("codex".to_owned()));
 }
@@ -731,7 +726,7 @@ fn an_empty_custom_command_says_why_start_is_off(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_custom_command_button_is_named_in_both_states(cx: &mut TestAppContext) {
+fn the_custom_command_entry_opens_its_fields(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
     open_programs(cx, window);
@@ -741,13 +736,10 @@ fn the_custom_command_button_is_named_in_both_states(cx: &mut TestAppContext) {
     );
     click(cx, window, "custom-command-toggle");
     wait_until(cx, |cx| shows(cx, window, "custom-program"));
-    assert_eq!(
-        label(cx, window, "custom-command-toggle"),
-        "Hide custom command"
-    );
-    open_programs(cx, window);
-    click(cx, window, "custom-command-toggle");
+    // The opener ends the custom command, and the card opens again with its entry.
+    click(cx, window, "program-more");
     wait_until(cx, |cx| !shows(cx, window, "custom-program"));
+    open_programs(cx, window);
     assert_eq!(
         label(cx, window, "custom-command-toggle"),
         "Custom command…"
@@ -892,8 +884,7 @@ fn tab_from_the_search_reaches_the_grid_where_the_arrows_move_the_seals(cx: &mut
         picker.update(cx, |picker, cx| picker.focus(window, cx));
     })
     .unwrap();
-    // The search, the list's close, then the seals.
-    cx.simulate_keystrokes(window, "tab");
+    // Off the search, the picker's own controls take the arrows.
     cx.simulate_keystrokes(window, "tab");
     cx.simulate_keystrokes(window, "right");
     wait_until(cx, |cx| {
@@ -1014,7 +1005,7 @@ fn a_long_program_list_scrolls_to_its_last_row(cx: &mut TestAppContext) {
     }
     let last = listed.last().expect("programs").command.clone();
     let (_, top, _, height) = bounds(cx, window, "program-list").unwrap();
-    let (_, row, _, row_height) = bounds(cx, window, &format!("program-{last}")).unwrap();
+    let (_, row, _, row_height) = bounds(cx, window, &format!("program-option-{last}")).unwrap();
     assert!(
         row >= top - 0.5 && row + row_height <= top + height + 0.5,
         "row {row}+{row_height} is outside the list {top}+{height}"
@@ -1040,11 +1031,12 @@ fn an_offscreen_default_program_is_visible_when_the_picker_opens(cx: &mut TestAp
     cx.foreground_executor().block_test(set).unwrap();
     click(cx, window, &format!("project-new-{}", project.0));
     let row = format!("program-{shell}");
+    let option = format!("program-option-{shell}");
     // The remembered program keeps the row's last seal, so the choice is never hidden.
     wait_until(cx, |cx| shows(cx, window, &row));
     assert_eq!(selected_of(cx, window, &row), Some(true));
     open_programs(cx, window);
-    wait_until(cx, |cx| in_program_list(cx, window, &row));
+    wait_until(cx, |cx| in_program_list(cx, window, &option));
 }
 
 #[cfg(unix)]
@@ -1136,13 +1128,14 @@ fn a_remembered_program_past_the_row_is_in_view_on_every_open(cx: &mut TestAppCo
     });
     cx.foreground_executor().block_test(set).unwrap();
     let row = format!("program-{shell}");
+    let option = format!("program-option-{shell}");
     let reopen = |cx: &mut TestAppContext| {
         click(cx, window, &format!("project-new-{}", project.0));
     };
     reopen(cx);
     wait_until(cx, |cx| selected_of(cx, window, &row) == Some(true));
     open_programs(cx, window);
-    wait_until(cx, |cx| in_program_list(cx, window, &row));
+    wait_until(cx, |cx| in_program_list(cx, window, &option));
     // The person scrolls the list up, then leaves and comes back.
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::scroll_within(
@@ -1160,7 +1153,7 @@ fn a_remembered_program_past_the_row_is_in_view_on_every_open(cx: &mut TestAppCo
     reopen(cx);
     wait_until(cx, |cx| selected_of(cx, window, &row) == Some(true));
     open_programs(cx, window);
-    wait_until(cx, |cx| in_program_list(cx, window, &row));
+    wait_until(cx, |cx| in_program_list(cx, window, &option));
 }
 
 #[cfg(unix)]
@@ -1303,18 +1296,12 @@ fn enter_in_the_search_picks_the_program_not_the_custom_command(cx: &mut TestApp
     let _bin = fixture_programs(cx, data.path(), &["codex", "gemini"]);
     let project = start_in_plain_folder(cx, window, data.path());
     open_programs(cx, window);
-    click(cx, window, "custom-command-toggle");
-    wait_until(cx, |cx| shows(cx, window, "custom-program"));
-    click(cx, window, "custom-program");
-    cx.simulate_input(window, "custom-tool");
-    cx.run_until_parked();
-
-    // Back to the search: pick gemini there, and press Enter.
     click(cx, window, "program-search");
     cx.simulate_input(window, "gem");
     wait_until(cx, |cx| {
         value_of(cx, window, "program-search") == Some("gem".into())
     });
+    // Enter picks the matching program, never the custom entry at the card's foot.
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
     assert!(
@@ -1409,7 +1396,7 @@ fn painted_borders(
 #[cfg(unix)]
 #[gpui_kit::test]
 fn a_row_past_its_seals_offers_the_rest(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
+    let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex"]);
     for n in 0..10 {
         let saved = cx.update(|cx| {
@@ -1439,28 +1426,35 @@ fn a_row_past_its_seals_offers_the_rest(cx: &mut TestAppContext) {
     assert_eq!(hidden + 5, listed.len(), "{opener}");
     assert!(opener.ends_with("more programs"), "{opener}");
     // A seal past the row is not drawn until the opener is pressed.
-    let last = match listed.last().expect("programs").source {
+    let key = match listed.last().expect("programs").source {
         kg_domain::ProgramSource::Saved => {
-            format!("program-saved-{}", listed.last().expect("programs").label)
+            format!("saved-{}", listed.last().expect("programs").label)
         }
-        _ => format!("program-{}", listed.last().expect("programs").command),
+        _ => listed.last().expect("programs").command.clone(),
     };
-    assert!(!shows(cx, window, &last));
+    assert!(!shows(cx, window, &format!("program-{key}")));
     click(cx, window, "program-more");
     wait_until(cx, |cx| shows(cx, window, "program-list"));
-    assert!(shows(cx, window, &last), "every program is in the list");
-    let (_, _, _, tall_height) = bounds(cx, window, "program-list").expect("the list");
-    // The custom command needs its fields in view, so the list folds to one row of seals.
+    // The card scrolls to its end, where the rest of the programs wait.
+    let picker = picker(cx, &kagan);
+    cx.update_window(window, |_, window, cx| {
+        picker.update(cx, |picker, cx| picker.focus_list(window, cx));
+    })
+    .unwrap();
+    for _ in 1..listed.len() {
+        cx.simulate_keystrokes(window, "down");
+        cx.run_until_parked();
+    }
+    assert!(
+        shows(cx, window, &format!("program-option-{key}")),
+        "every program is in the card"
+    );
+    // The custom command takes the card's place, so its fields have the column.
     click(cx, window, "custom-command-toggle");
     wait_until(cx, |cx| shows(cx, window, "custom-program"));
-    let (_, _, _, folded_height) = bounds(cx, window, "program-list").expect("the list");
     assert!(
-        folded_height < tall_height,
-        "the list folds: {folded_height} against {tall_height}"
-    );
-    assert!(
-        folded_height <= 76.5,
-        "the folded list is {folded_height} high"
+        !shows(cx, window, "program-list"),
+        "the card closes for the custom fields"
     );
 }
 
@@ -1535,29 +1529,23 @@ fn the_focused_search_has_the_focus_ring_and_an_idle_field_the_line_border(
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn the_custom_fields_sit_under_one_row_of_seals(cx: &mut TestAppContext) {
+fn the_custom_fields_sit_under_the_row_of_seals(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &ROW_NAMES);
     start_in_plain_folder(cx, window, data.path());
     open_programs(cx, window);
-    let (_, _, _, tall_height) = bounds(cx, window, "program-list").expect("the list");
     click(cx, window, "custom-command-toggle");
     wait_until(cx, |cx| shows(cx, window, "custom-program"));
-    let (_, folded_y, _, folded_height) = bounds(cx, window, "program-list").expect("the list");
     assert!(
-        folded_height < tall_height,
-        "the list folds: {folded_height} against {tall_height}"
+        !shows(cx, window, "program-list"),
+        "the custom fields take the card's place"
     );
-    // One row of seals, then the entry and the fields, without scrolling past a full list.
-    assert!(
-        folded_height <= 76.5,
-        "the folded list is {folded_height} high"
-    );
+    let (_, row_y, _, row_height) = bounds(cx, window, "program-row").expect("the row");
     let (_, fields_y, _, _) = bounds(cx, window, "custom-program").expect("the program field");
-    let gap = fields_y - (folded_y + folded_height);
+    let gap = fields_y - (row_y + row_height);
     assert!(
         (0. ..=64.).contains(&gap),
-        "the fields follow the folded list: {gap}"
+        "the fields follow the seals: {gap}"
     );
     assert!(shows(cx, window, "custom-arguments"));
 }
