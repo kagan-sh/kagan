@@ -14,11 +14,13 @@ use kg_domain::{EnvironmentProvider, ProjectId, ThreadId, ThreadStatus};
 
 use crate::kagan::{Kagan, NewThread, StopThread};
 
+#[cfg(unix)]
+use super::open_change;
 use super::setup::disabled;
 use super::{
-    add_project, click, commit_setup, committed_repo, environment_of, git, label, open,
-    open_change, open_fold, run_shell, scroll_form_to_end, scroll_form_to_start, selected_of,
-    set_program, setup, shell, shown, shows, start_plugin, thread_status, wait_until,
+    add_project, click, commit_setup, committed_repo, environment_of, git, label, open, open_fold,
+    run_shell, scroll_form_to_end, scroll_form_to_start, selected_of, set_program, setup, shell,
+    shown, shows, start_plugin, thread_status, wait_until,
 };
 use crate::tests::app::picker::open_programs;
 #[cfg(unix)]

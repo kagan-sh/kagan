@@ -383,6 +383,7 @@ fn a_saved_row_shows_its_menu_only_while_it_is_selected(cx: &mut TestAppContext)
     assert!(shows(cx, window, "program-delete-saved-Zulu"));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_saved_seals_menu_never_sits_on_its_ring(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
