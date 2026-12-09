@@ -71,7 +71,7 @@ Ember Fjord is a cool Nord-like graphite with one ember accent:
 
 The kit's `accent` role is the `raised` swatch; a view that wants the brand asks for `brand_color`.
 
-The terminal has its own set, in an optional `terminal` object on each mode. It holds `bg`, `fg`, `cursor`, and the 16 ANSI colors by name: `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, and the same eight as `bright…`. A full-page terminal takes the window's `bg` as its ground in a dark theme, so the lifted page still reads against the sky and its hairline stays visible on every side; in light it keeps the theme's terminal `bg`. Its text and cursor use `fg` and `cursor`, and its 16 ANSI colors never change with the ground. Ember Fjord gives the same terminal set in both modes, and the table below shows its values.
+The terminal has its own set, in an optional `terminal` object on each mode. It holds `bg`, `fg`, `cursor`, and the 16 ANSI colors by name: `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, and the same eight as `bright…`. A full-page terminal always stands on the mode's page `bg`, so the lifted page reads against the sky and its hairline stays visible on every side; the theme's terminal `bg` fills a chat's command block instead. A light palette's terminal is light: its ground is the light page `bg`, its text and cursor are that palette's `ink`, and its 16 ANSI colors are tuned to read on it. A dark palette's terminal is the dark set it had. Its text and cursor use `fg` and `cursor`, and its 16 ANSI colors never change with the ground. Ember Fjord and Night Engraving each carry a light set and a dark set; the tables below show their values.
 
 A theme without a `terminal` object keeps the xterm colors, with the window's `bg` as the terminal background and `ink` as the text and cursor color. A theme file requires `working`. Only `hover`, `added`, `action`, `selection`, `input`, `look`, `terminal` and `highlight` may be omitted.
 
@@ -124,7 +124,7 @@ The 2 px focus ring is `crate::design::FOCUS_WIDTH`, the text of a disabled cont
 
 Each value is also a CSS custom property on a plugin page: `--space-xs` to `--space-xxl`, `--radius-xs` to `--radius-lg` (all four carry the one radius), `--text-caption`, `--text-small` (the body size, kept for older pages), `--text-body`, `--text-title`, `--text-display`, `--text-mono`, `--row` and `--control`, with `px` already applied. The page also gets `--selection` and `--input` with the other color tokens, `--action` and its `--action-ink`, `--focus`, and the families as `--font-ui` and `--font-mono` (a stack ending in `sans-serif` or `monospace`). The theme stylesheet also carries a base layer (`body`, headings, `code`, focus, `.kagan-button`, `.kagan-card`, `.kagan-row`, `.kagan-field`, `.kagan-chip`, `.kagan-empty`) built from those properties.
 
-Every text color on the window, surface, and raised backgrounds measures at least 4.5:1 (WCAG relative luminance). Both modes of Ember Fjord use the dark terminal set.
+Every text color on the window, surface, and raised backgrounds measures at least 4.5:1 (WCAG relative luminance). Ember Fjord carries its own terminal set for each mode.
 
 | Text | Light window | Light surface | Light raised | Dark window | Dark surface | Dark raised |
 |---|---|---|---|---|---|---|
@@ -136,7 +136,7 @@ Every text color on the window, surface, and raised backgrounds measures at leas
 | Added (`added`) | 5.63 | 5.19 | 4.72 | 8.23 | 8.95 | 6.77 |
 | Working (`working`) | 6.23 | 5.74 | 5.22 | 8.16 | 8.87 | 6.71 |
 
-Fjord terminal colors on its background `#1a1d24` (both modes):
+Fjord terminal colors in the dark, on `#1a1d24`:
 
 | Name | Color | Contrast |
 |---|---|---|
@@ -158,7 +158,29 @@ Fjord terminal colors on its background `#1a1d24` (both modes):
 | `brightCyan` | `#a8d6e2` | 10.75 |
 | `brightWhite` | `#eceff4` | 14.63 |
 
-All 16 names have different colors on fjord. A test checks it.
+Fjord terminal colors in the light, on the page `#eef1f5`:
+
+| Name | Color | Contrast |
+|---|---|---|
+| `fg` | `#262b36` | 12.51 |
+| `black` | `#252a33` | 12.72 |
+| `red` | `#a62f3c` | 5.99 |
+| `green` | `#3c6a2c` | 5.63 |
+| `yellow` | `#80570a` | 5.64 |
+| `blue` | `#285f73` | 6.23 |
+| `magenta` | `#6f3a7a` | 7.23 |
+| `cyan` | `#1d6675` | 5.78 |
+| `white` | `#ccd2dc` | 1.34, a background tone and not text |
+| `brightBlack` | `#535c6c` | 5.95 |
+| `brightRed` | `#8c1f2c` | 7.90 |
+| `brightGreen` | `#2f5b22` | 7.02 |
+| `brightYellow` | `#6b4708` | 7.33 |
+| `brightBlue` | `#1c4c5e` | 8.26 |
+| `brightMagenta` | `#5d2a66` | 9.32 |
+| `brightCyan` | `#125760` | 7.25 |
+| `brightWhite` | `#f7f9fc` | 1.07, a background tone and not text |
+
+All 16 names have different colors in each of Fjord's sets. A test checks it.
 
 These ratios describe the fjord palette. The window does not report them, and it does not repair colors.
 
@@ -180,7 +202,7 @@ Night Engraving (`night`) is the landing's plate: Linen `#ece9e1` on Night Navy 
 | `added` | `#3c6a2c` | `#a8c98e` |
 | `working` | `#285f73` | `#8fc7d6` |
 
-Every text token on it measures at least 4.5:1 on its window, surface and raised ground; decision 313 lists each ratio. Night Engraving's terminal colors stay the same in both modes, with Ember Fjord's text and ANSI colors on `#0d141f`; in a dark window a full-page terminal stands on the window's `#121a28` instead, so the page still reads.
+Every text token on it measures at least 4.5:1 on its window, surface and raised ground; decision 313 lists each ratio. In dark, Night Engraving keeps Ember Fjord's text and ANSI colors on `#0d141f`, and a full-page terminal stands on the window's `#121a28`, so the page still reads. In light its terminal stands on the Stone Paper page `#f4f1e8` with Print Ink `#191d23` text and its own ANSI colors, each reading at least 4.5:1 on that page except the `white` and `brightWhite` background tones;.
 
 Use `<dataDir>/themes/<id>.json`. `KG_DATA_DIR` overrides the data directory, and an empty one counts as unset; otherwise it is `$HOME/.kagan`, or `%USERPROFILE%\.kagan` when `HOME` is unset or empty. IDs are nonempty lowercase ASCII letters, digits and dashes. `fjord`, `ember`, `grey` and `night` are reserved. Paths, dots and traversal are rejected by the operation boundary. A plugin theme is a file inside the plugin, declared in its manifest, with the id `<plugin id>/<theme id>` ([plugin-api.md](plugin-api.md)).
 

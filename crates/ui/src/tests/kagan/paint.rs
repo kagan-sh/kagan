@@ -317,10 +317,11 @@ pub(in crate::tests) fn painted(
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn a_light_fjord_terminal_paints_its_dark_background(cx: &mut TestAppContext) {
+fn a_light_fjord_terminal_paints_its_light_page_and_not_the_dark_set(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
+    let dark_fill: gpui_kit::Hsla = gpui_kit::rgb(0x1a_1d24).into();
     cx.update(|cx| {
         Workspace::dispatch(
             kg_domain::Op::Theme(kg_domain::ThemeOp::Set {
@@ -331,11 +332,12 @@ fn a_light_fjord_terminal_paints_its_dark_background(cx: &mut TestAppContext) {
         )
         .detach();
     });
-    let terminal: gpui_kit::Hsla = gpui_kit::rgb(0x1a_1d24).into();
+    // In light the page itself is this fill; the old dark terminal stood out against it.
+    let page: gpui_kit::Hsla = gpui_kit::rgb(0xee_f1f5).into();
     wait_until(cx, |cx| {
-        painted(cx, window)
-            .iter()
-            .any(|quad| quad.background == terminal.into())
+        let quads = painted(cx, window);
+        quads.iter().all(|quad| quad.background != dark_fill.into())
+            && filled_with(cx, window, "terminal", page)
     });
 }
 
