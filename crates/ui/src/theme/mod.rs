@@ -238,7 +238,7 @@ pub(crate) use catalog::{
     CatalogEntry, Density, Notice, Source, ThemeState, copy_id, follow_plugins, init_in, new_theme,
     swatches, watch_system,
 };
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) use colors::brand_color;
 #[cfg(test)]
 use colors::config;

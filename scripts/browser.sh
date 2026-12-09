@@ -276,7 +276,7 @@ i=0
 opened=0
 while :; do
   if "$binary" ui snapshot --json >"$snapshot" 2>/dev/null &&
-    grep -Fq 'right-tab-add' "$snapshot"; then
+    grep -Fq 'right-tab-more' "$snapshot"; then
     break
   fi
   alive || fail "the app exited before the sidebar opened"
@@ -284,11 +284,12 @@ while :; do
     "$binary" ui click right-sidebar-toggle >/dev/null 2>&1 || true
     opened=1
   fi
-  [ "$i" -lt 20 ] || fail "the right sidebar never showed Add tab"
+  [ "$i" -lt 20 ] || fail "the right sidebar never showed its tab menu"
   i=$((i + 1))
   sleep 1
 done
 
+"$binary" ui click right-tab-more >/dev/null || fail "could not open the tab menu"
 "$binary" ui click right-tab-add >/dev/null || fail "could not open the add menu"
 "$binary" ui click right-add-browser >/dev/null || fail "could not open the Browser"
 
