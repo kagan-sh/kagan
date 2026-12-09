@@ -192,19 +192,22 @@ fn the_gallery_draws_the_overlay_and_popover_at_their_own_widths(cx: &mut TestAp
 #[gpui_kit::test]
 fn a_rows_title_keeps_its_width_in_every_gallery_state(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
-    let widths: Vec<f32> = ["rest", "hover", "selected", "focused", "long"]
-        .iter()
-        .map(|state| {
-            let title =
-                bounds(cx, window, &format!("design-row-{state}-title")).expect("the row's title");
-            f32::from(title.size.width)
-        })
-        .collect();
+    let mut width = |state: &str| {
+        let title =
+            bounds(cx, window, &format!("design-row-{state}-title")).expect("the row's title");
+        f32::from(title.size.width)
+    };
+    let rest = width("rest");
+    for state in ["hover", "focused", "long"] {
+        assert!(
+            (width(state) - rest).abs() < 0.5,
+            "the {state} title changed width"
+        );
+    }
+    // The chosen row keeps its action in view, so its title gives up exactly that room.
     assert!(
-        widths
-            .windows(2)
-            .all(|pair| (pair[0] - pair[1]).abs() < 0.5),
-        "the title changes width across the row states: {widths:?}"
+        width("selected") < rest,
+        "the chosen title runs under its action"
     );
     let row = bounds(cx, window, "design-row-rest").expect("the rest row");
     let title = bounds(cx, window, "design-row-rest-title").expect("the rest row's title");

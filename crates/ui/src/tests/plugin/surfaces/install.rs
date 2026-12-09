@@ -8,6 +8,7 @@ use serde_json::json;
 const ALPHA: &str = "dev.test.alpha";
 const BETA: &str = "dev.test.beta";
 const BROKEN: &str = "dev.test.broken";
+pub(in crate::tests) const PAGES: &str = "dev.test.pages";
 
 pub(in crate::tests) fn install_many(data: &Path) {
     let mut panels = Vec::new();
@@ -30,6 +31,27 @@ pub(in crate::tests) fn install_many(data: &Path) {
         "many",
         "dev.test.many",
         &manifest("dev.test.many", "Many", json!(panels), false),
+        &source(false),
+    );
+}
+
+// One plugin with `count` center pages, so its rail icons can outgrow the foot's row.
+pub(in crate::tests) fn install_pages(data: &Path, count: usize) {
+    let panels: Vec<_> = (0..count)
+        .map(|index| {
+            json!({
+                "id": format!("p{index}"),
+                "title": format!("Page {index}"),
+                "view": "PagePanel",
+                "placement": "center"
+            })
+        })
+        .collect();
+    write_plugin(
+        data,
+        "pages",
+        PAGES,
+        &manifest(PAGES, "Pages", json!(panels), false),
         &source(false),
     );
 }

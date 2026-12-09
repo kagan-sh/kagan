@@ -12,7 +12,6 @@ use super::{
 use crate::tests::kagan::{focused_of, label, open_with_plugins_then, shows, wait_until};
 
 const ALPHA: &str = "dev.test.alpha";
-const BETA: &str = "dev.test.beta";
 
 #[gpui_kit::test]
 fn a_right_panel_opens_as_a_tab_and_the_tool_still_opens(cx: &mut TestAppContext) {
@@ -59,7 +58,7 @@ fn removing_a_focused_plugin_view_moves_focus_and_leaves_other_focus(cx: &mut Te
     reload_moves_focus_to_close(cx, window, data.path());
     disable_moves_focus_to_the_terminal(cx, window, &kagan);
     disable_leaves_terminal_focus(cx, window, &kagan);
-    disable_moves_tool_focus_to_the_trigger(cx, window);
+    disable_moves_tool_focus_to_the_work(cx, window, &kagan);
     removal_moves_focus_to_the_terminal(cx, window, &kagan);
 }
 
@@ -117,19 +116,18 @@ pub(in crate::tests) fn disable_leaves_terminal_focus(
     assert!(!shows(cx, window, "surface-page"));
 }
 
-pub(in crate::tests) fn disable_moves_tool_focus_to_the_trigger(
+// With both plugin icons in More, no rail row is left to take the keyboard, so the work does.
+pub(in crate::tests) fn disable_moves_tool_focus_to_the_work(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
+    kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
 ) {
     set_plugin(cx, true);
     open_surface(cx, ALPHA, "tool").unwrap();
     wait_until(cx, |cx| shows(cx, window, "alpha-tool-count"));
     tab_to(cx, window, "alpha-tool-count");
     set_plugin(cx, false);
-    assert_eq!(
-        focused_of(cx, window, &format!("surface-item-{BETA}-tool")),
-        Some(true)
-    );
+    assert!(terminal_focused(cx, window, kagan));
 }
 
 pub(in crate::tests) fn removal_moves_focus_to_the_terminal(

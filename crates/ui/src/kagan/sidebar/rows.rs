@@ -17,7 +17,7 @@ use super::order::{DragProject, Place};
 
 use crate::design::{IconButton, Row as DesignRow};
 use crate::kagan::controls::{control, tip};
-use crate::theme::{SpaceStep, control_height, radius, row_height, space};
+use crate::theme::{SpaceStep, control_height, fixed, radius, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -35,25 +35,11 @@ pub(super) fn project_line(
     window: &mut Window,
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
-    let disclose = if open {
-        format!("Hide threads in {}", row.label)
-    } else {
-        format!("Show threads in {}", row.label)
-    };
-    let icon = if open {
-        IconName::ChevronDown
-    } else {
-        IconName::ChevronRight
-    };
-    let started = format!("New thread in {}", row.label);
-    let (hide_id, start_id) = (id.clone(), id.clone());
     let face = row_line(row, sidebar, false, window, cx);
     let focused = sidebar
         .row_focus(&format!("project-{id}"))
         .is_some_and(|focus| focus.is_focused(window));
-    let project = id.clone();
     let view = cx.entity().downgrade();
-    let menu_view = view.clone();
     let standard = matches!(
         row.kind,
         Kind::Project {
@@ -69,58 +55,18 @@ pub(super) fn project_line(
         cx,
     )
     .child(div().min_w_0().flex_1().child(face))
-    .child(
-        h_flex()
-            .ml(px(space(SpaceStep::Sm, cx)))
-            .flex_shrink_0()
-            .items_center()
-            .when(!focused, gpui_kit::Styled::invisible)
-            .group_hover("project-row", gpui_kit::Styled::visible)
-            .child(
-                h_flex()
-                    .id(ElementId::Name(format!("project-disclose-{id}").into()))
-                    .w_0()
-                    .flex_shrink_0()
-                    .overflow_hidden()
-                    .when(focused, gpui_kit::Styled::w_6)
-                    .group_hover("project-row", gpui_kit::Styled::w_6)
-                    .ui_observe_as(Facts::button(disclose.clone()))
-                    .child(icon_button(
-                        &format!("project-disclose-{id}"),
-                        disclose.clone(),
-                        disclose,
-                        icon,
-                        cx.listener(move |this, _, _, cx| {
-                            this.toggle_project(hide_id.clone(), cx);
-                        }),
-                    )),
-            )
-            .child(icon_command(
-                format!("project-new-{id}"),
-                started.clone(),
-                tip(&started, &crate::kagan::NewThread, cx),
-                IconName::Plus,
-                cx.listener(move |_, _, _, cx| {
-                    cx.emit(Event::Project(start_id.clone()));
-                }),
-            ))
-            .when(standard, |controls| {
-                controls.child(control(
-                    ElementId::Name(format!("project-actions-{id}").into()),
-                    Facts::button("Project actions"),
-                    Button::new(SharedString::from(format!("project-actions-control-{id}")))
-                        .small()
-                        .ghost()
-                        .icon(IconName::Ellipsis)
-                        .accessibility_label("Project actions")
-                        .tooltip("Project actions")
-                        .tab_stop(false)
-                        .dropdown_menu(move |menu, _, _| {
-                            project_menu(menu, project.clone(), menu_view.clone())
-                        }),
-                ))
-            }),
-    );
+    .child(row_controls(
+        RowControls {
+            id: id.clone(),
+            label: row.label.clone(),
+            open,
+            standard,
+            selected: row.selected,
+            menu_view: view.clone(),
+        },
+        focused,
+        cx,
+    ));
     if !standard {
         return line.into_any_element();
     }
@@ -246,6 +192,121 @@ pub(super) fn reorder_line(
         }
         cx.notify();
     }))
+}
+
+// What a project row's hover controls need: its own id and words, and the menu its `...` opens.
+struct RowControls {
+    id: ProjectId,
+    label: SharedString,
+    open: bool,
+    standard: bool,
+    selected: bool,
+    menu_view: WeakEntity<Sidebar>,
+}
+
+// The fold chevron, New thread and the project menu. The chosen row keeps them in view, faint,
+// and they take their room from the name; every other row draws them over the name's tail on
+// hover or focus, so a long name keeps its whole width.
+fn row_controls(controls: RowControls, focused: bool, cx: &mut Context<Sidebar>) -> AnyElement {
+    let RowControls {
+        id,
+        label,
+        open,
+        standard,
+        selected,
+        menu_view,
+    } = controls;
+    let disclose = if open {
+        format!("Hide threads in {label}")
+    } else {
+        format!("Show threads in {label}")
+    };
+    let icon = if open {
+        IconName::ChevronDown
+    } else {
+        IconName::ChevronRight
+    };
+    let started = format!("New thread in {label}");
+    let (hide_id, start_id) = (id.clone(), id.clone());
+    let fill = if selected {
+        cx.theme().sidebar_accent
+    } else {
+        crate::theme::sky(cx)
+    };
+    let project = id.clone();
+    let buttons = h_flex()
+        .h_full()
+        .items_center()
+        .bg(fill)
+        .when(!selected, |solid| {
+            let hover = cx.theme().list_hover;
+            solid.group_hover("project-row", move |solid| solid.bg(hover))
+        })
+        .child(
+            h_flex()
+                .id(ElementId::Name(format!("project-disclose-{id}").into()))
+                .w(px(fixed::ICON_SLOT))
+                .flex_shrink_0()
+                .ui_observe_as(Facts::button(disclose.clone()))
+                .child(icon_button(
+                    &format!("project-disclose-{id}"),
+                    disclose.clone(),
+                    disclose,
+                    icon,
+                    cx.listener(move |this, _, _, cx| {
+                        this.toggle_project(hide_id.clone(), cx);
+                    }),
+                )),
+        )
+        .child(icon_command(
+            format!("project-new-{id}"),
+            started.clone(),
+            tip(&started, &crate::kagan::NewThread, cx),
+            IconName::Plus,
+            cx.listener(move |_, _, _, cx| {
+                cx.emit(Event::Project(start_id.clone()));
+            }),
+        ))
+        .when(standard, |controls| {
+            controls.child(control(
+                ElementId::Name(format!("project-actions-{id}").into()),
+                Facts::button("Project actions"),
+                Button::new(SharedString::from(format!("project-actions-control-{id}")))
+                    .small()
+                    .ghost()
+                    .icon(IconName::Ellipsis)
+                    .accessibility_label("Project actions")
+                    .tooltip("Project actions")
+                    .tab_stop(false)
+                    .dropdown_menu(move |menu, _, _| {
+                        project_menu(menu, project.clone(), menu_view.clone())
+                    }),
+            ))
+        });
+    // The chosen row keeps its controls in view, so they take their room from the name; every
+    // other row draws them over the name's tail only while it is hovered or focused.
+    if selected {
+        return div()
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .pl(px(space(SpaceStep::Sm, cx)))
+            .when(!focused, |controls| controls.opacity(crate::design::FAINT))
+            .group_hover("project-row", |controls| controls.opacity(1.))
+            .child(buttons)
+            .into_any_element();
+    }
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right(px(space(SpaceStep::Sm, cx)))
+        .flex()
+        .items_center()
+        .when(!focused, gpui_kit::Styled::invisible)
+        .group_hover("project-row", gpui_kit::Styled::visible)
+        .child(buttons)
+        .into_any_element()
 }
 
 pub(super) fn icon_command(
@@ -395,7 +456,6 @@ where
 {
     let kind = &row.kind;
     let face = face
-        .track_focus(&focus)
         .key_context("SidebarRow")
         .role(Role::TreeItem)
         .aria_label(row.label.clone())

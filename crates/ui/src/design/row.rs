@@ -13,6 +13,9 @@ use crate::ui_observe::UiObserveExt as _;
 /// The room the action's fade takes at the row's end.
 const FADE: f32 = 16.;
 
+/// How faint a selected row's action is until the pointer or the keyboard reaches the row.
+pub(crate) const FAINT: f32 = 0.55;
+
 /// A row's title, a leading mark, and one trailing action shown only while the row is in use.
 pub(crate) struct Row {
     id: SharedString,
@@ -76,6 +79,9 @@ impl Row {
             base
         };
         let shows_action = self.selected || self.focused || self.hovered;
+        // The selected row keeps its action in view, so it takes its room from the title. It is
+        // faint until the pointer or the keyboard reaches the row, then full ink.
+        let at_rest = self.selected && !self.focused && !self.hovered;
         let id = self.id;
         let title_id = format!("{id}-title");
         let mut row = div()
@@ -130,7 +136,15 @@ impl Row {
                     solid.group_hover("design-row", move |line| line.bg(hover))
                 })
                 .child(action);
-            row = row.child(
+            row = row.child(if self.selected {
+                div()
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .when(at_rest, |action| action.opacity(FAINT))
+                    .group_hover("design-row", |action| action.opacity(1.))
+                    .child(solid)
+            } else {
                 div()
                     .absolute()
                     .top_0()
@@ -141,8 +155,8 @@ impl Row {
                     .when(!shows_action, gpui_kit::Styled::invisible)
                     .group_hover("design-row", gpui_kit::Styled::visible)
                     .child(fade(fill, follows_hover.then_some(hover)))
-                    .child(solid),
-            );
+                    .child(solid)
+            });
         }
         row
     }
