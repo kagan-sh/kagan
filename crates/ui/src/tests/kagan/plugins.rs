@@ -356,6 +356,25 @@ fn choosing_a_plugin_folder_fills_the_install_form(cx: &mut TestAppContext) {
     assert_eq!(value_of(cx, window, "plugin-source"), Some(expected));
 }
 
+#[gpui_kit::test]
+fn a_failed_install_names_the_folder_and_can_be_dismissed(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open_with_plugins(cx, false);
+    let folder = data.path().join("no-such-plugin");
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-installed");
+    click(cx, window, "plugin-install-open");
+    click(cx, window, "plugin-source");
+    cx.simulate_input(window, &folder.display().to_string());
+    cx.run_until_parked();
+    click(cx, window, "plugin-install");
+    wait_until(cx, |cx| shows(cx, window, "note"));
+    let note = label(cx, window, "note");
+    assert!(note.contains(&folder.display().to_string()), "{note}");
+    assert!(!note.contains("os error"), "raw system words: {note}");
+    click(cx, window, "note-dismiss");
+    assert!(!shows(cx, window, "note"));
+}
+
 /// The open diff's lines as the window holds them.
 pub(in crate::tests) fn open_lines(cx: &mut TestAppContext, kagan: &Entity<Kagan>) -> Vec<String> {
     cx.update(|cx| review_read::open_diff_lines(kagan.read(cx)))

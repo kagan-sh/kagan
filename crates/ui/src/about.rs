@@ -68,9 +68,10 @@ pub(crate) fn shown(cx: &App) -> Option<AnyWindowHandle> {
 pub(crate) fn options(cx: &mut App) -> WindowOptions {
     crate::prepare_window(
         WindowOptions {
+            // The footer's two lines end at 343, and the 24-point bottom pad sits under them.
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
-                size(px(360.), px(336.)),
+                size(px(360.), px(368.)),
                 cx,
             ))),
             titlebar: Some(TitlebarOptions {

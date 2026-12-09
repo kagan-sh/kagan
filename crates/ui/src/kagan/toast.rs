@@ -30,7 +30,8 @@ pub(super) enum Anchor {
     Window,
 }
 const MAX: usize = 3;
-const WIDTH: f32 = 320.;
+// A toast is content-sized up to this width, and stays inside the visible centre.
+const MAX_WIDTH: f32 = 380.;
 const PLAIN: Duration = Duration::from_secs(5);
 const UNDO: Duration = Duration::from_secs(10);
 const ACTION: Duration = Duration::from_secs(8);
@@ -343,6 +344,21 @@ impl Kagan {
         }
     }
 
+    // The stack sits in the centre's top-right corner. A drawer drawn over the centre narrows
+    // the width a card may take, so a long toast never leans into it.
+    fn toast_width(&self, window: &Window, cx: &App) -> f32 {
+        let centre = crate::ui_registry::bounds(window, "center").map_or_else(
+            || f32::from(window.viewport_size().width),
+            |bounds| f32::from(bounds.size.width),
+        );
+        let covered = if self.panes.right && !self.visible_drawer_fits(cx) {
+            super::right::WIDTH
+        } else {
+            0.
+        };
+        fitted_width(centre, covered)
+    }
+
     pub(super) fn render_toasts(
         &self,
         window: &Window,
@@ -353,6 +369,7 @@ impl Kagan {
             return None;
         }
         let top = self.toasts.top?;
+        let width = self.toast_width(window, cx);
         let ring =
             self.toasts.focus.contains_focused(window, cx) && window.last_input_was_keyboard();
         let toasts = self.toasts.shown.clone();
@@ -360,7 +377,7 @@ impl Kagan {
         let cards: Vec<AnyElement> = toasts
             .iter()
             .enumerate()
-            .map(|(index, toast)| Self::render_toast(toast, index == 0, ring, cx))
+            .map(|(index, toast)| Self::render_toast(toast, index == 0, ring, width, cx))
             .collect();
         let (top, right) = match anchor {
             Anchor::Center => (px(top), px(space(SpaceStep::Lg, cx))),
@@ -381,7 +398,7 @@ impl Kagan {
                 .absolute()
                 .top(top)
                 .right(right)
-                .max_w(px(WIDTH))
+                .max_w(px(width))
                 .gap(px(space(SpaceStep::Sm, cx)))
                 .track_focus(&self.toasts.focus)
                 .key_context(CONTEXT)
@@ -400,6 +417,7 @@ impl Kagan {
         shown: &ShownToast,
         newest: bool,
         ring: bool,
+        width: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Toast {
@@ -410,7 +428,6 @@ impl Kagan {
         let id = shown.id;
         let name = |base: &str| toast_id(base, newest, id);
         let shown_message = message.clone();
-        let visible = crate::kagan::chat::cut(message, crate::design::TOAST_TEXT);
         let undo = (!undo.is_empty()).then(|| {
             let ids = undo.clone();
             toast_button(
@@ -450,7 +467,7 @@ impl Kagan {
             .id(name("toast"))
             .ui_container()
             .items_center()
-            .max_w(px(WIDTH))
+            .max_w(px(width))
             .min_w_0()
             .gap(px(space(SpaceStep::Sm, cx)))
             .px(px(space(SpaceStep::Md, cx)))
@@ -471,15 +488,15 @@ impl Kagan {
                     .id(name("toast-message"))
                     .flex_initial()
                     .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis()
+                    // Two lines keep the card small; a longer message keeps its whole text in the tooltip.
+                    .line_clamp(2)
                     .tooltip({
                         let text = shown_message.clone();
                         move |window, cx| Tooltip::new(text.clone()).build(window, cx)
                     })
                     .role(gpui_kit::Role::Status)
                     .aria_label(shown_message.clone())
-                    .child(visible)
+                    .child(shown_message.clone())
                     .ui_observe_as(Facts {
                         role: gpui_kit::Role::Status,
                         value: Some(shown_message),
@@ -499,6 +516,10 @@ impl Kagan {
         )
         .into_any_element()
     }
+}
+
+fn fitted_width(centre: f32, covered: f32) -> f32 {
+    (centre - covered).min(MAX_WIDTH)
 }
 
 fn toast_id(base: &str, newest: bool, id: u64) -> SharedString {
@@ -524,4 +545,17 @@ pub(super) fn toast_button(
             .on_click(on_click),
     )
     .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_WIDTH, fitted_width};
+
+    #[test]
+    fn a_toast_stays_inside_the_visible_centre() {
+        assert_eq!(fitted_width(1400., 0.), MAX_WIDTH);
+        assert_eq!(fitted_width(300., 0.), 300.);
+        // What the reported window had: a 632-point centre under a 280-point drawer leaves 352.
+        assert_eq!(fitted_width(632., 280.), 352.);
+    }
 }

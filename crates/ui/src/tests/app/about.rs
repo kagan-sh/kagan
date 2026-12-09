@@ -5,7 +5,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Role, TestAppContext};
 use crate::about::{DOCS, LICENSE, NOTICES_ONLINE, REPO, notices, version};
 use crate::kagan::menus::{About, Close};
 
-use crate::tests::kagan::{click, label, open, press_key, role_of, value_of};
+use crate::tests::kagan::{bounds_of, click, label, open, press_key, role_of, value_of};
 
 fn open_about(cx: &mut TestAppContext, main: AnyWindowHandle) -> AnyWindowHandle {
     cx.dispatch_action(main, About);
@@ -50,6 +50,40 @@ fn about_opens_its_own_window_with_the_name_version_and_footer(cx: &mut TestAppC
         label(cx, about, "about-footer"),
         "© 2026 Altynbek Orumbayev (MakerX). Apache-2.0 License."
     );
+}
+
+#[gpui_kit::test]
+fn the_footer_fits_inside_the_about_window(cx: &mut TestAppContext) {
+    let (_kagan, main, _data) = open(cx);
+    let about = open_about(cx, main);
+    let footer = bounds_of(cx, about, "about-footer");
+    let height = cx
+        .update_window(about, |_, window, _| window.viewport_size().height)
+        .unwrap();
+    assert!(
+        footer.bottom() <= height,
+        "the footer ends at {} in a {} window",
+        footer.bottom(),
+        height
+    );
+}
+
+// The release the person installs is stamped from its tag; a build whose version is older than
+// a shipped suggested plugin's minimum greys out that plugin's Install.
+#[test]
+fn the_build_can_install_its_own_suggested_plugins() {
+    let shipped: serde_json::Value =
+        serde_json::from_str(include_str!("../../kagan/settings/suggested_plugins.json")).unwrap();
+    let version = env!("CARGO_PKG_VERSION");
+    for plugin in shipped["plugins"].as_array().unwrap() {
+        let minimum = plugin["kagan"].as_str().unwrap();
+        assert_eq!(
+            kg_plugins::kagan_at_least(minimum, version),
+            Some(true),
+            "{} needs kagan {minimum} or later, and this build is {version}",
+            plugin["id"]
+        );
+    }
 }
 
 #[gpui_kit::test]

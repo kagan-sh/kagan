@@ -5783,7 +5783,7 @@ dependencies = [
 
 [[package]]
 name = "kg"
-version = "0.1.0"
+version = "0.21.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -5815,7 +5815,7 @@ dependencies = [
 
 [[package]]
 name = "kg-core"
-version = "0.1.0"
+version = "0.21.0"
 dependencies = [
  "agent-client-protocol",
  "async-channel",
@@ -5853,7 +5853,7 @@ dependencies = [
 
 [[package]]
 name = "kg-domain"
-version = "0.1.0"
+version = "0.21.0"
 dependencies = [
  "clap",
  "proptest",
@@ -5866,7 +5866,7 @@ dependencies = [
 
 [[package]]
 name = "kg-plugins"
-version = "0.1.0"
+version = "0.21.0"
 dependencies = [
  "apple-native-keyring-store",
  "async-channel",
@@ -5901,7 +5901,7 @@ dependencies = [
 
 [[package]]
 name = "kg-process"
-version = "0.1.0"
+version = "0.21.0"
 dependencies = [
  "async-process",
  "libc",
@@ -5912,7 +5912,7 @@ dependencies = [
 
 [[package]]
 name = "kg-store"
-version = "0.1.0"
+version = "0.21.0"
 dependencies = [
  "kg-domain",
  "rusqlite",
@@ -5924,7 +5924,7 @@ dependencies = [
 
 [[package]]
 name = "kg-terminal"
-version = "0.1.0"
+version = "0.21.0"
 dependencies = [
  "alacritty_terminal",
  "kg-process",
@@ -5938,7 +5938,7 @@ dependencies = [
 
 [[package]]
 name = "kg-ui"
-version = "0.1.0"
+version = "0.21.0"
 dependencies = [
  "async-channel",
  "base64 0.23.1",

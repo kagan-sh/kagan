@@ -63,10 +63,6 @@ pub(crate) const ROW_TWO_LINE: f32 = 44.;
 /// The powers an approval card lists before it counts the rest.
 pub(crate) const POWERS: usize = 5;
 
-/// How much of a toast's message is drawn before its word-boundary cut: 320 points less its
-/// insets and close control hold about this many bytes of body text, which is what `chat::cut`
-/// compares.
-pub(crate) const TOAST_TEXT: usize = 36;
 /// The chat's prose: one readable measure, and headings that never outrank the page title.
 ///
 /// The kit's compatibility style can pin a heading's size but not its weight or the room around

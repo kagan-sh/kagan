@@ -1,12 +1,15 @@
 use super::{
     AddProject, CONTEXT, ChatView, CloseActivityLog, DismissLeftOverlay, DismissRightOverlay,
-    Kagan, NewTheme, OpenThemes, Shown, commands, settings, web_panel,
+    Kagan, NewTheme, OpenThemes, Shown, commands, controls, settings, web_panel,
 };
 use super::{archived, layout, overlays, right, screen, surface};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
+use crate::design::IconButton;
 use crate::kagan::toast::{Anchor, Toast};
 use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
+use gpui_kit::assets::IconName;
 use gpui_kit::base::{ResizeHandleContext, ResizeHandleState};
 use gpui_kit::base::{TextSelection, TextSelectionLayer};
 use gpui_kit::component::ActiveTheme as _;
@@ -457,15 +460,26 @@ impl Kagan {
             .min_w_0()
             .when_some(self.note.clone(), |main, note| {
                 main.child(
-                    div()
+                    h_flex()
                         .id("note")
                         .ui_container()
                         .aria_label(note.clone())
+                        .items_center()
+                        .gap(px(space(SpaceStep::Sm, cx)))
                         .px(px(space(SpaceStep::Lg, cx)))
                         .py(px(space(SpaceStep::Sm, cx)))
                         .type_body(cx)
                         .text_color(cx.theme().danger)
-                        .child(note),
+                        .child(div().flex_initial().min_w_0().child(note))
+                        .child(controls::control(
+                            "note-dismiss",
+                            Facts::button("Dismiss"),
+                            IconButton::new("note-dismiss-button", IconName::Close, "Dismiss")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.note = None;
+                                    cx.notify();
+                                })),
+                        )),
                 )
             })
             .children(

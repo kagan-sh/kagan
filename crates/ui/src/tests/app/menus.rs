@@ -12,7 +12,7 @@ use gpui_kit::{
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{Op, SelectMode, ThreadOp, WindowOp};
 
-use crate::kagan::menus::{About, Close, Hide, HideOthers, Minimize, Quit, ShowAll, Zoom};
+use crate::kagan::menus::{About, Close, Docs, Hide, HideOthers, Minimize, Quit, ShowAll, Zoom};
 
 use super::activity::install_timer_status;
 use crate::tests::kagan::{
@@ -25,7 +25,10 @@ fn the_menu_bar_lists_the_standard_commands(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     let menus = cx.update(|cx| cx.get_menus()).expect("menus");
     let names: Vec<_> = menus.iter().map(|menu| menu.name.to_string()).collect();
-    assert_eq!(names, ["kagan", "File", "Edit", "Thread", "View", "Window"]);
+    assert_eq!(
+        names,
+        ["kagan", "File", "Edit", "Thread", "View", "Window", "Help"]
+    );
     assert_app_menu(&menus[0]);
     assert_eq!(labels(&menus[1]), ["New Thread", "Add Project…", "Close"]);
     assert!(is_action::<crate::kagan::NewThread>(item(
@@ -71,6 +74,7 @@ fn the_menu_bar_lists_the_standard_commands(cx: &mut TestAppContext) {
         ]
     );
     assert_window_menu(&menus[5]);
+    assert_help_menu(&menus[6]);
 }
 
 fn assert_app_menu(menu: &OwnedMenu) {
@@ -120,6 +124,18 @@ fn assert_window_menu(menu: &OwnedMenu) {
     assert!(is_action::<Zoom>(item(menu, "Zoom")));
     assert!(is_action::<Close>(item(menu, "Close")));
     assert_eq!(separators(menu), 1);
+}
+
+fn assert_help_menu(menu: &OwnedMenu) {
+    assert_eq!(labels(menu), ["kagan Docs"]);
+    assert!(is_action::<Docs>(item(menu, "kagan Docs")));
+}
+
+#[gpui_kit::test]
+fn the_help_menu_opens_the_docs(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.dispatch_action(window, Docs);
+    assert_eq!(cx.opened_url().as_deref(), Some(crate::about::DOCS));
 }
 
 #[gpui_kit::test]

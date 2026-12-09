@@ -1,10 +1,14 @@
+use std::path::Path;
+
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AppContext as _, Context, Entity, KeyBinding, PathPromptOptions, Subscription, Task, Window,
     actions,
 };
 use kg_core::Workspace;
-use kg_domain::{Listing, Op, OpError, OpResult, OutdatedPlugin, PluginId, PluginOp, RailAction};
+use kg_domain::{
+    GIT_SOURCE, Listing, Op, OpError, OpResult, OutdatedPlugin, PluginId, PluginOp, RailAction,
+};
 use kg_plugins::PluginHost;
 
 use super::Kagan;
@@ -144,6 +148,8 @@ impl Kagan {
         finish: impl FnOnce(&mut Self, Result<OpResult, OpError>, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
+        // A failure belongs to the attempt that caused it, so the next attempt starts clean.
+        self.note = None;
         let task = Workspace::dispatch(Op::Plugin(op), cx);
         let running = cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -164,8 +170,18 @@ impl Kagan {
     }
 
     pub(super) fn install_source(&mut self, source: String, cx: &mut Context<Self>) {
+        if !source.starts_with(GIT_SOURCE) && !Path::new(&source).is_dir() {
+            self.note = Some(
+                format!(
+                    "There is no folder at {source}. Choose the plugin's folder and try again."
+                )
+                .into(),
+            );
+            cx.notify();
+            return;
+        }
         let op = PluginOp::Install {
-            source,
+            source: source.clone(),
             plugin: None,
             thread_id: None,
         };
@@ -176,11 +192,12 @@ impl Kagan {
                 .map(|status| status.id.clone())
                 .collect()
         });
-        self.plugin_op(
+        self.run_plugin_op(
             op,
-            "install the plugin",
             move |this, result, cx| {
-                if result.is_err() {
+                if let Err(error) = result {
+                    this.note =
+                        Some(format!("Could not install the plugin from {source}: {error}").into());
                     return;
                 }
                 this.plugins.form = false;
