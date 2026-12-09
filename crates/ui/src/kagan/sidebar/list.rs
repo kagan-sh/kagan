@@ -1,24 +1,25 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::{IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_domain::{ProjectId, Thread, ThreadId};
 
-use crate::theme::{SpaceStep, space};
+use crate::theme::{SpaceStep, control_height, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 use super::marks::parent_suffixes;
 use super::options;
 use super::rail::foot;
-use super::rows::{project_line, row_line};
+use super::rows::{project_line, row_identity, row_line};
 use super::{Kind, Row, Shows, Sidebar};
-use crate::design::IconButton;
+use crate::design::{IconButton, fixed};
 
 /// The host's own lines in the list: the needs banner and the activity foot.
 pub(in crate::kagan) struct Shell {
@@ -35,20 +36,25 @@ pub(in crate::kagan) fn list(
     window: &mut Window,
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
-    sidebar.row_order.clear();
     let rows = sidebar_rows(sidebar, shows, cx);
-    sidebar.reveal_selected(&rows);
+    lay_out(sidebar, &rows, window, cx);
+    let view = sidebar.view(window);
+    sidebar.reveal_selected(&rows, view);
+    let visible = sidebar.layout.window(sidebar.scrolled(), view);
     let thread_scroll = sidebar.thread_scroll.clone();
-    let lines = thread_lines(&rows, sidebar, window, cx);
+    let lines = thread_lines(&rows, visible, sidebar, window, cx);
     v_flex()
         .id("sidebar-pane")
         .track_focus(sidebar.focus())
         .size_full()
-        .ui_observe_as(Facts {
-            role: gpui_kit::Role::List,
+        // The column holds the list and its own navigation: the threads are the list inside it,
+        // and the foot is a toolbar beside them.
+        .ui_report_as(Facts {
+            role: Role::Group,
             focus: Some(sidebar.focus().clone()),
             ..Facts::button("Threads")
         })
+        .role(Role::Group)
         .child(
             v_flex()
                 .id("sidebar")
@@ -66,17 +72,29 @@ pub(in crate::kagan) fn list(
                         .flex_1()
                         .min_h_0()
                         .overflow_hidden()
-                        .child(threads.unwrap_or_else(|| {
-                            crate::design::scroll_port(
-                                "threads-scroll",
-                                "threads-rows",
-                                "threads-scrollbar",
-                                lines,
-                                &thread_scroll,
-                                cx,
-                            )
-                            .into_any_element()
-                        })),
+                        .child(
+                            div()
+                                .id("sidebar-threads")
+                                .size_full()
+                                // A landmark, not a stop: the column holds the keyboard, and the
+                                // rows are its stops.
+                                .ui_report_as(Facts {
+                                    role: Role::List,
+                                    ..Facts::button("Threads")
+                                })
+                                .role(Role::List)
+                                .child(threads.unwrap_or_else(|| {
+                                    crate::design::scroll_port(
+                                        "threads-scroll",
+                                        "threads-rows",
+                                        "threads-scrollbar",
+                                        lines,
+                                        &thread_scroll,
+                                        cx,
+                                    )
+                                    .into_any_element()
+                                })),
+                        ),
                 )
                 .when_some(tool, |sidebar, tool| {
                     sidebar.child(
@@ -89,7 +107,16 @@ pub(in crate::kagan) fn list(
                             .child(tool),
                     )
                 })
-                .child(foot(sidebar, shows, shell.activity, window, cx)),
+                .child(
+                    div()
+                        .id("sidebar-nav-landmark")
+                        .ui_report_as(Facts {
+                            role: Role::Toolbar,
+                            ..Facts::button("Navigation")
+                        })
+                        .role(Role::Toolbar)
+                        .child(foot(sidebar, shows, shell.activity, window, cx)),
+                ),
         )
         .into_any_element()
 }
@@ -180,40 +207,149 @@ fn top_row(window: &mut Window, cx: &mut Context<Sidebar>) -> impl IntoElement {
         )
 }
 
+/// One row's line in the list, measured from its first row.
+#[derive(Clone, Copy)]
+pub(super) struct Span {
+    /// The top of the row's block, the blank line over a project included.
+    pub(super) top: f32,
+    /// The blank line over the row: the space that sets one project apart from the one above it.
+    pub(super) gap: f32,
+    /// The row's own height.
+    pub(super) height: f32,
+}
+
+impl Span {
+    pub(super) fn end(self) -> f32 {
+        self.top + self.gap + self.height
+    }
+}
+
+/// The rows a frame laid out, in draw order, and where each one sits. Held by the sidebar between
+/// frames: the keyboard, the reveal and the needs banner read rows the frame did not draw.
+#[derive(Default)]
+pub(super) struct Layout {
+    rows: Vec<(String, Span)>,
+    total: f32,
+}
+
+impl Layout {
+    fn of(rows: &[Row], cx: &App) -> Self {
+        let mut top = 0.;
+        let mut projects = 0;
+        let mut laid = Vec::with_capacity(rows.len());
+        for row in rows {
+            let (gap, height) = match &row.kind {
+                Kind::Project { .. } => {
+                    let gap = if projects > 0 {
+                        space(SpaceStep::Sm, cx)
+                    } else {
+                        0.
+                    };
+                    projects += 1;
+                    (gap, control_height(cx))
+                }
+                Kind::Thread { .. } => (0., row_height(cx)),
+            };
+            laid.push((row_identity(&row.kind), Span { top, gap, height }));
+            top += gap + height;
+        }
+        Self {
+            rows: laid,
+            total: top,
+        }
+    }
+
+    pub(super) fn ids(&self) -> impl Iterator<Item = &str> {
+        self.rows.iter().map(|(id, _)| id.as_str())
+    }
+
+    pub(super) fn id(&self, index: usize) -> Option<&str> {
+        self.rows.get(index).map(|(id, _)| id.as_str())
+    }
+
+    pub(super) fn index(&self, id: &str) -> Option<usize> {
+        self.rows.iter().position(|(row, _)| row == id)
+    }
+
+    pub(super) fn first(&self) -> Option<&str> {
+        self.rows.first().map(|(id, _)| id.as_str())
+    }
+
+    pub(super) fn span(&self, index: usize) -> Option<Span> {
+        self.rows.get(index).map(|(_, span)| *span)
+    }
+
+    pub(super) fn total(&self) -> f32 {
+        self.total
+    }
+
+    /// The rows a list `view` points tall shows with `offset` points above it.
+    fn window(&self, offset: f32, view: f32) -> Range<usize> {
+        let bottom = offset + view;
+        let start = self
+            .rows
+            .iter()
+            .position(|(_, span)| span.end() > offset)
+            .unwrap_or(self.rows.len());
+        let shown = self.rows[start..]
+            .iter()
+            .take_while(|(_, span)| span.top < bottom)
+            .count();
+        let start = start.saturating_sub(fixed::LIST_OVERSCAN);
+        start..(start + shown + 2 * fixed::LIST_OVERSCAN).min(self.rows.len())
+    }
+}
+
+/// Lays the frame's rows out, and keeps a focus handle for every one of them, drawn or not: a key
+/// that moves the keyboard to a row the window has yet to scroll to lands on it at once.
+fn lay_out(sidebar: &mut Sidebar, rows: &[Row], window: &mut Window, cx: &mut App) {
+    sidebar.layout = Layout::of(rows, cx);
+    for id in sidebar.layout.ids() {
+        let focus = crate::kagan::tab_stop(window, cx, SharedString::from(id));
+        sidebar.row_focus.insert(id.to_owned(), focus);
+    }
+}
+
 fn thread_lines(
     rows: &[Row],
+    visible: Range<usize>,
     sidebar: &mut Sidebar,
     window: &mut Window,
     cx: &mut Context<Sidebar>,
 ) -> Vec<AnyElement> {
-    let mut projects = 0;
-    rows.iter()
-        .map(|row| match &row.kind {
-            Kind::Project { id, open, .. } => {
-                let line = project_line(row, sidebar, id, *open, window, cx);
-                projects += 1;
-                if projects > 1 {
-                    div()
-                        .pt(px(space(SpaceStep::Sm, cx)))
-                        .child(line)
-                        .into_any_element()
-                } else {
-                    line
-                }
-            }
-            Kind::Thread { .. } => row_line(row, sidebar, true, window, cx).into_any_element(),
-        })
-        .collect()
+    let Some(first) = sidebar.layout.span(visible.start) else {
+        return Vec::new();
+    };
+    let mut lines = Vec::with_capacity(visible.len() + 2);
+    if first.top > 0. {
+        lines.push(filler(first.top));
+    }
+    let mut end = first.top;
+    for (index, row) in (visible.start..visible.end).zip(rows[visible.clone()].iter()) {
+        let span = sidebar.layout.span(index);
+        let line = match &row.kind {
+            Kind::Project { id, open, .. } => project_line(row, sidebar, id, *open, window, cx),
+            Kind::Thread { .. } => row_line(row, sidebar, true, window, cx),
+        };
+        let gap = span.map_or(0., |span| span.gap);
+        // The row's blank line is its own, so a row drawn alone keeps the list's spacing.
+        lines.push(if gap > 0. {
+            div().pt(px(gap)).child(line).into_any_element()
+        } else {
+            line
+        });
+        end = span.map_or(end, Span::end);
+    }
+    let total = sidebar.layout.total();
+    if end < total {
+        lines.push(filler(total - end));
+    }
+    lines
 }
 
-pub(super) fn thread_scroll_index(row_order: &[String], id: &str) -> Option<usize> {
-    if !(id.starts_with(super::THREAD_ROW)
-        || id.starts_with(super::PROJECT_ROW)
-        || id == "archived")
-    {
-        return None;
-    }
-    row_order.iter().position(|row| row == id)
+/// The blank line over or under the rows a frame draws, holding their place in the scroll.
+fn filler(height: f32) -> AnyElement {
+    div().h(px(height)).flex_shrink_0().into_any_element()
 }
 
 struct Scope<'a> {
