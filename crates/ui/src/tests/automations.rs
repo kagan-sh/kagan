@@ -1272,15 +1272,11 @@ fn the_program_pick_is_a_tab_stop_that_enter_opens(cx: &mut TestAppContext) {
     );
 }
 
-// C79: the program menu keeps Custom command… above the fold, even when the installed programs
-// alone fill it.
+// Every program kagan knows, so the program menu cannot show them all at once.
 #[cfg(unix)]
-#[gpui_kit::test]
-fn the_program_menu_keeps_custom_command_above_the_fold(cx: &mut TestAppContext) {
+fn install_every_program(cx: &mut TestAppContext, data: &std::path::Path) {
     use std::os::unix::fs::PermissionsExt as _;
-    let (_kagan, window, data) = open(cx);
-    cx.run_until_parked();
-    let bin = data.path().join("programs");
+    let bin = data.join("programs");
     std::fs::create_dir_all(&bin).unwrap();
     for (name, _) in KNOWN_PROGRAMS {
         let path = bin.join(name);
@@ -1293,6 +1289,16 @@ fn the_program_menu_keeps_custom_command_above_the_fold(cx: &mut TestAppContext)
             workspace.use_program_environment(&bin, &shell);
         });
     });
+}
+
+// C79: the program menu keeps Custom command… above the fold, even when the installed programs
+// alone fill it.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_program_menu_keeps_custom_command_above_the_fold(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    cx.run_until_parked();
+    install_every_program(cx, data.path());
     open_page(cx, Some(ProjectId("prj_kagan".into())));
     wait_until(cx, |cx| {
         value_of(cx, window, "automation-program").as_deref() == Some("claude")
@@ -1304,6 +1310,38 @@ fn the_program_menu_keeps_custom_command_above_the_fold(cx: &mut TestAppContext)
         visible_of(cx, window, "automation-program-custom"),
         Some(true),
         "Custom command… sits below the fold"
+    );
+}
+
+// C79: the menu opens scrolled to its checked row, so a program in force that is not first must
+// lead too, or Custom command…, last under the old order, opens off the view.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_program_menu_keeps_custom_command_above_the_fold_under_a_checked_program_not_first(
+    cx: &mut TestAppContext,
+) {
+    let (_kagan, window, data) = open(cx);
+    cx.run_until_parked();
+    install_every_program(cx, data.path());
+    let project = ProjectId("prj_kagan".into());
+    cx.update(|cx| Workspace::dispatch(add_once(&project, "Gemini", "gemini", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    let saved = rows(cx).remove(0);
+    open_page(cx, None);
+    click(cx, window, &format!("automation-{}", saved.id));
+    wait_until(cx, |cx| shows(cx, window, "automation-program"));
+    assert_eq!(
+        value_of(cx, window, "automation-program").as_deref(),
+        Some("gemini"),
+        "the page shows another program"
+    );
+    click(cx, window, "automation-program");
+    cx.run_until_parked();
+    assert_eq!(
+        visible_of(cx, window, "automation-program-custom"),
+        Some(true),
+        "Custom command… opens off the view under a checked program that is not first"
     );
 }
 
@@ -1319,6 +1357,17 @@ fn a_new_automation_writes_the_next_run_under_its_timeline(cx: &mut TestAppConte
     open_page(cx, None);
     click(cx, window, &format!("automation-{}", saved.id));
     wait_until(cx, |cx| shows(cx, window, "automation-timeline-labels"));
+    // The hollow diamond ends the line, as docs/look.md says, not two thirds of the way along.
+    let line = bounds_of(cx, window, "automation-timeline");
+    let next = bounds_of(cx, window, &format!("automation-next-{}", saved.id));
+    let (line_end, next_end) = (
+        line.origin.x + line.size.width,
+        next.origin.x + next.size.width,
+    );
+    assert!(
+        (next_end - line_end).abs().as_f32() < 1.,
+        "the next run ends at {next_end} but the line ends at {line_end}"
+    );
 }
 
 // F5: the value field is the brackets' one control height.

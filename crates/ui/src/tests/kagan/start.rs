@@ -134,8 +134,7 @@ fn enter_on_a_project_opens_the_form_and_never_starts_a_thread(cx: &mut TestAppC
     fixture_programs(cx, data.path(), &["aider"]);
     crate::tests::sidebar::layout::focus_row(cx, window, "project-prj_kagan");
     press_key(cx, window, "enter");
-    cx.run_until_parked();
-    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "start-prompt"));
     assert_eq!(
         label(cx, window, "start-prompt"),
         "New thread in Kagan project",

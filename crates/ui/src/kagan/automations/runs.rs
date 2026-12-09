@@ -250,7 +250,11 @@ fn marks(
                 .child(Diamond::mark(Diamond::Next, almanac::TIMELINE_DIAMOND, cx))
                 .into_any_element(),
         );
-        marks.push(spacer(1));
+        // With no run yet the next one alone stands at the line's right end (docs/look.md), so
+        // only a line that already has a first run keeps a gap after it.
+        if !runs.is_empty() {
+            marks.push(spacer(1));
+        }
     }
     marks
 }

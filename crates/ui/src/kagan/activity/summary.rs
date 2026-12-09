@@ -92,7 +92,6 @@ impl Kagan {
         open: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let value = summary.cloned();
         let owner = cx.entity();
         let content = cx.entity();
         let toggle_focus = self.activity.focus_of(Part::Log);
@@ -103,7 +102,7 @@ impl Kagan {
             .small()
             .ghost()
             .text_color(cx.theme().muted_foreground)
-            .child(div().type_caption(cx).child(words))
+            .child(div().type_caption(cx).child(words.clone()))
             .accessibility_label("Activity log")
             .tooltip(tip("Activity log", &ToggleActivityLog, cx))
             .track_focus(&toggle_focus);
@@ -149,15 +148,12 @@ impl Kagan {
                         )
                     }),
             );
-        let Some(value) = value else {
-            return toggle.into_any_element();
-        };
         h_flex()
             .id("activity-summary")
             .ui_observe_as(Facts {
                 role: Role::Status,
                 name: "Activity".into(),
-                value: Some(value),
+                value: Some(words),
                 disabled: false,
                 selected: None,
                 focus: None,

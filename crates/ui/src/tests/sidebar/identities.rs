@@ -193,8 +193,7 @@ fn enter_on_a_project_opens_the_form_and_starts_no_thread(cx: &mut TestAppContex
 
     focus_row(cx, window, "project-prj_kagan");
     press_key(cx, window, "enter");
-    cx.run_until_parked();
-    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "start-prompt"));
 
     assert_eq!(
         cx.update(|cx| screen_read::start_project(kagan.read(cx))),

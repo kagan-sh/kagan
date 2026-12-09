@@ -216,6 +216,9 @@ fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) ->
                 },
             ),
         );
+        if rest.is_empty() {
+            return menu;
+        }
         rest.into_iter()
             .fold(menu.separator(), |menu, program| menu.item(item(program)))
     };

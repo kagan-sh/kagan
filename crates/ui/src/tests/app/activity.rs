@@ -266,10 +266,21 @@ fn the_foot_keeps_one_quiet_line_until_an_agent_works(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "activity-toggle"));
     let (_, _, _, height) = bounds_of(cx, window, "activity-toggle");
     assert!(height > 0., "the quiet line takes no height");
-    assert!(!shows(cx, window, "activity-summary"));
+    assert!(shows(cx, window, "activity-summary"));
+    assert_eq!(
+        value_of(cx, window, "activity-summary").as_deref(),
+        Some("Quiet"),
+        "the line at rest does not say Quiet"
+    );
     assert!(!shows(cx, window, "activity-log"));
     assert!(!shows(cx, window, "activity-needs"));
     assert!(!shows(cx, window, "activity-update"));
+
+    // The reported control is the door itself, not a wider box around its word.
+    click(cx, window, "activity-toggle");
+    wait_until(cx, |cx| shows(cx, window, "activity-log"));
+    crate::tests::kagan::press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "activity-log"));
 
     let id = run_program(cx, &busy_program());
     click(cx, window, &format!("thread-{}", id.0));
@@ -985,7 +996,9 @@ fn the_log_stays_open_when_the_count_falls_to_zero(cx: &mut TestAppContext) {
     let stopped =
         cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Stop { id: busy.clone() }), cx));
     cx.foreground_executor().block_test(stopped).unwrap();
-    wait_until(cx, |cx| value_of(cx, window, "activity-summary").is_none());
+    wait_until(cx, |cx| {
+        value_of(cx, window, "activity-summary").as_deref() == Some("Quiet")
+    });
     assert!(
         shows(cx, window, "activity-log"),
         "the log closed under the person when the count fell to 0"
