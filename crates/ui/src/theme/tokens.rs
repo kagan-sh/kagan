@@ -27,8 +27,6 @@ pub(crate) mod fixed {
     pub(crate) const HEADER_HEIGHT: f32 = 36.;
     /// The most room the header's project name takes, so a long one never eats the thread title.
     pub(crate) const HEADER_PROJECT: f32 = 240.;
-    /// The room the header keeps for the thread title whatever else it holds.
-    pub(crate) const HEADER_TITLE_FLOOR: f32 = 120.;
     /// The most a project's name takes in a move row: under the thread menu's widest row, so a
     /// long name is cut at its own ellipsis rather than at the menu's edge.
     pub(crate) const MOVE_NAME: f32 = 400.;
@@ -57,8 +55,8 @@ pub(crate) mod fixed {
     /// The ledger's card: its width and the height past which its list scrolls.
     pub(crate) const LEDGER_WIDTH: f32 = 288.;
     pub(crate) const LEDGER_MAX: f32 = 360.;
-    /// The close and the `+N` gate at the end of a tab bar.
-    pub(crate) const BAR_CLOSE: f32 = 24.;
+    /// The panels door and the `+N` gate at the end of a tab bar.
+    pub(crate) const BAR_DOOR: f32 = 24.;
     pub(crate) const BAR_GATE: f32 = 32.;
     /// A field or a button in a form.
     pub(crate) const FORM_CONTROL_HEIGHT: f32 = 32.;

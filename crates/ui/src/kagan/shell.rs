@@ -40,6 +40,7 @@ impl Kagan {
             .as_ref()
             .and_then(|thread| self.sidebar.read(cx).project(&thread.project_id))
             .map(|project| project.name.clone());
+        let renaming = self.title.rename.is_some();
         let heading = h_flex()
             .id("thread-heading")
             .ui_container()
@@ -48,15 +49,21 @@ impl Kagan {
             .items_center()
             .gap_sm(cx)
             .when_some(thread.as_ref(), |row, thread| {
+                // The field takes the row while it is open; otherwise the title takes its own width
+                // and the project keeps its cap, so only a title outgrowing its room is cut.
                 row.child(
                     div()
-                        .min_w(px(crate::design::fixed::HEADER_TITLE_FLOOR))
+                        .when(renaming, |room| room.flex_1().min_w_0())
+                        .when(!renaming, |room| room.flex_initial().min_w_0().max_w_full())
                         .child(self.title_line(thread, cx)),
                 )
             })
             .when_some(project, |row, project| {
                 row.child(
                     div()
+                        .id("thread-project")
+                        .ui_container()
+                        .flex_shrink_0()
                         .min_w_0()
                         .max_w(px(crate::design::fixed::HEADER_PROJECT))
                         .text_ellipsis()
@@ -107,8 +114,9 @@ impl Kagan {
                         ..Facts::button("Header actions")
                     }),
             )
-            // The door is the row's last control, mirrored with the list's at its start.
-            .child(self.drawer_doors(changed, window, cx))
+            // The door is the row's last control, mirrored with the list's at its start; while the
+            // drawer is drawn it owns the door at its own top-right instead, so there is one.
+            .children((!self.right_drawn()).then(|| self.drawer_door(changed, window, cx)))
             .into_any_element()
     }
 
@@ -146,7 +154,7 @@ impl Kagan {
             .into_any_element()
     }
 
-    fn changed_files(&self, cx: &App) -> usize {
+    pub(in crate::kagan) fn changed_files(&self, cx: &App) -> usize {
         if !self.thread_visible(cx) || self.changes.thread != self.shown_thread(cx) {
             return 0;
         }
@@ -154,8 +162,9 @@ impl Kagan {
     }
 
     // The one action has one look: the Panels mark, with the count it answers for beside it — the
-    // questions that wait first, in `needs`, then the thread's changed files.
-    fn drawer_doors(
+    // questions that wait first, in `needs`, then the thread's changed files. While the drawer is
+    // drawn the same door ends its tab row; the page header draws it only while it is closed.
+    pub(in crate::kagan) fn drawer_door(
         &self,
         changed: usize,
         window: &mut Window,
@@ -196,11 +205,15 @@ impl Kagan {
             (Some((line, ..)), false) => format!("hidden, {line}").into(),
             (None, false) => "hidden".into(),
         };
-        let tip = if disabled {
+        let tip = if self.in_settings() {
+            "Settings hides the panels. Close Settings to see them."
+        } else if nothing {
             "Panels belong to a thread. Open one to see its changes and questions."
-        } else if waiting > 0 && !open {
+        } else if open {
+            "Hide panels  ⌘⌥B"
+        } else if waiting > 0 {
             "A question waits for you. Show panels  ⌘⌥B."
-        } else if changed > 0 && !open {
+        } else if changed > 0 {
             "This thread has changed files. Show panels  ⌘⌥B."
         } else {
             "Panels  ⌘⌥B"
@@ -231,8 +244,8 @@ impl Kagan {
             .disabled(disabled)
             .text_color(ink)
             .track_focus(&self.right.toggle_focus)
-            .on_click(cx.listener(|_, _: &gpui_kit::ClickEvent, window, cx| {
-                window.dispatch_action(Box::new(ToggleRightSidebar), cx);
+            .on_click(cx.listener(|this, _: &gpui_kit::ClickEvent, window, cx| {
+                this.toggle_right(&ToggleRightSidebar, window, cx);
             }));
         if let Some((line, tone, id, label)) = counted {
             button = button.child(
@@ -249,6 +262,11 @@ impl Kagan {
             .occlude()
             .ui_observe_as(facts)
             .flex_shrink_0()
+            .key_context(crate::kagan::right::DOOR_CONTEXT)
+            .on_action(cx.listener(|this, _: &ToggleRightSidebar, window, cx| {
+                cx.stop_propagation();
+                this.toggle_right(&ToggleRightSidebar, window, cx);
+            }))
             .child(button)
             .into_any_element()
     }
