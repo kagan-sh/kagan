@@ -42,6 +42,8 @@ impl Kagan {
     pub(in crate::kagan) fn add_plugin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A second `New plugin…` on the ask screen still remembers the thread Escape should return to.
         let back = self.shown_thread(cx).or_else(|| self.start.back.clone());
+        // From Settings, leaving the ask gives the page back rather than the welcome window.
+        self.screen.ask_from_settings = self.in_settings();
         self.show_start(ProjectId::personal(), window, cx);
         self.start.back = back;
         self.start.ask_title = Some(PLUGIN_TITLE.to_owned());

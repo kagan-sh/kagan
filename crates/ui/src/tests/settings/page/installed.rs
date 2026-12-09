@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 
 use super::{aria_label, install_plugins, run_op};
 use crate::tests::kagan::{
-    click, disabled, label, open, open_with_plugins_then, present, shows, wait_until,
+    click, disabled, focused_of, label, open, open_with_plugins_then, present, press_key, shows,
+    wait_until,
 };
 
 const PREFS: &str = "dev.test.prefs";
@@ -115,6 +116,31 @@ fn adding_an_index_with_an_empty_field_says_what_to_type(cx: &mut TestAppContext
     cx.run_until_parked();
     assert_eq!(disabled(cx, window, "plugin-index-add"), Some(false));
     assert_eq!(aria_label(cx, window, "plugin-index-error"), None);
+}
+
+// `New plugin…` under Settings comes back to Installed when its ask is left, not to the welcome
+// window, and Cancel takes the same way back.
+#[gpui_kit::test]
+fn the_plugin_ask_returns_to_installed_on_escape_and_cancel(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-installed");
+    cx.run_until_parked();
+    click(cx, window, "settings-new-plugin");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| shows(cx, window, "settings-title"));
+    assert!(!present(cx, window, "welcome-title"));
+    assert!(
+        present(cx, window, "plugin-install-open"),
+        "back on Installed"
+    );
+    assert_eq!(focused_of(cx, window, "settings-sections"), Some(true));
+    click(cx, window, "settings-new-plugin");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    click(cx, window, "start-cancel");
+    wait_until(cx, |cx| shows(cx, window, "settings-title"));
+    assert!(present(cx, window, "settings-new-plugin"));
 }
 
 #[gpui_kit::test]

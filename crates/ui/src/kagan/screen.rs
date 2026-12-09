@@ -60,6 +60,8 @@ pub(super) struct Screen {
     pending: Option<Pending>,
     center_focus: Option<WeakFocusHandle>,
     overlay_focus: Option<WeakFocusHandle>,
+    // Set while the plugin ask was opened from Settings, which it returns to when it is left.
+    pub(super) ask_from_settings: bool,
 }
 
 impl Screen {
@@ -71,6 +73,7 @@ impl Screen {
             pending: None,
             center_focus: None,
             overlay_focus: None,
+            ask_from_settings: false,
         }
     }
 
@@ -320,6 +323,7 @@ impl Kagan {
         // The plugin ask belongs to the start screen and goes with it, so no other door reopens it.
         if !matches!(&center, Center::Work(Shown::Start(_))) {
             self.start.clear_ask();
+            self.screen.ask_from_settings = false;
         }
         if self.in_settings() && !matches!(center, Center::Settings) {
             self.hold_resizes(cx);
@@ -342,11 +346,21 @@ impl Kagan {
     }
 
     pub(super) fn show_work(&mut self, shown: Shown, window: &mut Window, cx: &mut Context<Self>) {
+        // Leaving the plugin ask rather than opening it: the ask from Settings returns there.
+        let back_to_settings =
+            !matches!(shown, Shown::Start(_)) && std::mem::take(&mut self.screen.ask_from_settings);
         self.dismiss_overlay(Side::Left, window, cx);
         self.open_center(Center::Work(shown), window, cx);
         self.dismiss_thread_menus(cx);
         self.close_rename();
         self.note = None;
         self.changes = Changes::new();
+        // The page the ask left is the one the person was reading, and its section list keeps the
+        // keyboard. Deferred, so the start screen's own focus restore no longer applies.
+        if back_to_settings && matches!(self.screen.shown(), Shown::Nothing) {
+            cx.defer_in(window, |this, window, cx| {
+                this.manage_plugins(window, cx);
+            });
+        }
     }
 }
