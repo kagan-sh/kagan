@@ -11,13 +11,15 @@ use gpui_kit::{
 };
 use kg_domain::Role;
 
+mod card;
 mod ledger;
 mod rail;
 
 use super::ChatView;
 use super::part::MessageMark;
-use crate::design::{self, SpaceStep, fixed, space};
+use crate::design::{SpaceStep, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
+use card::{card_box, opened_list};
 
 // A hover that survives this long is a person looking, not a pointer crossing the margin.
 const HOVER: Duration = Duration::from_millis(150);
@@ -46,6 +48,9 @@ pub(super) struct Meridian {
     dismissed: bool,
     // The point on the rail the card stands beside, from the transcript's top edge, in points.
     anchor: f32,
+    // The list's room when the ledger opened, kept while it is open so a query that narrows the
+    // list never moves the field above it.
+    list: f32,
     // The pointer is on the margin, and the timer that opens the ledger after `HOVER`.
     hot: bool,
     timer: Option<Task<()>>,
@@ -74,6 +79,7 @@ pub(super) fn new(window: &mut Window, cx: &mut Context<ChatView>) -> Meridian {
         selected: None,
         dismissed: false,
         anchor: 0.,
+        list: 0.,
         hot: false,
         timer: None,
         linger: None,
@@ -158,13 +164,19 @@ impl Meridian {
 }
 
 impl ChatView {
+    // Opens the ledger with the room its list keeps until it closes.
+    fn meridian_opens(&mut self, how: Opened, cx: &mut Context<Self>) {
+        self.meridian.open = Some(how);
+        self.meridian.list = opened_list(self, self.track_height.unwrap_or(0.), cx);
+    }
+
     pub(super) fn meridian_focused(&mut self, cx: &mut Context<Self>) {
         if self.meridian.dismissed {
             self.meridian.dismissed = false;
             return;
         }
         if self.meridian.open.is_none() {
-            self.meridian.open = Some(Opened::Pinned);
+            self.meridian_opens(Opened::Pinned, cx);
             if self.meridian.selected.is_none() {
                 self.meridian.selected = self.meridian_active(cx);
             }
@@ -176,7 +188,7 @@ impl ChatView {
 
     // Enter or Down on the meridian: the ledger takes the keyboard on the message in view.
     pub(super) fn meridian_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.meridian.open = Some(Opened::Pinned);
+        self.meridian_opens(Opened::Pinned, cx);
         if self.meridian.selected.is_none() {
             self.meridian.selected = self.meridian_active(cx);
         }
@@ -303,7 +315,8 @@ impl ChatView {
                 .min((span - fixed::MERIDIAN_TICK).max(0.))
     }
 
-    // The ledger's Enter, or a row's click, reads that message and gives the keyboard back to it.
+    // The ledger's Enter, or a row's click, reads that message and gives the keyboard back to the
+    // meridian.
     pub(super) fn meridian_jump(&mut self, key: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(index) = self
             .transcript
@@ -333,7 +346,7 @@ impl ChatView {
     ) {
         if on_rail(position, bounds) {
             self.meridian.anchor = (position.y - bounds.origin.y).as_f32();
-            self.meridian.open = Some(Opened::Pinned);
+            self.meridian_opens(Opened::Pinned, cx);
             self.meridian.selected = self.meridian_active(cx);
             self.meridian_reveal(cx);
             cx.notify();
@@ -356,9 +369,10 @@ impl ChatView {
         let band_left = right - px(fixed::MERIDIAN_AIM + fixed::MERIDIAN_BAND);
         let on_band = on_rail(position, bounds);
         if on_band {
-            // The card follows the rail, never the card's own box: a move inside it must not move it.
+            // A peek follows the rail; a pinned or keyboard-opened card stays where it was put.
             let anchor = (position.y - bounds.origin.y).as_f32();
-            if (self.meridian.anchor - anchor).abs() > f32::EPSILON {
+            let follows = matches!(self.meridian.open, None | Some(Opened::Hover));
+            if follows && (self.meridian.anchor - anchor).abs() > f32::EPSILON {
                 self.meridian.anchor = anchor;
                 if self.meridian.open.is_some() {
                     cx.notify();
@@ -408,7 +422,7 @@ impl ChatView {
     fn meridian_hovered(&mut self, cx: &mut Context<Self>) {
         self.meridian.timer = None;
         if self.meridian.hot && self.meridian.open.is_none() {
-            self.meridian.open = Some(Opened::Hover);
+            self.meridian_opens(Opened::Hover, cx);
             self.meridian.selected = self.meridian_active(cx);
             self.meridian_reveal(cx);
             cx.notify();
@@ -469,38 +483,6 @@ fn visible<'a>(chat: &'a ChatView, query: &str) -> Vec<(usize, &'a MessageMark)>
         .collect()
 }
 
-// The ledger's card once, for its own paint and for the pointer's hit test: its right edge is a
-// gap left of the aim band, its height is the list it holds rather than the room it may take, and
-// its top centres it on the point the person hovered or pressed, inside the transcript.
-#[derive(Clone, Copy)]
-struct Card {
-    width: f32,
-    right: f32,
-    top: f32,
-    height: f32,
-    list: f32,
-}
-
-fn card_box(chat: &ChatView, height: f32, cx: &App) -> Card {
-    let pad = space(SpaceStep::Sm, cx);
-    let gap = space(SpaceStep::Sm, cx);
-    let query = chat.meridian.search.read(cx).value().to_lowercase();
-    let rows = visible(chat, &query).len().max(1);
-    let rows = u16::try_from(rows).map_or(f32::INFINITY, f32::from);
-    let max = (height - 2. * pad).clamp(0., fixed::LEDGER_MAX);
-    let list = ((max - fixed::FORM_CONTROL_HEIGHT - 3. * gap).max(design::ROW_ONE_LINE))
-        .min(rows * design::ROW_ONE_LINE);
-    let card = (2. * pad + fixed::FORM_CONTROL_HEIGHT + gap + list).min(max);
-    let lowest = (height - pad - card).max(pad);
-    Card {
-        width: fixed::LEDGER_WIDTH,
-        right: fixed::MERIDIAN_AIM + fixed::MERIDIAN_BAND + gap,
-        top: (chat.meridian.anchor - card / 2.).clamp(pad, lowest),
-        height: card,
-        list,
-    }
-}
-
 // The aim band: a press anywhere in it pins the ledger at that point.
 fn on_rail(position: Point<Pixels>, bounds: Bounds<Pixels>) -> bool {
     let right = bounds.right();
@@ -512,11 +494,10 @@ fn on_rail(position: Point<Pixels>, bounds: Bounds<Pixels>) -> bool {
 
 // The aim band and the ledger's card: a press on either leaves the ledger open.
 fn over_ledger(chat: &ChatView, position: Point<Pixels>, bounds: Bounds<Pixels>, cx: &App) -> bool {
-    let right = bounds.right();
-    let band_left = right - px(fixed::MERIDIAN_AIM + fixed::MERIDIAN_BAND);
-    if position.x >= band_left && position.x <= right - px(fixed::MERIDIAN_AIM) {
+    if on_rail(position, bounds) {
         return true;
     }
+    let right = bounds.right();
     let card = card_box(chat, bounds.size.height.as_f32(), cx);
     let card_left = right - px(card.right + card.width);
     let card_top = bounds.origin.y + px(card.top);

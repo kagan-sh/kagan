@@ -2994,6 +2994,91 @@ fn a_click_on_the_rail_pins_the_ledger_open(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !shows(cx, window, "chat-ledger"));
 }
 
+// Typing narrows the list inside a card that keeps the room it opened with, so the field under
+// the person's hand never moves.
+#[gpui_kit::test]
+fn typing_never_moves_the_ledger_field_or_its_card(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
+    click(cx, window, "chat-meridian");
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "chat-ledger-search") == Some(true)
+    });
+    let field = bounds_of(cx, window, "chat-ledger-search");
+    let card = bounds_of(cx, window, "chat-ledger");
+    cx.simulate_keystrokes(window, "24");
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger-row-49"));
+    assert!(
+        !shows(cx, window, "chat-ledger-row-1"),
+        "the query narrowed the list"
+    );
+    assert_eq!(
+        bounds_of(cx, window, "chat-ledger-search"),
+        field,
+        "the field moved under the person's hand"
+    );
+    assert_eq!(
+        bounds_of(cx, window, "chat-ledger"),
+        card,
+        "the card moved as the query narrowed its list"
+    );
+}
+
+// A press pins the card at that point, and a later move along the rail leaves it there.
+#[gpui_kit::test]
+fn a_pinned_ledger_stays_where_it_was_pinned(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-band-3"));
+    let pressed = bounds_of(cx, window, "chat-meridian-tick-band-3");
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::click_at(window, pressed.center(), cx);
+    })
+    .unwrap();
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    let pinned = bounds_of(cx, window, "chat-ledger");
+    let far = bounds_of(cx, window, "chat-meridian-tick-band-41");
+    hover_to(cx, window, far.center());
+    cx.executor().advance_clock(Duration::from_millis(600));
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "chat-ledger"),
+        "the pinned card closed when the pointer left it"
+    );
+    assert_eq!(
+        bounds_of(cx, window, "chat-ledger"),
+        pinned,
+        "the pinned card followed the rail"
+    );
+}
+
+// A press outside the rail and the card closes a pinned ledger, even below the transcript at the
+// rail's own x, where a band test without the line's y range would keep it open.
+#[gpui_kit::test]
+fn a_press_in_the_composer_closes_a_pinned_ledger(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-band-41"));
+    let band = bounds_of(cx, window, "chat-meridian-tick-band-41");
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::click_at(window, band.center(), cx);
+    })
+    .unwrap();
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    let rail = bounds_of(cx, window, "chat-meridian");
+    let prompt = bounds_of(cx, window, "chat-prompt");
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::click_at(
+            window,
+            gpui_kit::point(rail.center().x, prompt.center().y),
+            cx,
+        );
+    })
+    .unwrap();
+    wait_until(cx, |cx| !shows(cx, window, "chat-ledger"));
+}
+
 #[gpui_kit::test]
 fn opt_arrows_step_between_prompts_without_the_ledger(cx: &mut TestAppContext) {
     let (kagan, window, _data) = show_chat_with(cx, turns(25));
