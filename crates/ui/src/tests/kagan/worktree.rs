@@ -11,8 +11,8 @@ use kg_domain::{
 use crate::kagan::Kagan;
 
 use super::{
-    add_project, click, committed_repo, git, init_repo, label, open, open_fold, scroll_form_to_end,
-    shell, shows, thread_record, wait_until,
+    add_project, click, committed_repo, git, init_repo, label, open, open_change, open_fold,
+    scroll_form_to_end, shell, shows, thread_record, wait_until,
 };
 
 #[gpui_kit::test]
@@ -87,6 +87,12 @@ fn a_failed_branch_read_shows_its_error_and_starts_nothing(cx: &mut TestAppConte
     });
     assert!(shows(cx, window, "folder-retry"));
     assert!(!shows(cx, window, "folder-worktree"));
+    // An ACP program still offers `Run as` while the branch read has failed: the door belongs to
+    // the program's own mode, not to the folder's read.
+    set_program(cx, window, &kagan, "claude");
+    wait_until(cx, |cx| shows(cx, window, "start-change"));
+    open_change(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "run-as-terminal"));
     set_program(cx, window, &kagan, shell());
     cx.update_window(window, |_, window, cx| {
         _ = crate::ui_dispatch::click(window, &ElementId::Name("start".into()), cx);

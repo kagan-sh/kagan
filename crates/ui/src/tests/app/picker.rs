@@ -311,6 +311,11 @@ fn a_row_that_holds_every_seal_ends_in_all_programs(cx: &mut TestAppContext) {
     start_in_plain_folder(cx, window, data.path());
     // Codex and the shell fit, so the opener says the list's name and counts nothing.
     assert_eq!(label(cx, window, "program-more"), "All programs");
+    assert_eq!(
+        label(cx, window, "program-more-name"),
+        "All programs",
+        "the name under the circle says the same word as its accessible name"
+    );
     click(cx, window, "program-more");
     wait_until(cx, |cx| shows(cx, window, "program-list"));
     assert!(shows(cx, window, "program-codex"));
