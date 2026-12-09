@@ -430,17 +430,12 @@ impl ChatView {
 
     // Review comments land in the box, under whatever the person already typed, so they read and
     // send them from there.
-    pub(super) fn paste_review(
-        &mut self,
-        text: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn paste_review(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let mut next = self.prompt.read(cx).value().trim_end().to_owned();
         if !next.is_empty() {
             next.push_str("\n\n");
         }
-        next.push_str(&text);
+        next.push_str(text);
         draft::text(&self.thread, next.clone(), cx);
         self.set_draft(next, window, cx);
         let focus = self.prompt.read(cx).focus_handle(cx);
@@ -761,7 +756,7 @@ impl ChatView {
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
         self.say_copied(cx);
         let kagan = self.kagan.clone();
-        _ = kagan.update(cx, |kagan, cx| kagan.said_copied(cx));
+        _ = kagan.update(cx, Kagan::said_copied);
         true
     }
 
@@ -1018,7 +1013,6 @@ impl ChatView {
     fn transcript(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let weak = cx.weak_entity();
         let scroller = self.scroller.clone();
-        let muted = cx.theme().muted_foreground;
         let empty = self.transcript.rows.is_empty();
         let empty_text = composer::empty_text(self, cx);
         let meridian = meridian::render(self, &weak, window, cx);
@@ -1084,17 +1078,7 @@ impl ChatView {
                             .px_4()
                             .items_center()
                             .justify_center()
-                            .child(
-                                div()
-                                    .id("chat-empty")
-                                    .ui_observe_as(Facts::label(
-                                        empty_text.clone(),
-                                        empty_text.clone(),
-                                    ))
-                                    .type_body(cx)
-                                    .text_color(muted)
-                                    .child(empty_text),
-                            )
+                            .child(nothing_yet(empty_text.clone().into(), cx))
                     })
                     .when(!empty, |column| {
                         // A row cuts its title to the width it had at the last paint, so the list
@@ -1156,6 +1140,17 @@ impl Kagan {
     }
 }
 
+// The one line an empty transcript keeps, centred in the column the box uses.
+fn nothing_yet(text: SharedString, cx: &App) -> AnyElement {
+    div()
+        .id("chat-empty")
+        .ui_observe_as(Facts::label(text.clone(), text.clone()))
+        .type_body(cx)
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
+        .into_any_element()
+}
+
 // The row the top cuts ends on its bubble's border, which reads as a bar under the header: the
 // same fade the bottom keeps dissolves it, while the reader is away from the transcript's top.
 fn top_fade(cx: &App) -> AnyElement {
@@ -1200,7 +1195,7 @@ fn jump_to_latest(
             Button::new("chat-jump-button")
                 .secondary()
                 .icon(gpui_kit::assets::IconName::ArrowDown)
-                .rounded(px(999.))
+                .rounded(cx.theme().radius_full())
                 .border_1()
                 .border_color(cx.theme().border)
                 .bg(cx.theme().background)
@@ -1208,7 +1203,7 @@ fn jump_to_latest(
                 .tooltip("Jump to latest")
                 .track_focus(&focus)
                 .on_click(move |_, _, cx| {
-                    scroller.update(cx, |scroller, cx| scroller.scroll_to_end(cx));
+                    scroller.update(cx, MessageScrollerState::scroll_to_end);
                 }),
         ))
         .into_any_element()

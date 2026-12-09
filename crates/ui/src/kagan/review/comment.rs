@@ -181,7 +181,7 @@ impl Kagan {
                 Some(agent.update(cx, |agent, cx| agent.paste_after_fit(text, cx)))
             }
             Shown::Chat(view) => {
-                view.update(cx, |view, cx| view.paste_review(text, window, cx));
+                view.update(cx, |view, cx| view.paste_review(&text, window, cx));
                 Some(gpui_kit::Task::ready(true))
             }
             Shown::Nothing | Shown::Start(_) => None,
