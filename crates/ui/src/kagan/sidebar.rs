@@ -22,6 +22,8 @@ use order::Place;
 
 use crate::theme::{SpaceStep, Tone, control_height, row_height, space};
 
+/// The right-hand foot door, which a closed tool's keyboard returns to.
+pub(in crate::kagan) const PLUGINS_DOOR: &str = "plugins-door";
 pub(in crate::kagan) const THREAD_ROW: &str = "thread-";
 pub(in crate::kagan) const PROJECT_ROW: &str = "project-";
 

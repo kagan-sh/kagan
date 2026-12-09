@@ -39,7 +39,7 @@ impl Which {
     pub(super) fn id(self) -> &'static str {
         match self {
             Self::Kagan => "kagan-door",
-            Self::Plugins => "plugins-door",
+            Self::Plugins => super::PLUGINS_DOOR,
         }
     }
 

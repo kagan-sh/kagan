@@ -117,7 +117,7 @@ impl Kagan {
             })
             .filter(|id| sidebar.row_focus(id).is_some())
             // The doors are the foot's triggers now, so a closed tool returns to the shelf.
-            .or_else(|| Some("plugins-door".to_owned()))
+            .or_else(|| Some(crate::kagan::sidebar::PLUGINS_DOOR.to_owned()))
             .filter(|id| sidebar.row_focus(id).is_some());
         let handle = row.and_then(|id| sidebar.row_focus(&id).cloned());
         if self.panes.left
