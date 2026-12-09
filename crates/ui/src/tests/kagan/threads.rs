@@ -427,6 +427,74 @@ fn the_move_action_files_the_thread_under_the_picked_project(cx: &mut TestAppCon
     });
 }
 
+// The list opens at the window's edge, away from the row it names, so it says which thread moves.
+#[gpui_kit::test]
+fn the_move_menu_names_the_thread_it_moves(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    assert_eq!(
+        label(cx, window, "thread-move-heading"),
+        format!("Move “{}” to…", thread_record(cx, &id).title)
+    );
+}
+
+// Move and Notifications are rows of the one menu, so a reader hears every entry.
+#[gpui_kit::test]
+fn the_thread_menu_reports_its_move_and_notification_rows(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, "thread-actions-trigger");
+    for row in [
+        "thread-menu-move",
+        "thread-menu-notify",
+        "thread-move-personal",
+        "thread-notify-default",
+        "thread-notify-all",
+        "thread-notify-asks",
+        "thread-notify-muted",
+    ] {
+        assert!(shows(cx, window, row), "{row} is missing from the menu");
+    }
+    assert_eq!(label(cx, window, "thread-menu-move"), "Move to project");
+}
+
+// The archive question states the thread's title, and a terminal thread's screen goes with it.
+#[gpui_kit::test]
+fn the_archive_question_says_a_terminal_threads_screen_goes(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let owner = parent_with_child(cx, window);
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| dialog_open(cx, window));
+    assert_eq!(
+        label(cx, window, "archive-prompt"),
+        format!("Archive “{}”?", thread_record(cx, &owner).title)
+    );
+    assert!(shows(cx, window, "archive-screen"));
+    assert_eq!(
+        label(cx, window, "archive-screen"),
+        crate::kagan::SCREEN_LOST
+    );
+    press_key(cx, window, "escape");
+}
+
+#[gpui_kit::test]
+fn a_chats_archive_question_keeps_its_screen(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let chat = seeded_chat(cx, data.path(), "thr_archive_chat", "Archive the chat");
+    click(cx, window, &format!("thread-{}", chat.0));
+    let _child = run_child(cx, &chat);
+    click(cx, window, &format!("thread-{}", chat.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| dialog_open(cx, window));
+    assert!(shows(cx, window, "archive-children"));
+    assert!(!shows(cx, window, "archive-screen"));
+    press_key(cx, window, "escape");
+}
+
 #[gpui_kit::test]
 fn the_plugin_folder_field_reports_its_text_and_focus(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins(cx, false);
@@ -1099,6 +1167,26 @@ fn dialog_open(cx: &mut TestAppContext, window: AnyWindowHandle) -> bool {
         .unwrap_or(false)
 }
 
+// The person's menu is taller than a short window, so it scrolls rather than reaching off the edge;
+// the top of it, the thread's own actions, still opens in view.
+#[gpui_kit::test]
+fn the_thread_menu_keeps_its_actions_in_view_in_a_short_window(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    cx.simulate_window_resize(window, size(px(1400.), px(360.)));
+    cx.run_until_parked();
+    click(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, "thread-actions-trigger");
+    for row in ["thread-pin", "thread-archive", "thread-rename"] {
+        assert!(shows(cx, window, row), "{row} opened out of view");
+    }
+    let menu = bounds_of(cx, window, "popup-menu");
+    assert!(
+        menu.origin.y.as_f32() >= 0. && menu.origin.y.as_f32() + menu.size.height.as_f32() <= 360.,
+        "the menu reaches past the window: {menu:?}"
+    );
+}
+
 #[gpui_kit::test]
 fn a_muted_thread_shows_its_mark_beside_the_title(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -1129,14 +1217,15 @@ fn a_muted_thread_shows_its_mark_beside_the_title(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !shows(cx, window, "title-muted"));
 }
 
-// A terminal program is stopped from the title bar whatever its pty title says.
+// A terminal program is stopped from the title bar whatever its pty title says, and the control
+// is named for what it stops: a program, not an agent.
 #[gpui_kit::test]
-fn the_title_bar_names_the_agent_it_stops_and_stops_a_terminal_program(cx: &mut TestAppContext) {
+fn the_title_bar_names_the_program_it_stops(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     wait_until(cx, |cx| shows(cx, window, "stop"));
-    assert_eq!(label(cx, window, "stop"), "Stop agent");
+    assert_eq!(label(cx, window, "stop"), "Stop");
     assert_eq!(
         disabled(cx, window, "stop"),
         Some(false),
@@ -1155,16 +1244,16 @@ fn a_chats_stop_is_off_while_no_turn_is_open(cx: &mut TestAppContext) {
     assert_eq!(disabled(cx, window, "stop"), Some(true));
 }
 
-// A chat thread that is running with no turn open, as a seeded store record.
-fn idle_chat(cx: &mut TestAppContext, data: &std::path::Path) -> ThreadId {
+// A chat thread as a seeded store record, so a test picks whether a turn is open.
+fn seeded_chat(cx: &mut TestAppContext, data: &std::path::Path, id: &str, title: &str) -> ThreadId {
     let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    let id = ThreadId("thr_idle_chat".into());
+    let id = ThreadId(id.into());
     store
         .put_thread(&kg_domain::Thread {
             id: id.clone(),
             project_id: ProjectId("prj_kagan".into()),
             environment_id: None,
-            title: "Idle chat".into(),
+            title: title.into(),
             title_locked: false,
             provider: "opencode".into(),
             link: kg_domain::Link::Acp,
@@ -1198,6 +1287,11 @@ fn idle_chat(cx: &mut TestAppContext, data: &std::path::Path) -> ThreadId {
     let _ = cx.foreground_executor().block_test(reload);
     cx.run_until_parked();
     id
+}
+
+// A chat thread that is running with no turn open, as a seeded store record.
+fn idle_chat(cx: &mut TestAppContext, data: &std::path::Path) -> ThreadId {
+    seeded_chat(cx, data, "thr_idle_chat", "Idle chat")
 }
 
 // A toast is content-sized up to 320 points, in the center's top-right corner, clear of the

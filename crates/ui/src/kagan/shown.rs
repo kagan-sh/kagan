@@ -7,17 +7,17 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, AnyElement, App, AppContext as _, Context, DismissEvent, Entity, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    Action, AnyElement, App, AppContext as _, Context, DismissEvent, ElementId, Entity,
+    Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 use kg_core::{Color, Workspace};
 use kg_domain::{Op, Project, ProjectId, Thread, ThreadId, ThreadNotify, ThreadOp};
 use kg_plugins::RunCommand;
 
 use super::controls::{
-    MenuKey, bound_keys, bound_strokes, choice_item, control, dispatch, menu_item,
-    menu_item_with_keys, menu_popup, reported, state_mark, tip,
+    MenuKey, bound_keys, bound_strokes, control, dispatch, menu_item, menu_item_with_keys,
+    menu_popup, reported, state_mark, tip,
 };
 use super::sidebar::{parent_suffixes, project_name};
 use super::{
@@ -31,6 +31,11 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 const WELCOME_MARK_FADE: f32 = 0.58;
+
+// A menu is as tall as its rows; past the window's own inset it scrolls rather than reaching off.
+fn menu_cap(window: &Window) -> gpui_kit::Pixels {
+    window.viewport_size().height - px(2. * crate::design::fixed::PAGE_INSET)
+}
 
 pub(in crate::kagan) fn ended_text(id: &ThreadId, cx: &gpui_kit::App) -> String {
     let workspace = Workspace::global(cx);
@@ -88,10 +93,12 @@ pub(super) fn thread_menu(
     let notify = thread.notify;
     let current = thread.project_id.clone();
     let projects = projects.to_vec();
+    let max_height = menu_cap(window);
     PopupMenu::build(window, cx, move |menu, window, cx| {
         let height = crate::theme::row_height(cx);
         let gap = crate::theme::space(crate::theme::SpaceStep::Lg, cx);
         let no_key = MenuKey::new(&[], cx);
+        let menu = menu.scrollable(true).max_h(max_height);
         let on_notify = on_pick.clone();
         let on_move = on_pick.clone();
         let item = move |pick: ThreadPick, id: &'static str, label: &'static str, key: MenuKey| {
@@ -101,7 +108,7 @@ pub(super) fn thread_menu(
             })
             .on_click(move |_, window, cx| on_pick(pick.clone(), window, cx))
         };
-        let move_sub = move_picks(projects, current, move |project, window, cx| {
+        let move_rows = move_picks(projects, current, move |project, window, cx| {
             on_move(ThreadPick::Move(project), window, cx);
         });
         let menu = menu
@@ -129,25 +136,38 @@ pub(super) fn thread_menu(
                 "Copy thread ID",
                 MenuKey::new(&bound_strokes(&CopyThreadId, cx), cx),
             ))
-            .separator()
-            .submenu("Move to project", window, cx, move_sub)
-            .separator()
-            .submenu("Notifications", window, cx, move |menu, _, _| {
-                NOTIFY_CHOICES
-                    .into_iter()
-                    .fold(menu, |menu, (level, id, label)| {
-                        let on_pick = on_notify.clone();
-                        let key = no_key.clone();
-                        menu.item(
-                            PopupMenuItem::element(move |_, _| {
-                                menu_item_with_keys(id, label, key.clone(), height, gap)
-                            })
-                            .checked(level == notify)
-                            .on_click(move |_, window, cx| {
-                                on_pick(ThreadPick::Notify(level), window, cx);
-                            }),
-                        )
+            .separator();
+        // The groups are rows of this one menu, so a reader and the keyboard reach every entry
+        // without opening a submenu.
+        let menu = move_rows(
+            menu_group(menu, "thread-menu-move", "Move to project", height),
+            window,
+            cx,
+        );
+        // The title names the level in force, so no row carries a check the kit would scroll to.
+        let level = NOTIFY_CHOICES
+            .iter()
+            .find(|(level, ..)| *level == notify)
+            .map_or("Default", |(_, _, label)| label);
+        let menu = menu_group(
+            menu.separator(),
+            "thread-menu-notify",
+            &format!("Notifications · {level}"),
+            height,
+        );
+        let menu = NOTIFY_CHOICES
+            .into_iter()
+            .fold(menu, |menu, (level, id, label)| {
+                let on_pick = on_notify.clone();
+                let key = no_key.clone();
+                menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        menu_item_with_keys(id, label, key.clone(), height, gap)
                     })
+                    .on_click(move |_, window, cx| {
+                        on_pick(ThreadPick::Notify(level), window, cx);
+                    }),
+                )
             });
         tail(menu)
             .separator()
@@ -166,7 +186,7 @@ pub(super) fn thread_menu(
     })
 }
 
-// The project rows a move offers, shared by the thread menu's submenu and the action's menu.
+// The project rows a move offers, shared by the thread menu and the action's own menu.
 fn move_picks(
     projects: Vec<Project>,
     current: ProjectId,
@@ -180,16 +200,88 @@ fn move_picks(
         projects
             .iter()
             .filter(|project| project.id != current)
-            .fold(menu.scrollable(true), |menu, project| {
+            .fold(menu, |menu, project| {
                 let on_pick = on_pick.clone();
                 let target = project.id.clone();
                 let label = project_name(&projects, &suffixes, &project.id);
                 menu.item(
-                    choice_item(format!("thread-move-{}", project.id.0), label, false)
+                    move_row(format!("thread-move-{}", project.id.0), label)
                         .on_click(move |_, window, cx| on_pick(target.clone(), window, cx)),
                 )
             })
     }
+}
+
+// One project in a move list: its whole name in the tooltip, cut to the menu's width, so a menu
+// clamped at the window's edge still ellipsizes rather than slicing a name.
+fn move_row(id: String, label: String) -> PopupMenuItem {
+    PopupMenuItem::element(move |_, cx| {
+        let tip = label.clone();
+        control(
+            ElementId::Name(id.clone().into()),
+            Facts {
+                role: Role::MenuItem,
+                ..Facts::button(label.clone())
+            },
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .items_center()
+                .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
+                .child(
+                    div()
+                        .id(ElementId::Name(format!("{id}-label").into()))
+                        .max_w(px(crate::design::fixed::MOVE_NAME))
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                .build(window, cx)
+                        })
+                        .child(label.clone())
+                        .ui_container(),
+                ),
+        )
+        .w_full()
+    })
+}
+
+// A group's title row: it names the choices under it and the keyboard walks past it. Its text is
+// cut to the menu's width, with the whole name in the tooltip, so a long title cannot run out of
+// the card or the window.
+fn menu_group(menu: PopupMenu, id: &'static str, name: &str, height: f32) -> PopupMenu {
+    let shown = SharedString::from(name);
+    menu.item(
+        PopupMenuItem::element(move |_, cx| {
+            let tip = shown.clone();
+            control(
+                ElementId::Name(id.into()),
+                Facts::label(shown.clone(), shown.clone()),
+                h_flex()
+                    .w_full()
+                    .h(px(height))
+                    .items_center()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .id(ElementId::Name(format!("{id}-label").into()))
+                            .max_w(px(crate::design::fixed::MENU_LABEL))
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .tooltip(move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                    .build(window, cx)
+                            })
+                            .type_caption(cx)
+                            .text_color(cx.theme().muted_foreground)
+                            .child(shown.clone()),
+                    ),
+            )
+        })
+        .disabled(true),
+    )
 }
 
 impl Kagan {
@@ -281,7 +373,23 @@ impl Kagan {
                 _ = kagan.update(cx, |kagan, cx| kagan.move_thread(&id, project, cx));
             },
         );
-        let menu = PopupMenu::build(window, cx, picks);
+        // The list opens at the window's edge, away from the row it names, so its first row says
+        // which thread it moves.
+        let heading = format!("Move “{}” to…", thread.title);
+        let height = crate::theme::row_height(cx);
+        let max_height = menu_cap(window);
+        let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
+            picks(
+                menu_group(
+                    menu.scrollable(true).max_h(max_height),
+                    "thread-move-heading",
+                    &heading,
+                    height,
+                ),
+                window,
+                cx,
+            )
+        });
         self.show_title_menu(menu, window, cx);
     }
 
@@ -454,6 +562,7 @@ impl Kagan {
                     .icon(gpui_kit::assets::IconName::Ellipsis)
                     .accessibility_label("Thread actions")
                     .tooltip(tip("Thread actions", &ThreadActions, cx))
+                    .text_color(super::header::ink(&focus, window, cx))
                     .track_focus(&focus)
                     .on_click(dispatch(ThreadActions)),
             ))
@@ -565,25 +674,34 @@ impl Kagan {
         // A chat's Stop ends its turn, so it has nothing to do between turns. A terminal program is
         // stopped whatever its pty title says, so that control stays live while it runs.
         let off = thread.link == kg_domain::Link::Acp && !turn;
+        // The mark names the program the thread runs: a chat stops its agent, a terminal stops its
+        // program.
+        let stop = if thread.link == kg_domain::Link::Acp {
+            "Stop agent"
+        } else {
+            "Stop"
+        };
         h_flex()
             .gap_2()
             .children(super::header::buttons(window, cx))
             .when(live, |header| {
-                let tip = super::controls::tip("Stop agent", &StopThread, cx);
+                let tip = super::controls::tip(stop, &StopThread, cx);
                 let focus = super::tab_stop(window, cx, "stop-focus");
+                let ink = (!off).then(|| super::header::ink(&focus, window, cx));
                 header.child(reported(
                     "stop",
                     Facts {
                         disabled: off,
                         focus: Some(focus.clone()),
-                        ..Facts::button("Stop agent")
+                        ..Facts::button(stop)
                     },
                     Button::new("stop-button")
                         .small()
                         .ghost()
-                        .label("Stop agent")
+                        .label(stop)
                         .disabled(off)
                         .tooltip(tip)
+                        .when_some(ink, gpui_kit::Styled::text_color)
                         .track_focus(&focus)
                         .on_click(
                             cx.listener(|this, _, window, cx| this.stop(&StopThread, window, cx)),
