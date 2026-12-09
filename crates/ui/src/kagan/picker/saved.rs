@@ -18,11 +18,9 @@ use super::{Mode, Picker};
 use crate::kagan::SaveSavedProgram;
 use crate::kagan::controls::{control, dispatch, program_key};
 use crate::theme::TypeScale as _;
+use crate::theme::fixed::PROGRAM_ACTION;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-
-// The corner the 48-point seal's circle leaves free inside its 72-point cell.
-const ACTION_SIZE: f32 = 12.;
 
 impl Picker {
     pub(crate) fn save_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -189,7 +187,7 @@ pub(super) fn card_actions(
         .absolute()
         .top_0()
         .right_0()
-        .size(px(ACTION_SIZE))
+        .size(px(PROGRAM_ACTION))
         .invisible()
         .group_hover(card_group.to_owned(), gpui_kit::Styled::visible);
     let picker = picker.clone();
@@ -197,10 +195,10 @@ pub(super) fn card_actions(
     let button = Button::new(format!("program-actions-{key}-button"))
         .ghost()
         .p_0()
-        .size(px(ACTION_SIZE))
-        .min_w(px(ACTION_SIZE))
-        .min_h(px(ACTION_SIZE))
-        .child(Icon::new(IconName::Ellipsis).with_size(px(ACTION_SIZE)))
+        .size(px(PROGRAM_ACTION))
+        .min_w(px(PROGRAM_ACTION))
+        .min_h(px(PROGRAM_ACTION))
+        .child(Icon::new(IconName::Ellipsis).with_size(px(PROGRAM_ACTION)))
         .accessibility_label(format!("Actions for {name}"))
         .tooltip("Program actions")
         // Only the selected card shows the button, and only then is it a Tab stop: Enter opens the
