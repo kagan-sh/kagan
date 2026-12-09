@@ -357,7 +357,7 @@ impl Kagan {
         self.changes = Changes::new();
         // The page the ask left is the one the person was reading, and its section list keeps the
         // keyboard. Deferred, so the start screen's own focus restore no longer applies.
-        if back_to_settings && matches!(self.screen.shown(), Shown::Nothing) {
+        if back_to_settings {
             cx.defer_in(window, |this, window, cx| {
                 this.manage_plugins(window, cx);
             });

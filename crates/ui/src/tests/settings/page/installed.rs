@@ -141,6 +141,19 @@ fn the_plugin_ask_returns_to_installed_on_escape_and_cancel(cx: &mut TestAppCont
     click(cx, window, "start-cancel");
     wait_until(cx, |cx| shows(cx, window, "settings-title"));
     assert!(present(cx, window, "settings-new-plugin"));
+    // With a thread behind Settings, leaving the ask still gives the page back, not the thread.
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+    let thread = crate::tests::kagan::run_shell(cx);
+    click(cx, window, &format!("thread-{}", thread.0));
+    click(cx, window, "settings-gear");
+    cx.run_until_parked();
+    click(cx, window, "settings-section-installed");
+    click(cx, window, "settings-new-plugin");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| shows(cx, window, "settings-title"));
+    assert_eq!(focused_of(cx, window, "settings-sections"), Some(true));
 }
 
 #[gpui_kit::test]
