@@ -217,6 +217,62 @@ fn saved_preference(cx: &mut TestAppContext, key: &str) -> serde_json::Value {
 }
 
 #[gpui_kit::test]
+fn the_archive_age_limit_is_off_until_the_person_turns_it_on(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-general");
+    assert_eq!(
+        value_of(cx, window, "delete-archived"),
+        Some("off".into()),
+        "the age limit is off until it is turned on"
+    );
+    assert_eq!(
+        saved_preference(cx, "delete-archived-days"),
+        serde_json::Value::Null
+    );
+
+    click(cx, window, "delete-archived");
+    cx.run_until_parked();
+    assert_eq!(saved_preference(cx, "delete-archived"), json!(true));
+    assert_eq!(value_of(cx, window, "delete-archived"), Some("on".into()));
+
+    click(cx, window, "delete-archived-days");
+    cx.simulate_keystrokes(window, "secondary-a");
+    cx.simulate_input(window, "14");
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert_eq!(saved_preference(cx, "delete-archived-days"), json!(14));
+
+    click(cx, window, "delete-archived-days");
+    cx.simulate_keystrokes(window, "secondary-a");
+    cx.simulate_input(window, "0");
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert_eq!(
+        saved_preference(cx, "delete-archived-days"),
+        json!(14),
+        "a limit under one day is not saved"
+    );
+    let note = aria_label(cx, window, "setting-row-archived-cleanup-note").unwrap_or_default();
+    assert!(note.contains("Not a whole number of days"), "{note}");
+    assert!(
+        note.contains("1 to 3650"),
+        "the note names the range: {note}"
+    );
+
+    click(cx, window, "delete-archived-days");
+    cx.simulate_keystrokes(window, "secondary-a");
+    cx.simulate_input(window, "5000");
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert_eq!(
+        saved_preference(cx, "delete-archived-days"),
+        json!(14),
+        "a limit above ten years is not saved"
+    );
+}
+
+#[gpui_kit::test]
 fn the_branch_prefix_saves_on_enter_and_a_bad_one_is_not_saved(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     click(cx, window, "settings-gear");

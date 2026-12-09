@@ -81,6 +81,7 @@ enum Kind {
     FontName,
     SidebarOrder,
     PluginIds,
+    Days,
 }
 
 const PREFERENCES: &[(&str, Kind)] = &[
@@ -94,6 +95,8 @@ const PREFERENCES: &[(&str, Kind)] = &[
     (prefs::SIDEBAR_ORDER, Kind::SidebarOrder),
     (prefs::SIDEBAR_HIDE_EMPTY_PROJECTS, Kind::Flag),
     (prefs::SIDEBAR_UNREAD_FIRST, Kind::Flag),
+    (prefs::DELETE_ARCHIVED, Kind::Flag),
+    (prefs::DELETE_ARCHIVED_DAYS, Kind::Days),
     (prefs::TERMINAL_FONT_SIZE, Kind::FontSize),
     (prefs::BRANCH_PREFIX, Kind::BranchPrefix),
     (prefs::TERMINAL_COPY_ON_SELECT, Kind::Flag),
@@ -200,6 +203,17 @@ fn accepts(kind: Kind, key: &str, value: &serde_json::Value) -> Result<()> {
                 .map(|_| ())
                 .map_err(|_| OpError::Invalid(format!("{key} must be a map")))
         }
+        Kind::Days => value
+            .as_u64()
+            .and_then(prefs::delete_archived_days)
+            .map(|_| ())
+            .ok_or_else(|| {
+                OpError::Invalid(format!(
+                    "{key} must be a whole number of days from {} to {}",
+                    prefs::DELETE_ARCHIVED_DAYS_MIN,
+                    prefs::DELETE_ARCHIVED_DAYS_MAX
+                ))
+            }),
         Kind::PluginIds => serde_json::from_value::<Vec<kg_domain::PluginId>>(value.clone())
             .ok()
             .filter(|ids| ids.iter().all(kg_domain::PluginId::valid))

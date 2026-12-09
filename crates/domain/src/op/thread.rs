@@ -278,6 +278,8 @@ pub enum ThreadOp {
         #[serde(default)]
         approval_thread_id: Option<ThreadId>,
     },
+    /// Delete each archived thread and its history for good
+    DeleteArchived,
     /// Pin or unpin a thread
     SetPinned {
         #[arg(env = "KG_THREAD_ID")]

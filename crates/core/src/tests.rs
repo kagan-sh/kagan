@@ -7,6 +7,7 @@
 mod acp;
 mod agent;
 mod automation;
+mod cleanup;
 #[cfg(unix)]
 mod details;
 mod diagnostics;

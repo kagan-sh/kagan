@@ -5,6 +5,7 @@ use kg_domain::{
 use crate::Store;
 
 mod automations;
+mod cleanup;
 mod environments;
 mod events;
 mod interactions;
