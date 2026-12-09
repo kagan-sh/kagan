@@ -300,13 +300,7 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        eprintln!(
-            "PRESSED {position:?} bounds {:?} open {}",
-            bounds,
-            self.meridian.open.is_some()
-        );
         if self.meridian.open.is_some() && !over_ledger(self, position, bounds, cx) {
-            eprintln!("CLOSING");
             self.meridian_close(window, cx);
         }
     }
