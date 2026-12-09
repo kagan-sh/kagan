@@ -470,6 +470,24 @@ fn a_title_match_leads_and_the_plugins_heading_lists_its_sections(cx: &mut TestA
     );
 }
 
+// UX-2: a Tab stop below the fold is scrolled into view, so the ring and the caret are never off
+// the page.
+#[gpui_kit::test]
+fn tabbing_to_a_control_below_the_fold_brings_it_into_view(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-general");
+    assert!(
+        !shows(cx, window, "delete-archived-days"),
+        "the days field is already on screen, so this test proves nothing"
+    );
+    tab_to(cx, window, "delete-archived-days");
+    assert!(
+        shows(cx, window, "delete-archived-days"),
+        "Tab landed on a control below the fold without scrolling to it"
+    );
+}
+
 #[gpui_kit::test]
 fn a_search_result_brings_its_row_into_view_and_marks_it_for_a_moment(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -548,5 +566,20 @@ fn the_settings_search_finds_the_program_door(cx: &mut TestAppContext) {
     assert!(
         present(cx, window, "setting-row-project-program"),
         "the door did not open the project's own Default program row"
+    );
+}
+
+// The Programs group follows Agents on General, as docs/look.md lists the page.
+#[gpui_kit::test]
+fn the_programs_group_follows_agents(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-general");
+    let (_, agents, _, _) = bounds_of(cx, window, "settings-group-agents");
+    let (_, programs, _, _) = bounds_of(cx, window, "settings-group-program");
+    let (_, archived, _, _) = bounds_of(cx, window, "settings-group-archived");
+    assert!(
+        agents < programs && programs < archived,
+        "General draws Agents at {agents}, Programs at {programs}, Archived at {archived}"
     );
 }

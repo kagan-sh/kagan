@@ -42,11 +42,15 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
         cx,
     ));
     appearance.rows.push(terminal_size(kagan));
-    let mut out = vec![
-        within(
-            agents(kagan, agent, notify, confirm_archive, window, cx),
-            Category::General,
-        ),
+    let mut out = vec![within(
+        agents(kagan, agent, notify, confirm_archive, window, cx),
+        Category::General,
+    )];
+    // The Programs group follows Agents, as docs/look.md lists it; the door belongs with them.
+    if let Some(programs) = program_group(kagan, window, cx) {
+        out.push(within(programs, Category::General));
+    }
+    out.extend([
         within(
             super::general::archived_group(kagan, window, cx),
             Category::General,
@@ -67,10 +71,7 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
         within(super::command::group(kagan, cx), Category::General),
         within(environment(kagan), Category::General),
         within(appearance, Category::Appearance),
-    ];
-    if let Some(programs) = program_group(kagan, window, cx) {
-        out.push(within(programs, Category::General));
-    }
+    ]);
     out.extend(
         super::keyboard::groups(kagan, window, cx)
             .into_iter()

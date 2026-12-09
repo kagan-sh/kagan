@@ -115,8 +115,8 @@ fn row_text(
         .into_any_element()
 }
 
-// A key row: one fixed line at 36 points, its note under it, and its menu at the right end,
-// drawn on hover or while the row has the keyboard.
+// A key row: one fixed line at 36 points, its note under it, and its menu at the right end, drawn
+// while the pointer is on the row or its keys hold the keyboard.
 fn key_line(mut row: row::Row, last: bool, line: Hsla, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let note = row.note_content.take().or_else(|| {
@@ -149,6 +149,7 @@ fn key_line(mut row: row::Row, last: bool, line: Hsla, cx: &App) -> AnyElement {
         .child(
             h_flex()
                 .id(row.id.clone())
+                .group("shortcut-row")
                 .ui_observe_as(Facts {
                     role: gpui_kit::Role::Group,
                     name: row.title.clone(),

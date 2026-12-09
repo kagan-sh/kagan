@@ -6,6 +6,7 @@ mod record;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::{Sizable as _, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
     Keystroke, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
@@ -352,8 +353,20 @@ fn shortcut_row(
     row.keywords = search_words(&shortcut.keys).into();
     row.title_tip = matches!(shortcut.target, KeymapAction::Plugin { .. })
         .then(|| SharedString::from(shortcut.title.clone()));
-    // A changed key draws its actions at rest: a hover-only door is not a door.
-    row.trailing = (line.reset || line.remove).then(|| menu_button(&menu));
+    // The row's menu draws only while its keys hold the keyboard or the pointer is on the row, as
+    // decision 415 has it; the fixed slot still reserves its place, so the keys never move.
+    row.trailing = (line.reset || line.remove).then(|| {
+        div()
+            .id(ElementId::Name(
+                format!("shortcut-{}-menu-slot", shortcut.id).into(),
+            ))
+            .flex_shrink_0()
+            .ui_container()
+            .when(!focus.is_focused(window), gpui_kit::Styled::invisible)
+            .group_hover("shortcut-row", gpui_kit::Styled::visible)
+            .child(menu_button(&menu))
+            .into_any_element()
+    });
     row.note_content = (!line.text.is_empty()).then(|| {
         note_line(
             &format!("setting-row-{}-note", shortcut.id),

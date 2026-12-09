@@ -125,21 +125,23 @@ pub(super) fn archived_group(kagan: &Kagan, window: &mut Window, cx: &mut App) -
         kg_domain::prefs::DELETE_ARCHIVED_DAYS_MIN,
         kg_domain::prefs::DELETE_ARCHIVED_DAYS_MAX,
     );
-    // A value the field will not save says so where the person typed it, so it never reads as saved.
+    // A value the field will not save says so where the person typed it, so it never reads as
+    // saved. A whole number above u64's range is still a whole number, so it names the range.
+    let range_note = || format!("Not saved. Use {low} to {high} days.");
+    let kept_note = || {
+        format!(
+            "Kagan checks while it runs: a thread archived longer than this is deleted with its history. A thread in a personal folder stays archived, and its files are kept. From {low} to {high} days."
+        )
+    };
     let (note, invalid) = match typed.parse::<u64>() {
-        Err(_) if !typed.is_empty() => (
+        Err(_) if typed.is_empty() => (kept_note(), false),
+        Err(_) if typed.parse::<u128>().is_ok() => (range_note(), true),
+        Err(_) => (
             format!("Not saved: that is not a whole number. Use {low} to {high} days."),
             true,
         ),
-        Ok(days) if kg_domain::prefs::delete_archived_days(days).is_none() => {
-            (format!("Not saved. Use {low} to {high} days."), true)
-        }
-        _ => (
-            format!(
-                "Kagan checks while it runs: a thread archived longer than this is deleted with its history. A thread in a personal folder stays archived, and its files are kept. From {low} to {high} days."
-            ),
-            false,
-        ),
+        Ok(days) if kg_domain::prefs::delete_archived_days(days).is_none() => (range_note(), true),
+        _ => (kept_note(), false),
     };
     let field = crate::design::Field::new("delete-archived-days")
         .facts(Facts::input("Days an archived thread is kept", days, cx))
@@ -297,7 +299,7 @@ pub(super) fn program_group(kagan: &Kagan, window: &mut Window, cx: &mut App) ->
         &format!("Each project sets its own on its page. {name} starts its new threads with it."),
         door.into_any_element(),
     );
-    row.keywords = "programs agent agents".into();
+    row.keywords = "programs agents".into();
     Some(group("program", "Programs", vec![row]))
 }
 

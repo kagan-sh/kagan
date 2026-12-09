@@ -129,7 +129,7 @@ pub(super) fn switch(
             .border_2()
             .border_color(cx.theme().transparent)
             .rounded_full()
-            .in_focus(move |frame| frame.border_color(ring_color))
+            .focus_visible(move |frame| frame.border_color(ring_color))
             .role(Role::Switch)
             .aria_label(title)
             .key_context(ITEM)

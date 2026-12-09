@@ -276,6 +276,22 @@ fn the_archive_age_limit_is_off_until_the_person_turns_it_on(cx: &mut TestAppCon
         json!(14),
         "a limit above ten years is not saved"
     );
+
+    // A number too large for the field is still a whole number: the note names the range.
+    click(cx, window, "delete-archived-days");
+    cx.simulate_keystrokes(window, "secondary-a");
+    cx.simulate_input(window, "99999999999999999999");
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    let note = aria_label(cx, window, "setting-row-archived-cleanup-note").unwrap_or_default();
+    assert!(
+        !note.contains("whole number"),
+        "a number past the field's range is a whole number: {note}"
+    );
+    assert!(
+        note.contains("1 to 3650"),
+        "the note names the range: {note}"
+    );
 }
 
 #[gpui_kit::test]
@@ -301,7 +317,7 @@ fn the_branch_prefix_saves_on_enter_and_a_bad_one_is_not_saved(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn a_switch_reports_the_keyboard_and_draws_its_ring(cx: &mut TestAppContext) {
+fn a_switch_reports_the_keyboard_and_toggles_from_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-general");
@@ -311,7 +327,7 @@ fn a_switch_reports_the_keyboard_and_draws_its_ring(cx: &mut TestAppContext) {
         Some(true),
         "the tree did not report the switch the keyboard landed on"
     );
-    // Space and Enter toggle it, and the tree says so.
+    // Space toggles it, and the tree says so.
     cx.simulate_keystrokes(window, "space");
     cx.run_until_parked();
     assert_eq!(saved(cx, "agent-integration"), json!(false));

@@ -3,7 +3,7 @@ use std::time::Duration;
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use kg_domain::{FIXED_KEYS, KeyPlatform, KeymapOp, Op};
 
-use super::{aria_label, bound_keycap, keyboard_with_navigator, run_op, try_op};
+use super::{aria_label, bound_keycap, keyboard_with_navigator, run_op, tab_to, try_op};
 use crate::tests::kagan::{
     bounds_of, chord, click, label, open, present, press_key, pressed, shows, shows_within,
     wait_until,
@@ -378,21 +378,21 @@ fn a_take_of_a_chord_draws_both_caps(cx: &mut TestAppContext) {
     );
 }
 
-// The `…` keeps its slot at rest and shows only while the row is in use, so the keys never move.
+// The `…` draws on the row whose keys have the keyboard, or under the pointer, and its slot stays
+// at rest, so thirty rows do not draw thirty ellipses and the keys never move.
 #[gpui_kit::test]
-fn a_rows_actions_are_drawn_at_rest(cx: &mut TestAppContext) {
+fn a_rows_actions_draw_only_on_the_row_in_use(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-keyboard");
     let keys = bounds_of(cx, window, "shortcut-NewThread");
     assert!(
-        shows(cx, window, "shortcut-NewThread-menu"),
-        "the row hid its Reset and Remove behind a hover"
+        !shows(cx, window, "shortcut-NewThread-menu-slot"),
+        "the row drew its Reset and Remove at rest, on every row"
     );
-    record(cx, window, "NewThread");
-    cx.simulate_keystrokes(window, "escape");
+    tab_to(cx, window, "shortcut-NewThread");
     assert!(
-        shows(cx, window, "shortcut-NewThread-menu"),
+        shows(cx, window, "shortcut-NewThread-menu-slot"),
         "the row lost its actions while its keys had the keyboard"
     );
     assert_eq!(

@@ -5,8 +5,8 @@ use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, point, px, rems,
+    ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, point, px, rems,
 };
 use kg_core::Workspace;
 use kg_domain::PluginId;
@@ -163,7 +163,7 @@ struct Target {
     at: usize,
 }
 
-// `New theme…` is an Appearance action, not a Keyboard one.
+// The NewTheme action belongs to Appearance, not to the Keyboard page's list.
 fn page_of(row: &str, groups: &[Group]) -> Option<Target> {
     let (section, group, marked) = match row {
         "setting-row-NewTheme" | "setting-row-OpenThemes" => {
@@ -303,9 +303,7 @@ impl Kagan {
             // the view scrolls that far further.
             let room = px(space(SpaceStep::Sm, cx));
             let over = (row_bottom - group_top - view.size.height + room).max(px(0.));
-            let y = (view.top() - group_top - over).clamp(-scroll.max_offset().y, px(0.));
-            scroll.set_offset(point(scroll.offset().x, y));
-            cx.notify();
+            self.scroll_to(view.top() - group_top - over, cx);
         }
         let marked = row.clone();
         cx.spawn(async move |this, cx| {
@@ -318,6 +316,43 @@ impl Kagan {
             });
         })
         .detach();
+    }
+
+    // The content's top goes to `y`, within the range the page can scroll.
+    fn scroll_to(&self, y: Pixels, cx: &mut Context<Self>) {
+        let scroll = &self.settings.scroll;
+        scroll.set_offset(point(
+            scroll.offset().x,
+            y.clamp(-scroll.max_offset().y, px(0.)),
+        ));
+        cx.notify();
+    }
+
+    // Tab can land on a control below the fold, where the person sees no ring and no caret. The
+    // control the keyboard reached is brought in with the same 8-point room a search result gets.
+    pub(super) fn reveal_focus(&self, window: &Window, cx: &mut Context<Self>) {
+        let Some(control) = crate::ui_registry::focused_bounds(window, cx) else {
+            return;
+        };
+        let scroll = &self.settings.scroll;
+        let view = scroll.bounds();
+        // The section list and the header sit beside or above the page, so they never scroll it.
+        if view.size.height <= px(0.)
+            || control.left() < view.left()
+            || control.right() > view.right()
+        {
+            return;
+        }
+        let room = px(space(SpaceStep::Sm, cx));
+        let current = scroll.offset();
+        let y = if control.bottom() + room > view.bottom() {
+            current.y - (control.bottom() + room - view.bottom())
+        } else if control.top() - room < view.top() {
+            current.y + (view.top() - (control.top() - room))
+        } else {
+            return;
+        };
+        self.scroll_to(y, cx);
     }
 }
 

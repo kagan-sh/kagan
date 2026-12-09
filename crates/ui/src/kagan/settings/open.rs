@@ -93,6 +93,10 @@ impl Kagan {
                 window.focus_prev(cx);
             }
             if page.contains_focused(window, cx) {
+                // The page draws a row's menu from whether its keys have the keyboard, so the
+                // frame after a Tab must draw them again.
+                cx.notify();
+                self.reveal_focus(window, cx);
                 return;
             }
         }

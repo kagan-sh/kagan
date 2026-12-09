@@ -909,7 +909,7 @@ Built-in shortcut overrides, and the keys of plugin commands, named `<plugin-id>
 ### `Remove`
 
 - **Changes**: leaves the shortcut with no key, until it is set or reset [decision 102] [decision 222]. For a built-in, the saved mark is an empty key; `Get` shows it as an empty string, and `Set` with `--reset` brings the default back [decision 222].
-- **Shows**: in Settings → Keyboard, a removed built-in stays listed with a keycap that says Not set, which records a key when pressed; its `…` menu holds Reset to default, which saves `--reset` [decision 222], and the `…` is drawn at rest rather than on hover.
+- **Shows**: in Settings → Keyboard, a removed built-in stays listed with a keycap that says Not set, which records a key when pressed; its `…` menu holds Reset to default, which saves `--reset` [decision 222], and the `…` is drawn while the row has the keyboard or the pointer is on it.
 - **Refused when**: an unknown action, or a plugin that is not enabled or has no such command — `invalid` [op/].
 
 ## Preference
@@ -989,7 +989,7 @@ The macOS menu bar. These shortcuts are not keymap overrides. Quit asks when a p
 ### `SettingsOp::Open` and `SettingsOp::Plugins`
 
 - **Allowed when**: always.
-- **Changes**: `Open` shows Settings with the section it last showed, General on the first open. `Plugins` shows Settings with Installed selected, and Installed is where plugins are managed [decision 207]. Neither takes a section name; search finds any row [decision 207], a result's own title outrank a note or a key that holds the word, the word Plugins list the plugin sections the sidebar heads with it, and a result scroll the matched row into view and mark it for a moment [D-ux-settings]. Closing Settings returns to the page it covered, a thread, Automations, Skills, Archived, a project or a plugin page, instead of the empty work under it [D-ux-settings]. The General page's Default program row is a door: it opens the shown thread's project page, where the program is chosen, and says nothing when there is no project [decision 221] [D-ux-settings].
+- **Changes**: `Open` shows Settings with the section it last showed, General on the first open. `Plugins` shows Settings with Installed selected, and Installed is where plugins are managed [decision 207]. Neither takes a section name; search finds any row [decision 207], a row whose title holds the word comes before one that holds it only in a note or a key, the word Plugins lists the plugin sections the sidebar heads with it, and a result scrolls the matched row into view and marks it for a moment [D-ux-settings]. Closing Settings returns to the page it covered, a thread, Automations, Skills, Archived, a project or a plugin page, instead of the empty work under it [D-ux-settings]. The General page's Default program row is a door: it opens the shown thread's project page, where the program is chosen, and says nothing when there is no project [decision 221] [D-ux-settings].
 - **Shows**: the settings list on the left and the chosen section on the right [decision 207].
 
 ### `SettingsOp::Project`
