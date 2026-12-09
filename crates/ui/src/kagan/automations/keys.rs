@@ -1,7 +1,7 @@
 //! The page's keyboard: which control Tab reaches next, where the focus is, and the rows whose
 //! controls are drawn from it.
 
-use gpui_kit::{Context, Focusable as _, Window, px};
+use gpui_kit::{Context, FocusHandle, Focusable as _, Window, px};
 
 use super::Page;
 use crate::theme::{SpaceStep, space};
@@ -32,54 +32,73 @@ impl Page {
     }
 
     pub(super) fn next_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Tab from the page's Close enters the list it heads, so the rows are a keyboard away.
-        if self.open.is_none() && self.close_focus.is_focused(window) {
-            let first = self.rows.first().map(|row| row.id.clone());
-            if let Some(focus) = first
-                .as_ref()
-                .and_then(|id| self.row_focus(id))
-                .map(|focus| focus.row.clone())
-            {
-                window.focus(&focus, cx);
-                // The row now draws its switch and menu, so the next Tab can reach them.
-                cx.notify();
-                return;
-            }
-        }
-        if !self.cycle(Step::Forward, window, cx) {
-            window.focus_next(cx);
-        }
-        self.reveal_focused(window, cx);
+        self.step_field(Step::Forward, window, cx);
     }
 
     pub(super) fn previous_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.cycle(Step::Back, window, cx) {
-            window.focus_prev(cx);
+        self.step_field(Step::Back, window, cx);
+    }
+
+    // Tab and Shift+Tab ring inside the page and wrap through Close, so the window behind it never
+    // takes the keyboard. A control the ring does not know (the empty state's own action) still
+    // steps, and a step that leaves the page comes back to Close.
+    fn step_field(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.cycle(step, window, cx) {
+            match step {
+                Step::Forward => window.focus_next(cx),
+                Step::Back => window.focus_prev(cx),
+            }
+            if !self.focus.contains_focused(window, cx) {
+                window.focus(&self.close_focus.clone(), cx);
+            }
         }
         self.reveal_focused(window, cx);
     }
 
-    // One automation's controls ring inside the page, so Tab never leaves it before Save and the
-    // keyboard alone can finish a sentence. The list keeps the window's own walk.
-    pub(super) fn cycle(&self, step: Step, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(open) = self.open_state() else {
+    // The page's controls in the order the keyboard walks them: Close first, then the one
+    // automation's fields, or the list's own row, switch and menu per automation.
+    fn ring(&self, cx: &gpui_kit::App) -> Vec<FocusHandle> {
+        let mut ring = vec![self.close_focus.clone()];
+        if let Some(open) = &self.open {
+            ring.extend(open.tab_order(&self.programs, cx));
+        } else {
+            if self.rows.is_empty() {
+                ring.push(self.empty_focus.clone());
+            }
+            ring.extend(
+                self.focuses
+                    .iter()
+                    .flat_map(|row| [row.row.clone(), row.switch.clone(), row.menu.clone()]),
+            );
+        }
+        ring
+    }
+
+    // One walk inside that ring, so Tab never leaves the page before Save and the keyboard alone can
+    // finish a sentence.
+    fn cycle(&self, step: Step, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let ring = self.ring(cx);
+        if ring.len() < 2 {
             return false;
-        };
-        let order = open.tab_order(&self.programs, cx);
+        }
         let Some(current) = window.focused(cx) else {
             return false;
         };
-        let Some(at) = order
+        let at = ring
             .iter()
-            .position(|handle| *handle == current || handle.contains(&current, window))
-        else {
+            .position(|handle| *handle == current)
+            .or_else(|| {
+                ring.iter()
+                    .position(|handle| handle.contains(&current, window))
+            });
+        let Some(at) = at else {
             return false;
         };
         let next = match step {
-            Step::Forward => (at + 1) % order.len(),
-            Step::Back => (at + order.len() - 1) % order.len(),
+            Step::Forward => (at + 1) % ring.len(),
+            Step::Back => (at + ring.len() - 1) % ring.len(),
         };
-        window.focus(&order[next], cx);
+        window.focus(&ring[next], cx);
         cx.notify();
         true
     }

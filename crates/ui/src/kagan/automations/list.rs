@@ -18,7 +18,7 @@ use super::Page;
 use super::sentence;
 use super::words::Folder;
 use crate::design::{Empty, almanac, popover};
-use crate::kagan::controls::control;
+use crate::kagan::controls::{control, reported};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -26,7 +26,7 @@ use crate::ui_registry::Facts;
 /// Every row, or the one empty state when there is nothing to list.
 pub(super) fn body(page: &Page, window: &Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
     if page.rows.is_empty() {
-        return vec![empty(cx)];
+        return vec![empty(&page.empty_focus, cx)];
     }
     page.rows
         .iter()
@@ -35,20 +35,24 @@ pub(super) fn body(page: &Page, window: &Window, cx: &mut Context<Page>) -> Vec<
         .collect()
 }
 
-fn empty(cx: &mut Context<Page>) -> AnyElement {
+fn empty(focus: &gpui_kit::FocusHandle, cx: &mut Context<Page>) -> AnyElement {
     Empty::new(
         "automations-empty",
         "No automations yet.",
         "New automation starts one at a time you choose.",
         IconName::Clock,
     )
-    .action(control(
+    .action(reported(
         "automations-empty-new",
-        Facts::button("New automation"),
+        Facts {
+            focus: Some(focus.clone()),
+            ..Facts::button("New automation")
+        },
         Button::new("button-automations-empty-new")
             .small()
             .outline()
             .label("New automation")
+            .track_focus(focus)
             .on_click(cx.listener(|this, _, window, cx| this.new_one(window, cx))),
     ))
     .into_any_element()

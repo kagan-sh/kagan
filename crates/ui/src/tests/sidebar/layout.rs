@@ -1418,6 +1418,31 @@ fn a_thread_row_draws_one_action_only_while_it_is_in_use(cx: &mut TestAppContext
     );
 }
 
+// C65: the action keeps its room in the row, so a long title's ellipsis never lands under it.
+#[gpui_kit::test]
+fn a_thread_rows_title_stops_clear_of_its_action(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = named_thread(
+        cx,
+        "Design audit of the settings page and every row around it",
+    );
+    let title = format!("thread-{}-title", id.0);
+    let action = format!("thread-actions-{}", id.0);
+    let clear = |cx: &mut TestAppContext| {
+        let title = bounds_of(cx, window, &title);
+        let action = bounds_of(cx, window, &action);
+        assert!(
+            title.right() <= action.left(),
+            "the title runs under the action: {title:?} {action:?}"
+        );
+    };
+    clear(cx);
+    focus_row(cx, window, &format!("thread-{}", id.0));
+    clear(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    clear(cx);
+}
+
 #[gpui_kit::test]
 fn thread_actions_on_a_focused_row_opens_that_rows_menu(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);

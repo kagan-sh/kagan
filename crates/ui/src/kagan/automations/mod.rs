@@ -130,6 +130,8 @@ pub(in crate::kagan) struct Page {
     note: Option<SharedString>,
     focus: FocusHandle,
     pub(super) close_focus: FocusHandle,
+    /// The empty state's one action, so an empty page's keyboard ring holds both of its controls.
+    pub(super) empty_focus: FocusHandle,
     pub(super) scroll: gpui_kit::ScrollHandle,
     load: Option<Task<()>>,
     change: Option<Task<()>>,
@@ -155,6 +157,7 @@ impl Page {
             note: None,
             focus: cx.focus_handle(),
             close_focus: cx.focus_handle().tab_stop(true),
+            empty_focus: cx.focus_handle().tab_stop(true),
             scroll: gpui_kit::ScrollHandle::new(),
             load: None,
             change: None,
@@ -187,10 +190,6 @@ impl Page {
 
     pub(super) fn close_focus(&self) -> FocusHandle {
         self.close_focus.clone()
-    }
-
-    pub(super) fn open_state(&self) -> Option<&Open> {
-        self.open.as_ref()
     }
 
     pub(super) fn row_focus(&self, id: &AutomationId) -> Option<&RowFocus> {

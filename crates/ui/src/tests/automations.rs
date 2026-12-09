@@ -1381,3 +1381,91 @@ fn a_long_sentence_keeps_one_line_and_the_whole_sentence(cx: &mut TestAppContext
         "the sentence takes one line: {line:?}"
     );
 }
+
+// C21: the page's Close and its own action sit on the title's line, not on the title and subtitle
+// together, as every page built from PageHeader does.
+#[gpui_kit::test]
+fn the_header_action_and_close_sit_on_the_title_line(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    open_page(cx, None);
+    let title = bounds_of(cx, window, "automations-title");
+    let centre = f32::from(title.origin.y) + f32::from(title.size.height) / 2.;
+    for control in ["automation-new", "automations-close"] {
+        let line = bounds_of(cx, window, control);
+        let at = f32::from(line.origin.y) + f32::from(line.size.height) / 2.;
+        assert!(
+            (at - centre).abs() <= 1.,
+            "{control} sits at {at}, not on the title's line at {centre}"
+        );
+    }
+}
+
+// C31: the empty page keeps Tab too: Close and the empty state's one action ring, and nothing
+// behind the page takes the keyboard.
+#[gpui_kit::test]
+fn tab_on_an_empty_page_reaches_its_action_and_close(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    open_page(cx, None);
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    redraw(cx, window);
+    assert_eq!(
+        focused_of(cx, window, "automations-empty-new"),
+        Some(true),
+        "Tab from Close reaches the empty page's own action"
+    );
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    redraw(cx, window);
+    assert_eq!(
+        focused_of(cx, window, "automations-close"),
+        Some(true),
+        "Tab from that action comes back to the page's Close"
+    );
+}
+
+// C31: Tab rings inside the page and wraps through Close; the list behind it never takes the
+// keyboard, so Enter can never switch a thread under the page.
+#[gpui_kit::test]
+fn tab_wraps_inside_the_page_and_reaches_close(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    let stops = [
+        "automations-close".to_owned(),
+        format!("automation-{id}"),
+        format!("automation-pause-{id}"),
+        format!("automation-menu-{id}"),
+    ];
+    let mut walked: Vec<String> = Vec::new();
+    let mut wrapped = false;
+    for _ in 0..stops.len() {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+        redraw(cx, window);
+        let Some(reached) = stops
+            .iter()
+            .find(|id| focused_of(cx, window, id) == Some(true))
+        else {
+            panic!(
+                "Tab left the page for {:?} after {walked:?}",
+                focused_name(cx, window)
+            );
+        };
+        if reached == &stops[0] {
+            wrapped = true;
+            break;
+        }
+        walked.push(reached.clone());
+    }
+    assert!(
+        wrapped,
+        "Tab never wrapped back to the page's Close: {walked:?}"
+    );
+}
