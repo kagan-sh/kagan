@@ -47,6 +47,12 @@ impl Kagan {
                 .sidebar
                 .read(cx)
                 .row_for_focus(window.focused(cx).as_ref());
+            // Settings and the page it covers are one enum; Close puts that page back (decision
+            // 59). A review is left closed, as opening Settings closes it.
+            self.settings.covered = self
+                .screen
+                .lay_aside()
+                .filter(|center| !matches!(center, crate::kagan::screen::Center::Review(_)));
         }
         self.open_center(crate::kagan::screen::Center::Settings, window, cx);
         self.dismiss_thread_menus(cx);
@@ -87,6 +93,10 @@ impl Kagan {
                 window.focus_prev(cx);
             }
             if page.contains_focused(window, cx) {
+                // The page draws a row's menu from whether its keys have the keyboard, so the
+                // frame after a Tab must draw them again.
+                cx.notify();
+                self.reveal_focus(window, cx);
                 return;
             }
         }
@@ -128,8 +138,14 @@ impl Kagan {
         }
         ThemeState::global(cx).update(cx, ThemeState::end_preview);
         self.stop_recording();
-        let work = self.screen.shown().clone();
-        self.open_center(crate::kagan::screen::Center::Work(work), window, cx);
+        // Close returns to the page Settings was opened from, not to the work it covered
+        // underneath (decision 59).
+        if let Some(center) = self.settings.covered.take() {
+            self.open_center(center, window, cx);
+        } else {
+            let work = self.screen.shown().clone();
+            self.open_center(crate::kagan::screen::Center::Work(work), window, cx);
+        }
         self.announce_questions(window, cx);
         match self.return_row.take() {
             Some(row) => self.focus_row_on_paint = Some(row),

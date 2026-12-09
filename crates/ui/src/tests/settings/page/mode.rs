@@ -2,7 +2,7 @@ use gpui_kit::TestAppContext;
 use gpui_kit::component::{ActiveTheme as _, ThemeMode};
 use kg_domain::Appearance;
 
-use super::{install_plugins, set_mode};
+use super::{aria_label, install_plugins, set_mode};
 use crate::tests::kagan::{
     chord, click, open, open_manage_plugins, open_settings, open_with_plugins_then, shows,
 };
@@ -86,4 +86,27 @@ fn settings_shows_one_section_and_manage_plugins_opens_installed(cx: &mut TestAp
     open_manage_plugins(cx, window);
     assert!(shows(cx, window, "setting-row-install"));
     assert!(!shows(cx, window, "setting-row-theme"));
+}
+
+#[gpui_kit::test]
+fn the_mode_note_follows_the_chosen_mode(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-appearance");
+    assert_eq!(
+        aria_label(cx, window, "setting-row-mode-note").as_deref(),
+        Some("Follows the system appearance.")
+    );
+    set_mode(cx, Appearance::Light);
+    cx.run_until_parked();
+    assert_eq!(
+        aria_label(cx, window, "setting-row-mode-note").as_deref(),
+        Some("Light, whatever the system appearance.")
+    );
+    set_mode(cx, Appearance::Dark);
+    cx.run_until_parked();
+    assert_eq!(
+        aria_label(cx, window, "setting-row-mode-note").as_deref(),
+        Some("Dark, whatever the system appearance.")
+    );
 }

@@ -14,11 +14,11 @@ use std::{
 pub(crate) struct ElementSnapshot {
     pub(crate) role: Option<gpui_kit::Role>,
     pub(crate) path: Vec<ElementId>,
-    pub(crate) focus: Option<gpui_kit::FocusHandle>,
     pub(crate) value: Option<SharedString>,
     pub(crate) bounds: Bounds<Pixels>,
     pub(crate) clipped: Bounds<Pixels>,
     pub(crate) visible: bool,
+    pub(crate) focus: Option<FocusHandle>,
     pub(crate) focused: Option<bool>,
     pub(crate) disabled: Option<bool>,
     pub(crate) selected: Option<bool>,
@@ -30,11 +30,11 @@ impl fmt::Debug for ElementSnapshot {
         f.debug_struct("ElementSnapshot")
             .field("role", &self.role)
             .field("path", &self.path)
-            .field("focus", &self.focus)
             .field("value", &self.value)
             .field("bounds", &self.bounds)
             .field("clipped", &self.clipped)
             .field("visible", &self.visible)
+            .field("focus", &self.focus)
             .field("focused", &self.focused)
             .field("disabled", &self.disabled)
             .field("selected", &self.selected)
@@ -181,6 +181,18 @@ pub(crate) fn find(window: &Window, id: &ElementId) -> Option<ElementSnapshot> {
     }
 }
 
+/// The bounds of the element the keyboard is on, as the last frame drew it. Focus never changes
+/// layout, so the frame before the key landed has the same bounds; the handle it tracks is the one
+/// that says which control the keyboard reached.
+pub(crate) fn focused_bounds(window: &Window, cx: &App) -> Option<Bounds<Pixels>> {
+    let focused = window.focused(cx)?;
+    let elements = snapshots(window);
+    elements
+        .iter()
+        .find(|element| element.focus.as_ref() == Some(&focused))
+        .map(|element| element.bounds)
+}
+
 /// The bounds the last frame gave the element that reports `focus`, when one does.
 pub(crate) fn bounds_for_focus(
     window: &Window,
@@ -238,12 +250,12 @@ pub(crate) fn snapshots(window: &Window) -> Vec<ElementSnapshot> {
             .map(|element| ElementSnapshot {
                 role: None,
                 path: element.path,
-                focus: None,
                 value: None,
                 bounds: element.bounds,
                 clipped: element.clipped,
                 visible: element.clipped.size.width > px(0.)
                     && element.clipped.size.height > px(0.),
+                focus: None,
                 focused: None,
                 disabled: None,
                 selected: None,
@@ -319,7 +331,6 @@ impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement> Element fo
         let facts = ElementSnapshot {
             role,
             path: global_id.to_vec(),
-            focus: stated.and_then(|stated| stated.focus.clone()),
             value: match stated {
                 Some(stated) => stated.value.clone(),
                 None => node.value().map(|value| value.to_owned().into()),
@@ -327,6 +338,9 @@ impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement> Element fo
             bounds,
             clipped: bounds,
             visible: false,
+            focus: stated
+                .and_then(|stated| stated.focus.clone())
+                .or_else(|| self.focus.clone()),
             focused: None,
             disabled: match stated {
                 Some(stated) => Some(stated.disabled),

@@ -8,7 +8,7 @@ use super::appearance::{density_row, mode_group, terminal_size, theme_group};
 use super::fonts::font_row;
 use super::general::{
     agents, branch_group, copy_on_select_row, environment, links_row, plugin_status_row,
-    setup_guide_group, usage_row,
+    program_group, setup_guide_group, usage_row,
 };
 use super::indexes;
 use super::installed;
@@ -42,11 +42,15 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
         cx,
     ));
     appearance.rows.push(terminal_size(kagan));
-    let mut out = vec![
-        within(
-            agents(kagan, agent, notify, confirm_archive, cx),
-            Category::General,
-        ),
+    let mut out = vec![within(
+        agents(kagan, agent, notify, confirm_archive, window, cx),
+        Category::General,
+    )];
+    // The Programs group follows Agents, as docs/look.md lists it; the door belongs with them.
+    if let Some(programs) = program_group(kagan, window, cx) {
+        out.push(within(programs, Category::General));
+    }
+    out.extend([
         within(
             super::general::archived_group(kagan, window, cx),
             Category::General,
@@ -56,7 +60,10 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
             group(
                 "terminal",
                 "Terminal",
-                vec![copy_on_select_row(copy_on_select), links_row(links_in_tab)],
+                vec![
+                    copy_on_select_row(copy_on_select, window, cx),
+                    links_row(links_in_tab, window, cx),
+                ],
             ),
             Category::General,
         ),
@@ -64,7 +71,7 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
         within(super::command::group(kagan, cx), Category::General),
         within(environment(kagan), Category::General),
         within(appearance, Category::Appearance),
-    ];
+    ]);
     out.extend(
         super::keyboard::groups(kagan, window, cx)
             .into_iter()
@@ -72,7 +79,7 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
     );
     let mut installed = installed::group(kagan, window, cx);
     installed.title = "Installed".into();
-    let slots = Slot::ALL.map(|slot| super::slots::row(kagan, slot, cx));
+    let slots = Slot::ALL.map(|slot| super::slots::row(kagan, slot, window, cx));
     out.push(within(installed, Category::Installed));
     // The disclosure is the last row of the card above, so the machinery it opens sits next.
     if kagan.settings.advanced {
@@ -82,14 +89,14 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
         out.push(within(suggested, Category::Installed));
     }
     out.push(within(
-        group("usage", "Usage", vec![usage_row(usage_limits)]),
+        group("usage", "Usage", vec![usage_row(usage_limits, window, cx)]),
         Category::General,
     ));
     out.push(within(
         group(
             "activity",
             "Activity",
-            vec![plugin_status_row(plugin_status)],
+            vec![plugin_status_row(plugin_status, window, cx)],
         ),
         Category::Installed,
     ));
@@ -97,9 +104,12 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
         group("slots", "Replace parts", slots.into()),
         Category::Installed,
     ));
-    out.push(within(super::updates::group(kagan, cx), Category::Updates));
+    out.push(within(
+        super::updates::group(kagan, window, cx),
+        Category::Updates,
+    ));
     for (id, _) in plugin_entries(cx) {
-        for group in plugins::groups(kagan, &id, cx) {
+        for group in plugins::groups(kagan, &id, window, cx) {
             out.push(within(group, Category::Plugin(id.clone())));
         }
     }

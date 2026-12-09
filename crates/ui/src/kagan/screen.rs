@@ -134,6 +134,13 @@ impl Screen {
         self.open(Center::Work(self.work.clone()));
     }
 
+    // Puts the work center back and hands back what was on screen, so a page that covers it can
+    // put it back when it closes.
+    pub(super) fn lay_aside(&mut self) -> Option<Center> {
+        let old = std::mem::replace(&mut self.current, Center::Work(self.work.clone()));
+        (!matches!(old, Center::Work(_))).then_some(old)
+    }
+
     pub(super) fn review(&self) -> Option<&review::Review> {
         match &self.current {
             Center::Review(review) => Some(review),

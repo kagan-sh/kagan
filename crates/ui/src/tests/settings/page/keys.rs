@@ -143,6 +143,10 @@ fn every_plugin_command_has_a_keyboard_row_and_a_clash_shows_on_both(cx: &mut Te
         aria_label(cx, window, &nav("show")),
         Some(keycap("secondary-alt-y"))
     );
+    // The row's `…` is drawn for the row in use, so reach the row first.
+    click(cx, window, &nav("show"));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
     click(cx, window, &format!("{}-menu", nav("show")));
     cx.run_until_parked();
     assert!(present(cx, window, &format!("{}-remove", nav("show"))));
@@ -246,6 +250,10 @@ fn a_plugin_command_binds_in_settings_and_its_key_runs_it(cx: &mut TestAppContex
 #[gpui_kit::test]
 fn a_plugin_key_is_removed_and_its_rows_go_with_the_plugin(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
+    // The row's `…` is drawn for the row in use, so reach the row first.
+    click(cx, window, &nav("show"));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
     click(cx, window, &format!("{}-menu", nav("show")));
     cx.run_until_parked();
     click(cx, window, &format!("{}-remove", nav("show")));

@@ -203,7 +203,12 @@ fn sync_text(
     }
 }
 
-pub(super) fn groups(kagan: &Kagan, id: &PluginId, cx: &mut Context<Kagan>) -> Vec<Group> {
+pub(super) fn groups(
+    kagan: &Kagan,
+    id: &PluginId,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> Vec<Group> {
     let Some(host) = PluginHost::try_global(cx) else {
         return Vec::new();
     };
@@ -214,11 +219,10 @@ pub(super) fn groups(kagan: &Kagan, id: &PluginId, cx: &mut Context<Kagan>) -> V
         .into_iter()
         .find(|status| &status.id == id)
         .map_or_else(|| id.0.clone(), |status| status.name.clone());
-    let weak = cx.entity().downgrade();
     let rows: Vec<Row> = settings
         .into_iter()
         .filter_map(|(key, setting, value)| {
-            plugin_row(kagan, &weak, id, &key, &setting, &value, cx)
+            plugin_row(kagan, id, &key, &setting, &value, window, cx)
         })
         .collect();
     if rows.is_empty() {
@@ -229,13 +233,14 @@ pub(super) fn groups(kagan: &Kagan, id: &PluginId, cx: &mut Context<Kagan>) -> V
 
 fn plugin_row(
     kagan: &Kagan,
-    weak: &WeakEntity<Kagan>,
     id: &PluginId,
     key: &str,
     setting: &Setting,
     value: &Value,
+    window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> Option<Row> {
+    let weak = cx.entity().downgrade();
     let scope = format!("{}/{key}", id.0);
     let fault = kagan
         .settings
@@ -251,16 +256,23 @@ fn plugin_row(
             (
                 title,
                 fault,
-                switch(&format!("plugin-{scope}"), title, on, move |on, _, cx| {
-                    save_value(
-                        &weak,
-                        scope.clone(),
-                        plugin.clone(),
-                        setting_key.clone(),
-                        Change::Set(json!(on)),
-                        cx,
-                    );
-                }),
+                switch(
+                    &format!("plugin-{scope}"),
+                    title,
+                    on,
+                    window,
+                    cx,
+                    move |on, _, cx| {
+                        save_value(
+                            &weak,
+                            scope.clone(),
+                            plugin.clone(),
+                            setting_key.clone(),
+                            Change::Set(json!(on)),
+                            cx,
+                        );
+                    },
+                ),
             )
         }
         Setting::String { title, .. } | Setting::Number { title, .. } => {
@@ -268,21 +280,24 @@ fn plugin_row(
             let (note, control) = string_control(title, &scope, &field, cx);
             (title, note, control)
         }
-        Setting::Select { title, options, .. } => (
-            title,
-            fault,
-            select_control(weak, id, key, &scope, options, value),
-        ),
+        Setting::Select { title, options, .. } => {
+            let focus = crate::kagan::tab_stop(window, cx, format!("setting-select-{scope}-focus"));
+            (
+                title,
+                fault,
+                select_control(&weak, id, key, &scope, options, value, &focus),
+            )
+        }
         Setting::Folder { title } => {
             let shown = value.as_str().unwrap_or("Not chosen").to_owned();
             (
                 title,
                 fault,
-                folder_control(weak, &scope, id, key, shown, cx),
+                folder_control(&weak, &scope, id, key, shown, window, cx),
             )
         }
         Setting::Project { title } => {
-            let (hint, control) = project_control(weak, id, key, &scope, value, cx);
+            let (hint, control) = project_control(&weak, id, key, &scope, value, cx);
             let note = if fault.is_empty() { hint } else { fault };
             (title, note, control)
         }
@@ -291,7 +306,7 @@ fn plugin_row(
             let warning =
                 PluginHost::try_global(cx).and_then(|host| host.read(cx).secret_warning());
             let note = Some(fault).filter(|fault| !fault.is_empty()).or(warning);
-            let control = secret_control(weak, id, key, title, &input, !value.is_null(), cx);
+            let control = secret_control(&weak, id, key, title, &input, !value.is_null(), cx);
             (title, note.unwrap_or_default(), control)
         }
         Setting::Provider { .. } => return None,

@@ -3,8 +3,7 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::{ActiveTheme as _, FocusableExt as _, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, ElementId, Focusable as _, IntoElement, ParentElement as _, Role, Styled as _,
-    Window, div, px,
+    App, Context, Focusable as _, IntoElement, ParentElement as _, Styled as _, Window, div, px,
 };
 use kg_domain::{NotifyLevel, Op, PreferenceOp};
 use serde_json::json;
@@ -12,7 +11,7 @@ use serde_json::json;
 use super::Kagan;
 use super::pages::set_flag;
 use super::row::{Group, Row, group, row, save, switch};
-use crate::kagan::controls::{chosen, control};
+use crate::kagan::controls::{control, reported};
 use crate::theme::{SpaceStep, TypeScale as _, radius, space};
 use crate::ui_registry::Facts;
 
@@ -72,7 +71,13 @@ pub(super) fn branch_group(kagan: &Kagan, cx: &App) -> Group {
     group("branches", "Branches", vec![prefix])
 }
 
-pub(super) fn general(agent: bool, notify: NotifyLevel, confirm_archive: bool, cx: &App) -> Group {
+pub(super) fn general(
+    agent: bool,
+    notify: NotifyLevel,
+    confirm_archive: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Group {
     group(
         "agents",
         "Agents",
@@ -85,12 +90,14 @@ pub(super) fn general(agent: bool, notify: NotifyLevel, confirm_archive: bool, c
                     "agent-integration",
                     "Agent integration",
                     agent,
+                    window,
+                    cx,
                     |on, _, cx| {
                         set_flag(kg_domain::prefs::AGENT_INTEGRATION, on, cx);
                     },
                 ),
             ),
-            notify_row(notify, cx),
+            notify_row(notify, window, cx),
             row(
                 "confirm-archive",
                 "Ask before archiving",
@@ -99,6 +106,8 @@ pub(super) fn general(agent: bool, notify: NotifyLevel, confirm_archive: bool, c
                     "confirm-archive",
                     "Ask before archiving",
                     confirm_archive,
+                    window,
+                    cx,
                     |on, _, cx| {
                         set_flag(kg_domain::prefs::CONFIRM_ARCHIVE, on, cx);
                     },
@@ -108,26 +117,31 @@ pub(super) fn general(agent: bool, notify: NotifyLevel, confirm_archive: bool, c
     )
 }
 
-pub(super) fn archived_group(kagan: &Kagan, window: &Window, cx: &App) -> Group {
+pub(super) fn archived_group(kagan: &Kagan, window: &mut Window, cx: &mut App) -> Group {
     let on = kagan.prefs.read(cx).delete_archived;
     let days = &kagan.settings.archive_days;
     let typed = days.read(cx).value().trim().to_owned();
-    let days_ok = typed.is_empty()
-        || typed
-            .parse::<u64>()
-            .ok()
-            .and_then(kg_domain::prefs::delete_archived_days)
-            .is_some();
     let (low, high) = (
         kg_domain::prefs::DELETE_ARCHIVED_DAYS_MIN,
         kg_domain::prefs::DELETE_ARCHIVED_DAYS_MAX,
     );
-    let note = if days_ok {
+    // A value the field will not save says so where the person typed it, so it never reads as
+    // saved. A whole number above u64's range is still a whole number, so it names the range.
+    let range_note = || format!("Not saved. Use {low} to {high} days.");
+    let kept_note = || {
         format!(
             "Kagan checks while it runs: a thread archived longer than this is deleted with its history. A thread in a personal folder stays archived, and its files are kept. From {low} to {high} days."
         )
-    } else {
-        format!("Not a whole number of days. Use {low} to {high}.")
+    };
+    let (note, invalid) = match typed.parse::<u64>() {
+        Err(_) if typed.is_empty() => (kept_note(), false),
+        Err(_) if typed.parse::<u128>().is_ok() => (range_note(), true),
+        Err(_) => (
+            format!("Not saved: that is not a whole number. Use {low} to {high} days."),
+            true,
+        ),
+        Ok(days) if kg_domain::prefs::delete_archived_days(days).is_none() => (range_note(), true),
+        _ => (kept_note(), false),
     };
     let field = crate::design::Field::new("delete-archived-days")
         .facts(Facts::input("Days an archived thread is kept", days, cx))
@@ -155,6 +169,8 @@ pub(super) fn archived_group(kagan: &Kagan, window: &Window, cx: &App) -> Group 
             "delete-archived",
             "Delete archived threads",
             on,
+            window,
+            cx,
             |on, _, cx| {
                 set_flag(kg_domain::prefs::DELETE_ARCHIVED, on, cx);
             },
@@ -166,7 +182,7 @@ pub(super) fn archived_group(kagan: &Kagan, window: &Window, cx: &App) -> Group 
         &note,
         control,
     );
-    if !days_ok {
+    if invalid {
         archived.note_content = Some(
             div()
                 .text_color(cx.theme().danger)
@@ -177,49 +193,36 @@ pub(super) fn archived_group(kagan: &Kagan, window: &Window, cx: &App) -> Group 
     group("archived", "Archived", vec![archived])
 }
 
-pub(super) fn notify_row(level: NotifyLevel, cx: &App) -> Row {
+pub(super) fn notify_row(level: NotifyLevel, window: &mut Window, cx: &mut App) -> Row {
     let choices = [
         (NotifyLevel::All, "all", "All"),
         (NotifyLevel::Asks, "asks", "Only when it asks me"),
         (NotifyLevel::Off, "off", "Off"),
     ];
-    let control = h_flex()
-        .gap_1()
-        .children(choices.map(|(choice, id, label)| {
-            let button = Button::new(ElementId::Name(format!("button-notify-{id}").into()))
-                .small()
-                .label(label)
-                .on_click(move |_, _, cx| {
-                    save(
-                        Op::Preference(PreferenceOp::Set {
-                            key: kg_domain::prefs::NOTIFY.into(),
-                            value: json!(choice),
-                        }),
-                        cx,
-                    );
-                });
-            let button = if choice == level {
-                chosen(button, cx)
-            } else {
-                button.outline()
-            };
-            control(
-                format!("notify-{id}"),
-                Facts {
-                    role: Role::RadioButton,
-                    selected: Some(choice == level),
-                    ..Facts::button(label)
-                },
-                button,
-            )
-        }));
+    let mut control = crate::design::Segmented::new("notify", "Notifications");
+    for (choice, id, label) in choices {
+        control = control.segment(crate::design::Segment::new(
+            format!("notify-{id}"),
+            label,
+            choice == level,
+            move |_, _, cx| {
+                save(
+                    Op::Preference(PreferenceOp::Set {
+                        key: kg_domain::prefs::NOTIFY.into(),
+                        value: json!(choice),
+                    }),
+                    cx,
+                );
+            },
+        ));
+    }
     Row {
         wide: true,
         ..row(
             "notify",
             "Notifications",
             "Post a system notification for a thread that is off screen.",
-            control.into_any_element(),
+            control.render(window, cx),
         )
     }
 }
@@ -230,9 +233,10 @@ pub(super) fn agents(
     agent: bool,
     notify: NotifyLevel,
     confirm_archive: bool,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> Group {
-    let mut group = general(agent, notify, confirm_archive, cx);
+    let mut group = general(agent, notify, confirm_archive, window, cx);
     let mut rules = row(
         "agent-rules",
         "Agent rules",
@@ -244,40 +248,116 @@ pub(super) fn agents(
     group
 }
 
-pub(super) fn usage_row(on: bool) -> Row {
+// The default program lives on the project's own page (decision 221); this row is the door the
+// Settings search leads to, and it names the project it opens.
+pub(super) fn program_group(kagan: &Kagan, window: &mut Window, cx: &mut App) -> Option<Group> {
+    let project = kagan
+        .screen
+        .covered_thread(cx)
+        .and_then(|thread| {
+            kagan
+                .record(&thread, cx)
+                .map(|thread| thread.project_id.clone())
+        })
+        .or_else(|| {
+            kagan
+                .sidebar
+                .read(cx)
+                .listing
+                .projects
+                .first()
+                .map(|project| project.id.clone())
+        })?;
+    let name = kagan
+        .sidebar
+        .read(cx)
+        .project(&project)
+        .map_or_default(|project| project.name.clone());
+    let focus = crate::kagan::tab_stop(window, cx, "program-door-focus");
+    let opened = project.clone();
+    let door = reported(
+        "program-door",
+        Facts {
+            focus: Some(focus.clone()),
+            ..Facts::button("Open the project")
+        },
+        Button::new("button-program-door")
+            .small()
+            .outline()
+            .label("Open the project")
+            .track_focus(&focus)
+            .on_click(move |_, _, cx| {
+                save(
+                    Op::Settings(kg_domain::SettingsOp::Project { id: opened.clone() }),
+                    cx,
+                );
+            }),
+    );
+    let mut row = row(
+        "default-program",
+        "Default program",
+        &format!("Each project sets its own on its page. {name} starts its new threads with it."),
+        door.into_any_element(),
+    );
+    row.keywords = "programs agents".into();
+    Some(group("program", "Programs", vec![row]))
+}
+
+pub(super) fn usage_row(on: bool, window: &mut Window, cx: &mut App) -> Row {
     row(
         "usage-limits",
         "Provider usage",
         "Show how much of your Claude and Codex limits you have used, in the sidebar footer. Claude: kagan runs the installed `claude` for a moment to ask your usage. Codex: kagan reads Codex's sign-in file and asks chatgpt.com. Nothing is saved.",
-        switch("usage-limits", "Provider usage", on, |on, _, cx| {
-            set_flag(kg_domain::prefs::USAGE_LIMITS, on, cx);
-        }),
+        switch(
+            "usage-limits",
+            "Provider usage",
+            on,
+            window,
+            cx,
+            |on, _, cx| {
+                set_flag(kg_domain::prefs::USAGE_LIMITS, on, cx);
+            },
+        ),
     )
 }
 
-pub(super) fn plugin_status_row(on: bool) -> Row {
+pub(super) fn plugin_status_row(on: bool, window: &mut Window, cx: &mut App) -> Row {
     row(
         "plugin-status",
         "Plugin status",
         "Show items that plugins add to the activity strip. Off hides them all; each plugin can still be turned off in Installed.",
-        switch("plugin-status", "Plugin status", on, |on, _, cx| {
-            set_flag(kg_domain::prefs::PLUGIN_STATUS, on, cx);
-        }),
+        switch(
+            "plugin-status",
+            "Plugin status",
+            on,
+            window,
+            cx,
+            |on, _, cx| {
+                set_flag(kg_domain::prefs::PLUGIN_STATUS, on, cx);
+            },
+        ),
     )
 }
 
-pub(super) fn copy_on_select_row(on: bool) -> Row {
+pub(super) fn copy_on_select_row(on: bool, window: &mut Window, cx: &mut App) -> Row {
     row(
         "copy-on-select",
         "Copy on select",
         "Selecting text copies it, in a terminal and in a chat.",
-        switch("copy-on-select", "Copy on select", on, |on, _, cx| {
-            set_flag(kg_domain::prefs::TERMINAL_COPY_ON_SELECT, on, cx);
-        }),
+        switch(
+            "copy-on-select",
+            "Copy on select",
+            on,
+            window,
+            cx,
+            |on, _, cx| {
+                set_flag(kg_domain::prefs::TERMINAL_COPY_ON_SELECT, on, cx);
+            },
+        ),
     )
 }
 
-pub(super) fn links_row(on: bool) -> Row {
+pub(super) fn links_row(on: bool, window: &mut Window, cx: &mut App) -> Row {
     row(
         "terminal-links",
         "Open links in the Browser tab",
@@ -286,6 +366,8 @@ pub(super) fn links_row(on: bool) -> Row {
             "terminal-links",
             "Open links in the Browser tab",
             on,
+            window,
+            cx,
             |on, _, cx| {
                 set_flag(kg_domain::prefs::TERMINAL_LINKS_BROWSER, on, cx);
             },

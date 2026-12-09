@@ -1,4 +1,5 @@
 use gpui_kit::App;
+use gpui_kit::Window;
 use gpui_kit::component::menu::PopupMenu;
 use kg_domain::{Op, PluginId, PluginOp, Slot, SlotChoice};
 use kg_plugins::PluginHost;
@@ -7,7 +8,7 @@ use super::Kagan;
 use super::row::{Row, save};
 use crate::kagan::controls::{choice_item, choice_trigger};
 
-pub(super) fn row(kagan: &Kagan, slot: Slot, cx: &App) -> Row {
+pub(super) fn row(kagan: &Kagan, slot: Slot, window: &mut Window, cx: &mut App) -> Row {
     let chosen = kagan
         .slots
         .replaced
@@ -39,7 +40,9 @@ pub(super) fn row(kagan: &Kagan, slot: Slot, cx: &App) -> Row {
         .iter()
         .find(|(choice, _)| choice == &chosen)
         .map_or_else(|| chosen.to_string(), |(_, name)| name.clone());
-    let control = choice_trigger(&format!("slot-{}", slot.id()), shown, move |menu, _, _| {
+    let id = format!("slot-{}", slot.id());
+    let focus = crate::kagan::tab_stop(window, cx, format!("{id}-focus"));
+    let control = choice_trigger(&focus, &id, shown, move |menu, _, _| {
         slot_menu(menu, slot, &chosen, &choices)
     });
     let (title, note) = match slot {
