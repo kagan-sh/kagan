@@ -1033,8 +1033,7 @@ impl ChatView {
         .with_bottom_fade(cx.theme().background)
         // The way back to the live end is kagan's own control, so it is in the accessibility tree
         // and on the Tab path; the kit's is drawn outside both.
-        .jump_button(false)
-        .with_jump_button_label("Jump to latest");
+        .jump_button(false);
         v_flex()
             .id("chat-transcript")
             .ui_container()
