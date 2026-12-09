@@ -1,4 +1,4 @@
-use crate::theme::{SpaceStep, TypeScale as _, space};
+use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::Button;
@@ -6,11 +6,11 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
-    div, px,
+    div,
 };
 use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
 
-use super::{BranchPick, Branches, Reuse, StartFolder, base_label};
+use super::{BranchPick, Branches, StartFolder, base_label};
 use crate::kagan::controls::{CONTROL_HEIGHT, control, dispatch, hint};
 use crate::kagan::{Kagan, RetryBranches, UseProjectFolder, UseWorktreeFolder};
 use crate::ui_registry::Facts;
@@ -54,42 +54,19 @@ pub(crate) fn short_path(shown: &str) -> String {
     format!("…{sep}{}", keep.join(&joiner))
 }
 
-// The field's own name, drawn even while the branches are still being read.
-fn runs_in_caption(cx: &App) -> AnyElement {
-    div()
-        .id("folder-caption")
-        .ui_container()
-        .type_caption(cx)
-        .text_color(cx.theme().muted_foreground)
-        .aria_label("Runs in")
-        .child("Runs in")
-        .into_any_element()
-}
 impl Kagan {
-    pub(super) fn render_folder(
-        &self,
-        kind: ProjectKind,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    // What the one sentence cannot say: a folder being read, the reason it could not be, or why
+    // there is no worktree to offer.
+    pub(super) fn folder_note(&self, kind: Option<ProjectKind>, cx: &App) -> Option<AnyElement> {
+        if self.start.reuse.is_some() || kind != Some(ProjectKind::Standard) {
+            return None;
+        }
         let muted = cx.theme().muted_foreground;
-        if let Some(reuse) = &self.start.reuse {
-            return Self::reuse_hint(reuse, cx);
-        }
-        if kind == ProjectKind::Personal {
-            return hint("folder", "Runs in your Personal folder.", muted, cx);
-        }
-        let branches = match &self.start.branches {
-            Branches::Loading => {
-                return v_flex()
-                    .gap(px(space(SpaceStep::Sm, cx)))
-                    .items_start()
-                    .child(runs_in_caption(cx))
-                    .child(hint("folder", "Checking the folder…", muted, cx))
-                    .into_any_element();
-            }
-            Branches::Failed(message) => {
-                return v_flex()
+        match &self.start.branches {
+            // The sentence already says the folder is being read.
+            Branches::Loading => None,
+            Branches::Failed(message) => Some(
+                v_flex()
                     .gap_2()
                     .items_start()
                     .child(hint(
@@ -111,18 +88,35 @@ impl Kagan {
                             .disabled(self.start.starting)
                             .on_click(dispatch(RetryBranches)),
                     ))
-                    .into_any_element();
-            }
-            Branches::Loaded(branches) => branches,
-        };
-        if branches.head.is_none() {
-            return hint(
+                    .into_any_element(),
+            ),
+            Branches::Loaded(branches) if branches.head.is_none() => Some(hint(
                 "folder",
                 "No git commit to start a worktree from, so the thread runs in the folder itself.",
                 muted,
                 cx,
-            );
+            )),
+            Branches::Loaded(_) => None,
         }
+    }
+
+    // Where the thread runs, when the folder is a choice: Runs in, Branch from, and where they write.
+    pub(super) fn folder_controls(
+        &self,
+        kind: ProjectKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if self.start.reuse.is_some() || kind != ProjectKind::Standard {
+            return None;
+        }
+        let Branches::Loaded(branches) = &self.start.branches else {
+            return None;
+        };
+        if branches.head.is_none() {
+            return None;
+        }
+        let muted = cx.theme().muted_foreground;
         let chosen = self.chosen_folder();
         let where_hint = if chosen == Some(StartFolder::Worktree) {
             self.worktree_hint(branches, cx)
@@ -134,14 +128,24 @@ impl Kagan {
                 cx,
             )
         };
-        v_flex()
-            .gap_2()
-            .items_start()
-            .child(runs_in_caption(cx))
-            .child(self.folder_toggles(chosen, window, cx))
-            .child(self.branch_control(branches, cx))
-            .child(where_hint)
-            .into_any_element()
+        Some(
+            v_flex()
+                .gap_2()
+                .items_start()
+                .child(
+                    div()
+                        .id("folder-caption")
+                        .ui_container()
+                        .type_caption(cx)
+                        .text_color(muted)
+                        .aria_label("Runs in")
+                        .child("Runs in"),
+                )
+                .child(self.folder_toggles(chosen, window, cx))
+                .child(self.branch_control(branches, cx))
+                .child(where_hint)
+                .into_any_element(),
+        )
     }
 
     // One line, cut at a separator so no segment is split, with the full path in the tooltip.
@@ -176,21 +180,6 @@ impl Kagan {
                     .text_ellipsis()
                     .child(shown),
             )
-            .into_any_element()
-    }
-
-    // The folder of the ended thread is the only choice, so one line says where the run writes.
-    fn reuse_hint(reuse: &Reuse, cx: &App) -> AnyElement {
-        let text = format!("Runs in {}. Changes land there.", reuse.name);
-        let tip = reuse.shown.clone();
-        div()
-            .id("reuse-hint")
-            .ui_container()
-            .type_caption(cx)
-            .text_color(cx.theme().muted_foreground)
-            .aria_label(text.clone())
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-            .child(text)
             .into_any_element()
     }
 

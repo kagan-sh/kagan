@@ -3769,7 +3769,7 @@ fn a_stopped_chats_more_menu_opens_the_start_screen_and_saves_diagnostics(cx: &m
     wait_until(cx, |cx| shows(cx, window, "chat-new-thread"));
     assert!(shows(cx, window, "chat-save-diagnostics"));
     click(cx, window, "chat-new-thread");
-    wait_until(cx, |cx| shows(cx, window, "reuse-hint"));
+    wait_until(cx, |cx| shows(cx, window, "start-summary"));
     super::press_key(cx, window, "escape");
     wait_until(cx, |cx| shows(cx, window, "chat-more"));
 

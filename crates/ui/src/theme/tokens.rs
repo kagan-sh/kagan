@@ -66,6 +66,15 @@ pub(crate) mod fixed {
     pub(crate) const EMPTY_MARK: f32 = 40.;
     /// The welcome mark: the kg outline filled with engraved rings.
     pub(crate) const WELCOME_MARK: f32 = 160.;
+    /// The start form's mark: the same ringed mark, smaller.
+    pub(crate) const FORM_MARK: f32 = 64.;
+    /// A program's seal in the new-thread form: the circle, the mark inside it, and its cell.
+    pub(crate) const PROGRAM_SEAL: f32 = 36.;
+    pub(crate) const PROGRAM_MARK: f32 = 20.;
+    pub(crate) const PROGRAM_CELL: f32 = 76.;
+    pub(crate) const PROGRAM_CELL_HEIGHT: f32 = 56.;
+    /// The brand mark's fade on a moment screen: the welcome and the start form.
+    pub(crate) const MARK_FADE: f32 = 0.58;
     /// An empty column's one line, at its widest.
     pub(crate) const EMPTY_LINE: f32 = 360.;
     /// A prototype's page in a message: a small page the person scrolls inside.

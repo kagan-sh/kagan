@@ -30,8 +30,6 @@ use crate::theme::terminal_color;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-const WELCOME_MARK_FADE: f32 = 0.58;
-
 pub(in crate::kagan) fn ended_text(id: &ThreadId, cx: &gpui_kit::App) -> String {
     let workspace = Workspace::global(cx);
     let workspace = workspace.read(cx);
@@ -702,7 +700,9 @@ impl Kagan {
                     .ui_container()
                     .mb_2()
                     .child(crate::brand::ringed_mark(
-                        cx.theme().foreground.opacity(WELCOME_MARK_FADE),
+                        cx.theme()
+                            .foreground
+                            .opacity(crate::theme::fixed::MARK_FADE),
                         crate::design::fixed::WELCOME_MARK,
                     )),
             )

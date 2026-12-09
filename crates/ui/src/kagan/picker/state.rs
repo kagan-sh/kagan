@@ -4,7 +4,7 @@ use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProgramList, ProgramOp};
 
 use super::list::custom_command;
-use super::{Cards, Mode, Picker, Programs, Start, VISIBLE_CARDS};
+use super::{Cards, Mode, Picker, Programs, Start};
 
 impl Picker {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -47,6 +47,7 @@ impl Picker {
         Self {
             state: Programs::default(),
             cards: Cards::new(),
+            open: false,
             grid: cx.focus_handle().tab_stop(true),
             scroll: gpui_kit::ScrollHandle::new(),
             search,
@@ -60,7 +61,6 @@ impl Picker {
             load_task: None,
             project: None,
             saving: false,
-            expanded: false,
         }
     }
 
@@ -79,7 +79,7 @@ impl Picker {
         self.search
             .update(cx, |state, cx| state.set_value("", window, cx));
         self.set_mode(Mode::Catalog, cx);
-        self.expanded = false;
+        self.open = false;
         self.state = Programs::Loading;
         self.cards.loading = true;
         self.reload(project, window, cx);
@@ -178,11 +178,6 @@ impl Picker {
             .saturating_sub(1)
             .cast_signed();
         let next = (self.cards.search.cursor.cast_signed() + step).clamp(0, last);
-        // Moving past the sixth card opens the rest, so the keyboard never selects a card the
-        // grid is holding back.
-        if next >= isize::try_from(VISIBLE_CARDS).unwrap_or(isize::MAX) {
-            self.expanded = true;
-        }
         self.cards.search.cursor = next.cast_unsigned();
         self.scroll.scroll_to_item(self.cards.search.cursor);
         cx.notify();
@@ -217,10 +212,6 @@ impl Picker {
         {
             self.cards.search.cursor = row;
         }
-        // A program the screen opens on is never behind the six-card fold.
-        if self.cards.search.cursor >= VISIBLE_CARDS {
-            self.expanded = true;
-        }
         cx.notify();
     }
 
@@ -233,6 +224,7 @@ impl Picker {
         cx: &mut Context<Self>,
     ) {
         self.set_mode(Mode::Custom, cx);
+        self.open = true;
         self.program
             .update(cx, |state, cx| state.set_value(program, window, cx));
         self.arguments
@@ -246,10 +238,33 @@ impl Picker {
             Mode::Custom => self.close_custom(window, cx),
             Mode::Catalog => {
                 self.set_mode(Mode::Custom, cx);
+                self.open_list(window, cx);
                 self.focus_custom(window, cx);
                 cx.notify();
             }
         }
+    }
+
+    // The opener seal shows the searchable list; the same list closes back to the row.
+    pub(crate) fn toggle_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open {
+            self.close_list(window, cx);
+        } else {
+            self.open_list(window, cx);
+        }
+    }
+
+    pub(crate) fn open_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open = true;
+        self.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_custom(window, cx);
+        self.open = false;
+        window.focus(&self.grid, cx);
+        cx.notify();
     }
 
     pub(super) fn close_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -275,7 +290,11 @@ impl Picker {
     }
 
     pub(crate) fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.search.focus_handle(cx), cx);
+        if self.open {
+            window.focus(&self.search.focus_handle(cx), cx);
+        } else {
+            window.focus(&self.grid, cx);
+        }
     }
 
     #[cfg(test)]

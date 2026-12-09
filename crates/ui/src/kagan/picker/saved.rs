@@ -8,7 +8,7 @@ use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::{
     AnyElement, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
-    WeakEntity, Window, div, px,
+    WeakEntity, Window, div,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, Program, ProgramOp, ProgramSource};
@@ -17,7 +17,7 @@ use super::list::custom_command;
 use super::{Mode, Picker};
 use crate::kagan::SaveSavedProgram;
 use crate::kagan::controls::{control, dispatch, program_key};
-use crate::theme::{SpaceStep, TypeScale as _, space};
+use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -165,14 +165,13 @@ pub(super) fn notice(text: SharedString, cx: &gpui_kit::App) -> impl IntoElement
         .child(text)
 }
 
-// A saved program's card menu: pin or unpin, rename, and delete. Other cards have none. The menu
-// keeps the card at its one height, where a strip of buttons would shorten every name.
+// A saved program's seal menu: pin or unpin, rename, and delete. Other seals have none. The menu
+// sits on the cell's corner, so it never changes the seal's size.
 pub(super) fn card_actions(
     program: &Program,
     picker: &WeakEntity<Picker>,
     card_group: &str,
     selected: bool,
-    cx: &gpui_kit::App,
 ) -> Option<AnyElement> {
     if program.source != ProgramSource::Saved {
         return None;
@@ -183,7 +182,9 @@ pub(super) fn card_actions(
     // The button shows on the selected card or the one under the pointer, so a grid of names is
     // not a grid of menus.
     let shown = h_flex()
-        .pr(px(space(SpaceStep::Sm, cx)))
+        .absolute()
+        .top_0()
+        .right_0()
         .flex_shrink_0()
         .invisible()
         .group_hover(card_group.to_owned(), gpui_kit::Styled::visible);

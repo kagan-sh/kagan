@@ -1,4 +1,4 @@
-use crate::theme::{SpaceStep, TypeScale as _, space};
+use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
 use gpui_kit::Role;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -10,24 +10,24 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Focusable as _, Half as _, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
+    AnyElement, App, AppContext as _, Context, Focusable as _, Half as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px, relative,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProjectId, ProjectKind, ProjectOp};
 use std::path::PathBuf;
 
 use super::{CONTROLS_CONTEXT, LeaveStart, START_CONTEXT, StartThread, project_kind};
+use crate::kagan::Kagan;
 use crate::kagan::controls::{CONTROL_HEIGHT, bound_strokes, hint, keys_text, reported};
-use crate::kagan::{Kagan, UseChatLink, UseTerminalLink};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-// The form is one centred column this wide, however wide the center is.
-pub(in crate::kagan) const COLUMN_WIDTH: f32 = 760.;
+// The form is one calm column this wide, however wide the center is.
+pub(in crate::kagan) const COLUMN_WIDTH: f32 = 560.;
 const KEY_GAP: f32 = 6.;
-// The fields' width inside the centred form column, as the program grid needs it.
+// The fields' width inside the centred form column, as the program row needs it.
 pub(in crate::kagan) fn form_width(centre: f32, cx: &App) -> f32 {
     (centre.min(COLUMN_WIDTH) - 2. * space(SpaceStep::Xl, cx)).max(0.)
 }
@@ -46,9 +46,7 @@ impl Kagan {
             .map_or_else(String::new, |project| project.name.clone());
         let kind = project_kind(project, cx);
         let heading = self.start_heading(&name);
-        let ready = self.start_ready(kind, cx);
         let section = space(SpaceStep::Xl, cx);
-        // The fields scroll inside the centre, and the actions sit in a fixed bar under them.
         // The ask starts a step higher: its field is the room the folder below it needs.
         let top = space(
             if self.start.has_ask() {
@@ -88,6 +86,8 @@ impl Kagan {
                                 .flex_1()
                                 .min_h_0()
                                 .child(
+                                    // The mark, the heading and the form's few fields scroll as
+                                    // one page, and the actions sit at the column's foot.
                                     v_flex()
                                         .id("start-fields")
                                         .ui_container()
@@ -120,18 +120,38 @@ impl Kagan {
                         ),
                 ),
             )
-            .child(self.start_actions(kind, ready, window, cx))
             .into_any_element()
     }
 
-    // The thread's own name, first, so a keyboard user names the thread before choosing a program.
+    // The welcome's moment at the top of the page: the ringed kg mark, then the one serif line
+    // that names the screen, with the project in muted after it.
+    fn start_head(&self, name: &str, heading: &str, cx: &App) -> AnyElement {
+        v_flex()
+            .id("start-head")
+            .ui_container()
+            .w_full()
+            .items_center()
+            .gap(px(space(SpaceStep::Md, cx)))
+            .child(
+                div()
+                    .id("start-mark")
+                    .ui_container()
+                    .child(crate::brand::ringed_mark(
+                        cx.theme().foreground.opacity(fixed::MARK_FADE),
+                        fixed::FORM_MARK,
+                    )),
+            )
+            .child(self.start_title(name, heading, cx))
+            .into_any_element()
+    }
+
+    // The thread's own name alone, under the heading: a quiet field, named by its placeholder.
     fn title_field(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(title) = self.start.title.as_ref() else {
             return div().into_any_element();
         };
         let focused = title.focus_handle(cx).is_focused(window);
         crate::design::Field::new("start-title")
-            .label("Title")
             .facts(Facts::input("Thread title", title, cx))
             .focused(focused)
             .render(
@@ -145,8 +165,8 @@ impl Kagan {
             )
     }
 
-    // The form's fields, top to bottom: the title, the plugin ask when there is one, the agent
-    // cards, Run as, the folder, and any note about what Start will do.
+    // The form's fields, top to bottom: the title, the plugin ask when there is one, the program
+    // seals, the sentence the rest folds into, and the actions at the column's foot.
     fn start_fields(
         &self,
         name: &str,
@@ -160,23 +180,19 @@ impl Kagan {
             .flex_shrink_0()
             .gap(px(section))
             .pb(px(section))
-            // The ask is the heading's own field, so it sits one step under it rather than a whole
-            // section away, which is the room the folder below needs.
-            .child(
-                v_flex()
-                    .gap(px(space(SpaceStep::Sm, cx)))
-                    .child(self.start_title(name, heading, cx))
-                    .children(
-                        self.start
-                            .ask
-                            .as_ref()
-                            .map(|ask| self.plugin_ask(ask, window, cx)),
-                    ),
-            )
+            .child(self.start_head(name, heading, cx))
             .children((!self.start.has_ask()).then(|| self.title_field(window, cx)))
+            .children(
+                self.start
+                    .ask
+                    .as_ref()
+                    .map(|ask| self.plugin_ask(ask, window, cx)),
+            )
             .child(self.picker.clone())
-            .children(self.run_as(window, cx))
-            .children(kind.map(|kind| self.render_folder(kind, window, cx)))
+            .child(self.start_sentence_row(kind, window, cx))
+            .children(self.folder_note(kind, cx))
+            .children(self.start_fold(kind, window, cx))
+            .children(self.setup_block(cx))
             .children(
                 (self.start.prompt.is_some() && self.start.ask.is_none()).then(|| {
                     div()
@@ -190,11 +206,12 @@ impl Kagan {
                         .child("The skill's fork prompt is typed into the program after Start.")
                 }),
             )
-            .children(self.setup_block(cx))
+            .child(self.start_actions(kind, window, cx))
             .into_any_element()
     }
 
-    // "New thread" in ink, then the project in muted: the project is the context, not the action.
+    // "New thread" in the serif, then the project in muted: the project is the context, not the
+    // action.
     fn start_title(&self, name: &str, heading: &str, cx: &App) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let heading: SharedString = heading.to_owned().into();
@@ -205,84 +222,35 @@ impl Kagan {
             .ui_container()
             .aria_label(heading.clone())
             .flex()
-            .items_center()
-            .gap(px(space(SpaceStep::Xs, cx)))
+            .items_baseline()
+            .justify_center()
+            .gap(px(space(SpaceStep::Sm, cx)))
             .child(
-                div()
-                    .type_title(cx)
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                    .child(if project.is_some() {
-                        title.to_owned()
-                    } else {
-                        heading.to_string()
-                    }),
+                crate::design::display_serif(cx).child(if project.is_some() {
+                    title.to_owned()
+                } else {
+                    heading.to_string()
+                }),
             )
-            .children(project.map(|project| div().type_title(cx).text_color(muted).child(project)))
+            .children(project.map(|project| {
+                crate::design::display_serif(cx)
+                    .min_w_0()
+                    .text_ellipsis()
+                    .text_color(muted)
+                    .child(project)
+            }))
             .into_any_element()
-    }
-
-    // Run as: Terminal or Chat, for an agent that answers ACP. Anything else only has a terminal.
-    fn run_as(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let program = self.picker.read(cx).command(cx).ok()?;
-        kg_domain::acp_command(&program)?;
-        let chat = self.start.link(&program) == kg_domain::Link::Acp;
-        let starting = self.start.starting;
-        let group = crate::design::Segmented::new("run-as-segments", "Run as")
-            .full_width()
-            .height(CONTROL_HEIGHT)
-            .segment(
-                crate::design::Segment::new(
-                    "run-as-terminal",
-                    "Terminal",
-                    !chat,
-                    move |_, window, cx| {
-                        window.dispatch_action(Box::new(UseTerminalLink), cx);
-                    },
-                )
-                .disabled(starting),
-            )
-            .segment(
-                crate::design::Segment::new("run-as-chat", "Chat", chat, move |_, window, cx| {
-                    window.dispatch_action(Box::new(UseChatLink), cx);
-                })
-                .disabled(starting),
-            )
-            .render(window, cx);
-        Some(
-            v_flex()
-                .gap_2()
-                .child(
-                    div()
-                        .id("run-as-caption")
-                        .ui_container()
-                        .type_caption(cx)
-                        .text_color(cx.theme().muted_foreground)
-                        .aria_label("Run as")
-                        .child("Run as"),
-                )
-                .child(group)
-                // The footer already says where the first message goes; this note would only cost
-                // the folder below it room.
-                .children((chat && self.start.ask.is_none()).then(|| {
-                    div()
-                        .id("run-as-chat-note")
-                        .type_caption(cx)
-                        .text_color(cx.theme().muted_foreground)
-                        .child("This agent answers in the thread’s transcript. You type prompts here; there is no terminal.")
-                }))
-                .into_any_element(),
-        )
     }
 
     // Cancel leaves the screen the way Escape does. Start is the default commit, so it keeps its key.
     fn start_actions(
         &self,
         kind: Option<ProjectKind>,
-        ready: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
+        let ready = self.start_ready(kind, cx);
         let retry = self.setup_retry_pending();
         let label = match (retry, self.start.ask.is_some()) {
             (true, _) => "Retry setup",
@@ -301,13 +269,26 @@ impl Kagan {
         } else {
             self.ask_hint(cx).map(SharedString::from)
         };
-        footer(
-            reason,
-            cancel_control(window, cx),
-            self.start_control(label, ready, window, cx),
-            muted,
-            cx,
-        )
+        let no_reason = reason.is_none();
+        h_flex()
+            .id("start-actions")
+            .ui_container()
+            .key_context(CONTROLS_CONTEXT)
+            .w_full()
+            .items_center()
+            .gap_2()
+            .children(reason.map(|text| {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child(hint("start-reason", text, muted, cx))
+            }))
+            .children(no_reason.then(|| div().flex_1()))
+            .child(cancel_control(window, cx))
+            .child(self.start_control(label, ready, window, cx))
+            .into_any_element()
     }
 
     fn start_control(
@@ -383,68 +364,6 @@ impl Kagan {
         })
         .detach();
     }
-}
-
-fn footer(
-    reason: Option<SharedString>,
-    cancel: AnyElement,
-    start: AnyElement,
-    muted: Hsla,
-    cx: &App,
-) -> AnyElement {
-    let no_reason = reason.is_none();
-    div()
-        .id("start-footer")
-        .ui_container()
-        .flex_shrink_0()
-        .relative()
-        .w_full()
-        .key_context(CONTROLS_CONTEXT)
-        .border_t_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().background)
-        // The fields pass under this bar, so their cut edge fades instead of ending hard.
-        .child(
-            div()
-                .id("start-footer-fade")
-                .ui_container()
-                .absolute()
-                .left_0()
-                .right_0()
-                .top(px(-16.))
-                .h(px(16.))
-                .bg(gpui_kit::linear_gradient(
-                    0.,
-                    gpui_kit::linear_color_stop(cx.theme().background, 0.),
-                    gpui_kit::linear_color_stop(cx.theme().background.opacity(0.), 1.),
-                )),
-        )
-        .child(
-            v_flex()
-                .w_full()
-                .max_w(px(COLUMN_WIDTH))
-                .mx_auto()
-                .px(px(space(SpaceStep::Xl, cx)))
-                .py(px(space(SpaceStep::Md, cx)))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .gap_2()
-                        .children(reason.map(|text| {
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .child(hint("start-reason", text, muted, cx))
-                        }))
-                        .children(no_reason.then(|| div().flex_1()))
-                        .child(cancel)
-                        .child(start),
-                ),
-        )
-        .into_any_element()
 }
 
 fn cancel_control(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {

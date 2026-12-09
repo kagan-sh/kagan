@@ -17,7 +17,7 @@ use crate::tests::kagan::{shows, value_of, wait_until};
 // The ask with its program list loaded, which is when Build plugin can start anything.
 #[cfg(unix)]
 fn ready(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) -> bool {
-    shows(cx, window, "plugin-ask") && shows(cx, window, "program-list")
+    shows(cx, window, "plugin-ask") && shows(cx, window, "program-row")
 }
 
 // Start is off until the ask's project has a program and its setup is read, which a machine with
@@ -206,7 +206,7 @@ fn the_ask_holds_the_form_column_in_a_narrow_window(cx: &mut TestAppContext) {
     narrow(cx, window);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     assert!(
-        (width_of(cx, window, "plugin-ask") - width_of(cx, window, "program-search")).abs() < 0.5,
+        (width_of(cx, window, "plugin-ask") - width_of(cx, window, "program-row")).abs() < 0.5,
         "the ask and the search share the form column"
     );
     assert!((height_of(cx, window, "plugin-ask") - 32.).abs() < 0.5);

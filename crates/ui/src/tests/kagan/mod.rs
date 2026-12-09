@@ -74,7 +74,7 @@ pub(in crate::tests) use start::{choice_focused, press_key};
 pub(in crate::tests) use support::app_then;
 pub(in crate::tests) use support::setup_with;
 pub(in crate::tests) use support::{
-    click, click_within, count_repaints, git, grid_text, host_grid, host_then, input,
+    click, click_within, count_repaints, git, grid_text, host_grid, host_then, input, open_fold,
     open_panel_menu, pending, run_child, run_hidden_child, run_program, screen_text,
     scroll_form_to_end, set_preference, setup, show_panels, thread_record, thread_status,
     wait_for_output, wait_for_screen, wait_until,

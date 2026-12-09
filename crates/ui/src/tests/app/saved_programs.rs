@@ -4,7 +4,7 @@ use kg_domain::{Op, OpResult, Program, ProgramOp, ProgramSource};
 
 #[cfg(unix)]
 use super::picker::fixture_programs;
-use super::picker::start_in_plain_folder;
+use super::picker::{open_programs, start_in_plain_folder};
 #[cfg(unix)]
 use crate::tests::kagan::shown;
 #[cfg(unix)]
@@ -74,6 +74,7 @@ fn open_card_menu(cx: &mut TestAppContext, window: AnyWindowHandle, key: &str) {
 
 // Puts the picker's search on `text`, so the first match is the selected row.
 fn search(cx: &mut TestAppContext, window: AnyWindowHandle, text: &str) {
+    open_programs(cx, window);
     click(cx, window, "program-search");
     cx.simulate_input(window, text);
     cx.run_until_parked();
@@ -107,6 +108,7 @@ fn a_saved_program_is_listed_by_name_and_picking_it_starts_its_line(cx: &mut Tes
 fn a_custom_command_saved_under_a_name_is_listed_and_the_form_closes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
+    open_programs(cx, window);
     click(cx, window, "custom-command-toggle");
     wait_until(cx, |cx| shows(cx, window, "custom-program"));
     cx.simulate_input(window, "gemini");
@@ -164,6 +166,7 @@ fn two_names_sharing_a_line_each_pin_rename_and_delete_their_own_row(cx: &mut Te
 fn a_save_without_a_program_points_at_the_program_field(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
+    open_programs(cx, window);
     click(cx, window, "custom-command-toggle");
     wait_until(cx, |cx| shows(cx, window, "custom-program"));
     click(cx, window, "custom-name");
@@ -182,6 +185,7 @@ fn a_save_without_a_program_points_at_the_program_field(cx: &mut TestAppContext)
 fn a_refused_save_says_why_and_the_notice_clears_when_the_name_changes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
+    open_programs(cx, window);
     click(cx, window, "custom-command-toggle");
     wait_until(cx, |cx| shows(cx, window, "custom-program"));
     cx.simulate_input(window, "codex");
@@ -201,6 +205,7 @@ fn a_refused_save_says_why_and_the_notice_clears_when_the_name_changes(cx: &mut 
 fn the_save_chord_saves_the_custom_command_under_its_name(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
+    open_programs(cx, window);
     click(cx, window, "custom-command-toggle");
     wait_until(cx, |cx| shows(cx, window, "custom-program"));
     cx.simulate_input(window, "gemini");
@@ -288,17 +293,18 @@ fn enter_in_the_rename_box_renames_once_and_leaves_no_error(cx: &mut TestAppCont
 
 #[gpui_kit::test]
 fn pinning_keeps_the_selected_row_in_place(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
+    let (kagan, window, data) = open(cx);
     save(cx, "Alpha", "codex --alpha");
     save(cx, "Mid", "codex --mid");
     save(cx, "Zulu", "codex --zulu");
     start_in_plain_folder(cx, window, data.path());
     search(cx, window, "codex");
+    focus_grid(cx, window, &kagan);
     for _ in 0..10 {
         if label(cx, window, &row_id("Zulu")).contains("selected") {
             break;
         }
-        cx.simulate_keystrokes(window, "down");
+        cx.simulate_keystrokes(window, "right");
     }
     assert!(label(cx, window, &row_id("Zulu")).contains("selected"));
 
@@ -322,7 +328,8 @@ fn a_reopened_picker_starts_with_an_empty_search(cx: &mut TestAppContext) {
         value_of(cx, window, "program-search").as_deref() == Some("zulu")
     });
     click(cx, window, &format!("project-new-{}", project.0));
-    wait_until(cx, |cx| shows(cx, window, "program-list"));
+    wait_until(cx, |cx| shows(cx, window, "program-row"));
+    open_programs(cx, window);
     cx.run_until_parked();
     assert_eq!(
         value_of(cx, window, "program-search").unwrap_or_default(),

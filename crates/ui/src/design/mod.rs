@@ -45,6 +45,12 @@ pub(crate) use row::Row;
 pub(crate) use seal::{Glyph, Seal};
 pub(crate) use segmented::{Segment, Segmented};
 
+/// The brand's own colour: the ember a theme names, never the kit's `accent` role, which is the
+/// `raised` swatch.
+pub(crate) fn brand(cx: &gpui_kit::App) -> gpui_kit::Hsla {
+    token_color(palette_tokens(cx).accent)
+}
+
 /// A control's own label at body size, so a kit button never falls back to its 14 pt `text_sm`.
 pub(crate) fn control_label(
     text: impl Into<gpui_kit::SharedString>,

@@ -145,6 +145,7 @@ actions!(
         UseChatLink,
         RetryBranches,
         RetryPrograms,
+        ToggleStartFold,
         SelectCard,
         ToggleCustomCommand,
         CloseCustomCommand,

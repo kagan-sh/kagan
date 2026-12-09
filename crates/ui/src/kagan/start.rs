@@ -8,7 +8,7 @@ use kg_domain::{
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use super::{Kagan, Shown};
+use super::{Kagan, Shown, ToggleStartFold};
 
 pub(super) const NO_AGENT: &str =
     "No agent is installed, so kagan cannot start a thread. Install an agent, then try again.";
@@ -37,6 +37,14 @@ pub(super) enum ProjectIntent {
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Panel {
+    #[default]
+    Closed,
+    Open,
+}
+
+// The form's rest, folded into one sentence until the person asks for its controls.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Fold {
     #[default]
     Closed,
     Open,
@@ -133,6 +141,7 @@ pub(super) struct StartState {
     pick: BranchPick,
     intent: ProjectIntent,
     panel: Panel,
+    fold: Fold,
     // The thread's own name, typed first. Empty keeps the program's name.
     pub(super) title: Option<Entity<InputState>>,
     pub(super) title_watch: Option<Subscription>,
@@ -190,6 +199,7 @@ impl StartState {
         self.pick = BranchPick::Current;
         self.intent = ProjectIntent::Current;
         self.panel = Panel::Closed;
+        self.fold = Fold::Closed;
         self.prompt = None;
         self.clear_ask();
         self.branch_query = None;
@@ -324,6 +334,7 @@ async fn follow_prompt(id: ThreadId, text: String, cx: &mut AsyncApp) -> bool {
 
 mod branches;
 mod build;
+mod fold;
 pub(crate) mod folder;
 mod menu;
 mod render;
@@ -434,6 +445,19 @@ impl Kagan {
                 self.start.ask_title.as_deref().unwrap_or("New thread")
             ),
         }
+    }
+
+    pub(super) fn toggle_start_fold(
+        &mut self,
+        _: &ToggleStartFold,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.start.fold = match self.start.fold {
+            Fold::Open => Fold::Closed,
+            Fold::Closed => Fold::Open,
+        };
+        cx.notify();
     }
 
     pub(super) fn remember_worktree_root(&mut self, cx: &App) {

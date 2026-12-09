@@ -463,3 +463,12 @@ pub(in crate::tests) fn scroll_form_to_end(cx: &mut TestAppContext, window: AnyW
     .unwrap();
     cx.run_until_parked();
 }
+
+// The form's rest is folded: the door opens the controls the one sentence stands for.
+pub(in crate::tests) fn open_fold(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    if !shows(cx, window, "folder-segments") {
+        scroll_form_to_end(cx, window);
+        click(cx, window, "start-change");
+        wait_until(cx, |cx| shows(cx, window, "folder-segments"));
+    }
+}

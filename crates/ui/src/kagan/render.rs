@@ -289,6 +289,7 @@ impl Render for Kagan {
             .on_action(cx.listener(Self::use_worktree_folder))
             .on_action(cx.listener(Self::retry_branches_action))
             .on_action(cx.listener(Self::retry_programs))
+            .on_action(cx.listener(Self::toggle_start_fold))
             .on_action(cx.listener(Self::toggle_custom_command))
             .on_action(cx.listener(Self::pin_saved_program))
             .on_action(cx.listener(Self::rename_saved_program))
@@ -426,7 +427,7 @@ impl Kagan {
             };
         let width = super::start::form_width(centre, cx);
         self.picker.update(cx, |picker, cx| {
-            if picker.set_form_width(width) {
+            if picker.set_form_width(width, crate::theme::space(crate::theme::SpaceStep::Sm, cx)) {
                 cx.notify();
             }
         });
