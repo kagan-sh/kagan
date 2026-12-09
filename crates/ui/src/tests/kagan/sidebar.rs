@@ -3,11 +3,10 @@ use crate::kagan::screen_read;
 
 use gpui_kit::{AppContext as _, TestAppContext};
 use kg_core::Workspace;
-use kg_domain::{InteractionOption, Op, ProgramOp, ProjectId, ProjectOp, ThreadOp};
+use kg_domain::{InteractionOption, Op, ProjectId, ThreadOp};
 
 use crate::kagan::{ArchiveThread, FocusSidebar, TogglePinned, ToggleSidebar};
 
-use super::terminal::shell;
 use super::{
     click, focused_of, label, open, pending, press_key, run_shell, selected_of, show_panels, shows,
     thread_record, wait_until,
@@ -32,33 +31,24 @@ fn the_restore_shortcut_brings_an_archived_thread_back(cx: &mut TestAppContext) 
 fn the_sidebar_selects_a_project_and_opens_a_thread_from_the_keyboard(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
-    // No agent is installed here, so the project's program is the shell, saved by name.
-    for op in [
-        Op::Program(ProgramOp::Save {
-            name: "Shell here".into(),
-            line: shell().into(),
-        }),
-        Op::Project(ProjectOp::SetProgram {
-            id: ProjectId("prj_kagan".into()),
-            program: Some(shell().into()),
-        }),
-    ] {
-        let task = cx.update(|cx| Workspace::dispatch(op, cx));
-        cx.foreground_executor().block_test(task).unwrap();
-    }
-    cx.run_until_parked();
 
     cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     cx.run_until_parked();
     assert_eq!(focused_of(cx, window, "project-prj_kagan"), Some(true));
+    // C23: Enter on a project opens its New thread form and starts nothing.
     cx.simulate_keystrokes(window, "enter");
-    wait_until(cx, |cx| {
-        let records = cx.update(|cx| Workspace::global(cx).read(cx).thread_records(cx));
-        records
-            .iter()
-            .any(|t| t.project_id.0 == "prj_kagan" && t.id != id)
-    });
-    assert_eq!(selected_of(cx, window, "project-prj_kagan"), Some(false));
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|cx| screen_read::start_project(kagan.read(cx))),
+        Some(ProjectId("prj_kagan".into()))
+    );
+    assert!(shows(cx, window, "start-prompt"));
+    let records = cx.update(|cx| Workspace::global(cx).read(cx).thread_records(cx));
+    assert!(
+        records.iter().all(|thread| thread.id == id),
+        "Enter started a thread"
+    );
+    assert_eq!(selected_of(cx, window, "project-prj_kagan"), Some(true));
 
     crate::tests::sidebar::layout::focus_row(cx, window, &format!("thread-{}", id.0));
     press_key(cx, window, "enter");

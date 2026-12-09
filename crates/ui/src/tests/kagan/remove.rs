@@ -152,6 +152,72 @@ pub(in crate::tests) fn right_click(cx: &mut TestAppContext, window: AnyWindowHa
     .unwrap();
 }
 
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_retried_remove_clears_the_refusal_before_it_asks(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let folder = data.path().join("busy-project");
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    let row = format!("project-{}", project.id);
+    wait_until(cx, |cx| shows(cx, window, &row));
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    scroll_form_to_end(cx, window);
+    set_program(cx, window, &kagan, shell());
+    click(cx, window, "start");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+    let thread = shown(cx, &kagan).unwrap();
+
+    // The first attempt runs into the running program and refuses in the page's banner.
+    right_click(cx, window, &row);
+    wait_until(cx, |cx| shows(cx, window, "project-remove"));
+    click(cx, window, "project-remove");
+    wait_until(cx, |cx| shows(cx, window, "note"));
+    assert!(label(cx, window, "note").contains("Stop the programs"));
+    assert_eq!(approvals_waiting(cx), 0, "the refusal never asks");
+
+    // The program ends on its own, with no UI op, so the refusal's banner is still up (Q10-8).
+    let stopped = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(kg_domain::ThreadOp::Stop { id: thread.clone() }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(stopped).unwrap();
+    wait_until(cx, |cx| {
+        thread_record(cx, &thread).status == ThreadStatus::Idle
+    });
+    assert!(shows(cx, window, "note"), "the refusal left by itself");
+
+    // Removing again asks; the old banner must not stand under the question.
+    right_click(cx, window, &row);
+    wait_until(cx, |cx| shows(cx, window, "project-remove"));
+    click(cx, window, "project-remove");
+    wait_until(cx, |cx| approvals_waiting(cx) == 1);
+    assert!(
+        !shows(cx, window, "note"),
+        "the old refusal stayed under the retry's question"
+    );
+    answer(cx, "decline");
+}
+
+// Answers the one question waiting for the person, with the option id that reply names.
+#[cfg(unix)]
+fn answer(cx: &mut TestAppContext, option: &str) {
+    let approval = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .approvals()
+            .next()
+            .expect("a question waits")
+            .id
+            .clone()
+    });
+    let answered = cx.update(|cx| Workspace::answer_standalone(approval, option.into(), cx));
+    cx.foreground_executor().block_test(answered).unwrap();
+    cx.run_until_parked();
+}
+
 #[gpui_kit::test]
 fn project_menu_asks_and_removal_updates_the_sidebar(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);

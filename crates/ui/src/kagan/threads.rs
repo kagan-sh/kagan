@@ -379,6 +379,12 @@ impl Kagan {
     }
 
     pub(super) fn move_thread(&self, id: &ThreadId, project: ProjectId, cx: &mut Context<Self>) {
+        let from = {
+            let projects = &self.sidebar.read(cx).listing.projects;
+            let suffixes = super::sidebar::parent_suffixes(projects);
+            self.record(id, cx)
+                .map(|thread| super::sidebar::project_name(projects, &suffixes, &thread.project_id))
+        };
         let op = ThreadOp::Move {
             id: id.clone(),
             project_id: project,
@@ -387,10 +393,18 @@ impl Kagan {
         self.run_then(
             Op::Thread(op),
             cx,
-            |this, result, window, cx| match result {
+            move |this, result, window, cx| match result {
                 Ok(_) => {
                     this.note = None;
                     this.refresh(window, cx);
+                    // The move re-files the thread; its folder and its branch stay where it was made.
+                    // The toast is 320 points wide, so it says the one fact the screen cannot.
+                    if let Some(from) = from {
+                        this.show_toast(
+                            Toast::said(format!("Folder and branch stay in {from}.")),
+                            cx,
+                        );
+                    }
                 }
                 Err(error) => this.finish(Err(error), "move the thread", window, cx),
             },

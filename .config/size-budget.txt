@@ -2,7 +2,7 @@
 # This branch: main is 82678 lines (after #142), and the merged count is 82692 (+14). The ceiling is that count.
 # Cost: +14 product lines, all in crates/ui/src/kagan/quit.rs: the window-closed hook and its policy check.
 target 35000
-ceiling 125410
+ceiling 125418
 # The browser QA fixes add 88 lines on top of main (81383, after #135): the held-thread tab, the hide calls, the page inset, the toolbar and the test-only shown record. The ceiling is set to the merged count.
 # Cost: this branch adds 28 product lines on top of main (81471), for the CLI and Windows fixes. The merged count is 81499, and the ceiling is set to it.
 # Cost: the Windows update waiter adds 89 product lines on top of main (82692, after #143): one waiter for both Windows install paths, and the tests that run replace and relaunch off Windows. The ceiling is set to the merged count.
@@ -29,7 +29,7 @@ ceiling 125410
 # Cost: the almanac lane replaces the automations form with the sentence and its page: product Rust went from the release's 117332 to 119174 (+1842), tests not counted. It deletes the form (837 lines) and the old row (367) and adds the list of sentence rows, the one-automation page (crumb, editable title, the sentence and its brackets, the engraved text, the link and options, the run timeline and `All runs`), the draft that creates and edits one, `design::Diamond` with the three bundled marks and the gallery's section, and the page's store. `crates/ui/src/kagan/design.rs` is listed at 1200 for the Diamonds section. 413 records it.
 # Cost: the forms lane adds 697 product lines on top of the merged 115856 (116553): design::Field, SearchField, InlineForm and Segmented with the start form, the program lines, the settings search and the agent rules box moved onto them, the version line that waits for the probe, Show all under six cards, the Runs in caption while loading, the Start reason, the wrapping 72-point theme grid with its doors on the title line and one Notice for a broken file, the settings heading and the content that follows the highlight, the search Escape that clears wherever focus is, and the rules Save that waits. `crates/ui/src/kagan/design.rs` is listed at 1160 and `crates/ui/src/theme/catalog.rs` at 777. 408 records it.
 
-ceiling 125410
+ceiling 125418
 # Cost: product Rust went from main's 123264 to 123415 (+151), tests not counted: the page header draws Panels, Stop and the thread menu at rest in muted ink and insets itself past the window's buttons when the list is hidden, the drag band takes the header's height, a terminal thread's Stop is named for its program, the project name is capped so the title keeps its room, the Panels door counts waiting questions and is the last control of a header row drawn on every page, disabled with its reason where there is nothing to open, and the thread menu's move and notification rows are one reported list with their group titles cut to the menu's width; `crates/ui/src/kagan/shown.rs` is listed at 864 for the menu it now names in one list. D-ux-header records it.
 # Cost: the drawer lane adds 54 product lines on top of the merged 123264 (123318): the question's
 # column on a page, the thread-only drawer gate and tabs, the quieter gate count, the tab click
@@ -42,6 +42,7 @@ ceiling 125410
 # Cost: the panelsdoor lane adds 5 product lines on top of the merged 123469 (123474): the door's own key context and the keys that open and close it, the drawer's door drawn in its tab row, and the header title taking its own width so its project follows it.
 # Cost: the panelsdoor fix round adds 1 product line on top of 123474 (123475): the title wrapper takes the row while its rename field is open, and the project stops shrinking at its cap.
 # Cost: the calmstart lane's calm new-thread form: product Rust went from main's 123264 to 123939 (+675), tests not counted: the centred 560-point column, its ringed mark and serif heading, the quiet name field, the program seals under their AGENT caption with their opener and searchable card, its rows, the one sentence with its fold, the branch card, the foot without a bar, the Tab reveal, the drawer inset and its scrim rule, the fading thumb, the fixed sizes it names, and one `expect` for the width-to-seal-count cast; the card grid, the program count and `Show all` leave with it; the review round anchors the card to the column, keeps its rows 28 high, restores the fold's door for `Run as`, and takes the saved seal's menu off its circle. D-calmstart records it.
+
 
 
 # Cost: product Rust went from the merged 115530 to 115653 (+123): one settled tool status with its event, the store's open turn with the time it was last seen, the close of the turn a quit left open with one notice for its parent, and the thread clock that follows its log, with the tell's derive one line more. Decision 401 records it.
@@ -71,6 +72,8 @@ ceiling 125410
 # Cost: product Rust went from main's 108403 to 108420 (+17): a message's time and Copy overlay the row so they take no height, and one guard moves a chat group's end. `crates/ui/src/kagan/chat/part.rs` is listed at 858. Decision 367 records it.
 # Cost: the merged tree is 108714 product lines, 158 above main's 108556: this round adds the confirm footer's focus ring drawn two points inside its fill, and the rest are the lane's earlier rounds. Decision 370 records it.
 allow_expect 15
+# Cost: the calm form's seal grid reads its row's own pitch, so one `#[expect]` names the two casts a form width in points needs (`picker.rs`); `allow_expect` is 15 on the merged 125418.
+# Cost: the threadops lane fixes six QA findings: Enter on a project opens the form, the foot's quiet line is the log's anchor at rest, Custom command… sits above the program menu's fold, a new automation writes its next run under the timeline, a move says where the folder and branch stay, and a retried Remove clears the old refusal. Product Rust went from main's 123264 to 123274 (+10), with `crates/ui/src/kagan/threads.rs` listed at 665. D-ux-threadops records it.
 # Cost: the inline prototype loads on WebView2 too: the policy compares against the data URL WebView2 names the document by, so the frame is no longer cancelled there. 10 product lines on the merged 115808 (115818). `crates/ui/src/kagan/chat/prototype.rs` is listed at 632. D-winproto records it.
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/kagan/sidebar/list.rs 601
@@ -83,7 +86,7 @@ crates/ui/src/kagan/chat/body.rs 751
 crates/ui/src/kagan/chat/attach.rs 877
 crates/ui/src/kagan/chat/mode.rs 713
 crates/ui/src/kagan/chat/prototype.rs 632
-crates/ui/src/kagan/threads.rs 651
+crates/ui/src/kagan/threads.rs 665
 crates/kg/src/socket.rs 665
 crates/plugins/src/authoring/manifest/mod.rs 603
 crates/core/src/environment/mod.rs 607
