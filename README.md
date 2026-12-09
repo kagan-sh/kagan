@@ -18,7 +18,7 @@
 An agentic IDE for Claude Code, Codex, or any agent. Your agent writes the plugins. You approve them.
 
 <p align="center">
-  <img src="assets/readme/window.svg" alt="The kagan window. A chat thread fixes a test in its own worktree. Then New plugin asks an agent for a kanban board, kagan shows what the plugin can do, and after Install a Kanban tool is on the rail." width="1000" />
+  <img src="assets/readme/window.svg" alt="The kagan window: a thread list on the night sky, one lifted page for the work, and the panels drawer. A chat thread fixes a test in its own worktree, with the change in the drawer. Then New plugin asks an agent for a kanban board, kagan shows what the plugin can do, and after Install the plugin's icon joins the foot of the list and the board opens." width="1000" />
 </p>
 
 A thread runs one program, in a terminal or as a chat. For a git repository, the thread works in its own worktree, so your project folder does not change. The program runs with your permissions.

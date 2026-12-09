@@ -1,6 +1,6 @@
 # Threads
 
-A thread is one program in one folder, shown as a terminal in the center of the window. The program can be an agent, a shell, or any other command. In a git repository the default folder is a new worktree, so the project folder you added does not change.
+A thread is one program in one folder, shown as a chat or a terminal on the page. The program can be an agent, a shell, or any other command. In a git repository the default folder is a new worktree, so the project folder you added does not change.
 
 ## Start a thread
 
@@ -76,7 +76,7 @@ If a very large screen does not fit, the thread keeps less of it and tells you.
 
 ## Archive and delete
 
-**Archive** takes a thread off the sidebar at once and keeps its history. The program stops after 10 seconds, and the row is already gone: the stop, the agent's files and a worktree's removal happen after the click. Unarchive in those 10 seconds cancels the stop. Open **Archived** and click **Restore** to bring it back.
+**Archive** takes a thread off the list at once and keeps its history. The program stops after 10 seconds, and the row is already gone: the stop, the agent's files and a worktree's removal happen after the click. Unarchive in those 10 seconds cancels the stop. Open **Archived** and click **Restore** to bring it back.
 
 When a thread has child threads nested under it, the window asks first with one line, `Also archives N child threads.`, before anything happens, and Archive takes them with it. **Archive** is the default, Escape cancels, and **Don’t ask again** saves the choice; the **Ask before archiving** switch in Settings turns it back on. `kg thread archive` never asks.
 
@@ -114,7 +114,7 @@ kagan keeps a Personal folder until you delete its thread. kagan never removes a
 
 When a thread needs you and is not on screen, kagan can show a system notification with the thread title. Settings → General → Notifications picks which events post: **All**, **Only when it asks me**, or **Off**. Or run `kg preference set notify all|asks|off`.
 
-One thread can differ. Open the thread's menu (title bar or sidebar row), choose **Notifications**, then **Default**, **All**, **Only when it asks me**, or **Muted**. Muted threads show a small muted mark beside the title and in the sidebar. `kg thread notify <id> default|all|asks|muted` does the same.
+One thread can differ. Open the thread's menu (the page header or the list row), choose **Notifications**, then **Default**, **All**, **Only when it asks me**, or **Muted**. Muted threads show a small muted mark beside the title and in the list. `kg thread notify <id> default|all|asks|muted` does the same.
 
 Opening a thread clears its notification. `kg notify test` sends one test notification.
 
