@@ -25,65 +25,84 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
-        let sentence = self.start_sentence(kind, cx);
+        let (before, strong) = self.start_sentence(kind, cx);
+        let sentence = match &strong {
+            Some(strong) => format!("{before} {strong}"),
+            None => before.clone(),
+        };
         let choosable = self.fold_choosable(kind);
         let tip = self.start.reuse.as_ref().map(|reuse| reuse.shown.clone());
         h_flex()
             .id("start-summary-row")
             .w_full()
+            .min_w_0()
             .items_center()
-            .gap(px(space(SpaceStep::Sm, cx)))
+            .justify_center()
+            .gap(px(space(SpaceStep::Lg, cx)))
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child(
-                        div()
-                            .id("start-summary")
-                            .ui_container()
-                            .type_body(cx)
-                            .text_color(muted)
-                            .aria_label(sentence.clone())
-                            .when_some(tip, |line, tip| {
-                                line.tooltip(move |window, cx| {
-                                    gpui_kit::component::tooltip::Tooltip::new(tip.clone())
-                                        .build(window, cx)
-                                })
+                div().min_w_0().whitespace_nowrap().text_ellipsis().child(
+                    div()
+                        .id("start-summary")
+                        .ui_container()
+                        .type_body(cx)
+                        .text_color(muted)
+                        .aria_label(sentence)
+                        .when_some(tip, |line, tip| {
+                            line.tooltip(move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                    .build(window, cx)
                             })
-                            .child(sentence),
-                    ),
+                        })
+                        .child(
+                            h_flex()
+                                .min_w_0()
+                                .items_baseline()
+                                .whitespace_nowrap()
+                                .child(div().flex_shrink_0().child(before))
+                                .children(strong.map(|strong| {
+                                    div()
+                                        .min_w_0()
+                                        .text_ellipsis()
+                                        .ml(px(space(SpaceStep::Xs, cx)))
+                                        .text_color(cx.theme().foreground)
+                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                        .child(strong)
+                                })),
+                        ),
+                ),
             )
             .children(choosable.then(|| self.change_control(window, cx)))
             .into_any_element()
     }
 
-    // The sentence's words: how the program answers, and where it writes.
-    fn start_sentence(&self, kind: Option<ProjectKind>, cx: &App) -> String {
+    // The sentence's words: how the program answers, and where it writes, with the branch the run
+    // starts from read in ink.
+    fn start_sentence(&self, kind: Option<ProjectKind>, cx: &App) -> (String, Option<String>) {
         let mode = match self.picker.read(cx).command(cx) {
             Ok(program) if self.start.link(&program) == kg_domain::Link::Acp => "Chat",
             _ => "Terminal",
         };
-        format!("{mode} · {}", self.start_place(kind))
+        let (place, strong) = self.start_place(kind);
+        (format!("{mode} · {place}"), strong)
     }
 
-    fn start_place(&self, kind: Option<ProjectKind>) -> String {
+    fn start_place(&self, kind: Option<ProjectKind>) -> (String, Option<String>) {
         if let Some(reuse) = &self.start.reuse {
-            return format!("runs in {}", reuse.name);
+            return (format!("runs in {}", reuse.name), None);
         }
         if kind == Some(ProjectKind::Personal) {
-            return "your Personal folder".to_owned();
+            return ("your Personal folder".to_owned(), None);
         }
         let Branches::Loaded(branches) = &self.start.branches else {
-            return match &self.start.branches {
-                Branches::Loading => "checking the folder…".to_owned(),
-                Branches::Failed(_) => "the folder could not be read".to_owned(),
+            let place = match &self.start.branches {
+                Branches::Loading => "checking the folder…",
+                Branches::Failed(_) => "the folder could not be read",
                 Branches::Loaded(_) => unreachable!("just matched"),
             };
+            return (place.to_owned(), None);
         };
         if branches.head.is_none() {
-            return "project folder".to_owned();
+            return ("project folder".to_owned(), None);
         }
         match self.chosen_folder() {
             Some(StartFolder::Worktree) => {
@@ -91,12 +110,15 @@ impl Kagan {
                     BranchPick::Current => base_label(branches),
                     BranchPick::Named(name) | BranchPick::NewFrom(name) => name.clone(),
                 };
-                format!("new worktree from {base}")
+                ("new worktree from".to_owned(), Some(base))
             }
             _ => match &self.start.pick {
-                BranchPick::Current => "project folder".to_owned(),
-                BranchPick::Named(name) => format!("project folder, {name}"),
-                BranchPick::NewFrom(base) => format!("project folder, new branch from {base}"),
+                BranchPick::Current => ("project folder".to_owned(), None),
+                BranchPick::Named(name) => ("project folder,".to_owned(), Some(name.clone())),
+                BranchPick::NewFrom(base) => (
+                    "project folder, new branch from".to_owned(),
+                    Some(base.clone()),
+                ),
             },
         }
     }
@@ -124,9 +146,15 @@ impl Kagan {
                 Button::new("start-change-button")
                     .ghost()
                     .h(px(fixed::ICON_SLOT))
-                    .px(px(space(SpaceStep::Sm, cx)))
+                    .px_0()
                     .track_focus(&focus)
-                    .child(div().type_body(cx).child(label))
+                    .child(
+                        div()
+                            .type_body(cx)
+                            .text_color(cx.theme().foreground)
+                            .underline()
+                            .child(label),
+                    )
                     .on_click(dispatch(ToggleStartFold)),
             ))
             .into_any_element()
@@ -143,6 +171,9 @@ impl Kagan {
             v_flex()
                 .w_full()
                 .gap(px(space(SpaceStep::Xl, cx)))
+                .pt(px(space(SpaceStep::Lg, cx)))
+                .border_t_1()
+                .border_color(cx.theme().border)
                 .children(self.run_as(window, cx))
                 .children(kind.and_then(|kind| self.folder_controls(kind, window, cx)))
                 .into_any_element()
@@ -178,22 +209,32 @@ impl Kagan {
             .render(window, cx);
         Some(
             v_flex()
+                .w_full()
                 .gap(px(space(SpaceStep::Sm, cx)))
                 .child(
-                    div()
-                        .id("run-as-caption")
-                        .ui_container()
-                        .type_caption(cx)
-                        .text_color(cx.theme().muted_foreground)
-                        .aria_label("Run as")
-                        .child("Run as"),
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .gap(px(space(SpaceStep::Md, cx)))
+                        .child(
+                            div()
+                                .id("run-as-caption")
+                                .ui_container()
+                                .w(px(crate::design::FORM_LABEL))
+                                .flex_shrink_0()
+                                .type_caption(cx)
+                                .text_color(cx.theme().muted_foreground)
+                                .aria_label("Run as")
+                                .child("Run as"),
+                        )
+                        .child(div().flex_1().min_w_0().child(group)),
                 )
-                .child(group)
-                // The footer already says where the first message goes; this note would only cost
+                // The foot already says where the first message goes; this note would only cost
                 // the folder below it room.
                 .children((chat && self.start.ask.is_none()).then(|| {
                     div()
                         .id("run-as-chat-note")
+                        .pl(px(crate::design::FORM_LABEL + space(SpaceStep::Md, cx)))
                         .type_caption(cx)
                         .text_color(cx.theme().muted_foreground)
                         .child("This agent answers in the thread’s transcript. You type prompts here; there is no terminal.")

@@ -42,7 +42,7 @@ crates/ui/src/kagan/layout.rs: 3
 crates/ui/src/kagan/mod.rs: 1
 crates/ui/src/kagan/needs.rs: 2
 crates/ui/src/kagan/picker.rs: 2
-crates/ui/src/kagan/picker/render.rs: 8
+crates/ui/src/kagan/picker/render.rs: 7
 crates/ui/src/kagan/plugin_actions.rs: 1
 crates/ui/src/kagan/preview/render.rs: 10
 crates/ui/src/kagan/replace.rs: 1
@@ -75,8 +75,8 @@ crates/ui/src/kagan/sidebar/order.rs: 2
 crates/ui/src/kagan/sidebar/rows.rs: 1
 crates/ui/src/kagan/skills/detail.rs: 1
 crates/ui/src/kagan/start/build.rs: 2
-crates/ui/src/kagan/start/folder.rs: 2
-crates/ui/src/kagan/start/menu.rs: 6
+crates/ui/src/kagan/start/folder.rs: 1
+crates/ui/src/kagan/start/menu.rs: 5
 crates/ui/src/kagan/start/render.rs: 6
 crates/ui/src/kagan/start/setup.rs: 8
 crates/ui/src/kagan/tabs.rs: 1

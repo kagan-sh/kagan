@@ -146,6 +146,8 @@ actions!(
         RetryBranches,
         RetryPrograms,
         ToggleStartFold,
+        StartNextField,
+        StartPreviousField,
         SelectCard,
         ToggleCustomCommand,
         CloseCustomCommand,

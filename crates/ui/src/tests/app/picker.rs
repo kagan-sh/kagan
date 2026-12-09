@@ -234,17 +234,24 @@ fn a_click_selects_a_card_and_start_starts_that_one(cx: &mut TestAppContext) {
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn a_click_on_the_selected_card_starts_nothing_and_enter_starts_it(cx: &mut TestAppContext) {
+fn a_click_and_enter_pick_the_seal_and_only_start_starts_it(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["aider"]);
     let project = start_in_plain_folder(cx, window, data.path());
     click(cx, window, "program-aider");
     assert!(
         shown(cx, &kagan).is_none(),
-        "a click on the selected card starts nothing"
+        "a click on the selected seal starts nothing"
     );
     assert!(threads_in(cx, &project).is_empty());
     cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert!(
+        shown(cx, &kagan).is_none(),
+        "Enter picks the seal and starts nothing"
+    );
+    assert_eq!(label(cx, window, "program-aider"), "Aider, selected");
+    click(cx, window, "start");
     wait_until(cx, |cx| shown(cx, &kagan).is_some());
     let started = shown(cx, &kagan).unwrap();
     assert_eq!(thread_record(cx, &started).provider, "aider");
@@ -252,7 +259,7 @@ fn a_click_on_the_selected_card_starts_nothing_and_enter_starts_it(cx: &mut Test
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn a_double_click_on_another_card_selects_it_and_enter_starts_it(cx: &mut TestAppContext) {
+fn a_double_click_on_another_seal_selects_it_and_enter_keeps_it(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex", "gemini"]);
     let project = start_in_plain_folder(cx, window, data.path());
@@ -262,9 +269,16 @@ fn a_double_click_on_another_card_selects_it_and_enter_starts_it(cx: &mut TestAp
     assert!(threads_in(cx, &project).is_empty());
     assert!(
         shown(cx, &kagan).is_none(),
-        "a double click on a card selects it again and starts nothing"
+        "a double click on a seal selects it again and starts nothing"
     );
     cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert!(
+        shown(cx, &kagan).is_none(),
+        "Enter picks the seal and starts nothing"
+    );
+    assert_eq!(label(cx, window, "program-gemini"), "Gemini CLI, selected");
+    click(cx, window, "start");
     wait_until(cx, |cx| shown(cx, &kagan).is_some());
     let started = shown(cx, &kagan).unwrap();
     assert_eq!(thread_record(cx, &started).provider, "gemini");
@@ -475,16 +489,22 @@ fn a_known_agent_row_shows_its_version_and_a_shell_row_shows_its_command(cx: &mu
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn the_start_title_stays_put_when_the_custom_command_opens(cx: &mut TestAppContext) {
+fn the_start_title_keeps_its_spine_when_the_custom_command_opens(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let _bin = fixture_programs(cx, data.path(), &["codex"]);
     start_in_plain_folder(cx, window, data.path());
-    let (_, closed_y, _, _) = bounds(cx, window, "start-prompt").unwrap();
+    let (closed_x, _, closed_width, _) = bounds(cx, window, "start-prompt").unwrap();
     open_programs(cx, window);
     click(cx, window, "custom-command-toggle");
     wait_until(cx, |cx| shows(cx, window, "custom-program"));
-    let (_, open_y, _, _) = bounds(cx, window, "start-prompt").unwrap();
-    assert_close(open_y, closed_y, "the title");
+    let (open_x, _, open_width, _) = bounds(cx, window, "start-prompt").unwrap();
+    // The page centres its column, so a taller form re-centres it; the heading keeps its own
+    // spine and width, and the name field follows the same edge.
+    assert_close(open_x, closed_x, "the heading's left edge");
+    assert_close(open_width, closed_width, "the heading's width");
+    let (field_x, _, field_width, _) = bounds(cx, window, "start-title").unwrap();
+    assert_close(field_x, open_x, "the field's left edge");
+    assert_close(field_width, open_width, "the field's width");
 }
 
 #[cfg(unix)]
@@ -792,10 +812,12 @@ fn a_start_that_works_clears_an_earlier_start_error(cx: &mut TestAppContext) {
         cx.run_until_parked();
     };
     use_program(cx, "/nonexistent/kagan-missing-program");
+    scroll_form_to_end(cx, window);
     click(cx, window, "start");
     wait_until(cx, |cx| shows(cx, window, "note"));
     assert!(label(cx, window, "note").contains("Could not start the thread"));
     use_program(cx, "aider");
+    scroll_form_to_end(cx, window);
     click(cx, window, "start");
     wait_until(cx, |cx| !shows(cx, window, "note"));
 }
@@ -894,7 +916,7 @@ fn a_search_leaves_only_its_matching_cards_and_the_custom_button(cx: &mut TestAp
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn escape_closes_the_custom_command_and_enter_starts_exactly_one_thread(cx: &mut TestAppContext) {
+fn escape_closes_the_custom_command_and_start_starts_exactly_one_thread(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["aider"]);
     let project = start_in_plain_folder(cx, window, data.path());
@@ -906,7 +928,12 @@ fn escape_closes_the_custom_command_and_enter_starts_exactly_one_thread(cx: &mut
     assert!(!shows(cx, window, "custom-program"));
     assert_eq!(label(cx, window, "program-aider"), "Aider, selected");
     assert_eq!(command(cx, &kagan), Ok("aider".to_owned()));
+    // Enter picks and closes the list; Start is the one door that starts.
     cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "program-list"));
+    assert!(shown(cx, &kagan).is_none(), "Enter started a thread");
+    click(cx, window, "start");
     wait_until(cx, |cx| shown(cx, &kagan).is_some());
     assert_eq!(threads_in(cx, &project).len(), 1);
     let started = shown(cx, &kagan).unwrap();
@@ -1271,7 +1298,7 @@ fn retry_lists_the_programs_once_the_shell_is_back(cx: &mut TestAppContext) {
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn enter_in_the_search_starts_the_selected_program_not_the_custom_command(cx: &mut TestAppContext) {
+fn enter_in_the_search_picks_the_program_not_the_custom_command(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let _bin = fixture_programs(cx, data.path(), &["codex", "gemini"]);
     let project = start_in_plain_folder(cx, window, data.path());
@@ -1289,6 +1316,17 @@ fn enter_in_the_search_starts_the_selected_program_not_the_custom_command(cx: &m
         value_of(cx, window, "program-search") == Some("gem".into())
     });
     cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert!(
+        shown(cx, &kagan).is_none(),
+        "Enter in the search picks and starts nothing"
+    );
+    assert!(
+        !shows(cx, window, "program-list"),
+        "the list closes on a pick"
+    );
+    assert_eq!(command(cx, &kagan), Ok("gemini".to_owned()));
+    click(cx, window, "start");
     wait_until(cx, |cx| shown(cx, &kagan).is_some());
     assert_eq!(
         threads_in(cx, &project).len(),
@@ -1421,7 +1459,7 @@ fn a_row_past_its_seals_offers_the_rest(cx: &mut TestAppContext) {
         "the list folds: {folded_height} against {tall_height}"
     );
     assert!(
-        folded_height <= 60.,
+        folded_height <= 76.5,
         "the folded list is {folded_height} high"
     );
 }
@@ -1512,7 +1550,7 @@ fn the_custom_fields_sit_under_one_row_of_seals(cx: &mut TestAppContext) {
     );
     // One row of seals, then the entry and the fields, without scrolling past a full list.
     assert!(
-        folded_height <= 60.,
+        folded_height <= 76.5,
         "the folded list is {folded_height} high"
     );
     let (_, fields_y, _, _) = bounds(cx, window, "custom-program").expect("the program field");

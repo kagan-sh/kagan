@@ -19,8 +19,8 @@ use kg_domain::{Op, OpResult, ProjectId, ProjectKind, ProjectOp};
 use std::path::PathBuf;
 
 use super::{CONTROLS_CONTEXT, LeaveStart, START_CONTEXT, StartThread, project_kind};
-use crate::kagan::Kagan;
 use crate::kagan::controls::{CONTROL_HEIGHT, bound_strokes, hint, keys_text, reported};
+use crate::kagan::{Kagan, StartNextField, StartPreviousField};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -47,15 +47,6 @@ impl Kagan {
         let kind = project_kind(project, cx);
         let heading = self.start_heading(&name);
         let section = space(SpaceStep::Xl, cx);
-        // The ask starts a step higher: its field is the room the folder below it needs.
-        let top = space(
-            if self.start.has_ask() {
-                SpaceStep::Md
-            } else {
-                SpaceStep::Xl
-            },
-            cx,
-        );
         v_flex()
             .id("start-form")
             .size_full()
@@ -69,56 +60,71 @@ impl Kagan {
             .on_action(cx.listener(|this, _: &StartThread, window, cx| {
                 this.start_thread(window, cx);
             }))
+            .on_action(cx.listener(|this, _: &StartNextField, window, cx| {
+                this.start_next_field(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &StartPreviousField, window, cx| {
+                this.start_previous_field(window, cx);
+            }))
             .child(
-                v_flex().w_full().flex_1().min_h_0().items_center().child(
-                    v_flex()
-                        .w_full()
-                        .max_w(px(COLUMN_WIDTH))
-                        .h_full()
-                        .min_h_0()
-                        .pt(px(top))
-                        .px(px(section))
-                        .key_context(CONTROLS_CONTEXT)
-                        .child(
-                            div()
-                                .relative()
-                                .w_full()
-                                .flex_1()
-                                .min_h_0()
-                                .child(
-                                    // The mark, the heading and the form's few fields scroll as
-                                    // one page, and the actions sit at the column's foot.
-                                    v_flex()
-                                        .id("start-fields")
-                                        .ui_container()
-                                        .size_full()
-                                        .min_h_0()
-                                        .overflow_y_scroll()
-                                        .track_scroll(&self.start.scroll)
-                                        .child(
-                                            self.start_fields(&name, &heading, kind, window, cx),
-                                        ),
-                                )
-                                .child(
-                                    // In the column's 24-point padding, so no field's text
-                                    // passes under the bar.
-                                    div()
-                                        .id("start-fields-bar")
-                                        .ui_container()
-                                        .absolute()
-                                        .top_0()
-                                        .bottom_0()
-                                        .right(-Scrollbar::width())
-                                        .w(Scrollbar::width())
-                                        .child(
-                                            Scrollbar::vertical(&self.start.scroll)
-                                                .id("start-fields-bar-scroll")
-                                                .mode(ScrollbarMode::Always)
-                                                .viewport_from_layout(),
-                                        ),
-                                ),
-                        ),
-                ),
+                v_flex()
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .items_center()
+                    .when(self.drawer_inset() > 0., |page| {
+                        page.pr(px(self.drawer_inset()))
+                    })
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .max_w(px(COLUMN_WIDTH))
+                            .h_full()
+                            .min_h_0()
+                            .px(px(section))
+                            .key_context(CONTROLS_CONTEXT)
+                            .child(
+                                div()
+                                    .relative()
+                                    .w_full()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .child(
+                                        // The mark, the heading and the form's few fields scroll as
+                                        // one page, and the actions sit at the column's foot.
+                                        v_flex()
+                                            .id("start-fields")
+                                            .ui_container()
+                                            .size_full()
+                                            .min_h_0()
+                                            .overflow_y_scroll()
+                                            .track_scroll(&self.start.scroll)
+                                            .child(
+                                                self.start_fields(
+                                                    &name, &heading, kind, window, cx,
+                                                ),
+                                            ),
+                                    )
+                                    .child(
+                                        // In the column's 24-point padding, so no field's text
+                                        // passes under the bar.
+                                        div()
+                                            .id("start-fields-bar")
+                                            .ui_container()
+                                            .absolute()
+                                            .top_0()
+                                            .bottom_0()
+                                            .right(-Scrollbar::width())
+                                            .w(Scrollbar::width())
+                                            .child(
+                                                Scrollbar::vertical(&self.start.scroll)
+                                                    .id("start-fields-bar-scroll")
+                                                    .mode(ScrollbarMode::Scrolling)
+                                                    .viewport_from_layout(),
+                                            ),
+                                    ),
+                            ),
+                    ),
             )
             .into_any_element()
     }
@@ -176,9 +182,20 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let section = space(SpaceStep::Xl, cx);
+        let top = space(
+            if self.start.has_ask() {
+                SpaceStep::Md
+            } else {
+                SpaceStep::Xl
+            },
+            cx,
+        );
         v_flex()
             .flex_shrink_0()
+            .w_full()
+            .my_auto()
             .gap(px(section))
+            .pt(px(top))
             .pb(px(section))
             .child(self.start_head(name, heading, cx))
             .children((!self.start.has_ask()).then(|| self.title_field(window, cx)))

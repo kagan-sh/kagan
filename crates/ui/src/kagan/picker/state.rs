@@ -15,9 +15,9 @@ impl Picker {
         let name = cx.new(|cx| InputState::new(window, cx).placeholder("Name, to save it"));
         let mut subscriptions =
             vec![
-                cx.subscribe_in(&search, window, |this, _, event, _, cx| match event {
+                cx.subscribe_in(&search, window, |this, _, event, window, cx| match event {
                     InputEvent::Change => this.search_changed(cx),
-                    InputEvent::PressEnter { .. } => this.confirm(cx),
+                    InputEvent::PressEnter { .. } => this.pick_cursor(window, cx),
                     InputEvent::Focus | InputEvent::Blur => {}
                 }),
             ];
@@ -146,13 +146,13 @@ impl Picker {
         }));
     }
 
-    // Enter and the search's Enter start the selected program. A card's click selects it instead,
-    // so one click never starts a thread the person has not looked over.
-    pub(super) fn confirm(&mut self, cx: &mut Context<Self>) {
-        self.set_mode(Mode::Catalog, cx);
-        if self.command(cx).is_ok() {
-            cx.emit(Start);
-        }
+    // Enter picks the program under the keyboard, in the row or in the search, and closes the list:
+    // Start is the only door that starts a thread, so Enter never spends one by surprise.
+    pub(super) fn pick_cursor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let index = self.cards.search.cursor;
+        self.select(index, window, cx);
+        self.open = false;
+        window.focus(&self.grid, cx);
         cx.notify();
     }
 

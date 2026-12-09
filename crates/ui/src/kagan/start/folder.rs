@@ -1,4 +1,4 @@
-use crate::theme::TypeScale as _;
+use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::Button;
@@ -6,7 +6,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
-    div,
+    div, px,
 };
 use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
 
@@ -125,22 +125,45 @@ impl Kagan {
                 cx,
             )
         };
+        let label = |id: &'static str, name: &'static str, cx: &App| {
+            div()
+                .id(id)
+                .ui_container()
+                .w(px(crate::design::FORM_LABEL))
+                .flex_shrink_0()
+                .type_caption(cx)
+                .text_color(muted)
+                .aria_label(name)
+                .child(name)
+        };
+        let control = |child: AnyElement| div().flex_1().min_w_0().child(child);
         Some(
             v_flex()
-                .gap_2()
+                .w_full()
+                .gap(px(space(SpaceStep::Sm, cx)))
                 .items_start()
                 .child(
-                    div()
-                        .id("folder-caption")
-                        .ui_container()
-                        .type_caption(cx)
-                        .text_color(muted)
-                        .aria_label("Runs in")
-                        .child("Runs in"),
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .gap(px(space(SpaceStep::Md, cx)))
+                        .child(label("folder-caption", "Runs in", cx))
+                        .child(control(self.folder_toggles(chosen, window, cx))),
                 )
-                .child(self.folder_toggles(chosen, window, cx))
-                .child(self.branch_control(branches, cx))
-                .child(where_hint)
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .gap(px(space(SpaceStep::Md, cx)))
+                        .child(div().w(px(crate::design::FORM_LABEL)).flex_shrink_0())
+                        .child(control(self.branch_control(branches, window, cx))),
+                )
+                .child(
+                    div()
+                        .pl(px(crate::design::FORM_LABEL + space(SpaceStep::Md, cx)))
+                        .w_full()
+                        .child(where_hint),
+                )
                 .into_any_element(),
         )
     }

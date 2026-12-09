@@ -54,6 +54,8 @@ pub(crate) mod fixed {
     pub(crate) const BAR_GATE: f32 = 32.;
     /// A field or a button in a form.
     pub(crate) const FORM_CONTROL_HEIGHT: f32 = 32.;
+    /// The branch picker's own card, opened under its control.
+    pub(crate) const BRANCH_MENU: f32 = 340.;
     /// One 24-point control's slot at a row's end, such as its `…`.
     pub(crate) const ICON_SLOT: f32 = 24.;
     /// One state mark's slot in a row.
@@ -67,12 +69,12 @@ pub(crate) mod fixed {
     /// The welcome mark: the kg outline filled with engraved rings.
     pub(crate) const WELCOME_MARK: f32 = 160.;
     /// The start form's mark: the same ringed mark, smaller.
-    pub(crate) const FORM_MARK: f32 = 64.;
+    pub(crate) const FORM_MARK: f32 = 84.;
     /// A program's seal in the new-thread form: the circle, the mark inside it, and its cell.
-    pub(crate) const PROGRAM_SEAL: f32 = 36.;
+    pub(crate) const PROGRAM_SEAL: f32 = 48.;
     pub(crate) const PROGRAM_MARK: f32 = 20.;
-    pub(crate) const PROGRAM_CELL: f32 = 76.;
-    pub(crate) const PROGRAM_CELL_HEIGHT: f32 = 56.;
+    pub(crate) const PROGRAM_CELL: f32 = 72.;
+    pub(crate) const PROGRAM_CELL_HEIGHT: f32 = 72.;
     /// The brand mark's fade on a moment screen: the welcome and the start form.
     pub(crate) const MARK_FADE: f32 = 0.58;
     /// An empty column's one line, at its widest.

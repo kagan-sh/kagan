@@ -8,6 +8,7 @@ fn element(id: &'static str, x: f32, y: f32) -> ElementSnapshot {
     ElementSnapshot {
         role: None,
         path: vec![ElementId::from(id)],
+        focus: None,
         value: None,
         bounds,
         clipped: bounds,

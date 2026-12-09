@@ -111,7 +111,16 @@ impl RenderOnce for ProgramSeal {
                             .justify_center()
                             .rounded_full()
                             .when(self.selected, |seal| {
-                                seal.border_2().border_color(crate::design::brand(cx))
+                                seal.border_2()
+                                    .border_color(crate::design::brand(cx))
+                                    .shadow(vec![
+                                        gpui_kit::BoxShadow::new(
+                                            px(0.),
+                                            px(0.),
+                                            crate::design::brand(cx).opacity(0.14),
+                                        )
+                                        .spread_radius(px(4.)),
+                                    ])
                             })
                             .when(!self.selected, |seal| {
                                 seal.border_1().border_color(cx.theme().border)
@@ -181,26 +190,39 @@ fn more_seal(hidden: usize, window: &mut Window, cx: &mut Context<Picker>) -> An
             .child(format!("+{hidden}"))
             .into_any_element()
     };
-    reported(
-        "program-more",
-        Facts {
-            focus: Some(focus.clone()),
-            ..Facts::button(name.clone())
-        },
-        Button::new("program-more-button")
-            .ghost()
-            .rounded_full()
-            .border_1()
-            .border_color(cx.theme().border)
-            .h(px(PROGRAM_SEAL))
-            .w(px(PROGRAM_SEAL))
-            .p_0()
-            .track_focus(&focus)
-            .tooltip(name)
-            .child(face)
-            .on_click(cx.listener(|this, _, window, cx| this.toggle_list(window, cx))),
-    )
-    .into_any_element()
+    v_flex()
+        .w(px(PROGRAM_CELL))
+        .items_center()
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .child(reported(
+            "program-more",
+            Facts {
+                focus: Some(focus.clone()),
+                ..Facts::button(name.clone())
+            },
+            Button::new("program-more-button")
+                .ghost()
+                .rounded_full()
+                .border_1()
+                .border_color(cx.theme().border)
+                .h(px(PROGRAM_SEAL))
+                .w(px(PROGRAM_SEAL))
+                .p_0()
+                .track_focus(&focus)
+                .tooltip(name)
+                .child(face)
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_list(window, cx))),
+        ))
+        .child(
+            div()
+                .id("program-more-name")
+                .ui_container()
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .aria_label("More")
+                .child("More"),
+        )
+        .into_any_element()
 }
 
 // The search, and the door that closes the list back to its row.
@@ -332,7 +354,7 @@ impl Picker {
     // away, where it is wanted, instead of always on screen.
     fn row(&self, focused: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
-        let gap = space(SpaceStep::Sm, cx);
+        let gap = space(SpaceStep::Lg, cx);
         let picker: WeakEntity<Picker> = cx.weak_entity();
         let body: AnyElement = match &self.state {
             Programs::Failed(message) => programs_failed(message, muted, cx),
@@ -364,6 +386,7 @@ impl Picker {
                     })
                     .w_full()
                     .items_start()
+                    .justify_center()
                     .gap(px(gap));
                 for index in indexes {
                     let Some(program) = self.cards.search.matches.get(index) else {
@@ -428,7 +451,7 @@ impl Picker {
     }
 
     fn grid(&self, focused: bool, cx: &mut Context<Self>) -> AnyElement {
-        let gap = space(SpaceStep::Sm, cx);
+        let gap = space(SpaceStep::Lg, cx);
         let rows = self.rows();
         let rows_drawn = f32::from(u16::try_from(rows).unwrap_or(1));
         let height = rows_drawn * PROGRAM_CELL_HEIGHT + (rows_drawn - 1.) * gap;
@@ -474,7 +497,18 @@ impl Render for Picker {
         let focused = self.grid.is_focused(window);
         v_flex()
             .key_context(CONTEXT)
-            .gap_2()
+            .gap(px(space(SpaceStep::Md, cx)))
+            .child(
+                div()
+                    .id("program-caption")
+                    .w_full()
+                    .ui_container()
+                    .type_caption(cx)
+                    .font(gpui_kit::font(cx.theme().mono_font_family.clone()))
+                    .text_color(cx.theme().muted_foreground)
+                    .aria_label("Agent")
+                    .child("AGENT"),
+            )
             .on_action(cx.listener(|this, _: &CloseCustomCommand, window, cx| {
                 if this.mode == Mode::Custom {
                     this.close_custom(window, cx);
@@ -496,12 +530,12 @@ impl Render for Picker {
             }))
             .on_action(cx.listener(|this, _: &SelectLeft, _, cx| this.move_by(-1, cx)))
             .on_action(cx.listener(|this, _: &SelectRight, _, cx| this.move_by(1, cx)))
-            .on_action(cx.listener(|this, _: &Confirm, _, cx| {
-                // Only the seals have this context, so Enter here starts the selected program.
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                // Only the seals have this context, so Enter here picks the chosen program.
                 if this.mode == Mode::Custom {
                     return;
                 }
-                this.confirm(cx);
+                this.pick_cursor(window, cx);
             }))
             .child(if self.open {
                 self.list(focused, window, cx)
