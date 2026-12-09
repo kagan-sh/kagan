@@ -16,8 +16,8 @@ use crate::tests::kagan::repo_thread;
 #[cfg(unix)]
 use crate::tests::kagan::show_panels;
 use crate::tests::kagan::{
-    chord, click, label, open_with_plugins_then, pending, plugin_log, present, run_shell, shows,
-    wait_until,
+    chord, click, label, open_settings, open_with_plugins_then, pending, plugin_log, present,
+    run_shell, shows, wait_until,
 };
 
 const SWAP: &str = "dev.test.swap";
@@ -408,8 +408,9 @@ fn a_sidebar_plugin_draws_only_the_list_and_the_host_keeps_questions(cx: &mut Te
     choose(cx, Slot::Threads, SWAP);
     wait_until(cx, |cx| shows(cx, window, "swap-row-0"));
     assert!(shows(cx, window, "fake-approval"));
-    assert!(shows(cx, window, "skills-rail"));
-    assert!(shows(cx, window, "settings-gear"));
+    assert!(shows(cx, window, "kagan-door"));
+    assert!(shows(cx, window, "plugins-door"));
+    assert!(!shows(cx, window, "settings-gear"));
     assert!(shows(cx, window, "sidebar-new-thread"));
     assert!(!shows(cx, window, &format!("thread-{}", thread.0)));
 
@@ -551,7 +552,7 @@ fn a_review_opened_again_tells_a_reloaded_plugin_its_file(cx: &mut TestAppContex
 fn settings_picks_the_review_and_the_key_takes_it_back(cx: &mut TestAppContext) {
     let (kagan, window, data) = opened(cx, LIST);
     let _ = repo_thread(cx, window, data.path());
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     wait_until(cx, |cx| shows(cx, window, "settings-page"));
     let note = label(cx, window, &format!("setting-row-{SWAP}-note"));
@@ -1011,14 +1012,14 @@ fn a_review_cover_cannot_take_the_hosts_clicks(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     click(cx, window, "change-notes.txt");
     wait_until(cx, |cx| label(cx, window, "swap-diff-path") == "notes.txt");
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     wait_until(cx, |cx| shows(cx, window, "settings-page"));
 }
 
 #[gpui_kit::test]
 fn a_slot_button_clicked_by_kg_ui_needs_a_person(cx: &mut TestAppContext) {
     let (kagan, window, _data) = opened(cx, LIST);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     wait_until(cx, |cx| present(cx, window, "slot-threads"));
     click(cx, window, "slot-threads");

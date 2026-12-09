@@ -1,14 +1,14 @@
 # The window
 
-From left to right: the **rail** (icons), the **left sidebar** (projects and threads), the **center** (the selected thread's terminal), and the **right sidebar**. The right sidebar has Questions, Changes, Details, plugin panels, the Browser, extra terminals, and Preview while a file is open. Open the Browser, a terminal, or a plugin panel with `+`.
+From left to right: the **left sidebar** (projects and threads), the **center** (the selected thread's terminal), and the **right sidebar**. The right sidebar has Questions, Changes, Details, plugin panels, the Browser, extra terminals, and Preview while a file is open. Open the Browser, a terminal, or a plugin panel with `+`.
 
-On a narrow window, the right sidebar narrows, then hides, then the left one hides. The rail stays. Cmd+B shows the left sidebar. Cmd+Backslash shows the right. Escape closes the one that is open.
+On a narrow window, the right sidebar narrows, then hides, then the left one hides. Cmd+B shows the left sidebar. Cmd+Backslash shows the right. Escape closes the one that is open.
 
 ## Use the window
 
 1. Start or select a thread in the left sidebar. The center is that thread's terminal. Type to the program there.
 2. Open **Changes** in the right sidebar when you want the diff. [Review changes](review.md) sends comments back to the program.
-3. Use the rail for plugin tools, plugin pages, **Manage plugins**, and Settings.
+3. Use **Plugins** at the foot of the list for plugin tools and pages, and **kagan** there for Usage, Skills, Automations, **Manage plugins**, and Settings.
 
 The rest of this page is each part of that window.
 
@@ -32,17 +32,21 @@ kagan forgets a removed project and its threads. Your folder stays. You cannot r
 
 **Archived** at the bottom lists archived threads. **Restore** brings one back. Its program stays stopped. **Delete archived…** deletes every archived thread and its history after one question that names them, how much history goes, and any personal folder it would destroy; while it runs the page says **Freeing space…**, and it shrinks the database file when there is room for it.
 
-## Rail
+## The foot
 
-From top to bottom: the kagan mark (About kagan and Settings…), **Threads**, plugin tools, plugin pages, and **Manage plugins**; 8 points below them, the command list and Settings.
+The list closes under one hairline with two named doors on one 32-point line: **kagan** at the left and **Plugins** at the right, with the number of plugin doors after it when there are any. The line is the same height at every plugin count and every list width.
 
-A plugin icon opens its tool below the threads, or its page in the center. Click the icon again, or **Close**, to return. **New plugin…**, in the header of **Settings → Installed** and in the command list, opens the new-thread screen with an ask, **What should the plugin do?**, where you pick the agent, Terminal or Chat, and the project; **Build plugin** starts a thread whose first message asks the agent to load the `kg-plugin-authoring` skill.
+**kagan** opens Usage, Skills, Automations, **Manage plugins…**, and **Settings…**, each with its key.
 
-To take a plugin's icons off the rail, right-click one and choose **Hide from rail**, or press Shift+F10 (or the Menu key) on its focused icon, then Enter. The plugin keeps working, and its tool and pages still open from menus, `kg` and the command palette. **Settings → Installed** lists hidden icons with **Show** to bring them back. Threads, Skills, Settings and the other kagan icons stay on the rail.
+**Plugins** opens the shelf above the foot: one row for each plugin tool and page, with the plugin's mark (or the first letter of its name) and **Tool** or **Page**. Eight rows show, then the shelf scrolls, and **Manage plugins…** stays at its foot. A plugin with no doors has **No plugins yet.** The shelf stays inside the window, however short it is.
+
+Open a row to open its tool below the threads or its page in the center. A tool opens again on its row, or **Close** returns. **New plugin…**, in the header of **Settings → Installed** and in the command list, opens the new-thread screen with an ask, **What should the plugin do?**, where you pick the agent, Terminal or Chat, and the project; **Build plugin** starts a thread whose first message asks the agent to load the `kg-plugin-authoring` skill. Every door also has an **Open…** row in the command list.
+
+To take a plugin's doors off the shelf, right-click its row and choose **Hide from shelf**, or press Shift+F10 (or the Menu key) on the row the keyboard is on, then Enter. The plugin keeps working, and its tool and pages still open from menus, `kg` and the command palette. **Settings → Installed** lists hidden doors with **Show** to bring them back. The two doors, and kagan's own rooms, stay.
 
 ## Activity strip
 
-The strip lives at the foot of the thread list. It is quiet at rest: no line above the list's icon row.
+The strip lives at the foot of the thread list. It is quiet at rest: no line above the list's hairline.
 
 - **1 working** means one thread's program is busy with a reply; **2 working** means two. Click the line, or press Shift+Cmd+Y, to open the log.
 - **2 needs you** is the banner at the top of the list: other threads want you. Click it, or press Shift+Cmd+J, to open the next one, and Shift+Cmd+K for the previous one. Both cycle through every thread that needs you, the one you are viewing included; the count leaves out the thread you are viewing.
@@ -103,7 +107,7 @@ If the right sidebar is hidden, its toggle shows how many questions are waiting.
 
 ## Command list
 
-Press Cmd+Shift+P, click the search icon on the rail, or run `kg window command-list`. The list is one of its own rows, and its footer shows this key.
+Press Cmd+Shift+P, click the search icon at the top of the list, or run `kg window command-list`. The list is one of its own rows, and its footer shows this key.
 
 Type to filter. Each row shows its key. Enter runs the selected command. A command that cannot run now is gray and tells you why.
 
@@ -113,7 +117,7 @@ Type to filter. Each row shows its key. Enter runs the selected command. A comma
 
 ## Settings
 
-Press Cmd+, or click the gear at the bottom of the rail. Settings has Appearance, Agents, Updates, Keyboard, and Plugins. **Archived** holds **Delete archived threads after 30 days**: turn it on and set the days, and kagan deletes a thread archived longer than that with its history. A thread in a personal folder stays archived, because deleting it would remove the folder. Updates shows the version, **Check now**, what the last check found, and **Check automatically**, which is off until you turn it on. Escape or **Close** leaves Settings.
+Press Cmd+, or open **kagan** at the foot's left and choose **Settings…**. Settings has Appearance, Agents, Updates, Keyboard, and Plugins. **Archived** holds **Delete archived threads after 30 days**: turn it on and set the days, and kagan deletes a thread archived longer than that with its history. A thread in a personal folder stays archived, because deleting it would remove the folder. Updates shows the version, **Check now**, what the last check found, and **Check automatically**, which is off until you turn it on. Escape or **Close** leaves Settings.
 
 ## Quit
 

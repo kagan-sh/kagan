@@ -125,7 +125,7 @@ pub enum PluginOp {
     Enable { id: PluginId },
     /// Disable a plugin
     Disable { id: PluginId },
-    /// Hide a plugin's icons from the rail, or show them again. The plugin keeps working.
+    /// Hide a plugin's doors from the shelf, or show them again. The plugin keeps working.
     Rail {
         /// The plugin id, then hide or show
         id: PluginId,

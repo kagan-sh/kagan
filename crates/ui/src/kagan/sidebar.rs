@@ -13,6 +13,7 @@ use kg_domain::{PluginId, Project, ProjectId, ProjectKind, Thread, ThreadId};
 mod menu;
 mod options;
 mod order;
+mod shelf;
 
 use super::shown::{ThreadPick, thread_menu};
 use super::surface::OpenSurface;
@@ -21,6 +22,8 @@ use order::Place;
 
 use crate::theme::Tone;
 
+/// The right-hand foot door, which a closed tool's keyboard returns to.
+pub(in crate::kagan) const PLUGINS_DOOR: &str = "plugins-door";
 pub(in crate::kagan) const THREAD_ROW: &str = "thread-";
 pub(in crate::kagan) const PROJECT_ROW: &str = "project-";
 
@@ -34,8 +37,7 @@ actions!(
         Collapse,
         Expand,
         Threads,
-        ManagePlugins,
-        OpenRailMenu
+        ManagePlugins
     ]
 );
 
@@ -47,15 +49,7 @@ pub(super) fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("down", FocusNextRow, Some("SidebarRow")),
         KeyBinding::new("left", Collapse, Some("SidebarRow")),
         KeyBinding::new("right", Expand, Some("SidebarRow")),
-        KeyBinding::new("shift-f10", OpenRailMenu, Some("RailIcon")),
-        KeyBinding::new("menu", OpenRailMenu, Some("RailIcon")),
     ]
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum ArchivedFooter {
-    Hidden,
-    Shown,
 }
 
 pub(super) enum Event {
@@ -81,14 +75,16 @@ pub(super) enum Event {
 }
 
 /// The window's own pages, each drawn in the center.
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 pub(super) struct Pages {
     pub(super) archived: bool,
     pub(super) skills: bool,
     pub(super) automations: bool,
 }
 
-// What the window shows, read for each frame, so the sidebar keeps no copy of it.
+// What the window shows, read for each frame. A door opened between frames keeps the frame's
+// copy, so its rows know what is already open.
+#[derive(Clone)]
 pub(super) struct Shows {
     pub(super) thread: Option<ThreadId>,
     pub(super) page: Option<(PluginId, String)>,
@@ -108,7 +104,13 @@ pub(super) fn surface_event(page: bool, selected: bool, open: &OpenSurface) -> E
 
 pub(super) struct Sidebar {
     pub(super) listing: kg_domain::Sidebar,
-    archived_footer: ArchivedFooter,
+    // Archived threads the list's tail offers, and where they are.
+    archived: usize,
+    // The frame's shown state, so a door opened between frames builds its rows from it.
+    shown: Option<Shows>,
+    // The door whose shelf is open, and the width the foot last measured.
+    shelf: Option<(shelf::Which, Entity<shelf::Shelf>)>,
+    room: Option<gpui_kit::Pixels>,
     chosen: Option<ProjectId>,
     // Projects whose threads are hidden. Kept on this window only, and not saved.
     closed: BTreeSet<ProjectId>,
@@ -121,12 +123,13 @@ pub(super) struct Sidebar {
     // The rows of the last frame in draw order, with where each one sits. Arrow keys follow this
     // list, so it matches the rows on screen even when the frame drew only some of them.
     layout: Layout,
+    // The list's tail rows (Archived, Add project). They sit under the scrolling list, not in it,
+    // so the arrow keys take them after the last row without moving the scroll.
+    tail_order: Vec<String>,
     row_focus: BTreeMap<String, FocusHandle>,
     row_menu: Option<(Entity<PopupMenu>, Subscription, ThreadId)>,
     options: ListOptions,
     pub(super) hidden_rail: BTreeSet<PluginId>,
-    // The rail icon's menu that is open, the row it belongs to, and its dismiss subscription.
-    pub(super) rail_menu: Option<(Entity<PopupMenu>, Subscription, String)>,
     list_focus: FocusHandle,
     list_menu: Option<(Entity<PopupMenu>, Subscription)>,
     drag: Option<ProjectId>,
@@ -141,7 +144,10 @@ impl Sidebar {
     pub(super) fn new(listing: kg_domain::Sidebar, cx: &mut Context<Self>) -> Self {
         Self {
             listing,
-            archived_footer: ArchivedFooter::Hidden,
+            archived: 0,
+            shown: None,
+            shelf: None,
+            room: None,
             chosen: None,
             closed: BTreeSet::new(),
             closed_threads: BTreeSet::new(),
@@ -150,11 +156,11 @@ impl Sidebar {
             scroll_thread: None,
             return_tool: None,
             layout: Layout::default(),
+            tail_order: Vec::new(),
             row_focus: BTreeMap::new(),
             row_menu: None,
             options: ListOptions::default(),
             hidden_rail: BTreeSet::new(),
-            rail_menu: None,
             list_focus: cx.focus_handle().tab_stop(true),
             list_menu: None,
             drag: None,
@@ -171,9 +177,9 @@ impl Sidebar {
             .find(|project| project.id == *id)
     }
 
-    pub(super) fn replace(&mut self, listing: kg_domain::Sidebar, footer: ArchivedFooter) {
+    pub(super) fn replace(&mut self, listing: kg_domain::Sidebar, archived: usize) {
         self.listing = listing;
-        self.archived_footer = footer;
+        self.archived = archived;
         if self
             .drag
             .as_ref()
@@ -283,6 +289,20 @@ impl Sidebar {
         self.row_focus.insert(id, focus);
     }
 
+    // A tail row joins the arrow order after every row of the list, and takes no room in the
+    // scrolled window because the frame draws it under that window.
+    fn add_tail_row(&mut self, id: String, focus: FocusHandle) {
+        self.tail_order.push(id.clone());
+        self.row_focus.insert(id, focus);
+    }
+
+    // The rows the arrow keys walk: the list's rows in draw order, then its tail rows.
+    fn walk_ids(&self) -> impl Iterator<Item = &str> {
+        self.layout
+            .ids()
+            .chain(self.tail_order.iter().map(String::as_str))
+    }
+
     pub(super) fn apply_options(
         &mut self,
         order: Option<&str>,
@@ -369,7 +389,7 @@ impl Sidebar {
     }
 
     fn focus_row(&mut self, next: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(index) = self.layout.ids().position(|id| {
+        let Some(index) = self.walk_ids().position(|id| {
             self.row_focus
                 .get(id)
                 .is_some_and(|handle| handle.is_focused(window))
@@ -383,7 +403,7 @@ impl Sidebar {
         } else {
             index - 1
         };
-        let Some(id) = self.layout.id(target).map(str::to_owned) else {
+        let Some(id) = self.walk_ids().nth(target).map(str::to_owned) else {
             return;
         };
         if let Some(handle) = self.row_focus.get(&id).cloned() {
@@ -396,8 +416,8 @@ impl Sidebar {
 
     pub(super) fn row_or_first(&self, candidate: Option<String>) -> Option<String> {
         candidate
-            .filter(|id| self.layout.index(id).is_some())
-            .or_else(|| self.layout.first().map(str::to_owned))
+            .filter(|id| self.walk_ids().any(|row| row == id))
+            .or_else(|| self.walk_ids().next().map(str::to_owned))
     }
 
     pub(super) fn reveal_row(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -548,7 +568,15 @@ use list::{Layout, sidebar_rows};
 
 pub(in crate::kagan) use list::Shell;
 pub(super) use list::list;
-pub(super) use rail::archived_footer;
+
+// The threads the list's Archived row counts. Zero hides the row, so the list never opens an empty
+// page.
+pub(in crate::kagan) fn archived_count(records: &[Thread]) -> usize {
+    records
+        .iter()
+        .filter(|thread| crate::kagan::archived::in_archived_list(thread))
+        .count()
+}
 #[cfg(test)]
 mod options_test;
 #[cfg(test)]

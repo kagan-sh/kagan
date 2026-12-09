@@ -6,14 +6,16 @@ use kg_domain::{Appearance, Op, Plugin, PluginId, PluginOp, ThemeOp};
 use serde_json::{Value, json};
 
 use super::{aria_label, install_plugins, run_op};
-use crate::tests::kagan::{click, label, open, open_with_plugins_then, present, shows};
+use crate::tests::kagan::{
+    click, label, open, open_settings, open_with_plugins_then, present, shows,
+};
 
 const PREFS: &str = "dev.test.prefs";
 
 #[gpui_kit::test]
 fn installed_names_what_a_plugin_adds_and_the_two_ways_to_get_one(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     cx.run_until_parked();
     assert_eq!(label(cx, window, "installed-empty"), "No plugins yet.");
@@ -28,7 +30,7 @@ fn installed_names_what_a_plugin_adds_and_the_two_ways_to_get_one(cx: &mut TestA
 #[gpui_kit::test]
 fn plugin_indexes_wait_behind_advanced(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     cx.run_until_parked();
     assert!(!present(cx, window, "setting-row-index-add"));
@@ -41,7 +43,7 @@ fn plugin_indexes_wait_behind_advanced(cx: &mut TestAppContext) {
 fn an_enabled_plugin_says_what_it_added_without_a_side(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     let note = aria_label(cx, window, &format!("setting-row-{PREFS}-note")).unwrap_or_default();
     assert_eq!(note, "Adds 8 settings.");
@@ -53,7 +55,7 @@ fn an_enabled_plugin_says_what_it_added_without_a_side(cx: &mut TestAppContext) 
 fn plugin_settings_follow_the_order_in_the_manifest(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_ordered);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.example.order");
     let zeta = row_top(cx, window, "setting-row-dev.example.order/zeta");
     let alpha = row_top(cx, window, "setting-row-dev.example.order/alpha");
@@ -74,7 +76,7 @@ fn plugin_settings_follow_the_order_in_the_manifest(cx: &mut TestAppContext) {
 fn a_folder_row_does_not_update_from_its_key(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     let before = cx.update(|cx| {
         kg_plugins::PluginHost::global(cx)
@@ -102,7 +104,7 @@ fn a_git_plugin_offers_update_and_a_new_power_waits_in_settings(cx: &mut TestApp
     let source = format!("git:{}@main", repo.path().display());
     let (_kagan, window, _data) = open_with_plugins_then(cx, |_| {});
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     let installing = cx.update(|cx| {
         Workspace::dispatch(
@@ -343,7 +345,7 @@ pub(in crate::tests) const TIDE: &str = r##"{
 #[gpui_kit::test]
 fn with_no_index_the_shipped_plugins_are_suggested(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |_| {});
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     assert!(shows(cx, window, "suggested-install-dev.kagan.canvas"));
     assert!(shows(cx, window, "suggested-install-dev.kagan.kanban"));
@@ -368,7 +370,7 @@ fn an_installed_suggested_plugin_is_not_suggested_again(cx: &mut TestAppContext)
         );
     });
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     assert!(!shows(cx, window, "suggested-install-dev.kagan.canvas"));
     assert!(shows(cx, window, "suggested-install-dev.kagan.kanban"));
@@ -393,7 +395,7 @@ fn adding_an_index_hides_every_suggestion(cx: &mut TestAppContext) {
             },
         }),
     );
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     assert!(!shows(cx, window, "suggested-install-dev.kagan.kanban"));
 }

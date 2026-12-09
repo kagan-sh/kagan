@@ -5,8 +5,8 @@ use kg_domain::{FIXED_KEYS, KeyPlatform, KeymapOp, Op};
 
 use super::{aria_label, bound_keycap, keyboard_with_navigator, run_op, try_op};
 use crate::tests::kagan::{
-    bounds_of, chord, click, label, open, present, press_key, pressed, shows, shows_within,
-    wait_until,
+    bounds_of, chord, click, label, open, open_settings, present, press_key, pressed, shows,
+    shows_within, wait_until,
 };
 use crate::tests::sidebar::layout::span;
 
@@ -98,7 +98,7 @@ fn leaving_settings_at_the_minimum_brings_back_the_window_layout(cx: &mut TestAp
 #[gpui_kit::test]
 fn the_keyboard_page_shows_bound_keycaps_only(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     record(cx, window, "NewThread");
     cx.simulate_keystrokes(window, "escape");
@@ -136,7 +136,7 @@ fn the_keyboard_page_shows_bound_keycaps_only(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn every_key_row_is_one_fixed_line(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     for (section, row) in [
         ("window", "NewThread"),
@@ -176,7 +176,7 @@ fn every_key_row_is_one_fixed_line(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_keycap_is_a_button_and_enter_records(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     let bounds = cx
         .update_window(window, |_, window, _| {
@@ -206,7 +206,7 @@ fn a_keycap_is_a_button_and_enter_records(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_recorder_waits_for_a_second_key_and_saves_a_chord(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     record(cx, window, "NewThread");
     cx.simulate_keystrokes(window, "cmd-k");
@@ -226,7 +226,7 @@ fn the_recorder_waits_for_a_second_key_and_saves_a_chord(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn the_recorder_saves_one_key_after_its_wait(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     record(cx, window, "NewThread");
     cx.simulate_keystrokes(window, "f10");
@@ -240,7 +240,7 @@ fn the_recorder_saves_one_key_after_its_wait(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_recording_cap_and_its_line_say_what_to_press(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     record(cx, window, "NewThread");
     assert_eq!(
@@ -290,7 +290,7 @@ fn the_recording_cap_and_its_line_say_what_to_press(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn escape_restores_the_old_key(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     let before = aria_label(cx, window, "shortcut-NewThread");
     record(cx, window, "NewThread");
@@ -307,7 +307,7 @@ fn escape_restores_the_old_key(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_conflict_offers_use_anyway_and_cancel(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     record(cx, window, "NewThread");
     let taken_key = chord("ToggleSidebar");
@@ -355,7 +355,7 @@ fn a_take_of_a_chord_draws_both_caps(cx: &mut TestAppContext) {
             replace: false,
         }),
     );
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     record(cx, window, "NewThread");
     cx.simulate_keystrokes(window, "cmd-k");
@@ -382,7 +382,7 @@ fn a_take_of_a_chord_draws_both_caps(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_rows_menu_shows_on_hover_or_focus_only(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     let keys = bounds_of(cx, window, "shortcut-NewThread");
     assert!(
@@ -411,7 +411,7 @@ fn the_rows_menu_shows_on_hover_or_focus_only(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_key_equal_to_the_default_is_no_change(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     let default = chord("NewThread");
     record(cx, window, "NewThread");
@@ -446,13 +446,13 @@ fn a_key_equal_to_the_default_is_no_change(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn reopening_settings_clears_the_changed_choice(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     click(cx, window, "shortcuts-filter-changed");
     cx.run_until_parked();
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     cx.run_until_parked();
     assert!(
         present(cx, window, "setting-row-NewThread"),
@@ -463,7 +463,7 @@ fn reopening_settings_clears_the_changed_choice(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn use_anyway_frees_the_other_command_and_says_so(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     record(cx, window, "NewThread");
     let taken_key = chord("ToggleSidebar");
@@ -489,7 +489,7 @@ fn use_anyway_frees_the_other_command_and_says_so(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_menu_holds_reset_and_remove_as_the_row_needs_them(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     click(cx, window, "shortcut-NewThread-menu");
     cx.run_until_parked();
@@ -527,7 +527,7 @@ fn the_menu_holds_reset_and_remove_as_the_row_needs_them(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn shift_f10_opens_the_rows_menu(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     record(cx, window, "NewThread");
     cx.simulate_keystrokes(window, "escape");
@@ -543,7 +543,7 @@ fn shift_f10_opens_the_rows_menu(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_changed_filter_lists_only_the_keys_the_person_changed(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     assert!(present(cx, window, "setting-row-NewThread"));
     click(cx, window, "shortcuts-filter-changed");
@@ -581,7 +581,7 @@ fn the_changed_filter_lists_only_the_keys_the_person_changed(cx: &mut TestAppCon
 #[gpui_kit::test]
 fn the_shortcuts_search_narrows_the_list_in_place(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     click(cx, window, "shortcuts-search");
     cx.simulate_input(window, "stop thread");
@@ -611,7 +611,7 @@ fn the_shortcuts_search_narrows_the_list_in_place(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn every_keyboard_row_is_one_tab_stop(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     record(cx, window, "NewThread");
     cx.simulate_keystrokes(window, "escape");
@@ -636,7 +636,7 @@ fn every_keyboard_row_is_one_tab_stop(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_refused_fixed_key_says_why_and_offers_no_take(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     record(cx, window, "NewThread");
     let quit = FIXED_KEYS
@@ -676,7 +676,7 @@ fn a_saved_fixed_key_is_not_bound_and_its_row_says_why(cx: &mut TestAppContext) 
     )
     .unwrap();
     cx.update(|cx| kg_core::Workspace::global(cx).update(cx, kg_core::Workspace::reload_keymap));
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     record(cx, window, "NewSavedPrompt");
     cx.simulate_keystrokes(window, "escape");
@@ -726,7 +726,7 @@ fn a_saved_fixed_key_is_not_bound_and_its_row_says_why(cx: &mut TestAppContext) 
 #[gpui_kit::test]
 fn a_saved_prompt_key_cannot_take_a_fixed_key(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     record(cx, window, "NewSavedPrompt");
     let quit = FIXED_KEYS
@@ -765,7 +765,7 @@ fn a_plugin_command_key_is_not_offered_as_a_take(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_stale_recorder_timer_does_not_finish_a_new_recording_early(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     record(cx, window, "NewThread");
     cx.simulate_keystrokes(window, "cmd-k");
@@ -805,7 +805,7 @@ fn reset_this_context_drops_only_that_context(cx: &mut TestAppContext) {
             }),
         );
     }
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     click(cx, window, "keymap-reset-context-select");
     press_key(cx, window, "down");
@@ -823,7 +823,7 @@ fn an_unreadable_keymap_file_is_reported_where_it_is_fixed(cx: &mut TestAppConte
     let (_kagan, window, data) = open(cx);
     std::fs::write(data.path().join("keymap.json"), "{").unwrap();
     cx.update(|cx| kg_core::Workspace::global(cx).update(cx, kg_core::Workspace::reload_keymap));
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     assert!(present(cx, window, "setting-row-keymap-unreadable"));
     assert!(
@@ -855,7 +855,7 @@ fn an_unreadable_keymap_file_is_reported_where_it_is_fixed(cx: &mut TestAppConte
 #[gpui_kit::test]
 fn the_context_picker_is_the_same_height_as_the_reset_button(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     let picker = height_of(cx, window, "keymap-reset-context-select");
     let reset = height_of(cx, window, "shortcut-keymap-reset-context-reset");
@@ -905,7 +905,7 @@ fn every_key_the_window_binds_is_refused_as_an_override(cx: &mut TestAppContext)
 #[gpui_kit::test]
 fn the_reset_all_hint_names_the_control_a_plugin_row_draws(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     assert_eq!(
         label(cx, window, "setting-row-keymap-reset-note"),
@@ -936,7 +936,7 @@ fn a_saved_fixed_key_prints_no_shadow_note(cx: &mut TestAppContext) {
     )
     .unwrap();
     cx.update(|cx| kg_core::Workspace::global(cx).update(cx, kg_core::Workspace::reload_keymap));
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     assert_eq!(
         label(cx, window, "setting-row-NewSavedPrompt-note"),

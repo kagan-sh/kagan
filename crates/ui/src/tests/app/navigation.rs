@@ -5,8 +5,8 @@ use kg_domain::{InteractionOption, Op, ThreadOp, WindowOp};
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    chord, click, open, pending, present, press_key, run_child, run_shell, shown, shows,
-    thread_record, wait_until,
+    chord, click, open, open_settings, pending, present, press_key, run_child, run_shell, shown,
+    shows, thread_record, wait_until,
 };
 use crate::tests::sidebar::layout::{focus_row, hover_row};
 
@@ -199,7 +199,7 @@ fn next_thread_from_settings_moves_from_the_covered_thread(cx: &mut TestAppConte
     cx.simulate_keystrokes(window, &chord("Thread1"));
     cx.run_until_parked();
     assert_eq!(shown(cx, &kagan), first);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     assert_eq!(shown(cx, &kagan), None);
     command(cx, WindowOp::NextThread);
     assert_eq!(shown(cx, &kagan), second);
@@ -225,7 +225,7 @@ fn needing_you_from_settings_keeps_the_covered_thread(cx: &mut TestAppContext) {
     let question = cx.update(|cx| Workspace::ask(&asked, "Ready?".into(), options, cx));
     cx.run_until_parked();
     click(cx, window, &format!("thread-{asked}"));
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     assert_eq!(shown(cx, &kagan), None);
     command(cx, WindowOp::NextThreadNeedingYou);
     assert_eq!(shown(cx, &kagan), Some(asked));

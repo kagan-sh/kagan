@@ -2,8 +2,8 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    bounds_of, chord, click, focused_name, focused_of, grid_text, label, open, present,
-    scroll_form_to_end, selected_of, shell, shows, wait_for_screen, wait_until,
+    bounds_of, chord, click, focused_name, focused_of, grid_text, label, open, open_kagan_menu,
+    present, scroll_form_to_end, shell, shows, value_of, wait_for_screen, wait_until,
 };
 use kg_domain::{Op, SkillOp};
 
@@ -358,11 +358,15 @@ fn yours_with_no_skills_says_so_and_points_at_new_skill(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-fn the_skills_page_highlights_only_the_skills_icon(cx: &mut TestAppContext) {
+fn kagans_menu_marks_the_room_that_is_open(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
-    assert_eq!(selected_of(cx, window, "skills-rail"), Some(true));
-    assert_eq!(selected_of(cx, window, "automations-rail"), Some(false));
+    open_kagan_menu(cx, window);
+    assert_eq!(
+        value_of(cx, window, "kagan-menu-skills").as_deref(),
+        Some("shown")
+    );
+    assert_eq!(value_of(cx, window, "kagan-menu-automations"), None);
 }
 
 #[gpui_kit::test]

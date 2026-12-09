@@ -13,7 +13,9 @@ use gpui_kit::{
     Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     Styled as _, Task, WeakEntity, Window, actions, div, px, relative,
 };
-use kg_domain::{Found, Link, Op, PluginOp, SHORTCUTS, SettingsOp, ShortcutWhen, WindowOp};
+use kg_domain::{
+    Found, Link, Op, PluginOp, SHORTCUTS, SettingsOp, ShortcutWhen, SurfaceOp, WindowOp,
+};
 use kg_plugins::{CommandWhen, RunCommand};
 
 use super::{Kagan, Shown};
@@ -730,8 +732,30 @@ fn entries(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<(String, Vec<Entry>)> 
             .collect();
         groups.push((name, entries));
     }
+    add_doors(&mut groups, cx);
     groups.retain(|(_, entries)| !entries.is_empty());
     groups
+}
+// Every plugin door is a row under its plugin's group, so two keys find it.
+fn add_doors(groups: &mut Vec<(String, Vec<Entry>)>, cx: &App) {
+    for item in super::surface::doors(cx) {
+        let name = super::surface::plugin_title(&item.plugin, cx);
+        let entry = Entry {
+            id: format!("open-{}", super::surface::row_id(&item.plugin, &item.id)),
+            label: format!("Open {}", item.title),
+            off: None,
+            run: Run::Op(Rc::new(Op::Surface(SurfaceOp::Open {
+                plugin: item.plugin.clone(),
+                id: item.id.clone(),
+            }))),
+            plugin: Some(name.clone()),
+            chord: None,
+        };
+        match groups.iter_mut().find(|(title, _)| title == &name) {
+            Some((_, entries)) => entries.push(entry),
+            None => groups.push((name, vec![entry])),
+        }
+    }
 }
 
 const GROUPS: [&str; 6] = [

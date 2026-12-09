@@ -1,5 +1,6 @@
 use super::chord;
 use crate::kagan::screen_read;
+use crate::tests::kagan::open_settings;
 use kg_core::Workspace;
 use std::path::Path;
 
@@ -285,7 +286,7 @@ fn a_plugin_panel_opens_from_a_closed_sidebar_without_any_key(cx: &mut TestAppCo
 fn a_plugin_panel_leaves_settings_and_is_on_screen_when_its_call_returns(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     assert!(shows(cx, window, "settings-page"));
 
     run_navigator(cx, "panel");
@@ -313,7 +314,7 @@ fn the_project_key_is_off_while_settings_covers_the_window(cx: &mut TestAppConte
     cx.simulate_keystrokes(window, &pressed("secondary-alt-t"));
     wait_until(cx, |cx| runs(cx) == 1);
 
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     cx.run_until_parked();
     cx.simulate_keystrokes(window, &pressed("secondary-alt-t"));
     cx.run_until_parked();

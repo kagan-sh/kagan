@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{IconName, h_flex, v_flex};
+use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 use kg_domain::{ProjectId, Thread, ThreadId};
 
-use crate::theme::{SpaceStep, control_height, row_height, space};
+use crate::theme::{SpaceStep, TypeScale as _, control_height, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -19,7 +19,7 @@ use super::options;
 use super::rail::foot;
 use super::rows::{project_line, row_identity, row_line};
 use super::{Kind, Row, Shows, Sidebar};
-use crate::design::{IconButton, fixed};
+use crate::design::{IconButton, Row as DesignRow, fixed};
 
 /// The host's own lines in the list: the needs banner and the activity foot.
 pub(in crate::kagan) struct Shell {
@@ -36,6 +36,8 @@ pub(in crate::kagan) fn list(
     window: &mut Window,
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
+    sidebar.tail_order.clear();
+    sidebar.shown = Some(shows.clone());
     let rows = sidebar_rows(sidebar, shows, cx);
     lay_out(sidebar, &rows, window, cx);
     let view = sidebar.view(window);
@@ -43,6 +45,7 @@ pub(in crate::kagan) fn list(
     let visible = sidebar.layout.window(sidebar.scrolled(), view);
     let thread_scroll = sidebar.thread_scroll.clone();
     let lines = thread_lines(&rows, visible, sidebar, window, cx);
+    let tail = tail(sidebar, window, cx);
     v_flex()
         .id("sidebar-pane")
         .track_focus(sidebar.focus())
@@ -64,7 +67,7 @@ pub(in crate::kagan) fn list(
                 .text_color(cx.theme().sidebar_foreground)
                 .pt(px(space(SpaceStep::Sm, cx)))
                 .px(px(space(SpaceStep::Md, cx)))
-                .child(top_row(window, cx))
+                .child(top_row(sidebar, window, cx))
                 .children(shell.banner)
                 .child(
                     v_flex()
@@ -75,7 +78,8 @@ pub(in crate::kagan) fn list(
                         .child(
                             div()
                                 .id("sidebar-threads")
-                                .size_full()
+                                .flex_1()
+                                .min_h_0()
                                 // A landmark, not a stop: the column holds the keyboard, and the
                                 // rows are its stops.
                                 .ui_report_as(Facts {
@@ -94,7 +98,8 @@ pub(in crate::kagan) fn list(
                                     )
                                     .into_any_element()
                                 })),
-                        ),
+                        )
+                        .child(tail),
                 )
                 .when_some(tool, |sidebar, tool| {
                     sidebar.child(
@@ -115,14 +120,18 @@ pub(in crate::kagan) fn list(
                             ..Facts::button("Navigation")
                         })
                         .role(Role::Toolbar)
-                        .child(foot(sidebar, shows, shell.activity, window, cx)),
+                        .child(foot(sidebar, shell.activity, window, cx)),
                 ),
         )
         .into_any_element()
 }
 
-// New thread, the search and the list's own door sit at the row's right, under the traffic lights.
-fn top_row(window: &mut Window, cx: &mut Context<Sidebar>) -> impl IntoElement {
+// New thread, the search and the list's own doors sit at the row's right, under the traffic lights.
+fn top_row(
+    sidebar: &Sidebar,
+    window: &mut Window,
+    cx: &mut Context<Sidebar>,
+) -> impl IntoElement + use<> {
     let new_tip = crate::kagan::controls::tip("New thread", &crate::kagan::NewThread, cx);
     let hide_tip = crate::kagan::controls::tip("Hide list", &crate::kagan::ToggleSidebar, cx);
     let search_tip =
@@ -177,6 +186,7 @@ fn top_row(window: &mut Window, cx: &mut Context<Sidebar>) -> impl IntoElement {
                         .tab_stop(false),
                 ),
         )
+        .child(super::menu::button(sidebar, cx))
         .child(
             div()
                 .id("left-sidebar-toggle")
@@ -263,16 +273,8 @@ impl Layout {
         self.rows.iter().map(|(id, _)| id.as_str())
     }
 
-    pub(super) fn id(&self, index: usize) -> Option<&str> {
-        self.rows.get(index).map(|(id, _)| id.as_str())
-    }
-
     pub(super) fn index(&self, id: &str) -> Option<usize> {
         self.rows.iter().position(|(row, _)| row == id)
-    }
-
-    pub(super) fn first(&self) -> Option<&str> {
-        self.rows.first().map(|(id, _)| id.as_str())
     }
 
     pub(super) fn span(&self, index: usize) -> Option<Span> {
@@ -308,6 +310,103 @@ fn lay_out(sidebar: &mut Sidebar, rows: &[Row], window: &mut Window, cx: &mut Ap
         let focus = crate::kagan::tab_stop(window, cx, SharedString::from(id));
         sidebar.row_focus.insert(id.to_owned(), focus);
     }
+}
+
+// The list's own doors are its last rows: where archived threads went, and where the list grows.
+fn tail(sidebar: &mut Sidebar, window: &mut Window, cx: &mut Context<Sidebar>) -> AnyElement {
+    let archived = (sidebar.archived > 0).then(|| archived_row(sidebar, window, cx));
+    v_flex()
+        .id("sidebar-tail")
+        .w_full()
+        .flex_shrink_0()
+        .pt(px(space(SpaceStep::Xs, cx)))
+        .children(archived)
+        .child(add_project_row(sidebar, window, cx))
+        .into_any_element()
+}
+
+fn archived_row(
+    sidebar: &mut Sidebar,
+    window: &mut Window,
+    cx: &mut Context<Sidebar>,
+) -> AnyElement {
+    let focus = crate::kagan::tab_stop(window, cx, "archived-focus");
+    sidebar.add_tail_row("archived".to_owned(), focus.clone());
+    let count = sidebar.archived.to_string();
+    let title = h_flex()
+        .w_full()
+        .items_center()
+        .gap(px(space(SpaceStep::Sm, cx)))
+        .child(div().flex_1().min_w_0().text_ellipsis().child("Archived"))
+        .child(
+            div()
+                .flex_shrink_0()
+                .font_family(cx.theme().mono_font_family.clone())
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child(count.clone()),
+        );
+    let face = DesignRow::new("archived-row", title)
+        .leading(Icon::new(gpui_kit::assets::IconName::Archive).small())
+        .build(cx);
+    div()
+        .id("archived")
+        .flex_shrink_0()
+        .w_full()
+        .key_context("SidebarRow")
+        .track_focus(&focus)
+        .rounded(px(crate::theme::radius(cx)))
+        .focus_visible(|row| row.border_1().border_color(cx.theme().ring))
+        .ui_observe_as(Facts {
+            value: Some(count.into()),
+            focus: Some(focus),
+            ..Facts::button("Archived")
+        })
+        .on_action(cx.listener(|_, _: &super::ActivateRow, _, cx| cx.emit(super::Event::Archived)))
+        .on_action(cx.listener(|_, _: &super::EnterRow, _, cx| cx.emit(super::Event::Archived)))
+        .on_click(cx.listener(|_, _, _, cx| cx.emit(super::Event::Archived)))
+        .child(face)
+        .into_any_element()
+}
+
+fn add_project_row(
+    sidebar: &mut Sidebar,
+    window: &mut Window,
+    cx: &mut Context<Sidebar>,
+) -> AnyElement {
+    let focus = crate::kagan::tab_stop(window, cx, "add-project-focus");
+    sidebar.add_tail_row("add-project".to_owned(), focus.clone());
+    let title = div()
+        .w_full()
+        .min_w_0()
+        .text_ellipsis()
+        .child("Add project");
+    let face = DesignRow::new("add-project-row", title)
+        .leading(Icon::new(gpui_kit::assets::IconName::Plus).small())
+        .build(cx);
+    div()
+        .id("add-project")
+        .flex_shrink_0()
+        .w_full()
+        .key_context("SidebarRow")
+        .track_focus(&focus)
+        .rounded(px(crate::theme::radius(cx)))
+        .focus_visible(|row| row.border_1().border_color(cx.theme().ring))
+        .ui_observe_as(Facts {
+            focus: Some(focus),
+            ..Facts::button("Add project")
+        })
+        .on_action(cx.listener(|_, _: &super::ActivateRow, window, cx| {
+            window.dispatch_action(Box::new(crate::kagan::AddProject), cx);
+        }))
+        .on_action(cx.listener(|_, _: &super::EnterRow, window, cx| {
+            window.dispatch_action(Box::new(crate::kagan::AddProject), cx);
+        }))
+        .on_click(|_, window, cx| {
+            window.dispatch_action(Box::new(crate::kagan::AddProject), cx);
+        })
+        .child(face)
+        .into_any_element()
 }
 
 fn thread_lines(

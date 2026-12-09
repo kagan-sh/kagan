@@ -7,13 +7,15 @@ use kg_domain::{Op, UiOp};
 use serde_json::json;
 
 use super::{run_op, saved};
-use crate::tests::kagan::{click, drag_to, open, press as press_at, release, shows, wait_until};
+use crate::tests::kagan::{
+    click, drag_to, open, open_settings, press as press_at, release, shows, wait_until,
+};
 use crate::tests::sidebar::layout::span;
 
 #[gpui_kit::test]
 fn settings_saves_terminal_size_and_notifications(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     click(cx, window, "terminal-size-bigger");
     wait_until(cx, |cx| saved(cx, "terminal-font-size") == json!(13));
@@ -29,7 +31,7 @@ fn clicking_a_setting_out_of_view_scrolls_to_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(1100.), px(560.)));
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     assert!(
         !shows(cx, window, "slot-review"),
@@ -52,7 +54,7 @@ fn scrolling_an_element_out_of_view_first_brings_it_into_view(cx: &mut TestAppCo
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(1100.), px(560.)));
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     assert!(
         !shows(cx, window, "slot-review"),
@@ -73,7 +75,7 @@ fn scrolling_an_element_out_of_view_first_brings_it_into_view(cx: &mut TestAppCo
 #[gpui_kit::test]
 fn the_settings_scrollbar_hugs_the_window_edge(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     for width in [1100., 1500.] {
         cx.simulate_window_resize(window, size(px(width), px(720.)));
@@ -114,7 +116,7 @@ fn the_settings_scrollbar_hugs_the_window_edge(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_settings_thumb_follows_the_page_down(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     cx.simulate_window_resize(window, size(px(1100.), px(720.)));
     cx.run_until_parked();

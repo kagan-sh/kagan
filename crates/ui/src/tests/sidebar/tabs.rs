@@ -6,8 +6,8 @@ use serde_json::json;
 use crate::kagan::screen_read::{shown_tab, tab_focused, tab_grid, tab_numbers};
 use crate::kagan::{CloseTerminal, Kagan, NewTerminal, NextTerminal, PreviousTerminal};
 use crate::tests::kagan::{
-    click, focused_of, open, open_panel_menu, present, run_shell, selected_of, set_preference,
-    show_panels, shows, wait_for_output, wait_until,
+    click, focused_of, open, open_panel_menu, open_settings, present, run_shell, selected_of,
+    set_preference, show_panels, shows, wait_for_output, wait_until,
 };
 use crate::tests::plugin::panels::disabled_of;
 
@@ -298,7 +298,7 @@ fn the_page_shows_only_while_the_browser_tab_is_drawn(cx: &mut TestAppContext) {
     assert!(!drawn(cx));
     click(cx, window, "right-sidebar-toggle");
     assert!(drawn(cx));
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     assert!(!drawn(cx));
 }
 

@@ -3,10 +3,12 @@ use kg_core::Workspace;
 use kg_domain::{InstructionsOp, Op};
 
 use super::aria_label;
-use crate::tests::kagan::{click, disabled, label, open, present, value_of, wait_until};
+use crate::tests::kagan::{
+    click, disabled, label, open, open_settings, present, value_of, wait_until,
+};
 
 fn open_general(cx: &mut TestAppContext, window: AnyWindowHandle) {
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-general");
 }
 

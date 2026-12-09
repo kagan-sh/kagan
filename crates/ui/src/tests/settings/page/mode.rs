@@ -3,7 +3,9 @@ use gpui_kit::component::{ActiveTheme as _, ThemeMode};
 use kg_domain::Appearance;
 
 use super::{install_plugins, set_mode};
-use crate::tests::kagan::{chord, click, open, open_with_plugins_then, shows};
+use crate::tests::kagan::{
+    chord, click, open, open_manage_plugins, open_settings, open_with_plugins_then, shows,
+};
 use crate::theme::follow_system;
 
 #[gpui_kit::test]
@@ -55,7 +57,7 @@ fn settings_opens_from_its_shortcut_and_escape_goes_back(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn the_gear_opens_and_closes_the_settings_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     assert!(shows(cx, window, "settings-page"));
     click(cx, window, "settings-close");
     assert!(!shows(cx, window, "settings-page"));
@@ -64,7 +66,7 @@ fn the_gear_opens_and_closes_the_settings_page(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn escape_leaves_settings(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     assert!(shows(cx, window, "settings-page"));
     crate::tests::kagan::press_key(cx, window, "escape");
     assert!(!shows(cx, window, "settings-page"));
@@ -73,7 +75,7 @@ fn escape_leaves_settings(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn settings_shows_one_section_and_manage_plugins_opens_installed(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     assert!(shows(cx, window, "setting-row-theme"));
     assert!(!shows(cx, window, "setting-row-install"));
@@ -81,7 +83,7 @@ fn settings_shows_one_section_and_manage_plugins_opens_installed(cx: &mut TestAp
     assert!(!shows(cx, window, "settings-menu"));
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
-    click(cx, window, "plugins-manage");
+    open_manage_plugins(cx, window);
     assert!(shows(cx, window, "setting-row-install"));
     assert!(!shows(cx, window, "setting-row-theme"));
 }

@@ -263,7 +263,7 @@ fn locate(
     Ok(located(window, id, within)?.clipped.center())
 }
 
-fn located(
+pub(crate) fn located(
     window: &Window,
     id: &ElementId,
     within: Option<&ElementId>,

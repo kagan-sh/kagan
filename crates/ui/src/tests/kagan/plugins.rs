@@ -1,4 +1,5 @@
 use crate::kagan::review_read;
+use crate::tests::kagan::open_settings;
 use std::path::Path;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, px, size};
@@ -140,7 +141,7 @@ pub(in crate::tests) fn starter_key_runs_hello(cx: &mut TestAppContext, window: 
             .count()
     };
     let row = "shortcut-plugin-dev.kagan.counter-lab-hello";
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     assert_eq!(observed_label(cx, window, row).as_deref(), Some("Not set"));
     click(cx, window, row);
@@ -231,7 +232,7 @@ fn two_panels_with_one_local_id_are_ambiguous_until_a_scope_names_one(cx: &mut T
 #[gpui_kit::test]
 fn the_switch_and_the_custom_command_input_state_their_values(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     let value = |cx: &mut TestAppContext| {
         cx.update_window(window, |_, window, _| {
             crate::ui_registry::find(window, &ElementId::Name("agent-integration".into()))
@@ -287,7 +288,7 @@ fn installing_from_the_plugins_box_asks_for_approval_in_needs_you(cx: &mut TestA
     let root = dunce::canonicalize(plugin.path()).unwrap();
 
     // Type the folder into the install form on the Installed page and press its Install button.
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     click(cx, window, "plugin-install-open");
     click(cx, window, "plugin-source");
@@ -344,7 +345,7 @@ fn installing_from_the_plugins_box_asks_for_approval_in_needs_you(cx: &mut TestA
 #[gpui_kit::test]
 fn choosing_a_plugin_folder_fills_the_install_form(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins(cx, false);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     click(cx, window, "plugin-install-open");
     click(cx, window, "plugin-choose-folder");
@@ -475,7 +476,7 @@ fn a_plugin_panel_shows_beside_the_built_in_panels(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "needs-you"));
     assert!(shows(cx, window, "changes"));
     assert!(!shows(cx, window, "plugins"));
-    assert!(shows(cx, window, "plugins-manage"));
+    assert!(shows(cx, window, "plugins-door"));
     assert!(!shows(cx, window, PAGE_FRAME));
 }
 

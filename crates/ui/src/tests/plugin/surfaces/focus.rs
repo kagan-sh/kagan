@@ -112,11 +112,11 @@ fn the_only_left_tool_focuses_a_trigger_that_is_on_screen(cx: &mut TestAppContex
     show_thread(cx, window);
     disable_beta(cx);
     close_keeps_the_tools_trigger(cx, window);
-    disable_moves_the_only_tool_to_the_terminal(cx, window, &kagan);
+    disable_moves_the_only_tool_to_the_door(cx, window);
     settings_keeps_its_focus_when_the_only_tool_goes(cx, window, &kagan);
     a_hidden_sidebar_does_not_focus_tools(cx, window);
     terminal_focus_stays_when_the_only_tool_goes(cx, window, &kagan);
-    removal_of_the_only_tool_focuses_the_terminal(cx, window, &kagan);
+    removal_of_the_only_tool_focuses_the_door(cx, window);
 }
 
 pub(in crate::tests) fn close_keeps_the_tools_trigger(
@@ -125,20 +125,17 @@ pub(in crate::tests) fn close_keeps_the_tools_trigger(
 ) {
     focus_tool_button(cx, window);
     close_surface(cx, ALPHA, "tool").unwrap();
-    let tool = format!("surface-item-{ALPHA}-tool");
-    assert!(shows(cx, window, &tool));
-    assert_eq!(focused_of(cx, window, &tool), Some(true));
+    assert_eq!(focused_of(cx, window, "plugins-door"), Some(true));
 }
 
-pub(in crate::tests) fn disable_moves_the_only_tool_to_the_terminal(
+pub(in crate::tests) fn disable_moves_the_only_tool_to_the_door(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
-    kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
 ) {
     focus_tool_button(cx, window);
     set_plugin(cx, false);
     assert!(!present(cx, window, &format!("surface-item-{ALPHA}-tool")));
-    assert!(terminal_focused(cx, window, kagan));
+    assert_eq!(focused_of(cx, window, "plugins-door"), Some(true));
 }
 
 pub(in crate::tests) fn settings_keeps_its_focus_when_the_only_tool_goes(
@@ -165,13 +162,12 @@ pub(in crate::tests) fn a_hidden_sidebar_does_not_focus_tools(
     set_plugin(cx, true);
     focus_tool_button(cx, window);
     click(cx, window, "left-sidebar-toggle");
-    let tool = format!("surface-item-{ALPHA}-tool");
     assert!(
-        !shows(cx, window, &tool),
+        !shows(cx, window, "plugins-door"),
         "the list and its foot are folded"
     );
     set_plugin(cx, false);
-    assert_ne!(focused_of(cx, window, &tool), Some(true));
+    assert_ne!(focused_of(cx, window, "plugins-door"), Some(true));
     click(cx, window, "left-sidebar-toggle");
 }
 
@@ -324,10 +320,9 @@ fn a_replaced_page_open_does_not_restore_the_review(cx: &mut TestAppContext) {
     );
 }
 
-pub(in crate::tests) fn removal_of_the_only_tool_focuses_the_terminal(
+pub(in crate::tests) fn removal_of_the_only_tool_focuses_the_door(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
-    kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
 ) {
     set_plugin(cx, true);
     focus_tool_button(cx, window);
@@ -357,5 +352,5 @@ pub(in crate::tests) fn removal_of_the_only_tool_focuses_the_terminal(
     cx.foreground_executor().block_test(remove).unwrap();
     cx.run_until_parked();
     assert!(!present(cx, window, &format!("surface-item-{ALPHA}-tool")));
-    assert!(terminal_focused(cx, window, kagan));
+    assert_eq!(focused_of(cx, window, "plugins-door"), Some(true));
 }

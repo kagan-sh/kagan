@@ -133,14 +133,14 @@ fn the_threads_are_a_list_and_the_foot_has_its_own_toolbar(cx: &mut TestAppConte
         role_of(cx, window, "sidebar-nav-landmark"),
         Some(gpui_kit::Role::Toolbar)
     );
-    let nav = path(cx, window, "settings-gear");
+    let nav = path(cx, window, "kagan-door");
     assert!(
         nav.iter().any(|id| id == "sidebar-nav-landmark"),
-        "the gear is not in the toolbar: {nav:?}"
+        "the kagan door is not in the toolbar: {nav:?}"
     );
     assert!(
         !nav.iter().any(|id| id == "sidebar-threads"),
-        "the gear is still inside the thread list: {nav:?}"
+        "the kagan door is still inside the thread list: {nav:?}"
     );
     let threads = path(cx, window, &format!("thread-{id}"));
     assert!(

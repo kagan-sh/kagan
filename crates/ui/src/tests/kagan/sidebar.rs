@@ -151,30 +151,24 @@ fn shift_f10_opens_the_menu_of_the_focused_thread_row(cx: &mut TestAppContext) {
     wait_until(cx, |cx| thread_record(cx, &id).pinned);
 }
 
-// C34: every icon in the foot's row is one Tab stop, Automations included.
+// The list's last rows and then the foot's two doors are one Tab stop each.
 #[gpui_kit::test]
-fn tab_walks_from_skills_to_the_automations_icon(cx: &mut TestAppContext) {
+fn tab_walks_from_archived_to_the_foots_doors(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| shows(cx, window, "archived"));
     cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     cx.run_until_parked();
-    for _ in 0..40 {
-        if focused_of(cx, window, "skills-rail") == Some(true) {
-            break;
-        }
-        press_key(cx, window, "tab");
-        cx.run_until_parked();
-    }
-    assert_eq!(focused_of(cx, window, "skills-rail"), Some(true));
-    press_key(cx, window, "tab");
-    cx.run_until_parked();
-    assert_eq!(
-        focused_of(cx, window, "automations-rail"),
-        Some(true),
-        "Tab skipped the Automations icon"
-    );
-    cx.simulate_keystrokes(window, "enter");
-    wait_until(cx, |cx| shows(cx, window, "automations-title"));
-    cx.simulate_keystrokes(window, "escape");
+    crate::tests::plugin::tab_to(cx, window, "archived");
+    crate::tests::plugin::tab_to(cx, window, "add-project");
+    crate::tests::plugin::tab_to(cx, window, "kagan-door");
+    crate::tests::plugin::tab_to(cx, window, "plugins-door");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "plugins-shelf"));
+    press_key(cx, window, "escape");
+    assert_eq!(focused_of(cx, window, "plugins-door"), Some(true));
 }
 
 #[gpui_kit::test]
