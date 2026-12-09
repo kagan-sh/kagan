@@ -25,8 +25,8 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
     let mut appearance = theme_group(window, cx);
     appearance.key = "appearance".into();
     appearance.title = "Appearance".into();
-    appearance.rows.extend(mode_group(cx).rows);
-    appearance.rows.push(density_row(cx));
+    appearance.rows.extend(mode_group(window, cx).rows);
+    appearance.rows.push(density_row(window, cx));
     appearance.rows.push(font_row(
         "ui-font",
         "UI font",
@@ -45,6 +45,10 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
     let mut out = vec![
         within(
             agents(kagan, agent, notify, confirm_archive, cx),
+            Category::General,
+        ),
+        within(
+            super::general::archived_group(kagan, window, cx),
             Category::General,
         ),
         within(branch_group(kagan, cx), Category::General),
@@ -118,12 +122,13 @@ fn within(mut group: Group, section: Category) -> Group {
 }
 
 // A section with one group needs no heading: the section name already says it. A group that names
-// itself before the pass keeps its heading, because that name is not the section's.
+// itself before the pass keeps its heading, because that name is not the section's. A group with
+// no name of its own, such as the Keyboard page's note when a filter hides every key, has none.
 fn headed(mut out: Vec<Group>) -> Vec<Group> {
     for index in 0..out.len() {
         let section = out[index].section.clone();
         let groups = out.iter().filter(|group| group.section == section).count();
-        out[index].headed = out[index].headed || groups > 1;
+        out[index].headed = !out[index].title.is_empty() && (out[index].headed || groups > 1);
     }
     out
 }

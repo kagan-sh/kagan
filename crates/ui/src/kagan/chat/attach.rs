@@ -23,6 +23,7 @@ use kg_domain::{ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment};
 use super::composer::Shown;
 use super::{ChatView, ComposerMenu, PickComposerRow};
 use crate::design;
+use crate::design::note::ComposerNote;
 use crate::kagan::controls::reported;
 use crate::theme::{SpaceStep, TypeScale as _, control_height, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -522,7 +523,7 @@ fn file_card(
                     div()
                         .min_w_0()
                         .text_ellipsis()
-                        .type_small(cx)
+                        .type_caption(cx)
                         .child(name.to_owned()),
                 )
                 .child(
@@ -614,7 +615,7 @@ impl ChatView {
                 Err(reason) => refused = Some(reason),
             }
         }
-        self.notice = refused.map(Into::into);
+        self.notice = refused.map(ComposerNote::needs);
         if added {
             self.keep_draft(cx);
         }
@@ -623,20 +624,19 @@ impl ChatView {
 
     pub(super) fn attach_image(&mut self, image: &Image, cx: &mut Context<Self>) {
         if self.attachments.len() >= ATTACHMENT_LIMIT {
-            self.notice = Some(format!("A message carries up to {ATTACHMENT_LIMIT} files.").into());
+            self.notice = Some(ComposerNote::needs(format!(
+                "A message carries up to {ATTACHMENT_LIMIT} files."
+            )));
             cx.notify();
             return;
         }
         let size = image.bytes.len() as u64;
         if size > ATTACHMENT_MAX_BYTES {
-            self.notice = Some(
-                format!(
-                    "Pasted image is {}; the limit is {} MB per file.",
-                    kg_core::human_size(size),
-                    ATTACHMENT_MAX_BYTES >> 20
-                )
-                .into(),
-            );
+            self.notice = Some(ComposerNote::needs(format!(
+                "Pasted image is {}; the limit is {} MB per file.",
+                kg_core::human_size(size),
+                ATTACHMENT_MAX_BYTES >> 20
+            )));
             cx.notify();
             return;
         }

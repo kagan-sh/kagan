@@ -7,10 +7,13 @@ use crate::theme::{SpaceStep, TypeScale as _, space};
 
 use crate::kagan::toast::{Anchor, Toast};
 use crate::ui_observe::UiObserveExt as _;
+use gpui_kit::base::{ResizeHandleContext, ResizeHandleState};
 use gpui_kit::base::{TextSelection, TextSelectionLayer};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::h_flex;
-use gpui_kit::component::resizable::{ResizablePanel, h_resizable, resizable_panel};
+use gpui_kit::component::resizable::{
+    ResizablePanel, h_resizable, resizable_panel, resize_handle_appearance,
+};
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -38,6 +41,15 @@ impl Kagan {
             return;
         };
         self.focus_row_on_paint = None;
+        window.focus(&focus, cx);
+    }
+
+    // A new approval's card is drawn by the frame that set the key; the next frame focuses it.
+    fn focus_card_on_paint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(key) = self.focus_card_on_paint.take() else {
+            return;
+        };
+        let focus = super::tab_stop(window, cx, gpui_kit::ElementId::Name(key.into()));
         window.focus(&focus, cx);
     }
 
@@ -188,7 +200,9 @@ impl Render for Kagan {
     )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_ask_drafts(window, cx);
+        self.sync_window_title(window, cx);
         let main = self.center_body(window, cx);
+        self.focus_card_on_paint(window, cx);
         self.fit_to_window(window, cx);
         // The grid must know a resize before its cards lay out; the setter notifies only on a change.
         self.fit_picker_columns(cx);
@@ -203,13 +217,15 @@ impl Render for Kagan {
         } else {
             self.columns(main, window, cx)
         };
+        // The list built its rows above, so its row handles are this frame's.
+        self.focus_first_row(window, cx);
         v_flex()
             .id("kagan")
             .type_body(cx)
             .key_context(window_context(self, cx).as_str())
             .track_focus(&self.focus)
             .size_full()
-            .bg(cx.theme().background)
+            .bg(crate::design::sky(cx))
             .text_color(cx.theme().foreground)
             .on_action(cx.listener(Self::toggle_details_action))
             .on_action(cx.listener(Self::toggle_form_action))
@@ -231,7 +247,9 @@ impl Render for Kagan {
             .on_action(cx.listener(Self::restore_thread))
             .on_action(cx.listener(Self::toggle_sidebar))
             .on_action(cx.listener(Self::toggle_right))
-            .on_action(cx.listener(|this, _: &CloseActivityLog, _, cx| this.close_log(cx)))
+            .on_action(
+                cx.listener(|this, _: &CloseActivityLog, window, cx| this.close_log(window, cx)),
+            )
             .on_action(cx.listener(Self::bigger))
             .on_action(cx.listener(Self::smaller))
             .on_action(cx.listener(Self::actual_size))
@@ -277,9 +295,11 @@ impl Render for Kagan {
             .on_action(cx.listener(Self::delete_saved_program))
             .on_action(cx.listener(Self::save_saved_program))
             .on_action(cx.listener(Self::open_thread_actions))
+            .on_action(cx.listener(Self::open_move_menu))
             .on_action(cx.listener(Self::begin_rename))
             .on_action(cx.listener(Self::copy_shown_thread_id))
             .on_action(cx.listener(Self::close_settings))
+            .on_action(cx.listener(Self::escape_settings))
             .on_action(cx.listener(settings::next_control))
             .on_action(cx.listener(settings::previous_control))
             .on_action(cx.listener(Self::close_page))
@@ -307,9 +327,8 @@ impl Render for Kagan {
             // The kit's window selection: one layer for the window, painted before the content it
             // lets the person select.
             .child(TextSelectionLayer)
-            .child(self.title_bar(window, cx))
+            .child(Self::drag_strip(cx))
             .child(window_body(self, columns, window, cx))
-            .child(self.activity_strip(window, cx))
             // The list layer is the window's, not the body's, so its scrim covers the title bar
             // and the activity strip too; a toast is a window transient and draws after it.
             .children(commands::layer(self, window, cx))
@@ -335,9 +354,7 @@ fn window_body(
         .min_h_0()
         .relative()
         .overflow_hidden()
-        .child(kagan.rail_side(window, cx))
         .child(div().flex_1().min_w_0().h_full().child(columns))
-        .children(kagan.left_layer(window, cx))
         .children(kagan.right_layer(window, cx));
     kagan.focus_panel_on_paint(window, cx);
     body
@@ -364,28 +381,36 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let layout = self.layout;
+        let room =
+            (f32::from(self.viewport) - layout::CENTER_MIN - crate::design::fixed::PAGE_INSET * 2.)
+                .max(layout::LEFT_RANGE.0);
+        let width = px(f32::from(layout.left_width).min(room));
+        let appearance = resize_handle_appearance();
+        let quiet = std::rc::Rc::new(
+            move |handle: &ResizeHandleContext, window: &mut Window, cx: &mut App| {
+                if handle.state() == ResizeHandleState::Idle {
+                    // The kit falls back to its own line when a renderer declines, so an empty
+                    // element is how the seam stays unpainted at rest.
+                    Some(gpui_kit::div().into_any_element())
+                } else {
+                    appearance(handle, window, cx)
+                }
+            },
+        );
         h_resizable("columns")
+            .with_handle_appearance(quiet)
             .with_state(&self.columns)
             .when(self.panes.left, |columns| {
                 columns.child(
                     resizable_panel()
                         .flex_none()
                         .fixed()
-                        .size(layout.left_width)
+                        .size(width)
                         .size_range(px(layout::LEFT_RANGE.0)..px(layout::LEFT_RANGE.1))
                         .child(self.left_side(window, cx)),
                 )
             })
             .child(self.center_column(main, window, cx))
-            .when(self.panes.right, |columns| {
-                columns.child(
-                    resizable_panel()
-                        .flex_none()
-                        .size(layout.right_width)
-                        .size_range(px(right::WIDTH_RANGE.0)..px(right::WIDTH_RANGE.1))
-                        .child(right::render(self, window, cx)),
-                )
-            })
             .into_any_element()
     }
 
@@ -394,14 +419,8 @@ impl Kagan {
             return;
         }
         let centre = f32::from(self.viewport)
-            - layout::RAIL_WIDTH
             - if self.panes.left {
                 f32::from(self.layout.left_width)
-            } else {
-                0.
-            }
-            - if self.panes.right {
-                f32::from(self.layout.right_width)
             } else {
                 0.
             };
@@ -426,38 +445,48 @@ impl Kagan {
             .is_none()
             .then(|| self.render_toasts(window, cx, Anchor::Center))
             .flatten();
+        let header = self.page_header(window, cx);
+        let drawer =
+            (self.panes.right && self.visible_drawer_fits(cx)).then(|| self.drawer(window, cx));
+        let content = v_flex()
+            .id("center")
+            .track_focus(&self.center_focus)
+            .ui_container()
+            .relative()
+            .size_full()
+            .min_w_0()
+            .when_some(self.note.clone(), |main, note| {
+                main.child(
+                    div()
+                        .id("note")
+                        .ui_container()
+                        .aria_label(note.clone())
+                        .px(px(space(SpaceStep::Lg, cx)))
+                        .py(px(space(SpaceStep::Sm, cx)))
+                        .type_body(cx)
+                        .text_color(cx.theme().danger)
+                        .child(note),
+                )
+            })
+            .children(
+                self.shows_prompt_notice(cx)
+                    .then(|| self.prompt_notice.clone())
+                    .flatten()
+                    .map(|(_, text)| Self::prompt_notice_element(&text, cx)),
+            )
+            .child(main)
+            .children(overlays::render(self, cx))
+            .children(toasts)
+            .into_any_element();
         resizable_panel()
             .size_range(px(layout::CENTER_MIN)..px(f32::MAX))
             .child(
-                v_flex()
-                    .id("center")
-                    .track_focus(&self.center_focus)
-                    .ui_container()
-                    .relative()
+                h_flex()
                     .size_full()
+                    .min_h_0()
                     .min_w_0()
-                    .when_some(self.note.clone(), |main, note| {
-                        main.child(
-                            div()
-                                .id("note")
-                                .ui_container()
-                                .aria_label(note.clone())
-                                .px(px(space(SpaceStep::Lg, cx)))
-                                .py(px(space(SpaceStep::Sm, cx)))
-                                .type_body(cx)
-                                .text_color(cx.theme().danger)
-                                .child(note),
-                        )
-                    })
-                    .children(
-                        self.shows_prompt_notice(cx)
-                            .then(|| self.prompt_notice.clone())
-                            .flatten()
-                            .map(|(_, text)| Self::prompt_notice_element(&text, cx)),
-                    )
-                    .child(main)
-                    .children(overlays::render(self, cx))
-                    .children(toasts),
+                    .child(super::shell::page_frame(header, content, cx))
+                    .children(drawer),
             )
     }
 
@@ -466,7 +495,6 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        self.focus_first_row(window, cx);
         match self.screen.current() {
             screen::Center::Settings => settings::main(self, window, cx).into_any_element(),
             screen::Center::Page(_) => surface::page(self, window, cx),

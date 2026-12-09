@@ -6,6 +6,7 @@ use gpui_kit::{
 };
 
 use super::surface::Slot;
+pub(crate) mod agent;
 mod native;
 mod page_watch;
 use crate::theme::TypeScale as _;
@@ -60,7 +61,7 @@ fn sentence(id: &str, note: &str, fill: bool, cx: &App) -> AnyElement {
                     focus: None,
                     hint: None,
                 })
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().danger)
                 .child(SharedString::from(note.to_owned())),
         )

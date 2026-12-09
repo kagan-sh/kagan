@@ -41,6 +41,7 @@ mod screen;
 pub(crate) mod search;
 mod settings;
 mod setup_guide;
+mod shell;
 mod shown;
 mod sidebar;
 mod skills;
@@ -50,7 +51,7 @@ mod tabs;
 mod update;
 mod usage;
 mod variables;
-mod web_panel;
+pub(crate) mod web_panel;
 pub(crate) use web_panel::drop_plugin as drop_web_panel;
 
 mod events;
@@ -98,21 +99,15 @@ pub(crate) const TITLE: &str = "Kagan";
 const MIN_HEIGHT: f32 = 360.;
 pub(crate) const CONTEXT: &str = kg_plugins::keys::WINDOW_CONTEXT;
 
-fn tab_stop(window: &mut Window, cx: &mut App, key: impl Into<ElementId>) -> FocusHandle {
-    window
-        .use_keyed_state(key, cx, |_, cx| cx.focus_handle().tab_stop(true))
-        .read(cx)
-        .clone()
-}
+pub(crate) use controls::text_width;
 
-// A named group that reports the focus of a control inside it without taking a Tab stop itself.
-pub(in crate::kagan) fn focus_group(
+pub(crate) fn tab_stop(
     window: &mut Window,
     cx: &mut App,
     key: impl Into<ElementId>,
 ) -> FocusHandle {
     window
-        .use_keyed_state(key, cx, |_, cx| cx.focus_handle())
+        .use_keyed_state(key, cx, |_, cx| cx.focus_handle().tab_stop(true))
         .read(cx)
         .clone()
 }
@@ -159,6 +154,7 @@ actions!(
         SaveSavedProgram,
         ThreadActions,
         RenameThread,
+        MoveThread,
         Bigger,
         Smaller,
         ActualSize,
@@ -199,6 +195,11 @@ pub(crate) struct Kagan {
     chats: BTreeMap<ThreadId, Entity<ChatView>>,
     focus: FocusHandle,
     center_focus: FocusHandle,
+    // The shown terminal header's first Tab stop, so F6 (which cannot make a keyed state outside a
+    // frame) can land on it.
+    header_first: Option<FocusHandle>,
+    // The header's own focus path, so F6 reads a focused header control as the page.
+    header_group: FocusHandle,
     surface_close_focus: FocusHandle,
     archive_close_focus: FocusHandle,
     slots: surface::SlotState,
@@ -249,8 +250,12 @@ pub(crate) struct Kagan {
     commands: Option<commands::CommandList>,
     // The first frame focuses this named row, once the sidebar or rail has drawn it.
     focus_row_on_paint: Option<String>,
+    // The list row that opened Settings, so closing it puts the keyboard back there.
+    return_row: Option<String>,
     // The frame that first draws an opened right panel gives its selected tab the keyboard.
     focus_panel_on_paint: Option<()>,
+    // The frame that first draws a new approval gives its card the keyboard, on the safe answer.
+    focus_card_on_paint: Option<String>,
     focus_walk: Option<FocusWalk>,
 }
 

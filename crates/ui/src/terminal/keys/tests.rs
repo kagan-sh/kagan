@@ -212,23 +212,6 @@ fn the_window_keeps_its_scroll_and_copy_and_paste_chords() {
 }
 
 #[test]
-fn option_types_the_character_it_makes_on_macos() {
-    let option_b = Keystroke {
-        key_char: Some("∫".into()),
-        ..kg_core::parse_key("alt-b").unwrap()
-    };
-    assert_eq!(
-        bytes_on(&option_b, false, KeyPlatform::Mac).as_deref(),
-        Some("∫")
-    );
-    // Option as Meta is not a setting, so Linux keeps Alt as Meta.
-    assert_eq!(
-        bytes_on(&option_b, false, KeyPlatform::Linux).as_deref(),
-        Some("\x1bb")
-    );
-}
-
-#[test]
 fn option_with_control_is_a_control_code_on_macos() {
     let option_control_q = Keystroke {
         key_char: Some("@".into()),

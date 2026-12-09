@@ -586,6 +586,100 @@ async fn deleting_the_thread_is_refused_until_the_worktree_is_removed(cx: &mut T
 }
 
 #[cfg(unix)]
+async fn refused_worktree(fixture: &Fixture, cx: &mut TestAppContext) -> (ThreadId, EnvironmentId) {
+    let repo = repo_dir(fixture);
+    empty_repo(&repo);
+    commit_file(&repo, ".kagan/setup", "touch kept-marker\n");
+    approve_setup(fixture, cx).await;
+    let OpResult::Thread(started) = op(worktree_run(fixture, Some("notes"), None), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("thread")
+    };
+    let environment_id = started.environment_id.clone().unwrap();
+    let folder = stop_archive_and_settle(&started.id, &environment_id, cx).await;
+    assert!(folder.error.is_some(), "{folder:?}");
+    (started.id, environment_id)
+}
+
+// The op read from its wire shape, because this module names no new API.
+#[cfg(unix)]
+fn delete_archived() -> Op {
+    serde_json::from_value(serde_json::json!({"thread": "delete-archived"})).expect("the op")
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn the_archived_delete_is_refused_until_the_refused_worktree_is_removed(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let (id, environment_id) = refused_worktree(&fixture, cx).await;
+
+    let deleting = cx.update(|cx| Workspace::dispatch(delete_archived(), cx));
+    let error = deleting.await.unwrap_err();
+
+    assert!(
+        error.to_string().contains("remove the worktree again"),
+        "{error}"
+    );
+    assert_eq!(
+        cx.read(|cx| Workspace::global(cx).read(cx).approvals().count()),
+        0,
+        "it refuses before asking"
+    );
+    op(Op::Thread(ThreadOp::Get { id: id.clone() }), cx)
+        .await
+        .expect("the thread stays");
+    let kept = environment_of(&environment_id, cx).await;
+    assert_eq!(kept.status, EnvironmentStatus::Error, "{kept:?}");
+    assert!(kept.path.exists(), "{kept:?}");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn the_age_limit_keeps_a_thread_whose_worktree_removal_was_refused(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (id, environment_id) = refused_worktree(&fixture, cx).await;
+    let aged = id.clone();
+    let fixture = fixture
+        .restart(cx, move |store| {
+            let mut record = store.thread(&aged).unwrap().expect("an archived thread");
+            let at = record.archived_at.map_or(0, |at| at.0);
+            record.archived_at = Some(Timestamp(at - 2 * 86_400_000));
+            store.put_thread(&record).unwrap();
+        })
+        .await;
+    for (key, value) in [
+        ("delete-archived", serde_json::json!(true)),
+        ("delete-archived-days", serde_json::json!(1)),
+    ] {
+        op(
+            Op::Preference(PreferenceOp::Set {
+                key: key.into(),
+                value,
+            }),
+            cx,
+        )
+        .await
+        .unwrap();
+    }
+
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(2));
+    cx.run_until_parked();
+
+    op(Op::Thread(ThreadOp::Get { id: id.clone() }), cx)
+        .await
+        .expect("the thread stays archived");
+    let kept = environment_of(&environment_id, cx).await;
+    assert_eq!(kept.status, EnvironmentStatus::Error, "{kept:?}");
+    assert!(kept.path.exists(), "{kept:?}");
+    drop(fixture);
+}
+
+#[cfg(unix)]
 #[gpui_kit::test]
 async fn a_removal_refusal_is_not_reused_for_the_next_worktree(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
@@ -602,8 +696,10 @@ async fn a_removal_refusal_is_not_reused_for_the_next_worktree(cx: &mut TestAppC
     let environment_id = started.environment_id.clone().unwrap();
     let folder = stop_archive_and_settle(&started.id, &environment_id, cx).await;
     assert!(folder.path.exists(), "{folder:?}");
-    let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
-    store.delete_thread(&started.id, Timestamp(1), &[]).unwrap();
+    let mut store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    store
+        .delete_threads(std::slice::from_ref(&started.id), Timestamp(1), &[])
+        .unwrap();
     drop(store);
     let OpResult::Thread(fresh) = op(worktree_run(&fixture, Some("again"), None), cx)
         .await

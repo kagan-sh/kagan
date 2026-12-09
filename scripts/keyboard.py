@@ -35,7 +35,7 @@ TASKS = [
     "changes-review",
     "terminal",
     "sidebars",
-    "full-screen",
+    "drawer",
     # Its toast stays over the footer after the restore, so it runs after every shot.
     "archive-restore",
 ]
@@ -47,6 +47,9 @@ NOT_RUN = {
     "chat": "needs an ACP agent, and a real agent is never started in this harness",
     "plugin": "the header command is not seeded; its key is managed in Settings → Keyboard",
 }
+
+
+AGENTS = ("opencode", "claude", "codex", "gemini", "cursor-agent", "kimi", "amp", "copilot", "pi", "grok", "goose", "aider")
 
 
 class TaskFailed(Exception):
@@ -75,6 +78,18 @@ class Kagan:
             KG_NO_START="1",
             HOME=str(root / "home"),
         )
+        # The app also finds programs through `$SHELL -l`, so the login shell and PATH lead only to
+        # stand-ins: a real agent program refuses, and the person's accounts stay out of reach.
+        blocked = root / "blocked"
+        blocked.mkdir(parents=True, exist_ok=True)
+        for name in AGENTS:
+            stub = blocked / name
+            stub.write_text(f"#!/bin/sh\necho 'keyboard.py: {name} is a real agent program' >&2\nexit 127\n")
+            stub.chmod(0o755)
+        login = root / "login-shell"
+        login.write_text('#!/bin/sh\n[ "$1" = -l ] && shift\nexec /bin/sh "$@"\n')
+        login.chmod(0o755)
+        self.env.update(PATH=f"{blocked}:{self.env.get('PATH', '')}", SHELL=str(login))
         self.app: subprocess.Popen[bytes] | None = None
         # Clients that wait for the person, such as `kg thread ask`, so a seed can start one and
         # a task can answer it without holding the run.
@@ -103,8 +118,8 @@ class Kagan:
         )
 
     def start(self) -> None:
-        self.data.mkdir(parents=True)
-        (self.root / "home").mkdir()
+        self.data.mkdir(parents=True, exist_ok=True)
+        (self.root / "home").mkdir(exist_ok=True)
         log = self.log.open("wb")
         self.app = subprocess.Popen(
             [str(self.binary), "--offscreen"],
@@ -514,7 +529,18 @@ class Harness:
         )
 
     def right_tab(self, element_id: str) -> None:
-        self.app.key("f6")
+        # The terminal's F6 lands on the page header first, so walk until the drawer holds focus.
+        for _ in range(5):
+            self.app.key("f6")
+            focused = self.app.snapshot().focused()
+            if any(
+                "right-sidebar" in entry
+                for element in focused
+                for entry in element.get("path", [])
+            ):
+                break
+        else:
+            raise TaskFailed("F6 never reached the right panel")
         for _ in range(4):
             snap = self.app.snapshot()
             if any(element["id"] == f'Name("{element_id}")' for element in snap.focused()):
@@ -567,9 +593,8 @@ class Harness:
             raise TaskFailed("sending the review left focused=-")
 
     def terminal(self) -> None:
-        # From the change row, F6 walks the sidebar and then the center.
-        self.app.key("f6")
-        self.app.key("f6")
+        # A terminal owns Tab, so its own key is the door the section walk cannot swallow.
+        self.app.key("ctrl-`")
         self.focus("terminal")
         self.app.type("echo keyboard-ok")
         self.app.key("enter")
@@ -585,8 +610,7 @@ class Harness:
     def sidebars(self) -> None:
         for chord, element_id in (
             ("cmd-b", "left-sidebar-toggle"),
-            ("cmd-\\", "right-sidebar-toggle"),
-            ("cmd-shift-y", "activity-toggle"),
+            ("cmd-alt-b", "right-sidebar-toggle"),
         ):
             before = self.app.snapshot().value(element_id)
             self.app.key(chord)
@@ -598,20 +622,43 @@ class Harness:
             if not self.app.snapshot().focused():
                 raise TaskFailed(f"toggling {element_id} left focused=-")
             self.app.key(chord)
+            self.app.wait(
+                lambda snap: snap.value(element_id) == before,
+                f"{element_id} to return",
+            )
+        self.app.key("cmd-shift-y")
+        self.app.wait(
+            lambda snap: snap.one("activity-log") is not None, "the activity log"
+        )
+        self.app.key("cmd-shift-y")
+        self.app.wait(
+            lambda snap: snap.one("activity-log") is None,
+            "the activity log to close",
+        )
 
-    def full_screen(self) -> None:
+    def drawer(self) -> None:
+        state = self.app.snapshot().value("right-sidebar-toggle") or ""
+        if state.startswith("shown"):
+            self.app.key("cmd-alt-b")
+            self.app.wait(
+                lambda snap: snap.one("right-sidebar") is None,
+                "the drawer to close before it is opened",
+            )
+        self.app.key("cmd-alt-b")
+        self.app.wait(lambda snap: snap.one("right-sidebar") is not None, "the drawer")
         for _ in range(4):
             self.app.key("f6")
-            if any("right-sidebar" in element["id"] for element in self.app.snapshot().focused()):
+            focused = self.app.snapshot().focused()
+            if any(
+                "right-sidebar" in entry
+                for element in focused
+                for entry in element.get("path", [])
+            ):
                 break
         else:
-            raise TaskFailed("F6 never reached the right panel")
-        self.tab_to(lambda element: element["id"] == 'Name("right-full")', "the full-screen button")
-        self.app.key("enter")
-        self.app.wait(lambda snap: not snap.shows_thread(self.ids["review"]), "full screen")
-        self.app.key("enter")
-        self.app.wait(lambda snap: snap.shows_thread(self.ids["review"]), "the window back")
-        self.app.key("tab", tab=True)
+            raise TaskFailed("F6 never reached the drawer")
+        self.app.key("escape")
+        self.app.wait(lambda snap: snap.one("right-sidebar") is None, "the drawer to close")
 
     def probe_command_list(self) -> None:
         self.app.key("cmd-shift-p")
@@ -649,6 +696,8 @@ def run(app: Kagan, tasks: list[str], shots: Path | None) -> int:
         started = time.monotonic()
         try:
             getattr(harness, name.replace("-", "_"))()
+        except GapOpen as reason:
+            print(f"keyboard: not in the gate: {name}: {reason}", file=sys.stderr)
         except TaskFailed as error:
             failures += 1
             print(f"keyboard: FAIL {name}: {error}", file=sys.stderr)

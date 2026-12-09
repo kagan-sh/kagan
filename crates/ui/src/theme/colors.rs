@@ -111,9 +111,6 @@ impl Tone {
                         .xsmall()
                         .text_color(cx.theme().foreground)
                         .with_animation("busy-spin", spin(), |icon, delta| {
-                            // The test recorder sees the angle the mark really drew.
-                            #[cfg(test)]
-                            crate::theme::drew_busy_mark(delta);
                             icon.transform(Transformation::rotate(percentage(delta)))
                         }),
                 )
@@ -172,6 +169,26 @@ pub(crate) fn terminal_color(color: kg_core::Color, cx: &App) -> Hsla {
     }
 }
 
+/// The ground a full-page terminal paints on.
+///
+/// A dark theme's terminal `bg` sits within a hair of `sky`, which leaves the lifted page reading
+/// as an extension of the window ground. There the page's own `bg` carries the work instead; in
+/// light the terminal keeps its dark ground. The terminal's text and ANSI colours never change.
+pub(crate) fn terminal_ground(cx: &App) -> Hsla {
+    let theme = cx.theme();
+    let state = ThemeState::global(cx);
+    token_color(terminal_ground_of(&state.read(cx).palette, theme.is_dark()))
+}
+
+pub(super) fn terminal_ground_of(palette: &kg_domain::Palette, dark: bool) -> Color {
+    if dark {
+        palette.bg
+    } else {
+        palette.terminal().bg
+    }
+}
+
+#[cfg(all(test, unix))]
 pub(crate) fn brand_color(cx: &App) -> Hsla {
     let state = ThemeState::global(cx);
     token_color(state.read(cx).palette.accent)
@@ -248,10 +265,10 @@ pub(super) fn config(file: &ThemeFile, mode: ThemeMode, families: &Families) -> 
     project!(p.bg => switch_thumb);
     project!(p.ink => primary, primary_hover, primary_active);
     project!(p.bg => primary_foreground);
-    // The one commit button per screen takes the theme's action fill; the `primary` ink stays
-    // the switch's fill (decision 298).
+    // The one commit button per screen takes the theme's action fill and its `primaryForeground`
+    // label; the `primary` ink stays the switch's fill (decision 298).
     project!(p.action.unwrap_or(p.ink) => button_primary, button_primary_hover, button_primary_active);
-    project!(p.bg => button_primary_foreground);
+    project!(p.primary_foreground => button_primary_foreground);
     project!(p.ink => ring, caret, link, link_hover, link_active, drag_border, drop_target,
         progress_bar, sidebar_primary, slider_bar, slider_thumb, info, info_hover, info_active);
     project!(p.primary_foreground => sidebar_primary_foreground, info_foreground);
@@ -271,8 +288,8 @@ pub(super) fn config(file: &ThemeFile, mode: ThemeMode, families: &Families) -> 
     config.mono_font_size = Some(f32::from(file.look.type_sizes.mono));
     config.font_family = Some(families.ui.clone());
     config.mono_font_family = Some(families.mono.clone());
-    config.radius = Some(usize::from(file.look.radius.md));
-    config.radius_lg = Some(usize::from(file.look.radius.lg));
+    config.radius = Some(usize::from(file.look.radius.radius));
+    config.radius_lg = Some(usize::from(file.look.radius.radius));
     config.shadow = Some(false);
     config.highlight = Some(highlight);
     config.colors = colors;

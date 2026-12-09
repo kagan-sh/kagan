@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::theme::TypeScale as _;
 use gpui_kit::base::TextSelection;
@@ -20,6 +20,7 @@ use kg_domain::{
     ThreadOp, program_label,
 };
 
+use crate::design::note::ComposerNote;
 use crate::kagan::attention;
 use crate::kagan::{CancelTurn, Kagan, SendChat, Shown, screen};
 use crate::ui_observe::UiObserveExt as _;
@@ -33,6 +34,7 @@ mod composer;
 pub(crate) mod draft;
 mod embed;
 mod kind;
+mod meridian;
 mod message;
 mod mode;
 mod option_menu;
@@ -40,7 +42,6 @@ mod part;
 mod picker;
 pub(crate) mod prototype;
 mod queue;
-mod ticks;
 mod work;
 
 use message::{message_view, notice_view};
@@ -142,16 +143,6 @@ pub(super) struct Editing {
     pub(super) _watch: Subscription,
 }
 
-// The tick strip's state: the pointer is on the track, the scroll top it last saw, when the marks
-// come down again after a scroll, and the task that takes them down.
-#[derive(Default)]
-struct Ticks {
-    hovered: bool,
-    at: Option<(usize, f32)>,
-    until: Option<Instant>,
-    clear: Option<gpui_kit::Task<()>>,
-}
-
 // The one clock a transcript's live times tick on: while a row counts, the task brings a frame a
 // second; when the last one ends it stops, so an idle chat wakes for nothing.
 #[derive(Default)]
@@ -198,14 +189,17 @@ pub(crate) struct ChatView {
     // the height of the scroll track, which a tick's place in the transcript is mapped onto.
     row_width: Option<f32>,
     track_height: Option<f32>,
-    ticks: Ticks,
+    meridian: meridian::Meridian,
     ticker: Ticker,
     // The composer's column width at the last paint, so a card open over a column that moved asks
     // for the frame that redraws it at the new width.
     column: Option<f32>,
     copying: Copying,
-    notice: Option<SharedString>,
+    notice: Option<ComposerNote>,
     sending: Option<gpui_kit::Task<()>>,
+    // The focus path of the composer's controls row, so the row's reveal covers every Tab stop in
+    // it, including a plugin's prompt buttons, without naming each handle.
+    controls_focus: FocusHandle,
     cards: above::Cards,
     children: Vec<(ThreadId, SharedString)>,
     asking: bool,
@@ -270,6 +264,9 @@ impl ChatView {
     // stay where they are, so typing never copies their bytes.
     fn prompt_event(&mut self, event: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(event, InputEvent::Change) {
+            // The first keystroke clears the note the person just earned: it was about the box
+            // as it stood before they typed.
+            self.notice = None;
             let text = self.prompt.read(cx).value().to_string();
             draft::text(&self.thread, text, cx);
             self.track_picker(cx);
@@ -379,12 +376,13 @@ impl ChatView {
             working: false,
             row_width: None,
             track_height: None,
-            ticks: Ticks::default(),
+            meridian: meridian::new(window, cx),
             ticker: Ticker::default(),
             column: None,
             copying: Copying::default(),
             notice: None,
             sending: None,
+            controls_focus: cx.focus_handle(),
             cards: above::Cards::default(),
             children: Vec::new(),
             asking: false,
@@ -421,10 +419,10 @@ impl ChatView {
         )
     }
 
-    // How often the strip's labels have been built, for the test that a frame reads them.
+    // How often the meridian's marks have been built, for the test that a frame reads them.
     #[cfg(test)]
-    pub(crate) fn tick_builds(&self) -> usize {
-        self.transcript.tick_builds
+    pub(crate) fn mark_builds(&self) -> usize {
+        self.transcript.mark_builds
     }
 
     pub(crate) fn draft(&self, cx: &App) -> String {
@@ -698,7 +696,7 @@ impl ChatView {
     }
 
     fn say(&mut self, text: String, cx: &mut Context<Self>) {
-        self.notice = Some(text.into());
+        self.notice = Some(ComposerNote::failed(text));
         cx.notify();
     }
 
@@ -801,7 +799,7 @@ impl ChatView {
         let text = self.prompt.read(cx).value().trim().to_owned();
         let attachments = self.attachments();
         if text.is_empty() && attachments.is_empty() {
-            self.notice = Some("Type a prompt or add a file.".into());
+            self.notice = Some(ComposerNote::hint("Type a prompt or add a file."));
             cx.notify();
             return;
         }
@@ -819,7 +817,7 @@ impl ChatView {
                 this.clear_attachments(cx);
                 draft::keep(&this.thread, String::new(), Vec::new(), cx);
             }
-            Err(error) => this.notice = Some(format!("{error}").into()),
+            Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
         });
     }
 
@@ -829,7 +827,7 @@ impl ChatView {
         });
         self.run(op, window, cx, |this, result, _window, _cx| {
             if let Err(error) = result {
-                this.notice = Some(format!("{error}").into());
+                this.notice = Some(ComposerNote::failed(format!("{error}")));
             }
         });
     }
@@ -841,7 +839,9 @@ impl ChatView {
         });
         self.run(op, window, cx, |this, result, _window, _cx| {
             if let Err(error) = result {
-                this.notice = Some(format!("Could not start the thread again: {error}").into());
+                this.notice = Some(ComposerNote::failed(format!(
+                    "Could not start the thread again: {error}"
+                )));
             }
         });
     }
@@ -986,7 +986,7 @@ impl ChatView {
                         .flex_none()
                         .px_4()
                         .pt_2()
-                        .type_small(cx)
+                        .type_caption(cx)
                         .text_color(cx.theme().muted_foreground)
                         .child(title),
                 )
@@ -1015,7 +1015,7 @@ impl ChatView {
         let muted = cx.theme().muted_foreground;
         let empty = self.transcript.rows.is_empty();
         let empty_text = composer::empty_text(self, cx);
-        let tick_strip = ticks::strip(self, &weak, window, cx);
+        let meridian = meridian::render(self, &weak, window, cx);
         // One rhythm for the whole transcript: 8 px at its ends, then 8 px under every top-level
         // row, so a turn, its answer and the next turn read as three blocks. The scroller fills the
         // panel and every row carries the 16 px inset, so the bar sits at the panel's edge and the
@@ -1026,6 +1026,8 @@ impl ChatView {
         .with_row_style(StyleRefinement::default().px(px(ROW_INSET)).pb(px(0.)))
         .with_list_style(StyleRefinement::default().pt(px(8.)).pb(px(8.)))
         .with_bottom_fade(cx.theme().background)
+        // The arrow sits on the transcript's own ground, so a line under it never reads through.
+        .with_jump_button_style(StyleRefinement::default().bg(cx.theme().background))
         .with_jump_button_label("Jump to latest");
         v_flex()
             .id("chat-transcript")
@@ -1043,6 +1045,20 @@ impl ChatView {
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| this.copied_release(window, cx)),
             )
+            // Opt+Up and Opt+Down step between the person's messages while they read. The chord
+            // is not bound anywhere else; in a text field the field keeps it.
+            .capture_key_down(cx.listener(|this, event: &gpui_kit::KeyDownEvent, _, cx| {
+                if !event.keystroke.modifiers.alt {
+                    return;
+                }
+                let forward = match event.keystroke.key.as_str() {
+                    "down" => true,
+                    "up" => false,
+                    _ => return,
+                };
+                this.meridian_step_prompt(forward, cx);
+                cx.stop_propagation();
+            }))
             .child(
                 v_flex()
                     .flex_1()
@@ -1100,7 +1116,7 @@ impl ChatView {
                         )
                     }),
             )
-            .children(tick_strip)
+            .children(meridian)
     }
 
     fn compact(tokens: u64) -> String {
@@ -1269,7 +1285,7 @@ fn row_at(
                     div()
                         .id("chat-waiting")
                         .ui_observe_as(Facts::label(waiting.clone(), waiting.clone()))
-                        .type_small(cx)
+                        .type_caption(cx)
                         .text_color(cx.theme().muted_foreground)
                         .child(waiting)
                         .into_any_element()
@@ -1308,7 +1324,7 @@ fn working_row(cx: &mut App) -> AnyElement {
         .items_center()
         .gap(px(6.))
         .text_color(muted)
-        .type_small(cx)
+        .type_caption(cx)
         .child(crate::theme::Tone::Busy.mark(cx))
         .child("Working…")
         .into_any_element()

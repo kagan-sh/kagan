@@ -2,7 +2,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Pixels, TestAppContext,
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, UiOp};
 
-use crate::tests::kagan::{focused_name, label, open_empty, shows};
+use crate::tests::kagan::{focused_name, label, open_empty, shows, value_of};
 use crate::ui_registry;
 
 fn bounds(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> Option<Bounds<Pixels>> {
@@ -54,6 +54,9 @@ fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
         "design-empty",
         "design-overlay-card",
         "design-popover-card",
+        "activity-log",
+        "activity-row-0",
+        "activity-row-0-event",
         "design-row-rest",
         "design-row-hover",
         "design-row-selected",
@@ -63,6 +66,27 @@ fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
         "design-icon-button-selected",
         "design-mark-needs",
         "design-mark-ended",
+        "design-meridian",
+        "design-meridian-bar",
+        "design-meridian-ledger",
+        "design-diamond-yours",
+        "design-diamond-agent",
+        "design-keycap-single",
+        "design-keycap-chord",
+        "design-keycap-unset",
+        "design-keycap-waiting",
+        "design-keycap-focused",
+        "design-choice-row",
+        "design-choice-rest",
+        "design-choice-tile",
+        "design-choice-segment",
+        "design-field",
+        "design-field-error",
+        "design-search",
+        "design-inline-form",
+        "design-note-hint",
+        "design-note-needs",
+        "design-note-failed",
     ] {
         assert!(drawn(cx, window, id), "{id} did not draw");
     }
@@ -92,6 +116,56 @@ fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
             "{id} is not labelled with the theme file's name"
         );
     }
+}
+
+// The gallery's ended sample is the terminal's, so its tooltip and name never call it Claude Code.
+#[gpui_kit::test]
+fn the_gallery_ended_sample_is_the_terminals(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    assert_eq!(label(cx, window, "design-mark-ended"), "Terminal");
+    assert_eq!(
+        value_of(cx, window, "design-mark-ended"),
+        Some("ended".into())
+    );
+}
+
+// The gallery names each note's tone, so the three the composer draws are on the page a reviewer
+// checks the colours on.
+#[gpui_kit::test]
+fn the_gallery_names_the_three_note_tones(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    for (id, tone) in [
+        ("design-note-hint", "Hint"),
+        ("design-note-needs", "Needs"),
+        ("design-note-failed", "Failed"),
+    ] {
+        assert_eq!(label(cx, window, id), tone, "{id} does not say its tone");
+    }
+}
+
+// A keycap is 24 points high and at least 28 wide; the keys of one chord sit 4 points apart.
+#[gpui_kit::test]
+fn a_keycap_is_24_high_and_a_chord_is_two_caps_4_apart(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    for id in [
+        "design-keycap-single-key",
+        "design-keycap-chord-0",
+        "design-keycap-chord-1",
+        "design-keycap-unset-key",
+        "design-keycap-waiting-0",
+        "design-keycap-waiting-1",
+    ] {
+        let cap = bounds(cx, window, id).unwrap_or_else(|| panic!("{id} did not draw"));
+        assert_eq!(cap.size.height, px(24.), "{id} is not 24 high");
+        assert!(cap.size.width >= px(28.), "{id} is under 28 wide");
+    }
+    let first = bounds(cx, window, "design-keycap-chord-0").expect("the first cap");
+    let second = bounds(cx, window, "design-keycap-chord-1").expect("the second cap");
+    assert_eq!(
+        f32::from(second.origin.x - (first.origin.x + first.size.width)),
+        4.,
+        "the second cap is not 4 points after the first"
+    );
 }
 
 #[gpui_kit::test]

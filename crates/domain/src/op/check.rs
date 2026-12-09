@@ -1,7 +1,7 @@
 use crate::ThreadId;
 
 use super::automation::valid;
-use super::browser::browser_check;
+use super::browser::{PageAction, browser_check};
 use super::env::{shell_name, variable_name, variable_value};
 use super::instructions::InstructionsOp;
 use super::{
@@ -94,11 +94,16 @@ pub fn check(op: &Op) -> Result<(), String> {
         | Op::Diagnostics(_)
         | Op::Update(_)
         | Op::Usage(_) => Ok(()),
-        Op::Surface(op) => match op {
-            SurfaceOp::List | SurfaceOp::Threads => Ok(()),
-            SurfaceOp::Open { id, .. } | SurfaceOp::Close { id, .. } => {
-                printable(id).ok_or_else(|| "surface id must be a plain name".into())
-            }
+        Op::Surface(op) => match op.act() {
+            Some(act) => printable(act.id)
+                .ok_or_else(|| "surface id must be a plain name".into())
+                .and_then(|()| surface_act(act.action.as_ref())),
+            None => match op {
+                SurfaceOp::Open { id, .. } | SurfaceOp::Close { id, .. } => {
+                    printable(id).ok_or_else(|| "surface id must be a plain name".into())
+                }
+                _ => Ok(()),
+            },
         },
         Op::Automation(op) => valid(op),
         Op::Section(op) => match op {
@@ -180,6 +185,23 @@ pub(super) fn carried_text<P>(text: Option<&String>, file: Option<&P>) -> Result
 
 fn over_cap() -> String {
     format!("text is over {} MiB", TEXT_MAX >> 20)
+}
+
+// A page action carries the same text, key and number limits the Browser tab's verbs do.
+fn surface_act(action: Option<&PageAction<'_>>) -> Result<(), String> {
+    match action {
+        Some(PageAction::Fill { text, .. } | PageAction::Type { text })
+            if text.len() > TEXT_MAX =>
+        {
+            Err(over_cap())
+        }
+        Some(PageAction::Type { text: "" }) => Err("text must not be empty".into()),
+        Some(PageAction::Press { key }) if key.trim().is_empty() => {
+            Err("key must not be empty".into())
+        }
+        Some(PageAction::Scroll { dy }) if !dy.is_finite() => Err("scroll must be a number".into()),
+        _ => Ok(()),
+    }
 }
 
 // One read answers one page, and a caller that wants the whole log has to say so.
@@ -352,7 +374,7 @@ fn run_options(op: &ThreadOp) -> Result<(), String> {
 
 fn thread_ids(op: &ThreadOp) -> Vec<&ThreadId> {
     match op {
-        ThreadOp::List { .. } | ThreadOp::Search { .. } => Vec::new(),
+        ThreadOp::List { .. } | ThreadOp::Search { .. } | ThreadOp::DeleteArchived => Vec::new(),
         ThreadOp::Run(run) => run
             .parent_thread_id
             .as_ref()
@@ -368,6 +390,7 @@ fn thread_ids(op: &ThreadOp) -> Vec<&ThreadId> {
             .collect(),
         ThreadOp::Get { id, .. }
         | ThreadOp::Stop { id, .. }
+        | ThreadOp::Move { id, .. }
         | ThreadOp::Cancel { id }
         | ThreadOp::Option { id, .. }
         | ThreadOp::Input { id, .. }

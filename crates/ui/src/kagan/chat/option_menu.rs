@@ -20,6 +20,7 @@ use kg_domain::{ThreadOption, ThreadOptionValue};
 use super::ChatView;
 use super::mode;
 use crate::design;
+use crate::design::choice::ChoiceExt as _;
 use crate::kagan::controls::reported;
 use crate::kagan::search::Search;
 use crate::theme::{SpaceStep, TypeScale as _, space};
@@ -669,7 +670,6 @@ fn row(
     weak: &WeakEntity<ChatView>,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
     let chosen = value.value == model.value;
     let selected = menu.search.cursor == index;
     let id = format!("chat-option-row-{}-{}", model.id, value.value);
@@ -703,8 +703,7 @@ fn row(
         .items_center()
         .gap_2()
         .when(selected || chosen, |row| {
-            row.bg(design::popover::chosen(cx))
-                .rounded(cx.theme().radius)
+            row.chosen(cx).rounded(cx.theme().radius)
         })
         .hover(|row| row.bg(cx.theme().list_hover))
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
@@ -721,18 +720,9 @@ fn row(
                 .min_w_0()
                 .child(mode::value_line(value, false, &mark, cx)),
         )
-        .when(chosen, |row| {
-            row.child(
-                div()
-                    .id(gpui_kit::ElementId::Name(check.into()))
-                    .ui_observe_as(Facts::label("Chosen", "chosen"))
-                    .child(
-                        gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Check)
-                            .xsmall()
-                            .text_color(muted),
-                    ),
-            )
-        })
+        .child(design::choice::slot(
+            chosen.then(|| design::choice::check(check, cx)),
+        ))
         .ui_observe_as(Facts {
             role: gpui_kit::Role::MenuItem,
             selected: Some(chosen),

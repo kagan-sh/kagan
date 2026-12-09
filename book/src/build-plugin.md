@@ -82,7 +82,7 @@ The caller lists that plugin in `powers.calls`. The install screen says it asks 
 A plugin can react when an agent turn or a tool call starts and ends. List the events it wants in `kagan.json`.
 
 - `thread.turn.started` fires when a program's title shows a spinner as its first character.
-- `thread.turn.ended` fires when that spinner ends, or the program stops or exits during it. The end says `completed`, `interrupted`, or `failed`. Quitting does not write `thread.turn.ended`. A working mark later in the title, such as an hourglass after a plain prefix, does not start a turn.
+- `thread.turn.ended` fires when that spinner ends, or the program stops or exits during it. The end says `completed`, `interrupted`, or `failed`. A quit writes none, and the next open writes `thread.turn.ended` with `interrupted`. A working mark later in the title, such as an hourglass after a plain prefix, does not start a turn.
 - `thread.tool.started` fires when kagan hands an agent tool call to a plugin. It carries the tool's name and kagan's own id.
 - `thread.tool.ended` fires when that reply lands, with the same id and `ok` or `error`. Neither event holds the input, the reply, an error text, or a plugin id.
 

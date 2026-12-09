@@ -54,6 +54,21 @@ py=$(command -v python3 || command -v python || true)
 tmp=$(mktemp -d)
 page=$tmp/page
 mkdir -p "$page" "$tmp/proj"
+
+# A chat needs an agent, and `--link acp` starts only a known agent's command, so a stand-in named
+# `opencode` goes first on PATH and replays its script from scripts/acp-standin.py.
+shim=$tmp/bin
+mkdir -p "$shim"
+if command -v cygpath >/dev/null 2>&1; then
+  win_py=$(cygpath -w "$py")
+  win_standin=$(cygpath -w "$PWD/scripts/acp-standin.py")
+  printf '@echo off\r\n"%s" "%s" %%*\r\n' "$win_py" "$win_standin" >"$shim/opencode.cmd"
+else
+  printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$py" "$PWD/scripts/acp-standin.py" >"$shim/opencode"
+  chmod +x "$shim/opencode"
+fi
+PATH=$shim:$PATH
+export PATH
 token=$("$py" -c 'import secrets; print(secrets.token_hex(6))')
 cat >"$page/index.html" <<EOF
 <!doctype html>
@@ -177,6 +192,7 @@ shoot() {
 
 paint() {
   goal=$1
+  what=${2:-page}
   i=0
   captured=0
   count=0
@@ -197,9 +213,9 @@ paint() {
       [ "$captured" -eq 1 ] ||
         fail "could not capture the window: $(cat "$tmp/capture.err" 2>/dev/null || true)"
       if [ "$goal" = present ]; then
-        fail "the page did not paint ($count pixels of its color)"
+        fail "the $what did not paint ($count pixels of its color)"
       fi
-      fail "the page stayed on screen after its tab closed ($count pixels of its color)"
+      fail "the $what stayed on screen after its tab closed ($count pixels of its color)"
     fi
     i=$((i + 1))
     sleep 1
@@ -260,7 +276,7 @@ i=0
 opened=0
 while :; do
   if "$binary" ui snapshot --json >"$snapshot" 2>/dev/null &&
-    grep -Fq 'right-tab-add' "$snapshot"; then
+    grep -Fq 'right-tab-more' "$snapshot"; then
     break
   fi
   alive || fail "the app exited before the sidebar opened"
@@ -268,11 +284,12 @@ while :; do
     "$binary" ui click right-sidebar-toggle >/dev/null 2>&1 || true
     opened=1
   fi
-  [ "$i" -lt 20 ] || fail "the right sidebar never showed Add tab"
+  [ "$i" -lt 20 ] || fail "the right sidebar never showed its tab menu"
   i=$((i + 1))
   sleep 1
 done
 
+"$binary" ui click right-tab-more >/dev/null || fail "could not open the tab menu"
 "$binary" ui click right-tab-add >/dev/null || fail "could not open the add menu"
 "$binary" ui click right-add-browser >/dev/null || fail "could not open the Browser"
 
@@ -449,4 +466,49 @@ fi
 paint gone
 
 alive || fail "the app exited after the Browser closed"
+
+# A reply that holds a prototype fence draws a frame; the page inside it must paint too. The view
+# once cancelled its own first load, so the frame drew and the page stayed blank.
+ran=$("$binary" --json thread run --project-id "$project" --program opencode --link acp \
+  --title "Prototype reply" --environment project-default) || fail "the chat thread did not start"
+chat=$(printf '%s' "$ran" | "$py" -c 'import json,sys; print(json.load(sys.stdin)["thread"]["id"])')
+
+i=0
+while :; do
+  if "$binary" ui snapshot --json >"$snapshot" 2>/dev/null &&
+    grep -Fq "thread-$chat" "$snapshot"; then
+    break
+  fi
+  alive || fail "the app exited before the chat appeared"
+  [ "$i" -lt 20 ] || fail "the chat never appeared"
+  i=$((i + 1))
+  sleep 1
+done
+"$binary" ui click "thread-$chat" >/dev/null || fail "could not show the chat"
+"$binary" thread send "$chat" prototype >/dev/null || fail "could not send to the chat"
+
+i=0
+while :; do
+  if "$binary" ui snapshot --json >"$snapshot" 2>/dev/null &&
+    grep -Fq 'chat-prototype-' "$snapshot"; then
+    break
+  fi
+  alive || fail "the app exited before the reply"
+  [ "$i" -lt 20 ] || fail "the reply's prototype fence drew no frame"
+  i=$((i + 1))
+  sleep 1
+done
+
+# Where the page sits, so a capture that misses it says whether the frame was on screen.
+"$py" - "$snapshot" <<'PY'
+import json
+import sys
+
+for element in json.load(open(sys.argv[1]))["ui"]["elements"]:
+    if element["id"].startswith('Name("chat-prototype-') and element["id"].endswith('-page")'):
+        print("browser: the prototype page is", element.get("visible"), element.get("bounds"))
+PY
+
+paint present prototype
+
 echo "browser: ok"

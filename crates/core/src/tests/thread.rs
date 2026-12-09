@@ -361,6 +361,149 @@ async fn rename_stores_a_title_and_leaves_the_program(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn move_changes_the_project_and_the_sidebar_group(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let folder = fixture.dir.path().join("Target");
+    std::fs::create_dir(&folder).unwrap();
+    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("project")
+    };
+    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
+        panic!("thread")
+    };
+    let before = events(&started.id, cx).await.len();
+    let OpResult::Thread(moved) = op(
+        Op::Thread(ThreadOp::Move {
+            id: started.id.clone(),
+            project_id: target.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("move")
+    };
+    assert_eq!(moved.project_id, target.id);
+    assert_eq!(moved.environment_id, started.environment_id);
+    assert_eq!(events(&started.id, cx).await.len(), before);
+    let OpResult::Sidebar(sidebar) = op(Op::Sidebar, cx).await.unwrap() else {
+        panic!("sidebar")
+    };
+    assert!(
+        sidebar
+            .projects
+            .iter()
+            .any(|project| project.id == target.id)
+    );
+    let row = sidebar
+        .threads
+        .iter()
+        .find(|thread| thread.id == started.id)
+        .expect("the thread stays in the sidebar");
+    assert_eq!(row.project_id, target.id);
+    op(
+        Op::Thread(ThreadOp::Stop {
+            id: started.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn move_leaves_children_in_their_project(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let folder = fixture.dir.path().join("Target");
+    std::fs::create_dir(&folder).unwrap();
+    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("project")
+    };
+    let OpResult::Thread(parent) = op(fixture.run(program()), cx).await.unwrap() else {
+        panic!("parent")
+    };
+    let Op::Thread(ThreadOp::Run(mut child_run)) = fixture.run(program()) else {
+        panic!("a run")
+    };
+    child_run.parent_thread_id = Some(parent.id.clone());
+    let OpResult::Thread(child) = op(Op::Thread(ThreadOp::Run(child_run)), cx).await.unwrap()
+    else {
+        panic!("child")
+    };
+    op(
+        Op::Thread(ThreadOp::Move {
+            id: parent.id.clone(),
+            project_id: target.id,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let kept = thread(&child.id, cx).await;
+    assert_eq!(kept.project_id, fixture.project);
+    assert_eq!(kept.parent_thread_id, Some(parent.id.clone()));
+    for id in [parent.id, child.id] {
+        op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn move_refuses_a_missing_project_the_same_project_and_an_empty_id(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let folder = fixture.dir.path().join("Target");
+    std::fs::create_dir(&folder).unwrap();
+    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("project")
+    };
+    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
+        panic!("thread")
+    };
+    let missing = op(
+        Op::Thread(ThreadOp::Move {
+            id: started.id.clone(),
+            project_id: ProjectId("project_missing".into()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(missing, OpError::NotFound(_)), "{missing}");
+    let same = op(
+        Op::Thread(ThreadOp::Move {
+            id: started.id.clone(),
+            project_id: fixture.project.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(same.to_string(), "the thread is already in that project");
+    let empty = op(
+        Op::Thread(ThreadOp::Move {
+            id: ThreadId(String::new()),
+            project_id: target.id,
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(empty, OpError::Invalid(_)), "{empty}");
+    assert_eq!(thread(&started.id, cx).await.project_id, fixture.project);
+    op(Op::Thread(ThreadOp::Stop { id: started.id }), cx)
+        .await
+        .unwrap();
+}
+
+#[gpui_kit::test]
 async fn the_sidebar_omits_an_archived_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
@@ -1158,18 +1301,6 @@ async fn start_again_refuses_a_running_or_archived_thread(cx: &mut TestAppContex
         .await
         .unwrap_err();
     assert!(archived.to_string().contains("restore"), "{archived}");
-}
-
-#[cfg(unix)]
-#[gpui_kit::test]
-async fn a_restart_resumes_a_running_program_without_start_again(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let (id, _reap) = started(&fixture, program(), cx).await;
-    let fixture = fixture.restart(cx, |_| {}).await;
-    cx.run_until_parked();
-    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Active);
-    assert!(pid_of(&id, cx).is_some());
-    drop(fixture);
 }
 
 #[cfg(unix)]

@@ -80,6 +80,30 @@ fn a_single_finished_read_stays_a_row() {
 }
 
 #[test]
+fn an_interrupted_call_settles_where_the_thread_was_last_seen() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&call(1, "t1", ToolKind::Read, ToolStatus::InProgress, None));
+    transcript.absorb(&call(
+        2,
+        "t1",
+        ToolKind::Read,
+        ToolStatus::Interrupted,
+        None,
+    ));
+    let RowKind::Work(tool) = &transcript.rows[0].kind else {
+        panic!("the interrupted call");
+    };
+    assert_eq!(tool.stage(), ToolStage::Settled);
+    assert!(!tool.failed(), "an interruption is not the tool's failure");
+    assert!(!tool.folds(), "an interrupted call stays a row");
+    assert_eq!(
+        tool.span(Some(Timestamp(9_000))),
+        Some(Duration::from_secs(1)),
+        "the row keeps its own end, not the frame's clock"
+    );
+}
+
+#[test]
 fn a_delta_after_the_permission_request_folds_into_its_row() {
     let mut transcript = Transcript::default();
     let approval = PendingInteractionId("pn_1".into());
@@ -337,7 +361,7 @@ fn a_new_diff_replaces_the_counts_and_the_body() {
     assert_eq!(first.counts, (1, 1), "the first diff's counts");
     let before = first.diff_body.as_ref().expect("the first diff's body");
     assert!(
-        before.lines.iter().any(|line| line == "+three"),
+        before.files[0].lines.iter().any(|line| line == "+three"),
         "the body shows the line the first diff added"
     );
     let before = before.clone();
@@ -356,11 +380,11 @@ fn a_new_diff_replaces_the_counts_and_the_body() {
     assert_eq!(tool.counts, (2, 1), "the second diff's counts take over");
     let after = tool.diff_body.as_ref().expect("the second diff's body");
     assert_ne!(
-        after.lines, before.lines,
+        after.files[0].lines, before.files[0].lines,
         "the second diff's body takes over"
     );
     assert!(
-        after.lines.iter().any(|line| line == "+four"),
+        after.files[0].lines.iter().any(|line| line == "+four"),
         "the body shows the line the second diff added"
     );
 }
@@ -411,14 +435,25 @@ fn a_diff_body_keeps_the_lines_it_shows_and_says_when_more_wait() {
         .as_ref()
         .expect("the body a later delta leaves in place");
     assert_eq!(
-        body.lines.len(),
+        body.files[0].lines.len(),
         120,
         "the body keeps to the lines it shows"
     );
     assert!(body.more, "the body says its diff holds more");
     assert!(
-        body.lines.iter().any(|line| line == "+new"),
+        body.files[0].lines.iter().any(|line| line == "+new"),
         "the lines it keeps are the ones the diff added"
+    );
+    assert_eq!(
+        body.files[0].path, "a.ts",
+        "the body names the file its lines belong to"
+    );
+    assert!(
+        !body.files[0]
+            .lines
+            .iter()
+            .any(|line| line.starts_with("---") || line.starts_with("+++")),
+        "the patch spells no file header: the row draws one"
     );
     assert_eq!(tool.counts, (100, 100), "the row counts the whole diff");
 }
@@ -1570,17 +1605,6 @@ fn a_finished_turn_folds_before_its_answer() {
 }
 
 #[test]
-fn a_live_turn_is_one_group_row() {
-    let mut transcript = Transcript::default();
-    transcript.absorb(&event(1, EventKind::TurnStarted));
-    transcript.absorb(&tool(2, ToolKind::Read, ToolStatus::Completed));
-    assert!(
-        matches!(&transcript.rows[0].kind, RowKind::Turn(turn) if turn.state == GroupState::Open),
-        "the turn's one row is its open group"
-    );
-}
-
-#[test]
 fn a_turn_with_only_messages_makes_no_fold_row() {
     let mut transcript = Transcript::default();
     transcript.absorb(&said(1, Role::User, "hi"));
@@ -1652,10 +1676,10 @@ fn an_old_event_is_not_folded_twice() {
 }
 
 #[test]
-fn a_tick_is_named_by_the_first_eight_words() {
+fn a_mark_is_named_by_the_first_line_of_its_message() {
     assert_eq!(
-        ticks::first_words("one two three four five six seven eight nine").as_ref(),
-        "Your message: one two three four five six seven eight…"
+        messages::first_line("one two three\nfour five").as_ref(),
+        "one two three"
     );
-    assert_eq!(ticks::first_words("   ").as_ref(), "Your message");
+    assert_eq!(messages::first_line("   \n\n").as_ref(), "Empty message");
 }

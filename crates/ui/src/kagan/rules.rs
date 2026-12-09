@@ -15,7 +15,7 @@ use gpui_kit::{
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{INSTRUCTIONS_MAX, InstructionsOp, Op, OpError, OpResult, ProjectId};
 
-use crate::kagan::controls::control;
+use crate::kagan::controls::{control, hint};
 use crate::theme::{SpaceStep, TypeScale as _, space, type_body};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -196,12 +196,12 @@ impl RulesEditor {
 }
 
 impl Render for RulesEditor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let text = self.text.read(cx).value().to_string();
         let bytes = text.len();
         let over = bytes.saturating_sub(INSTRUCTIONS_MAX);
         let on_disk = matches!(&self.state, Loaded::Ready { saved } if *saved == text);
-        let can_save = matches!(self.state, Loaded::Ready { .. }) && over == 0;
+        let can_save = matches!(self.state, Loaded::Ready { .. }) && over == 0 && !on_disk;
         let (status, status_color) = if over == 0 {
             (
                 format!("{} of {} bytes", count(bytes), count(INSTRUCTIONS_MAX)),
@@ -229,7 +229,7 @@ impl Render for RulesEditor {
             value: Some(text.into()),
             disabled: false,
             selected: None,
-            focus: Some(focus),
+            focus: Some(focus.clone()),
             hint: None,
         };
         let save = control(
@@ -249,13 +249,18 @@ impl Render for RulesEditor {
         v_flex()
             .gap(px(space(SpaceStep::Sm, cx)))
             .child(
-                div().id("agent-rules-text").ui_observe_as(observed).child(
-                    Textarea::new(&self.text)
-                        .text_size(px(type_body(cx)))
-                        .small(),
-                ),
+                crate::design::Field::new("agent-rules-text")
+                    .facts(observed)
+                    .focused(focus.is_focused(window))
+                    .render(
+                        Textarea::new(&self.text)
+                            .bordered(false)
+                            .text_size(px(type_body(cx)))
+                            .small(),
+                        cx,
+                    ),
             )
-            .child(div().type_small(cx).text_color(muted).child(PROGRAMS))
+            .child(div().type_caption(cx).text_color(muted).child(PROGRAMS))
             .child(
                 h_flex()
                     .gap(px(space(SpaceStep::Sm, cx)))
@@ -266,11 +271,19 @@ impl Render for RulesEditor {
                             .id("agent-rules-status")
                             .ui_container()
                             .aria_label(status.clone())
-                            .type_small(cx)
+                            .type_caption(cx)
                             .text_color(status_color)
                             .child(status),
                     )
-                    .child(save),
+                    .child(
+                        h_flex()
+                            .gap(px(space(SpaceStep::Sm, cx)))
+                            .items_center()
+                            .children((on_disk && over == 0).then(|| {
+                                hint("agent-rules-reason", "No changes to save.", muted, cx)
+                            }))
+                            .child(save),
+                    ),
             )
             .when_some(self.notice.clone(), |column, notice| {
                 column.child(
@@ -278,7 +291,7 @@ impl Render for RulesEditor {
                         .id("agent-rules-notice")
                         .ui_container()
                         .aria_label(notice.clone())
-                        .type_small(cx)
+                        .type_caption(cx)
                         .text_color(muted)
                         .child(notice),
                 )

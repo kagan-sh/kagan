@@ -2,12 +2,15 @@
   "name": "Ocean",
   "light": {
     "bg": "#f2f2f2",
+    "sky": "#e9e9e9",
     "surface": "#e7eaf2",
     "raised": "#dae0ef",
+    "hover": "#e0e5f0",
     "ink": "#0f1c57",
     "muted": "#4c5775",
     "line": "#b4bdd3",
     "accent": "#1b2f86",
+    "action": "#1b2f86",
     "primaryForeground": "#f2f2f2",
     "working": "#1b2f86",
     "needs": "#755200",
@@ -16,12 +19,15 @@
   },
   "dark": {
     "bg": "#0a1238",
+    "sky": "#060c28",
     "surface": "#0f1c57",
     "raised": "#1b2f86",
+    "hover": "#152a6f",
     "ink": "#c5cde3",
     "muted": "#a4b2d6",
     "line": "#384b82",
     "accent": "#9bb5ff",
+    "action": "#9bb5ff",
     "primaryForeground": "#0a1238",
     "working": "#9bb5ff",
     "needs": "#e8cf80",
@@ -38,16 +44,13 @@
       "xxl": 32
     },
     "radius": {
-      "xs": 2,
-      "sm": 2,
-      "md": 2,
-      "lg": 4
+      "radius": 8
     },
     "type": {
       "caption": 11,
-      "small": 12,
       "body": 13,
       "title": 15,
+      "display": 28,
       "mono": 12
     },
     "row": 26,

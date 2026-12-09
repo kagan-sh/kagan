@@ -18,6 +18,7 @@ mod terminal;
 pub(crate) mod turn_state;
 
 pub(crate) use agent::note_with;
+pub(crate) use archive::sweep_archived;
 
 pub(crate) use extra::Extras;
 pub(crate) use finish::StopReason;
@@ -33,19 +34,17 @@ pub(crate) use search::search;
 pub(crate) use terminal::exited;
 #[cfg(test)]
 pub(crate) use terminal::remember;
-pub(crate) use terminal::send;
-
 pub(crate) use terminal::start_again;
 pub(crate) use terminal::{Run, Shown};
 
 use gpui_kit::{App, AsyncApp, Entity, Task, WeakEntity};
-use kg_domain::{OpError, OpResult, PluginId, Run as RunOp, ThreadId, ThreadOp};
+use kg_domain::{OpError, OpResult, PluginId, ProjectId, Run as RunOp, ThreadId, ThreadOp};
 
 use crate::host::database::{Database, Result};
 use crate::workspace::{closed, missing, time};
 use crate::{Requester, Thread, Workspace};
 
-use archive::{archive, delete, unarchive};
+use archive::{archive, delete, delete_archived, unarchive};
 
 // The thread reads that wait for something to happen: an event, or a turn's end.
 pub(crate) fn blocking(
@@ -217,9 +216,11 @@ pub(crate) async fn dispatch_thread(
             id,
             approval_thread_id,
         } => delete(this, database, id, approval_thread_id, requester, cx).await,
+        ThreadOp::DeleteArchived => delete_archived(this, database, requester, cx).await,
         ThreadOp::Notify { id, level } => set_notify(this, database, id, level, cx).await,
         ThreadOp::SetPinned { id, pinned } => set_pinned(this, database, id, pinned, cx).await,
         ThreadOp::Rename { id, title } => rename(this, database, id, title, true, cx).await,
+        ThreadOp::Move { id, project_id } => move_thread(this, database, id, project_id, cx).await,
         ThreadOp::Ask {
             id,
             title,
@@ -337,6 +338,39 @@ async fn rename(
             "the title is kept; rename it in the window".into(),
         ));
     }
+    Workspace::refresh(this, cx).await?;
+    Ok(OpResult::Thread(
+        thread(this, &id, cx)?.read_with(cx, |thread, _| thread.record.clone()),
+    ))
+}
+
+async fn move_thread(
+    this: &WeakEntity<Workspace>,
+    database: Database,
+    id: ThreadId,
+    project_id: ProjectId,
+    cx: &mut AsyncApp,
+) -> Result<OpResult> {
+    let at = time(this, cx)?;
+    let lookup_id = id.clone();
+    let lookup_project = project_id.clone();
+    let (record, target) = database
+        .call(move |store| Ok((store.thread(&lookup_id)?, store.project(&lookup_project)?)))
+        .await?;
+    let record = record.ok_or_else(|| missing("thread", &id))?;
+    if record.project_id == project_id {
+        return Err(OpError::Invalid(
+            "the thread is already in that project".into(),
+        ));
+    }
+    if target.is_none() {
+        return Err(missing("project", &project_id));
+    }
+    let stored_id = id.clone();
+    let stored_project = project_id;
+    database
+        .call(move |store| store.set_thread_project(&stored_id, &stored_project, at))
+        .await?;
     Workspace::refresh(this, cx).await?;
     Ok(OpResult::Thread(
         thread(this, &id, cx)?.read_with(cx, |thread, _| thread.record.clone()),

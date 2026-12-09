@@ -117,7 +117,7 @@ fn nothing(text: &'static str, cx: &App) -> AnyElement {
         .ui_observe_as(Facts::label(text.to_owned(), text.to_owned()))
         .py_2()
         .px_2()
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()
@@ -240,7 +240,12 @@ fn row(
                 .text_color(muted)
                 .child(hint)
         }))
-        .children(selected.then(|| design::popover::check(cx)))
+        .children(selected.then(|| {
+            design::choice::check(
+                format!("chat-{}-check-{}", choice.kind.prefix(), choice.key),
+                cx,
+            )
+        }))
         .ui_observe_as(Facts {
             role: Role::MenuItem,
             selected: Some(selected),
@@ -259,7 +264,7 @@ fn kind_badge(kind: Kind, key: &str, text: &'static str, selected: bool, cx: &Ap
         .items_center()
         .h(px(control_height(cx)))
         .px_2()
-        .rounded(px(crate::theme::radius_xs(cx)))
+        .rounded(px(crate::theme::radius(cx)))
         // The picked row is filled with the badge's own token, so the badge takes the window's
         // fill there to keep its pill.
         .bg(if selected {

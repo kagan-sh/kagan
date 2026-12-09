@@ -5,6 +5,8 @@ use super::{ThemeState, token_color};
 
 /// The sizes look.md keeps off the six-step space scale, so a view spells none of them as a number.
 pub(crate) mod fixed {
+    /// A hairline: one drawn point, never a scaled spacing step.
+    pub(crate) const HAIRLINE: f32 = 1.;
     /// A settings title to its note, and the inset inside a segmented control.
     pub(crate) const GAP_TIGHT: f32 = 2.;
     /// Between rail icons, and in the title bar's thread heading.
@@ -15,12 +17,55 @@ pub(crate) mod fixed {
     pub(crate) const CHILD_INDENT: f32 = 24.;
     /// A tab bar or the terminal strip.
     pub(crate) const BAR_HEIGHT: f32 = 36.;
+    /// One row of the keyboard's list of keys.
+    pub(crate) const KEY_ROW: f32 = 36.;
     /// The left inset the macOS traffic lights need.
     pub(crate) const TRAFFIC_LIGHT_INSET: f32 = 80.;
+    /// The sky around the lifted page's top, right and bottom edges, and between it and the list.
+    pub(crate) const PAGE_INSET: f32 = 8.;
+    /// The lifted page's header row.
+    pub(crate) const HEADER_HEIGHT: f32 = 36.;
+    /// One slice of a page corner's mask.
+    pub(crate) const CORNER_STEP: f32 = 0.5;
+    /// A quiet header chip, such as `N changed`.
+    pub(crate) const CHIP_HEIGHT: f32 = 22.;
+    /// The thread list's right gutter, so its rows end clear of the scroll thumb.
+    pub(crate) const SCROLL_GUTTER: f32 = 6.;
+    /// The thread list's scroll thumb, a hairline at rest.
+    pub(crate) const SCROLL_THUMB: f32 = 2.;
+    /// The thumb while the pointer is on it or it is dragged.
+    pub(crate) const SCROLL_THUMB_HOVER: f32 = 3.;
+    /// The meridian's hairline, measured from the transcript's right edge. The kit's thumb keeps
+    /// the 12 nearest the edge, so the line and its ticks stay clear of it.
+    pub(crate) const MERIDIAN_INSET: f32 = 24.;
+    /// The band the pointer aims at, left of the line and 8 points clear of the thumb.
+    pub(crate) const MERIDIAN_AIM: f32 = 20.;
+    pub(crate) const MERIDIAN_BAND: f32 = 24.;
+    /// One tick: the diamond's side, and the distance below which two ticks merge.
+    pub(crate) const MERIDIAN_TICK: f32 = 6.;
+    pub(crate) const MERIDIAN_GAP: f32 = 8.;
+    /// The in-view bar across the line.
+    pub(crate) const MERIDIAN_BAR: f32 = 8.;
+    /// The ledger's card: its width and the height past which its list scrolls.
+    pub(crate) const LEDGER_WIDTH: f32 = 288.;
+    pub(crate) const LEDGER_MAX: f32 = 360.;
+    /// The close and the `+N` gate at the end of a tab bar.
+    pub(crate) const BAR_CLOSE: f32 = 24.;
+    pub(crate) const BAR_GATE: f32 = 32.;
     /// A field or a button in a form.
     pub(crate) const FORM_CONTROL_HEIGHT: f32 = 32.;
+    /// One 24-point control's slot at a row's end, such as its `…`.
+    pub(crate) const ICON_SLOT: f32 = 24.;
+    /// One state mark's slot in a row.
+    pub(crate) const MARK_SLOT: f32 = 16.;
+    /// The narrowest a theme tile may be before the grid wraps: four fit the settings row.
+    pub(crate) const TILE_MIN: f32 = 140.;
+    /// A settings row's number field, such as the days an archived thread is kept.
+    pub(crate) const NUMBER_FIELD: f32 = 48.;
     /// An empty column's mark.
     pub(crate) const EMPTY_MARK: f32 = 40.;
+    /// The welcome mark: the kg outline filled with engraved rings.
+    pub(crate) const WELCOME_MARK: f32 = 160.;
     /// An empty column's one line, at its widest.
     pub(crate) const EMPTY_LINE: f32 = 360.;
     /// A prototype's page in a message: a small page the person scrolls inside.
@@ -29,6 +74,30 @@ pub(crate) mod fixed {
     pub(crate) const PROTOTYPE_BYTES: usize = 64 * 1024;
     /// Live prototype frames held per window, oldest dropped past this.
     pub(crate) const PROTOTYPE_WARM: usize = 3;
+    /// The usage popover's width, its header row, its limit rows, and the room eight of them take.
+    pub(crate) const USAGE_WIDTH: f32 = 340.;
+    pub(crate) const USAGE_HEAD: f32 = 32.;
+    pub(crate) const USAGE_ROW: f32 = 28.;
+    pub(crate) const USAGE_ROWS: f32 = 8.;
+    pub(crate) const USAGE_METER: f32 = 10.;
+    /// The widest a sign-in's account is drawn before it is cut.
+    pub(crate) const USAGE_ACCOUNT: f32 = 130.;
+    /// The used line inside the usage meter, where it sits, and the diamond that ends it.
+    pub(crate) const USAGE_LINE: f32 = 2.;
+    pub(crate) const USAGE_LINE_TOP: f32 = 4.;
+    pub(crate) const USAGE_DIAMOND: f32 = 6.;
+    /// A limit row's label, percent and time-left columns.
+    pub(crate) const USAGE_LABEL: f32 = 92.;
+    pub(crate) const USAGE_PERCENT: f32 = 40.;
+    pub(crate) const USAGE_LEFT: f32 = 80.;
+    /// The widest label in the kit's popup menu: its 31.25rem cap less the menu's insets, because
+    /// an element row does not shrink to that cap.
+    pub(crate) const MENU_LABEL: f32 = 476.;
+    /// The cap a question's body scrolls at, its radio mark and dot, and its answer key chip.
+    pub(crate) const QUESTION_BODY: f32 = 320.;
+    pub(crate) const CHOICE_RADIO: f32 = 14.;
+    pub(crate) const CHOICE_DOT: f32 = 6.;
+    pub(crate) const KEY_CHIP: f32 = 18.;
 }
 
 /// The ring a focused control draws, in pixels.

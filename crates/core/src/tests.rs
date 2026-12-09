@@ -7,6 +7,7 @@
 mod acp;
 mod agent;
 mod automation;
+mod cleanup;
 #[cfg(unix)]
 mod details;
 mod diagnostics;
@@ -662,22 +663,21 @@ fn turn_counts(kinds: &[EventKind]) -> (usize, usize) {
     (started, ended)
 }
 
-async fn finish_quit(cx: &mut TestAppContext, id: &ThreadId, quitting: gpui_kit::Task<Result<()>>) {
-    // stop_for_quit's test-clock deadline is 3s; past that it fails with
-    // "timed out stopping programs" while a slow kill is still finishing.
-    let wall = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    let mut advanced = std::time::Duration::ZERO;
-    while std::time::Instant::now() < wall {
+async fn finish_quit(cx: &mut TestAppContext, quitting: gpui_kit::Task<Result<()>>) {
+    // stop_for_quit stops every running program and gives up at its 3s test-clock deadline.
+    // A stopped program also needs real time: the terminal's exit waits a 500ms drain on the
+    // wall clock, and Windows ConPTY keeps the output open until the pty is closed. Advance the
+    // test clock at half real speed, as tests/screen.rs does, so the deadline is real time too.
+    let started = std::time::Instant::now();
+    while !quitting.is_ready() {
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(8),
+            "the quit did not finish"
+        );
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(10));
         cx.run_until_parked();
-        if thread(id, cx).await.status == ThreadStatus::Idle {
-            break;
-        }
-        if advanced < std::time::Duration::from_secs(2) {
-            let step = std::time::Duration::from_millis(20);
-            cx.executor().advance_clock(step);
-            advanced += step;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
     quitting.await.unwrap();
 }
@@ -2097,6 +2097,33 @@ fn assert_folder_write_absent(fixture: &Fixture) {
     assert_eq!(store.plugin_value(&id, "notes").unwrap(), None);
     let row = store.plugins().unwrap().remove(0);
     assert!(row.approved["paths"]["notes"].is_null());
+}
+
+#[gpui_kit::test]
+async fn a_surface_page_verb_is_refused_outside_a_preview(cx: &mut TestAppContext) {
+    let _fixture = Fixture::new(cx).await;
+    let plugin = PluginId("dev.example".into());
+    let click = Op::Surface(SurfaceOp::Click {
+        plugin: plugin.clone(),
+        id: "board".into(),
+        ref_id: 1,
+    });
+    let refusal = Err(OpError::Invalid(
+        "drive a web panel in `kg plugin preview`".into(),
+    ));
+    assert_eq!(op(click, cx).await, refusal);
+    // A snapshot is refused too: a page can show an answer it has not hidden yet.
+    assert_eq!(
+        op(
+            Op::Surface(SurfaceOp::Snapshot {
+                plugin,
+                id: "board".into(),
+            }),
+            cx
+        )
+        .await,
+        refusal
+    );
 }
 
 #[gpui_kit::test]

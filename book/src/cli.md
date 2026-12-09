@@ -32,7 +32,7 @@ Commands:
   window        The application menu and the window
   surface       Plugin surfaces in the window
   keymap        Keyboard shortcuts: built-in ones and plugin commands
-  preference    Read or save a preference: confirm-archive, agent-integration, notify, plugin-status, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
+  preference    Read or save a preference: confirm-archive, agent-integration, notify, plugin-status, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
   instructions  Agent rules: the global rules, or one project's, that a thread's program is told
   ui            Native window for QA and agents
   notify        System notifications
@@ -365,48 +365,50 @@ Threads
 Usage: kg thread [OPTIONS] <COMMAND>
 
 Commands:
-  get           Show a thread
-  list          List threads
-  run           Start a thread that runs a program in its folder
-  stop          Stop the program (`--self` for the thread that runs it)
-  cancel        Cancel the agent's reply; an ACP thread's agent keeps running (`--self` for the thread that runs it)
-  input         Type into the program's terminal, or send a prompt to a chat's agent
-  resize        Resize the program's terminal
-  screen        The program's screen as ANSI escape sequences; use `--scrollback` for plain text
-  scroll        Scroll the program's view back into its history, or forward with a negative count
-  select        Select text on the program's screen from a cell, counted from the top left
-  copy          The text selected on the program's screen
-  report        Send mouse-report bytes to the program, as decimal byte values such as `27 91 77 32 128 33`. Unlike `input`, it keeps a scrolled view where it is
-  paste         Paste text into the program, bracketed when the program asks for that
-  send          Type text into the program and press Enter
-  queue         Messages waiting for the agent's reply to end, in the order they send
-  unqueue       Remove a waiting message, so it is never sent
-  edit-queued   Change the text of a waiting message
-  steer         Send text now: cancel the agent's reply and send it as the next message. Without it, a send while the reply runs waits its turn
-  terminal      Extra terminals: login shells in the thread's folder
-  details       The thread's folder, program, branch, base branch and last commits, read from git without fetching
-  links         http and https links printed in the thread's terminals: the program's, then each extra one. A link printed again moves to the end
-  option        Choose one of the agent's modes or options, as the thread lists them
-  archive       Archive a thread (`--self` for the thread that runs it)
-  unarchive     Bring back an archived thread
-  delete        Delete a thread and its history for good (`--self` for the thread that runs it)
-  set-pinned    Pin or unpin a thread
-  notify        When this thread posts a system notification: default follows the global level, all, asks (only when it asks you), or muted
-  rename        Rename a thread
-  mark-read     Mark a thread read
-  metadata      A plugin's metadata on a thread
-  set-metadata  Set a plugin's metadata on a thread
-  events        A thread's events
-  wait-event    Wait for an event
-  wait          Wait until a reply ends, the program ends, or the time is up
-  ask           Ask the person a question and wait for their answer. The answer is the chosen option's text, or the text typed under Other; a cancelled question answers `cancel`
-  start-again   Run a stopped or recovered thread's program again, in its folder. Opening kagan does this for a thread that was still running
-  tools         Agent tools offered to the thread, with plugin instructions
-  files         The thread folder's files, as paths relative to it: what git tracks, and what it does not ignore
-  call-tool     Call an agent tool as the thread
-  interactions  Pending interactions waiting for an answer
-  search        Threads whose title or kept terminal lines hold the text, ignoring case. Hidden threads are left out
-  help          Print this message or the help of the given subcommand(s)
+  get              Show a thread
+  list             List threads
+  run              Start a thread that runs a program in its folder
+  stop             Stop the program (`--self` for the thread that runs it)
+  cancel           Cancel the agent's reply; an ACP thread's agent keeps running (`--self` for the thread that runs it)
+  input            Type into the program's terminal, or send a prompt to a chat's agent
+  resize           Resize the program's terminal
+  screen           The program's screen as ANSI escape sequences; use `--scrollback` for plain text
+  scroll           Scroll the program's view back into its history, or forward with a negative count
+  select           Select text on the program's screen from a cell, counted from the top left
+  copy             The text selected on the program's screen
+  report           Send mouse-report bytes to the program, as decimal byte values such as `27 91 77 32 128 33`. Unlike `input`, it keeps a scrolled view where it is
+  paste            Paste text into the program, bracketed when the program asks for that
+  send             Type text into the program and press Enter
+  queue            Messages waiting for the agent's reply to end, in the order they send
+  unqueue          Remove a waiting message, so it is never sent
+  edit-queued      Change the text of a waiting message
+  steer            Send text now: cancel the agent's reply and send it as the next message. Without it, a send while the reply runs waits its turn
+  terminal         Extra terminals: login shells in the thread's folder
+  details          The thread's folder, program, branch, base branch and last commits, read from git without fetching
+  links            http and https links printed in the thread's terminals: the program's, then each extra one. A link printed again moves to the end
+  option           Choose one of the agent's modes or options, as the thread lists them
+  archive          Archive a thread (`--self` for the thread that runs it)
+  unarchive        Bring back an archived thread
+  delete           Delete a thread and its history for good (`--self` for the thread that runs it)
+  delete-archived  Delete each archived thread and its history for good
+  set-pinned       Pin or unpin a thread
+  notify           When this thread posts a system notification: default follows the global level, all, asks (only when it asks you), or muted
+  rename           Rename a thread
+  move             Move a thread to another project; its folder, history, and children stay as they are
+  mark-read        Mark a thread read
+  metadata         A plugin's metadata on a thread
+  set-metadata     Set a plugin's metadata on a thread
+  events           A thread's events
+  wait-event       Wait for an event
+  wait             Wait until a reply ends, the program ends, or the time is up
+  ask              Ask the person a question and wait for their answer. The answer is the chosen option's text, or the text typed under Other; a cancelled question answers `cancel`
+  start-again      Run a stopped or recovered thread's program again, in its folder. Opening kagan does this for a thread that was still running
+  tools            Agent tools offered to the thread, with plugin instructions
+  files            The thread folder's files, as paths relative to it: what git tracks, and what it does not ignore
+  call-tool        Call an agent tool as the thread
+  interactions     Pending interactions waiting for an answer
+  search           Threads whose title or kept terminal lines hold the text, ignoring case. Hidden threads are left out
+  help             Print this message or the help of the given subcommand(s)
 
 Options:
       --json
@@ -1078,6 +1080,18 @@ Options:
           Print help
 ```
 
+## `kg thread delete-archived`
+
+```text
+Delete each archived thread and its history for good
+
+Usage: kg thread delete-archived
+
+Options:
+  -h, --help
+          Print help
+```
+
 ## `kg thread set-pinned`
 
 ```text
@@ -1131,6 +1145,28 @@ Arguments:
           
 
 Options:
+  -h, --help
+          Print help
+```
+
+## `kg thread move`
+
+```text
+Move a thread to another project; its folder, history, and children stay as they are
+
+Usage: kg thread move [OPTIONS] --project-id <PROJECT_ID> <ID>
+
+Arguments:
+  <ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+      --project-id <PROJECT_ID>
+          [env: KG_PROJECT_ID=]
+
+      --self
+          Act on the thread that runs this command, from KG_THREAD_ID
+
   -h, --help
           Print help
 ```
@@ -2800,7 +2836,7 @@ Commands:
   search  Saved prompts whose title or body contains this text. An empty search lists them all
   star    Star or unstar a saved prompt
   delete  Delete a saved prompt after the person approves it in kagan
-  send    Type a saved prompt into a thread and press Enter
+  send    Send a saved prompt to a thread
   help    Print this message or the help of the given subcommand(s)
 
 Options:
@@ -2909,7 +2945,7 @@ Options:
 ## `kg saved-prompt send`
 
 ```text
-Type a saved prompt into a thread and press Enter
+Send a saved prompt to a thread
 
 Usage: kg saved-prompt send <ID> <THREAD_ID>
 
@@ -3097,7 +3133,7 @@ Commands:
   focus-terminal               Focus the shown thread's terminal
   toggle-review-wrap           Toggle wrapping in the open diff review
   toggle-review-split          Toggle side by side in the open diff review
-  toggle-activity-log          Show or hide the activity log at the bottom of the window
+  toggle-activity-log          Show or hide the activity log above the list's foot
   command-list                 Open the command list
   shortcut-sheet               Show every shortcut with its key, read-only
   search-threads               Open the command list on thread search
@@ -3316,7 +3352,7 @@ Options:
 ## `kg window toggle-activity-log`
 
 ```text
-Show or hide the activity log at the bottom of the window
+Show or hide the activity log above the list's foot
 
 Usage: kg window toggle-activity-log
 
@@ -3441,11 +3477,18 @@ Plugin surfaces in the window
 Usage: kg surface [OPTIONS] <COMMAND>
 
 Commands:
-  list     Declared plugin surfaces, and which are on screen
-  threads  Show the threads list in the left sidebar
-  open     Show a declared surface. Succeeds only when it is on screen
-  close    Close a left tool, a center page, or a right tab
-  help     Print this message or the help of the given subcommand(s)
+  list      Declared plugin surfaces, and which are on screen
+  threads   Show the threads list in the left sidebar
+  open      Show a declared surface. Succeeds only when it is on screen
+  close     Close a left tool, a center page, or a right tab
+  snapshot  Controls and text on a web panel's page, each control with a ref for the next command
+  click     Click the control with this ref
+  fill      Set a control's text
+  type      Insert text into the focused control
+  press     Press enter, escape, tab, a letter, or an arrow
+  select    Choose a <select> option by value or label
+  scroll    Scroll the page by dy pixels
+  help      Print this message or the help of the given subcommand(s)
 
 Options:
       --json
@@ -3510,6 +3553,163 @@ Arguments:
           
 
   <ID>
+          
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg surface snapshot`
+
+```text
+Controls and text on a web panel's page, each control with a ref for the next command
+
+Usage: kg surface snapshot <PLUGIN> <ID>
+
+Arguments:
+  <PLUGIN>
+          
+
+  <ID>
+          
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg surface click`
+
+```text
+Click the control with this ref
+
+Usage: kg surface click <PLUGIN> <ID> <ref>
+
+Arguments:
+  <PLUGIN>
+          
+
+  <ID>
+          
+
+  <ref>
+          
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg surface fill`
+
+```text
+Set a control's text
+
+Usage: kg surface fill <PLUGIN> <ID> <ref> <TEXT>
+
+Arguments:
+  <PLUGIN>
+          
+
+  <ID>
+          
+
+  <ref>
+          
+
+  <TEXT>
+          
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg surface type`
+
+```text
+Insert text into the focused control
+
+Usage: kg surface type <PLUGIN> <ID> <TEXT>
+
+Arguments:
+  <PLUGIN>
+          
+
+  <ID>
+          
+
+  <TEXT>
+          
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg surface press`
+
+```text
+Press enter, escape, tab, a letter, or an arrow
+
+Usage: kg surface press <PLUGIN> <ID> <KEY>
+
+Arguments:
+  <PLUGIN>
+          
+
+  <ID>
+          
+
+  <KEY>
+          
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg surface select`
+
+```text
+Choose a <select> option by value or label
+
+Usage: kg surface select <PLUGIN> <ID> <ref> <OPTION>
+
+Arguments:
+  <PLUGIN>
+          
+
+  <ID>
+          
+
+  <ref>
+          
+
+  <OPTION>
+          
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg surface scroll`
+
+```text
+Scroll the page by dy pixels
+
+Usage: kg surface scroll <PLUGIN> <ID> <DY>
+
+Arguments:
+  <PLUGIN>
+          
+
+  <ID>
+          
+
+  <DY>
           
 
 Options:
@@ -3679,7 +3879,7 @@ Options:
 ## `kg preference`
 
 ```text
-Read or save a preference: confirm-archive, agent-integration, notify, plugin-status, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
+Read or save a preference: confirm-archive, agent-integration, notify, plugin-status, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
 
 Usage: kg preference [OPTIONS] <COMMAND>
 

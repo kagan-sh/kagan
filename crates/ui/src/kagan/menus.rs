@@ -3,6 +3,7 @@ use gpui_kit::{App, KeyBinding, Menu, MenuItem, OsAction, Window, actions};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::WindowOp;
 
+use super::Kagan;
 use super::window;
 use super::{
     ActualSize, AddProject, ArchiveThread, Bigger, NewThread, OpenSettings, RenameThread, Smaller,
@@ -93,7 +94,7 @@ fn perform(op: WindowOp, cx: &mut App) {
         WindowOp::Minimize => on_window(cx, |window| window.minimize_window()),
         WindowOp::Zoom => on_window(cx, |window| window.zoom_window()),
         WindowOp::Close => on_window(cx, Window::remove_window),
-        WindowOp::ToggleActivityLog => window::with_front(cx, |this, _, cx| this.toggle_log(cx)),
+        WindowOp::ToggleActivityLog => window::with_front(cx, Kagan::toggle_log),
         WindowOp::ToggleReviewWrap => window::with_front(cx, |this, _, cx| {
             if this.screen.review().is_some() {
                 this.layout.review.wrap = !this.layout.review.wrap;

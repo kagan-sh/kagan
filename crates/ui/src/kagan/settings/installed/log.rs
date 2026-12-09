@@ -46,7 +46,7 @@ pub(super) fn log_row(id: &PluginId, text: &str, cx: &mut Context<Kagan>) -> Row
     let shown = lines(text);
     let body = if shown.is_empty() {
         div()
-            .type_small(cx)
+            .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
             .child("No log lines yet.")
             .into_any_element()
@@ -56,7 +56,7 @@ pub(super) fn log_row(id: &PluginId, text: &str, cx: &mut Context<Kagan>) -> Row
             .children(
                 shown
                     .lines()
-                    .map(|line| div().type_small(cx).child(line.to_owned())),
+                    .map(|line| div().type_caption(cx).child(line.to_owned())),
             )
             .into_any_element()
     };

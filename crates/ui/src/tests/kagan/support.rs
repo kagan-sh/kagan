@@ -91,7 +91,16 @@ pub(in crate::tests) fn pending(
 }
 
 pub(crate) fn open(cx: &mut TestAppContext) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir) {
-    let data = setup(cx);
+    open_then(cx, |_| {})
+}
+
+/// The same app, with `keys` run after the kit's own keys and before the window's, as a library's
+/// bindings arrive.
+pub(crate) fn open_then(
+    cx: &mut TestAppContext,
+    keys: impl FnOnce(&mut gpui_kit::App),
+) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir) {
+    let data = setup_then(cx, true, keys);
     let kagan = cx.update(|cx| crate::kagan::open(cx).unwrap());
     cx.run_until_parked();
     let window = cx.update(|cx| cx.windows()[0]);
@@ -114,6 +123,14 @@ pub(in crate::tests) fn setup(cx: &mut TestAppContext) -> tempfile::TempDir {
 }
 
 pub(in crate::tests) fn setup_with(cx: &mut TestAppContext, seeded: bool) -> tempfile::TempDir {
+    setup_then(cx, seeded, |_| {})
+}
+
+pub(in crate::tests) fn setup_then(
+    cx: &mut TestAppContext,
+    seeded: bool,
+    keys: impl FnOnce(&mut gpui_kit::App),
+) -> tempfile::TempDir {
     let data = tempfile::tempdir().unwrap();
     if seeded {
         seed(data.path());
@@ -136,6 +153,7 @@ pub(in crate::tests) fn setup_with(cx: &mut TestAppContext, seeded: bool) -> tem
     });
     cx.update(|cx| {
         gpui_kit::init(cx);
+        keys(cx);
         crate::init(cx);
     });
     data
@@ -273,6 +291,12 @@ pub(in crate::tests) fn click(cx: &mut TestAppContext, window: AnyWindowHandle, 
     })
     .unwrap();
     cx.run_until_parked();
+}
+
+/// Opens the drawer's panel door: the `+N` gate holds `Open a panel…`, which lists the panels.
+pub(in crate::tests) fn open_panel_menu(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    click(cx, window, "right-tab-more");
+    click(cx, window, "right-tab-add");
 }
 
 /// Opens the shown thread's right panel when it is closed, the way its toggle does for that thread.

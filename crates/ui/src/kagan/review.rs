@@ -1,6 +1,3 @@
-#[cfg(test)]
-pub(crate) mod tests;
-use crate::theme::TypeScale as _;
 mod actions;
 mod comment;
 mod lines;
@@ -9,6 +6,8 @@ mod rows;
 mod search;
 mod split;
 mod syntax;
+#[cfg(test)]
+pub(crate) mod tests;
 mod text;
 pub(super) mod tree;
 
@@ -20,18 +19,10 @@ use text::renamed_from;
 use std::collections::BTreeSet;
 
 use gpui_kit::component::input::InputState;
-use gpui_kit::component::{ActiveTheme as _, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AnyElement, AnyWindowHandle, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, ParentElement as _, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Task, actions, div,
-};
+use gpui_kit::{AnyWindowHandle, Entity, FocusHandle, ScrollHandle, Subscription, Task, actions};
 use kg_domain::{DiffScope, ThreadId};
 
 use super::Kagan;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
 
 pub(crate) const CONTEXT: &str = "Review";
 // A comment's box: deeper than the patch, so its own typing and arrows keep their keys.
@@ -95,6 +86,8 @@ pub(super) struct Review {
     filter: Entity<InputState>,
     _filter_watch: Subscription,
     tree: bool,
+    // The file list's column: drawn until the person hides it from the review's `…`.
+    pub(super) tree_shown: bool,
     pane: Pane,
     collapsed: BTreeSet<String>,
     tree_focus: Option<String>,
@@ -154,41 +147,4 @@ fn change_position(review: &Review) -> String {
         (count, Some(at)) => format!("Change {} of {count}", at + 1),
         (count, None) => format!("{count} change{}", if count == 1 { "" } else { "s" }),
     }
-}
-
-fn review_title(review: &Review, cx: &mut Context<Kagan>) -> AnyElement {
-    let (directory, name) = super::files::directory_and_name(&review.path);
-    h_flex()
-        .id("review-title")
-        .ui_observe_as(Facts::button(review.path.clone()))
-        .min_w_0()
-        .whitespace_nowrap()
-        .type_body(cx)
-        .when_some(
-            review
-                .renamed_from
-                .as_ref()
-                .map(|old| format!("Renamed from {old}")),
-            |title, renamed| {
-                title.tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(renamed.clone()).build(window, cx)
-                })
-            },
-        )
-        .when(!directory.is_empty(), |title| {
-            title.child(
-                div()
-                    .min_w_0()
-                    .text_ellipsis_start()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(format!("{directory}/")),
-            )
-        })
-        .child(
-            div()
-                .flex_none()
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                .child(name.to_owned()),
-        )
-        .into_any_element()
 }

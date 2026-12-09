@@ -1,113 +1,35 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled, Window, div, px,
 };
 
 use crate::kagan::screen::{Activation, Side};
-use crate::kagan::{Kagan, ToggleRightSidebar, ToggleSidebar, right};
+use crate::kagan::{Kagan, ToggleRightSidebar, right};
 use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
 
-use super::{LEFT_OVERLAY, RAIL_WIDTH, key, left_scrim, save};
+use crate::design::fixed::PAGE_INSET;
 
 impl Kagan {
     pub(in crate::kagan) fn toggle_sidebar(
         &mut self,
-        _: &ToggleSidebar,
+        _: &crate::kagan::ToggleSidebar,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.in_settings() {
             return;
         }
-        if self.panes.left {
-            save(&key(kg_domain::prefs::LEFT_SIDEBAR), false, cx);
-        } else if self.room_panes(true, false).left {
-            save(&key(kg_domain::prefs::LEFT_SIDEBAR), true, cx);
-        } else if self.screen.drawn(Side::Left) {
-            self.dismiss_overlay(Side::Left, window, cx);
+        let open = !self.panes.left;
+        if open {
+            self.show_left(window, cx);
         } else {
-            self.open_overlay(Side::Left, Activation::Focus, window, cx);
+            self.force_sidebar(true, false, window, cx);
         }
     }
 
     pub(in crate::kagan) fn show_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.room_panes(true, self.right.open).left {
-            self.force_sidebar(true, true, window, cx);
-        } else {
-            self.open_overlay(Side::Left, Activation::Focus, window, cx);
-        }
-    }
-
-    pub(in crate::kagan) fn left_layer(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        if !self.screen.drawn(Side::Left) || self.panes.left || self.in_settings() {
-            return None;
-        }
-        let dismiss =
-            cx.listener(|this, _, window, cx| this.dismiss_overlay(Side::Left, window, cx));
-        let focus = self.left_overlay_focus.clone();
-        let layer = div()
-            .id("left-overlay")
-            .ui_container()
-            .absolute()
-            .inset_0()
-            .child(
-                div()
-                    .id("left-overlay-scrim")
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left(px(RAIL_WIDTH))
-                    .right_0()
-                    .bg(left_scrim(cx))
-                    .occlude()
-                    .on_click(dismiss)
-                    .ui_observe_as(Facts::button("Dismiss sidebar")),
-            )
-            .child(
-                div()
-                    .id("left-overlay-panel")
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left(px(RAIL_WIDTH))
-                    .w(self.layout.left_width)
-                    .bg(cx.theme().sidebar)
-                    .border_r_1()
-                    .border_color(cx.theme().border)
-                    .occlude()
-                    .key_context(LEFT_OVERLAY)
-                    .track_focus(&focus)
-                    .ui_observe_as(Facts {
-                        hint: None,
-                        role: Role::Unknown,
-                        name: "Sidebar".into(),
-                        value: None,
-                        disabled: false,
-                        selected: None,
-                        focus: Some(focus.clone()),
-                    })
-                    .child(self.left_side(window, cx)),
-            )
-            .into_any_element();
-        match self.screen.painted(Side::Left) {
-            Some(Activation::Focus) => window.focus(&focus, cx),
-            Some(Activation::SidebarRow) => {
-                if let Some(id) = self.sidebar_target(cx) {
-                    self.sidebar
-                        .update(cx, |sidebar, cx| sidebar.reveal_row(&id, window, cx));
-                } else {
-                    window.focus(&focus, cx);
-                }
-            }
-            Some(Activation::Quiet) | None => {}
-        }
-        Some(layer)
+        self.force_sidebar(true, true, window, cx);
     }
 
     pub(in crate::kagan) fn toggle_right(
@@ -116,38 +38,105 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.in_settings() || (!self.screen.drawn(Side::Right) && !self.has_right_content(cx)) {
+        if self.in_settings() || (!self.right_drawn() && !self.has_right_content(cx)) {
             return;
         }
         if self.panes.right {
             if self.right_holds_focus(window, cx) {
                 self.focus_work(window, cx);
             }
-            self.right.fill = right::Fill::Column;
             self.dismiss_overlay(Side::Right, window, cx);
             self.force_sidebar(false, false, window, cx);
             return;
         }
-        if !self.screen.drawn(Side::Right) && self.pane_count(cx) > 0 {
+        if self.screen.drawn(Side::Right) {
+            // An overlay the window drew (a waiting question) becomes the page's drawer when it
+            // fits; when it does not, the toggle closes it.
+            if self.drawer_fits() {
+                self.force_sidebar(false, true, window, cx);
+            } else {
+                self.right.open = false;
+                self.dismiss_overlay(Side::Right, window, cx);
+            }
+            return;
+        }
+        if self.pane_count(cx) > 0 {
             self.select_right_tab(crate::kagan::right::Tab::Questions, cx);
         }
-        // Open the wide layout when the column fits, even while the overlay is up.
-        if self.screen.review().is_none()
-            && self.has_right_content(cx)
-            && self.room_panes(self.layout.left_open, true).right
-        {
+        self.load_changes(cx);
+        if self.screen.review().is_none() && self.drawer_fits() {
             self.force_sidebar(false, true, window, cx);
             return;
         }
-        if self.screen.drawn(Side::Right) {
-            self.dismiss_overlay(Side::Right, window, cx);
-            return;
-        }
+        self.right.open = true;
         self.open_overlay(Side::Right, Activation::Focus, window, cx);
     }
 
+    pub(in crate::kagan) fn right_layer(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.screen.drawn(Side::Right) || self.panes.right || self.in_settings() {
+            return None;
+        }
+        let left = if self.panes.left {
+            f32::from(self.layout.left_width)
+        } else {
+            0.
+        } + PAGE_INSET;
+        let dismiss =
+            cx.listener(|this, _, window, cx| this.dismiss_overlay(Side::Right, window, cx));
+        let layer = div()
+            .id("right-overlay")
+            .ui_container()
+            .absolute()
+            .top(px(PAGE_INSET + crate::design::fixed::HEADER_HEIGHT))
+            .bottom(px(PAGE_INSET))
+            .right(px(PAGE_INSET))
+            .left(px(left))
+            .child(
+                div()
+                    .id("right-overlay-scrim")
+                    .ui_container()
+                    .absolute()
+                    .inset_0()
+                    .occlude()
+                    .on_click(dismiss),
+            )
+            .child(
+                div()
+                    .id("right-overlay-panel")
+                    .ui_container()
+                    .key_context(super::RIGHT_OVERLAY)
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .bottom_0()
+                    .w(px(right::WIDTH))
+                    .bg(cx.theme().sidebar)
+                    .border_l_1()
+                    .border_color(cx.theme().border)
+                    .rounded(px(crate::theme::radius(cx)))
+                    .occlude()
+                    .child(right::render(self, window, cx)),
+            )
+            .into_any_element();
+        if matches!(self.screen.painted(Side::Right), Some(Activation::Focus)) {
+            match self.overlay_focus(cx) {
+                crate::kagan::needs::OverlayFocus::Answer(key) => {
+                    let answer =
+                        crate::kagan::tab_stop(window, cx, gpui_kit::ElementId::Name(key.into()));
+                    window.focus(&answer, cx);
+                }
+                crate::kagan::needs::OverlayFocus::Panel => self.focus_right_panel(window, cx),
+            }
+        }
+        Some(layer)
+    }
+
     pub(in crate::kagan) fn center_drawn(&self) -> bool {
-        !(self.right.fill == right::Fill::Window && self.panes.right)
+        self.right.fill != right::Fill::Window
     }
 
     pub(in crate::kagan) fn right_drawn(&self) -> bool {

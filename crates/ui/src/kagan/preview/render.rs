@@ -65,7 +65,7 @@ impl Preview {
                             .flex_1()
                             .min_w_0()
                             .whitespace_nowrap()
-                            .type_small(cx)
+                            .type_caption(cx)
                             .when(!directory.is_empty(), |title| {
                                 title.child(
                                     div()
@@ -92,7 +92,7 @@ impl Preview {
                                 ..Facts::button("File size")
                             })
                             .flex_none()
-                            .type_small(cx)
+                            .type_caption(cx)
                             .text_color(cx.theme().muted_foreground)
                             .child(size),
                     )
@@ -173,7 +173,7 @@ fn sentence(id: &'static str, text: SharedString, cx: &mut Context<Kagan>) -> An
             value: Some(text.clone()),
             ..Facts::button("Preview notice")
         })
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .p_3()
         .child(text)

@@ -17,7 +17,7 @@ use super::order::{DragProject, Place};
 
 use crate::design::{IconButton, Row as DesignRow};
 use crate::kagan::controls::{control, tip};
-use crate::theme::{SpaceStep, control_height, radius_sm, row_height, space};
+use crate::theme::{SpaceStep, control_height, radius, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -341,8 +341,8 @@ pub(super) fn row_face(
             .gap(px(space(SpaceStep::Sm, cx)))
             .flex()
             .items_center()
-            .rounded(px(radius_sm(cx)))
-            .type_small(cx)
+            .rounded(px(radius(cx)))
+            .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
             .focus_visible(|line| line.border_1().border_color(cx.theme().ring))
             .when(row.selected, |line| line.bg(cx.theme().sidebar_accent))

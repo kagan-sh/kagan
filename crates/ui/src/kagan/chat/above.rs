@@ -106,7 +106,7 @@ fn children_body(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView
                 .rounded(cx.theme().radius)
                 .hover(|line| line.bg(cx.theme().list_hover))
                 .focus_visible(|line| line.border_1().border_color(cx.theme().ring))
-                .type_small(cx)
+                .type_caption(cx)
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .ui_observe_as(Facts {
                     focus: Some(focus),
@@ -189,7 +189,7 @@ fn card(
                     div()
                         .id(ElementId::Name(format!("{}-title", head.id).into()))
                         .ui_container()
-                        .type_small(cx)
+                        .type_caption(cx)
                         .child(head.name),
                 )
                 .child(div().flex_1())

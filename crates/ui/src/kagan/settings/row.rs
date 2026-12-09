@@ -15,13 +15,40 @@ pub(super) struct Row {
     /// Words the search matches besides the title and note, such as a shortcut's keys.
     pub(super) keywords: SharedString,
     pub(super) note_content: Option<AnyElement>,
+    /// Doors on the row's title line, at its right, such as the theme's two actions.
+    pub(super) title_actions: Option<AnyElement>,
     /// A mark that stands before the title, such as a plugin's.
     pub(super) mark: Option<AnyElement>,
     pub(super) control: AnyElement,
+    /// One fixed line at 36 points, with its note under it: the keyboard's list of keys.
+    pub(super) line: Line,
+    /// The row's menu, at its right end.
+    pub(super) trailing: Option<AnyElement>,
+    /// The whole title, for a row whose name kagan did not write and may be cut.
+    pub(super) title_tip: Option<SharedString>,
     pub(super) wide: bool,
     pub(super) alias: Option<&'static str>,
     pub(super) bare: bool,
     pub(super) marked: bool,
+}
+
+/// The hover group a key row's line opens, so its `…` shows while the row is in use.
+pub(super) const KEY_ROW: &str = "key-row";
+
+/// How a row is drawn: the settings title over its control, or one fixed line for a key.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Line {
+    Text,
+    Key,
+}
+
+impl Row {
+    /// Whether the row answers a search query, which is already lowercase.
+    pub(super) fn matches(&self, query: &str) -> bool {
+        [&self.title, &self.note, &self.keywords]
+            .iter()
+            .any(|text| text.to_lowercase().contains(query))
+    }
 }
 
 pub(super) struct Group {
@@ -40,8 +67,12 @@ pub(super) fn row(id: &str, title: &str, note: &str, control: AnyElement) -> Row
         note: note.to_owned().into(),
         keywords: SharedString::default(),
         note_content: None,
+        title_actions: None,
         mark: None,
         control,
+        line: Line::Text,
+        trailing: None,
+        title_tip: None,
         wide: false,
         alias: None,
         bare: false,

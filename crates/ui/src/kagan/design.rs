@@ -1,19 +1,27 @@
 //! The design gallery: every token, every control state, on one page for `kg ui design`.
 
+use gpui_kit::component::FocusableExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::Input;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, FocusHandle, FontWeight, InteractiveElement as _,
+    AnyElement, App, AppContext as _, Context, FocusHandle, FontWeight, InteractiveElement as _,
     IntoElement, KeyBinding, ParentElement as _, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, Window, actions, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, actions, div, px, relative,
 };
 use kg_domain::Color;
 
 use super::Kagan;
 use super::screen::{Center, FocusReturn};
-use crate::design::{self, FOCUS_WIDTH, SpaceScale as _, TypeScale as _, fixed, space};
+use crate::design::choice::ChoiceExt as _;
+use crate::design::note::ComposerNote;
+use crate::design::{
+    self, FOCUS_WIDTH, Glyph as SealGlyph, SpaceScale as _, TypeScale as _, fixed, prose, radius,
+    space,
+};
 use crate::kagan::controls::control;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::{self, Facts};
@@ -93,6 +101,9 @@ pub(in crate::kagan) struct Page {
     stops: Vec<Stop>,
     scroll: ScrollHandle,
     kagan: gpui_kit::WeakEntity<Kagan>,
+    field: gpui_kit::Entity<gpui_kit::component::input::InputState>,
+    error_field: gpui_kit::Entity<gpui_kit::component::input::InputState>,
+    search: gpui_kit::Entity<gpui_kit::component::input::InputState>,
 }
 
 struct Stop {
@@ -104,6 +115,7 @@ struct Stop {
 impl Page {
     pub(in crate::kagan) fn new(
         kagan: gpui_kit::WeakEntity<Kagan>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut stops = vec![Stop {
@@ -114,9 +126,22 @@ impl Page {
             focus: cx.focus_handle().tab_stop(true),
             reveal: Some(variant.normal_id()),
         }));
+        let field = cx.new(|cx| {
+            gpui_kit::component::input::InputState::new(window, cx)
+                .placeholder("Name this thread (optional)")
+        });
+        let error_field = cx.new(|cx| {
+            gpui_kit::component::input::InputState::new(window, cx).placeholder("claude")
+        });
+        let search = cx.new(|cx| {
+            gpui_kit::component::input::InputState::new(window, cx).placeholder("Search settings")
+        });
         Self {
             scroll: ScrollHandle::new(),
             kagan,
+            field,
+            error_field,
+            search,
             stops,
         }
     }
@@ -184,6 +209,131 @@ impl Page {
             .into_any_element()
     }
 
+    // The log the list foot opens, with one row per kind of thing it says happened.
+    fn activity_section(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        use super::activity::{Entry, Subject, What};
+        let now = super::activity::now();
+        let rows: [(Subject, What, i64); 4] = [
+            (
+                Subject::Named("Rename the Kanban columns".into()),
+                What::NeedsYou,
+                0,
+            ),
+            (
+                Subject::Named("Check the deploy script".into()),
+                What::Failed("exit 1".into()),
+                120_000,
+            ),
+            (
+                Subject::Named("Hero clipping on short windows".into()),
+                What::Finished,
+                180_000,
+            ),
+            (
+                Subject::Named("Compact chat".into()),
+                What::Installed,
+                840_000,
+            ),
+        ];
+        let entries: Vec<Entry> = rows
+            .into_iter()
+            .enumerate()
+            .map(|(seq, (subject, what, ago))| Entry {
+                seq: seq as u64,
+                at: kg_domain::Timestamp(now.0 - ago),
+                subject,
+                what,
+            })
+            .collect();
+        let card = super::activity::log::card(
+            &entries,
+            now,
+            &ScrollHandle::new(),
+            &self.kagan,
+            window,
+            cx,
+        );
+        section(
+            "design-activity",
+            "Activity log",
+            v_flex().gap_sm(cx).child(card),
+            cx,
+        )
+    }
+
+    // The three form pieces: one field with its help line, one with an error, a search with its
+    // clear slot, and the inline form that lines fields under one label column.
+    fn field_section(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let input = |state: &gpui_kit::Entity<gpui_kit::component::input::InputState>,
+                     id: &'static str,
+                     cx: &App| {
+            Input::new(state)
+                .id(id)
+                .bordered(false)
+                .focus_ring(false)
+                .text_size(px(crate::theme::type_body(cx)))
+                .min_h(px(fixed::FORM_CONTROL_HEIGHT))
+        };
+        let field = design::Field::new("design-field")
+            .label("Thread title")
+            .note(design::FieldNote::Help(
+                "A name typed here is the thread's title.".into(),
+            ))
+            .facts(Facts::input("Thread title", &self.field, cx))
+            .render(input(&self.field, "design-field-input", cx), cx);
+        let error = design::Field::new("design-field-error")
+            .label("Program")
+            .note(design::FieldNote::Error("Enter a program to start.".into()))
+            .facts(Facts::input("Program", &self.error_field, cx))
+            .render(input(&self.error_field, "design-field-error-input", cx), cx);
+        let search =
+            design::search_field("design-search", "Search settings", &self.search, window, cx);
+        let row = |id: &'static str, label: &'static str, value: &'static str, cx: &App| {
+            let body = div()
+                .h(px(fixed::FORM_CONTROL_HEIGHT))
+                .px(px(space(design::SpaceStep::Sm, cx)))
+                .flex()
+                .items_center()
+                .type_body(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child(value);
+            (label, design::Field::new(id).render(body, cx))
+        };
+        let actions = vec![
+            Button::new("design-inline-cancel")
+                .small()
+                .ghost()
+                .label("Cancel")
+                .into_any_element(),
+            Button::new("design-inline-save")
+                .small()
+                .primary()
+                .label("Save")
+                .into_any_element(),
+        ];
+        let form = design::inline_form(
+            "design-inline-form",
+            vec![
+                row("design-inline-program", "Program", "claude", cx),
+                row("design-inline-arguments", "Arguments", "--model opus", cx),
+                row("design-inline-name", "Name", "Fast review", cx),
+            ],
+            actions,
+            cx,
+        );
+        section(
+            "design-fields",
+            "Fields",
+            v_flex()
+                .gap_sm(cx)
+                .child(field)
+                .child(error)
+                .child(search)
+                .child(form),
+            cx,
+        )
+    }
+
     fn components_section(cx: &mut Context<Self>) -> AnyElement {
         let header = design::PageHeader::new("design-sample-title", "Page title")
             .subtitle("A count or a subtitle in 12 muted")
@@ -229,9 +379,9 @@ impl Page {
     fn type_section(cx: &mut Context<Self>) -> AnyElement {
         let rows = [
             ("caption", "Caption", "11 px", FontWeight::NORMAL),
-            ("small", "Small", "12 px", FontWeight::NORMAL),
             ("body", "Body", "13 px", FontWeight::NORMAL),
             ("title", "Title", "15 px", FontWeight::SEMIBOLD),
+            ("display", "Display", "28 px", FontWeight::NORMAL),
             (
                 "semibold",
                 "Semibold",
@@ -241,12 +391,16 @@ impl Page {
         ];
         let mut children = Vec::new();
         for (name, label, size, weight) in rows {
-            let mut sample = div().font_weight(weight).child(label);
-            sample = match name {
-                "caption" => sample.type_caption(cx),
-                "small" => sample.type_small(cx),
-                "title" => sample.type_title(cx),
-                _ => sample.type_body(cx),
+            let sample: gpui_kit::Div = if name == "display" {
+                design::display_serif(cx).child(label)
+            } else {
+                let mut sample = div().font_weight(weight).child(label);
+                sample = match name {
+                    "caption" => sample.type_caption(cx),
+                    "title" => sample.type_title(cx),
+                    _ => sample.type_body(cx),
+                };
+                sample
             };
             children.push(control(
                 format!("design-type-{name}"),
@@ -293,7 +447,7 @@ impl Page {
                     .child(
                         div()
                             .type_caption(cx)
-                            .w(px(design::gallery::LABEL))
+                            .w(px(design::FORM_LABEL))
                             .text_color(cx.theme().muted_foreground)
                             .child(name),
                     )
@@ -309,10 +463,100 @@ impl Page {
         )
     }
 
+    fn radius_section(cx: &mut Context<Self>) -> AnyElement {
+        let value = radius(cx);
+        let samples = [
+            ("row", "design-radius-row"),
+            ("button", "design-radius-button"),
+            ("card", "design-radius-card"),
+        ];
+        let children: Vec<AnyElement> = samples
+            .into_iter()
+            .map(|(name, id)| {
+                control(
+                    id,
+                    Facts::label(format!("Radius {name}"), format!("{value} px")),
+                    h_flex()
+                        .min_h_row(cx)
+                        .items_center()
+                        .gap_sm(cx)
+                        .child(
+                            div()
+                                .type_caption(cx)
+                                .w(px(design::FORM_LABEL))
+                                .text_color(cx.theme().muted_foreground)
+                                .child(name),
+                        )
+                        .child(
+                            div()
+                                .w(px(design::gallery::SWATCH))
+                                .h_control(cx)
+                                .rounded(px(value))
+                                .border_1()
+                                .border_color(cx.theme().border),
+                        )
+                        .child(div().type_caption(cx).child(format!("{value} px"))),
+                )
+                .into_any_element()
+            })
+            .collect();
+        section(
+            "design-radius",
+            "Radius",
+            v_flex().gap_sm(cx).children(children),
+            cx,
+        )
+    }
+
+    // The chat's own prose, at the reading measure, so a heading's weight and the room around it
+    // are checked on the page rather than in one thread.
+    fn prose_section(cx: &mut Context<Self>) -> AnyElement {
+        let sample = "\n\n### A heading at 13 points\n\n#### A fourth-level heading\n\n\
+                      The hero pins itself to the viewport, so at 600 points tall the copy and the \
+                      land compete for the same space. A shorter minimum height lets the copy stay \
+                      above the fold, and the land keeps its clearance on a tall window.\n\n\
+                      ```sh\nkg plugin install ./examples/plugins/chat\n```\n";
+        section(
+            "design-prose",
+            "Prose",
+            v_flex().gap_sm(cx).child(control(
+                "design-prose-measure",
+                Facts::label(
+                    "Prose measure",
+                    format!("{} px, about 95 characters", prose::MEASURE),
+                ),
+                v_flex()
+                    .w_full()
+                    .max_w(px(prose::MEASURE))
+                    .gap_sm(cx)
+                    .type_body(cx)
+                    .line_height(gpui_kit::relative(prose::LINE_HEIGHT))
+                    .child(
+                        div()
+                            .type_caption(cx)
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!(
+                                "The measure: {} px, about 95 characters",
+                                prose::MEASURE
+                            )),
+                    )
+                    .child(prose::view(
+                        "design-prose-sample",
+                        format!("# A heading at 15 points{sample}"),
+                        0,
+                        prose::Blocks::Box,
+                        cx,
+                    )),
+            )),
+            cx,
+        )
+    }
+
     fn palette_section(cx: &mut Context<Self>) -> AnyElement {
         let palette = design::palette_tokens(cx);
-        let tokens: [(&str, Color); 15] = [
+        let tokens: [(&str, Color); 16] = [
             ("bg", palette.bg),
+            ("sky", palette.sky()),
             ("surface", palette.surface),
             ("raised", palette.raised),
             ("hover", palette.hover.unwrap_or(palette.raised)),
@@ -389,7 +633,7 @@ impl Page {
                     .child(
                         div()
                             .type_caption(cx)
-                            .w(px(design::gallery::LABEL))
+                            .w(px(design::FORM_LABEL))
                             .text_color(cx.theme().muted_foreground)
                             .child(variant.id()),
                     )
@@ -433,7 +677,7 @@ impl Page {
                     .child(div().type_title(cx).font_semibold().child("Overlay"))
                     .child(
                         div()
-                            .type_small(cx)
+                            .type_caption(cx)
                             .text_color(muted)
                             .child("560 · one layer"),
                     ),
@@ -461,7 +705,6 @@ impl Page {
             .items_center()
             .justify_between()
             .px_sm(cx)
-            .bg(design::popover::chosen(cx))
             .rounded(cx.theme().radius)
             .child(
                 v_flex()
@@ -474,14 +717,18 @@ impl Page {
                             .child("name · description"),
                     ),
             )
-            .child(design::popover::check(cx));
+            .child(design::choice::slot(Some(design::choice::check(
+                "design-popover-chosen-check".to_owned(),
+                cx,
+            ))))
+            .chosen(cx);
         let switches = h_flex()
             .items_center()
             .gap_sm(cx)
             .px_sm(cx)
-            .child(div().type_small(cx).text_color(muted).child("Off"))
+            .child(div().type_caption(cx).text_color(muted).child("Off"))
             .child(design::popover::switch(design::popover::Switch::Off, cx))
-            .child(div().type_small(cx).text_color(muted).child("On"))
+            .child(div().type_caption(cx).text_color(muted).child("On"))
             .child(design::popover::switch(design::popover::Switch::On, cx));
         let menu = design::popover::card(
             "design-popover",
@@ -511,6 +758,115 @@ impl Page {
                 )),
             cx,
         )
+    }
+
+    fn choice_section(window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let sample = |id: &'static str, label: &'static str, chosen: bool| {
+            let mut row = h_flex()
+                .min_h_row(cx)
+                .items_center()
+                .gap_sm(cx)
+                .px_sm(cx)
+                .rounded(cx.theme().radius)
+                .border_1()
+                .border_color(cx.theme().transparent)
+                .child(div().type_body(cx).child(label))
+                .child(div().flex_1())
+                .child(design::choice::slot(
+                    chosen.then(|| design::choice::check(format!("{id}-check"), cx)),
+                ));
+            if chosen {
+                row = row.chosen(cx);
+            }
+            control(
+                id,
+                Facts::label(label, if chosen { "chosen" } else { "at rest" }),
+                row,
+            )
+            .into_any_element()
+        };
+        let chosen_row = sample("design-choice-row", "Chosen row", true);
+        let rest_row = sample("design-choice-rest", "Row at rest", false);
+        let tile = {
+            let mut tile = v_flex()
+                .w(px(design::gallery::SWATCH))
+                .gap_sm(cx)
+                .p_xl(cx)
+                .rounded(cx.theme().radius)
+                .child(
+                    h_flex()
+                        .justify_between()
+                        .items_center()
+                        .child(div().type_body(cx).child("Tile"))
+                        .child(design::choice::slot(Some(design::choice::check(
+                            "design-choice-tile-check".to_owned(),
+                            cx,
+                        )))),
+                );
+            tile = tile.chosen(cx);
+            control(
+                "design-choice-tile",
+                Facts::label("Chosen tile", "chosen"),
+                tile,
+            )
+            .into_any_element()
+        };
+        let segment = control(
+            "design-choice-segment",
+            Facts::label("Segmented choice", "Chosen"),
+            design::Segmented::new("design-segment", "Segmented choice")
+                .segment(design::Segment::new(
+                    "design-segment-chosen",
+                    "Chosen",
+                    true,
+                    |_, _, _| {},
+                ))
+                .segment(design::Segment::new(
+                    "design-segment-rest",
+                    "Rest",
+                    false,
+                    |_, _, _| {},
+                ))
+                .render(window, cx),
+        )
+        .into_any_element();
+        section(
+            "design-choice",
+            "Selection",
+            v_flex()
+                .gap_sm(cx)
+                .child(chosen_row)
+                .child(rest_row)
+                .child(tile)
+                .child(segment),
+            cx,
+        )
+    }
+
+    fn note_section(cx: &mut Context<Self>) -> AnyElement {
+        let notes = [
+            (
+                "design-note-hint",
+                ComposerNote::hint("Type a prompt or add a file."),
+            ),
+            (
+                "design-note-needs",
+                ComposerNote::needs("OpenCode stopped (exit 1). Start it again to send."),
+            ),
+            (
+                "design-note-failed",
+                ComposerNote::failed("Could not attach notes.txt: it is a folder."),
+            ),
+        ];
+        let lines = notes.into_iter().map(|(id, note)| {
+            control(
+                id,
+                Facts::label(note.tone().word(), note.text()),
+                design::note::line(&format!("{id}-line"), &note, cx),
+            )
+            .into_any_element()
+        });
+        section("design-notes", "Notes", v_flex().children(lines), cx)
     }
 
     fn tokens_section(cx: &mut Context<Self>) -> AnyElement {
@@ -582,13 +938,13 @@ impl Page {
                 "design-scrim",
                 Facts::label("Scrim", "Wash under a sheet"),
                 div()
-                    .w(px(design::gallery::LABEL + fixed::GAP_TIGHT * 2.))
+                    .w(px(design::FORM_LABEL + fixed::GAP_TIGHT * 2.))
                     .p(px(fixed::GAP_TIGHT))
                     .rounded(cx.theme().radius)
                     .bg(cx.theme().secondary)
                     .child(
                         div()
-                            .w(px(design::gallery::LABEL))
+                            .w(px(design::FORM_LABEL))
                             .h(px(fixed::BAR_HEIGHT))
                             .rounded(cx.theme().radius)
                             .bg(design::scrim(cx)),
@@ -625,7 +981,7 @@ impl Page {
                             div()
                                 .absolute()
                                 .inset_0()
-                                .rounded(px(crate::theme::radius_sm(cx)))
+                                .rounded(px(crate::theme::radius(cx)))
                                 .border_1()
                                 .border_color(cx.theme().ring),
                         )
@@ -643,11 +999,17 @@ impl Page {
                         .child(
                             div()
                                 .type_caption(cx)
-                                .w(px(design::gallery::LABEL))
+                                .w(px(design::FORM_LABEL))
                                 .text_color(cx.theme().muted_foreground)
                                 .child(name),
                         )
-                        .child(div().flex_1().min_w_0().bg(cx.theme().sidebar).child(row)),
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .bg(crate::design::sky(cx))
+                                .child(row),
+                        ),
                 )
                 .into_any_element()
             })
@@ -692,25 +1054,152 @@ impl Page {
         )
     }
 
-    fn marks_section(cx: &mut Context<Self>) -> AnyElement {
-        let marks = [
-            ("busy", crate::theme::Tone::Busy),
-            ("waiting", crate::theme::Tone::Waiting),
-            ("needs", crate::theme::Tone::Needs),
-            ("failed", crate::theme::Tone::Failed),
-            ("done", crate::theme::Tone::Done),
-            ("idle", crate::theme::Tone::Idle),
-            ("ended", crate::theme::Tone::Ended),
+    fn keycaps_section(cx: &mut Context<Self>) -> AnyElement {
+        let samples = [
+            (
+                "single",
+                "One key",
+                vec![design::Keycap::new("design-keycap-single-key", "⌘N")],
+                design::Ring::Off,
+            ),
+            (
+                "chord",
+                "A chord",
+                vec![
+                    design::Keycap::new("design-keycap-chord-0", "⌘K"),
+                    design::Keycap::new("design-keycap-chord-1", "⌘N"),
+                ],
+                design::Ring::Off,
+            ),
+            (
+                "unset",
+                "No key",
+                vec![design::Keycap::unset("design-keycap-unset-key", "Not set")],
+                design::Ring::Off,
+            ),
+            (
+                "waiting",
+                "Waiting",
+                vec![
+                    design::Keycap::new("design-keycap-waiting-0", "⌘K"),
+                    design::Keycap::waiting("design-keycap-waiting-1"),
+                ],
+                design::Ring::On,
+            ),
+            (
+                "focused",
+                "Focused",
+                vec![design::Keycap::new("design-keycap-focused-key", "⌘N")],
+                design::Ring::On,
+            ),
         ];
-        let samples = marks.into_iter().map(|(name, tone)| {
+        let rows = samples.into_iter().map(|(name, label, keys, ring)| {
             control(
-                format!("design-mark-{name}"),
-                Facts::label(format!("Mark {name}"), tone.word()),
+                format!("design-keycap-{name}"),
+                Facts::label(label, format!("{} px high", design::keycap::HEIGHT)),
                 h_flex()
                     .min_h_row(cx)
                     .items_center()
                     .gap_sm(cx)
-                    .child(design::Mark::new(name, tone).build(cx))
+                    .child(
+                        div()
+                            .type_caption(cx)
+                            .w(px(design::FORM_LABEL))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(label),
+                    )
+                    .child(design::keycaps(keys, ring, cx)),
+            )
+            .into_any_element()
+        });
+        section(
+            "design-keycaps",
+            "Keycaps",
+            v_flex().gap_sm(cx).children(rows),
+            cx,
+        )
+    }
+
+    fn marks_section(cx: &mut Context<Self>) -> AnyElement {
+        let marks = [
+            (
+                "idle",
+                crate::theme::Tone::Idle,
+                SealGlyph::Agent("agents/claude.svg"),
+                "Claude Code",
+            ),
+            (
+                "working",
+                crate::theme::Tone::Busy,
+                SealGlyph::Agent("agents/claude.svg"),
+                "Claude Code",
+            ),
+            (
+                "needs",
+                crate::theme::Tone::Needs,
+                SealGlyph::Agent("agents/codex.svg"),
+                "Codex",
+            ),
+            (
+                "failed",
+                crate::theme::Tone::Failed,
+                SealGlyph::Agent("agents/gemini.svg"),
+                "Gemini CLI",
+            ),
+            (
+                "ended",
+                crate::theme::Tone::Ended,
+                SealGlyph::Terminal,
+                "Terminal",
+            ),
+        ];
+        let samples: Vec<AnyElement> = marks
+            .into_iter()
+            .map(|(name, tone, glyph, who)| {
+                control(
+                    format!("design-mark-{name}"),
+                    Facts::label(who, tone.word()),
+                    h_flex()
+                        .min_h_row(cx)
+                        .items_center()
+                        .gap_sm(cx)
+                        .text_color(cx.theme().foreground)
+                        .child(design::Seal::new(name, tone, glyph, who).build(cx))
+                        .child(
+                            div()
+                                .type_caption(cx)
+                                .text_color(cx.theme().muted_foreground)
+                                .child(name),
+                        ),
+                )
+                .into_any_element()
+            })
+            .collect();
+        section(
+            "design-marks",
+            "Seal",
+            h_flex().flex_wrap().gap_xl(cx).children(samples),
+            cx,
+        )
+    }
+
+    // C37's one shape, at the two sizes the almanac draws it: a run that ran, one that failed,
+    // and the one still to come.
+    fn diamonds_section(cx: &mut Context<Self>) -> AnyElement {
+        let samples = [
+            ("ran", design::Diamond::Ran),
+            ("failed", design::Diamond::Failed),
+            ("next", design::Diamond::Next),
+        ];
+        let small = samples.into_iter().map(|(name, diamond)| {
+            control(
+                format!("design-diamond-{name}"),
+                Facts::label(format!("Diamond {name}"), name),
+                h_flex()
+                    .min_h_row(cx)
+                    .items_center()
+                    .gap_sm(cx)
+                    .child(diamond.mark(design::almanac::DIAMOND, cx))
                     .child(
                         div()
                             .type_caption(cx)
@@ -719,10 +1208,144 @@ impl Page {
                     ),
             )
         });
+        let large = samples.into_iter().map(|(name, diamond)| {
+            h_flex()
+                .min_h_row(cx)
+                .items_center()
+                .gap_sm(cx)
+                .child(diamond.mark(design::almanac::TIMELINE_DIAMOND, cx))
+                .child(
+                    div()
+                        .type_caption(cx)
+                        .text_color(cx.theme().muted_foreground)
+                        .child(name),
+                )
+        });
         section(
-            "design-marks",
-            "Marks",
-            h_flex().flex_wrap().gap_xl(cx).children(samples),
+            "design-diamonds",
+            "Diamonds",
+            h_flex()
+                .flex_wrap()
+                .gap_xl(cx)
+                .children(small)
+                .child(h_flex().gap_xl(cx).children(large)),
+            cx,
+        )
+    }
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one gallery sample: the strip, its ticks and the ledger beside it"
+    )]
+    fn meridian_section(cx: &mut Context<Self>) -> AnyElement {
+        let line = cx.theme().border;
+        let ink = cx.theme().foreground;
+        let muted = cx.theme().muted_foreground;
+        let mono = cx.theme().mono_font_family.clone();
+        let ticks: Vec<AnyElement> = [0.18, 0.46, 0.74]
+            .into_iter()
+            .enumerate()
+            .map(|(index, at)| {
+                div()
+                    .id(format!("design-meridian-tick-{}", index + 1))
+                    .ui_observe_as(Facts::button(format!("Message {}", index + 1)))
+                    .absolute()
+                    .top(relative(at))
+                    .right(px(space(design::SpaceStep::Sm, cx)))
+                    .child(design::Diamond::Ran.mark(fixed::MERIDIAN_TICK, cx))
+                    .into_any_element()
+            })
+            .collect();
+        let strip = div()
+            .id("design-meridian")
+            .ui_observe_as(Facts::label("Meridian", "3 messages"))
+            .relative()
+            .w(px(design::gallery::MERIDIAN))
+            .h(px(design::gallery::MERIDIAN))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(space(design::SpaceStep::Sm, cx)))
+                    .bottom(px(space(design::SpaceStep::Sm, cx)))
+                    .right(px(space(design::SpaceStep::Sm, cx)))
+                    .w(px(fixed::HAIRLINE))
+                    .bg(line),
+            )
+            .children(ticks)
+            .child(
+                div()
+                    .id("design-meridian-bar")
+                    .ui_observe_as(Facts::label("Message in view", "in view"))
+                    .absolute()
+                    .top(relative(0.56))
+                    .right(px(space(design::SpaceStep::Sm, cx)
+                        - (fixed::MERIDIAN_BAR - fixed::HAIRLINE) / 2.))
+                    .w(px(fixed::MERIDIAN_BAR))
+                    .h(px(fixed::GAP_TIGHT))
+                    .rounded(px(fixed::GAP_TIGHT / 2.))
+                    .bg(ink),
+            );
+        let rows = [
+            ("09:41", true, "question 1", false),
+            ("09:42", false, "answer 1", true),
+            ("09:44", true, "question 2", false),
+        ]
+        .into_iter()
+        .map(|(time, yours, text, view)| {
+            let mark = if yours {
+                div()
+                    .id("design-diamond-yours")
+                    .ui_observe_as(Facts::label("Filled diamond", "yours"))
+                    .child(design::Diamond::Ran.mark(fixed::MERIDIAN_TICK, cx))
+                    .into_any_element()
+            } else {
+                div()
+                    .id("design-diamond-agent")
+                    .ui_observe_as(Facts::label("Hollow diamond", "the agent's"))
+                    .child(design::Diamond::Next.mark(fixed::MERIDIAN_TICK, cx))
+                    .into_any_element()
+            };
+            h_flex()
+                .h(px(design::ROW_ONE_LINE))
+                .gap(px(space(design::SpaceStep::Sm, cx)))
+                .px(px(space(design::SpaceStep::Sm, cx)))
+                .rounded(px(radius(cx)))
+                .when(view, |row| row.bg(cx.theme().sidebar_accent))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .w(px(crate::theme::mono_width(5, cx)))
+                        .font_family(mono.clone())
+                        .type_caption(cx)
+                        .text_color(muted)
+                        .child((*time).to_owned()),
+                )
+                .child(mark)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_ellipsis()
+                        .type_body(cx)
+                        .text_color(if yours { ink } else { muted })
+                        .child((*text).to_owned()),
+                )
+                .into_any_element()
+        });
+        let ledger = design::popover::card(
+            "design-meridian-ledger",
+            design::popover::Width::At(design::gallery::LEDGER),
+            cx,
+        )
+        .ui_observe_as(Facts::label("Message ledger", "open"))
+        .child(v_flex().children(rows));
+        section(
+            "design-meridian-section",
+            "Meridian and ledger",
+            h_flex()
+                .items_start()
+                .gap(px(space(design::SpaceStep::Xl, cx)))
+                .child(ledger)
+                .child(strip),
             cx,
         )
     }
@@ -741,7 +1364,15 @@ fn sample_row(
         id.clone(),
         div().min_w_0().text_ellipsis().child(title.to_owned()),
     )
-    .leading(design::Mark::new(name, crate::theme::Tone::Idle).build(cx))
+    .leading(
+        design::Seal::new(
+            name,
+            crate::theme::Tone::Idle,
+            SealGlyph::Agent("agents/claude.svg"),
+            "Claude Code",
+        )
+        .build(cx),
+    )
     .trailing(
         design::IconButton::new(format!("{id}-action"), IconName::Ellipsis, "Thread actions")
             .tab_stop(false),
@@ -773,19 +1404,28 @@ fn section(
 }
 
 impl Render for Page {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = v_flex()
             .gap_xl(cx)
             .child(Self::type_section(cx))
+            .child(Self::prose_section(cx))
             .child(Self::space_section(cx))
+            .child(Self::radius_section(cx))
             .child(Self::palette_section(cx))
             .child(self.buttons_section(cx))
             .child(Self::rows_section(cx))
+            .child(self.field_section(window, cx))
             .child(Self::icon_buttons_section(cx))
             .child(Self::marks_section(cx))
-            .child(Self::tokens_section(cx))
+            .child(Self::keycaps_section(cx))
+            .child(Self::diamonds_section(cx))
+            .child(Self::meridian_section(cx))
+            .child(Self::choice_section(window, cx))
             .child(Self::components_section(cx))
-            .child(Self::overlays_section(cx));
+            .child(Self::overlays_section(cx))
+            .child(self.activity_section(window, cx))
+            .child(Self::note_section(cx))
+            .child(Self::tokens_section(cx));
         v_flex()
             .id("design-page")
             .ui_container()
@@ -826,7 +1466,7 @@ impl Kagan {
         // A window opened by this command would otherwise paint the first thread row over Close.
         self.focus_row_on_paint = None;
         let kagan = cx.entity().downgrade();
-        let page = cx.new(|cx| Page::new(kagan, cx));
+        let page = cx.new(|cx| Page::new(kagan, window, cx));
         let focus = page.read(cx).focus();
         self.open_center(Center::Design(page), window, cx);
         window.focus(&focus, cx);

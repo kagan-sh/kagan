@@ -128,6 +128,7 @@ fn fact(id: &'static str, label: &'static str, value: String, cx: &App) -> AnyEl
         .child(
             div()
                 .type_caption(cx)
+                .font_family(cx.theme().mono_font_family.clone())
                 .text_color(cx.theme().muted_foreground)
                 .child(label),
         )
@@ -177,7 +178,7 @@ fn git_facts(git: &GitDetails, cx: &App) -> AnyElement {
             })
             .gap_2()
             .min_w_0()
-            .type_small(cx)
+            .type_caption(cx)
             .child(
                 div()
                     .flex_none()
@@ -204,6 +205,7 @@ fn git_facts(git: &GitDetails, cx: &App) -> AnyElement {
                 .child(
                     div()
                         .type_caption(cx)
+                        .font_family(cx.theme().mono_font_family.clone())
                         .text_color(cx.theme().muted_foreground)
                         .child("Last commits"),
                 )

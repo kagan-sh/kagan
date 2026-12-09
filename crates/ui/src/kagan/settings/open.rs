@@ -1,6 +1,8 @@
 use gpui_kit::{Context, Window};
 
 use super::nav::Category;
+use gpui_kit::Focusable as _;
+
 use super::{CloseSettings, pages, plugins};
 use crate::kagan::{Kagan, OpenSettings as OpenSettingsAction};
 use crate::theme::ThemeState;
@@ -41,9 +43,16 @@ impl Kagan {
     pub(crate) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.in_settings() {
             self.screen.remember_center(window, cx);
+            self.return_row = self
+                .sidebar
+                .read(cx)
+                .row_for_focus(window.focused(cx).as_ref());
         }
         self.open_center(crate::kagan::screen::Center::Settings, window, cx);
         self.dismiss_thread_menus(cx);
+        // A search from the last visit is not carried into this one.
+        self.settings.marked = None;
+        self.forget_searches(window, cx);
         // The section list takes the keyboard, so the Keyboard page is two keys away, not a pointer.
         window.focus(&self.settings.list, cx);
         self.sync_panels_keeping_widths(window, cx);
@@ -93,6 +102,26 @@ impl Kagan {
         self.leave_settings(window, cx);
     }
 
+    /// Escape clears the search first, wherever the keyboard is, and closes on the second press.
+    pub(in crate::kagan) fn escape_settings(
+        &mut self,
+        _: &super::EscapeSettings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.settings.query.read(cx).value().is_empty() {
+            let focus = self.settings.query.read(cx).focus_handle(cx);
+            self.settings
+                .query
+                .update(cx, |query, cx| query.set_value("", window, cx));
+            // The result the keyboard was on is gone with the query, so the box takes it back.
+            window.focus(&focus, cx);
+            cx.notify();
+            return;
+        }
+        self.leave_settings(window, cx);
+    }
+
     pub(in crate::kagan) fn leave_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.in_settings() {
             return;
@@ -102,7 +131,10 @@ impl Kagan {
         let work = self.screen.shown().clone();
         self.open_center(crate::kagan::screen::Center::Work(work), window, cx);
         self.announce_questions(window, cx);
-        self.return_focus(crate::kagan::screen::FocusReturn::Center, window, cx);
+        match self.return_row.take() {
+            Some(row) => self.focus_row_on_paint = Some(row),
+            None => self.return_focus(crate::kagan::screen::FocusReturn::Center, window, cx),
+        }
         cx.notify();
     }
 }

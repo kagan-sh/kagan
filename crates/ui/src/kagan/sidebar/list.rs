@@ -1,32 +1,37 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::InteractiveElementExt as _;
-use gpui_kit::component::scroll::Scrollbar;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_domain::{ProjectId, Thread, ThreadId};
 
-use crate::theme::{SpaceStep, row_height, space};
+use crate::theme::{SpaceStep, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-use super::marks::{parent_suffixes, row_glyph};
+use super::marks::parent_suffixes;
 use super::options;
-use super::rail::footer;
+use super::rail::foot;
 use super::rows::{project_line, row_line};
 use super::{Kind, Row, Shows, Sidebar};
+use crate::design::IconButton;
+
+/// The host's own lines in the list: the needs banner and the activity foot.
+pub(in crate::kagan) struct Shell {
+    pub(in crate::kagan) banner: Option<AnyElement>,
+    pub(in crate::kagan) activity: Option<AnyElement>,
+}
 
 pub(in crate::kagan) fn list(
     sidebar: &mut Sidebar,
     shows: &Shows,
     threads: Option<AnyElement>,
     tool: Option<AnyElement>,
+    shell: Shell,
     window: &mut Window,
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
@@ -35,12 +40,6 @@ pub(in crate::kagan) fn list(
     sidebar.reveal_selected(&rows);
     let thread_scroll = sidebar.thread_scroll.clone();
     let lines = thread_lines(&rows, sidebar, window, cx);
-    let keys = crate::kagan::controls::bound_keys(&crate::kagan::NewThread, cx);
-    let tooltip = if keys.is_empty() {
-        "New thread".to_owned()
-    } else {
-        format!("New thread ({keys})")
-    };
     v_flex()
         .id("sidebar-pane")
         .track_focus(sidebar.focus())
@@ -55,57 +54,26 @@ pub(in crate::kagan) fn list(
                 .id("sidebar")
                 .size_full()
                 .overflow_hidden()
-                .bg(cx.theme().sidebar)
+                .bg(crate::design::sky(cx))
                 .text_color(cx.theme().sidebar_foreground)
-                .border_r_1()
-                .border_color(cx.theme().sidebar_border)
+                .pt(px(space(SpaceStep::Sm, cx)))
+                .px(px(space(SpaceStep::Md, cx)))
+                .child(top_row(window, cx))
+                .children(shell.banner)
                 .child(
                     v_flex()
                         .id("sidebar-split")
                         .flex_1()
                         .min_h_0()
                         .overflow_hidden()
-                        .pt(px(space(SpaceStep::Md, cx)))
-                        .px(px(space(SpaceStep::Md, cx)))
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .items_center()
-                                .gap(px(space(SpaceStep::Sm, cx)))
-                                .child(
-                                    div()
-                                        .id("sidebar-new-thread")
-                                        .flex_1()
-                                        .min_w_0()
-                                        .ui_observe_as(Facts::button("New thread"))
-                                        .h(px(row_height(cx)))
-                                        .px(px(space(SpaceStep::Sm, cx)))
-                                        .gap(px(space(SpaceStep::Sm, cx)))
-                                        .flex()
-                                        .items_center()
-                                        .rounded(cx.theme().radius)
-                                        .hover(|line| line.bg(cx.theme().list_hover))
-                                        .tooltip(move |window, cx| {
-                                            Tooltip::new(tooltip.clone()).build(window, cx)
-                                        })
-                                        .child(row_glyph(IconName::Plus, cx))
-                                        .child("New thread")
-                                        .on_click(|_, window, cx| {
-                                            window.dispatch_action(
-                                                Box::new(crate::kagan::NewThread),
-                                                cx,
-                                            );
-                                        }),
-                                )
-                                .child(super::menu::button(sidebar, cx)),
-                        )
                         .child(threads.unwrap_or_else(|| {
-                            scroll_port(
+                            crate::design::scroll_port(
                                 "threads-scroll",
                                 "threads-rows",
                                 "threads-scrollbar",
                                 lines,
                                 &thread_scroll,
+                                cx,
                             )
                             .into_any_element()
                         })),
@@ -121,9 +89,95 @@ pub(in crate::kagan) fn list(
                             .child(tool),
                     )
                 })
-                .child(footer(sidebar, window, cx)),
+                .child(foot(sidebar, shows, shell.activity, window, cx)),
         )
         .into_any_element()
+}
+
+// New thread, the search and the list's own door sit at the row's right, under the traffic lights.
+fn top_row(window: &mut Window, cx: &mut Context<Sidebar>) -> impl IntoElement {
+    let new_tip = crate::kagan::controls::tip("New thread", &crate::kagan::NewThread, cx);
+    let hide_tip = crate::kagan::controls::tip("Hide list", &crate::kagan::ToggleSidebar, cx);
+    let search_tip =
+        crate::kagan::controls::tip("Search threads", &crate::kagan::commands::SearchThreads, cx);
+    let hide_focus = crate::kagan::tab_stop(window, cx, "hide-list-focus");
+    h_flex()
+        .id("sidebar-top")
+        .w_full()
+        .flex_none()
+        .items_center()
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .pb(px(space(SpaceStep::Sm, cx)))
+        .child(
+            div()
+                .id("sidebar-top-drag")
+                .flex_1()
+                .h(px(space(SpaceStep::Sm, cx))),
+        )
+        .child(
+            div()
+                .id("sidebar-new-thread")
+                .ui_observe_as(Facts::button("New thread"))
+                .track_focus(&crate::kagan::tab_stop(window, cx, "new-thread-focus"))
+                .key_context("SidebarRow")
+                .on_action(cx.listener(|_, _: &super::ActivateRow, window, cx| {
+                    window.dispatch_action(Box::new(crate::kagan::NewThread), cx);
+                }))
+                .on_click(|_, window, cx| {
+                    window.dispatch_action(Box::new(crate::kagan::NewThread), cx);
+                })
+                .child(
+                    IconButton::new("sidebar-new-thread-button", IconName::Plus, "New thread")
+                        .tooltip(new_tip)
+                        .tab_stop(false),
+                ),
+        )
+        .child(
+            div()
+                .id("sidebar-search")
+                .ui_observe_as(Facts::button("Search threads"))
+                .track_focus(&crate::kagan::tab_stop(window, cx, "search-threads-focus"))
+                .key_context("SidebarRow")
+                .on_action(cx.listener(|_, _: &super::ActivateRow, window, cx| {
+                    window.dispatch_action(Box::new(crate::kagan::commands::SearchThreads), cx);
+                }))
+                .on_click(|_, window, cx| {
+                    window.dispatch_action(Box::new(crate::kagan::commands::SearchThreads), cx);
+                })
+                .child(
+                    IconButton::new("sidebar-search-button", IconName::Search, "Search threads")
+                        .tooltip(search_tip)
+                        .tab_stop(false),
+                ),
+        )
+        .child(
+            div()
+                .id("left-sidebar-toggle")
+                .ui_observe_as(Facts {
+                    value: Some("shown".into()),
+                    focus: Some(hide_focus.clone()),
+                    ..Facts::button("Hide list")
+                })
+                .track_focus(&hide_focus)
+                .key_context("SidebarRow")
+                .on_action(cx.listener(|_, _: &super::ActivateRow, window, cx| {
+                    window.dispatch_action(Box::new(crate::kagan::ToggleSidebar), cx);
+                }))
+                .on_click(|_, window, cx| {
+                    window.dispatch_action(Box::new(crate::kagan::ToggleSidebar), cx);
+                })
+                .child(
+                    IconButton::new(
+                        "left-sidebar-toggle-button",
+                        IconName::PanelLeft,
+                        "Hide list",
+                    )
+                    .tooltip(hide_tip)
+                    .selected(true)
+                    .focus(&hide_focus)
+                    .tab_stop(false),
+                ),
+        )
 }
 
 fn thread_lines(
@@ -150,44 +204,6 @@ fn thread_lines(
             Kind::Thread { .. } => row_line(row, sidebar, true, window, cx).into_any_element(),
         })
         .collect()
-}
-
-fn scroll_port(
-    id: &'static str,
-    rows_id: &'static str,
-    bar_id: &'static str,
-    lines: Vec<AnyElement>,
-    scroll: &ScrollHandle,
-) -> impl IntoElement {
-    div()
-        .id(id)
-        .ui_container()
-        .w_full()
-        .overflow_hidden()
-        .min_h_0()
-        .flex_1()
-        .child(
-            div()
-                .relative()
-                .size_full()
-                .child(
-                    v_flex()
-                        .id(rows_id)
-                        .size_full()
-                        .overflow_y_scroll()
-                        .track_scroll(scroll)
-                        .lock_scroll_axis()
-                        .ui_container()
-                        .children(lines),
-                )
-                .child(
-                    div().absolute().inset_0().child(
-                        Scrollbar::vertical(scroll)
-                            .id(bar_id)
-                            .viewport_from_layout(),
-                    ),
-                ),
-        )
 }
 
 pub(super) fn thread_scroll_index(row_order: &[String], id: &str) -> Option<usize> {
@@ -304,6 +320,8 @@ fn append_thread(
             depth,
             children,
             expanded,
+            agent: kg_domain::agent_mark(&thread.provider),
+            link: thread.link,
         },
         label: thread.title.clone().into(),
         detail: None,

@@ -10,7 +10,6 @@ use gpui_kit::{
 use kg_core::Workspace;
 use kg_domain::{PluginId, Project, ProjectId, ProjectKind, Thread, ThreadId};
 
-mod brand_menu;
 mod menu;
 mod options;
 mod order;
@@ -20,7 +19,7 @@ use super::surface::OpenSurface;
 use options::ListOptions;
 use order::Place;
 
-use crate::theme::Tone;
+use crate::theme::{SpaceStep, Tone, control_height, row_height, space};
 
 pub(in crate::kagan) const THREAD_ROW: &str = "thread-";
 pub(in crate::kagan) const PROJECT_ROW: &str = "project-";
@@ -64,6 +63,7 @@ pub(super) enum Event {
     Project(ProjectId),
     Start(ProjectId),
     ThreadActions(ThreadId),
+    MoveThread(ThreadId),
     RemoveProject(ProjectId),
     AgentRules(ProjectId),
     Reorder {
@@ -96,7 +96,6 @@ pub(super) struct Shows {
     pub(super) tool: Option<PluginId>,
     pub(super) pages: Pages,
     pub(super) in_settings: bool,
-    pub(super) waiting: Option<usize>,
 }
 
 pub(super) fn surface_event(page: bool, selected: bool, open: &OpenSurface) -> Event {
@@ -115,7 +114,6 @@ pub(super) struct Sidebar {
     closed: BTreeSet<ProjectId>,
     closed_threads: BTreeSet<ThreadId>,
     focus: FocusHandle,
-    rail_focus: FocusHandle,
     thread_scroll: ScrollHandle,
     scroll_thread: Option<String>,
     // The left tool row to focus after its body closes, when that row is still shown.
@@ -130,8 +128,6 @@ pub(super) struct Sidebar {
     pub(super) rail_menu: Option<(Entity<PopupMenu>, Subscription, String)>,
     list_focus: FocusHandle,
     list_menu: Option<(Entity<PopupMenu>, Subscription)>,
-    brand_focus: FocusHandle,
-    brand_menu: Option<(Entity<PopupMenu>, Subscription)>,
     drag: Option<ProjectId>,
     drop: Option<(ProjectId, Place)>,
     drag_keys: Option<Subscription>,
@@ -149,7 +145,6 @@ impl Sidebar {
             closed: BTreeSet::new(),
             closed_threads: BTreeSet::new(),
             focus: cx.focus_handle(),
-            rail_focus: cx.focus_handle(),
             thread_scroll: ScrollHandle::default(),
             scroll_thread: None,
             return_tool: None,
@@ -161,8 +156,6 @@ impl Sidebar {
             rail_menu: None,
             list_focus: cx.focus_handle().tab_stop(true),
             list_menu: None,
-            brand_focus: cx.focus_handle().tab_stop(true),
-            brand_menu: None,
             drag: None,
             drop: None,
             usage: cx.new(|_| crate::kagan::usage::Usage::default()),
@@ -212,7 +205,6 @@ impl Sidebar {
     /// Whether the keyboard is anywhere in this list: its own focus, the rail, or one of its rows.
     pub(super) fn holds_focus(&self, window: &Window, cx: &App) -> bool {
         self.focus.contains_focused(window, cx)
-            || self.rail_focus.contains_focused(window, cx)
             || self
                 .row_focus
                 .values()
@@ -223,8 +215,46 @@ impl Sidebar {
         self.row_focus.get(id)
     }
 
-    pub(super) fn remember_row(&mut self, id: &str, focus: FocusHandle) {
-        self.row_focus.insert(id.to_owned(), focus);
+    /// Whether a listed row is inside the list's viewport; `None` before its first paint.
+    pub(super) fn row_in_view(&self, id: &str, cx: &App) -> Option<bool> {
+        let index = self.row_order.iter().position(|row| row == id)?;
+        let (top, height) = self.row_span(index, cx);
+        let view = f32::from(self.thread_scroll.bounds().size.height);
+        if view <= 0. {
+            return None;
+        }
+        let scrolled = -f32::from(self.thread_scroll.offset().y);
+        Some(top + height > scrolled && top < scrolled + view)
+    }
+
+    fn row_span(&self, index: usize, cx: &App) -> (f32, f32) {
+        let mut top = 0.;
+        let mut projects = 0;
+        for row in &self.row_order[..index] {
+            if row.starts_with(PROJECT_ROW) {
+                if projects > 0 {
+                    top += space(SpaceStep::Sm, cx);
+                }
+                top += control_height(cx);
+                projects += 1;
+            } else {
+                top += row_height(cx);
+            }
+        }
+        let height = if self.row_order[index].starts_with(PROJECT_ROW) {
+            control_height(cx)
+        } else {
+            row_height(cx)
+        };
+        (top, height)
+    }
+
+    pub(super) fn row_for_focus(&self, focus: Option<&FocusHandle>) -> Option<String> {
+        let focus = focus?;
+        self.row_focus
+            .iter()
+            .find(|(_, handle)| *handle == focus)
+            .map(|(id, _)| id.clone())
     }
 
     pub(super) fn set_return_tool(&mut self, row: Option<String>) {
@@ -385,10 +415,12 @@ impl Sidebar {
         }
         let sidebar = cx.entity().downgrade();
         let id = thread.id.clone();
+        let projects = self.listing.projects.clone();
         let row = format!("{THREAD_ROW}{}", thread.id);
         let focus = self.row_focus.get(&row).cloned();
         let menu = thread_menu(
             thread,
+            &projects,
             move |pick, _, cx| {
                 _ = sidebar.update(cx, |_, cx| cx.emit(Event::RowPick(id.clone(), pick)));
             },
@@ -468,6 +500,10 @@ enum Kind {
         depth: u16,
         children: bool,
         expanded: bool,
+        /// The agent's command name and mark path, when kagan bundles a mark for the provider.
+        agent: Option<(&'static str, &'static str)>,
+        /// What runs the thread when no mark names it: a terminal or a chat.
+        link: kg_domain::Link,
     },
 }
 
@@ -491,12 +527,13 @@ mod marks;
 mod rail;
 mod rows;
 
-pub(in crate::kagan) use marks::parent_suffixes;
+pub(in crate::kagan) use marks::{parent_suffixes, project_name};
 
 use list::{sidebar_rows, thread_scroll_index};
 
+pub(in crate::kagan) use list::Shell;
 pub(super) use list::list;
-pub(super) use rail::{archived_footer, rail};
+pub(super) use rail::archived_footer;
 #[cfg(test)]
 mod options_test;
 #[cfg(test)]

@@ -1,5 +1,5 @@
 use gpui_kit::base::actions::{Cancel, Confirm};
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _, Toggle};
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::h_flex;
 use gpui_kit::component::kbd::Kbd;
@@ -8,14 +8,16 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, Anchor, AnyElement, App, ClickEvent, Context, ElementId, Entity, FocusHandle, Font,
-    Hsla, InteractiveElement, IntoElement, Keystroke, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TextRun, Window, anchored, deferred, div, px,
+    Action, AnyElement, App, Bounds, ClickEvent, Context, Element, ElementId, Entity, FocusHandle,
+    Font, GlobalElementId, Hsla, InspectorElementId, InteractiveElement, IntoElement, Keystroke,
+    LayoutId, ParentElement as _, Pixels, Point, Position, Role, SharedString, Size,
+    StatefulInteractiveElement as _, Style, Styled as _, TextRun, Window, deferred, div, point, px,
 };
 use kg_domain::{PluginId, Program, ProgramSource};
 
 use super::Kagan;
-use crate::theme::{SpaceStep, TypeScale as _, space};
+use crate::design::choice::ChoiceExt as _;
+use crate::theme::{TypeScale as _, fixed};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -65,7 +67,7 @@ impl MenuKey {
     pub(super) fn new(keys: &[Keystroke], cx: &App) -> Self {
         Self {
             text: keys_text(keys.iter()).into(),
-            size: crate::theme::type_small(cx),
+            size: crate::theme::type_caption(cx),
             color: cx.theme().muted_foreground,
         }
     }
@@ -117,15 +119,28 @@ pub(super) fn menu_item_with_keys(
 }
 
 pub(super) fn choice_item(id: String, label: String, selected: bool) -> PopupMenuItem {
+    let whole = label.clone();
     PopupMenuItem::element(move |_, _| {
-        div()
-            .id(ElementId::Name(id.clone().into()))
-            .ui_observe_as(Facts {
+        let tip = whole.clone();
+        control(
+            ElementId::Name(id.clone().into()),
+            Facts {
                 role: Role::MenuItem,
                 selected: Some(selected),
                 ..Facts::button(label.clone())
-            })
-            .child(label.clone())
+            },
+            div()
+                .id(ElementId::Name(format!("{id}-label").into()))
+                .max_w(px(fixed::MENU_LABEL))
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .child(label.clone()),
+        )
+        .flex_1()
+        .min_w_0()
     })
     .checked(selected)
 }
@@ -135,31 +150,18 @@ pub(super) fn choice_trigger(
     shown: String,
     menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
 ) -> AnyElement {
-    choice(id, shown, None, menu)
-}
-
-// A choice the caller tracks: the button keeps its own Tab stop, and the wrapper reports the
-// caller's handle, so a page can name the field the keyboard reached.
-pub(super) fn focused_choice_trigger(
-    id: &str,
-    shown: String,
-    focus: &FocusHandle,
-    menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
-) -> AnyElement {
-    choice(id, shown, Some(focus), menu)
+    choice(id, shown, menu)
 }
 
 fn choice(
     id: &str,
     shown: String,
-    focus: Option<&FocusHandle>,
     menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
 ) -> AnyElement {
     control(
         id.to_owned(),
         Facts {
             value: Some(shown.clone().into()),
-            focus: focus.cloned(),
             ..Facts::button(shown.clone())
         },
         Button::new(ElementId::Name(format!("button-{id}").into()))
@@ -175,8 +177,6 @@ fn choice(
 
 // One height for every control in the new-thread form: its search, segments, dropdown and buttons.
 pub(super) const CONTROL_HEIGHT: f32 = 32.;
-// Both segments of a control are at least this wide, so the pair reads as one bar.
-pub(super) const SEGMENT_WIDTH: f32 = 96.;
 
 pub(super) fn control(
     id: impl Into<gpui_kit::ElementId>,
@@ -196,51 +196,6 @@ pub(super) fn reported(
     div().id(id).occlude().ui_report_as(facts).child(child)
 }
 
-pub(super) fn segments(cx: &App) -> gpui_kit::Div {
-    h_flex()
-        .self_start()
-        .h(px(crate::theme::control_height(cx)))
-        .p_0p5()
-        .border_1()
-        .border_color(cx.theme().border)
-        .rounded(cx.theme().radius)
-        .bg(cx.theme().tab_bar_segmented)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Selected {
-    No,
-    Yes,
-}
-
-pub(super) fn segment(id: impl Into<gpui_kit::ElementId>, selected: Selected, cx: &App) -> Toggle {
-    let selected = matches!(selected, Selected::Yes);
-    Toggle::new(id)
-        .checked(selected)
-        .h_5()
-        .px(px(space(SpaceStep::Sm, cx)))
-        .type_small(cx)
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
-        .rounded(cx.theme().radius / 2.)
-        .text_color(if selected {
-            cx.theme().foreground
-        } else {
-            cx.theme().muted_foreground
-        })
-        // Both halves carry the border, so the selected one's edge never changes its width.
-        .border_1()
-        .border_color(if selected {
-            cx.theme().border
-        } else {
-            cx.theme().transparent
-        })
-        .when(selected, |button| {
-            button
-                .bg(cx.theme().secondary)
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-        })
-}
-
 pub(super) fn note(
     id: &'static str,
     text: impl Into<SharedString>,
@@ -252,7 +207,7 @@ pub(super) fn note(
         .id(id)
         .ui_container()
         .aria_label(text.clone())
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(color)
         .child(text)
         .into_any_element()
@@ -276,27 +231,24 @@ pub(super) fn hint(
         .into_any_element()
 }
 
-// The menu, under the button it is wrapped in: its top right corner sits on the button's bottom
-// right corner. The zero-size holder is placed there, because an anchored child on its own sits at
-// the button's top left.
+// The menu, under the button it is wrapped in.
 pub(super) fn menu_popup(
     menu: &Entity<PopupMenu>,
     layer: &'static str,
     id: &'static str,
     label: &'static str,
 ) -> impl IntoElement {
-    menu_popup_at(menu, layer, id, label, false)
+    menu_popup_at(menu, layer, id, label, Side::Below)
 }
 
-// The menu over the button, for a row near the bottom of its card: its bottom right corner sits on
-// the button's top right corner, so every item stays inside the card.
+// The menu over the button, for a row near the bottom of its card.
 pub(super) fn menu_popup_above(
     menu: &Entity<PopupMenu>,
     layer: &'static str,
     id: &'static str,
     label: &'static str,
 ) -> impl IntoElement {
-    menu_popup_at(menu, layer, id, label, true)
+    menu_popup_at(menu, layer, id, label, Side::Above)
 }
 
 fn menu_popup_at(
@@ -304,35 +256,144 @@ fn menu_popup_at(
     layer: &'static str,
     id: &'static str,
     label: &'static str,
-    above: bool,
+    side: Side,
 ) -> impl IntoElement {
-    let anchor = if above {
-        Anchor::BottomRight
-    } else {
-        Anchor::TopRight
-    };
-    div()
-        .absolute()
-        .when(above, gpui_kit::Styled::top_0)
-        .when(!above, gpui_kit::Styled::bottom_0)
-        .right_0()
-        .w_0()
-        .h_0()
-        .child(deferred(
-            anchored().anchor(anchor).child(
-                div()
-                    .id(layer)
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .child(control(
-                        id,
-                        Facts {
-                            role: Role::Menu,
-                            ..Facts::button(label)
-                        },
-                        menu.clone(),
-                    )),
-            ),
-        ))
+    div().absolute().inset_0().child(deferred(MenuPlacement {
+        side,
+        child: div()
+            .id(layer)
+            .absolute()
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(control(
+                id,
+                Facts {
+                    role: Role::Menu,
+                    ..Facts::button(label)
+                },
+                menu.clone(),
+            ))
+            .into_any_element(),
+    }))
+}
+
+// The side of its button a menu opens on when there is room for it there.
+#[derive(Clone, Copy)]
+enum Side {
+    Below,
+    Above,
+}
+
+// A menu beside the button whose box it fills: its right edge on the button's right edge, under
+// the button or over it. Horizontally it stays inside the window by moving to its left edge, never
+// by moving beside the button: a row's `...` sits near the list's left edge, and off macOS the
+// menu's key column spells its chords in words ("Ctrl+Shift+C" where macOS draws "⇧⌘C"), which
+// makes the menu wider than the room to its left. A button with no room on its preferred side gets
+// the other side, so the menu does not cover the button the pointer is on, where a click would run
+// a row. A window shorter than the menu plus the button leaves neither side room; the menu is then
+// clamped inside the window and covers the button, because an item past the window cannot be read
+// or clicked.
+struct MenuPlacement {
+    side: Side,
+    child: AnyElement,
+}
+
+// The vertical room a menu has on one side of its button, and whether the menu fits there.
+#[derive(Clone, Copy)]
+struct Room {
+    y: Pixels,
+    fits: bool,
+}
+
+impl MenuPlacement {
+    fn origin(
+        &self,
+        button: Bounds<Pixels>,
+        size: Size<Pixels>,
+        viewport: Size<Pixels>,
+    ) -> Point<Pixels> {
+        let below = Room {
+            y: button.bottom(),
+            fits: button.bottom() + size.height <= viewport.height,
+        };
+        let above = Room {
+            y: button.top() - size.height,
+            fits: button.top() >= size.height,
+        };
+        let (preferred, other) = match self.side {
+            Side::Below => (below, above),
+            Side::Above => (above, below),
+        };
+        let y = if !preferred.fits && other.fits {
+            other.y
+        } else {
+            preferred.y
+        };
+        point(
+            (button.right() - size.width).max(px(0.)).round(),
+            y.max(px(0.))
+                .min((viewport.height - size.height).max(px(0.)))
+                .round(),
+        )
+    }
+}
+
+impl Element for MenuPlacement {
+    type RequestLayoutState = LayoutId;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, LayoutId) {
+        let child = self.child.request_layout(window, cx);
+        // The node fills the button, so `bounds` in `prepaint` is the button's box while the
+        // child keeps its own size at the node's origin.
+        let style = Style {
+            position: Position::Absolute,
+            size: Size::full(),
+            ..Style::default()
+        };
+        (window.request_layout(style, [child], cx), child)
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        button: Bounds<Pixels>,
+        layout: &mut LayoutId,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let size = window.layout_bounds(*layout).size;
+        let origin = self.origin(button, size, window.viewport_size());
+        let offset = point(origin.x - button.origin.x, origin.y - button.origin.y);
+        window.with_element_offset(offset, |window| self.child.prepaint(window, cx));
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut LayoutId,
+        (): &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
 }
 
 // The id part of a program's row or menu item. A saved program is keyed by its name, which is
@@ -478,7 +539,7 @@ pub(super) fn answer<A: Action, E: InteractiveElement>(
 
 // The width `text` takes in `family` at `size`, so a row can cut a title, or keep a tab whole,
 // to the room it really has.
-pub(super) fn text_width(
+pub(crate) fn text_width(
     text: &str,
     family: &SharedString,
     size: f32,
@@ -505,13 +566,13 @@ pub(super) fn text_width(
 }
 
 // A chosen choice among a short fixed set draws the "Run as" segment look, never the action fill,
-// so a choice cannot be mistaken for the one commit button.
+// so a choice cannot be mistaken for the one commit button. A check has no room in a segment, so
+// the semibold label carries the choice.
 pub(super) fn chosen(button: Button, cx: &App) -> Button {
     button
         .with_variant(ButtonVariant::Secondary)
-        .border_1()
-        .border_color(cx.theme().border)
         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+        .chosen(cx)
 }
 
 // The footer a confirm dialog opens on. The filled commit holds the keyboard, so its focus ring is

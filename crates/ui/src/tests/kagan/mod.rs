@@ -16,6 +16,7 @@ mod agent_rules;
 mod approvals;
 mod browser_tab;
 mod chat;
+mod cleanup;
 mod commands;
 mod ended;
 mod focus;
@@ -54,8 +55,8 @@ pub(in crate::tests) use marks::{install_navigator, plugin_log, wait_for_mark};
 pub(in crate::tests) use paint::host_dimensions;
 pub(in crate::tests) use paint::{
     border_at_row, bounds_of, contrast, filled_with, focused_name, focused_of, highlighted_at,
-    hint_of, label, painted, point_at, present, quad_at_row, ringed_inside, ringed_with, role_of,
-    row_top, selected_of, shows, shows_within, value_of, visible_of,
+    hint_of, label, painted, point_at, present, quad_at_row, ringed_box, ringed_inside,
+    ringed_with, role_of, row_top, selected_of, shows, shows_within, value_of, visible_of,
 };
 #[cfg(unix)]
 pub(in crate::tests) use plugins::host;
@@ -73,11 +74,12 @@ pub(in crate::tests) use start::{choice_focused, press_key};
 pub(in crate::tests) use support::app_then;
 pub(in crate::tests) use support::setup_with;
 pub(in crate::tests) use support::{
-    click, click_within, count_repaints, git, grid_text, host_grid, host_then, input, pending,
-    run_child, run_hidden_child, run_program, screen_text, scroll_form_to_end, set_preference,
-    setup, show_panels, thread_record, thread_status, wait_for_output, wait_for_screen, wait_until,
+    click, click_within, count_repaints, git, grid_text, host_grid, host_then, input,
+    open_panel_menu, pending, run_child, run_hidden_child, run_program, screen_text,
+    scroll_form_to_end, set_preference, setup, show_panels, thread_record, thread_status,
+    wait_for_output, wait_for_screen, wait_until,
 };
-pub(crate) use support::{open, open_empty, run_shell, start_plugin};
+pub(crate) use support::{open, open_empty, open_then, run_shell, start_plugin};
 pub(in crate::tests) use surfaces::{
     click_through_driver, install_overlay, install_twin, observed_label, open_surface,
     overlay_source, run_op,

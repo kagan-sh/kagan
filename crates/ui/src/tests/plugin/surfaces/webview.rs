@@ -13,7 +13,8 @@ use super::{
 #[cfg(target_os = "macos")]
 use super::{close_surface, run};
 use crate::tests::kagan::{
-    click, focused_of, label, open_with_plugins_then, present, selected_of, shows, wait_until,
+    click, focused_of, label, open_panel_menu, open_with_plugins_then, present, selected_of, shows,
+    wait_until,
 };
 
 const ALPHA: &str = "dev.test.alpha";
@@ -33,16 +34,16 @@ fn an_open_draws_a_right_panel_tab(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "alpha-side"));
     assert!(item(&surfaces(cx), ALPHA, "side").visible);
     assert!(shows(cx, window, "right-tab-bar"));
-    assert!(shows(cx, window, "right-tab-add"));
+    assert!(shows(cx, window, "right-tab-close"));
     assert!(shows(cx, window, &format!("right-tab-panel-{ALPHA}-side")));
     assert!(!present(cx, window, "right-tab-close-needs-you"));
 
     click(cx, window, &format!("right-tab-close-panel-{ALPHA}-side"));
     wait_until(cx, |cx| !shows(cx, window, &body(ALPHA, "side")));
     assert!(!item(&surfaces(cx), ALPHA, "side").open);
-    assert_eq!(focused_of(cx, window, "right-tab-add"), Some(true));
+    assert_eq!(focused_of(cx, window, "right-tab-more"), Some(true));
 
-    click(cx, window, "right-tab-add");
+    open_panel_menu(cx, window);
     click(cx, window, &format!("right-add-{ALPHA}-side"));
     wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "side")));
     assert_eq!(
@@ -180,7 +181,7 @@ fn a_plugin_right_panel_mounts_a_web_view(cx: &mut TestAppContext) {
     assert_ne!(hidden, Some(true));
 
     // Three short tabs ask more room than the 320-point column draws, so the row keeps some in
-    // `»`; the app's own open step selects the page again and mounts it.
+    // `+N`; the app's own open step selects the page again and mounts it.
     open_surface(cx, WEB, "page").unwrap();
     wait_until(cx, |cx| shows(cx, window, "webview-editor"));
     cx.run_until_parked();

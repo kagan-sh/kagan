@@ -19,20 +19,20 @@ pub(crate) fn spin() -> Animation {
         .with_easing(ease_in_out)
 }
 
-// The phase each drawn busy mark reported, 0 at the top of the turn, so a test can watch it turn.
+// The phase each drawn working seal reported, 0 at the top of its turn, so a test can watch it turn.
 #[cfg(test)]
 thread_local! {
-    static BUSY_MARK_PHASE: Cell<Option<f32>> = const { Cell::new(None) };
+    static WORKING_SEAL_PHASE: Cell<Option<f32>> = const { Cell::new(None) };
 }
 
 #[cfg(test)]
-pub(crate) fn drew_busy_mark(phase: f32) {
-    BUSY_MARK_PHASE.with(|drawn| drawn.set(Some(phase)));
+pub(crate) fn drew_working_seal(phase: f32) {
+    WORKING_SEAL_PHASE.with(|drawn| drawn.set(Some(phase)));
 }
 
 #[cfg(all(test, unix))]
-pub(crate) fn busy_mark_phase() -> Option<f32> {
-    BUSY_MARK_PHASE.with(Cell::get)
+pub(crate) fn working_seal_phase() -> Option<f32> {
+    WORKING_SEAL_PHASE.with(Cell::get)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,20 +57,8 @@ pub(crate) fn space(step: SpaceStep, cx: &App) -> f32 {
     })
 }
 
-pub(crate) fn radius_xs(cx: &App) -> f32 {
-    f32::from(look(cx).radius.xs)
-}
-
-pub(crate) fn radius_sm(cx: &App) -> f32 {
-    f32::from(look(cx).radius.sm)
-}
-
-pub(crate) fn radius_md(cx: &App) -> f32 {
-    f32::from(look(cx).radius.md)
-}
-
-pub(crate) fn radius_lg(cx: &App) -> f32 {
-    f32::from(look(cx).radius.lg)
+pub(crate) fn radius(cx: &App) -> f32 {
+    f32::from(look(cx).radius.radius)
 }
 
 pub(crate) fn type_title(cx: &App) -> f32 {
@@ -81,12 +69,12 @@ pub(crate) fn type_body(cx: &App) -> f32 {
     f32::from(look(cx).type_sizes.body)
 }
 
-pub(crate) fn type_small(cx: &App) -> f32 {
-    f32::from(look(cx).type_sizes.small)
-}
-
 pub(crate) fn type_caption(cx: &App) -> f32 {
     f32::from(look(cx).type_sizes.caption)
+}
+
+pub(crate) fn type_display(cx: &App) -> f32 {
+    f32::from(look(cx).type_sizes.display)
 }
 
 pub(crate) fn type_mono(cx: &App) -> f32 {
@@ -127,16 +115,16 @@ pub(crate) trait TypeScale: Styled {
         self.text_size(px(type_title(cx)))
     }
 
-    fn type_small(self, cx: &App) -> Self {
-        self.text_size(px(type_small(cx)))
-    }
-
     fn type_caption(self, cx: &App) -> Self {
         self.text_size(px(type_caption(cx)))
     }
 
     fn type_body(self, cx: &App) -> Self {
         self.text_size(px(type_body(cx)))
+    }
+
+    fn type_display(self, cx: &App) -> Self {
+        self.text_size(px(type_display(cx)))
     }
 }
 
@@ -176,6 +164,11 @@ pub(crate) fn palette_tokens(cx: &App) -> kg_domain::Palette {
     ThemeState::global(cx).read(cx).palette.clone()
 }
 
+/// The window ground behind the lifted page and the thread list.
+pub(crate) fn sky(cx: &App) -> Hsla {
+    token_color(ThemeState::global(cx).read(cx).palette.sky())
+}
+
 /// The live theme's name, the mode it resolved to, and the chosen density.
 pub(crate) fn theme_summary(cx: &App) -> (String, &'static str, &'static str) {
     let state = ThemeState::global(cx);
@@ -196,6 +189,11 @@ pub(crate) fn mono_font(cx: &App) -> Font {
     font
 }
 
+/// The serif face, reached only through the design layer's `display_serif` style.
+pub(crate) fn serif_font() -> Font {
+    gpui_kit::font("Instrument Serif")
+}
+
 pub(crate) fn load_fonts(cx: &mut App) {
     use std::borrow::Cow;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -207,11 +205,13 @@ pub(crate) fn load_fonts(cx: &mut App) {
     let semibold = include_bytes!("../../../../assets/fonts/Inter-SemiBold.ttf");
     let mono = include_bytes!("../../../../assets/fonts/JetBrainsMono-Regular.ttf");
     let mono_bold = include_bytes!("../../../../assets/fonts/JetBrainsMono-Bold.ttf");
+    let serif = include_bytes!("../../../../assets/fonts/InstrumentSerif-Italic.ttf");
     if let Err(error) = cx.text_system().add_fonts(vec![
         Cow::Borrowed(regular.as_slice()),
         Cow::Borrowed(semibold.as_slice()),
         Cow::Borrowed(mono.as_slice()),
         Cow::Borrowed(mono_bold.as_slice()),
+        Cow::Borrowed(serif.as_slice()),
     ]) {
         eprintln!("kg: the bundled fonts could not load: {error}");
     }
@@ -238,10 +238,13 @@ pub(crate) use catalog::{
     CatalogEntry, Density, Notice, Source, ThemeState, copy_id, follow_plugins, init_in, new_theme,
     swatches, watch_system,
 };
+#[cfg(all(test, unix))]
+pub(crate) use colors::brand_color;
 #[cfg(test)]
 use colors::config;
 pub(crate) use colors::{
-    Families, Tone, added, brand_color, cursor_color, quiet_ink, terminal_color, terminal_selection,
+    Families, Tone, added, cursor_color, quiet_ink, terminal_color, terminal_ground,
+    terminal_selection,
 };
 #[cfg(test)]
 use gpui_kit::component::ThemeMode;

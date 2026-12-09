@@ -4,7 +4,7 @@ use kg_domain::{Op, ThreadOp};
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    click, open, present, repo_thread, run_shell, shows, value_of, wait_until,
+    click, open, open_panel_menu, present, repo_thread, run_shell, shows, value_of, wait_until,
 };
 
 fn with_sh(cx: &mut TestAppContext) {
@@ -155,7 +155,7 @@ fn a_preview_for_a_named_thread_opens_that_thread_and_its_tab(cx: &mut TestAppCo
 fn the_add_menu_does_not_offer_preview(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
-    click(cx, window, "right-tab-add");
+    open_panel_menu(cx, window);
     assert!(!present(cx, window, "right-add-preview"));
     assert!(present(cx, window, "right-add-terminal"));
 }

@@ -1,0 +1,3 @@
+# `kg plugin dev` writes type declarations and their config beside the entry when a preview starts.
+gpui-kit.d.ts
+jsconfig.json

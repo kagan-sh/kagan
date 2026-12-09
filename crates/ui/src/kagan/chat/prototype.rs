@@ -1,5 +1,6 @@
 //! A `prototype` fence in a reply: a live page, inert, drawn where the fence sits.
 
+use base64::Engine as _;
 use gpui_kit::base::text::{MarkdownNode, MarkdownParseContext, markdown_ast};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -12,7 +13,7 @@ use gpui_kit::{
 use kg_domain::ThreadId;
 
 use crate::kagan::controls::control;
-use crate::theme::{SpaceStep, TypeScale as _, fixed, radius_md, radius_sm, space, type_mono};
+use crate::theme::{SpaceStep, TypeScale as _, fixed, radius, space, type_mono};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use crate::web;
@@ -219,20 +220,78 @@ pub(crate) fn panel(text: &str, window: &mut Window, cx: &mut App) -> AnyElement
 }
 
 fn document(theme: &str, page: &str) -> String {
-    format!(
+    let head = format!(
         concat!(
-            "<!DOCTYPE html><html><head>",
             "<meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\">",
             "<meta charset=\"utf-8\">",
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
-            "<style>{theme}{css}</style>",
-            "</head><body>{page}</body></html>"
+            "<style>{theme}{css}</style>"
         ),
         csp = CSP,
         theme = theme,
         css = PAGE_CSS,
-        page = page,
+    );
+    let lower = page.to_ascii_lowercase();
+    let Some(at) = head_insertion(&lower) else {
+        return format!("<!DOCTYPE html><html><head>{head}</head><body>{page}</body></html>");
+    };
+    // An agent's full page keeps its own doctype, head and body: kagan's entries go just after
+    // its doctype or first tag, where its own CSS follows them and still wins where it is more
+    // specific, and text that only looks like a tag can never take them.
+    let (before, after) = page.split_at(at);
+    format!("{before}{head}{after}")
+}
+
+// Each engine names the document kagan gives the view differently: WebKit loads it at
+// `about:blank`, and WebView2 at a `data:` URL holding that same HTML. Allow only those two,
+// and refuse every later navigation, so a link or a form cannot take the frame elsewhere.
+fn is_own_load(target: &str, document: &str) -> bool {
+    target == "about:blank" || target == data_url(document)
+}
+
+fn data_url(document: &str) -> String {
+    format!(
+        "data:text/html;charset=utf-8;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(document)
     )
+}
+
+// Where kagan's head entries go: past a page's own comments, doctype or `<html>` tag, which
+// the parser reads as the head's first. `None` when the fence is a fragment.
+fn head_insertion(lower: &str) -> Option<usize> {
+    let mut at = 0;
+    loop {
+        let rest = &lower[at..];
+        let trimmed = rest.trim_start();
+        at += rest.len() - trimmed.len();
+        let rest = &lower[at..];
+        if let Some(comment) = rest.strip_prefix("<!--") {
+            at += 4 + comment.find("-->")? + 3;
+        } else {
+            let end = tag_end(rest, "<!doctype").or_else(|| tag_end(rest, "<html"))?;
+            return Some(at + end);
+        }
+    }
+}
+
+// The tag's length including its `>`, when `rest` opens with it and a tag boundary follows.
+fn tag_end(rest: &str, open: &str) -> Option<usize> {
+    let after = rest.strip_prefix(open)?;
+    let boundary = after.chars().next()?;
+    if !(matches!(boundary, '>' | '/') || boundary.is_ascii_whitespace()) {
+        return None;
+    }
+    let mut quote = None;
+    for (at, c) in after.char_indices() {
+        if let Some(q) = quote {
+            quote = (c != q).then_some(q);
+        } else if matches!(c, '"' | '\'') {
+            quote = Some(c);
+        } else if c == '>' {
+            return Some(open.len() + at + 1);
+        }
+    }
+    None
 }
 
 fn frame(fence: &Fence, placed: &Placed, cx: &mut App) -> AnyElement {
@@ -247,7 +306,7 @@ fn frame(fence: &Fence, placed: &Placed, cx: &mut App) -> AnyElement {
         .gap(px(space(SpaceStep::Xs, cx)))
         .child(
             v_flex()
-                .rounded(px(radius_md(cx)))
+                .rounded(px(radius(cx)))
                 .border_1()
                 .border_color(cx.theme().border)
                 .overflow_hidden()
@@ -349,7 +408,7 @@ fn over_limit(fence: &Fence, text: &str, cx: &App) -> AnyElement {
             div()
                 .id(element_id(&fence.key(), "note"))
                 .ui_container()
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(OVER_LIMIT),
         )
@@ -367,7 +426,7 @@ fn source_block(id: ElementId, text: &str, cx: &App) -> AnyElement {
         .w_full()
         .min_w_0()
         .p(px(space(SpaceStep::Sm, cx)))
-        .rounded(px(radius_sm(cx)))
+        .rounded(px(radius(cx)))
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().secondary)
@@ -387,7 +446,7 @@ fn sentence(id: ElementId, text: String, cx: &App) -> AnyElement {
         .items_center()
         .justify_center()
         .p(px(space(SpaceStep::Md, cx)))
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()
@@ -555,11 +614,12 @@ fn build(
     cx: &mut App,
 ) -> (Option<Entity<gpui_webview::WebView>>, Option<String>) {
     let html = document.to_owned();
+    let own = html.clone();
     match crate::web_page::open_view(window, cx, move |builder| {
         builder
             .with_transparent(true)
             .with_html(html)
-            .with_navigation_handler(|_| false)
+            .with_navigation_handler(move |target| is_own_load(&target, &own))
             .with_file_dialog(false)
             .with_drag_drop_handler(|_| true)
     }) {

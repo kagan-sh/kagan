@@ -108,7 +108,7 @@ fn install_control(suggested: &Suggested, state: &Install, cx: &mut Context<Kaga
     if let Install::Needs(minimum) = state {
         line = line.child(
             div()
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(format!("Needs kagan {minimum} or later")),
         );

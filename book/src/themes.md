@@ -40,7 +40,7 @@ kg theme set mine dark
 
 A theme file has a `name`, a `light` palette, and a `dark` palette. Colors are `#RRGGBB`. An optional `highlight` object sets code colors for the review and the Editor, with `light` and `dark` in Zed's syntax format. Without it, kagan keeps the default code colors. An optional `look` object sets density and type, in pixels: the spacing steps, the four corner radii, the text sizes, and the heights of a list row and a control row. Without `look`, kagan keeps the current numbers. Plugin web panels get the same spacing and sizes as CSS variables. [`docs/themes/ocean.json`](https://github.com/kagan-sh/kagan/blob/main/docs/themes/ocean.json) is a full example.
 
-A bad file shows the error on its card. If you break the theme you are using, the window keeps the last good colors until you correct the file.
+A bad file keeps a quiet tile that cannot be picked, and Settings → Appearance names it in one notice above the grid, with the parser's words in its tooltip. If you break the theme you are using, the window keeps the last good colors until you correct the file.
 
 ## Themes from plugins
 

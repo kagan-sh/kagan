@@ -366,7 +366,7 @@ fn plugin_rows(
         .px_1()
         .gap_2()
         .items_center()
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .child(details)
         .child(toggle);

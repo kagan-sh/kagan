@@ -5,7 +5,7 @@ use kg_core::Workspace;
 use kg_domain::{Op, SurfaceOp};
 
 use super::tabs::NewTerminal;
-use super::{BUILT_IN, Fill, Tab, ToggleDetails};
+use super::{BUILT_IN, Tab, ToggleDetails};
 use crate::kagan::Kagan;
 use crate::kagan::controls::control;
 use crate::ui_registry::Facts;
@@ -19,6 +19,21 @@ impl Kagan {
             || self.waiting_count(cx) > 0
             || !self.right.slots.is_empty()
             || !self.right.panels.is_empty()
+    }
+    /// Whether the `+N` gate has a panel door to offer, even when every tab fits.
+    pub(in crate::kagan) fn right_panel_door(&self, cx: &App) -> bool {
+        self.closed_right_panels().next().is_some()
+            || self.can_open_browser(cx)
+            || self.can_open_terminal(cx)
+    }
+
+    /// Where the keyboard lands when no tab has a header: the gate, or the close.
+    pub(in crate::kagan) fn door_focus(&self, cx: &App) -> gpui_kit::FocusHandle {
+        if self.right_panel_door(cx) {
+            self.right.overflow_focus.clone()
+        } else {
+            self.right.close_focus.clone()
+        }
     }
 
     pub(in crate::kagan) fn open_right_menu(
@@ -108,7 +123,7 @@ impl Kagan {
 }
 
 impl Kagan {
-    // Every tab the row draws, in its order, with the name it goes by. The `»` menu reads this,
+    // Every tab the row draws, in its order, with the name it goes by. The `+N` menu reads this,
     // so a tab that the strip cannot fit keeps its whole label.
     pub(in crate::kagan) fn right_tab_titles(&self, cx: &App) -> Vec<(Tab, String)> {
         let mut tabs = Vec::new();
@@ -143,12 +158,15 @@ impl Kagan {
             return;
         }
         let tabs = self.right_tab_titles(cx);
-        if tabs.is_empty() {
+        let panel = self.closed_right_panels().next().is_some()
+            || self.can_open_browser(cx)
+            || self.can_open_terminal(cx);
+        if tabs.is_empty() && !panel {
             return;
         }
         let kagan = cx.entity().downgrade();
         let menu = PopupMenu::build(window, cx, move |menu, _, _| {
-            tabs.into_iter().fold(menu, |menu, (tab, title)| {
+            let menu = tabs.into_iter().fold(menu, |menu, (tab, title)| {
                 let id = format!("right-tab-all-{}", tab.id());
                 let kagan = kagan.clone();
                 menu.item(
@@ -170,6 +188,27 @@ impl Kagan {
                         });
                     }),
                 )
+            });
+            let open = kagan.clone();
+            menu.when(panel, |menu| {
+                menu.item(
+                    PopupMenuItem::element(|_, _| {
+                        control(
+                            "right-tab-add",
+                            Facts {
+                                role: Role::MenuItem,
+                                ..Facts::button("Open a panel…")
+                            },
+                            "Open a panel…",
+                        )
+                    })
+                    .on_click(move |_, window, cx| {
+                        _ = open.update(cx, |this, cx| {
+                            this.right.overflow_menu = None;
+                            this.open_right_menu(window, cx);
+                        });
+                    }),
+                )
             })
         });
         let dismiss = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, _, cx| {
@@ -183,14 +222,6 @@ impl Kagan {
 }
 
 impl Kagan {
-    pub(in crate::kagan) fn toggle_fill(&mut self, cx: &mut Context<Self>) {
-        self.right.fill = match self.right.fill {
-            Fill::Column => Fill::Window,
-            Fill::Window => Fill::Column,
-        };
-        cx.notify();
-    }
-
     pub(in crate::kagan) fn toggle_details_action(
         &mut self,
         action: &ToggleDetails,

@@ -52,8 +52,14 @@ pub(super) struct Face {
     pub(super) id: gpui_kit::ElementId,
     pub(super) key: RowKey,
     pub(super) icon: IconName,
-    pub(super) label: String,
+    // The kind's words: the row's accessible name and, when the title says them already, its
+    // icon's tooltip.
+    pub(super) kind: String,
+    // The words drawn on the line, absent when the agent's title opens with the same verb.
+    pub(super) label: Option<String>,
     pub(super) title: Option<String>,
+    // The whole name behind a title the row shortened, as a folder-relative path.
+    pub(super) tip: Option<String>,
     // The whole name behind a label that cut it, for the tooltip when the row draws no title.
     pub(super) name: Option<String>,
     pub(super) title_mono: bool,
@@ -93,7 +99,7 @@ fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx:
     } else {
         cx.theme().font_family.clone()
     };
-    let size = crate::theme::type_small(cx);
+    let size = crate::theme::type_caption(cx);
     let room = room(face, width, window, cx);
     let full = text_width(title, &family, size, FontWeight::NORMAL, window);
     if full <= room {
@@ -119,15 +125,12 @@ fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx:
 // its label, its badge and its right-hand slot, and the 8-point gap in front of each.
 fn room(face: &Face, width: f32, window: &mut Window, cx: &App) -> f32 {
     let ui = cx.theme().font_family.clone();
-    let small = crate::theme::type_small(cx);
+    let small = crate::theme::type_caption(cx);
     let caption = crate::theme::type_caption(cx);
-    let mut spare = width
-        - face.indent
-        - INSET
-        - LEAD
-        - GAP
-        - text_width(&face.label, &ui, small, face.weight, window)
-        - GAP;
+    let mut spare = width - face.indent - INSET - LEAD - GAP;
+    if let Some(label) = face.label.as_deref() {
+        spare -= text_width(label, &ui, small, face.weight, window) + GAP;
+    }
     if let Some(badge) = face.badge.as_deref() {
         spare -= GAP + BADGE_PAD + text_width(badge, &ui, caption, FontWeight::NORMAL, window);
     }
@@ -222,8 +225,8 @@ fn line(
         .as_deref()
         .map(|title| cut_to(title, &face, width, window, cx));
     let name = shown.as_ref().map_or_else(
-        || face.label.clone(),
-        |title| format!("{} {title}", face.label),
+        || face.kind.clone(),
+        |title| format!("{} {title}", face.kind),
     );
     let name = match face.state {
         Some(word) => format!("{name} {word}"),
@@ -234,7 +237,11 @@ fn line(
         pick(face.fold.open(), "expanded", "collapsed"),
         face.tone.word()
     );
-    let tooltip = face.title.take().or(face.name.take());
+    let tooltip = face
+        .tip
+        .take()
+        .or_else(|| face.title.take())
+        .or(face.name.take());
     face.title = shown;
     let id = face.id.clone();
     let expandable = face.fold.expandable();
@@ -267,7 +274,7 @@ fn line(
 
 // The one slot a row leads with: its kind, the state it is in, or the chevron that opens it. The
 // chevron takes the slot while the pointer is on the row, so no row ever shows two icons.
-fn lead(face: &Face, cx: &App) -> gpui_kit::Div {
+fn lead(face: &Face, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
     let muted = cx.theme().muted_foreground;
     let glyph = match (face.tone, face.fold.open()) {
         (_, true) => chevron(true, cx),
@@ -278,6 +285,7 @@ fn lead(face: &Face, cx: &App) -> gpui_kit::Div {
             .into_any_element(),
     };
     let slot = div()
+        .id(node(face.key, "lead"))
         .w(px(16.))
         .h_full()
         .flex_none()
@@ -286,6 +294,14 @@ fn lead(face: &Face, cx: &App) -> gpui_kit::Div {
         .items_center()
         .justify_center()
         .child(glyph);
+    // A row that draws no label says its kind here, on the icon that stands for it.
+    let slot = if face.label.is_some() {
+        slot
+    } else {
+        let kind = face.kind.clone();
+        slot.tooltip(move |window, cx| Tooltip::new(kind.clone()).build(window, cx))
+    };
+
     if !face.fold.expandable() || face.fold.open() {
         return slot;
     }
@@ -355,17 +371,20 @@ fn content(
         (_, true) => cx.theme().foreground,
         _ => muted,
     };
-    let mut line = row.child(lead(&face, cx)).child(
+    let mut line = row.child(lead(&face, cx));
+    if let Some(label) = face.label.clone() {
         // The label is what the row is, so it keeps its whole width: `kind::label` bounds the name
         // it may carry, and the title is the one part that gives way.
-        div()
-            .flex_none()
-            .type_small(cx)
-            .font_weight(face.weight)
-            .whitespace_nowrap()
-            .text_color(label_color)
-            .child(face.label),
-    );
+        line = line.child(
+            div()
+                .flex_none()
+                .type_caption(cx)
+                .font_weight(face.weight)
+                .whitespace_nowrap()
+                .text_color(label_color)
+                .child(label),
+        );
+    }
     if let Some(text) = face.title {
         let title = div()
             .id(node(face.key, "title"))
@@ -379,9 +398,9 @@ fn content(
         let title = if face.title_mono {
             title
                 .font_family(cx.theme().mono_font_family.clone())
-                .type_small(cx)
+                .type_caption(cx)
         } else {
-            title.type_small(cx)
+            title.type_caption(cx)
         };
         line = line.child(title);
     }

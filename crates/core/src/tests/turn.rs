@@ -233,7 +233,7 @@ async fn a_quit_during_a_spinner_does_not_end_the_turn(cx: &mut TestAppContext) 
     let (id, _reap) = started(&fixture, &program, cx).await;
     wait_until_busy(&fixture, &id, cx);
     let quitting = cx.update(Workspace::stop_for_quit);
-    finish_quit(cx, &id, quitting).await;
+    finish_quit(cx, quitting).await;
     assert_quit_leaves_the_turn(&kinds_of(&id, cx).await);
 }
 
@@ -282,7 +282,7 @@ async fn a_quit_while_a_plain_title_settles_does_not_end_the_turn(cx: &mut TestA
         "the plain title never started its quiet wait"
     );
     let quitting = cx.update(Workspace::stop_for_quit);
-    finish_quit(cx, &id, quitting).await;
+    finish_quit(cx, quitting).await;
     assert_quit_leaves_the_turn(&kinds_of(&id, cx).await);
 }
 

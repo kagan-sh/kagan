@@ -12,6 +12,7 @@ pub(super) fn palette(file: &ThemeFile, mode: ThemeMode) -> &Palette {
 
 struct Swatch {
     bg: u32,
+    sky: Option<u32>,
     surface: u32,
     raised: u32,
     ink: u32,
@@ -31,6 +32,7 @@ impl Swatch {
     fn palette(self) -> Palette {
         Palette {
             bg: Color::new(self.bg),
+            sky: self.sky.map(Color::new),
             surface: Color::new(self.surface),
             raised: Color::new(self.raised),
             ink: Color::new(self.ink),
@@ -79,34 +81,36 @@ pub(super) fn fjord() -> ThemeFile {
         name: "Ember Fjord".into(),
         light: Swatch {
             bg: 0xee_f1f5,
+            sky: Some(0xe7_eb_f1),
             surface: 0xe4_e8ee,
             raised: 0xd8_dee7,
             ink: 0x26_2b36,
             muted: 0x53_5c6c,
             line: 0xd3_d9e2,
             accent: 0x9a_4116,
+            action: Some(0x9a_4116),
             needs: 0x80_570a,
             failed: 0xa6_2f3c,
             hover: Some(0xdd_e3eb),
             added: Some(0x3c_6a2c),
-            action: None,
             working: 0x28_5f73,
             terminal: Some(FJORD),
         }
         .palette(),
         dark: Swatch {
             bg: 0x22_262f,
+            sky: Some(0x1a_1d24),
             surface: 0x1c_1f27,
             raised: 0x2f_3440,
             ink: 0xe5_e9f0,
             muted: 0xa7_afbf,
             line: 0x35_3b48,
             accent: 0xf0_905f,
+            action: Some(0xf0_905f),
             needs: 0xeb_c874,
             failed: 0xec_959c,
             hover: Some(0x27_2c36),
             added: Some(0xa8_c98e),
-            action: None,
             working: 0x8f_c7d6,
             terminal: Some(FJORD),
         }

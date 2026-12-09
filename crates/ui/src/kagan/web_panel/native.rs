@@ -121,6 +121,34 @@ pub(crate) fn clear(cx: &mut App) {
     }
 }
 
+// The page a surface command drives, found by the plugin and panel id it names. The page is
+// driven even when it is not drawn: a preview's window is never on screen.
+pub(crate) fn page(
+    plugin: &PluginId,
+    panel: &str,
+    cx: &App,
+) -> Result<Entity<gpui_webview::WebView>, kg_domain::OpError> {
+    use kg_domain::OpError;
+    let held = cx
+        .try_global::<Pages>()
+        .and_then(|pages| {
+            pages
+                .pages
+                .iter()
+                .find(|page| page.plugin == *plugin && page.panel == panel)
+        })
+        .ok_or_else(|| {
+            OpError::NotFound("the web panel is not open; open it with kg surface open".into())
+        })?;
+    held.view.clone().ok_or_else(|| {
+        OpError::Failed(
+            held.note
+                .clone()
+                .unwrap_or_else(|| "the web panel has no page".into()),
+        )
+    })
+}
+
 pub(crate) fn drop_plugin(plugin: &PluginId, cx: &mut App) {
     if !cx.has_global::<Pages>() {
         return;

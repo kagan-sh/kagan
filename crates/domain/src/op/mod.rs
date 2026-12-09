@@ -45,7 +45,7 @@ pub use automation::{
     Automation, AutomationOp, AutomationRun, AutomationTime, Clock, FAILED_RUNS_LIMIT,
     INTERVAL_MAX, RunKind, link_valid,
 };
-pub use browser::{BrowserControl, BrowserOp, BrowserSnapshot, BrowserView};
+pub use browser::{BrowserControl, BrowserOp, BrowserSnapshot, BrowserView, PageAction};
 pub use check::check;
 pub use config::ConfigOp;
 pub use diagnostics::DiagnosticsOp;
@@ -76,7 +76,9 @@ pub use saved_prompt::SavedPromptOp;
 pub use section::SectionOp;
 pub use settings::SettingsOp;
 pub use skill::{Skill, SkillOp, SkillSource, SkillTemplate};
-pub use surface::{Slot, SlotChoice, SlotChoiceError, SurfaceItem, SurfaceOp, SurfacePlacement};
+pub use surface::{
+    Slot, SlotChoice, SlotChoiceError, SurfaceAct, SurfaceItem, SurfaceOp, SurfacePlacement,
+};
 pub use terminal::{
     ExtraTerminal, SCREEN_MAX_BYTES, SelectMode, TERMINAL_COLS, TERMINAL_ROWS, TerminalOp,
 };
@@ -158,7 +160,7 @@ pub enum Op {
     /// Keyboard shortcuts: built-in ones and plugin commands
     #[command(subcommand)]
     Keymap(KeymapOp),
-    /// Read or save a preference: confirm-archive, agent-integration, notify, plugin-status, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
+    /// Read or save a preference: confirm-archive, agent-integration, notify, plugin-status, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
     #[command(subcommand)]
     Preference(PreferenceOp),
     /// Agent rules: the global rules, or one project's, that a thread's program is told
@@ -306,6 +308,8 @@ pub enum OpResult {
     Ui(UiSnapshot),
     Browser(BrowserView),
     BrowserSnapshot(BrowserSnapshot),
+    /// The controls and text a web panel's page showed a surface snapshot.
+    SurfaceSnapshot(BrowserSnapshot),
     Diff(crate::DiffList),
     DiffFile(crate::DiffFileView),
     Preview(crate::PreviewFile),

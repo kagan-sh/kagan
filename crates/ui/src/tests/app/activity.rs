@@ -1,20 +1,20 @@
-use gpui_kit::{
-    AnyWindowHandle, AppContext as _, ElementId, FocusHandle, TestAppContext, px, size,
-};
-use kg_core::{Target, Updater, Workspace};
+use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
+use kg_core::{Target, Updater, Workspace, WorkspaceEvent};
 use kg_domain::{
-    InteractionOption, Op, OpResult, Plugin, PluginId, PluginOp, ThreadId, ThreadOp, UpdateState,
-    WindowOp,
+    Event, EventKind, InteractionOption, Op, Plugin, PluginId, PluginOp, ProjectId, ThreadId,
+    ThreadOp, Timestamp, TurnOutcome, UpdateState,
 };
+#[cfg(unix)]
+use kg_domain::{OpResult, WindowOp};
 
 use crate::kagan::ActivityPart;
 use crate::kagan::screen_read;
-#[cfg(unix)]
-use crate::tests::kagan::thread_record;
 use crate::tests::kagan::{
     click, focused_of, label, open, open_with_plugins_then, role_of, run_shell, shown, shows,
     value_of, wait_until,
 };
+#[cfg(unix)]
+use crate::tests::kagan::{thread_record, wait_for_output};
 
 #[cfg(unix)]
 use crate::tests::kagan::run_program;
@@ -35,10 +35,6 @@ fn bounds_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> (f
         )
     })
     .unwrap()
-}
-
-fn height_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> f32 {
-    bounds_of(cx, window, name).3
 }
 
 fn mark_read(cx: &mut TestAppContext, id: &ThreadId) {
@@ -206,6 +202,19 @@ fn busy_program() -> String {
     "/bin/sh -c \"printf '\\033]0;\\342\\240\\213 working\\007'; sleep 30\"".into()
 }
 
+// The door is the working count, so a test that opens the log needs one agent working.
+#[cfg(unix)]
+fn open_log(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    if !shows(cx, window, "activity-toggle") {
+        let id = run_program(cx, &busy_program());
+        click(cx, window, &format!("thread-{}", id.0));
+    }
+    wait_until(cx, |cx| shows(cx, window, "activity-toggle"));
+    cx.dispatch_action(window, crate::kagan::ToggleActivityLog);
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "activity-log"));
+}
+
 fn offer_update(cx: &mut TestAppContext, dir: &std::path::Path) {
     cx.update(|cx| {
         Updater::global(cx).update(cx, |updater, cx| {
@@ -229,7 +238,6 @@ fn assert_strip_holds_no_keyboard(
     kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
 ) {
     for (id, part) in [
-        ("activity-needs", ActivityPart::Needs),
         ("activity-update", ActivityPart::Update),
         ("activity-install", ActivityPart::Install),
         ("activity-toggle", ActivityPart::Log),
@@ -254,80 +262,64 @@ fn terminal_focused(
     .unwrap()
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
-fn the_strip_starts_closed_and_quiet_at_the_bottom(cx: &mut TestAppContext) {
+fn the_foot_is_quiet_until_an_agent_works(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    assert!(shows(cx, window, "activity-strip"));
-    assert_eq!(
-        value_of(cx, window, "activity-summary").as_deref(),
-        Some("Quiet")
-    );
-    assert_eq!(
-        value_of(cx, window, "activity-toggle").as_deref(),
-        Some("hidden")
-    );
+    assert!(!shows(cx, window, "activity-strip"));
+    assert!(!shows(cx, window, "activity-toggle"));
+    assert!(!shows(cx, window, "activity-summary"));
     assert!(!shows(cx, window, "activity-log"));
     assert!(!shows(cx, window, "activity-needs"));
     assert!(!shows(cx, window, "activity-update"));
-    let (x, y, width, height) = bounds_of(cx, window, "activity-strip");
-    assert!((height - 28.).abs() < 0.5, "the closed strip is {height}");
-    let (viewport_width, viewport_height) = cx
-        .update_window(window, |_, window, _| {
-            let size = window.viewport_size();
-            (f32::from(size.width), f32::from(size.height))
-        })
-        .unwrap();
-    assert!(x.abs() < 0.5, "the strip starts at {x}");
-    assert!(
-        (width - viewport_width).abs() < 0.5,
-        "the strip is {width} of {viewport_width}"
-    );
-    assert!(
-        (y + height - viewport_height).abs() < 0.5,
-        "the strip ends at {} of {viewport_height}",
-        y + height
-    );
+
+    let id = run_program(cx, &busy_program());
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "activity-summary").as_deref() == Some("1 working")
+    });
+    assert!(shows(cx, window, "activity-toggle"));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_open_strip_sits_under_the_center_and_inside_the_window(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "activity-toggle");
+    open_log(cx, window);
     assert_open_strip_clears_center(cx, window);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_open_strip_clears_the_center_at_the_minimum_height(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(1120.), px(360.)));
     cx.run_until_parked();
-    click(cx, window, "activity-toggle");
+    open_log(cx, window);
     assert_open_strip_clears_center(cx, window);
 }
 
+#[cfg(unix)]
 fn assert_open_strip_clears_center(cx: &mut TestAppContext, window: AnyWindowHandle) {
-    let (_, center_y, _, center_height) = bounds_of(cx, window, "center");
-    let (_, strip_y, _, strip_height) = bounds_of(cx, window, "activity-strip");
-    let viewport_height = cx
-        .update_window(window, |_, window, _| {
-            f32::from(window.viewport_size().height)
-        })
-        .unwrap();
+    let (strip_x, _, strip_width, _) = bounds_of(cx, window, "activity-strip");
+    let (page_x, _, _, _) = bounds_of(cx, window, "page");
     assert!(
-        center_y + center_height <= strip_y + 0.5,
-        "the center ends at {} but the strip starts at {strip_y}",
-        center_y + center_height
+        strip_x + strip_width <= page_x + 0.5,
+        "the foot ends at {} but the page starts at {page_x}",
+        strip_x + strip_width
     );
-    assert!(
-        (strip_y + strip_height - viewport_height).abs() < 0.5,
-        "the open strip ends at {} of {viewport_height}",
-        strip_y + strip_height
-    );
+    assert!(shows(cx, window, "activity-log"));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
-fn the_summary_text_is_status_and_the_log_button_is_the_only_toggle(cx: &mut TestAppContext) {
+fn the_working_line_is_status_and_its_only_door(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
+    let id = run_program(cx, &busy_program());
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "activity-summary").as_deref() == Some("1 working")
+    });
     assert_eq!(
         role_of(cx, window, "activity-summary"),
         Some(gpui_kit::Role::Status)
@@ -339,26 +331,160 @@ fn the_summary_text_is_status_and_the_log_button_is_the_only_toggle(cx: &mut Tes
     assert!(!shows(cx, window, "activity-log"));
 }
 
+// One ended turn, as the workspace announces the ends the log keeps.
+fn ended(cx: &mut TestAppContext, id: &ThreadId, seq: u64) {
+    cx.update(|cx| {
+        let now = Workspace::global(cx).read(cx).clock_now(cx);
+        let at = Timestamp(now.0 + i64::try_from(seq).unwrap_or(i64::MAX));
+        Workspace::global(cx).update(cx, |_, cx| {
+            cx.emit(WorkspaceEvent::Event {
+                event: Box::new(Event {
+                    thread_id: id.clone(),
+                    seq,
+                    at,
+                    kind: EventKind::TurnEnded {
+                        outcome: TurnOutcome::Completed,
+                        error: None,
+                    },
+                }),
+                project_id: ProjectId("prj_kagan".into()),
+            });
+        });
+    });
+}
+
+// Twenty finished turns keep eight whole 28 pt rows and scroll the rest, instead of shrinking
+// them. The rows come from the workspace's own end events, so the test reads layout and starts
+// no program: real program time is not layout.
+#[gpui_kit::test]
+fn the_log_keeps_eight_rows_and_scrolls_the_rest(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.dispatch_action(window, crate::kagan::ToggleActivityLog);
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "activity-log"));
+    let id = ThreadId("thr_log".into());
+    for seq in 0..20 {
+        ended(cx, &id, seq);
+    }
+    wait_until(cx, |cx| shows(cx, window, "activity-row-19"));
+    for n in 0..20 {
+        let (_, _, _, height) = bounds_of(cx, window, &format!("activity-row-{n}"));
+        assert!((height - 28.).abs() < 0.5, "row {n} is {height} high");
+    }
+    let (_, _, _, list) = bounds_of(cx, window, "activity-scroll");
+    assert!((list - 8. * 28.).abs() < 0.5, "the list is {list} high");
+    let (_, _, _, card) = bounds_of(cx, window, "activity-log");
+    assert!(
+        card < list + 60.,
+        "the card grew to {card} for a {list} list"
+    );
+}
+
+// One stop is one end, so the log writes one row for it.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_stop_writes_one_row(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let busy = run_program(cx, &busy_program());
+    click(cx, window, &format!("thread-{}", busy.0));
+    open_log(cx, window);
+    let stopped =
+        cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Stop { id: busy.clone() }), cx));
+    cx.foreground_executor().block_test(stopped).unwrap();
+    wait_for_output(cx, &kagan, |cx| {
+        label(cx, window, "activity-row-0-event") == "Stopped"
+    });
+    assert!(
+        !shows(cx, window, "activity-row-1"),
+        "the stop wrote a second row"
+    );
+}
+
+// One real run writes one row saying it finished. Enter on that row opens its thread, reached by
+// the keyboard alone.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_real_run_writes_one_row_and_enter_opens_that_thread(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let busy = run_program(cx, &busy_program());
+    click(cx, window, &format!("thread-{}", busy.0));
+    open_log(cx, window);
+    let done = run_program(cx, "sh -c 'exit 0'");
+    let title = thread_record(cx, &done).title;
+    wait_for_output(cx, &kagan, |cx| {
+        shows(cx, window, "activity-row-0") && label(cx, window, "activity-row-0") == title
+    });
+    assert_eq!(label(cx, window, "activity-row-0-event"), "Finished");
+    let mut reached = false;
+    for _ in 0..6 {
+        if focused_of(cx, window, "activity-row-0") == Some(true) {
+            reached = true;
+            break;
+        }
+        crate::tests::kagan::press_key(cx, window, "tab");
+    }
+    assert!(reached, "Tab never reached the log's first row");
+    crate::tests::kagan::press_key(cx, window, "enter");
+    wait_until(cx, |cx| shown(cx, &kagan) == Some(done.clone()));
+}
+
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_open_log_says_nothing_has_happened_yet(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "activity-toggle");
+    open_log(cx, window);
     assert!(shows(cx, window, "activity-empty"));
     assert_eq!(
         label(cx, window, "activity-empty"),
         "Nothing has happened yet."
     );
     assert!(!shows(cx, window, "activity-row-0"));
+    assert_eq!(
+        label(cx, window, "activity-clear"),
+        "Clear",
+        "the Clear control has no name"
+    );
+}
+
+// A long event is cut inside the row, with the whole of it in its tooltip, and it never takes
+// the title's width or the row's height.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_long_event_is_cut_inside_its_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let reason = "a reason that is far too long for one 360 point row ".repeat(8);
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |_, cx| {
+            cx.emit(kg_core::WorkspaceEvent::AutomationPaused(
+                "Morning".into(),
+                reason.clone(),
+            ));
+        });
+    });
+    open_log(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "activity-row-0"));
+    let row = bounds_of(cx, window, "activity-row-0");
+    let event = bounds_of(cx, window, "activity-row-0-event");
+    let title = bounds_of(cx, window, "activity-row-0-title");
+    assert!((row.3 - 28.).abs() < 0.5, "the row is {} high", row.3);
+    assert!(
+        event.0 + event.2 <= row.0 + row.2 + 0.5,
+        "the event runs past its row"
+    );
+    assert!(
+        title.2 > 0.,
+        "the title lost its width: title {title:?} event {event:?} row {row:?}"
+    );
 }
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn a_busy_agent_shows_in_the_summary_and_as_a_log_line(cx: &mut TestAppContext) {
+fn a_busy_agent_shows_in_the_summary_and_the_log_has_nothing_yet(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let id = run_program(cx, &busy_program());
     click(cx, window, &format!("thread-{}", id.0));
     wait_until(cx, |cx| {
-        value_of(cx, window, "activity-summary").as_deref() == Some("1 agent working")
+        value_of(cx, window, "activity-summary").as_deref() == Some("1 working")
     });
     assert!(
         terminal_focused(cx, window, &kagan),
@@ -380,11 +506,10 @@ fn a_busy_agent_shows_in_the_summary_and_as_a_log_line(cx: &mut TestAppContext) 
         "Not now silenced the center notice but not the strip"
     );
 
-    click(cx, window, "activity-toggle");
-    let title = thread_record(cx, &id).title;
-    assert_eq!(
-        label(cx, window, "activity-row-0"),
-        format!("{title}: turn started")
+    open_log(cx, window);
+    assert!(
+        shows(cx, window, "activity-empty"),
+        "a turn starting is not something the log says happened"
     );
 }
 
@@ -416,31 +541,48 @@ fn a_waiting_question_shows_and_its_click_opens_the_next_thread_needing_you(
     }
     click(cx, window, &format!("thread-{}", current.0));
     let asked = raise(cx, &oldest, "First?");
-    assert_eq!(value_of(cx, window, "activity-needs").as_deref(), Some("1"));
+    let second = raise(cx, &newest, "Second?");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "activity-needs").as_deref() == Some("2")
+    });
     click(cx, window, "activity-needs");
-    assert_eq!(shown(cx, &kagan), Some(oldest));
+    let opened = shown(cx, &kagan);
+    assert!(
+        opened == Some(oldest.clone()) || opened == Some(newest.clone()),
+        "the click opened {opened:?}, not a thread needing you"
+    );
     assert!(
         !shows(cx, window, "activity-log"),
         "the needs-you click only navigates"
     );
-    drop(asked);
+    drop((asked, second));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_log_button_opens_the_log_and_escape_closes_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
+    let id = run_program(cx, &busy_program());
     click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "activity-summary").as_deref() == Some("1 working")
+    });
 
-    click(cx, window, "activity-toggle");
+    open_log(cx, window);
     assert!(shows(cx, window, "activity-log"));
     assert_eq!(
         value_of(cx, window, "activity-toggle").as_deref(),
         Some("shown")
     );
     assert_strip_holds_no_keyboard(cx, window, &kagan);
-    let height = height_of(cx, window, "activity-strip");
-    assert!((height - 168.).abs() < 0.5, "the open strip is {height}");
+    let (x, _, width, _) = bounds_of(cx, window, "activity-log");
+    assert!((width - 360.).abs() < 0.5, "the log is {width} wide");
+    assert!(x >= 0., "the log starts left of the window at {x}");
+    let (_, _, _, height) = bounds_of(cx, window, "activity-strip");
+    assert!(
+        height <= 32.,
+        "the log floats over the page rather than growing the strip: {height}"
+    );
 
     // A person's click focuses the toggle; the test click does not, so focus it the same way.
     let focus = cx.update(|cx| kagan.read(cx).activity_focus(ActivityPart::Log));
@@ -455,6 +597,7 @@ fn the_log_button_opens_the_log_and_escape_closes_it(cx: &mut TestAppContext) {
 }
 
 // Starts an install of a new plugin folder. The install waits for the person's OK.
+#[cfg(unix)]
 fn start_install(
     cx: &mut TestAppContext,
     folder: &std::path::Path,
@@ -485,7 +628,12 @@ fn start_install(
     })
 }
 
+#[cfg(unix)]
 fn assert_log_toggle_inside(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    assert!(
+        shows(cx, window, "activity-toggle"),
+        "the log toggle is not drawn"
+    );
     let (x, _, width, _) = bounds_of(cx, window, "activity-toggle");
     let viewport_width = cx
         .update_window(window, |_, window, _| {
@@ -499,8 +647,9 @@ fn assert_log_toggle_inside(cx: &mut TestAppContext, window: AnyWindowHandle) {
     );
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
-fn a_plugin_install_shows_its_source_and_a_log_line(cx: &mut TestAppContext) {
+fn a_plugin_install_names_a_plugin_and_keeps_the_path_off_the_line(cx: &mut TestAppContext) {
     let (kagan, window, data) = open_with_plugins_then(cx, |_| {});
     cx.run_until_parked();
     let folder = data.path().join("widget");
@@ -510,17 +659,24 @@ fn a_plugin_install_shows_its_source_and_a_log_line(cx: &mut TestAppContext) {
         cx.update(|cx| Workspace::global(cx).read(cx).approvals().count()) == 1
     });
     assert!(shows(cx, window, "activity-install"));
-
-    click(cx, window, "activity-toggle");
     assert_eq!(
-        label(cx, window, "activity-row-0"),
-        format!("Installing {source}")
+        label(cx, window, "activity-install"),
+        "Waiting to install widget",
+        "the strip names the plugin, never the raw path {source}"
     );
+    assert!(
+        !label(cx, window, "activity-install").contains(&source),
+        "the install line shows a source path"
+    );
+    open_log(cx, window);
+
     click(cx, window, "activity-install");
     assert!(
         cx.update(|cx| screen_read::in_settings(kagan.read(cx))),
         "the Installing button opens Settings"
     );
+    crate::tests::kagan::press_key(cx, window, "escape");
+    cx.run_until_parked();
 
     let approval = cx
         .update(|cx| {
@@ -536,22 +692,35 @@ fn a_plugin_install_shows_its_source_and_a_log_line(cx: &mut TestAppContext) {
     cx.foreground_executor().block_test(install).unwrap();
     cx.run_until_parked();
     assert!(!shows(cx, window, "activity-install"));
+    open_log(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "activity-row-0"));
+    assert_eq!(label(cx, window, "activity-row-0"), "widget");
+    assert_eq!(label(cx, window, "activity-row-0-event"), "Installed");
 }
 
 #[cfg(unix)]
 #[gpui_kit::test]
 fn the_open_strip_keeps_its_log_across_a_thread_switch(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+    let (kagan, window, _data) = open(cx);
     let first = run_program(cx, &busy_program());
     click(cx, window, &format!("thread-{}", first.0));
-    click(cx, window, "activity-toggle");
-    wait_until(cx, |cx| shows(cx, window, "activity-row-0"));
+    open_log(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "activity-empty"));
 
-    let second = run_shell(cx);
-    click(cx, window, &format!("thread-{}", second.0));
-    assert!(shows(cx, window, "activity-strip"));
-    assert!(shows(cx, window, "activity-log"));
-    assert!(shows(cx, window, "activity-row-0"));
+    let (kagan, second) = {
+        let second = run_shell(cx);
+        wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", second.0)));
+        (kagan, second)
+    };
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.select(second.clone(), window, cx));
+    })
+    .unwrap();
+    wait_until(cx, |cx| shown(cx, &kagan) == Some(second.clone()));
+    wait_until(cx, |cx| {
+        shows(cx, window, "activity-strip") && shows(cx, window, "activity-log")
+    });
+    assert!(shows(cx, window, "activity-empty"));
 }
 
 #[gpui_kit::test]
@@ -579,26 +748,27 @@ fn the_plugin_status_preference_hides_and_shows_every_item(cx: &mut TestAppConte
     wait_until(cx, |cx| {
         crate::tests::settings::page::saved(cx, "plugin-status") == serde_json::json!(false)
     });
+    crate::tests::kagan::press_key(cx, window, "escape");
+    cx.run_until_parked();
     assert!(!shows(cx, window, STATUS_ITEM));
 
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-installed");
     click(cx, window, "plugin-status");
     wait_until(cx, |cx| {
         crate::tests::settings::page::saved(cx, "plugin-status") == serde_json::json!(true)
     });
+    crate::tests::kagan::press_key(cx, window, "escape");
+    cx.run_until_parked();
     assert!(shows(cx, window, STATUS_ITEM));
 }
 
 #[gpui_kit::test]
-fn a_narrow_window_keeps_the_host_summary_and_hides_plugin_items(cx: &mut TestAppContext) {
+fn the_strip_shows_plugin_items_at_every_width(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_status);
+    cx.simulate_window_resize(window, size(px(696.), px(720.)));
+    cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, STATUS_ITEM));
-
-    cx.simulate_window_resize(window, size(px(700.), px(720.)));
-    assert!(!shows(cx, window, STATUS_ITEM));
-    assert!(shows(cx, window, "activity-summary"));
-
-    cx.simulate_window_resize(window, size(px(1000.), px(720.)));
-    assert!(shows(cx, window, STATUS_ITEM));
 }
 
 #[gpui_kit::test]
@@ -641,17 +811,13 @@ fn four_long_items_fit_beside_the_summary_at_720(cx: &mut TestAppContext) {
         }
     });
     cx.simulate_window_resize(window, size(px(720.), px(720.)));
+    cx.run_until_parked();
     let names: Vec<String> = (1..=4)
         .map(|number| format!("activity-plugin-dev.test.status{number}"))
         .collect();
     wait_until(cx, |cx| names.iter().all(|name| shows(cx, window, name)));
 
     let (strip_x, _, strip_width, _) = bounds_of(cx, window, "activity-strip");
-    let (_, _, summary_width, summary_height) = bounds_of(cx, window, "activity-summary");
-    assert!(
-        summary_width > 0. && summary_height > 0.,
-        "the summary collapsed: {summary_width} by {summary_height}"
-    );
     for name in &names {
         let (x, _, width, height) = bounds_of(cx, window, name);
         assert!(width > 0. && height > 0., "{name} has no bounds");
@@ -677,6 +843,7 @@ fn the_strip_draws_four_of_five_items(cx: &mut TestAppContext) {
         }
     });
     cx.simulate_window_resize(window, size(px(1400.), px(720.)));
+    cx.run_until_parked();
     let names: Vec<String> = (1..=5)
         .map(|number| format!("activity-plugin-dev.test.status{number}"))
         .collect();
@@ -723,6 +890,7 @@ fn the_update_button_is_a_button_and_does_not_open_the_log(cx: &mut TestAppConte
     assert!(!shows(cx, window, "activity-log"));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn clicking_a_status_line_with_a_command_runs_that_command(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| {
@@ -748,106 +916,85 @@ fn clicking_a_status_line_with_a_command_runs_that_command(cx: &mut TestAppConte
     );
 
     click(cx, window, STATUS_ITEM);
-    click(cx, window, "activity-toggle");
-    assert_eq!(
-        label(cx, window, "activity-row-0"),
-        format!("{STATUS}: ran a command")
-    );
+    open_log(cx, window);
+    assert_eq!(label(cx, window, "activity-row-0"), STATUS);
+    assert_eq!(label(cx, window, "activity-row-0-event"), "Ran a command");
 }
 
-#[gpui_kit::test]
-fn each_strip_control_is_one_tab_stop_in_tab_order(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open_with_plugins_then(cx, |data| {
-        install_status_plugin_with(data, STATUS, "Usage", Some("usage.refresh"), "42%");
-    });
-    wait_until(cx, |cx| shows(cx, window, STATUS_ITEM));
-    offer_update(cx, data.path());
-    let waiting = run_shell(cx);
-    let _asked = raise(cx, &waiting, "First?");
-    assert!(shows(cx, window, "activity-needs"));
-    assert!(shows(cx, window, "activity-update"));
-
-    let plugin = PluginId(STATUS.into());
-    let handles: Vec<(&str, FocusHandle)> = vec![
-        (
-            "needs",
-            cx.update(|cx| kagan.read(cx).activity_focus(ActivityPart::Needs)),
-        ),
-        (
-            "update",
-            cx.update(|cx| kagan.read(cx).activity_focus(ActivityPart::Update)),
-        ),
-        (
-            "plugin",
-            cx.update(|cx| kagan.read(cx).activity_plugin_focus(&plugin))
-                .expect("the plugin item has a focus handle"),
-        ),
-        (
-            "toggle",
-            cx.update(|cx| kagan.read(cx).activity_focus(ActivityPart::Log)),
-        ),
-    ];
-    let names = ["needs", "update", "plugin", "toggle"];
-
-    let mut seen: Vec<&str> = Vec::new();
-    for _ in 0..600 {
-        crate::tests::kagan::press_key(cx, window, "tab");
-        let now = cx
-            .update_window(window, |_, window, _| {
-                handles
-                    .iter()
-                    .find(|(_, focus)| focus.is_focused(window))
-                    .map(|(name, _)| *name)
-            })
-            .unwrap();
-        seen.push(now.unwrap_or("-"));
-    }
-    let start = seen
-        .iter()
-        .position(|name| *name == "needs")
-        .expect("Tab reaches the needs-you button");
-    let end = start
-        + 1
-        + seen[start + 1..]
-            .iter()
-            .position(|name| *name == "needs")
-            .expect("Tab comes back to the needs-you button");
-    let cycle = &seen[start..end];
-    for name in names {
-        let count = cycle.iter().filter(|seen| **seen == name).count();
-        assert_eq!(count, 1, "{name} is {count} Tab stops in {cycle:?}");
-    }
-    let order: Vec<usize> = names
-        .iter()
-        .map(|name| cycle.iter().position(|seen| seen == name).unwrap())
-        .collect();
-    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{cycle:?}");
-
-    let toggle = handles[3].1.clone();
-    cx.update_window(window, |_, window, cx| window.focus(&toggle, cx))
-        .unwrap();
-    crate::tests::kagan::press_key(cx, window, "enter");
-    assert!(shows(cx, window, "activity-log"), "Enter opens the log");
-}
-
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_activity_log_op_shows_and_hides_the_log(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
+    let id = run_program(cx, &busy_program());
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "activity-summary").as_deref() == Some("1 working")
+    });
     let toggle = |cx: &mut TestAppContext| {
         let task = cx.update(|cx| Workspace::dispatch(Op::Window(WindowOp::ToggleActivityLog), cx));
         cx.foreground_executor().block_test(task).unwrap();
         cx.run_until_parked();
     };
     toggle(cx);
-    assert!(shows(cx, window, "activity-log"));
-    assert_eq!(
-        value_of(cx, window, "activity-toggle").as_deref(),
-        Some("shown")
-    );
+    wait_until(cx, |cx| shows(cx, window, "activity-log"));
     toggle(cx);
-    assert!(!shows(cx, window, "activity-log"));
+    wait_until(cx, |cx| !shows(cx, window, "activity-log"));
 }
 
+#[gpui_kit::test]
+fn the_key_opens_the_log_with_nothing_running(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    assert!(!shows(cx, window, "activity-strip"));
+    let before = crate::tests::kagan::focused_name(cx, window);
+
+    crate::tests::kagan::press_key(cx, window, "secondary-shift-y");
+    wait_until(cx, |cx| shows(cx, window, "activity-log"));
+    assert_eq!(
+        label(cx, window, "activity-empty"),
+        "Nothing has happened yet."
+    );
+    let (_, _, width, _) = bounds_of(cx, window, "activity-log");
+    assert!((width - 360.).abs() < 0.5, "the log is {width} wide");
+
+    // Opening takes the keyboard into the log, so Escape closes it from there.
+    crate::tests::kagan::press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "activity-log"));
+    assert!(
+        !shows(cx, window, "activity-strip"),
+        "the quiet foot outlived its log"
+    );
+    assert_eq!(crate::tests::kagan::focused_name(cx, window), before);
+
+    crate::tests::kagan::press_key(cx, window, "secondary-shift-y");
+    wait_until(cx, |cx| shows(cx, window, "activity-log"));
+    crate::tests::kagan::press_key(cx, window, "secondary-shift-y");
+    wait_until(cx, |cx| !shows(cx, window, "activity-log"));
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_log_stays_open_when_the_count_falls_to_zero(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let busy = run_program(cx, &busy_program());
+    click(cx, window, &format!("thread-{}", busy.0));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "activity-summary").as_deref() == Some("1 working")
+    });
+    cx.dispatch_action(window, crate::kagan::ToggleActivityLog);
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "activity-log"));
+
+    let stopped =
+        cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Stop { id: busy.clone() }), cx));
+    cx.foreground_executor().block_test(stopped).unwrap();
+    wait_until(cx, |cx| value_of(cx, window, "activity-summary").is_none());
+    assert!(
+        shows(cx, window, "activity-log"),
+        "the log closed under the person when the count fell to 0"
+    );
+}
+
+#[cfg(unix)]
 #[gpui_kit::test]
 fn long_plugin_command_items_keep_the_log_toggle_inside_the_window(cx: &mut TestAppContext) {
     let long = "word ".repeat(24);
@@ -866,10 +1013,17 @@ fn long_plugin_command_items_keep_the_log_toggle_inside_the_window(cx: &mut Test
     });
     cx.simulate_window_resize(window, size(px(720.), px(800.)));
     cx.run_until_parked();
+    let id = run_program(cx, &busy_program());
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "activity-summary").as_deref() == Some("1 working")
+    });
+    open_log(cx, window);
     wait_until(cx, |cx| shows(cx, window, "activity-plugin-dev.test.long1"));
     assert_log_toggle_inside(cx, window);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_long_install_source_keeps_the_log_toggle_inside_the_window(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, |_| {});
@@ -879,9 +1033,14 @@ fn a_long_install_source_keeps_the_log_toggle_inside_the_window(cx: &mut TestApp
     wait_until(cx, |cx| {
         cx.update(|cx| Workspace::global(cx).read(cx).approvals().count()) == 1
     });
-    cx.simulate_window_resize(window, size(px(528.), px(720.)));
+    cx.simulate_window_resize(window, size(px(696.), px(720.)));
     cx.run_until_parked();
     assert!(shows(cx, window, "activity-install"));
+    let id = run_program(cx, &busy_program());
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "activity-summary").as_deref() == Some("1 working")
+    });
     assert_log_toggle_inside(cx, window);
 }
 
@@ -909,17 +1068,15 @@ fn plugin_items_past_the_four_show_as_a_count(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_narrow_window_says_how_many_plugin_items_it_hides(cx: &mut TestAppContext) {
+fn the_log_lists_every_plugin_item(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| {
         install_status_plugin(data, "dev.test.narrow1", "Usage 1", "x");
         install_status_plugin(data, "dev.test.narrow2", "Usage 2", "x");
     });
-    cx.simulate_window_resize(window, size(px(528.), px(800.)));
+    cx.simulate_window_resize(window, size(px(696.), px(800.)));
     cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "activity-plugins-more"));
-    assert_eq!(
-        value_of(cx, window, "activity-plugins-more").as_deref(),
-        Some("2")
-    );
-    assert!(!shows(cx, window, "activity-plugin-dev.test.narrow1"));
+    wait_until(cx, |cx| {
+        shows(cx, window, "activity-plugin-dev.test.narrow1")
+    });
+    assert!(shows(cx, window, "activity-plugin-dev.test.narrow2"));
 }

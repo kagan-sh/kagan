@@ -23,6 +23,22 @@ use crate::ui_registry::Facts;
 // One sentence for the grant the agent's own "Always allow" makes.
 const SCOPE: &str = "Always allow stops this agent asking before this kind of call.";
 
+/// Where a tool call runs, read from the thread rather than guessed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RunsIn {
+    Worktree,
+    OwnFolder,
+}
+
+impl RunsIn {
+    fn sentence(self) -> &'static str {
+        match self {
+            Self::Worktree => "It runs in this thread's worktree.",
+            Self::OwnFolder => "It runs in the thread's own folder.",
+        }
+    }
+}
+
 impl ChatView {
     // The permission this thread waits on, and how many wait behind it, oldest first.
     pub(super) fn asked(&self, cx: &App) -> Option<(PendingInteraction, usize)> {
@@ -70,17 +86,26 @@ impl ChatView {
         &self,
         id: &kg_domain::PendingInteractionId,
         cx: &App,
-    ) -> (Option<String>, bool) {
+    ) -> (Option<String>, Option<RunsIn>) {
         let Some(tool) = self.transcript.approval(id) else {
-            return (None, false);
+            return (None, None);
         };
-        let environment = Workspace::global(cx)
-            .read(cx)
-            .thread(&self.thread)
-            .is_some_and(|thread| thread.read(cx).record().environment_id.is_some());
+        let workspace = Workspace::global(cx);
+        let workspace = workspace.read(cx);
+        // A thread's own environment is a worktree only when its provider says so: a project
+        // folder and a personal folder have an environment record too.
+        let worktree = workspace.thread(&self.thread).is_some_and(|thread| {
+            let record = thread.read(cx).record();
+            record.environment_id.as_ref().is_some_and(|id| {
+                workspace.environment(id).is_some_and(|environment| {
+                    environment.read(cx).record().provider
+                        == kg_domain::EnvironmentProvider::Worktree
+                })
+            })
+        });
         (
-            kind::title_of(tool),
-            runs_in_worktree(tool.call.kind, environment),
+            kind::title_of(tool, self.folder(cx).as_deref()),
+            runs_in(tool.call.kind, worktree),
         )
     }
 }
@@ -88,13 +113,13 @@ impl ChatView {
 pub(super) fn approval_card(
     asked: &kg_domain::PendingInteraction,
     tool_title: Option<&str>,
-    worktree: bool,
+    runs_in: Option<RunsIn>,
     weak: &WeakEntity<ChatView>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let always = asked.options.iter().any(|option| option.role.is_none());
-    let detail = detail(&asked.id, tool_title, worktree, always, cx);
+    let detail = detail(&asked.id, tool_title, runs_in, always, cx);
     let failed: question::Failed = {
         let weak = weak.clone();
         Rc::new(move |cx, text| {
@@ -114,18 +139,22 @@ pub(super) fn approval_card(
         .into_any_element()
 }
 
-pub(super) fn runs_in_worktree(kind: Option<kg_domain::ToolKind>, environment: bool) -> bool {
-    environment
-        && matches!(
-            kind,
-            Some(kg_domain::ToolKind::Execute | kg_domain::ToolKind::Edit)
-        )
+pub(super) fn runs_in(kind: Option<kg_domain::ToolKind>, environment: bool) -> Option<RunsIn> {
+    matches!(
+        kind,
+        Some(kg_domain::ToolKind::Execute | kg_domain::ToolKind::Edit)
+    )
+    .then_some(if environment {
+        RunsIn::Worktree
+    } else {
+        RunsIn::OwnFolder
+    })
 }
 
 fn detail(
     id: &kg_domain::PendingInteractionId,
     tool_title: Option<&str>,
-    worktree: bool,
+    runs_in: Option<RunsIn>,
     always: bool,
     cx: &mut App,
 ) -> gpui_kit::AnyElement {
@@ -151,13 +180,14 @@ fn detail(
                     .rounded(cx.theme().radius)
                     .bg(cx.theme().input)
                     .font_family(mono)
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(cx.theme().foreground)
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .child(title),
             )
         })
-        .when(worktree, |detail| {
+        .when_some(runs_in, |detail, runs_in| {
+            let line = runs_in.sentence();
             detail.child(
                 div()
                     .id(gpui_kit::ElementId::Name(
@@ -165,11 +195,11 @@ fn detail(
                     ))
                     .ui_observe_as(Facts {
                         role: gpui_kit::Role::Label,
-                        ..Facts::button("It runs in this thread's worktree.")
+                        ..Facts::button(line)
                     })
                     .type_caption(cx)
                     .text_color(cx.theme().muted_foreground)
-                    .child("It runs in this thread's worktree."),
+                    .child(line),
             )
         })
         .when(always, |detail| {

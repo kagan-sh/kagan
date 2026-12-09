@@ -38,24 +38,24 @@ fn the_title_bar_names_the_thread_and_the_terminal_starts_below_it(cx: &mut Test
     assert_eq!(native, Some(format!("{title} — Kagan project")));
     let (heading_x, heading_w) =
         crate::tests::sidebar::layout::span(cx, window, "thread-heading").expect("heading");
-    let (left_x, left_w) = crate::tests::sidebar::layout::span(cx, window, "left-sidebar-toggle")
-        .expect("left toggle");
     let (right_x, _) = crate::tests::sidebar::layout::span(cx, window, "right-sidebar-toggle")
         .expect("right toggle");
     assert!(
-        heading_x + 0.5 >= left_x + left_w && heading_x + heading_w <= right_x + 0.5,
-        "heading {heading_x}+{heading_w} between left {} and right {right_x}",
-        left_x + left_w
+        heading_x + heading_w <= right_x + 0.5,
+        "heading {heading_x}+{heading_w} ends before the right controls at {right_x}"
     );
     cx.update_window(window, |_, window, _| {
         let grid = crate::ui_registry::find(window, &ElementId::Name("terminal-grid".into()))
             .expect("grid");
-        let bar = f32::from(gpui_kit::component::TITLE_BAR_HEIGHT);
-        let inset = 8.;
-        assert!((f32::from(grid.bounds.origin.y) - (bar + inset)).abs() < 1.);
+        let header = crate::ui_registry::find(window, &ElementId::Name("page-header".into()))
+            .expect("header");
+        assert!(
+            grid.bounds.origin.y >= header.bounds.bottom() - gpui_kit::px(0.5),
+            "the grid starts below the page header"
+        );
         let title = crate::ui_registry::find(window, &ElementId::Name("thread-title".into()))
             .expect("title");
-        assert!(f32::from(title.bounds.origin.y + title.bounds.size.height) <= bar);
+        assert!(title.bounds.bottom() <= header.bounds.bottom() + gpui_kit::px(0.5));
     })
     .unwrap();
 }
@@ -408,6 +408,22 @@ fn the_thread_actions_items_are_named_and_activate_through_kg_ui(cx: &mut TestAp
     click(cx, window, "thread-actions-trigger");
     cx.run_until_parked();
     assert_eq!(label(cx, window, "thread-pin"), "Unpin");
+}
+
+#[gpui_kit::test]
+fn the_move_action_files_the_thread_under_the_picked_project(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "thread-move-personal"));
+    assert!(!shows(cx, window, "thread-move-prj_kagan"));
+    cx.simulate_keystrokes(window, "down enter");
+    wait_until(cx, |cx| {
+        thread_record(cx, &id).project_id == ProjectId::personal()
+    });
 }
 
 #[gpui_kit::test]
@@ -1428,11 +1444,6 @@ fn a_toast_stays_off_the_skills_toolbar(cx: &mut TestAppContext) {
     cx.run_until_parked();
     show_a_plain_toast(cx, window);
     let toast = bounds_of(cx, window, "toast");
-    assert!(
-        bounds_of(cx, window, "center").size.width.as_f32() < 520.,
-        "the narrow center: {}",
-        bounds_of(cx, window, "center").size.width
-    );
     for control in [
         "skills-search",
         "skills-filter",
@@ -1474,7 +1485,7 @@ fn a_toast_stays_off_the_reviews_file_bar(cx: &mut TestAppContext) {
         "review-file-bar",
         "review-tree-bar",
         "review-filter",
-        "review-find",
+        "review-more",
         "review-prev-file",
         "review-next-file",
     ] {

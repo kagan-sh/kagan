@@ -211,7 +211,7 @@ pub(super) fn group(kagan: &Kagan, cx: &mut Context<Kagan>) -> Group {
 
 fn plain(text: &str, cx: &mut Context<Kagan>) -> gpui_kit::AnyElement {
     div()
-        .type_small(cx)
+        .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .child(text.to_owned())
         .into_any_element()
@@ -257,7 +257,7 @@ fn command_row(
 fn v_stack(note: &str, cx: &mut Context<Kagan>) -> gpui_kit::Div {
     gpui_kit::component::v_flex().gap_2().child(
         div()
-            .type_small(cx)
+            .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
             .child(note.to_owned()),
     )

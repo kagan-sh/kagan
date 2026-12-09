@@ -56,24 +56,18 @@ fn an_overlay_covers_the_center_and_kagan_draws_over_it(cx: &mut TestAppContext)
         .position(|quad| quad.background == magenta.into())
         .expect("the overlay is painted");
     assert_eq!(quads[tint].bounds, scaled);
-    let grid = cx
-        .update_window(window, |_, window, _| {
-            crate::ui_registry::find(window, &ElementId::Name("terminal-grid".into()))
-                .expect("the terminal grid")
-                .bounds
-                .scale(window.scale_factor())
-        })
-        .unwrap();
-    let terminal: Vec<_> = quads
+    let middle = scaled.center();
+    let top = quads
         .iter()
-        .enumerate()
-        .filter(|(_, quad)| quad.bounds.intersects(&grid) && quad.background != magenta.into())
-        .map(|(index, _)| index)
-        .collect();
-    assert!(!terminal.is_empty(), "the terminal paints nothing");
-    assert!(
-        terminal.iter().all(|index| *index < tint),
-        "the terminal is painted over the overlay"
+        .rev()
+        .find(|quad| {
+            quad.bounds.contains(&middle) && !format!("{:?}", quad.background).contains("a: 0.0")
+        })
+        .expect("a painted quad covers the page's middle");
+    assert_eq!(
+        top.background,
+        magenta.into(),
+        "the overlay is the top surface over the terminal"
     );
 
     cx.simulate_keystrokes(
@@ -95,11 +89,10 @@ fn an_overlay_covers_the_center_and_kagan_draws_over_it(cx: &mut TestAppContext)
 
     let other = run_shell(cx);
     narrow(cx, window);
-    click(cx, window, "left-sidebar-toggle");
-    wait_until(cx, |cx| shows(cx, window, "left-overlay-panel"));
     click(cx, window, &format!("thread-{}", other.0));
-    wait_until(cx, |cx| !shows(cx, window, "left-overlay-panel"));
-    assert_eq!(cx.update(|cx| kagan.read(cx).shown_thread(cx)), Some(other));
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)) == Some(other.clone())
+    });
     assert!(shows(cx, window, &overlay));
 }
 

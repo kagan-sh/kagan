@@ -54,12 +54,9 @@ impl Kagan {
             0.
         };
         let centre = f32::from(self.viewport) - super::super::layout::RAIL_WIDTH - left - right;
-        centre
-            - if self.review_narrow() {
-                0.
-            } else {
-                super::tree::WIDTH
-            }
+        let tree =
+            !self.review_narrow() && self.screen.review().is_some_and(|review| review.tree_shown);
+        centre - if tree { super::tree::WIDTH } else { 0. }
     }
 
     pub(super) fn review_side_by_side(&self, cx: &App) -> bool {

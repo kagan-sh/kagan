@@ -173,6 +173,7 @@ impl Kagan {
             SurfaceOp::List | SurfaceOp::Threads => unreachable!(),
             SurfaceOp::Open { plugin, id } => (plugin, id, true),
             SurfaceOp::Close { plugin, id } => (plugin, id, false),
+            _ => unreachable!("a page-driving surface op runs in the web panel's own path"),
         };
         let declared = find_declared(&plugin, &id, cx).ok_or_else(|| {
             OpError::NotFound(format!("{plugin} has no panel {id} in this window"))

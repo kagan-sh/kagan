@@ -3,7 +3,7 @@ use std::path::Component;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex};
+use gpui_kit::component::{IconName, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
@@ -13,7 +13,7 @@ use gpui_kit::{
 use kg_domain::{AutomationOp, Op, Project, ProjectId, ProjectKind, SettingsOp};
 
 use super::rows::icon_command;
-use crate::design::Mark;
+use crate::design::{Glyph as SealGlyph, Seal};
 use crate::kagan::shown::ThreadPick;
 use crate::kagan::{ArchiveThread, CopyThreadId, RenameThread, ThreadActions, TogglePinned};
 
@@ -80,8 +80,14 @@ pub(super) fn row_actions<
         this.focus_row(true, window, cx);
     }))
     .when_some(menu, |line, id| {
-        let (archive, pin, rename, copy, actions) =
-            (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
+        let (archive, pin, rename, copy, move_row, actions) = (
+            id.clone(),
+            id.clone(),
+            id.clone(),
+            id.clone(),
+            id.clone(),
+            id.clone(),
+        );
         line.on_action(cx.listener(move |_, _: &ThreadActions, _, cx| {
             cx.emit(Event::ThreadActions(actions.clone()));
         }))
@@ -96,6 +102,9 @@ pub(super) fn row_actions<
         }))
         .on_action(cx.listener(move |_, _: &CopyThreadId, _, cx| {
             cx.emit(Event::RowPick(copy.clone(), ThreadPick::CopyId));
+        }))
+        .on_action(cx.listener(move |_, _: &crate::kagan::MoveThread, _, cx| {
+            cx.emit(Event::MoveThread(move_row.clone()));
         }))
     })
     .when_some(fold, |line, fold| {
@@ -312,10 +321,20 @@ pub(super) fn row_marks(
             tone,
             pinned,
             muted,
+            agent,
+            link,
             ..
         } => (
             Some(tone.word().into()),
-            Some(Mark::new(id.0.clone(), *tone).build(cx)),
+            Some(
+                Seal::new(
+                    id.0.clone(),
+                    *tone,
+                    seal_glyph(*agent, *link),
+                    seal_name(*agent, *link),
+                )
+                .build(cx),
+            ),
             (*pinned || *muted).then(|| {
                 h_flex()
                     .flex_shrink_0()
@@ -342,15 +361,20 @@ pub(super) fn row_marks(
     }
 }
 
-pub(super) fn row_glyph(icon: impl Into<Icon>, cx: &App) -> AnyElement {
-    div()
-        .w_4()
-        .flex()
-        .flex_shrink_0()
-        .justify_center()
-        .text_color(cx.theme().muted_foreground)
-        .child(Icon::new(icon).small())
-        .into_any_element()
+fn seal_glyph(agent: Option<(&'static str, &'static str)>, link: kg_domain::Link) -> SealGlyph {
+    match agent {
+        Some((_, path)) => SealGlyph::Agent(path),
+        None if link == kg_domain::Link::Acp => SealGlyph::Chat,
+        None => SealGlyph::Terminal,
+    }
+}
+
+fn seal_name(agent: Option<(&'static str, &'static str)>, link: kg_domain::Link) -> String {
+    match agent {
+        Some((command, _)) => kg_domain::program_label(command),
+        None if link == kg_domain::Link::Acp => "Chat".to_owned(),
+        None => "Terminal".to_owned(),
+    }
 }
 
 pub(super) fn row_text(
@@ -448,4 +472,18 @@ pub(super) fn suffix_of(parts: &[String], length: usize) -> String {
         return String::new();
     }
     parts[parts.len() - length..].join("/")
+}
+
+pub(in crate::kagan) fn project_name(
+    projects: &[Project],
+    suffixes: &BTreeMap<ProjectId, String>,
+    id: &ProjectId,
+) -> String {
+    let Some(project) = projects.iter().find(|project| &project.id == id) else {
+        return id.0.clone();
+    };
+    match suffixes.get(id) {
+        Some(suffix) => format!("{} · {suffix}", project.name),
+        None => project.name.clone(),
+    }
 }

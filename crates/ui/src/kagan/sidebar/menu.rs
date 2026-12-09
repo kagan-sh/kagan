@@ -124,7 +124,7 @@ pub(super) fn button(sidebar: &Sidebar, cx: &mut Context<Sidebar>) -> impl IntoE
         .child(
             Button::new("sidebar-list-options-button")
                 .small()
-                .rounded(px(crate::theme::radius_xs(cx)))
+                .rounded(px(crate::theme::radius(cx)))
                 .ghost()
                 .selected(menu.is_some())
                 .icon(gpui_kit::assets::IconName::ListSortAscending)

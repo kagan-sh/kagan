@@ -9,8 +9,8 @@ use crate::kagan::Kagan;
 use crate::tests::kagan::{add_project, click, label, open, shows, wait_until};
 #[cfg(unix)]
 use crate::tests::kagan::{
-    committed_repo, focused_of, role_of, scroll_form_to_end, selected_of, shown, thread_record,
-    threads_in, value_of,
+    committed_repo, filled_with, focused_of, ringed_with, role_of, scroll_form_to_end, selected_of,
+    shown, thread_record, threads_in, value_of,
 };
 #[cfg(unix)]
 use gpui_kit::Entity;
@@ -632,18 +632,17 @@ fn an_empty_custom_command_says_why_start_is_off(cx: &mut TestAppContext) {
     cx.run_until_parked();
     // Shown once, under the field it is about and above Arguments.
     assert!(!shows(cx, window, "program-reason"));
-    assert!(!shows(cx, window, "custom-preview"));
+    assert!(!shows(cx, window, "custom-arguments-note"));
     assert_eq!(
-        label(cx, window, "program-feedback"),
+        label(cx, window, "custom-program-note"),
         "Enter a program to start."
     );
     let (_, program_y, _, program_height) = bounds(cx, window, "custom-program").unwrap();
     let (_, arguments_y, _, _) = bounds(cx, window, "custom-arguments").unwrap();
-    let (_, hint_y, _, hint_height) = bounds(cx, window, "program-feedback").unwrap();
-    assert!(hint_y > program_y, "the hint sits under the Program field");
+    let (_, hint_y, _, _) = bounds(cx, window, "custom-program-note").unwrap();
     assert!(
-        hint_y + hint_height <= program_y + program_height + 0.5,
-        "the hint stays inside the Program block"
+        hint_y >= program_y + program_height,
+        "the hint sits under the Program field"
     );
     assert!(hint_y < arguments_y, "the hint is above Arguments");
 }
@@ -681,7 +680,7 @@ fn the_custom_preview_says_the_argument_count_in_plain_words(cx: &mut TestAppCon
         })
         .unwrap();
         cx.run_until_parked();
-        assert_eq!(label(cx, window, "custom-preview"), preview);
+        assert_eq!(label(cx, window, "custom-arguments-note"), preview);
     }
 }
 
@@ -700,10 +699,10 @@ fn a_command_line_in_program_shows_a_hint(cx: &mut TestAppContext) {
     .unwrap();
     cx.run_until_parked();
     assert_eq!(
-        label(cx, window, "program-feedback"),
+        label(cx, window, "custom-program-note"),
         "Put arguments in Arguments. Quote a program path containing spaces."
     );
-    assert!(!shows(cx, window, "custom-preview"));
+    assert!(!shows(cx, window, "custom-arguments-note"));
     assert_eq!(selected_of(cx, window, "program-claude"), Some(false));
 }
 
@@ -743,20 +742,16 @@ fn a_broken_argument_is_said_under_arguments(cx: &mut TestAppContext) {
     })
     .unwrap();
     cx.run_until_parked();
-    assert!(!shows(cx, window, "program-feedback"));
+    assert!(!shows(cx, window, "custom-program-note"));
     assert_eq!(
-        label(cx, window, "arguments-feedback"),
+        label(cx, window, "custom-arguments-note"),
         "The arguments have an unfinished quote."
     );
     let (_, arguments_y, _, arguments_height) = bounds(cx, window, "custom-arguments").unwrap();
-    let (_, hint_y, _, hint_height) = bounds(cx, window, "arguments-feedback").unwrap();
+    let (_, hint_y, _, _) = bounds(cx, window, "custom-arguments-note").unwrap();
     assert!(
-        hint_y > arguments_y,
+        hint_y >= arguments_y + arguments_height,
         "the hint sits under the Arguments field"
-    );
-    assert!(
-        hint_y + hint_height <= arguments_y + arguments_height + 0.5,
-        "the hint stays inside the Arguments block"
     );
 }
 
@@ -1032,25 +1027,24 @@ fn a_selected_program_below_the_cap_is_in_view_on_every_open(cx: &mut TestAppCon
     let (_kagan, window, data) = open(cx);
     let bin = fixture_programs(cx, data.path(), &ROW_NAMES);
     let shell = bin.join("fixture-shell").display().to_string();
-    let run = Run {
-        link: kg_domain::Link::Terminal,
-        project_id: ProjectId("personal".into()),
-        program: shell.clone(),
-        title: None,
-        environment: EnvironmentSpec::Personal,
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        metadata: None,
-    };
-    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
-    cx.foreground_executor().block_test(started).unwrap();
-    cx.run_until_parked();
     let project = start_in_plain_folder(cx, window, data.path());
+    let set = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Project(ProjectOp::SetProgram {
+                id: project.clone(),
+                program: Some(shell.clone()),
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(set).unwrap();
     let row = format!("program-{shell}");
+    let reopen = |cx: &mut TestAppContext| {
+        click(cx, window, &format!("project-new-{}", project.0));
+    };
+    reopen(cx);
     wait_until(cx, |cx| in_program_list(cx, window, &row));
+    assert_eq!(selected_of(cx, window, &row), Some(true));
     // The person scrolls the list up, then leaves and comes back.
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::scroll_within(
@@ -1065,7 +1059,7 @@ fn a_selected_program_below_the_cap_is_in_view_on_every_open(cx: &mut TestAppCon
     .unwrap();
     cx.run_until_parked();
     cx.simulate_keystrokes(window, "escape");
-    click(cx, window, &format!("project-new-{}", project.0));
+    reopen(cx);
     wait_until(cx, |cx| in_program_list(cx, window, &row));
 }
 
@@ -1297,45 +1291,93 @@ fn painted_borders(
     painted_borders_at(cx, window, bounds)
 }
 
-// The chosen card keeps a 1-point brand-accent edge at rest; keyboard focus adds its own 2-point
-// ring just outside that edge, so a person never reads the choice as the focus box.
+// The chosen card fills with `raised`, takes one `line` hairline and an ink check; keyboard focus
+// draws its own 2-point ring just outside, so a person never reads the choice as the focus box.
 #[cfg(unix)]
 #[gpui_kit::test]
-fn the_selected_card_is_not_the_focused_card(cx: &mut TestAppContext) {
+fn the_chosen_card_is_quiet_and_the_focus_ring_is_separate(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let bin = fixture_programs(cx, data.path(), &["codex"]);
     start_in_plain_folder(cx, window, data.path());
-    let (brand, fill, ring) = cx.update(|cx| {
+    let (raised, line, ring, brand) = cx.update(|cx| {
         use gpui_kit::component::ActiveTheme as _;
         (
-            crate::theme::brand_color(cx),
             cx.theme().secondary,
+            cx.theme().border,
             cx.theme().ring,
+            crate::theme::brand_color(cx),
         )
     });
-    assert_ne!(brand, fill, "the edge must differ from the chosen fill");
+    assert_ne!(raised, line, "the chosen fill and its hairline must differ");
     // The search keeps the keyboard, so the chosen card shows no focus ring.
     search(cx, window, &kagan, "");
+    assert!(
+        filled_with(cx, window, "program-codex", raised),
+        "the chosen card fills with the raised token"
+    );
+    assert!(
+        ringed_with(cx, window, "program-codex", line),
+        "the chosen card takes one line hairline"
+    );
+    assert!(
+        shows(cx, window, "program-check-codex"),
+        "the chosen card ends with a check"
+    );
+    let shell = bin.join("fixture-shell").display().to_string();
+    let other = format!("program-{shell}");
+    assert!(
+        !filled_with(cx, window, &other, raised),
+        "a card nobody chose takes no raised fill"
+    );
+    assert!(
+        !shows(cx, window, &format!("program-check-{shell}")),
+        "a card nobody chose carries no check"
+    );
+    let (chosen_height, other_height) = (
+        bounds(cx, window, "program-codex")
+            .expect("the chosen card")
+            .3,
+        bounds(cx, window, &other).expect("the other card").3,
+    );
+    assert_eq!(
+        chosen_height, other_height,
+        "choosing a card moves nothing on the grid"
+    );
     let rest = painted_borders(cx, window, "program-codex");
-    assert!(rest.contains(&brand), "the chosen card has its accent edge");
     assert!(!rest.contains(&ring), "no focus ring without the keyboard");
+    assert!(
+        !rest.contains(&brand),
+        "the choice is never drawn in the brand's ember"
+    );
+    assert!(
+        !filled_with(cx, window, "program-codex", brand),
+        "the chosen card is not filled with the action colour"
+    );
     // The grid takes the keyboard, so the chosen card draws the ring as well.
     focus_grid(cx, window, &kagan);
-    let shell = bin.join("fixture-shell").display().to_string();
     cx.simulate_keystrokes(window, "right");
     wait_until(cx, |cx| {
         label(cx, window, &format!("program-name-{shell}")) == "Shell, selected"
     });
     let card = format!("program-{shell}");
     assert!(
-        painted_borders(cx, window, &card).contains(&brand),
-        "the focused chosen card keeps its accent edge"
+        filled_with(cx, window, &card, raised),
+        "the focused chosen card keeps its quiet fill"
+    );
+    assert!(shows(cx, window, &format!("program-check-{shell}")));
+    assert!(
+        !shows(cx, window, "program-check-codex"),
+        "the card left behind keeps no check"
+    );
+    assert!(
+        !filled_with(cx, window, "program-codex", raised),
+        "the card left behind keeps no raised fill"
     );
     let (x, y, width, height) = bounds(cx, window, &card).expect("the chosen card");
     let ring_bounds = (x - 2., y - 2., width + 4., height + 4.);
     assert!(
         painted_borders_at(cx, window, ring_bounds).contains(&ring),
-        "the focus ring is its own frame just outside the accent edge"
+        "the focus ring is its own frame just outside the card"
     );
 }
 
@@ -1363,12 +1405,12 @@ fn a_short_program_list_counts_its_cards_alone(cx: &mut TestAppContext) {
     assert_eq!(label(cx, window, "program-count"), "2 programs");
 }
 
-// A list longer than the grid says how many cards are below, on the label row and never over a
-// card, so the rows below it read as reachable without fading any text.
+// Six cards, then one ghost door: it expands the grid where it is, so nothing below is hidden
+// behind a scroll the card count only hinted at.
 #[cfg(unix)]
 #[gpui_kit::test]
-fn a_program_list_longer_than_the_grid_says_how_many_are_below(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
+fn a_program_list_longer_than_six_cards_offers_the_rest(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex"]);
     for n in 0..10 {
         let saved = cx.update(|cx| {
@@ -1383,32 +1425,45 @@ fn a_program_list_longer_than_the_grid_says_how_many_are_below(cx: &mut TestAppC
         cx.foreground_executor().block_test(saved).unwrap();
     }
     start_in_plain_folder(cx, window, data.path());
-    search(cx, window, &kagan, "codex");
     wait_until(cx, |cx| shows(cx, window, "program-list"));
-    // Nine cards fit, so the count says the two others are below.
-    assert_eq!(label(cx, window, "program-count"), "11 programs · 2 more");
-    assert!(
-        !shows(cx, window, "program-more"),
-        "no overlay sits on the cards"
+    let listed = programs(cx);
+    assert_eq!(
+        label(cx, window, "program-count"),
+        format!("{} programs", listed.len())
     );
-    let (_, cue_y, _, cue_height) = bounds(cx, window, "program-count").expect("the count");
-    let (_, grid_y, _, grid_height) = bounds(cx, window, "program-list").expect("the grid");
-    assert!(
-        cue_y + cue_height <= grid_y,
-        "the cue sits above the grid, clear of every card"
+    assert!(shows(cx, window, "program-show-all"));
+    assert_eq!(
+        label(cx, window, "program-show-all"),
+        format!("Show all {}", listed.len()),
+        "the door names the whole list, not the cards behind it"
     );
-    // A card is laid out below the grid's own height, so the grid scrolls to reach it.
-    let cut = grid_y + grid_height - 1.;
-    let below = (0..10).any(|n| {
-        bounds(cx, window, &format!("program-saved-Prog{n:02}"))
-            .is_some_and(|(_, y, _, _)| y >= cut)
-    });
-    assert!(below, "a tenth card sits below the grid's {cut}");
-    // The custom command folds the grid to one row, so the cue counts the other eight.
+    // The first six cards only: the sixth match is drawn, the seventh is not until the grid
+    // expands.
+    let card = |program: &kg_domain::Program| match program.source {
+        kg_domain::ProgramSource::Saved => format!("program-saved-{}", program.label),
+        _ => format!("program-{}", program.command),
+    };
+    assert!(shows(cx, window, &card(&listed[0])));
+    assert!(shows(cx, window, &card(&listed[5])));
+    assert!(!shows(cx, window, &card(&listed[6])));
+    let (_, _, _, grid_height) = bounds(cx, window, "program-list").expect("the grid");
+    assert!(
+        (grid_height - 128.).abs() < 0.5,
+        "two rows of 56 at a 12 gap"
+    );
+
+    click(cx, window, "program-show-all");
+    wait_until(cx, |cx| !shows(cx, window, "program-show-all"));
+    assert!(shows(cx, window, &card(&listed[listed.len() - 1])));
+    assert_eq!(
+        label(cx, window, "program-count"),
+        format!("{} programs", listed.len())
+    );
+
+    // The custom command folds the grid to one row of cards, so its own fields stay in view.
     click(cx, window, "custom-command-toggle");
-    wait_until(cx, |cx| {
-        label(cx, window, "program-count") == "11 programs · 8 more"
-    });
+    wait_until(cx, |cx| shows(cx, window, "custom-program"));
+    assert!(!shows(cx, window, "program-saved-Prog03"));
 }
 
 // Under 600 points of fields the cards read two a row, so a long name still fits.
@@ -1435,15 +1490,34 @@ fn a_narrow_column_puts_the_cards_in_two_columns(cx: &mut TestAppContext) {
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn the_focused_search_has_the_focus_border_and_an_idle_field_the_input_border(
+fn an_agent_with_no_readable_version_draws_no_version_line(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let bin = fixture_programs(cx, data.path(), &["codex"]);
+    std::fs::write(
+        bin.join("codex"),
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then exit 0; fi\n",
+    )
+    .unwrap();
+    start_in_plain_folder(cx, window, data.path());
+    wait_until(cx, |cx| shows(cx, window, "program-list"));
+    assert!(shows(cx, window, "program-codex"));
+    assert!(
+        !shows(cx, window, "program-version-codex"),
+        "no version is drawn before the probe lands, and none when it finds none"
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_focused_search_has_the_focus_ring_and_an_idle_field_the_line_border(
     cx: &mut TestAppContext,
 ) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex"]);
     start_in_plain_folder(cx, window, data.path());
-    let (ring, input) = cx.update(|cx| {
+    let (ring, line) = cx.update(|cx| {
         use gpui_kit::component::ActiveTheme as _;
-        (cx.theme().ring, cx.theme().input)
+        (cx.theme().ring, cx.theme().border)
     });
     search(cx, window, &kagan, "");
     assert_eq!(focused_of(cx, window, "program-search"), Some(true));
@@ -1456,7 +1530,7 @@ fn the_focused_search_has_the_focus_border_and_an_idle_field_the_input_border(
     .unwrap();
     cx.run_until_parked();
     assert_eq!(focused_of(cx, window, "program-search"), Some(false));
-    assert_eq!(painted_border(cx, window, "program-search"), Some(input));
+    assert_eq!(painted_border(cx, window, "program-search"), Some(line));
 }
 
 #[cfg(unix)]

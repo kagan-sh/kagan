@@ -7,7 +7,7 @@ use gpui_kit::{
     ParentElement as _, SharedString, Styled as _, div, linear_color_stop, linear_gradient, px,
 };
 
-use crate::theme::{SpaceStep, radius_sm, row_height, space};
+use crate::theme::{SpaceStep, radius, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 
 /// The room the action's fade takes at the row's end.
@@ -66,7 +66,7 @@ impl Row {
     pub(crate) fn build(self, cx: &App) -> gpui_kit::Stateful<Div> {
         let height = row_height(cx);
         let pad = space(SpaceStep::Sm, cx);
-        let base = cx.theme().sidebar;
+        let base = crate::theme::sky(cx);
         let hover = cx.theme().list_hover;
         let fill = if self.selected {
             cx.theme().sidebar_accent
@@ -90,14 +90,26 @@ impl Row {
             .gap(px(space(SpaceStep::Sm, cx)))
             .flex()
             .items_center()
-            .rounded(px(radius_sm(cx)))
+            .rounded(px(radius(cx)))
             .bg(fill)
             .when(!self.selected, move |row| {
                 row.hover(move |line| line.bg(hover))
             })
             .focus_visible(|line| line.border_1().border_color(cx.theme().ring));
         if let Some(mark) = self.leading {
-            row = row.child(mark);
+            let ink = cx.theme().foreground;
+            let muted = cx.theme().muted_foreground;
+            row = row.child(
+                div()
+                    .flex_shrink_0()
+                    .text_color(if self.selected || self.focused {
+                        ink
+                    } else {
+                        muted
+                    })
+                    .group_hover("design-row", move |lead| lead.text_color(ink))
+                    .child(mark),
+            );
         }
         row = row.child(
             div()

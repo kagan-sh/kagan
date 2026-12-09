@@ -1,8 +1,10 @@
 pub(crate) mod section;
 
-use kg_domain::{OpError, Project, ProjectId, ProjectKind};
+use std::collections::BTreeSet;
 
-use crate::host::database::Result;
+use kg_domain::{EnvironmentStatus, OpError, Project, ProjectId, ProjectKind};
+
+use crate::host::database::{Database, Result};
 use crate::workspace::{closed, id};
 
 pub(crate) fn add_project(store: &kg_store::Store, path: &std::path::Path) -> Result<Project> {
@@ -103,6 +105,7 @@ pub(crate) async fn remove(
         .await?;
     let project = project.ok_or_else(|| crate::workspace::missing("project", &id))?;
     removable(&project, &threads)?;
+    moved_away(&database, &id, &project).await?;
     let preparing = this
         .update(cx, |workspace, _| {
             workspace.preparing_projects.contains_key(&id)
@@ -153,6 +156,7 @@ pub(crate) async fn remove_project(
         .await?;
     let project = project.ok_or_else(|| crate::workspace::missing("project", &id))?;
     removable(&project, &threads)?;
+    moved_away(&database, &id, &project).await?;
     let mut found: Vec<_> = threads.iter().map(|thread| thread.id.clone()).collect();
     found.sort();
     expected.sort();
@@ -248,7 +252,7 @@ async fn remove_worktrees(
 }
 
 pub(crate) fn reorder(
-    store: &kg_store::Store,
+    store: &mut kg_store::Store,
     id: &ProjectId,
     before: Option<&ProjectId>,
 ) -> kg_store::Result<kg_domain::OpResult> {
@@ -273,6 +277,39 @@ fn removable(project: &Project, threads: &[kg_domain::Thread]) -> Result<()> {
         return Err(OpError::Invalid(format!(
             "Stop the programs in “{}” first.",
             project.name
+        )));
+    }
+    Ok(())
+}
+
+// A move leaves the thread's folder in the project that made it, so removing that project would
+// remove a folder a thread filed elsewhere still uses.
+async fn moved_away(database: &Database, id: &ProjectId, project: &Project) -> Result<()> {
+    let lookup = id.clone();
+    let elsewhere = database
+        .call(move |store| {
+            let environments: BTreeSet<_> = store
+                .environments(&lookup)?
+                .into_iter()
+                .filter(|environment| environment.status != EnvironmentStatus::Destroyed)
+                .map(|environment| environment.id)
+                .collect();
+            if environments.is_empty() {
+                return Ok(None);
+            }
+            Ok(store.all_threads()?.into_iter().find(|thread| {
+                thread.project_id != lookup
+                    && thread
+                        .environment_id
+                        .as_ref()
+                        .is_some_and(|environment| environments.contains(environment))
+            }))
+        })
+        .await?;
+    if let Some(thread) = elsewhere {
+        return Err(OpError::Invalid(format!(
+            "“{}” still uses a folder of “{}”; move it back before removing the project.",
+            thread.title, project.name
         )));
     }
     Ok(())

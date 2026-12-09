@@ -16,7 +16,7 @@ use kg_core::Workspace;
 use kg_domain::{DiffFile, DiffOp, DiffQuery, DiffScope, DiffStatus, Op, OpResult, ThreadId};
 
 use super::Kagan;
-use super::controls::{Selected, control};
+use super::controls::control;
 use crate::design::Empty;
 use crate::theme;
 use crate::ui_observe::UiObserveExt as _;
@@ -306,50 +306,29 @@ impl Kagan {
             .into_any_element()
     }
 
-    // The two segments are the Tab stops; the row reports the focus so the tree names the group.
+    // The two segments are one shared segmented choice; each is its own named stop.
     fn scope_row(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let focus = super::focus_group(window, cx, "changes-scope-focus");
-        super::controls::segments(cx)
-            .id("changes-scope")
-            .ui_observe_as(Facts {
-                role: Role::RadioGroup,
-                focus: Some(focus),
-                ..Facts::button("Diff scope")
-            })
-            .child(self.scope_button(
+        let kagan = cx.entity();
+        let mut group = crate::design::Segmented::new("changes-scope", "Diff scope");
+        for (scope, label, id) in [
+            (
                 DiffScope::Uncommitted,
                 "Uncommitted",
                 "changes-scope-uncommitted",
-                cx,
-            ))
-            .child(self.scope_button(DiffScope::Branch, "Branch", "changes-scope-branch", cx))
-            .into_any_element()
-    }
-
-    fn scope_button(
-        &self,
-        scope: DiffScope,
-        label: &'static str,
-        name: &'static str,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let active = self.changes.scope == scope;
-        let selected = if active { Selected::Yes } else { Selected::No };
-        control(
-            name,
-            Facts {
-                selected: Some(active),
-                ..Facts::button(label)
-            },
-            super::controls::segment(
-                ElementId::Name(format!("button-{name}").into()),
-                selected,
-                cx,
-            )
-            .label(label)
-            .on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope, cx))),
-        )
-        .into_any_element()
+            ),
+            (DiffScope::Branch, "Branch", "changes-scope-branch"),
+        ] {
+            let kagan = kagan.clone();
+            group = group.segment(crate::design::Segment::new(
+                id,
+                label,
+                self.changes.scope == scope,
+                move |_, _, cx| {
+                    kagan.update(cx, |this, cx| this.set_scope(scope, cx));
+                },
+            ));
+        }
+        group.render(window, cx)
     }
 
     fn changes_body(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -408,7 +387,7 @@ impl Kagan {
                     .gap_2()
                     .child(
                         div()
-                            .type_small(cx)
+                            .type_caption(cx)
                             .text_color(cx.theme().muted_foreground)
                             .child(files_label(self.changes.files.len())),
                     )

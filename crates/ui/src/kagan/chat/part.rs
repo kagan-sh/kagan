@@ -6,11 +6,12 @@ use kg_domain::{
 };
 
 mod diff;
-mod ticks;
+mod messages;
 
 use super::kind;
+use crate::design::prose;
 use diff::DiffBody;
-pub(in crate::kagan::chat) use ticks::Tick;
+pub(in crate::kagan::chat) use messages::MessageMark;
 
 // id is the seq of the first event the row came from, so it is stable across appends.
 #[derive(Clone, Debug)]
@@ -45,6 +46,9 @@ pub(super) enum RowKind {
         message_id: Option<String>,
         attachments: Vec<Attachment>,
         at: Timestamp,
+        // What the text's last block is, taken when it arrives: reading it in a frame would parse
+        // the whole message again on every frame.
+        ending: prose::Ending,
     },
     Thought(Box<ThoughtRow>),
     Work(Box<ToolRow>),
@@ -184,8 +188,9 @@ struct Stream {
 pub(super) struct Transcript {
     // Rows are shared with the renderer, so a frame never copies a body's output or a diff.
     pub(super) rows: Vec<Rc<Row>>,
-    // The person's messages, rebuilt only where a change reached them, so a frame maps these.
-    pub(super) ticks: Vec<Tick>,
+    // Every message in the transcript, rebuilt only where a change reached it, so a frame maps
+    // these instead of walking the rows.
+    pub(super) messages: Vec<MessageMark>,
     pub(super) usage: Option<(u64, u64)>,
     // The modes and options the agent offers, whole; the box's chip and its menu read this.
     pub(super) options: Vec<ThreadOption>,
@@ -208,7 +213,7 @@ pub(super) struct Transcript {
     // The plan card over the box reads the turn's latest plan; the transcript draws no row for it.
     plan: Option<(u64, Vec<PlanEntry>)>,
     #[cfg(test)]
-    pub(super) tick_builds: usize,
+    pub(super) mark_builds: usize,
 }
 
 impl Transcript {
@@ -315,20 +320,20 @@ impl Transcript {
             _ => Fold::Ignored,
         };
         if let Fold::Dirty(from) = fold {
-            self.refresh_ticks(from);
+            self.refresh_messages(from);
         }
         fold
     }
 
-    // A row change is reported from the first row it touched, so only the ticks from there on are
-    // rebuilt: a streamed chunk formats the one label it rewrote, not the transcript.
-    fn refresh_ticks(&mut self, from: usize) {
+    // A row change is reported from the first row it touched, so only the marks from there on are
+    // rebuilt: a streamed chunk retakes the one line it rewrote, not the transcript.
+    fn refresh_messages(&mut self, from: usize) {
         #[cfg(test)]
         {
-            self.tick_builds += 1;
+            self.mark_builds += 1;
         }
-        self.ticks.retain(|tick| tick.index < from);
-        self.ticks.extend(ticks::after(&self.rows, from));
+        self.messages.retain(|message| message.index < from);
+        self.messages.extend(messages::after(&self.rows, from));
     }
 
     fn push(&mut self, row: Row) -> usize {
@@ -493,9 +498,11 @@ impl Transcript {
                     RowKind::Message {
                         text: joined,
                         attachments: kept,
+                        ending,
                         ..
                     } => {
                         joined.push_str(text);
+                        *ending = prose::ending(joined);
                         if !attachments.is_empty() {
                             kept.clone_from(&attachments);
                         }
@@ -522,12 +529,19 @@ impl Transcript {
                 to: event.at,
             }))
         } else {
+            let ending = match role {
+                // A person's block sits in a bubble at most 80% of the column, so it never takes
+                // the room the chip needs at the bubble's left.
+                Role::User => prose::Ending::Words,
+                Role::Agent => prose::ending(text),
+            };
             RowKind::Message {
                 role,
                 text: text.to_owned(),
                 message_id: message_id.clone(),
                 attachments,
                 at: event.at,
+                ending,
             }
         };
         let top = self.push(Row {
@@ -617,7 +631,21 @@ impl Transcript {
             &mut Rc::make_mut(&mut self.rows[stream.top]).kind,
             stream.member,
         ) {
-            (RowKind::Message { text: joined, .. }, None) => joined.push_str(text),
+            (
+                RowKind::Message {
+                    text: joined,
+                    ending,
+                    role,
+                    ..
+                },
+                None,
+            ) => {
+                joined.push_str(text);
+                *ending = match role {
+                    Role::User => prose::Ending::Words,
+                    Role::Agent => prose::ending(joined),
+                };
+            }
             (RowKind::Turn(turn), Some(member)) => {
                 if let Some(step) = turn.members.get_mut(member)
                     && let RowKind::Thought(seen) = &mut Rc::make_mut(step).kind

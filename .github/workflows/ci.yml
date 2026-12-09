@@ -14,6 +14,10 @@ on:
         description: Tag, branch or commit to mutate the Rust lines since (empty means origin/main)
         type: string
         default: ""
+      skip_macos:
+        description: Skip the macOS jobs (a branch check that proves Linux and Windows without taking the five macOS runners)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -236,10 +240,13 @@ jobs:
           --failure-output=immediate --status-level=all
           -E 'not test(release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui)'
       - name: Browser page
-        if: matrix.shard == 1
+        if: '!cancelled() && matrix.shard == 1'
         run: |
           sudo apt-get install -y xvfb imagemagick
           sh scripts/browser.sh
+      - name: Person paths
+        if: '!cancelled() && matrix.shard == 1'
+        run: python3 scripts/person.py --binary target/debug/kg
 
   linux-arm:
     needs: scope
@@ -264,7 +271,7 @@ jobs:
 
   macos-clippy:
     needs: scope
-    if: needs.scope.outputs.skip != 'true'
+    if: needs.scope.outputs.skip != 'true' && !inputs.skip_macos
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -282,7 +289,7 @@ jobs:
 
   macos-build:
     needs: scope
-    if: needs.scope.outputs.skip != 'true'
+    if: needs.scope.outputs.skip != 'true' && !inputs.skip_macos
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -318,7 +325,7 @@ jobs:
 
   macos-tests:
     needs: [scope, macos-build]
-    if: needs.scope.outputs.skip != 'true'
+    if: needs.scope.outputs.skip != 'true' && !inputs.skip_macos
     runs-on: macos-latest
     timeout-minutes: 15
     strategy:
@@ -348,7 +355,7 @@ jobs:
           --failure-output=immediate --status-level=all
           -E 'not test(release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui)'
       - name: Browser page
-        if: matrix.shard == 1
+        if: '!cancelled() && matrix.shard == 1'
         run: sh scripts/browser.sh
 
   windows-build:
@@ -493,7 +500,7 @@ jobs:
 
   macos:
     needs: [scope, macos-clippy, macos-build, macos-tests]
-    if: always() && needs.scope.outputs.skip != 'true'
+    if: always() && needs.scope.outputs.skip != 'true' && !inputs.skip_macos
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}

@@ -2,36 +2,219 @@
 //! view paints. `theme` reads the theme file behind it and is not a second door.
 
 pub(crate) use crate::theme::{
-    FOCUS_WIDTH, SpaceScale, SpaceStep, TypeScale, disabled_ink, fixed, palette_tokens, scrim,
-    space, theme_summary, token_color,
+    FOCUS_WIDTH, SpaceScale, SpaceStep, TypeScale, disabled_ink, fixed, palette_tokens, radius,
+    scrim, sky, space, terminal_ground, theme_summary, token_color,
 };
 
+pub(crate) mod choice;
+mod diamond;
+mod field;
 mod icon_button;
-mod mark;
+pub(crate) mod keycap;
+pub(crate) mod note;
 pub(crate) mod overlay;
 mod page;
 pub(crate) mod popover;
+mod port;
 mod row;
+mod seal;
+mod segmented;
 
+pub(crate) use diamond::Diamond;
+pub(crate) use field::{
+    FORM_LABEL, Field, FieldNote, flush_body, flush_input, inline_form, search_field,
+};
+
+/// The one serif style: the display size in the bundled Instrument Serif italic. Its three product
+/// callers are the welcome title, a page-filling `Empty` title, and kagan's name in About; the
+/// gallery's Display sample demonstrates it.
+pub(crate) fn display_serif(cx: &gpui_kit::App) -> gpui_kit::Div {
+    use crate::theme::TypeScale as _;
+    use gpui_kit::Styled as _;
+    let mut line = gpui_kit::div()
+        .type_display(cx)
+        .font(crate::theme::serif_font());
+    line.text_style().font_style = Some(gpui_kit::FontStyle::Italic);
+    line
+}
 pub(crate) use icon_button::IconButton;
-pub(crate) use mark::Mark;
+pub(crate) use keycap::{Keycap, Ring, keycaps};
 pub(crate) use page::{Empty, PageClose, PageHeader};
+pub(crate) use port::scroll_port;
 pub(crate) use row::Row;
+pub(crate) use seal::{Glyph, Seal};
+pub(crate) use segmented::{Segment, Segmented};
+
+/// A control's own label at body size, so a kit button never falls back to its 14 pt `text_sm`.
+pub(crate) fn control_label(
+    text: impl Into<gpui_kit::SharedString>,
+    cx: &gpui_kit::App,
+) -> gpui_kit::Div {
+    use gpui_kit::{ParentElement as _, Styled as _};
+    gpui_kit::div()
+        .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+        .child(text.into())
+}
 
 /// A one-line row in a menu or a layer.
 pub(crate) const ROW_ONE_LINE: f32 = 28.;
 /// A row that holds a name over its description.
 pub(crate) const ROW_TWO_LINE: f32 = 44.;
+/// The powers an approval card lists before it counts the rest.
+pub(crate) const POWERS: usize = 5;
 
 /// How much of a toast's message is drawn before its word-boundary cut: 320 points less its
 /// insets and close control hold about this many bytes of body text, which is what `chat::cut`
 /// compares.
 pub(crate) const TOAST_TEXT: usize = 36;
+/// The chat's prose: one readable measure, and headings that never outrank the page title.
+///
+/// The kit's compatibility style can pin a heading's size but not its weight or the room around
+/// it, so the prose style is built here from the same theme roles that style derives.
+pub(crate) mod prose {
+    use gpui_kit::base::{TextView, TextViewStyle};
+    use gpui_kit::component::ActiveTheme as _;
+    use gpui_kit::{
+        App, ElementId, FontWeight, HighlightStyle, SharedString, StyleRefinement, Styled as _, px,
+    };
+
+    use super::{SpaceStep, space};
+    use crate::theme::{radius, type_body, type_title};
+
+    /// The widest a line of agent prose runs inside the transcript's column: about 95 characters.
+    pub(crate) const MEASURE: f32 = 640.;
+
+    /// The body's line box over its size: 20 over 13, as the design names it.
+    pub(crate) const LINE_HEIGHT: f32 = 20. / 13.;
+
+    /// What a message's last block is, as far as the room beside it goes.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) enum Ending {
+        Words,
+        /// A fenced code block or a table: a block that takes the whole column.
+        Block,
+    }
+
+    /// The last block a markdown text draws, read from the same parser the view draws with: a
+    /// fenced code block takes three backticks or three tildes, and a table is one wherever
+    /// the markdown parser reads as the row of pipes.
+    pub(crate) fn ending(text: &str) -> Ending {
+        let parsed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            markdown::to_mdast(text, &markdown::ParseOptions::gfm())
+        }));
+        match parsed {
+            Ok(Ok(root)) => match root.children().and_then(|children| children.last()) {
+                Some(markdown::mdast::Node::Code(_) | markdown::mdast::Node::Table(_)) => {
+                    Ending::Block
+                }
+                _ => Ending::Words,
+            },
+            _ => Ending::Words,
+        }
+    }
+
+    /// What the fenced blocks in the prose take: the transcript's own column, or the box they
+    /// sit in, as inside a person's bubble.
+    #[derive(Clone, Copy)]
+    pub(crate) enum Blocks {
+        Column(f32),
+        Box,
+    }
+
+    pub(crate) fn view(
+        id: impl Into<ElementId>,
+        text: impl Into<SharedString>,
+        order: u64,
+        blocks: Blocks,
+        cx: &App,
+    ) -> TextView {
+        TextView::markdown(id, text)
+            .style(style(blocks, cx))
+            .selection_order(order)
+    }
+
+    pub(crate) fn style(blocks: Blocks, cx: &App) -> TextViewStyle {
+        let theme = cx.theme();
+        let title = type_title(cx);
+        let body = type_body(cx);
+        let above = space(SpaceStep::Lg, cx);
+        let below = space(SpaceStep::Sm, cx);
+        let radius = radius(cx);
+        let corners = StyleRefinement::default().rounded(px(radius));
+        let block = match blocks {
+            Blocks::Column(width) => corners.clone().w(px(width)),
+            Blocks::Box => corners.clone(),
+        };
+        TextViewStyle::default()
+            .with_foreground(theme.foreground)
+            .with_muted_foreground(theme.muted_foreground)
+            .with_link(theme.link)
+            .with_link_hover(theme.link_hover)
+            .with_selection(theme.selection)
+            .with_code_background(theme.muted)
+            .with_border(theme.border)
+            .with_heading(move |level| {
+                let (size, weight) = match level {
+                    1 | 2 => (title, FontWeight::SEMIBOLD),
+                    3 => (body, FontWeight::SEMIBOLD),
+                    _ => (body, FontWeight::MEDIUM),
+                };
+                StyleRefinement::default()
+                    .text_size(px(size))
+                    .font_weight(weight)
+                    .pt(px(above))
+                    .pb(px(below))
+            })
+            .with_code_block(block)
+            .with_table(corners)
+            .with_table_head(
+                StyleRefinement::default()
+                    .bg(theme.table_head)
+                    .text_color(theme.table_head_foreground),
+            )
+            .with_table_row_hover(theme.table_hover)
+            .with_inline_code(HighlightStyle {
+                background_color: Some(theme.accent),
+                ..Default::default()
+            })
+            .with_dark(theme.is_dark())
+    }
+}
 
 /// The gallery page's own columns: page geometry, not a theme size.
 pub(crate) mod gallery {
-    /// A row's label column.
-    pub(crate) const LABEL: f32 = 80.;
     /// A swatch's box, and the wider column the token names need.
     pub(crate) const SWATCH: f32 = 120.;
+    /// The meridian sample's box, and the ledger sample beside it.
+    pub(crate) const MERIDIAN: f32 = 200.;
+    pub(crate) const LEDGER: f32 = 240.;
+}
+
+/// The almanac page's own columns: page geometry, not a theme size.
+pub(crate) mod almanac {
+    /// The one measure the sentence, the engraved block, the timeline and the note share.
+    pub(crate) const COLUMN: f32 = 760.;
+    /// A row of the list: two lines, the seal and the constellation.
+    pub(crate) const ROW: f32 = 44.;
+    /// A schedule's own width in the sentence: a clock, an interval, a cron expression.
+    pub(crate) const CLOCK: f32 = 64.;
+    pub(crate) const MINUTES: f32 = 48.;
+    pub(crate) const CRON: f32 = 160.;
+    /// The engraved block's least height, three lines of text.
+    pub(crate) const BODY_MIN: f32 = 72.;
+    /// The timeline's height, and where its hairline runs through the marks.
+    pub(crate) const TIMELINE: f32 = 48.;
+    pub(crate) const TIMELINE_LINE: f32 = 23.5;
+    /// The room one run's diamond takes on the timeline, so neighbouring marks never touch.
+    pub(crate) const TIMELINE_MARK: f32 = 16.;
+    /// A run's diamond in the list's constellation.
+    pub(crate) const DIAMOND: f32 = 6.;
+    /// A run's diamond on the page's timeline.
+    pub(crate) const TIMELINE_DIAMOND: f32 = 8.;
+    /// A program line typed in the sentence, and the options beside it.
+    pub(crate) const PROGRAM: f32 = 180.;
+    pub(crate) const OPTIONS: f32 = 200.;
+    /// A row's leading seal: its circle, and the agent's mark inside it.
+    pub(crate) const SEAL: f32 = 16.;
+    pub(crate) const SEAL_MARK: f32 = 12.;
 }

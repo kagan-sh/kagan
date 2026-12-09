@@ -1,77 +1,62 @@
 use super::{Kagan, renamed_from};
 use crate::kagan::changes::{counts, files_label};
-use crate::kagan::controls::Selected;
-use crate::theme::TypeScale as _;
+use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 
 use gpui_kit::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use kg_core::Workspace;
 use kg_domain::{DiffOp, DiffScope, Op, OpResult};
 
 impl Kagan {
-    // The three segments are the Tab stops; the row reports their focus as one named group.
+    // The three segments are one shared segmented choice; each segment is its own named stop.
     fn review_scope_row(
         window: &mut Window,
         review: &super::Review,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let scope_focus = crate::kagan::focus_group(window, cx, "review-scope-focus");
-        let mut scopes = super::super::controls::segments(cx);
+        let kagan = cx.entity();
+        let mut group = crate::design::Segmented::new("review-scope", "Diff scope");
         for (scope, label) in [
             (DiffScope::Uncommitted, "Uncommitted"),
             (DiffScope::Branch, "Branch"),
             (DiffScope::Commit, "Last commit"),
         ] {
-            let selected = review.scope == scope;
-            scopes = scopes.child(super::super::controls::control(
-                ElementId::Name(format!("review-scope-{label}").into()),
-                Facts {
-                    selected: Some(selected),
-                    ..Facts::button(label)
+            let kagan = kagan.clone();
+            group = group.segment(crate::design::Segment::new(
+                format!("review-scope-{label}"),
+                label,
+                review.scope == scope,
+                move |_, window, cx| {
+                    kagan.update(cx, |this, cx| {
+                        this.set_scope(scope, cx);
+                        this.focus_review(window, cx);
+                    });
                 },
-                super::super::controls::segment(
-                    ElementId::Name(format!("button-review-scope-{label}").into()),
-                    if selected {
-                        Selected::Yes
-                    } else {
-                        Selected::No
-                    },
-                    cx,
-                )
-                .label(label)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.set_scope(scope, cx);
-                    this.focus_review(window, cx);
-                })),
             ));
         }
-        scopes
-            .ui_report_as(Facts {
-                role: gpui_kit::Role::RadioGroup,
-                focus: Some(scope_focus),
-                ..Facts::button("Diff scope")
-            })
-            .into_any_element()
+        group.render(window, cx)
     }
 
     pub(super) fn review_summary(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(review) = self.screen.review() else {
             return div().into_any_element();
         };
-        let name = self
-            .shown_project(cx)
-            .and_then(|id| {
-                self.sidebar
-                    .read(cx)
-                    .project(&id)
-                    .map(|project| project.name.clone())
-            })
-            .unwrap_or_default();
+        let (directory, name) = crate::kagan::files::directory_and_name(&review.path);
+        let path = if directory.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{directory}/{name}")
+        };
+        let hint = review.renamed_from.as_ref().map_or_else(
+            || path.clone(),
+            |old| format!("{path} · renamed from {old}"),
+        );
         let added: u32 = self.changes.files.iter().map(|file| file.added).sum();
         let removed: u32 = self.changes.files.iter().map(|file| file.removed).sum();
         let count = self.changes.files.len();
@@ -81,53 +66,70 @@ impl Kagan {
             .iter()
             .filter(|file| self.is_viewed(&file.path, cx))
             .count();
+        let muted = cx.theme().muted_foreground;
         let scopes = Self::review_scope_row(window, review, cx);
-        v_flex()
+        h_flex()
+            .id("review-head")
+            .ui_container()
             .flex_none()
+            .h_11()
             .px_3()
+            .gap_3()
+            .items_center()
             .border_b_1()
             .border_color(cx.theme().border)
             .child(
                 h_flex()
-                    .h_11()
-                    .gap_3()
+                    .flex_1()
+                    .min_w_0()
                     .items_center()
+                    .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
+                    .type_body(cx)
+                    .child(div().flex_none().text_color(muted).child("Changes"))
+                    .child(div().flex_none().text_color(muted).child("/"))
                     .child(
                         div()
-                            .flex_1()
+                            .id("review-title")
+                            .ui_observe_as(Facts::button(path.clone()))
                             .min_w_0()
-                            .whitespace_nowrap()
+                            .overflow_hidden()
                             .text_ellipsis()
-                            .type_body(cx)
+                            .whitespace_nowrap()
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                            .child(name),
-                    )
-                    .child(div().flex_none().child(scopes))
-                    .child(super::actions::tool(
-                        "review-close",
-                        gpui_kit::assets::IconName::X,
-                        "Close",
-                        &review.focus,
-                        super::CloseReview,
-                        cx,
-                    )),
-            )
-            .child(
-                h_flex()
-                    .pb_2()
-                    .gap_2()
-                    .type_small(cx)
-                    .text_color(cx.theme().muted_foreground)
-                    .child(div().flex_none().child(files_label(count)))
-                    .child(counts(added, removed, cx))
-                    .child(
-                        div()
-                            .id("review-viewed-count")
-                            .ui_container()
-                            .aria_label(format!("{viewed} of {count} viewed"))
-                            .child(format!("· {viewed} of {count} viewed")),
+                            .child(name.to_owned())
+                            .tooltip(move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(hint.clone())
+                                    .build(window, cx)
+                            }),
                     ),
             )
+            .when(!self.review_narrow(), |head| {
+                head.child(
+                    h_flex()
+                        .flex_none()
+                        .gap_2()
+                        .type_caption(cx)
+                        .text_color(muted)
+                        .child(div().flex_none().child(files_label(count)))
+                        .child(counts(added, removed, cx))
+                        .child(
+                            div()
+                                .id("review-viewed-count")
+                                .ui_container()
+                                .aria_label(format!("{viewed} of {count} viewed"))
+                                .child(format!("· {viewed} of {count} viewed")),
+                        ),
+                )
+            })
+            .child(div().flex_none().child(scopes))
+            .child(super::actions::tool(
+                "review-close",
+                gpui_kit::assets::IconName::X,
+                "Close",
+                &review.focus,
+                super::CloseReview,
+                cx,
+            ))
             .into_any_element()
     }
 

@@ -109,7 +109,7 @@ pub(super) fn secret_control(
         .items_center()
         .child(
             div()
-                .type_small(cx)
+                .type_caption(cx)
                 .child(if set { "Set" } else { "Not set" }),
         )
         .child(
@@ -382,7 +382,7 @@ pub(super) fn folder_control(
     let weak = weak.clone();
     h_flex()
         .gap_2()
-        .child(div().type_small(cx).child(SharedString::from(shown)))
+        .child(div().type_caption(cx).child(SharedString::from(shown)))
         .child(control(
             format!("choose-{}/{key}", id.0),
             Facts::button("Choose…"),

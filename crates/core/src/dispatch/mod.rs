@@ -7,8 +7,8 @@ pub(crate) mod ui;
 use gpui_kit::{AsyncApp, WeakEntity};
 use kg_domain::{
     AutomationOp, EnvOp, EnvironmentOp, KeymapOp, NotifyOp, Op, OpError, OpResult, PluginKeymap,
-    PreferenceOp, ProgramOp, ProjectOp, SettingsOp, Sidebar, TerminalOp, ThemeOp, ThreadOp,
-    order_sidebar_projects,
+    PreferenceOp, ProgramOp, ProjectOp, SettingsOp, Sidebar, SurfaceOp, TerminalOp, ThemeOp,
+    ThreadOp, order_sidebar_projects,
 };
 
 use crate::host::database::{Database, Result};
@@ -106,7 +106,7 @@ pub(crate) async fn execute(
         Op::Instructions(op) => crate::instructions::run(this, op, cx).await,
         Op::Ui(op) => crate::dispatch::ui::drive(this, crate::UiJob::Op(op), cx).await,
         Op::Browser(op) => crate::dispatch::ui::drive(this, crate::UiJob::Browser(op), cx).await,
-        Op::Surface(op) => crate::dispatch::ui::drive(this, crate::UiJob::Surface(op), cx).await,
+        Op::Surface(op) => surface(this, op, cx).await,
         Op::Diff(op) => {
             let cache = this
                 .update(cx, |workspace, _| workspace.diffs.clone())
@@ -126,6 +126,25 @@ pub(crate) async fn execute(
         }
         Op::Plugin(op) => forward(this, PluginRequest::Plugin(op, requester), cx).await,
     }
+}
+
+// A preview draws and drives a plugin's page; no other window does, so every page verb is
+// refused here before it reaches the window (decision 133's page keeps its own powers).
+async fn surface(
+    this: &WeakEntity<Workspace>,
+    op: SurfaceOp,
+    cx: &mut AsyncApp,
+) -> Result<OpResult> {
+    if op.act().is_some()
+        && !this
+            .update(cx, |workspace, _| workspace.is_preview())
+            .map_err(closed)?
+    {
+        return Err(OpError::Invalid(
+            "drive a web panel in `kg plugin preview`".into(),
+        ));
+    }
+    crate::dispatch::ui::drive(this, crate::UiJob::Surface(op), cx).await
 }
 
 async fn project_op(
@@ -222,6 +241,7 @@ fn thread_serialized(op: &ThreadOp) -> bool {
         | ThreadOp::SetPinned { .. }
         | ThreadOp::Notify { .. }
         | ThreadOp::Rename { .. }
+        | ThreadOp::Move { .. }
         | ThreadOp::MarkRead { .. }
         | ThreadOp::SetMetadata { .. }
         | ThreadOp::StartAgain { .. }
@@ -239,6 +259,7 @@ fn thread_serialized(op: &ThreadOp) -> bool {
         | ThreadOp::Queue { .. }
         | ThreadOp::Report { .. }
         | ThreadOp::Delete { .. }
+        | ThreadOp::DeleteArchived
         | ThreadOp::Get { .. }
         | ThreadOp::List { .. }
         | ThreadOp::Metadata { .. }

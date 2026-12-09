@@ -1,12 +1,12 @@
-use crate::theme::{SpaceStep, TypeScale as _, radius_md, space};
+use crate::theme::{SpaceStep, TypeScale as _, radius, space};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{IconName, Selectable as _, Sizable as _, h_flex};
+use gpui_kit::component::{IconName, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, Styled as _,
-    Subscription, Task, Window, actions, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, SurfaceOp, TerminalOp, ThreadId, ThreadOp, WindowOp};
@@ -202,7 +202,8 @@ impl Kagan {
     }
 
     pub(super) fn right_holds_focus(&self, window: &Window, cx: &App) -> bool {
-        self.right.add_focus.is_focused(window)
+        self.right.overflow_focus.is_focused(window)
+            || self.right.close_focus.is_focused(window)
             || self.right.header_holds_focus(window, cx)
             || self.browser.holds_focus(window, cx)
             || self
@@ -460,9 +461,49 @@ pub(super) type CloseTab = (
     Box<dyn Fn(&mut Kagan, &mut Window, &mut Context<Kagan>)>,
 );
 
+/// A tab's words, and the count a waiting tab carries beside them.
+#[derive(Clone)]
+pub(super) struct TabLabel {
+    title: SharedString,
+    count: Option<usize>,
+}
+
+impl TabLabel {
+    pub(super) fn counted(title: impl Into<SharedString>, count: usize) -> Self {
+        Self {
+            title: title.into(),
+            count: Some(count),
+        }
+    }
+}
+
+impl From<SharedString> for TabLabel {
+    fn from(title: SharedString) -> Self {
+        Self { title, count: None }
+    }
+}
+
+impl From<&str> for TabLabel {
+    fn from(title: &str) -> Self {
+        Self {
+            title: title.into(),
+            count: None,
+        }
+    }
+}
+
+impl From<String> for TabLabel {
+    fn from(title: String) -> Self {
+        Self {
+            title: title.into(),
+            count: None,
+        }
+    }
+}
+
 pub(super) fn tab(
     id: impl Into<SharedString>,
-    label: SharedString,
+    label: impl Into<TabLabel>,
     selected: bool,
     on_select: impl Fn(&mut Kagan, &mut Window, &mut Context<Kagan>) + Clone + 'static,
     close: Option<CloseTab>,
@@ -470,16 +511,51 @@ pub(super) fn tab(
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
     let id: SharedString = id.into();
+    let TabLabel { title, count } = label.into();
     let select = on_select.clone();
-    let button = Button::new(SharedString::from(format!("{id}-button")))
-        .small()
-        .ghost()
-        .selected(selected)
-        .label(label.clone())
-        .when(focus.is_some(), |button| button.tab_stop(false))
+    let (ink, muted) = (cx.theme().foreground, cx.theme().muted_foreground);
+    let hover = cx.theme().list_hover;
+    let needs = crate::theme::Tone::Needs.color(cx);
+    let mono = cx.theme().mono_font_family.clone();
+    let name: SharedString = match count {
+        Some(count) => format!("{title}, {count} waiting").into(),
+        None => title.clone(),
+    };
+    let face = h_flex()
+        .id(SharedString::from(format!("{id}-face")))
+        .ui_container()
+        .items_center()
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .h(px(crate::theme::row_height(cx)))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .rounded(px(radius(cx)))
+        .when(selected, |face| face.bg(cx.theme().secondary))
+        .when(!selected, move |face| {
+            face.hover(move |face| face.bg(hover))
+        })
+        .child(
+            div()
+                .type_body(cx)
+                .font_weight(if selected {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(if selected { ink } else { muted })
+                .child(title.clone()),
+        )
+        .children(count.map(|count| {
+            div()
+                .id(SharedString::from(format!("{id}-count")))
+                .ui_observe_as(Facts::label("Waiting", count.to_string()))
+                .type_caption(cx)
+                .font_family(mono.clone())
+                .text_color(needs)
+                .child(count.to_string())
+        }))
         .on_click(cx.listener(move |this, _, window, cx| on_select(this, window, cx)));
     let close = close.map(|(close_id, close)| {
-        let name = format!("Close {label}");
+        let name = format!("Close {title}");
         control(
             close_id.clone(),
             Facts::button(name.clone()),
@@ -487,6 +563,7 @@ pub(super) fn tab(
                 .xsmall()
                 .ghost()
                 .icon(IconName::Close)
+                .tooltip(format!("Close {title}"))
                 .accessibility_label(name)
                 .on_click(cx.listener(move |this, _, window, cx| close(this, window, cx))),
         )
@@ -494,17 +571,17 @@ pub(super) fn tab(
     let tab = h_flex()
         .flex_none()
         .items_center()
-        .rounded(px(radius_md(cx)))
-        .type_small(cx)
+        .rounded(px(radius(cx)))
+        .type_caption(cx)
         .child(control(
             id,
             Facts {
                 role: Role::Tab,
                 selected: Some(selected),
                 focus: focus.clone(),
-                ..Facts::button(label)
+                ..Facts::button(name)
             },
-            button,
+            face,
         ))
         .children(close);
     match focus {
@@ -513,7 +590,7 @@ pub(super) fn tab(
             .track_focus(&focus)
             .tab_stop(true)
             .key_context("PanelHeader")
-            .focus(|tab| tab.border_1().border_color(cx.theme().ring))
+            .focus_visible(|tab| tab.border_1().border_color(cx.theme().ring))
             .on_action(
                 cx.listener(move |this, _: &ActivatePanelHeader, window, cx| {
                     select(this, window, cx);

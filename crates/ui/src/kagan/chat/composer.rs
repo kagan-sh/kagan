@@ -5,6 +5,7 @@ use gpui_kit::component::input::Textarea;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable as _, Icon, Placement, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Focusable as _, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _,
@@ -12,13 +13,15 @@ use gpui_kit::{
 };
 use kg_core::Workspace;
 use kg_domain::{Op, PendingInteraction, ThreadOp, ThreadStatus};
+use std::path::PathBuf;
 
 use super::ChatView;
 use super::card;
 use super::embed;
+use crate::design::note::ComposerNote;
 use crate::kagan::SaveDiagnostics;
 use crate::kagan::controls::{control, dispatch, menu_item, reported};
-use crate::theme::TypeScale as _;
+use crate::theme::{SpaceScale as _, TypeScale as _};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -58,7 +61,9 @@ impl ChatView {
                 return;
             };
             _ = this.update(cx, |this, cx| {
-                this.notice = Some(format!("Could not change {name} to {picked}: {error}").into());
+                this.notice = Some(ComposerNote::failed(format!(
+                    "Could not change {name} to {picked}: {error}"
+                )));
                 cx.notify();
             });
         })
@@ -159,6 +164,7 @@ pub(super) fn composer(
     let queued = super::queue::rows(view, cx);
     let asked = view.asked(cx);
     let question = view.question(cx);
+    let revealed = controls_revealed(view, window, cx);
     // The popover belongs to the control it covers: the model card and the mode card go when
     // that control goes, and a question's card takes the box, so every menu over it goes too.
     // The draft takes the keyboard back unless the question's card owns it.
@@ -185,9 +191,17 @@ pub(super) fn composer(
             view.asking = true;
             // One panel at a time: the question closes the lists over the box.
             view.picker = None;
-            crate::kagan::ask_card::card(&asked, &draft, collapsed, &view.kagan, window, cx)
+            crate::kagan::ask_card::card(
+                &asked,
+                &draft,
+                collapsed,
+                &view.kagan,
+                crate::kagan::ask_card::Place::Dock,
+                window,
+                cx,
+            )
         }
-        _ => boxed(view, &shown, &hint, window, cx),
+        _ => boxed(view, &shown, &hint, revealed, window, cx),
     };
     let picker = super::picker::card(view, &cx.weak_entity(), cx);
     // The box reads its column at paint. A restored draft or a sidebar that moved rewraps the
@@ -238,28 +252,25 @@ fn asked_card(
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     if total > 1 {
-        asked.title = format!("{} · 1 of {total}", asked.title);
+        asked.title = format!("{} · {} more waiting", asked.title, total - 1);
     }
-    let (title, worktree) = view.approval_detail(&asked.id, cx);
+    let (title, runs_in) = view.approval_detail(&asked.id, cx);
     card::approval_card(
         &asked,
         title.as_deref(),
-        worktree,
+        runs_in,
         &cx.weak_entity(),
         window,
         cx,
     )
 }
 
-// The box is one unit: the text, files, hint, stop line, notice and bar draw in one place.
-#[expect(
-    clippy::too_many_lines,
-    reason = "the box draws its text, files, hint, stop line, notice and bar together"
-)]
+// The box is one unit: the text, files, note and bar draw in one place.
 fn boxed(
     view: &mut ChatView,
     shown: &Shown,
     hint: &str,
+    revealed: bool,
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
@@ -268,7 +279,7 @@ fn boxed(
     } else {
         cx.theme().input
     };
-    // An empty stopped box says how it ended in its placeholder, under its own words. The line
+    // An empty stopped box says how it ended in its placeholder, under its own words. The note
     // shows only when a draft hides that placeholder.
     let empty = view.prompt.read(cx).value().trim().is_empty();
     let stopped = (!shown.turn.running() && !empty).then(|| {
@@ -278,16 +289,20 @@ fn boxed(
             end_line(view, cx)
         }
     });
-    let notice = view
+    // One note: a real failure or a hint the person just earned, else the line saying what the
+    // box needs before it can send, else the picked command's hint.
+    let note = view
         .notice
         .clone()
-        .or_else(|| view.page_problem().map(Into::into));
-    // A picked command's hint, one muted line under the draft that leads with it.
-    let command_hint = view
-        .command_hint(&view.prompt.read(cx).value())
-        .map(str::to_owned);
+        .or_else(|| view.page_problem().map(ComposerNote::failed))
+        .or_else(|| stopped.map(ComposerNote::needs))
+        .or_else(|| {
+            view.command_hint(&view.prompt.read(cx).value())
+                .map(ComposerNote::hint)
+        });
     v_flex()
         .id("chat-box")
+        .group("chat-box")
         .ui_container()
         .w_full()
         .px_3()
@@ -340,50 +355,16 @@ fn boxed(
         )
         .child(area(view, !shown.turn.running(), hint, cx))
         .children(super::attach::row(view, window, cx))
-        .children(command_hint.map(|line| {
-            let tip = line.clone();
-            div()
-                .id("chat-command-hint")
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                .px_2()
-                .py_1()
-                .w_full()
-                .min_w_0()
-                .text_ellipsis()
-                .type_small(cx)
-                .text_color(cx.theme().muted_foreground)
-                .ui_observe_as(Facts::label("Hint", line.clone()))
-                .child(line)
+        .children(note.map(|note| {
+            let facts = crate::ui_registry::Facts::label(note.tone().word(), note.text());
+            control(
+                "chat-note",
+                facts,
+                crate::design::note::line("chat-note-line", &note, cx),
+            )
+            .into_any_element()
         }))
-        .children(stopped.map(|line| {
-            div()
-                .id("chat-stopped")
-                .px_2()
-                .py_1()
-                .w_full()
-                .min_w_0()
-                .text_ellipsis()
-                .type_small(cx)
-                .text_color(cx.theme().muted_foreground)
-                .ui_observe_as(Facts::label("Stopped", line.clone()))
-                .child(line)
-        }))
-        .children(notice.map(|notice| {
-            let tip = notice.clone();
-            div()
-                .id("chat-notice")
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                .ui_observe_as(Facts::label("Notice", notice.clone()))
-                .px_2()
-                .py_1()
-                .w_full()
-                .min_w_0()
-                .text_ellipsis()
-                .type_small(cx)
-                .text_color(cx.theme().danger)
-                .child(notice)
-        }))
-        .child(toolbar(view, shown, window, cx))
+        .child(toolbar(view, shown, revealed, window, cx))
         .into_any_element()
 }
 
@@ -425,6 +406,7 @@ fn area(
 fn toolbar(
     view: &mut ChatView,
     shown: &Shown,
+    revealed: bool,
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
@@ -434,17 +416,43 @@ fn toolbar(
         more(view, cx)
     };
     let action = action(view, shown, window, cx);
+    let controls_focus = view.controls_focus.clone();
     h_flex()
         .items_center()
         .gap_2()
         .min_w_0()
-        .children(super::attach::plus(view, shown, window, cx))
-        .children(super::mode::controls(view, shown, window, cx))
-        .children(crate::kagan::header::prompt(window, cx))
-        .children(menu)
+        .child(
+            div()
+                .id("chat-controls")
+                .track_focus(&controls_focus)
+                .flex()
+                .items_center()
+                .gap_sm(cx)
+                .min_w_0()
+                .when(!revealed, |row| row.opacity(0.))
+                .group_hover("chat-box", |row| row.opacity(1.))
+                .children(super::attach::plus(view, shown, window, cx))
+                .children(super::mode::controls(view, shown, window, cx))
+                .children(crate::kagan::header::prompt(window, cx))
+                .children(menu)
+                .ui_observe_as(Facts {
+                    role: Role::Group,
+                    value: Some(if revealed { "shown" } else { "hidden" }.into()),
+                    ..Facts::button("Composer controls")
+                }),
+        )
         .child(div().flex_1())
         .children(action)
         .into_any_element()
+}
+
+// Attach, mode and model wait for the pointer or for focus inside the box; Send never does.
+fn controls_revealed(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView>) -> bool {
+    if view.picker.is_some() || view.composer_menu.is_some() || view.option_menu.is_some() {
+        return true;
+    }
+    view.prompt.read(cx).focus_handle(cx).is_focused(window)
+        || view.controls_focus.contains_focused(window, cx)
 }
 
 fn more(view: &ChatView, cx: &App) -> Option<AnyElement> {
@@ -609,16 +617,16 @@ fn send(
         .loading(view.sending.is_some())
         .disabled(!shown.ready)
         .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
-    // Ready, the round button takes the primary fill; with nothing to send it keeps a ring in the
-    // muted ink, because the box is `raised` and a filled quiet Send would be the box itself.
+    // Ready, the round button takes the theme's action; with nothing to send it keeps a 1-point
+    // `line` ring and its arrow in the disabled ink, so the quiet disc never reads as the box.
     let button = if shown.ready {
         button.primary()
     } else {
         button
             .ghost()
             .border_1()
-            .border_color(cx.theme().muted_foreground)
-            .text_color(cx.theme().muted_foreground)
+            .border_color(cx.theme().border)
+            .text_color(crate::theme::disabled_ink(cx))
     };
     reported(
         "chat-send",
@@ -636,6 +644,24 @@ fn send(
 }
 
 impl ChatView {
+    // The folder the run works in, so a row names a file from it rather than by its whole path.
+    pub(super) fn folder(&self, cx: &App) -> Option<PathBuf> {
+        let workspace = Workspace::global(cx);
+        let workspace = workspace.read(cx);
+        let thread = workspace.thread(&self.thread)?;
+        let record = thread.read(cx).record();
+        let path = match record.environment_id.as_ref() {
+            Some(id) => workspace.environment(id)?.read(cx).record().path.clone(),
+            None => workspace
+                .project(&record.project_id)?
+                .read(cx)
+                .record()
+                .path
+                .clone(),
+        };
+        Some(path)
+    }
+
     // Where the run writes, and the branch a worktree names: a personal thread has a folder only.
     fn place(&self, cx: &App) -> Option<(SharedString, Option<SharedString>)> {
         let workspace = Workspace::global(cx);
@@ -702,7 +728,7 @@ fn context_row(view: &ChatView, cx: &App) -> Option<AnyElement> {
             .items_center()
             .gap_2()
             .px_1()
-            .type_small(cx)
+            .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
             .children(branch.map(|branch| {
                 h_flex()

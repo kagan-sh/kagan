@@ -22,6 +22,8 @@ const CLOSE_TIP: &str = "Close  Esc";
 pub(crate) struct PageHeader {
     id: &'static str,
     title: &'static str,
+    crumb: Option<AnyElement>,
+    title_element: Option<AnyElement>,
     subtitle: Option<SharedString>,
     actions: Option<AnyElement>,
     close: Option<PageClose>,
@@ -146,10 +148,24 @@ impl PageHeader {
         Self {
             id,
             title,
+            crumb: None,
+            title_element: None,
             subtitle: None,
             actions: None,
             close: None,
         }
+    }
+
+    /// A quiet line above the title, such as `Automations / project`.
+    pub(crate) fn crumb(mut self, crumb: impl IntoElement) -> Self {
+        self.crumb = Some(crumb.into_any_element());
+        self
+    }
+
+    /// The title drawn as something a person edits, in place of the title's words.
+    pub(crate) fn title_element(mut self, title: impl IntoElement) -> Self {
+        self.title_element = Some(title.into_any_element());
+        self
     }
 
     pub(crate) fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
@@ -175,25 +191,30 @@ impl RenderOnce for PageHeader {
         let PageHeader {
             id,
             title,
+            crumb,
+            title_element,
             subtitle,
             actions,
             close,
         } = self;
         let close = close.map(PageClose::element);
+        let title = title_element.unwrap_or_else(|| {
+            div()
+                .id(id)
+                .ui_container()
+                .aria_label(title)
+                .type_title(cx)
+                .font_semibold()
+                .child(title)
+                .into_any_element()
+        });
         let text = v_flex()
             .flex_1()
             .min_w_0()
-            .child(
-                div()
-                    .id(id)
-                    .ui_container()
-                    .aria_label(title)
-                    .type_title(cx)
-                    .font_semibold()
-                    .child(title),
-            )
+            .children(crumb)
+            .child(title)
             .when_some(subtitle, |column, subtitle| {
-                column.child(div().type_small(cx).text_color(muted).child(subtitle))
+                column.child(div().type_caption(cx).text_color(muted).child(subtitle))
             });
         h_flex()
             .id(ElementId::Name(format!("{id}-row").into()))
@@ -221,6 +242,7 @@ pub(crate) struct Empty {
     line: &'static str,
     mark: IconName,
     action: Option<AnyElement>,
+    page: bool,
 }
 
 impl Empty {
@@ -236,7 +258,15 @@ impl Empty {
             line,
             mark,
             action: None,
+            page: false,
         }
+    }
+
+    /// The empty state fills a page of its own, so its title is the serif display moment. A caller
+    /// inside a column leaves it off and keeps the body semibold.
+    pub(crate) fn page(mut self) -> Self {
+        self.page = true;
+        self
     }
 
     pub(crate) fn action(mut self, action: impl IntoElement) -> Self {
@@ -260,19 +290,25 @@ impl RenderOnce for Empty {
                     .size(px(fixed::EMPTY_MARK))
                     .text_color(muted),
             )
-            .child(
+            .child(if self.page {
+                crate::design::display_serif(cx)
+                    .text_center()
+                    .child(self.title)
+                    .into_any_element()
+            } else {
                 div()
                     .type_body(cx)
                     .font_semibold()
                     .text_center()
-                    .child(self.title),
-            )
+                    .child(self.title)
+                    .into_any_element()
+            })
             .child(
                 div()
                     .id(ElementId::Name(format!("{}-line", self.id).into()))
                     .ui_container()
                     .aria_label(self.line)
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(muted)
                     .text_center()
                     .max_w(px(fixed::EMPTY_LINE))

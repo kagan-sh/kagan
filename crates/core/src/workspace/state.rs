@@ -45,6 +45,11 @@ impl Workspace {
             .map(|thread| thread.read(cx).record().clone())
             .collect()
     }
+    /// Whether the archived delete is removing threads and shrinking the file.
+    #[must_use]
+    pub fn freeing_space(&self) -> bool {
+        self.freeing_space
+    }
     #[must_use]
     pub fn environment(&self, id: &EnvironmentId) -> Option<&Entity<Environment>> {
         self.environments.get(id)
@@ -181,6 +186,12 @@ impl Workspace {
             })
             .await?;
         this.update(cx, |workspace, cx| {
+            // A thread's own clock is its log's, so a watcher reading `updatedAt` sees a stall.
+            if let Some(thread) = workspace.threads.get(&thread_id) {
+                thread.update(cx, |thread, _| {
+                    thread.record.updated_at = thread.record.updated_at.max(at);
+                });
+            }
             let mut newest = Vec::new();
             let mut run = None;
             for event in &events {

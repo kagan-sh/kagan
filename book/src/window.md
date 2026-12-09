@@ -30,7 +30,7 @@ kagan forgets a removed project and its threads. Your folder stays. You cannot r
 | Dash | The program ended |
 | Pin | You pinned the thread |
 
-**Archived** at the bottom lists archived threads. **Restore** brings one back. Its program stays stopped.
+**Archived** at the bottom lists archived threads. **Restore** brings one back. Its program stays stopped. **Delete archived…** deletes every archived thread and its history after one question that names them, how much history goes, and any personal folder it would destroy; while it runs the page says **Freeing space…**, and it shrinks the database file when there is room for it.
 
 ## Rail
 
@@ -42,16 +42,16 @@ To take a plugin's icons off the rail, right-click one and choose **Hide from ra
 
 ## Activity strip
 
-One line at the bottom of the window, under the sidebars and the center. It is closed by default.
+The strip lives at the foot of the thread list. It is quiet at rest: no line above the list's icon row.
 
-- **Quiet** means no program is busy with a reply. **1 agent working** means one thread is. **2 agents working** means two.
-- **2 needs you** means other threads want you. Click it, or press Shift+Cmd+J, to open the next one, and Shift+Cmd+K for the previous one. Both cycle through every thread that needs you, the one you are viewing included; the count leaves out the thread you are viewing.
+- **1 working** means one thread's program is busy with a reply; **2 working** means two. Click the line, or press Shift+Cmd+Y, to open the log.
+- **2 needs you** is the banner at the top of the list: other threads want you. Click it, or press Shift+Cmd+J, to open the next one, and Shift+Cmd+K for the previous one. Both cycle through every thread that needs you, the one you are viewing included; the count leaves out the thread you are viewing.
 - **Update available** means a check found a newer kagan. **Not now** in the Update menu hides it here too.
-- **Installing /home/me/plugins/kagan-tools** or **Installing git:github.com/acme/tools@main** means a plugin install is running. The words are the source.
+- **Waiting to install kagan-tools** means a plugin install is running. The name is the plugin's folder, never a raw path.
 
-Press the Activity log button at the right of the line, or click it, to see the last seven things: turns started and ended, other threads that need you, updates, and plugin installs. A new row is added at the bottom. Press the button again, or press Escape while focus is on it, to close it. The button is also Cmd+Shift+Y.
+Press the working line, or press Shift+Cmd+Y, to open a card above the foot with what happened, newest first: a mark, the thread, what it did, and how long ago. A row says **Finished**, **Stopped**, **Needs you**, **Failed: exit 1** or **Installed** with the plugin's name; a turn starting is never a row. Eight rows show, then the card scrolls. Press Enter on a row to open that thread, **Clear** to empty the list, and Escape, or the key again, to close it and give the keyboard back where it was. The card shows only while a program works, because the working line is its door.
 
-A plugin may add one short piece of plain text at the right, such as a usage figure. It shows the plugin's own label first, then the text, in a color for quiet, busy, needs you, or failed. You cannot click these, unless the plugin names a command for the line; then the line is a button that runs it. Hovering shows the plugin's tooltip when it sets one. At most four show, and only while the window is at least 720 px wide. Turn **Plugin status** off in Settings → Installed → Activity to hide them all, or turn one plugin off in Installed.
+A plugin may add one short piece of plain text after the working line, such as a usage figure. It shows the plugin's own label first, then the text, in a color for quiet, busy, needs you, or failed. You cannot click these, unless the plugin names a command for the line; then the line is a button that runs it. Hovering shows the plugin's tooltip when it sets one. At most four show, and only while the window is at least 720 px wide. Turn **Plugin status** off in Settings → Installed → Activity to hide them all, or turn one plugin off in Installed.
 
 The list stays in memory and is gone when kagan quits. A question or a finished turn never takes your keyboard. Plugins cannot draw panels in the strip.
 
@@ -59,7 +59,7 @@ The list stays in memory and is gone when kagan quits. A question or a finished 
 
 The center is the selected thread's terminal: scrollback, mouse, copy, and paste.
 
-The header menu has **Pin**, **Archive**, **Rename…**, **Copy thread ID**, and **Save diagnostics**. A plugin can put a command button on that title bar with `"header": true`. When the program ends, the line under the terminal says why and shows **Start again**. Start again picks up a Claude Code or Codex conversation where you left it, when kagan can find it.
+The header menu has **Pin**, **Archive**, **Rename…**, **Copy thread ID**, and **Save diagnostics**. A plugin can put a command button on that title bar with `"header": true`. When the program ends, the line under the terminal says why, in full, and shows **Start again**; the `…` beside it holds **Save diagnostics** after a failure. Start again picks up a Claude Code or Codex conversation where you left it, when kagan can find it.
 
 A program can rename its thread once. A title you set stays.
 
@@ -109,11 +109,11 @@ Type to filter. Each row shows its key. Enter runs the selected command. A comma
 
 **Search threads…** (Cmd+Shift+F) finds threads by title and terminal text. Enter opens the thread at the matching line. After an archived thread's 10 seconds end, search finds it only by title. `kg thread search` gives the same results.
 
-**Saved prompts** (Cmd+Shift+I) lists stored text the person can send. The field searches the title and the body. Cmd+D stars the selected row and Cmd+Alt+Backspace deletes it (off macOS, press Ctrl+Shift+K and then D or Backspace). Enter sends its body into the shown thread and presses Enter. **New saved prompt** (Cmd+Alt+N, or Ctrl+Shift+K then N off macOS) writes one in the same list; Cmd+Alt+S (Ctrl+Shift+K then S off macOS) saves it and Escape drops it. `kg saved-prompt` does the same.
+**Saved prompts** (Cmd+Shift+I) lists stored text the person can send. The field searches the title and the body. Cmd+D stars the selected row and Cmd+Alt+Backspace deletes it (off macOS, press Ctrl+Shift+K and then D or Backspace). Enter sends its body to the shown thread: a terminal gets it typed and submitted, a chat gets it as a prompt. **New saved prompt** (Cmd+Alt+N, or Ctrl+Shift+K then N off macOS) writes one in the same list; Cmd+Alt+S (Ctrl+Shift+K then S off macOS) saves it and Escape drops it. `kg saved-prompt` does the same.
 
 ## Settings
 
-Press Cmd+, or click the gear at the bottom of the rail. Settings has Appearance, Agents, Updates, Keyboard, and Plugins. Updates shows the version, **Check now**, what the last check found, and **Check automatically**, which is off until you turn it on. Escape or **Close** leaves Settings.
+Press Cmd+, or click the gear at the bottom of the rail. Settings has Appearance, Agents, Updates, Keyboard, and Plugins. **Archived** holds **Delete archived threads after 30 days**: turn it on and set the days, and kagan deletes a thread archived longer than that with its history. A thread in a personal folder stays archived, because deleting it would remove the folder. Updates shows the version, **Check now**, what the last check found, and **Check automatically**, which is off until you turn it on. Escape or **Close** leaves Settings.
 
 ## Quit
 

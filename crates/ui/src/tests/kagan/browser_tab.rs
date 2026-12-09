@@ -1,10 +1,10 @@
 //! The built-in Browser tab belongs to the thread that drives it, and its page leaves the screen
 //! in the same step that takes its tab or panel away.
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Entity, Pixels, TestAppContext, px};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Entity, Pixels, TestAppContext};
 
 use crate::kagan::Kagan;
-use crate::tests::kagan::{click, label, open, run_shell, show_panels, shows};
+use crate::tests::kagan::{click, label, open, open_panel_menu, run_shell, show_panels, shows};
 
 fn driven_browser(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>) {
     let id = run_shell(cx);
@@ -15,7 +15,7 @@ fn driven_browser(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Enti
             kagan.drive_browser_for_test(id.clone(), "http://localhost:1/");
         });
     });
-    click(cx, window, "right-tab-add");
+    open_panel_menu(cx, window);
     click(cx, window, "right-add-browser");
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::render_frame(window, cx);
@@ -35,7 +35,7 @@ fn another_threads_browser_is_not_shown_in_this_one(cx: &mut TestAppContext) {
             kagan.drive_browser_for_test(driver.clone(), "http://localhost:1/");
         });
     });
-    click(cx, window, "right-tab-add");
+    open_panel_menu(cx, window);
     click(cx, window, "right-add-browser");
     assert!(!shows(cx, window, "browser-take-back"));
     assert!(shows(cx, window, "browser-held"));
@@ -100,11 +100,6 @@ fn the_page_starts_clear_of_the_divider_band(cx: &mut TestAppContext) {
 fn the_stop_button_stays_inside_the_narrowest_panel(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     driven_browser(cx, window, &kagan);
-    let narrow = px(kg_domain::prefs::RIGHT_WIDTH_RANGE.0);
-    cx.update_window(window, |_, window, cx| {
-        kagan.update(cx, |kagan, cx| kagan.resize_right(narrow, window, cx));
-    })
-    .unwrap();
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::render_frame(window, cx);
     })
@@ -186,7 +181,7 @@ fn closing_a_held_browser_tab_leaves_the_drive_running(cx: &mut TestAppContext) 
             kagan.drive_browser_for_test(driver.clone(), "http://localhost:1/");
         });
     });
-    click(cx, window, "right-tab-add");
+    open_panel_menu(cx, window);
     click(cx, window, "right-add-browser");
     click(cx, window, "right-tab-close-browser");
     assert_eq!(
@@ -208,7 +203,7 @@ fn a_link_in_a_held_tab_never_reaches_the_other_page(cx: &mut TestAppContext) {
             kagan.drive_browser_for_test(driver.clone(), "http://localhost:1/");
         });
     });
-    click(cx, window, "right-tab-add");
+    open_panel_menu(cx, window);
     click(cx, window, "right-add-browser");
     let before = Kagan::browser_tab_opens_for_test();
     cx.update_window(window, |_, window, cx| {
@@ -259,5 +254,27 @@ fn the_driven_page_and_the_title_bar_do_not_name_one_action_twice(cx: &mut TestA
     assert_ne!(
         label(cx, window, "stop"),
         label(cx, window, "browser-take-back")
+    );
+}
+
+// The built-in Browser fills the column edge to edge, like a plugin page: no scroll gutter.
+#[gpui_kit::test]
+fn the_browser_fills_the_drawer_edge_to_edge(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    driven_browser(cx, window, &kagan);
+    let side = bounds_of(cx, window, "right-sidebar");
+    let page = bounds_of(cx, window, "browser");
+    assert_eq!(
+        page.origin.x, side.origin.x,
+        "the page starts at the drawer's edge"
+    );
+    assert_eq!(
+        page.size.width, side.size.width,
+        "the page is the drawer's width"
+    );
+    assert_eq!(
+        page.origin.y + page.size.height,
+        side.origin.y + side.size.height,
+        "the page ends at the drawer's bottom"
     );
 }

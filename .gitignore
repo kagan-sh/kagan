@@ -17,3 +17,5 @@ plugins/**/jsconfig.json
 
 .desloppify/
 /scorecard.png
+
+__pycache__/

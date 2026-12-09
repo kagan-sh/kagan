@@ -30,6 +30,10 @@ pub(crate) fn review_split_choice(kagan: &Kagan) -> bool {
     kagan.layout.review.split
 }
 
+pub(crate) fn review_wrapped(kagan: &Kagan) -> bool {
+    kagan.layout.review.wrap
+}
+
 pub(crate) fn review_matched_text(kagan: &Kagan) -> Option<String> {
     let review = kagan.screen.review()?;
     match review.rows.get(review.match_row?)? {

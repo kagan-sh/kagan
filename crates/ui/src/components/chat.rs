@@ -93,7 +93,7 @@ fn refused(text: &'static str, cx: &App) -> AnyElement {
             div()
                 .id("thread-chat-refused")
                 .ui_observe_as(Facts::label(text, text))
-                .type_small(cx)
+                .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(text),
         )
@@ -171,7 +171,7 @@ impl Last {
                 }
             }
             EventKind::Tool(call) => {
-                let (label, title) = step(call);
+                let (label, title) = step(call, None);
                 self.step = Some(Step::Work(label, title));
             }
             EventKind::Thought { .. } => self.step = Some(Step::Thinking),
@@ -300,7 +300,7 @@ impl Render for Card {
                     ))
                     .ui_observe_as(Facts::label("Thread", title.clone()))
                     .min_w_0()
-                    .type_small(cx)
+                    .type_caption(cx)
                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                     .text_color(cx.theme().foreground)
                     .text_ellipsis()
@@ -315,7 +315,7 @@ impl Render for Card {
                     ))
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .ui_observe_as(Facts::label("Last message", line))
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(cx.theme().muted_foreground)
                     .text_ellipsis()
                     .child(cut)
@@ -344,7 +344,7 @@ impl Card {
             .child(
                 div()
                     .flex_shrink_0()
-                    .type_small(cx)
+                    .type_caption(cx)
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(cx.theme().foreground)
                     .child(word),
@@ -353,7 +353,7 @@ impl Card {
                 h_flex()
                     .min_w_0()
                     .gap_2()
-                    .type_small(cx)
+                    .type_caption(cx)
                     .text_color(cx.theme().muted_foreground)
                     .child("·")
                     .child(

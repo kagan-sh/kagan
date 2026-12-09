@@ -102,7 +102,8 @@ fn an_unknown_agent_tool_keeps_its_kind_and_title() {
                 "Read file",
                 serde_json::json!({"path": "a.ts"}),
             )
-            .call
+            .call,
+            None,
         ),
         Some("a.ts".into())
     );
@@ -123,7 +124,7 @@ fn an_unrecognised_call_is_named_by_the_agents_own_tool() {
         "a call kagan does not know still names its tool"
     );
     assert_eq!(
-        title(&WorkKind::Other, &call),
+        title(&WorkKind::Other, &call, None),
         None,
         "the title does not repeat the name the label now says"
     );
@@ -184,7 +185,7 @@ fn a_commands_title_is_one_line() {
         serde_json::json!({"command": "cat <<'PY'\none\ntwo\nPY"}),
     );
     assert_eq!(
-        title(&WorkKind::Execute, &row.call).as_deref(),
+        title(&WorkKind::Execute, &row.call, None).as_deref(),
         Some("cat <<'PY' one two PY"),
         "a heredoc's newlines would draw over the rows around it"
     );

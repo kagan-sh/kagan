@@ -241,7 +241,7 @@ The page a plugin panel shows. It loads one http or https URL on `127.0.0.1`, `l
 _Avoid_: address bar, embedded browser
 
 **Web panel**:
-A plugin panel whose body is an HTML file in the plugin folder. The page loads only that folder, talks to its plugin script, and uses the Workbench theme. `"store": true` keeps cookies and storage under the plugin data folder. `kg ui` can see the panel and cannot drive the page.
+A plugin panel whose body is an HTML file in the plugin folder. The page loads only that folder, talks to its plugin script, and uses the Workbench theme. `"store": true` keeps cookies and storage under the plugin data folder. `kg ui` can see the panel and cannot drive the page; inside a `kg plugin preview`, `kg surface` reads it and acts on a ref, and no other window does.
 _Avoid_: iframe, embedded browser, address bar
 
 **Export**:

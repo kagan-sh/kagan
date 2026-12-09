@@ -3,11 +3,28 @@ use kg_core::Workspace;
 use kg_domain::{InstructionsOp, Op};
 
 use super::aria_label;
-use crate::tests::kagan::{click, disabled, open, present, value_of, wait_until};
+use crate::tests::kagan::{click, disabled, label, open, present, value_of, wait_until};
 
 fn open_general(cx: &mut TestAppContext, window: AnyWindowHandle) {
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-general");
+}
+
+#[gpui_kit::test]
+fn save_waits_with_no_changes_and_says_so(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_general(cx, window);
+    wait_until(cx, |cx| present(cx, window, "agent-rules-reason"));
+    assert_eq!(
+        label(cx, window, "agent-rules-reason"),
+        "No changes to save."
+    );
+    assert_eq!(disabled(cx, window, "agent-rules-save"), Some(true));
+    click(cx, window, "agent-rules-text");
+    cx.simulate_input(window, "A rule.");
+    cx.run_until_parked();
+    assert_eq!(disabled(cx, window, "agent-rules-save"), Some(false));
+    assert!(!present(cx, window, "agent-rules-reason"));
 }
 
 #[gpui_kit::test]
@@ -54,7 +71,7 @@ fn a_draft_survives_leaving_and_reopening_settings(cx: &mut TestAppContext) {
     click(cx, window, "agent-rules-text");
     cx.simulate_input(window, "draft rule");
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    crate::tests::kagan::press_key(cx, window, "escape");
     open_general(cx, window);
     cx.run_until_parked();
     assert!(

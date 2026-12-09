@@ -80,7 +80,7 @@ If a very large screen does not fit, the thread keeps less of it and tells you.
 
 When a thread has child threads nested under it, the window asks first with one line, `Also archives N child threads.`, before anything happens, and Archive takes them with it. **Archive** is the default, Escape cancels, and **Don’t ask again** saves the choice; the **Ask before archiving** switch in Settings turns it back on. `kg thread archive` never asks.
 
-**Delete** removes the thread and its history. kagan asks you first.
+**Delete** removes the thread and its history. kagan asks you first. In **Archived**, **Delete archived…** does the same for every archived thread at once, and then shrinks the database file; Settings can also delete archived threads older than a number of days you set.
 
 ```bash
 kg thread archive <id>
@@ -89,7 +89,18 @@ kg thread unarchive <id>
 kg thread delete <id>
 ```
 
-`archive`, `stop`, `delete` and `cancel` need the id you name, or `--self` to act on the thread that runs the command; the environment's thread id is not used by them.
+`archive`, `stop`, `delete`, `cancel` and `move` need the id you name, or `--self` to act on the thread that runs the command; the environment's thread id is not used by them.
+
+## Move to another project
+
+A thread can be filed under another project without leaving its folder. Open the thread's menu and choose **Move to project**, or run:
+
+```bash
+kg thread move <id> --project-id <project>
+kg thread move --self --project-id <project>
+```
+
+Only the filing changes: the title, transcript, folder, branch, child threads and a running program stay as they are. The folder still belongs to the project that made it, so archiving the thread removes that worktree in that project. A project cannot be removed while a thread filed elsewhere still runs in one of its folders; move the thread back or delete it first.
 
 After the last thread of a worktree stays archived for 10 seconds, kagan removes the worktree:
 

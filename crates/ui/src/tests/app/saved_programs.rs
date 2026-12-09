@@ -171,7 +171,7 @@ fn a_save_without_a_program_points_at_the_program_field(cx: &mut TestAppContext)
     click(cx, window, "saved-program-save");
     cx.run_until_parked();
     assert_eq!(
-        label(cx, window, "program-feedback"),
+        label(cx, window, "custom-program-note"),
         "Enter a program to start."
     );
     assert!(shows(cx, window, "custom-program"), "the form stays open");
