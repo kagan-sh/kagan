@@ -23,8 +23,6 @@ use crate::theme::{SpaceStep, TypeScale as _, control_height, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-const PICK: &str = "Pick an option, or type your own.";
-const TYPE: &str = "Type an answer, or pick an option.";
 const OTHER: &str = "Other…";
 const DRAWER_OTHER: &str = "Something else";
 
@@ -167,15 +165,8 @@ fn dock(
         extra,
         moves,
     } = pieces;
-    let picked = draft.choice.clone();
     let ready = ready_to_send(draft, cx);
-    let reason = if picked.is_none() {
-        Some(PICK)
-    } else if !ready {
-        Some(TYPE)
-    } else {
-        None
-    };
+    let reason = (!ready).then(|| hint(asked, draft, cx));
     let flip: Flip = {
         let parts = parts.clone();
         Rc::new(move |window: &mut Window, cx: &mut App| {
@@ -237,7 +228,7 @@ fn drawer(asked: &PendingInteraction, draft: &Draft, pieces: Pieces, cx: &mut Ap
         moves,
     } = pieces;
     let ready = ready_to_send(draft, cx);
-    let hint = drawer_hint(draft, cx);
+    let hint = hint(asked, draft, cx);
     let keys = keyboard(asked, &parts, Place::Drawer, Some(moves.cancel.clone()));
     v_flex()
         .id(ElementId::Name(format!("ask-card-{}", parts.id).into()))
@@ -246,7 +237,6 @@ fn drawer(asked: &PendingInteraction, draft: &Draft, pieces: Pieces, cx: &mut Ap
         .key_context(CONTEXT)
         .capture_key_down(keys)
         .w_full()
-        .px(px(space(SpaceStep::Sm, cx)))
         .py(px(space(SpaceStep::Md, cx)))
         .child(
             v_flex()
@@ -273,14 +263,39 @@ fn meta(asked: &PendingInteraction, cx: &App) -> AnyElement {
         .ui_observe_as(Facts::label("Question", asked.title.clone()))
         .w_full()
         .min_w_0()
+        .px(px(space(SpaceStep::Sm, cx)))
         .type_caption(cx)
         .font_family(cx.theme().mono_font_family.clone())
         .text_color(cx.theme().muted_foreground)
-        .child(format!(
-            "Question · {}",
-            asked_when(asked.created_at, super::activity::now())
-        ))
+        .child(caption(asked, cx))
         .into_any_element()
+}
+
+// `Question · <thread> · asked 2 min ago`; the title gives way first, the age never.
+fn caption(asked: &PendingInteraction, cx: &App) -> AnyElement {
+    let title = Workspace::global(cx)
+        .read(cx)
+        .thread(&asked.thread_id)
+        .map(|thread| thread.read(cx).record().title.clone())
+        .unwrap_or_default();
+    let age = format!(
+        " · {}",
+        asked_when(asked.created_at, super::activity::now())
+    );
+    let mut row = h_flex()
+        .w_full()
+        .min_w_0()
+        .items_center()
+        .child(div().flex_none().child("Question"));
+    if !title.is_empty() {
+        row = row
+            .child(div().flex_none().child(" · "))
+            .child(div().flex_1().min_w_0().text_ellipsis().child(title))
+            .child(div().flex_none().child(age));
+    } else {
+        row = row.child(div().flex_none().child(age));
+    }
+    row.into_any_element()
 }
 
 fn answer_row(
@@ -293,6 +308,7 @@ fn answer_row(
     let reason = (!ready).then_some(hint);
     h_flex()
         .pt(px(space(SpaceStep::Sm, cx)))
+        .px(px(space(SpaceStep::Sm, cx)))
         .gap(px(space(SpaceStep::Sm, cx)))
         .items_center()
         .child(
@@ -327,11 +343,17 @@ fn answer_row(
         .into_any_element()
 }
 
-fn drawer_hint(draft: &Draft, cx: &App) -> &'static str {
-    match draft.choice.as_deref() {
-        None => "Pick one.",
-        Some(InteractionOption::OTHER) if !ready_to_send(draft, cx) => "Type your answer.",
-        Some(_) => "⏎ answers",
+fn hint(asked: &PendingInteraction, draft: &Draft, cx: &App) -> &'static str {
+    if draft.choice.is_none() {
+        if asked.options.is_empty() {
+            "Type your answer."
+        } else {
+            "Pick one."
+        }
+    } else if !ready_to_send(draft, cx) {
+        "Type your answer."
+    } else {
+        "⏎ answers"
     }
 }
 
@@ -467,6 +489,7 @@ fn question(asked: &PendingInteraction, place: Place, cx: &App) -> AnyElement {
         .ui_observe_as(Facts::label("Question", asked.title.clone()))
         .when(place == Place::Drawer, |title| {
             title
+                .px(px(space(SpaceStep::Sm, cx)))
                 .pt(px(space(SpaceStep::Xs, cx)))
                 .pb(px(space(SpaceStep::Sm, cx)))
         })
@@ -643,7 +666,6 @@ fn drawer_row(
         }));
     row_base(spot, chosen, line, pick, cx)
         .items_center()
-        .mx(px(-space(SpaceStep::Sm, cx)))
         .h(px(if line.description.is_some() {
             crate::design::ROW_TWO_LINE
         } else {
@@ -655,7 +677,7 @@ fn drawer_row(
         })
         .child(mark)
         .child(label)
-        .children((number <= 9).then(|| key_chip(number, cx)))
+        .children((number <= 9).then(|| key_chip(spot.ask, number, cx)))
         .into_any_element()
 }
 
@@ -703,11 +725,11 @@ fn dock_row(
     }
 }
 
-fn key_chip(number: usize, cx: &App) -> AnyElement {
+fn key_chip(ask: &str, number: usize, cx: &App) -> AnyElement {
     div()
-        .id(ElementId::Name(format!("ask-key-{number}").into()))
+        .id(ElementId::Name(format!("ask-key-{ask}-{number}").into()))
         .ui_container()
-        .h(px(crate::theme::type_caption(cx) + 7.))
+        .h(px(fixed::KEY_CHIP))
         .min_w(px(fixed::MARK_SLOT))
         .px(px(space(SpaceStep::Xs, cx)))
         .flex()
@@ -791,7 +813,10 @@ fn action(
         .disabled(reason.is_some())
         .on_click(move |_, _, cx| on_click(cx));
     button = match kind {
-        Kind::Primary => button.primary(),
+        Kind::Primary => button
+            .primary()
+            .border_1()
+            .border_color(cx.theme().transparent),
         Kind::Secondary => button.ghost(),
         Kind::Quiet => button
             .ghost()

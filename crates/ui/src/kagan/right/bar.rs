@@ -154,7 +154,7 @@ pub(super) fn tab_bar(
 }
 
 // A small labelled button is 8 points either side of its label, and a close is a 20-point icon.
-const TAB_PAD: f32 = 8.;
+const TAB_PAD: f32 = 16.;
 const TAB_CLOSE: f32 = 20.;
 // A few points of slack per tab, so a measured label never paints past its share.
 const TAB_SLACK: f32 = 4.;
@@ -197,7 +197,7 @@ fn room(kagan: &Kagan, window: &mut Window, cx: &App, buttons: u8) -> f32 {
     } else {
         super::WIDTH
     };
-    tab_room(pane, buttons, space(SpaceStep::Sm, cx))
+    tab_room(pane, buttons, space(SpaceStep::Xs, cx))
 }
 
 // The whole tabs the row draws, in order: the waiting Questions tab and the chosen tab always,

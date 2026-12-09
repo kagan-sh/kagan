@@ -864,6 +864,8 @@ fn the_picked_answer_is_a_quiet_choice(cx: &mut TestAppContext) {
     focus_card(cx, window, &interaction);
     let no = format!("ask-option-{interaction}-no");
     let no_before = bounds(cx, window, &no)[3];
+    let submit = format!("ask-submit-{interaction}");
+    let submit_before = bounds(cx, window, &submit)[2];
     press_key(cx, window, "1");
     let yes = format!("ask-option-{interaction}-yes");
     wait_until(cx, |cx| selected_of(cx, window, &yes) == Some(true));
@@ -900,6 +902,18 @@ fn the_picked_answer_is_a_quiet_choice(cx: &mut TestAppContext) {
         "an option is one 28-point row: {}",
         bounds(cx, window, &yes)[3]
     );
+    let key = bounds(cx, window, &format!("ask-key-{interaction}-1"));
+    let answer = bounds(cx, window, &submit);
+    assert_eq!(
+        key[0] + key[2],
+        answer[0] + answer[2],
+        "the key cap ends on the Answer's right edge"
+    );
+    assert_eq!(
+        bounds(cx, window, &submit)[2],
+        submit_before,
+        "Answer keeps one box whether it can answer or not"
+    );
 }
 
 #[gpui_kit::test]
@@ -922,6 +936,28 @@ fn escape_cancels_the_drawer_question_and_a_second_escape_keeps_it_closed(cx: &m
         !shows(cx, window, &question),
         "a second Escape reopened the card"
     );
+}
+
+#[gpui_kit::test]
+fn enter_answers_the_drawer_question(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let (ask, interaction) = ask_card(cx, &id, "Ship it?", yes_no(), false);
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
+    });
+    focus_card(cx, window, &interaction);
+    press_key(cx, window, "1");
+    wait_until(cx, |cx| {
+        selected_of(cx, window, &format!("ask-option-{interaction}-yes")) == Some(true)
+    });
+    press_key(cx, window, "enter");
+    let OpResult::Answered { option, .. } = cx.foreground_executor().block_test(ask).unwrap()
+    else {
+        panic!("the ask did not answer");
+    };
+    assert_eq!(option, "yes");
 }
 
 #[gpui_kit::test]

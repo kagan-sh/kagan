@@ -256,3 +256,25 @@ fn the_driven_page_and_the_title_bar_do_not_name_one_action_twice(cx: &mut TestA
         label(cx, window, "browser-take-back")
     );
 }
+
+// The built-in Browser fills the column edge to edge, like a plugin page: no scroll gutter.
+#[gpui_kit::test]
+fn the_browser_fills_the_drawer_edge_to_edge(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    driven_browser(cx, window, &kagan);
+    let side = bounds_of(cx, window, "right-sidebar");
+    let page = bounds_of(cx, window, "browser");
+    assert_eq!(
+        page.origin.x, side.origin.x,
+        "the page starts at the drawer's edge"
+    );
+    assert_eq!(
+        page.size.width, side.size.width,
+        "the page is the drawer's width"
+    );
+    assert_eq!(
+        page.origin.y + page.size.height,
+        side.origin.y + side.size.height,
+        "the page ends at the drawer's bottom"
+    );
+}

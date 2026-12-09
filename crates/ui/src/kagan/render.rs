@@ -7,10 +7,13 @@ use crate::theme::{SpaceStep, TypeScale as _, space};
 
 use crate::kagan::toast::{Anchor, Toast};
 use crate::ui_observe::UiObserveExt as _;
+use gpui_kit::base::{ResizeHandleContext, ResizeHandleState};
 use gpui_kit::base::{TextSelection, TextSelectionLayer};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::h_flex;
-use gpui_kit::component::resizable::{ResizablePanel, h_resizable, resizable_panel};
+use gpui_kit::component::resizable::{
+    ResizablePanel, h_resizable, resizable_panel, resize_handle_appearance,
+};
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -382,7 +385,18 @@ impl Kagan {
             (f32::from(self.viewport) - layout::CENTER_MIN - crate::design::fixed::PAGE_INSET * 2.)
                 .max(layout::LEFT_RANGE.0);
         let width = px(f32::from(layout.left_width).min(room));
+        let appearance = resize_handle_appearance();
+        let quiet = std::rc::Rc::new(
+            move |handle: &ResizeHandleContext, window: &mut Window, cx: &mut App| {
+                if handle.state() == ResizeHandleState::Idle {
+                    None
+                } else {
+                    appearance(handle, window, cx)
+                }
+            },
+        );
         h_resizable("columns")
+            .with_handle_appearance(quiet)
             .with_state(&self.columns)
             .when(self.panes.left, |columns| {
                 columns.child(

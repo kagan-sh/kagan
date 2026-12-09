@@ -384,7 +384,6 @@ impl Kagan {
             .min_h_0()
             .pt(px(inset))
             .pb(px(inset))
-            .pr(px(inset))
             .child(
                 div()
                     .id("page-drawer-column")

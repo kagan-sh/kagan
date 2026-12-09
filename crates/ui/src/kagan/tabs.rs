@@ -563,6 +563,7 @@ pub(super) fn tab(
                 .xsmall()
                 .ghost()
                 .icon(IconName::Close)
+                .tooltip(format!("Close {title}"))
                 .accessibility_label(name)
                 .on_click(cx.listener(move |this, _, window, cx| close(this, window, cx))),
         )

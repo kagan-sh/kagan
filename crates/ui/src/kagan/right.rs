@@ -141,6 +141,7 @@ pub(super) fn render(
     // A view that fills its frame gets the sidebar's whole height: a scroll of its own would
     // measure it as content, and its flex children would collapse.
     let whole = selected.as_ref().is_some_and(|tab| match tab {
+        Tab::Browser | Tab::Terminal(_) | Tab::Preview => true,
         Tab::Plugin(id) => kagan
             .right
             .slots

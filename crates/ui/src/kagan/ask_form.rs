@@ -514,7 +514,7 @@ pub(super) fn collect(
         if text.trim().is_empty() {
             return Err((
                 InteractionOption::OTHER.to_owned(),
-                "Type an answer, or pick an option".to_owned(),
+                "Type your answer.".to_owned(),
             ));
         }
         if text.chars().count() > ASK_TEXT_MAX_CHARS {

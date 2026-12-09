@@ -2221,6 +2221,39 @@ fn a_chats_question_replaces_the_prompt_box_and_the_pane_keeps_out_of_its_way(
     assert!(!shows(cx, window, "needs-you-body"));
 }
 
+// A docked ask with two options and no Other row never offers a field it does not have.
+#[gpui_kit::test]
+fn a_docked_ask_without_other_does_not_offer_typing(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    let _asked = cx.update(|cx| {
+        kg_core::Workspace::dispatch(
+            kg_domain::Op::Thread(kg_domain::ThreadOp::Ask {
+                id: id.clone(),
+                title: "Ship it?".into(),
+                options: permission_options(),
+                describe: Vec::new(),
+                other: false,
+                fields: Some(Vec::new()),
+            }),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let asked = pending(cx, &id)
+        .first()
+        .expect("the question waits")
+        .id
+        .clone();
+    wait_until(cx, |cx| shows(cx, window, &format!("ask-card-{}", asked.0)));
+    assert_eq!(
+        value_of(cx, window, &format!("ask-why-{}", asked.0)).as_deref(),
+        Some("Pick one."),
+        "the hint promises no field the ask does not offer"
+    );
+}
+
 // The pane is already open: a chat question leaves the tab it is on alone, rather than selecting
 // Questions, which would draw an empty body because the card is docked in the composer.
 #[gpui_kit::test]
@@ -3016,7 +3049,6 @@ fn a_press_on_the_thumb_still_drags_it(cx: &mut TestAppContext) {
     // The transcript is longer than the panel, so the tail settles on a real row, above the last.
     wait_until(cx, |cx| scroller(cx).1 < scroller(cx).0);
     let (count, tail, _) = scroller(cx);
-
     let transcript = bounds_of(cx, window, "chat-transcript");
     // At the tail the thumb's bottom sits on the transcript's bottom. Press at the thumb's centre,
     // 6 px in from the panel edge, and drag it up: a press that moves is the kit's drag, not a

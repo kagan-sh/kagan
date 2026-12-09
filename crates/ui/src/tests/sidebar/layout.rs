@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::kagan::changes::POLL;
 use crate::tests::kagan::{
     add_project, bounds_of, chord, click, drag_to, filled_with, focused_name, focused_of, hover_to,
-    label, open, present, press, press_key, release, repo_thread, run_child, run_program,
+    label, open, painted, present, press, press_key, release, repo_thread, run_child, run_program,
     run_shell, selected_of, set_preference, show_panels, shown, shows, shows_within, thread_record,
     value_of, wait_until,
 };
@@ -28,6 +28,27 @@ fn saved(cx: &mut TestAppContext, key: &str) -> Value {
 
 fn left_shown(cx: &mut TestAppContext, window: AnyWindowHandle) -> bool {
     shows(cx, window, "project-prj_kagan")
+}
+
+// The list's resize handle has no line at rest, so the list and the sky drawer mirror.
+#[gpui_kit::test]
+fn the_list_handle_draws_no_line_at_rest(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let (x, width) = span(cx, window, "sidebar-pane").expect("the list");
+    let seam = x + width;
+    let line = cx.update(|cx| {
+        use gpui_kit::component::ActiveTheme as _;
+        cx.theme().border
+    });
+    let quads = painted(cx, window);
+    assert!(
+        !quads.iter().any(|quad| {
+            quad.background == line.into()
+                && quad.bounds.origin.x.as_f32() <= seam + 1.
+                && quad.bounds.origin.x.as_f32() + quad.bounds.size.width.as_f32() >= seam - 1.
+        }),
+        "the handle paints a line at rest"
+    );
 }
 
 #[gpui_kit::test]
