@@ -761,7 +761,16 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
             "{left} is {left_width} wide, under 96"
         );
     }
-    // The plugin ask is a field of the same form: the column's width, the one-row height.
+    the_ask_shares_the_column(cx, window, column_x, column_width);
+}
+
+// The plugin ask is a field of the same form: the column's width, the one-row height.
+fn the_ask_shares_the_column(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    column_x: f32,
+    column_width: f32,
+) {
     start_plugin(cx);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     let (ask_x, _, ask_width, ask_height) = bounds(cx, window, "plugin-ask").unwrap();

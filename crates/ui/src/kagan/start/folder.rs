@@ -63,8 +63,6 @@ impl Kagan {
         }
         let muted = cx.theme().muted_foreground;
         match &self.start.branches {
-            // The sentence already says the folder is being read.
-            Branches::Loading => None,
             Branches::Failed(message) => Some(
                 v_flex()
                     .gap_2()
@@ -96,7 +94,8 @@ impl Kagan {
                 muted,
                 cx,
             )),
-            Branches::Loaded(_) => None,
+            // The sentence already says the folder is being read.
+            Branches::Loading | Branches::Loaded(_) => None,
         }
     }
 
@@ -113,9 +112,7 @@ impl Kagan {
         let Branches::Loaded(branches) = &self.start.branches else {
             return None;
         };
-        if branches.head.is_none() {
-            return None;
-        }
+        branches.head.as_ref()?;
         let muted = cx.theme().muted_foreground;
         let chosen = self.chosen_folder();
         let where_hint = if chosen == Some(StartFolder::Worktree) {

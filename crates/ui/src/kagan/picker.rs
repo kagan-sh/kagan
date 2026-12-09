@@ -73,6 +73,11 @@ fn keeps(program: &Program, needle: &str) -> bool {
 }
 
 impl Picker {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a form width in points is small and non-negative, and the floor is a seal count"
+    )]
     pub(crate) fn set_form_width(&mut self, width: f32, gap: f32) -> bool {
         let pitch = crate::theme::fixed::PROGRAM_CELL + gap;
         let fit = if width > 0. {

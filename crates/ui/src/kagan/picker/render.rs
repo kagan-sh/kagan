@@ -340,7 +340,7 @@ impl Picker {
             Programs::Loaded => {
                 let total = self.cards.search.matches.len();
                 let fit = self.cards.per_row();
-                let shown = if total <= fit - 1 { total } else { fit - 1 };
+                let shown = if total < fit { total } else { fit - 1 };
                 let hidden = total.saturating_sub(shown);
                 let cursor = self.cards.search.cursor;
                 // The chosen program is always one of the seals: a remembered program past the
