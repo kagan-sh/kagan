@@ -93,7 +93,10 @@ fn one_panels_door_closes_an_open_drawer(cx: &mut TestAppContext) {
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     show_panels(cx, window);
-    assert!(shows(cx, window, "right-sidebar"), "the drawer is closed");
+    assert!(
+        shows(cx, window, "right-sidebar"),
+        "the drawer did not open"
+    );
     assert!(
         shows_within(cx, window, "right-sidebar-toggle", "right-sidebar"),
         "the door is not the drawer's own control"
@@ -1066,13 +1069,57 @@ fn the_window_drags_from_a_band_as_tall_as_the_header(cx: &mut TestAppContext) {
     assert_eq!(drag.origin.y.as_f32(), 0.);
 }
 
+fn gap_beside_the_title(cx: &mut TestAppContext, window: AnyWindowHandle) -> f32 {
+    let title = bounds_of(cx, window, "thread-title");
+    let project = bounds_of(cx, window, "thread-project");
+    f32::from(project.origin.x) - f32::from(title.origin.x + title.size.width)
+}
+
+// The title is as wide as its own name, so a longer name moves the project right with it: the header
+// leaves no empty column between a short title and its project.
+#[gpui_kit::test]
+fn a_longer_thread_title_moves_its_project_right(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.run_until_parked();
+    let short = f32::from(bounds_of(cx, window, "thread-project").origin.x);
+    let renamed = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Rename {
+                id: id.clone(),
+                title: "Panels door".into(),
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(renamed).unwrap();
+    cx.run_until_parked();
+    let long = f32::from(bounds_of(cx, window, "thread-project").origin.x);
+    assert!(
+        long > short + 20.,
+        "the longer title moved its project from {short} to {long}, so the header keeps an empty \
+         column beside a short one"
+    );
+    let gap = gap_beside_the_title(cx, window);
+    let want = cx.update(|cx| crate::theme::space(crate::theme::SpaceStep::Sm, cx));
+    assert!(
+        (gap - want).abs() < 1.,
+        "the project starts {gap} after the title, not the {want}-point gap beside it"
+    );
+}
+
 #[gpui_kit::test]
 fn a_long_project_name_leaves_the_thread_title_its_room(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.run_until_parked();
+    let natural = bounds_of(cx, window, "thread-title").size.width.as_f32();
+
     let folder = data.path().join("a".repeat(120));
     std::fs::create_dir_all(&folder).unwrap();
     let project = add_project(cx, &folder);
-    let id = run_shell(cx);
     let moved = cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Move {
@@ -1088,10 +1135,22 @@ fn a_long_project_name_leaves_the_thread_title_its_room(cx: &mut TestAppContext)
 
     let title = bounds_of(cx, window, "thread-title");
     assert!(
-        title.size.width.as_f32() >= crate::design::fixed::HEADER_TITLE_FLOOR,
-        "the title keeps {} points of its {}",
-        title.size.width.as_f32(),
-        crate::design::fixed::HEADER_TITLE_FLOOR
+        (title.size.width.as_f32() - natural).abs() < 1.,
+        "the long project took the title from {natural} points to {}",
+        title.size.width.as_f32()
+    );
+    let project = bounds_of(cx, window, "thread-project");
+    assert!(
+        project.size.width.as_f32() <= crate::design::fixed::HEADER_PROJECT + 1.,
+        "the project paints {} points, past its {} cap",
+        project.size.width.as_f32(),
+        crate::design::fixed::HEADER_PROJECT
+    );
+    let gap = gap_beside_the_title(cx, window);
+    let want = cx.update(|cx| crate::theme::space(crate::theme::SpaceStep::Sm, cx));
+    assert!(
+        (gap - want).abs() < 1.,
+        "the project starts {gap} after the title, not the {want}-point gap"
     );
     // The page's right edge, less the page's own inset: the project never paints past it.
     let page = bounds_of(cx, window, "page-surface");
@@ -1101,6 +1160,28 @@ fn a_long_project_name_leaves_the_thread_title_its_room(cx: &mut TestAppContext)
         heading.origin.x.as_f32() + heading.size.width.as_f32() <= right + 1.,
         "the heading runs past the page's edge at {right}"
     );
+}
+
+// A title longer than its row is cut at the row's own edge, never painted over the controls beside it.
+#[gpui_kit::test]
+fn a_long_thread_title_is_cut_at_the_row_it_shares_with_the_controls(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = named_thread(
+        cx,
+        &"A title that runs past the row, twice over, so the row must cut it ".repeat(3),
+    );
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_window_resize(window, size(px(800.), px(720.)));
+    cx.run_until_parked();
+    let title = bounds_of(cx, window, "thread-title");
+    let heading = bounds_of(cx, window, "thread-heading");
+    let title_right = f32::from(title.origin.x + title.size.width);
+    let heading_right = f32::from(heading.origin.x + heading.size.width);
+    assert!(
+        title_right <= heading_right + 1.,
+        "the title paints to {title_right}, past its row's edge at {heading_right}"
+    );
+    assert!(title.size.width.as_f32() > 0., "the long title is erased");
 }
 
 #[gpui_kit::test]

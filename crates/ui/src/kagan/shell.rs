@@ -48,15 +48,20 @@ impl Kagan {
             .items_center()
             .gap_sm(cx)
             .when_some(thread.as_ref(), |row, thread| {
+                // The title takes its natural width and the project yields first; only a title longer
+                // than the row is cut, at the row's own edge rather than over the controls beside it.
                 row.child(
                     div()
-                        .min_w(px(crate::design::fixed::HEADER_TITLE_FLOOR))
+                        .flex_shrink_0()
+                        .max_w_full()
                         .child(self.title_line(thread, cx)),
                 )
             })
             .when_some(project, |row, project| {
                 row.child(
                     div()
+                        .id("thread-project")
+                        .ui_container()
                         .min_w_0()
                         .max_w(px(crate::design::fixed::HEADER_PROJECT))
                         .text_ellipsis()
@@ -109,7 +114,7 @@ impl Kagan {
             )
             // The door is the row's last control, mirrored with the list's at its start; while the
             // drawer is drawn it owns the door at its own top-right instead, so there is one.
-            .children((!self.right_drawn()).then(|| self.drawer_doors(changed, window, cx)))
+            .children((!self.right_drawn()).then(|| self.drawer_door(changed, window, cx)))
             .into_any_element()
     }
 
@@ -156,8 +161,8 @@ impl Kagan {
 
     // The one action has one look: the Panels mark, with the count it answers for beside it — the
     // questions that wait first, in `needs`, then the thread's changed files. While the drawer is
-    // drawn the door is its tab row's last control, so this is the closed drawer's door only.
-    pub(in crate::kagan) fn drawer_doors(
+    // drawn the same door ends its tab row; the page header draws it only while it is closed.
+    pub(in crate::kagan) fn drawer_door(
         &self,
         changed: usize,
         window: &mut Window,

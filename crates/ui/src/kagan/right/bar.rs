@@ -101,8 +101,7 @@ pub(super) fn tab_bar(
     let chosen = selected.and_then(|selected| tabs.iter().position(|(tab, _, _)| tab == selected));
     // A waiting Questions tab is always drawn, whatever the person chose.
     let waiting = tabs.iter().position(|(tab, _, _)| *tab == Tab::Questions);
-    // The close is always there; the gate is there whenever a panel can open, so the `+` door
-    // has a home even when every tab fits.
+    // The gate is there whenever a panel can open, so the `+` has a home even when every tab fits.
     let door = kagan.right_panel_door(cx);
     let mut drawn = run(&widths, room(kagan, window, cx, door), chosen, waiting, cx);
     let mut hidden = tabs.len() - drawn.len();
@@ -146,7 +145,7 @@ pub(super) fn tab_bar(
         .when(gate, |bar| bar.child(overflow_button(hidden, kagan, cx)))
         // The drawer's door ends its own row on the row's line and 12 inside the column, the inset
         // the list's Hide door keeps from the list's right edge, so the two read as one pair.
-        .child(kagan.drawer_doors(changed, window, cx))
+        .child(kagan.drawer_door(changed, window, cx))
         .into_any_element()
 }
 
