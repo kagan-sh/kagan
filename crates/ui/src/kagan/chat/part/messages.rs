@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use gpui_kit::SharedString;
-use kg_domain::{Role, Timestamp};
+use kg_domain::{Attachment, Role, Timestamp};
 
 use super::{Row, RowKind};
 
@@ -24,20 +24,34 @@ pub(super) fn after(rows: &[Rc<Row>], from: usize) -> impl Iterator<Item = Messa
         .enumerate()
         .skip(from)
         .filter_map(|(index, row)| match &row.kind {
-            RowKind::Message { role, text, at, .. } => Some(MessageMark {
+            RowKind::Message {
+                role,
+                text,
+                at,
+                attachments,
+                ..
+            } => Some(MessageMark {
                 index,
                 key: row.id,
                 role: *role,
                 at: *at,
-                line: first_line(text),
+                line: first_line(text, attachments),
             }),
             _ => None,
         })
 }
 
-// The first line a message opens with, or the placeholder an empty one takes.
-pub(super) fn first_line(text: &str) -> SharedString {
+// The first line a message opens with, or what it carries when it has no words: a message of a
+// file alone is named by that file, so the meridian never calls it empty.
+pub(super) fn first_line(text: &str, attachments: &[Attachment]) -> SharedString {
     text.lines()
         .find(|line| !line.trim().is_empty())
-        .map_or_else(|| "Empty message".into(), |line| line.trim().into())
+        .map_or_else(
+            || match attachments {
+                [] => "Empty message".into(),
+                [one] => one.name().into(),
+                many => format!("{} files", many.len()).into(),
+            },
+            |line| line.trim().into(),
+        )
 }

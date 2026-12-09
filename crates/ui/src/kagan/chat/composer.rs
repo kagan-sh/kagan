@@ -339,7 +339,7 @@ fn boxed(
         .on_mouse_up(
             MouseButton::Left,
             cx.listener(|this, _, window, cx| {
-                if this.copying.pressed {
+                if this.copy_pressed {
                     this.copied_release(window, cx);
                 }
             }),
@@ -348,7 +348,7 @@ fn boxed(
         .on_mouse_up_out(
             MouseButton::Left,
             cx.listener(|this, _, window, cx| {
-                if this.copying.pressed {
+                if this.copy_pressed {
                     this.copied_release(window, cx);
                 }
             }),
@@ -717,8 +717,7 @@ fn end_line(view: &ChatView, cx: &App) -> String {
 fn context_row(view: &ChatView, cx: &App) -> Option<AnyElement> {
     let branch = view.place(cx).and_then(|(_, branch)| branch);
     let usage = view.transcript.usage;
-    let copied = view.copying.said.is_some();
-    if branch.is_none() && usage.is_none() && !copied {
+    if branch.is_none() && usage.is_none() {
         return None;
     }
     Some(
@@ -741,13 +740,6 @@ fn context_row(view: &ChatView, cx: &App) -> Option<AnyElement> {
                     .into_any_element()
             }))
             .child(div().flex_1())
-            .children(copied.then(|| {
-                div()
-                    .id("chat-copied")
-                    .ui_observe_as(Facts::label("Copied", "Copied"))
-                    .child("Copied")
-                    .into_any_element()
-            }))
             .children(usage.map(|(used, size)| usage_gauge(used, size)))
             .into_any_element(),
     )

@@ -5,7 +5,7 @@ use super::{
 use super::{archived, layout, overlays, right, screen, surface};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
-use crate::kagan::toast::{Anchor, Toast};
+use crate::kagan::toast::Anchor;
 use crate::ui_observe::UiObserveExt as _;
 use gpui_kit::base::{ResizeHandleContext, ResizeHandleState};
 use gpui_kit::base::{TextSelection, TextSelectionLayer};
@@ -121,16 +121,11 @@ impl Kagan {
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
         // The copy takes the highlight with the words. The gated path has no window, only its id.
         TextSelection::clear_for_window(self.window.window_id(), cx);
-        match note {
-            Some(note) => {
-                _ = note.update(cx, ChatView::say_copied);
-            }
-            None => {
-                if !self.toasts.holds_undo() {
-                    self.show_toast(Toast::said("Copied".to_owned()), cx);
-                }
-            }
+        // A chat's box lets its own highlight go where the copy ended; the word is the window's.
+        if let Some(note) = note {
+            _ = note.update(cx, ChatView::say_copied);
         }
+        self.said_copied(cx);
     }
 }
 

@@ -128,7 +128,10 @@ pub(crate) mod prose {
         blocks: Blocks,
         cx: &App,
     ) -> TextView {
+        // A line break a person typed, or an agent wrote into its message, stays one: CommonMark
+        // reads a single newline as a space, which turns a pasted log into one paragraph.
         TextView::markdown(id, text)
+            .markdown_breaks()
             .style(style(blocks, cx))
             .selection_order(order)
     }

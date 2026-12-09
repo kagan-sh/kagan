@@ -1678,8 +1678,31 @@ fn an_old_event_is_not_folded_twice() {
 #[test]
 fn a_mark_is_named_by_the_first_line_of_its_message() {
     assert_eq!(
-        messages::first_line("one two three\nfour five").as_ref(),
+        messages::first_line("one two three\nfour five", &[]).as_ref(),
         "one two three"
     );
-    assert_eq!(messages::first_line("   \n\n").as_ref(), "Empty message");
+    assert_eq!(
+        messages::first_line("   \n\n", &[]).as_ref(),
+        "Empty message"
+    );
+}
+
+// A message that carries files and no words is named by what it carries, so the meridian's tick
+// and its ledger never read `Empty message` for a message that holds `trace.log`.
+#[test]
+fn a_mark_with_no_words_is_named_by_its_attachment() {
+    let file = |name: &str| kg_domain::Attachment::File {
+        name: name.into(),
+        uri: format!("file:///tmp/{name}"),
+        mime_type: None,
+        size: 33,
+    };
+    assert_eq!(
+        messages::first_line("\n", &[file("trace.log")]).as_ref(),
+        "trace.log"
+    );
+    assert_eq!(
+        messages::first_line("", &[file("a.log"), file("b.log")]).as_ref(),
+        "2 files"
+    );
 }
