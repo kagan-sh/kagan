@@ -20,8 +20,55 @@ use crate::kagan::{
 };
 
 use super::{
-    click, grid_text, input, open, run_shell, shows, value_of, wait_for_output, wait_for_screen,
+    bounds_of, click, grid_text, input, open, repo_thread, run_shell, shows, value_of,
+    wait_for_output, wait_for_screen,
 };
+
+#[gpui_kit::test]
+fn a_terminal_names_the_folder_it_runs_in(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    repo_thread(cx, window, data.path());
+    assert_eq!(
+        value_of(cx, window, "terminal-place").as_deref(),
+        Some("Project folder · repo"),
+        "the page under the terminal names the folder it runs in"
+    );
+}
+
+#[gpui_kit::test]
+fn a_personal_terminal_names_the_personal_folder(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let words = value_of(cx, window, "terminal-place").unwrap_or_default();
+    assert!(
+        words.starts_with("Personal folder · "),
+        "the page names the personal folder: {words:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn the_terminal_grid_is_inset_at_the_sides_and_the_bottom(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let terminal = bounds_of(cx, window, "terminal");
+    let grid = bounds_of(cx, window, "terminal-grid");
+    let left = (grid.origin.x - terminal.origin.x).as_f32();
+    let right =
+        (terminal.origin.x + terminal.size.width - (grid.origin.x + grid.size.width)).as_f32();
+    let top = (grid.origin.y - terminal.origin.y).as_f32();
+    let bottom =
+        (terminal.origin.y + terminal.size.height - (grid.origin.y + grid.size.height)).as_f32();
+    assert!(
+        (left - right).abs() < 0.01,
+        "the grid keeps one inset at both sides: {left} left, {right} right"
+    );
+    assert!(
+        bottom > top,
+        "the place row keeps the text off the bottom edge: {bottom} bottom, {top} top"
+    );
+}
 
 #[gpui_kit::test]
 fn a_program_that_ends_keeps_its_last_output_on_screen(cx: &mut TestAppContext) {
