@@ -148,6 +148,7 @@ fn changes_lists_the_files_the_shown_thread_changed(cx: &mut TestAppContext) {
     let other = run_shell(cx);
     click(cx, window, &format!("thread-{}", other.0));
     show_panels(cx, window);
+    click(cx, window, "changes-header");
     wait_until(cx, |cx| shows(cx, window, "changes-not-git"));
     assert!(!shows(cx, window, "change-notes.txt"));
     click(cx, window, &format!("thread-{}", thread.0));

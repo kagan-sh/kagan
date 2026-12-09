@@ -10,8 +10,8 @@ use kg_plugins::PluginHost;
 use serde_json::json;
 
 use crate::tests::kagan::{
-    PAGE, PAGE_FRAME, click, focused_of, install_page, open, open_with_plugins_then, present,
-    press_key, shows, value_of, wait_until,
+    PAGE, PAGE_FRAME, click, install_page, open, open_with_plugins_then, present, press_key, shows,
+    value_of, wait_until,
 };
 
 const BROKEN: &str = "panel-dev.test.broken-hello";
@@ -576,9 +576,14 @@ fn enter_and_space_on_a_tab_select_it(cx: &mut TestAppContext) {
     show_questions(cx, window);
     wait_until(cx, |cx| shows(cx, window, "needs-you-body"));
     assert!(shows(cx, window, "changes-header"));
-    // Leave the terminal; Tab stays inside it otherwise.
-    click(cx, window, "needs-you-header");
-    assert_eq!(focused_of(cx, window, "needs-you-header"), Some(true));
+    // The keyboard's own walk out of the terminal and into the drawer; a click stays where it is.
+    cx.simulate_keystrokes(window, "f6");
+    cx.simulate_keystrokes(window, "f6");
+    cx.run_until_parked();
+    assert!(
+        focused_of_name(cx, window, "needs-you-header"),
+        "the section key lands on the chosen tab"
+    );
 
     for (header, key, body) in [
         ("changes-header", "enter", "changes-body"),

@@ -9,11 +9,12 @@ use kg_domain::{
 use serde_json::{Value, json};
 
 use crate::kagan::changes::POLL;
+use crate::tests::app::picker::start_in_plain_folder;
 use crate::tests::kagan::{
     add_project, bounds_of, chord, click, drag_to, filled_with, focused_name, focused_of, hover_to,
-    label, open, painted, present, press, press_key, release, repo_thread, run_child, run_program,
-    run_shell, selected_of, set_preference, show_panels, shown, shows, shows_within, thread_record,
-    value_of, wait_until,
+    label, open, open_panel_menu, painted, present, press, press_key, release, repo_thread,
+    run_child, run_program, run_shell, selected_of, set_preference, show_panels, shown, shows,
+    shows_within, thread_record, value_of, wait_until,
 };
 
 fn saved(cx: &mut TestAppContext, key: &str) -> Value {
@@ -84,6 +85,7 @@ fn questions_appear_before_changes_and_empty_windows_have_no_column(cx: &mut Tes
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     show_panels(cx, window);
+    click(cx, window, "changes-header");
     wait_until(cx, |cx| shows(cx, window, "changes-not-git"));
     assert!(!shows(cx, window, "needs-you"));
     assert!(!shows(cx, window, "changes-scope-uncommitted"));
@@ -519,8 +521,7 @@ fn the_center_keeps_its_room_at_every_window_size(cx: &mut TestAppContext) {
     ] {
         cx.simulate_window_resize(window, size(px(width), px(720.)));
         cx.run_until_parked();
-        // The right sidebar holds the changes list, so its panel shows through that element.
-        let right_shown = shows(cx, window, "changes") || shows(cx, window, "changes-none");
+        let right_shown = shows(cx, window, "right-sidebar");
         assert_eq!(
             (shows(cx, window, "project-prj_kagan"), right_shown),
             (left, right),
@@ -723,7 +724,7 @@ fn a_closed_right_sidebar_reopens_its_column_when_the_window_is_wide(cx: &mut Te
 }
 
 #[gpui_kit::test]
-fn a_saved_closed_overlay_opens_the_column_on_one_toggle_when_wide(cx: &mut TestAppContext) {
+fn a_narrow_question_takes_the_column_when_the_window_widens(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let _asked =
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
@@ -734,11 +735,13 @@ fn a_saved_closed_overlay_opens_the_column_on_one_toggle_when_wide(cx: &mut Test
     assert!((narrow - 800.).abs() < 1., "viewport {narrow}");
     assert!(shows(cx, window, "right-overlay-panel"));
 
+    // A page with room gives the question the drawer's column instead of covering it.
     cx.simulate_window_resize(window, size(px(1492.), px(720.)));
     cx.run_until_parked();
     let wide = viewport_width(cx, window);
     assert!((wide - 1492.).abs() < 1., "viewport {wide}");
-    assert!(shows(cx, window, "right-overlay-panel"));
+    assert!(shows(cx, window, "page-drawer"));
+    assert!(!shows(cx, window, "right-overlay-panel"));
     click(cx, window, "right-sidebar-toggle");
     assert!(shows(cx, window, "needs-you"));
     assert!(!shows(cx, window, "right-overlay-panel"));
@@ -2032,4 +2035,155 @@ fn list_options_moves_from_the_top_row_to_the_foot(cx: &mut TestAppContext) {
         "sidebar-list-options",
         "sidebar-top"
     ));
+}
+
+// The question's drawer over a page takes the drawer's column, so the page keeps its controls.
+#[gpui_kit::test]
+fn a_question_over_the_new_thread_form_gives_the_page_its_width_back(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    start_in_plain_folder(cx, window, data.path());
+    cx.simulate_window_resize(window, size(px(1492.), px(900.)));
+    cx.run_until_parked();
+    let page = width_of(cx, window, "center");
+    let _asked =
+        cx.update(|cx| Workspace::ask_for_person(None, None, "Install hello?".into(), vec![], cx));
+    wait_until(cx, |cx| shows(cx, window, "page-drawer"));
+    assert!(
+        !shows(cx, window, "right-overlay-panel"),
+        "the question covers the page"
+    );
+    let (drawer_x, drawer_width) = span(cx, window, "page-drawer").unwrap();
+    assert!((drawer_width - 288.).abs() < 2., "drawn {drawer_width}");
+    let (start_x, start_width) = span(cx, window, "start").unwrap();
+    assert!(
+        start_x + start_width <= drawer_x,
+        "Start {start_x}+{start_width} sits under the drawer at {drawer_x}"
+    );
+    let page_now = width_of(cx, window, "center");
+    assert!(
+        page_now <= page - 280.,
+        "the page kept its width: {page} -> {page_now}"
+    );
+}
+
+// A window too narrow for the column still draws the question over the page's edge.
+#[gpui_kit::test]
+fn a_narrow_window_still_covers_the_page_with_a_question(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    start_in_plain_folder(cx, window, data.path());
+    cx.simulate_window_resize(window, size(px(800.), px(720.)));
+    cx.run_until_parked();
+    let _asked =
+        cx.update(|cx| Workspace::ask_for_person(None, None, "Install hello?".into(), vec![], cx));
+    wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
+    assert!(!shows(cx, window, "page-drawer"), "the page was squeezed");
+}
+
+// A click on a tab switches the body and leaves the keyboard in the terminal, so typing and the
+// window's own keys still reach it.
+#[gpui_kit::test]
+fn a_click_on_a_tab_keeps_the_keyboard_in_the_terminal(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| focused_of(cx, window, "terminal") == Some(true));
+    show_panels(cx, window);
+    click(cx, window, "changes-header");
+    assert_eq!(selected_of(cx, window, "changes-header"), Some(true));
+    assert_eq!(
+        focused_of(cx, window, "terminal"),
+        Some(true),
+        "the tab took the keyboard"
+    );
+    cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
+    cx.run_until_parked();
+    assert!(!left_shown(cx, window), "a window key stopped working");
+}
+
+// A thread with nothing to look at opens on its Details, not on a Changes tab that has no changes.
+#[gpui_kit::test]
+fn a_thread_with_nothing_to_show_opens_on_details(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    show_panels(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "details-header"));
+    assert_eq!(selected_of(cx, window, "details-header"), Some(true));
+    assert_eq!(selected_of(cx, window, "changes-header"), Some(false));
+    click(cx, window, "changes-header");
+    wait_until(cx, |cx| shows(cx, window, "changes-not-git"));
+}
+
+// A thread with files to review still opens on Changes.
+#[gpui_kit::test]
+fn a_thread_with_changes_still_opens_on_changes(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    repo_thread(cx, window, data.path());
+    wait_until(cx, |cx| shows(cx, window, "changes-scope-uncommitted"));
+    assert_eq!(selected_of(cx, window, "changes-header"), Some(true));
+    assert_eq!(selected_of(cx, window, "details-header"), Some(false));
+}
+
+// The drawer belongs to the thread: a page hides it, and the thread brings it back as it was.
+#[gpui_kit::test]
+fn the_drawer_leaves_a_page_that_is_not_a_thread_and_comes_back(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "page-drawer"));
+    cx.simulate_keystrokes(window, &chord("OpenSkills"));
+    wait_until(cx, |cx| shows(cx, window, "skill-row-kg-cli"));
+    assert!(
+        !shows(cx, window, "page-drawer"),
+        "the drawer stayed on a page"
+    );
+    assert!(
+        cx.update(|cx| kagan.read(cx).right_open()),
+        "the open state went with the drawer"
+    );
+    click(cx, window, "skills-close");
+    wait_until(cx, |cx| shows(cx, window, "page-drawer"));
+}
+
+// The gate's count names the tabs the row had to hide; the `Open a panel…` door is not a tab.
+#[gpui_kit::test]
+fn the_gate_counts_the_tabs_the_row_hides_and_never_the_panel_door(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "changes-header"));
+    assert_eq!(
+        value_of(cx, window, "right-tab-all").as_deref(),
+        Some("+"),
+        "the door alone is not counted"
+    );
+    for item in [
+        "right-add-browser",
+        "right-add-terminal",
+        "right-add-terminal",
+    ] {
+        open_panel_menu(cx, window);
+        wait_until(cx, |cx| shows(cx, window, item));
+        click(cx, window, item);
+        cx.run_until_parked();
+    }
+    let hidden = [
+        "changes-header",
+        "details-header",
+        "right-tab-browser",
+        "right-tab-terminal-1",
+        "right-tab-terminal-2",
+    ]
+    .into_iter()
+    .filter(|header| !shows(cx, window, header))
+    .count();
+    assert!(hidden > 0, "the row held every tab");
+    assert_eq!(
+        value_of(cx, window, "right-tab-all").as_deref(),
+        Some(format!("+{hidden}").as_str())
+    );
 }

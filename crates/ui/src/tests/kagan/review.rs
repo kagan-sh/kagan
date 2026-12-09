@@ -164,6 +164,7 @@ fn a_binary_file_says_so_and_shows_no_text(cx: &mut TestAppContext) {
 fn an_unchanged_repository_says_no_changes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
+    click(cx, window, "changes-header");
     std::fs::write(repo.join("notes.txt"), "one\n").unwrap();
     cx.executor().advance_clock(POLL);
     cx.run_until_parked();
@@ -176,6 +177,7 @@ fn a_folder_that_is_not_git_says_so(cx: &mut TestAppContext) {
     let thread = run_shell(cx);
     click(cx, window, &format!("thread-{}", thread.0));
     show_panels(cx, window);
+    click(cx, window, "changes-header");
     wait_until(cx, |cx| shows(cx, window, "changes-not-git"));
     assert!(!shows(cx, window, "changes-error"));
 }
@@ -384,6 +386,7 @@ fn a_delayed_list_for_the_old_scope_does_not_replace_the_branch_list(cx: &mut Te
     cx.run_until_parked();
     click(cx, window, &format!("thread-{}", thread.id.0));
     show_panels(cx, window);
+    click(cx, window, "changes-header");
     click(cx, window, "changes-scope-branch");
     cx.executor().advance_clock(POLL);
     cx.run_until_parked();
@@ -657,6 +660,7 @@ fn a_long_diff_line_scrolls_horizontally(cx: &mut TestAppContext) {
 fn the_branch_scope_says_what_to_do_with_no_changes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
+    click(cx, window, "changes-header");
     std::fs::write(repo.join("notes.txt"), "one\n").unwrap();
     cx.executor().advance_clock(POLL);
     cx.run_until_parked();

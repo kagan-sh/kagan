@@ -149,6 +149,7 @@ fn an_archived_thread_that_stays_open_says_it_is_archived_not_an_error(cx: &mut 
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     show_panels(cx, window);
+    click(cx, window, "changes-header");
     wait_until(cx, |cx| shows(cx, window, "changes-not-git"));
     let archive = cx.update(|cx| {
         Workspace::dispatch(
@@ -184,7 +185,7 @@ fn the_section_key_walks_the_sidebar_the_terminal_and_the_panels(cx: &mut TestAp
     assert!(terminal(cx), "the second press reaches the terminal");
     cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     cx.run_until_parked();
-    assert_eq!(focused_of(cx, window, "changes-header"), Some(true));
+    assert_eq!(focused_of(cx, window, "details-header"), Some(true));
     cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     cx.run_until_parked();
     assert_eq!(focused_of(cx, window, &row), Some(true));
@@ -202,7 +203,7 @@ fn hiding_the_panels_while_a_header_has_the_keyboard_gives_it_back_to_the_termin
         cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     }
     cx.run_until_parked();
-    assert_eq!(focused_of(cx, window, "changes-header"), Some(true));
+    assert_eq!(focused_of(cx, window, "details-header"), Some(true));
     cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
     cx.run_until_parked();
     assert!(!cx.update(|cx| kagan.read(cx).right_open()));

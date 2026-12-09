@@ -91,7 +91,7 @@ pub(super) fn tab_bar(
             width,
         ));
     }
-    if kagan.thread_visible(cx) {
+    if kagan.shows_a_thread(cx) {
         for (tab, title, drawn) in kagan.right_tabs(selected, cx) {
             let width = tab_width(&title, &tab, None, window, cx);
             tabs.push((tab, drawn, width));
@@ -112,7 +112,6 @@ pub(super) fn tab_bar(
         hidden = tabs.len() - drawn.len();
     }
     let gate = hidden > 0 || door;
-    let count = hidden + usize::from(door);
     h_flex()
         .id("right-tab-bar")
         .ui_container()
@@ -141,7 +140,7 @@ pub(super) fn tab_bar(
                         .map(|(_, (_, tab, _))| tab),
                 ),
         )
-        .when(gate, |bar| bar.child(overflow_button(count, kagan, cx)))
+        .when(gate, |bar| bar.child(overflow_button(hidden, kagan, cx)))
         .child(close_button(kagan, window, cx))
         .into_any_element()
 }
@@ -255,7 +254,6 @@ fn built_in_tab(
     kagan.right.headers.insert(id.clone(), focus.clone());
     let active = selected == Some(tab);
     let header = format!("{id}-header");
-    let take = focus.clone();
     let select = tab.clone();
     let label = match count {
         Some(count) => tabs::TabLabel::counted(title, count),
@@ -265,10 +263,7 @@ fn built_in_tab(
         header,
         label,
         active,
-        move |this, window, cx| {
-            window.focus(&take, cx);
-            this.select_right_tab(select.clone(), cx);
-        },
+        move |this, _, cx| this.select_right_tab(select.clone(), cx),
         None,
         Some(focus),
         cx,
@@ -277,6 +272,9 @@ fn built_in_tab(
         .id(ElementId::Name(id.into()))
         .ui_container()
         .flex_none()
+        // A click switches the body and leaves the keyboard where it was: typing keeps going to the
+        // terminal, and the window keys keep working. Only the keyboard's own walk takes a tab.
+        .capture_any_mouse_down(|_, window, _| window.prevent_default())
         .child(tab)
         .into_any_element()
 }
@@ -308,8 +306,15 @@ fn plugin_tab(slot: &Slot, selected: Option<&Tab>, cx: &mut Context<Kagan>) -> A
     )
 }
 
-fn overflow_button(count: usize, kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
-    let label = format!("+{count}");
+fn overflow_button(hidden: usize, kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
+    // The count names the tabs the row had to hide; the `Open a panel…` door is not a tab, so with
+    // nothing hidden the gate is the `+` alone.
+    let label = if hidden > 0 {
+        format!("+{hidden}")
+    } else {
+        "+".to_owned()
+    };
+    let name = if hidden > 0 { "More tabs" } else { "Panels" };
     let menu = kagan
         .right
         .overflow_menu
@@ -337,7 +342,8 @@ fn overflow_button(count: usize, kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyE
             Facts {
                 selected: Some(menu.is_some()),
                 focus: Some(focus.clone()),
-                ..Facts::button("More tabs")
+                value: Some(label.clone().into()),
+                ..Facts::button(name)
             },
             Button::new("right-tab-all-button")
                 .small()
@@ -349,8 +355,8 @@ fn overflow_button(count: usize, kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyE
                         .child(label.clone()),
                 )
                 .selected(menu.is_some())
-                .accessibility_label("More tabs")
-                .tooltip("More tabs")
+                .accessibility_label(name)
+                .tooltip(name)
                 .tab_stop(false)
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.open_right_overflow(window, cx);
