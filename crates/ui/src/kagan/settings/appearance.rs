@@ -213,6 +213,8 @@ fn broken_notice(
 pub(super) fn theme_actions(window: &mut Window, cx: &mut App) -> AnyElement {
     let new_focus = super::super::tab_stop(window, cx, "theme-new-focus");
     let folder_focus = super::super::tab_stop(window, cx, "theme-folder-focus");
+    // The action writes a copy at once, so its label says Copy and names the theme it copies.
+    let copy = format!("Copy {}", crate::theme::theme_summary(cx).0);
     h_flex()
         .gap_1()
         .justify_end()
@@ -220,12 +222,12 @@ pub(super) fn theme_actions(window: &mut Window, cx: &mut App) -> AnyElement {
             "theme-new",
             Facts {
                 focus: Some(new_focus.clone()),
-                ..Facts::button("New theme…")
+                ..Facts::button(copy.clone())
             },
             Button::new("button-theme-new")
                 .small()
                 .outline()
-                .label("New theme…")
+                .label(copy)
                 .track_focus(&new_focus)
                 .on_click(super::super::controls::dispatch(super::super::NewTheme)),
         ))
@@ -513,6 +515,11 @@ pub(super) fn density_row(window: &mut Window, cx: &mut App) -> Row {
 
 pub(super) fn mode_group(window: &mut Window, cx: &mut App) -> Group {
     let in_use = current_mode(cx);
+    let note = match in_use {
+        Appearance::System => "Follows the system appearance.",
+        Appearance::Light => "Light, whatever the system appearance.",
+        Appearance::Dark => "Dark, whatever the system appearance.",
+    };
     let choices = [
         (Appearance::System, "system", "System"),
         (Appearance::Light, "light", "Light"),
@@ -535,12 +542,7 @@ pub(super) fn mode_group(window: &mut Window, cx: &mut App) -> Group {
         "Mode",
         vec![Row {
             alias: Some("mode"),
-            ..row(
-                "mode",
-                "Mode",
-                "Follows the system appearance.",
-                control.render(window, cx),
-            )
+            ..row("mode", "Mode", note, control.render(window, cx))
         }],
     )
 }

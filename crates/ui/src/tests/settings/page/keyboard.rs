@@ -318,7 +318,7 @@ fn a_conflict_offers_use_anyway_and_cancel(cx: &mut TestAppContext) {
     assert_eq!(
         label(cx, window, "setting-row-NewThread-note"),
         format!(
-            "{} is used by Show or hide left sidebar.",
+            "{} would leave Show or hide left sidebar with no key.",
             super::keycap(&taken_key)
         )
     );
@@ -380,25 +380,20 @@ fn a_take_of_a_chord_draws_both_caps(cx: &mut TestAppContext) {
 
 // The `…` keeps its slot at rest and shows only while the row is in use, so the keys never move.
 #[gpui_kit::test]
-fn the_rows_menu_shows_on_hover_or_focus_only(cx: &mut TestAppContext) {
+fn a_rows_actions_are_drawn_at_rest(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-keyboard");
     let keys = bounds_of(cx, window, "shortcut-NewThread");
     assert!(
-        !shows(cx, window, "shortcut-NewThread-menu"),
-        "the row drew its menu at rest"
-    );
-    crate::tests::sidebar::layout::hover_row(cx, window, "setting-row-NewThread");
-    assert!(
         shows(cx, window, "shortcut-NewThread-menu"),
-        "the row did not show its menu on hover"
+        "the row hid its Reset and Remove behind a hover"
     );
     record(cx, window, "NewThread");
     cx.simulate_keystrokes(window, "escape");
     assert!(
         shows(cx, window, "shortcut-NewThread-menu"),
-        "the row did not show its menu while its keys had the keyboard"
+        "the row lost its actions while its keys had the keyboard"
     );
     assert_eq!(
         bounds_of(cx, window, "shortcut-NewThread"),
@@ -945,4 +940,20 @@ fn a_saved_fixed_key_prints_no_shadow_note(cx: &mut TestAppContext) {
             super::keycap(chord)
         )
     );
+}
+
+// A key two actions share in contexts that can both be open says which one gets it, in words a
+// person can read.
+#[gpui_kit::test]
+fn a_shared_key_says_the_screen_in_front_gets_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-keyboard");
+    let note = aria_label(cx, window, "setting-row-UseBuiltInChat-note").unwrap_or_default();
+    assert!(note.contains("is also New saved prompt"), "{note}");
+    assert!(
+        note.contains("The screen in front gets the key"),
+        "the shared-key rule is jargon: {note}"
+    );
+    assert!(!note.contains("deeper surface"), "{note}");
 }

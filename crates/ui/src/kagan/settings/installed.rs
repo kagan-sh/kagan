@@ -333,6 +333,8 @@ fn plugin_rows(
         &format!("plugin-{}", id.0),
         status.name.as_str(),
         status.enabled,
+        window,
+        cx,
         move |_, window, cx| {
             window.focus(&switch_focus, cx);
             window.dispatch_action(Box::new(TogglePluginEnabled), cx);

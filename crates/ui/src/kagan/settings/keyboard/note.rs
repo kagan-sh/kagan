@@ -11,7 +11,7 @@ use super::Recording;
 use super::Save;
 use super::Shortcut;
 use super::button;
-use super::caps::taken;
+use super::caps::{parse, taken};
 use super::label;
 use crate::kagan::controls::keys_text;
 use crate::plugins::{Refused, Why};
@@ -68,7 +68,11 @@ pub(super) fn note_for(
         .filter(|(held, _, _)| *held == action);
     if let Some((_, key, owner)) = decision {
         line.tone = Tone::Needs;
-        said.push(taken(key, &label(labels, owner)));
+        let other = label(labels, owner);
+        said.push(format!(
+            "{} would leave {other} with no key.",
+            keys_text(&parse(key))
+        ));
         line.take = Some((key.clone(), owner.clone()));
     }
     for refused in refused.iter().filter(|refused| refused.action == action) {
@@ -101,7 +105,7 @@ pub(super) fn note_for(
     if !shortcut.keys.is_empty() && shortcut.fixed.is_none() {
         said.extend(shortcut.shadowed.iter().map(|other| {
             format!(
-                "{} is also {}. The deeper surface wins.",
+                "{} is also {}. The screen in front gets the key.",
                 keys_text(&shortcut.keys),
                 label(labels, other)
             )
@@ -155,6 +159,7 @@ pub(super) fn note_line(
         .trim_end_matches("-note")
         .to_owned();
     let taken = action.to_owned();
+    let use_label = format!("Use {}", keys_text(&parse(&key)));
     h_flex()
         .w_full()
         .items_center()
@@ -163,7 +168,7 @@ pub(super) fn note_line(
         .child(button(
             &shortcut,
             "use",
-            "Use anyway",
+            &use_label,
             window,
             cx,
             move |this, _, cx| {

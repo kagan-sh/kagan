@@ -12,8 +12,8 @@ use super::{
     try_op,
 };
 use crate::tests::kagan::{
-    bounds_of, click, hover_to, open, open_with_plugins_then, present, selected_of, setup, shows,
-    value_of, wait_until,
+    bounds_of, click, hover_to, label, open, open_with_plugins_then, present, selected_of, setup,
+    shows, value_of, wait_until,
 };
 use crate::theme::ThemeState;
 
@@ -667,5 +667,17 @@ fn a_click_keeps_the_previewed_theme_on_screen_before_the_save_lands(cx: &mut Te
         painted_bg(cx),
         ember,
         "the click put the saved theme back on screen before the save"
+    );
+}
+
+#[gpui_kit::test]
+fn the_new_theme_door_says_it_copies_the_theme_in_use(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-appearance");
+    assert_eq!(
+        label(cx, window, "theme-new"),
+        "Copy Night Engraving",
+        "the door writes a copy at once, so it says Copy"
     );
 }

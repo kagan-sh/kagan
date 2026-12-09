@@ -1,11 +1,16 @@
 use crate::kagan::dispatch;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::{AnyElement, App, ElementId, IntoElement, Role, SharedString, Window};
+use gpui_kit::component::{ActiveTheme as _, FocusableExt as _};
+use gpui_kit::{
+    AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+};
 use kg_domain::Op;
 
 use super::nav::Category;
 
-use crate::kagan::controls::control;
+use super::{ActivateItem, ITEM};
+use crate::kagan::controls::reported;
 use crate::ui_registry::Facts;
 
 pub(super) struct Row {
@@ -31,9 +36,6 @@ pub(super) struct Row {
     pub(super) bare: bool,
     pub(super) marked: bool,
 }
-
-/// The hover group a key row's line opens, so its `…` shows while the row is in use.
-pub(super) const KEY_ROW: &str = "key-row";
 
 /// How a row is drawn: the settings title over its control, or one fixed line for a key.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -95,22 +97,50 @@ pub(super) fn group(
     }
 }
 
+/// A settings row's switch. The kit's Switch cannot be given a focus handle, so the switch's frame
+/// is the Tab stop: it reports its focus to the tree, toggles on Enter or Space, and draws the
+/// `ring` band outside the track while the keyboard is on it.
 pub(super) fn switch(
     id: &str,
     title: &str,
     on: bool,
+    window: &mut Window,
+    cx: &mut App,
     set: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    control(
+    let focus = crate::kagan::tab_stop(window, cx, format!("{id}-switch-focus"));
+    let ring = crate::design::FOCUS_WIDTH;
+    let ring_color = cx.theme().ring;
+    let set = std::rc::Rc::new(set);
+    let clicked = set.clone();
+    reported(
         id.to_owned(),
         Facts {
             role: Role::Switch,
             value: Some(if on { "on" } else { "off" }.into()),
+            focus: Some(focus.clone()),
             ..Facts::button(title)
         },
-        Switch::new(ElementId::Name(format!("{id}-switch").into()))
-            .checked(on)
-            .on_click(move |checked: &bool, window, cx: &mut App| set(*checked, window, cx)),
+        div()
+            .id(ElementId::Name(format!("{id}-switch-frame").into()))
+            .track_focus(&focus)
+            .p(px(ring))
+            .m(px(-ring))
+            .border_2()
+            .border_color(cx.theme().transparent)
+            .rounded_full()
+            .in_focus(move |frame| frame.border_color(ring_color))
+            .role(Role::Switch)
+            .aria_label(title)
+            .key_context(ITEM)
+            .on_action(move |_: &ActivateItem, window, cx| set(!on, window, cx))
+            .child(
+                Switch::new(ElementId::Name(format!("{id}-switch").into()))
+                    .checked(on)
+                    .tab_stop(false)
+                    .focus_ring(false)
+                    .on_click(move |checked: &bool, window, cx| clicked(*checked, window, cx)),
+            ),
     )
     .into_any_element()
 }

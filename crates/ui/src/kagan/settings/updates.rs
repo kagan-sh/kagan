@@ -1,6 +1,6 @@
 use gpui_kit::component::button::Button;
 use gpui_kit::component::{Disableable as _, Sizable as _, v_flex};
-use gpui_kit::{App, IntoElement, ParentElement as _, div};
+use gpui_kit::{App, IntoElement, ParentElement as _, Window, div};
 use kg_core::Updater;
 use kg_domain::{InstallKind, Op, PreferenceOp, UpdateState};
 use serde_json::json;
@@ -21,7 +21,7 @@ fn install_line(kind: InstallKind) -> &'static str {
     }
 }
 
-pub(super) fn group(kagan: &Kagan, cx: &App) -> Group {
+pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut App) -> Group {
     let automatic = kagan.prefs.read(cx).update_check;
     let updater = Updater::global(cx).read(cx);
     let status = match updater.state() {
@@ -76,6 +76,8 @@ pub(super) fn group(kagan: &Kagan, cx: &App) -> Group {
                     "update-check",
                     "Check automatically",
                     automatic,
+                    window,
+                    cx,
                     |on, _, cx| {
                         save(
                             Op::Preference(PreferenceOp::Set {

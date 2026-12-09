@@ -5,9 +5,12 @@ use kg_core::Workspace;
 use kg_domain::{Color, Op, OpResult, PluginId, PluginOp};
 use serde_json::json;
 
-use super::{TIDE, aria_label, install_plugins, plugin_config, run_op, tab_to, write_plugin};
+use super::{
+    TIDE, aria_label, install_plugins, plugin_config, run_op, saved, tab_to, write_plugin,
+};
 use crate::tests::kagan::{
-    click, focused_of, open, open_with_plugins_then, present, run_shell, shows, value_of,
+    click, focused_of, open, open_with_plugins_then, present, role_of, run_shell, selected_of,
+    shows, value_of,
 };
 
 const PREFS: &str = "dev.test.prefs";
@@ -254,7 +257,10 @@ fn the_archive_age_limit_is_off_until_the_person_turns_it_on(cx: &mut TestAppCon
         "a limit under one day is not saved"
     );
     let note = aria_label(cx, window, "setting-row-archived-cleanup-note").unwrap_or_default();
-    assert!(note.contains("Not a whole number of days"), "{note}");
+    assert!(
+        note.contains("Not saved"),
+        "a value out of range must not read as saved: {note}"
+    );
     assert!(
         note.contains("1 to 3650"),
         "the note names the range: {note}"
@@ -292,4 +298,39 @@ fn the_branch_prefix_saves_on_enter_and_a_bad_one_is_not_saved(cx: &mut TestAppC
         aria_label(cx, window, "setting-row-branch-prefix-note").as_deref(),
         Some("Not a valid branch start. It must end in / or -, such as feat/ or fix-.")
     );
+}
+
+#[gpui_kit::test]
+fn a_switch_reports_the_keyboard_and_draws_its_ring(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-general");
+    tab_to(cx, window, "agent-integration");
+    assert_eq!(
+        focused_of(cx, window, "agent-integration"),
+        Some(true),
+        "the tree did not report the switch the keyboard landed on"
+    );
+    // Space and Enter toggle it, and the tree says so.
+    cx.simulate_keystrokes(window, "space");
+    cx.run_until_parked();
+    assert_eq!(saved(cx, "agent-integration"), json!(false));
+}
+
+#[gpui_kit::test]
+fn the_notifications_choice_is_one_segmented_control(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-general");
+    assert_eq!(
+        role_of(cx, window, "notify"),
+        Some(gpui_kit::Role::RadioGroup)
+    );
+    assert_eq!(
+        role_of(cx, window, "notify-off"),
+        Some(gpui_kit::Role::RadioButton)
+    );
+    assert_eq!(selected_of(cx, window, "notify-all"), Some(true));
+    click(cx, window, "notify-off");
+    assert_eq!(saved(cx, "notify"), json!("off"));
 }

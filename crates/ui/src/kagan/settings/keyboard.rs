@@ -6,7 +6,6 @@ mod record;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::{Sizable as _, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
     Keystroke, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
@@ -353,13 +352,8 @@ fn shortcut_row(
     row.keywords = search_words(&shortcut.keys).into();
     row.title_tip = matches!(shortcut.target, KeymapAction::Plugin { .. })
         .then(|| SharedString::from(shortcut.title.clone()));
-    row.trailing = (line.reset || line.remove).then(|| {
-        div()
-            .when(!held, gpui_kit::Styled::invisible)
-            .group_hover(super::row::KEY_ROW, gpui_kit::Styled::visible)
-            .child(menu_button(&menu))
-            .into_any_element()
-    });
+    // A changed key draws its actions at rest: a hover-only door is not a door.
+    row.trailing = (line.reset || line.remove).then(|| menu_button(&menu));
     row.note_content = (!line.text.is_empty()).then(|| {
         note_line(
             &format!("setting-row-{}-note", shortcut.id),

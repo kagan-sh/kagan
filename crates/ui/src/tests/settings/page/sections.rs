@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
 
 use serde_json::json;
@@ -364,8 +366,8 @@ fn a_note_runs_past_half_the_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     click(cx, window, "settings-gear");
     click(cx, window, "settings-section-general");
-    let (_, _, row_width, _) = bounds_of(cx, window, "setting-row-notify");
-    let (_, _, note_width, _) = bounds_of(cx, window, "setting-row-notify-note");
+    let (_, _, row_width, _) = bounds_of(cx, window, "setting-row-agent-rules");
+    let (_, _, note_width, _) = bounds_of(cx, window, "setting-row-agent-rules-note");
     assert!(
         note_width > row_width * 0.6,
         "the note is {note_width} px of a {row_width} px row"
@@ -442,5 +444,109 @@ fn the_row_a_search_result_opens_is_marked(cx: &mut TestAppContext) {
     assert_eq!(
         selected_of(cx, window, "setting-row-terminal-font-size"),
         Some(true)
+    );
+}
+
+#[gpui_kit::test]
+fn a_title_match_leads_and_the_plugins_heading_lists_its_sections(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
+    cx.run_until_parked();
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-search");
+    cx.simulate_input(window, "plugin");
+    cx.run_until_parked();
+    assert_eq!(
+        label(cx, window, "settings-result-installed-0"),
+        "Install a plugin",
+        "the first result is a title that says plugin, not a note that holds the word"
+    );
+    assert_eq!(
+        label(cx, window, "settings-result-activity-1"),
+        "Plugin status"
+    );
+    assert!(
+        present(cx, window, "settings-section-plugin-dev.test.prefs"),
+        "the Plugins heading did not list the sections under it"
+    );
+}
+
+#[gpui_kit::test]
+fn a_search_result_brings_its_row_into_view_and_marks_it_for_a_moment(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-search");
+    cx.simulate_input(window, "skill");
+    cx.run_until_parked();
+    let result = "settings-result-shortcuts-window-0";
+    assert_eq!(label(cx, window, result), "Skills");
+    click(cx, window, result);
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "setting-row-OpenSkills"),
+        "the matched row stayed below the fold"
+    );
+    assert_eq!(
+        selected_of(cx, window, "setting-row-OpenSkills"),
+        Some(true),
+        "the matched row was not marked"
+    );
+    cx.executor().advance_clock(Duration::from_millis(2100));
+    cx.run_until_parked();
+    assert_ne!(
+        selected_of(cx, window, "setting-row-OpenSkills"),
+        Some(true),
+        "the mark outlived the jump"
+    );
+}
+
+#[gpui_kit::test]
+fn closing_settings_returns_to_the_skills_page_it_covered(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    cx.simulate_keystrokes(window, &crate::tests::kagan::chord("OpenSkills"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "skills-search"));
+    cx.simulate_keystrokes(window, &crate::tests::kagan::chord("OpenSettings"));
+    cx.run_until_parked();
+    assert!(cx.update(|cx| screen_read::in_settings(kagan.read(cx))));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    assert!(!cx.update(|cx| screen_read::in_settings(kagan.read(cx))));
+    assert!(
+        shows(cx, window, "skills-search"),
+        "Close threw away the page Settings covered"
+    );
+}
+
+// R15: the default program lives on the project's page (decision 221), so Settings search leads to
+// the door that opens it, for the words a person would try.
+#[gpui_kit::test]
+fn the_settings_search_finds_the_program_door(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    for query in ["program", "programs", "agent", "default program"] {
+        click(cx, window, "settings-search");
+        cx.simulate_input(window, query);
+        cx.run_until_parked();
+        let found = cx
+            .update_window(window, |_, window, _| {
+                crate::ui_registry::snapshots(window)
+                    .into_iter()
+                    .any(|element| {
+                        element.label.as_deref() == Some("Default program")
+                            && element.path.last().is_some_and(|id| {
+                                matches!(id, ElementId::Name(name) if name.starts_with("settings-result-"))
+                            })
+                    })
+            })
+            .unwrap();
+        assert!(found, "no Default program result for {query:?}");
+        press_key(cx, window, "escape");
+        cx.run_until_parked();
+    }
+    click(cx, window, "program-door");
+    cx.run_until_parked();
+    assert!(
+        present(cx, window, "setting-row-project-program"),
+        "the door did not open the project's own Default program row"
     );
 }

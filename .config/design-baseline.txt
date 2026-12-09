@@ -60,7 +60,7 @@ crates/ui/src/kagan/right.rs: 1
 crates/ui/src/kagan/right/bar.rs: 5
 crates/ui/src/kagan/settings/appearance.rs: 7
 crates/ui/src/kagan/settings/command.rs: 2
-crates/ui/src/kagan/settings/general.rs: 2
+crates/ui/src/kagan/settings/general.rs: 1
 crates/ui/src/kagan/settings/indexes.rs: 3
 crates/ui/src/kagan/settings/installed.rs: 4
 crates/ui/src/kagan/settings/keymap_file.rs: 1
