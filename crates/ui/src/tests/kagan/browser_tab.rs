@@ -249,7 +249,7 @@ fn the_driven_page_and_the_title_bar_do_not_name_one_action_twice(cx: &mut TestA
     driven_browser(cx, window, &kagan);
     assert!(shows(cx, window, "stop"));
     assert!(shows(cx, window, "browser-take-back"));
-    assert_eq!(label(cx, window, "stop"), "Stop agent");
+    assert_eq!(label(cx, window, "stop"), "Stop");
     assert_eq!(label(cx, window, "browser-take-back"), "Take back page");
     assert_ne!(
         label(cx, window, "stop"),

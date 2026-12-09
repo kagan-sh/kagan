@@ -36,28 +36,19 @@ pub(super) fn prompt(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
         .collect()
 }
 
-/// The focus handles of every button the header draws, so the page can reveal its controls when
-/// the keyboard reaches one of them.
-pub(super) fn focuses(window: &mut Window, cx: &mut App) -> Vec<gpui_kit::FocusHandle> {
-    let mut held = Vec::new();
-    for command in placed(cx, |command| command.header) {
-        held.push(super::tab_stop(
-            window,
-            cx,
-            id_for(&command.plugin, &command.id),
-        ));
+/// The ink a header control takes: `muted` at rest and the window's own ink while the keyboard is
+/// on it, so the header reads without the pointer and nothing appears when the pointer enters it.
+pub(super) fn ink(
+    focus: &gpui_kit::FocusHandle,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui_kit::Hsla {
+    use gpui_kit::component::ActiveTheme as _;
+    if focus.is_focused(window) {
+        cx.theme().foreground
+    } else {
+        cx.theme().muted_foreground
     }
-    for command in placed(cx, |command| command.prompt)
-        .into_iter()
-        .take(MOST_PROMPT)
-    {
-        held.push(super::tab_stop(
-            window,
-            cx,
-            prompt_id_for(&command.plugin, &command.id),
-        ));
-    }
-    held
 }
 
 pub(super) fn menu(cx: &App) -> Vec<CommandContribution> {

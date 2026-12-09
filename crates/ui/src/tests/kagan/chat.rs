@@ -18,9 +18,9 @@ use kg_domain::{
 
 use super::{
     bounds_of, chord, click, click_through_driver, disabled, drag_to, filled_with, focused_name,
-    focused_of, git, hint_of, hover_to, label, open, open_then, painted, pending, press, press_key,
-    release, ringed_box, ringed_with, row_top, run_shell, selected_of, set_preference, show_panels,
-    shown, shows, shows_within, thread_record, value_of, wait_until,
+    focused_of, git, hint_of, hover_to, label, open, open_then, painted, pending, point_at, press,
+    press_key, release, ringed_box, ringed_with, row_top, run_shell, selected_of, set_preference,
+    show_panels, shown, shows, shows_within, thread_record, value_of, visible_of, wait_until,
 };
 use crate::tests::sidebar::layout::span;
 
@@ -464,31 +464,47 @@ fn the_composer_keeps_attach_until_the_box_is_reached(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_page_header_keeps_its_actions_until_the_keyboard_reaches_them(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat(cx);
-    assert_eq!(
-        value_of(cx, window, "header-actions").as_deref(),
-        Some("hidden"),
-        "the header draws its actions before the keyboard reaches it"
-    );
-    assert!(
-        !shows(cx, window, "header-actions"),
-        "the header paints its actions before the keyboard reaches it"
-    );
-    for _ in 0..80 {
-        if focused_of(cx, window, "thread-actions-trigger") == Some(true) {
-            break;
-        }
-        press_key(cx, window, "tab");
-    }
-    assert_eq!(
-        focused_of(cx, window, "thread-actions-trigger"),
-        Some(true),
-        "Tab never reached the header's menu"
-    );
+fn the_page_header_shows_its_controls_at_rest(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    // The pointer stayed on the row: the header still names its doors, so a person who never
+    // reaches for the top right knows it is there.
     assert!(
         shows(cx, window, "header-actions"),
-        "the header's actions do not come with its focus"
+        "the header paints its actions at rest"
+    );
+    for control in ["stop", "thread-actions-trigger", "right-sidebar-toggle"] {
+        assert_eq!(
+            visible_of(cx, window, control),
+            Some(true),
+            "{control} waits for the pointer"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn pointing_at_the_header_moves_none_of_its_controls(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let place = |cx: &mut TestAppContext, window| {
+        ["stop", "thread-actions-trigger", "right-sidebar-toggle"].map(|control| {
+            let bounds = bounds_of(cx, window, control);
+            (
+                bounds.origin.x.as_f32(),
+                bounds.origin.y.as_f32(),
+                bounds.size.width.as_f32(),
+                bounds.size.height.as_f32(),
+            )
+        })
+    };
+    let before = place(cx, window);
+    point_at(cx, window, "page-header");
+    assert_eq!(
+        place(cx, window),
+        before,
+        "the pointer entering the header moved one of its controls"
     );
 }
 

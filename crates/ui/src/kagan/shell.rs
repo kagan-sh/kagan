@@ -2,7 +2,7 @@
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::ButtonVariants as _;
-use gpui_kit::component::{IconName, h_flex, v_flex};
+use gpui_kit::component::{IconName, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Role,
@@ -37,7 +37,6 @@ impl Kagan {
             .as_ref()
             .and_then(|thread| self.sidebar.read(cx).project(&thread.project_id))
             .map(|project| project.name.clone());
-        let revealed = self.header_revealed(window, cx);
         let heading = h_flex()
             .id("thread-heading")
             .ui_container()
@@ -46,12 +45,18 @@ impl Kagan {
             .items_center()
             .gap_sm(cx)
             .when_some(thread.as_ref(), |row, thread| {
-                row.child(div().min_w_0().child(self.title_line(thread, cx)))
+                row.child(
+                    div()
+                        .min_w(px(crate::design::fixed::HEADER_TITLE_FLOOR))
+                        .child(self.title_line(thread, cx)),
+                )
             })
             .when_some(project, |row, project| {
                 row.child(
                     div()
-                        .flex_none()
+                        .min_w_0()
+                        .max_w(px(crate::design::fixed::HEADER_PROJECT))
+                        .text_ellipsis()
                         .type_caption(cx)
                         .text_color(cx.theme().muted_foreground)
                         .child(project),
@@ -75,7 +80,6 @@ impl Kagan {
             h_flex()
                 .id("page-header")
                 .track_focus(&self.header_group)
-                .group("page-header")
                 .ui_container()
                 .flex_none()
                 .w_full()
@@ -83,21 +87,22 @@ impl Kagan {
                 .gap_sm(cx)
                 .px(px(space(SpaceStep::Md, cx)))
                 .h(px(crate::design::fixed::HEADER_HEIGHT))
-                .when(!self.panes.left, |row| row.child(Self::show_list(cx)))
+                // The window's buttons own the header's leading edge while the list is hidden.
+                .when(!self.panes.left, |row| {
+                    row.pl(px(crate::design::fixed::TRAFFIC_LIGHT_INSET))
+                        .child(Self::show_list(cx))
+                })
                 .child(heading)
-                .child(self.drawer_doors(changed, revealed, cx))
+                .child(self.drawer_doors(changed, window, cx))
                 .child(
                     div()
                         .id("header-actions")
                         .flex()
                         .items_center()
                         .gap(px(space(SpaceStep::Sm, cx)))
-                        .when(!revealed, |row| row.opacity(0.))
-                        .group_hover("page-header", |row| row.opacity(1.))
                         .children(controls)
                         .ui_observe_as(Facts {
                             role: Role::Group,
-                            value: Some(if revealed { "shown" } else { "hidden" }.into()),
                             ..Facts::button("Header actions")
                         }),
                 )
@@ -105,26 +110,12 @@ impl Kagan {
         )
     }
 
-    // The header's controls wait for the pointer or the keyboard: nothing at rest but the title,
-    // its project and the change count.
-    fn header_revealed(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let held = [
-            super::tab_stop(window, cx, "stop-focus"),
-            super::tab_stop(window, cx, "thread-actions-focus"),
-            super::tab_stop(window, cx, "restore-focus"),
-            self.right.toggle_focus.clone(),
-        ];
-        held.iter().any(|focus| focus.is_focused(window))
-            || super::header::focuses(window, cx)
-                .iter()
-                .any(|focus| focus.is_focused(window))
-    }
-
     // The door back to the list while it is hidden, so the key is not the only way.
     fn show_list(cx: &mut Context<Self>) -> AnyElement {
         let focus = cx.focus_handle().tab_stop(true);
         div()
             .id("left-sidebar-toggle")
+            .occlude()
             .track_focus(&focus)
             .key_context("SidebarRow")
             .ui_observe_as(Facts {
@@ -160,24 +151,50 @@ impl Kagan {
         self.changes.files.len()
     }
 
-    // The one action has two looks: its count while the thread has changes, the mark when it has none.
-    fn drawer_doors(&self, changed: usize, revealed: bool, cx: &mut Context<Self>) -> AnyElement {
+    // The one action has one look: the Panels mark, with the count it answers for beside it — the
+    // questions that wait first, in `needs`, then the thread's changed files.
+    fn drawer_doors(
+        &self,
+        changed: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let open = self.right_drawn();
         let nothing = !open && !self.has_right_content(cx);
+        let waiting = self.pane_count(cx);
+        let counted = if open {
+            None
+        } else if waiting > 0 {
+            Some((
+                format!("{waiting} waiting"),
+                crate::theme::Tone::Needs.color(cx),
+                "right-sidebar-waiting",
+                "Waiting questions",
+            ))
+        } else if changed > 0 {
+            Some((
+                format!("{changed} changed"),
+                cx.theme().muted_foreground,
+                "right-sidebar-changes",
+                "Changed files",
+            ))
+        } else {
+            None
+        };
         let name: SharedString = if open {
             "Hide panels".into()
         } else {
             "Show panels".into()
         };
-        let value: SharedString = if open {
-            "shown".into()
-        } else if changed > 0 {
-            format!("hidden, {changed} changed").into()
-        } else {
-            "hidden".into()
+        let value: SharedString = match (&counted, open) {
+            (_, true) => "shown".into(),
+            (Some((line, ..)), false) => format!("hidden, {line}").into(),
+            (None, false) => "hidden".into(),
         };
         let tip = if nothing {
             "Open a thread to see its changes, or wait for a question."
+        } else if waiting > 0 && !open {
+            "A question waits for you. Show panels  ⌘⌥B."
         } else if changed > 0 && !open {
             "This thread has changed files. Show panels  ⌘⌥B."
         } else {
@@ -192,57 +209,39 @@ impl Kagan {
             focus: Some(self.right.toggle_focus.clone()),
             hint: Some(tip.into()),
         };
-        let dispatch = cx.listener(|_, _: &gpui_kit::ClickEvent, window, cx| {
-            window.dispatch_action(Box::new(ToggleRightSidebar), cx);
-        });
-        if changed > 0 && !open {
-            // The count is the door: one look for the one action, and the icon stays for a
-            // thread with nothing to show.
-            return div()
-                .id("right-sidebar-toggle")
-                .ui_observe_as(facts)
-                .flex_shrink_0()
-                .child(
-                    gpui_kit::component::button::Button::new("right-sidebar-toggle-button")
-                        .ghost()
-                        .h(px(crate::design::fixed::CHIP_HEIGHT))
-                        .px(px(space(SpaceStep::Sm, cx)))
-                        .rounded_full()
-                        .border_1()
-                        .border_color(cx.theme().border)
-                        .track_focus(&self.right.toggle_focus)
-                        .tooltip(tip)
-                        .child(
-                            div()
-                                .id("right-sidebar-changes")
-                                .ui_observe_as(Facts::label(
-                                    "Changed files",
-                                    format!("{changed} changed"),
-                                ))
-                                .type_caption(cx)
-                                .text_color(cx.theme().muted_foreground)
-                                .child(format!("{changed} changed")),
-                        )
-                        .on_click(dispatch),
-                )
-                .into_any_element();
+        let ink = if open {
+            cx.theme().foreground
+        } else {
+            super::header::ink(&self.right.toggle_focus, window, cx)
+        };
+        let mut button = gpui_kit::component::button::Button::new("right-sidebar-toggle-button")
+            .small()
+            .ghost()
+            .icon(IconName::PanelRight)
+            .accessibility_label("Panels")
+            .tooltip(tip)
+            .selected(open)
+            .text_color(ink)
+            .track_focus(&self.right.toggle_focus)
+            .on_click(cx.listener(|_, _: &gpui_kit::ClickEvent, window, cx| {
+                window.dispatch_action(Box::new(ToggleRightSidebar), cx);
+            }));
+        if let Some((line, tone, id, label)) = counted {
+            button = button.child(
+                div()
+                    .id(id)
+                    .ui_observe_as(Facts::label(label, line.clone()))
+                    .type_caption(cx)
+                    .text_color(tone)
+                    .child(line),
+            );
         }
         div()
             .id("right-sidebar-toggle")
+            .occlude()
             .ui_observe_as(facts)
-            .when(!revealed, |door| door.opacity(0.))
-            .group_hover("page-header", |door| door.opacity(1.))
-            .child(
-                design::IconButton::new(
-                    "right-sidebar-toggle-button",
-                    IconName::PanelRight,
-                    "Panels",
-                )
-                .tooltip(tip)
-                .selected(open)
-                .focus(&self.right.toggle_focus)
-                .on_click(dispatch),
-            )
+            .flex_shrink_0()
+            .child(button)
             .into_any_element()
     }
 
@@ -396,16 +395,16 @@ impl Kagan {
             .into_any_element()
     }
 
-    /// The 8 point band of sky above the page and the list. It moves the window.
-    pub(super) fn drag_strip(cx: &mut Context<Self>) -> impl IntoElement {
-        let top = space(SpaceStep::Sm, cx);
+    /// The band of sky over the page's top edge. It is as tall as the header, so a press anywhere
+    /// along the window's top moves it, as a title bar does.
+    pub(super) fn drag_strip(_cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("window-drag")
             .absolute()
             .top_0()
             .left_0()
             .right_0()
-            .h(px(top))
+            .h(px(crate::design::fixed::HEADER_HEIGHT))
             .window_control_area(gpui_kit::WindowControlArea::Drag)
             .ui_container()
     }
