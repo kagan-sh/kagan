@@ -25,8 +25,7 @@ svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e
 @media (prefers-reduced-motion:reduce){*{animation:none!important}.s0,.s1,.s2,.s3{opacity:0}.s4{opacity:1}.typ{transform:translateX(486px)}.caret{opacity:0}}
 </style>
 <defs>
-<clipPath id="page"><rect x="240" y="8" width="664" height="704" rx="8"/></clipPath>
-<clipPath id="field"><rect x="333" y="263" width="478" height="42" rx="7"/></clipPath>
+<clipPath id="field"><rect x="477" y="263" width="478" height="42" rx="7"/></clipPath>
 </defs>
 
 <g>
@@ -49,11 +48,11 @@ svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e
 
 <text x="16" y="98" font-size="11" fill="var(--faint)" class="mono">kagan</text>
 <g fill="none" stroke="var(--line)" stroke-width="1.3"><circle cx="28" cy="114" r="8"/><circle cx="28" cy="142" r="8"/><circle cx="28" cy="170" r="8"/></g>
-<g fill="none" stroke="var(--muted)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M24.5 139.5l3 2-3 2M29.5 144.5h3"/><rect x="24.5" y="165" width="7" height="5.5" rx="1.4"/><path d="M26.5 170.5v2l2.5-2"/></g>
+<g fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round"><circle cx="28" cy="142" r="2" fill="var(--muted)" stroke="none"/><circle cx="28" cy="170" r="2" fill="var(--muted)" stroke="none"/></g>
+<g class="s0"><circle cx="28" cy="114" r="8" fill="none" stroke="var(--working)" stroke-width="1.4"/><path d="M24.5 114l2.5 2.5 4.5-5" fill="none" stroke="var(--working)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></g>
 <g class="s2"><circle cx="28" cy="114" r="1.6" fill="var(--muted)"/></g>
 <g class="s3"><circle cx="28" cy="114" r="1.6" fill="var(--muted)"/></g>
 <g class="s4"><circle cx="28" cy="114" r="1.6" fill="var(--muted)"/></g>
-<g class="s0"><circle cx="28" cy="114" r="8" fill="none" stroke="var(--working)" stroke-width="1.4"/><path d="M24.5 114l2.5 2.5 4.5-5" fill="none" stroke="var(--working)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></g>
 <g fill="var(--ink)" font-size="13"><text x="44" y="122">Fix flaky worktree test</text><text x="44" y="150">Docs: plugin API examples</text><text x="44" y="178">Review: terminal resize</text></g>
 <text x="16" y="212" font-size="11" fill="var(--muted)" class="mono">Personal</text>
 
@@ -62,14 +61,10 @@ svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e
 <g class="s3"><circle cx="28" cy="234" r="8" fill="none" stroke="var(--line)" stroke-width="1.3"/><path d="M28 230v5" stroke="var(--needs)" stroke-width="1.5" stroke-linecap="round"/><circle cx="28" cy="238" r="1" fill="var(--needs)"/><text x="44" y="238" font-size="13" fill="var(--ink)">New plugin</text></g>
 <g class="s4"><circle cx="28" cy="234" r="8" fill="none" stroke="var(--line)" stroke-width="1.3"/><circle cx="28" cy="234" r="1.6" fill="var(--muted)"/><text x="44" y="238" font-size="13" fill="var(--ink)">New plugin</text></g>
 
-<!-- the list's foot: one row that never wraps, and the activity line above it -->
-<g class="s0"><circle cx="17" cy="669" r="3" fill="var(--muted)"/><text x="26" y="673" font-size="11" fill="var(--muted)">Quiet</text></g>
-<g class="s1"><circle cx="17" cy="669" r="3" fill="var(--muted)"/><text x="26" y="673" font-size="11" fill="var(--muted)">Quiet</text></g>
-<g class="s2"><circle cx="17" cy="669" r="3" fill="var(--working)"/><text x="26" y="673" font-size="11" fill="var(--muted)">1 agent working</text></g>
-<g class="s3"><circle cx="17" cy="669" r="3" fill="var(--muted)"/><text x="26" y="673" font-size="11" fill="var(--muted)">Quiet</text></g>
-<g class="s4"><circle cx="17" cy="669" r="3" fill="var(--muted)"/><text x="26" y="673" font-size="11" fill="var(--muted)">Quiet</text></g>
-<rect class="s4" x="126" y="668" width="24" height="24" rx="6" fill="var(--raised)" stroke="var(--line)" stroke-width="1"/>
-<g fill="none" stroke="var(--muted)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 671)">
+<!-- the list's foot: one row that never wraps, and one working line above it -->
+<g class="s2"><text x="16" y="654" font-size="11" fill="var(--muted)">1 working</text></g>
+<rect class="s4" x="126" y="672" width="24" height="24" rx="6" fill="var(--raised)" stroke="var(--line)" stroke-width="1"/>
+<g fill="none" stroke="var(--muted)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 676)">
 <g transform="translate(9 0)"><path d="M2 4.5h4l1.4 1.4H14V13H2z"/><path d="M8 7.5v3.6M6.2 9.3h3.6"/></g>
 <g transform="translate(33 0)"><path d="M3 11a5 5 0 0 1 10 0"/><path d="M8 11l2.6-2.4"/><circle cx="8" cy="11" r="1"/></g>
 <g transform="translate(57 0)"><rect x="2.4" y="3" width="11.2" height="3" rx="1"/><path d="M3.6 6v6.6h8.8V6"/><path d="M6.6 8.6h2.8"/></g>
@@ -85,12 +80,9 @@ svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e
 <g transform="translate(201 0)"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.6v1.8M8 11.6v1.8M2.6 8h1.8M11.6 8h1.8M4.2 4.2l1.3 1.3M10.5 10.5l1.3 1.3M11.8 4.2l-1.3 1.3M5.5 10.5L4.2 11.8"/></g>
 </g>
 
-<!-- the work is one lifted page -->
-<rect x="240.5" y="8.5" width="663" height="703" rx="8" fill="var(--page)" stroke="var(--line)"/>
-<g clip-path="url(#page)">
-
-<!-- A: the thread that fixed its test -->
+<!-- A: the thread that fixed its test, the page beside its drawer -->
 <g class="s0">
+<rect x="240.5" y="8.5" width="663" height="703" rx="8" fill="var(--page)" stroke="var(--line)"/>
 <text x="260" y="31" font-size="13" fill="var(--ink)" font-weight="600">Fix flaky worktree test</text><text x="430" y="31" font-size="11" fill="var(--muted)">kagan</text>
 <g fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(797 20)"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M10 3v10"/></g></g>
 <text x="856" y="31" font-size="13" fill="var(--ink)" text-anchor="end">Stop</text>
@@ -107,87 +99,6 @@ svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e
 <circle cx="836" cy="685" r="12" fill="none" stroke="var(--line)"/><path d="M836 691v-11M831.5 684.5l4.5-4.5 4.5 4.5" fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
 
-<!-- B: the calm New plugin form -->
-<g class="s1">
-<circle cx="572" cy="148" r="36" fill="none" stroke="var(--line)"/>
-<g fill="var(--ink)" transform="translate(549 125) scale(0.045)"><path d="M332.21 232C274 232 239.37 263.68 239.37 323.37V700.63C239.37 760.32 274 792 332.21 792H345.47C360.21 792 367.58 783.89 367.58 769.16V686.63C367.58 676.32 372.74 674.11 380.84 681.47L470.74 763.26C492.84 783.89 516.42 792 548.84 792H694.74C755.16 792 784.63 761.79 784.63 701.37V533.37C784.63 487.68 763.26 466.32 717.58 466.32H613.68C579.79 466.32 563.58 482.53 563.58 516.42V534.11C563.58 566.53 579.05 582.74 611.47 582.74H659.37C673.37 582.74 680 589.37 680 603.37V652C680 667.47 671.89 675.58 656.42 675.58H610.74C565.05 675.58 528.21 657.16 494.32 626.21C455.26 590.84 431.68 554 431.68 517.89C431.68 481.05 455.26 444.21 494.32 408.84C530.42 376.42 565.79 357.26 610.74 357.26H722.74C764 357.26 784.63 336.63 784.63 298.32C784.63 253.37 758.11 232 709.47 232H547.37C514.95 232 495.05 240.11 472.95 260.74L380.84 344.74C372.74 352.11 367.58 349.89 367.58 339.58V254.84C367.58 240.11 360.21 232 345.47 232H332.21Z"/></g>
-<text x="572" y="232" font-size="28" fill="var(--ink)" text-anchor="middle" class="serif">New plugin in Personal</text>
-<rect x="332.5" y="262.5" width="479" height="43" rx="8" fill="none" stroke="var(--line)"/>
-<text x="348" y="289" font-size="13" fill="var(--ink)">A kanban board of my threads, by stage.</text>
-<g clip-path="url(#field)"><rect class="typ" x="333" y="263" width="486" height="42" fill="var(--page)"/></g>
-<rect class="caret" x="586" y="274" width="1.5" height="17" fill="var(--ink)"/>
-<text x="332" y="352" font-size="11" fill="var(--muted)" class="mono" letter-spacing="1">AGENT</text>
-<g fill="none" stroke="var(--line)" stroke-width="1.3"><circle cx="444" cy="402" r="22"/><circle cx="572" cy="402" r="22"/><circle cx="700" cy="402" r="22"/></g>
-<circle cx="572" cy="402" r="24.5" fill="none" stroke="var(--ember)" stroke-width="1.6"/>
-<g stroke="var(--ink)" stroke-width="1.5" fill="none" stroke-linecap="round"><path d="M444 395a8 8 0 1 0 0 14M437 402h7"/><path d="M572 394v5M572 405v5M565 402h-5M584 402h-5M567 397l-3-3M577 397l3-3M567 407l-3 3M577 407l3 3"/><circle cx="572" cy="402" r="2.4" fill="var(--ink)" stroke="none"/></g>
-<g fill="var(--muted)"><circle cx="694" cy="402" r="1.4"/><circle cx="700" cy="402" r="1.4"/><circle cx="706" cy="402" r="1.4"/></g>
-<text x="444" y="442" font-size="11" fill="var(--ink)" text-anchor="middle">Claude Code</text><text x="572" y="442" font-size="11" fill="var(--ink)" text-anchor="middle">Codex</text><text x="700" y="442" font-size="11" fill="var(--muted)" text-anchor="middle">More</text>
-<text x="560" y="494" font-size="13" fill="var(--muted)" text-anchor="end">Chat · new worktree from main</text>
-<text x="572" y="494" font-size="13" fill="var(--ink)" text-decoration="underline">Change</text>
-<text x="742" y="552" font-size="13" fill="var(--ink)" text-anchor="end">Cancel</text>
-<rect x="750" y="538" width="26" height="18" rx="4" fill="var(--raised)"/><text x="763" y="551" font-size="10" fill="var(--muted)" class="mono" text-anchor="middle">esc</text>
-<rect x="788" y="532" width="88" height="32" rx="8" fill="var(--ember)"/><text x="824" y="553" font-size="12.5" fill="var(--on-ember)" font-weight="600" text-anchor="middle">Start</text><path d="M846 548h8M851 544l4 4-4 4" fill="none" stroke="var(--on-ember)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
-
-<!-- C: the plugin is built in its own thread -->
-<g class="s2">
-<text x="260" y="31" font-size="13" fill="var(--ink)" font-weight="600">New plugin</text><text x="342" y="31" font-size="11" fill="var(--muted)">Personal</text>
-<g fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(797 20)"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M10 3v10"/></g></g>
-<text x="856" y="31" font-size="13" fill="var(--ink)" text-anchor="end">Stop</text>
-<g fill="var(--ink)"><circle cx="878" cy="26" r="1.3"/><circle cx="883" cy="26" r="1.3"/><circle cx="888" cy="26" r="1.3"/></g>
-<rect x="342" y="94" width="520" height="66" rx="8" fill="var(--raised)"/>
-<g font-size="13" fill="var(--ink)"><text x="358" y="117">Build a kagan plugin that does this: a kanban board of</text><text x="358" y="137">my threads, by stage. Load the kg-plugin-authoring</text><text x="358" y="157">skill first, and follow it end to end.</text></g>
-<g transform="translate(282 196)"><g class="spin"><circle cx="6" cy="6" r="5" fill="none" stroke="var(--working)" stroke-width="1.4" stroke-dasharray="2.6 2.6"/></g></g>
-<text x="302" y="207" font-size="13" fill="var(--ink)">Working · 3 steps</text>
-<text x="452" y="207" font-size="11" fill="var(--muted)" class="mono">Writing ~/plugins/kanban/main.js</text>
-<text x="862" y="207" font-size="11" fill="var(--faint)" class="mono" text-anchor="end">38 s</text>
-<rect x="282" y="636" width="580" height="64" rx="8" fill="var(--surface)" stroke="var(--line)"/>
-<text x="300" y="664" font-size="13" fill="var(--faint)">Ask, or / for commands</text>
-<g fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(296 674)"><path d="M8 3v10M3 8h10"/></g></g>
-<rect x="322" y="674" width="52" height="22" rx="11" fill="transparent" stroke="var(--line)"/><text x="330" y="689" font-size="11" fill="var(--muted)">Auto</text>
-<text x="386" y="689" font-size="11" fill="var(--ink)">Opus 5.5</text><text x="440" y="689" font-size="11" fill="var(--muted)">· High</text>
-<circle cx="836" cy="685" r="12" fill="none" stroke="var(--line)"/><path d="M836 691v-11M831.5 684.5l4.5-4.5 4.5 4.5" fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
-
-<!-- D: nothing runs until the person presses Install -->
-<g class="s3">
-<text x="260" y="31" font-size="13" fill="var(--ink)" font-weight="600">New plugin</text><text x="342" y="31" font-size="11" fill="var(--muted)">Personal</text>
-<g fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(797 20)"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M10 3v10"/></g></g>
-<g fill="var(--ink)"><circle cx="878" cy="26" r="1.3"/><circle cx="883" cy="26" r="1.3"/><circle cx="888" cy="26" r="1.3"/></g>
-<text x="282" y="82" font-size="11" fill="var(--muted)" class="mono">› Worked for 52 s · 4 steps</text>
-<g font-size="13" fill="var(--ink)"><text x="282" y="116">Kanban is ready in ~/plugins/kanban: a page with your</text><text x="282" y="136">threads by stage. Kagan asks what it can do.</text></g>
-<rect x="282" y="470" width="580" height="212" rx="8" fill="var(--raised)" stroke="var(--line)"/>
-<text x="298" y="502" font-size="15" fill="var(--ink)" font-weight="600">Install Kanban 0.1.0 (dev.kagan.kanban)?</text>
-<text x="298" y="524" font-size="11" fill="var(--muted)">From the folder ~/plugins/kanban. It can:</text>
-<g font-size="12" fill="var(--ink)"><text x="298" y="550">runs git and gh</text><text x="298" y="570">reads and changes your threads</text><text x="298" y="590">reads their screen text and changed files</text><text x="298" y="610">keeps its own database</text></g>
-<text x="298" y="630" font-size="11" fill="var(--muted)">2 more powers</text>
-<text x="688" y="661" font-size="13" fill="var(--ink)" text-anchor="end">Cancel</text>
-<rect x="712" y="644" width="134" height="30" rx="8" fill="var(--ember)"/><text x="779" y="664" font-size="12.5" fill="var(--on-ember)" font-weight="600" text-anchor="middle">Install</text>
-</g>
-
-<!-- E: the icon joins the foot and the board opens -->
-<g class="s4">
-<text x="262" y="33" font-size="15" fill="var(--ink)" font-weight="600">Kanban</text>
-<text x="878" y="33" font-size="13" fill="var(--muted)" text-anchor="end">Close</text>
-<rect x="264" y="68" width="146" height="492" rx="8" fill="var(--surface)"/><text x="276" y="92" font-size="11" fill="var(--muted)" class="mono">Backlog</text><text x="398" y="92" font-size="11" fill="var(--faint)" class="mono" text-anchor="end">1</text>
-<rect x="272" y="104" width="130" height="48" rx="8" fill="var(--page)" stroke="var(--line)"/><g font-size="12" fill="var(--ink)"><text x="282" y="125">Review: terminal</text><text x="282" y="141">resize</text></g>
-<rect x="418" y="68" width="146" height="492" rx="8" fill="var(--surface)"/><text x="430" y="92" font-size="11" fill="var(--muted)" class="mono">In progress</text><text x="552" y="92" font-size="11" fill="var(--faint)" class="mono" text-anchor="end">1</text>
-<rect x="426" y="104" width="130" height="48" rx="8" fill="var(--page)" stroke="var(--line)"/><g font-size="12" fill="var(--ink)"><text x="436" y="125">Checkout: retry</text><text x="436" y="141">failed payments</text></g>
-<rect x="572" y="68" width="146" height="492" rx="8" fill="var(--surface)"/><text x="584" y="92" font-size="11" fill="var(--muted)" class="mono">Review</text><text x="706" y="92" font-size="11" fill="var(--faint)" class="mono" text-anchor="end">1</text>
-<rect x="580" y="104" width="130" height="48" rx="8" fill="var(--page)" stroke="var(--line)"/><g font-size="12" fill="var(--ink)"><text x="590" y="125">Fix flaky worktree</text><text x="590" y="141">test</text></g>
-<rect x="726" y="68" width="146" height="492" rx="8" fill="var(--surface)"/><text x="738" y="92" font-size="11" fill="var(--muted)" class="mono">Done</text><text x="860" y="92" font-size="11" fill="var(--faint)" class="mono" text-anchor="end">2</text>
-<rect x="734" y="104" width="130" height="48" rx="8" fill="var(--page)" stroke="var(--line)"/><g font-size="12" fill="var(--ink)"><text x="744" y="125">Docs: plugin API</text><text x="744" y="141">examples</text></g>
-<rect x="734" y="160" width="130" height="32" rx="8" fill="var(--page)" stroke="var(--line)"/><text x="744" y="181" font-size="12" fill="var(--ink)">New plugin</text>
-</g>
-
-<!-- the story, one line at a time -->
-<g class="s0"><rect x="327" y="584" width="490" height="26" rx="13" fill="var(--page)" stroke="var(--line)"/><text x="572" y="602" font-size="12" fill="var(--ink)" text-anchor="middle">Each thread: one agent, its own worktree, its changes beside it.</text></g>
-<g class="s1"><rect x="393" y="584" width="358" height="26" rx="13" fill="var(--page)" stroke="var(--line)"/><text x="572" y="602" font-size="12" fill="var(--ink)" text-anchor="middle">Ask for a tool. Your agent writes the plugin.</text></g>
-<g class="s2"><rect x="402" y="584" width="340" height="26" rx="13" fill="var(--page)" stroke="var(--line)"/><text x="572" y="602" font-size="12" fill="var(--ink)" text-anchor="middle">The board is built in its own thread.</text></g>
-<g class="s3"><rect x="367" y="418" width="410" height="26" rx="13" fill="var(--page)" stroke="var(--line)"/><text x="572" y="436" font-size="12" fill="var(--ink)" text-anchor="middle">Nothing from it runs until you press Install.</text></g>
-<g class="s4"><rect x="372" y="584" width="400" height="26" rx="13" fill="var(--page)" stroke="var(--line)"/><text x="572" y="602" font-size="12" fill="var(--ink)" text-anchor="middle">Now your window has the tool you asked for.</text></g>
-
-</g>
 <!-- the panels drawer, on the sky at the page's right -->
 <g class="s0">
 <text x="918" y="34" font-size="11" fill="var(--muted)" class="mono">Questions</text>
@@ -203,6 +114,91 @@ svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e
 <rect x="912" y="158" width="280" height="18" fill="var(--added)" fill-opacity=".12"/><text x="920" y="171" font-size="10.5" fill="var(--added)" class="mono">+  wait_for_lock(&amp;lock);</text>
 <rect x="912" y="176" width="280" height="18" fill="var(--failed)" fill-opacity=".12"/><text x="920" y="189" font-size="10.5" fill="var(--failed)" class="mono">−  remove_all();</text>
 </g>
+
+<!-- B: the calm New plugin form, the page at full width -->
+<g class="s1">
+<rect x="240.5" y="8.5" width="951" height="703" rx="8" fill="var(--page)" stroke="var(--line)"/>
+<circle cx="716" cy="148" r="36" fill="none" stroke="var(--line)"/>
+<g fill="var(--ink)" transform="translate(693 125) scale(0.045)"><path d="M332.21 232C274 232 239.37 263.68 239.37 323.37V700.63C239.37 760.32 274 792 332.21 792H345.47C360.21 792 367.58 783.89 367.58 769.16V686.63C367.58 676.32 372.74 674.11 380.84 681.47L470.74 763.26C492.84 783.89 516.42 792 548.84 792H694.74C755.16 792 784.63 761.79 784.63 701.37V533.37C784.63 487.68 763.26 466.32 717.58 466.32H613.68C579.79 466.32 563.58 482.53 563.58 516.42V534.11C563.58 566.53 579.05 582.74 611.47 582.74H659.37C673.37 582.74 680 589.37 680 603.37V652C680 667.47 671.89 675.58 656.42 675.58H610.74C565.05 675.58 528.21 657.16 494.32 626.21C455.26 590.84 431.68 554 431.68 517.89C431.68 481.05 455.26 444.21 494.32 408.84C530.42 376.42 565.79 357.26 610.74 357.26H722.74C764 357.26 784.63 336.63 784.63 298.32C784.63 253.37 758.11 232 709.47 232H547.37C514.95 232 495.05 240.11 472.95 260.74L380.84 344.74C372.74 352.11 367.58 349.89 367.58 339.58V254.84C367.58 240.11 360.21 232 345.47 232H332.21Z"/></g>
+<text x="716" y="232" font-size="28" fill="var(--ink)" text-anchor="middle" class="serif">New plugin in Personal</text>
+<rect x="476.5" y="262.5" width="479" height="43" rx="8" fill="none" stroke="var(--line)"/>
+<text x="492" y="289" font-size="13" fill="var(--ink)">A kanban board of my threads, by stage.</text>
+<g clip-path="url(#field)"><rect class="typ" x="477" y="263" width="486" height="42" fill="var(--page)"/></g>
+<rect class="caret" x="730" y="274" width="1.5" height="17" fill="var(--ink)"/>
+<text x="476" y="352" font-size="11" fill="var(--muted)" class="mono" letter-spacing="1">AGENT</text>
+<g fill="none" stroke="var(--line)" stroke-width="1.3"><circle cx="588" cy="402" r="22"/><circle cx="716" cy="402" r="22"/><circle cx="844" cy="402" r="22"/></g>
+<circle cx="716" cy="402" r="24.5" fill="none" stroke="var(--ember)" stroke-width="1.6"/>
+<g stroke="var(--ink)" stroke-width="1.5" fill="none" stroke-linecap="round"><path d="M588 395a8 8 0 1 0 0 14M581 402h7"/><path d="M716 394v5M716 405v5M709 402h-5M728 402h-5M711 397l-3-3M721 397l3-3M711 407l-3 3M721 407l3 3"/><circle cx="716" cy="402" r="2.4" fill="var(--ink)" stroke="none"/></g>
+<g fill="var(--muted)"><circle cx="838" cy="402" r="1.4"/><circle cx="844" cy="402" r="1.4"/><circle cx="850" cy="402" r="1.4"/></g>
+<text x="588" y="442" font-size="11" fill="var(--ink)" text-anchor="middle">Claude Code</text><text x="716" y="442" font-size="11" fill="var(--ink)" text-anchor="middle">Codex</text><text x="844" y="442" font-size="11" fill="var(--muted)" text-anchor="middle">More</text>
+<text x="704" y="494" font-size="13" fill="var(--muted)" text-anchor="end">Chat · new worktree from main</text>
+<text x="716" y="494" font-size="13" fill="var(--ink)" text-decoration="underline">Change</text>
+<text x="1030" y="552" font-size="13" fill="var(--ink)" text-anchor="end">Cancel</text>
+<rect x="1038" y="538" width="26" height="18" rx="4" fill="var(--raised)"/><text x="1051" y="551" font-size="10" fill="var(--muted)" class="mono" text-anchor="middle">esc</text>
+<rect x="1076" y="532" width="88" height="32" rx="8" fill="var(--ember)"/><text x="1112" y="553" font-size="12.5" fill="var(--on-ember)" font-weight="600" text-anchor="middle">Start</text><path d="M1134 548h8M1139 544l4 4-4 4" fill="none" stroke="var(--on-ember)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+
+<!-- C: the plugin is built in its own thread -->
+<g class="s2">
+<rect x="240.5" y="8.5" width="951" height="703" rx="8" fill="var(--page)" stroke="var(--line)"/>
+<text x="260" y="31" font-size="13" fill="var(--ink)" font-weight="600">New plugin</text><text x="342" y="31" font-size="11" fill="var(--muted)">Personal</text>
+<g fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(1085 20)"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M10 3v10"/></g></g>
+<text x="1144" y="31" font-size="13" fill="var(--ink)" text-anchor="end">Stop</text>
+<g fill="var(--ink)"><circle cx="1166" cy="26" r="1.3"/><circle cx="1171" cy="26" r="1.3"/><circle cx="1176" cy="26" r="1.3"/></g>
+<rect x="576" y="94" width="520" height="66" rx="8" fill="var(--raised)"/>
+<g font-size="13" fill="var(--ink)"><text x="592" y="117">Build a kagan plugin that does this: a kanban board of</text><text x="592" y="137">my threads, by stage. Load the kg-plugin-authoring</text><text x="592" y="157">skill first, and follow it end to end.</text></g>
+<g transform="translate(336 196)"><g class="spin"><circle cx="6" cy="6" r="5" fill="none" stroke="var(--working)" stroke-width="1.4" stroke-dasharray="2.6 2.6"/></g></g>
+<text x="356" y="207" font-size="13" fill="var(--ink)">Working · 3 steps</text>
+<text x="506" y="207" font-size="11" fill="var(--muted)" class="mono">Writing ~/plugins/kanban/main.js</text>
+<text x="1096" y="207" font-size="11" fill="var(--faint)" class="mono" text-anchor="end">38 s</text>
+<rect x="336" y="636" width="760" height="64" rx="8" fill="var(--surface)" stroke="var(--line)"/>
+<text x="354" y="664" font-size="13" fill="var(--faint)">Ask, or / for commands</text>
+<g fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(350 674)"><path d="M8 3v10M3 8h10"/></g></g>
+<rect x="376" y="674" width="52" height="22" rx="11" fill="transparent" stroke="var(--line)"/><text x="384" y="689" font-size="11" fill="var(--muted)">Auto</text>
+<text x="440" y="689" font-size="11" fill="var(--ink)">Opus 5.5</text><text x="494" y="689" font-size="11" fill="var(--muted)">· High</text>
+<circle cx="1070" cy="685" r="12" fill="none" stroke="var(--line)"/><path d="M1070 691v-11M1065.5 684.5l4.5-4.5 4.5 4.5" fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+
+<!-- D: nothing runs until the person presses Install -->
+<g class="s3">
+<rect x="240.5" y="8.5" width="951" height="703" rx="8" fill="var(--page)" stroke="var(--line)"/>
+<text x="260" y="31" font-size="13" fill="var(--ink)" font-weight="600">New plugin</text><text x="342" y="31" font-size="11" fill="var(--muted)">Personal</text>
+<g fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(1085 20)"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M10 3v10"/></g></g>
+<g fill="var(--ink)"><circle cx="1166" cy="26" r="1.3"/><circle cx="1171" cy="26" r="1.3"/><circle cx="1176" cy="26" r="1.3"/></g>
+<text x="336" y="82" font-size="11" fill="var(--muted)" class="mono">› Worked for 52 s · 4 steps</text>
+<g font-size="13" fill="var(--ink)"><text x="336" y="116">Kanban is ready in ~/plugins/kanban: a page with your</text><text x="336" y="136">threads by stage. Kagan asks what it can do.</text></g>
+<rect x="336" y="470" width="760" height="212" rx="8" fill="var(--raised)" stroke="var(--line)"/>
+<text x="352" y="502" font-size="15" fill="var(--ink)" font-weight="600">Install Kanban 0.1.0 (dev.kagan.kanban)?</text>
+<text x="352" y="524" font-size="11" fill="var(--muted)">From the folder ~/plugins/kanban. It can:</text>
+<g font-size="12" fill="var(--ink)"><text x="352" y="550">runs git and gh</text><text x="352" y="570">reads and changes your threads</text><text x="352" y="590">reads their screen text and changed files</text><text x="352" y="610">keeps its own database</text></g>
+<text x="352" y="630" font-size="11" fill="var(--muted)">2 more powers</text>
+<text x="922" y="661" font-size="13" fill="var(--ink)" text-anchor="end">Cancel</text>
+<rect x="946" y="644" width="134" height="30" rx="8" fill="var(--ember)"/><text x="1013" y="664" font-size="12.5" fill="var(--on-ember)" font-weight="600" text-anchor="middle">Install</text>
+</g>
+
+<!-- E: the icon joins the foot and the board fills the page -->
+<g class="s4">
+<rect x="240.5" y="8.5" width="951" height="703" rx="8" fill="var(--page)" stroke="var(--line)"/>
+<text x="262" y="33" font-size="15" fill="var(--ink)" font-weight="600">Kanban</text>
+<text x="1166" y="33" font-size="13" fill="var(--muted)" text-anchor="end">Close</text>
+<rect x="264" y="68" width="220" height="492" rx="8" fill="var(--surface)"/><text x="276" y="92" font-size="11" fill="var(--muted)" class="mono">Backlog</text><text x="472" y="92" font-size="11" fill="var(--faint)" class="mono" text-anchor="end">1</text>
+<rect x="272" y="104" width="204" height="48" rx="8" fill="var(--page)" stroke="var(--line)"/><g font-size="12" fill="var(--ink)"><text x="282" y="125">Review: terminal</text><text x="282" y="141">resize</text></g>
+<rect x="492" y="68" width="220" height="492" rx="8" fill="var(--surface)"/><text x="504" y="92" font-size="11" fill="var(--muted)" class="mono">In progress</text><text x="700" y="92" font-size="11" fill="var(--faint)" class="mono" text-anchor="end">1</text>
+<rect x="500" y="104" width="204" height="48" rx="8" fill="var(--page)" stroke="var(--line)"/><g font-size="12" fill="var(--ink)"><text x="510" y="125">Checkout: retry</text><text x="510" y="141">failed payments</text></g>
+<rect x="720" y="68" width="220" height="492" rx="8" fill="var(--surface)"/><text x="732" y="92" font-size="11" fill="var(--muted)" class="mono">Review</text><text x="928" y="92" font-size="11" fill="var(--faint)" class="mono" text-anchor="end">1</text>
+<rect x="728" y="104" width="204" height="48" rx="8" fill="var(--page)" stroke="var(--line)"/><g font-size="12" fill="var(--ink)"><text x="738" y="125">Fix flaky worktree</text><text x="738" y="141">test</text></g>
+<rect x="948" y="68" width="220" height="492" rx="8" fill="var(--surface)"/><text x="960" y="92" font-size="11" fill="var(--muted)" class="mono">Done</text><text x="1156" y="92" font-size="11" fill="var(--faint)" class="mono" text-anchor="end">2</text>
+<rect x="956" y="104" width="204" height="48" rx="8" fill="var(--page)" stroke="var(--line)"/><g font-size="12" fill="var(--ink)"><text x="966" y="125">Docs: plugin API</text><text x="966" y="141">examples</text></g>
+<rect x="956" y="160" width="204" height="32" rx="8" fill="var(--page)" stroke="var(--line)"/><text x="966" y="181" font-size="12" fill="var(--ink)">New plugin</text>
+</g>
+
+<!-- the story, one line at a time -->
+<g class="s0"><rect x="327" y="584" width="490" height="26" rx="13" fill="var(--page)" stroke="var(--line)"/><text x="572" y="602" font-size="12" fill="var(--ink)" text-anchor="middle">Each thread: one agent, its own worktree, its changes beside it.</text></g>
+<g class="s1"><rect x="537" y="584" width="358" height="26" rx="13" fill="var(--page)" stroke="var(--line)"/><text x="716" y="602" font-size="12" fill="var(--ink)" text-anchor="middle">Ask for a tool. Your agent writes the plugin.</text></g>
+<g class="s2"><rect x="546" y="584" width="340" height="26" rx="13" fill="var(--page)" stroke="var(--line)"/><text x="716" y="602" font-size="12" fill="var(--ink)" text-anchor="middle">The board is built in its own thread.</text></g>
+<g class="s3"><rect x="511" y="418" width="410" height="26" rx="13" fill="var(--page)" stroke="var(--line)"/><text x="716" y="436" font-size="12" fill="var(--ink)" text-anchor="middle">Nothing from it runs until you press Install.</text></g>
+<g class="s4"><rect x="516" y="584" width="400" height="26" rx="13" fill="var(--page)" stroke="var(--line)"/><text x="716" y="602" font-size="12" fill="var(--ink)" text-anchor="middle">Now your window has the tool you asked for.</text></g>
+
 </g>
 <rect x=".5" y=".5" width="1199" height="719" rx="12" fill="none" stroke="var(--line)"/>
 </svg>
