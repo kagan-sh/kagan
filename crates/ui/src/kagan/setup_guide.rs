@@ -28,13 +28,11 @@ pub(super) fn guide_visible(loaded: bool, pref: Option<bool>) -> bool {
 }
 
 // The guide is drawn on the empty window alone, so asking for it while a thread is open says
-// where it is instead of leaving the row looking dead.
+// where it is instead of leaving the row looking dead. The toast keeps one line readable.
 fn guide_notice(show: bool, thread_open: bool) -> Option<&'static str> {
     match (show, thread_open) {
         (false, _) => Some("Setup guide hidden. Show it again from Settings, under General."),
-        (true, true) => Some(
-            "Setup guide is on, and it shows on the empty window. Close your thread to see it.",
-        ),
+        (true, true) => Some("On. It shows on the empty window."),
         (true, false) => None,
     }
 }
