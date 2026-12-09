@@ -24,8 +24,8 @@ impl Kagan {
     }
 
     // The drawer belongs to a thread: it is drawn beside that thread's page and leaves every page
-    // that is not one, while a waiting question keeps its own door open there. A page a plugin
-    // fills in the center is a page too, like Archived and the project page.
+    // that is not one, while a waiting question keeps its own door open there. A plugin's center
+    // page and its right panel are one experience (390), so a plugin page stays out of the list.
     pub(in crate::kagan) fn has_right_content(&self, cx: &App) -> bool {
         self.waiting_count(cx) > 0
             || self.shows_a_thread(cx)

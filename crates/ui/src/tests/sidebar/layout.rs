@@ -2066,6 +2066,45 @@ fn a_question_over_the_new_thread_form_gives_the_page_its_width_back(cx: &mut Te
     );
 }
 
+// Escape in the drawer takes back the drawing the question raised; the form and the ask stay.
+#[gpui_kit::test]
+fn escape_takes_the_question_the_page_column_opened_and_leaves_the_page(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    start_in_plain_folder(cx, window, data.path());
+    cx.simulate_window_resize(window, size(px(1492.), px(900.)));
+    cx.run_until_parked();
+    let page = width_of(cx, window, "center");
+    let _asked =
+        cx.update(|cx| Workspace::ask_for_person(None, None, "Install hello?".into(), vec![], cx));
+    wait_until(cx, |cx| shows(cx, window, "page-drawer"));
+    for _ in 0..4 {
+        if focused_of(cx, window, "needs-you-header") == Some(true) {
+            break;
+        }
+        cx.simulate_keystrokes(window, "f6");
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        focused_of(cx, window, "needs-you-header"),
+        Some(true),
+        "F6 never reached the question's column"
+    );
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "page-drawer"));
+    assert!(shows(cx, window, "start"), "the page left with the column");
+    let back = width_of(cx, window, "center");
+    assert!(
+        (back - page).abs() < 1.,
+        "the page did not get its width back: {page} -> {back}"
+    );
+    cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
+    wait_until(cx, |cx| shows(cx, window, "needs-you-header"));
+    assert!(
+        shows(cx, window, "page-drawer"),
+        "Escape dropped the question, not just its drawing"
+    );
+}
+
 // A window too narrow for the column still draws the question over the page's edge.
 #[gpui_kit::test]
 fn a_narrow_window_still_covers_the_page_with_a_question(cx: &mut TestAppContext) {

@@ -80,10 +80,10 @@ impl Kagan {
         if !self.screen.drawn(Side::Right) || self.panes.right || self.in_settings() {
             return None;
         }
-        // A page has no work to give way, so the question's drawer takes a column and the page keeps
-        // its width and its controls; only a window too narrow to hold both still covers the page.
+        // A page has no work to give way, so the question's drawer takes the same column the shell
+        // draws, under the overlay's keys; only a window too narrow to hold both covers the page.
         let layer = if !self.shows_a_thread(cx) && self.drawer_fits() {
-            self.question_column(window, cx)
+            self.drawer_column(super::RIGHT_OVERLAY, window, cx)
         } else {
             let left = if self.panes.left {
                 f32::from(self.layout.left_width)
@@ -139,31 +139,6 @@ impl Kagan {
             }
         }
         Some(layer)
-    }
-
-    // The drawer's own column (`shell::drawer`), drawn for a question that arrived before the person
-    // opened one. It keeps the overlay's key context, so Escape takes back the question it opened.
-    fn question_column(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .id("page-drawer")
-            .ui_container()
-            .key_context(super::RIGHT_OVERLAY)
-            .flex_none()
-            .w(px(right::WIDTH + PAGE_INSET))
-            .h_full()
-            .min_h_0()
-            .pt(px(PAGE_INSET))
-            .pb(px(PAGE_INSET))
-            .child(
-                div()
-                    .id("page-drawer-column")
-                    .ui_container()
-                    .w(px(right::WIDTH))
-                    .h_full()
-                    .min_h_0()
-                    .child(right::render(self, window, cx)),
-            )
-            .into_any_element()
     }
 
     pub(in crate::kagan) fn center_drawn(&self) -> bool {

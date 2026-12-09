@@ -367,7 +367,7 @@ fn overflow_button(hidden: usize, kagan: &Kagan, cx: &mut Context<Kagan>) -> Any
                 &menu,
                 "right-tab-all-layer",
                 "right-tab-all-menu",
-                "More tabs",
+                name,
             ))
         })
         .when_some(
