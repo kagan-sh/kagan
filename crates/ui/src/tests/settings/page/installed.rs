@@ -6,7 +6,9 @@ use kg_domain::{Appearance, Op, Plugin, PluginId, PluginOp, ThemeOp};
 use serde_json::{Value, json};
 
 use super::{aria_label, install_plugins, run_op};
-use crate::tests::kagan::{click, label, open, open_with_plugins_then, present, shows, wait_until};
+use crate::tests::kagan::{
+    click, disabled, label, open, open_with_plugins_then, present, shows, wait_until,
+};
 
 const PREFS: &str = "dev.test.prefs";
 
@@ -91,6 +93,28 @@ fn plugin_indexes_wait_behind_advanced(cx: &mut TestAppContext) {
     click(cx, window, "plugin-indexes-toggle");
     cx.run_until_parked();
     assert!(present(cx, window, "setting-row-index-add"));
+}
+
+// An empty field cannot be added: the button waits for an address, and Enter says what one looks
+// like instead of leaving the row dead.
+#[gpui_kit::test]
+fn adding_an_index_with_an_empty_field_says_what_to_type(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-installed");
+    click(cx, window, "plugin-indexes-toggle");
+    cx.run_until_parked();
+    assert_eq!(disabled(cx, window, "plugin-index-add"), Some(true));
+    click(cx, window, "plugin-index");
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    let error = aria_label(cx, window, "plugin-index-error").unwrap_or_default();
+    assert!(error.starts_with("Type a folder"), "{error}");
+    assert_eq!(disabled(cx, window, "plugin-index-add"), Some(true));
+    cx.simulate_input(window, "/tmp/index");
+    cx.run_until_parked();
+    assert_eq!(disabled(cx, window, "plugin-index-add"), Some(false));
+    assert_eq!(aria_label(cx, window, "plugin-index-error"), None);
 }
 
 #[gpui_kit::test]
