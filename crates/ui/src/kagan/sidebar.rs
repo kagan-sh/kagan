@@ -5,7 +5,7 @@ use gpui_kit::AppContext as _;
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::{
     App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable as _, KeyBinding,
-    ScrollHandle, SharedString, Subscription, Window, actions,
+    ScrollHandle, SharedString, Subscription, Window, actions, px,
 };
 use kg_core::Workspace;
 use kg_domain::{PluginId, Project, ProjectId, ProjectKind, Thread, ThreadId};
@@ -19,7 +19,7 @@ use super::surface::OpenSurface;
 use options::ListOptions;
 use order::Place;
 
-use crate::theme::{SpaceStep, Tone, control_height, row_height, space};
+use crate::theme::Tone;
 
 pub(in crate::kagan) const THREAD_ROW: &str = "thread-";
 pub(in crate::kagan) const PROJECT_ROW: &str = "project-";
@@ -118,8 +118,9 @@ pub(super) struct Sidebar {
     scroll_thread: Option<String>,
     // The left tool row to focus after its body closes, when that row is still shown.
     return_tool: Option<String>,
-    // Row ids in draw order. Arrow keys follow this list, so it matches the rows on screen.
-    row_order: Vec<String>,
+    // The rows of the last frame in draw order, with where each one sits. Arrow keys follow this
+    // list, so it matches the rows on screen even when the frame drew only some of them.
+    layout: Layout,
     row_focus: BTreeMap<String, FocusHandle>,
     row_menu: Option<(Entity<PopupMenu>, Subscription, ThreadId)>,
     options: ListOptions,
@@ -148,7 +149,7 @@ impl Sidebar {
             thread_scroll: ScrollHandle::default(),
             scroll_thread: None,
             return_tool: None,
-            row_order: Vec::new(),
+            layout: Layout::default(),
             row_focus: BTreeMap::new(),
             row_menu: None,
             options: ListOptions::default(),
@@ -216,37 +217,48 @@ impl Sidebar {
     }
 
     /// Whether a listed row is inside the list's viewport; `None` before its first paint.
-    pub(super) fn row_in_view(&self, id: &str, cx: &App) -> Option<bool> {
-        let index = self.row_order.iter().position(|row| row == id)?;
-        let (top, height) = self.row_span(index, cx);
+    pub(super) fn row_in_view(&self, id: &str, _cx: &App) -> Option<bool> {
+        let span = self.layout.span(self.layout.index(id)?)?;
         let view = f32::from(self.thread_scroll.bounds().size.height);
         if view <= 0. {
             return None;
         }
-        let scrolled = -f32::from(self.thread_scroll.offset().y);
-        Some(top + height > scrolled && top < scrolled + view)
+        let scrolled = self.scrolled();
+        Some(span.end() > scrolled && span.top < scrolled + view)
     }
 
-    fn row_span(&self, index: usize, cx: &App) -> (f32, f32) {
-        let mut top = 0.;
-        let mut projects = 0;
-        for row in &self.row_order[..index] {
-            if row.starts_with(PROJECT_ROW) {
-                if projects > 0 {
-                    top += space(SpaceStep::Sm, cx);
-                }
-                top += control_height(cx);
-                projects += 1;
-            } else {
-                top += row_height(cx);
-            }
-        }
-        let height = if self.row_order[index].starts_with(PROJECT_ROW) {
-            control_height(cx)
+    // How tall the list's own window is. A frame before the first paint has not measured it, so
+    // the window's height stands in: the list is never taller than that.
+    fn view(&self, window: &Window) -> f32 {
+        let measured = f32::from(self.thread_scroll.bounds().size.height);
+        if measured > 0. {
+            measured
         } else {
-            row_height(cx)
+            f32::from(window.viewport_size().height)
+        }
+    }
+
+    // How far the list is scrolled, in points from its first row.
+    fn scrolled(&self) -> f32 {
+        -f32::from(self.thread_scroll.offset().y)
+    }
+
+    // Puts row `index` in view, moving the list as little as it can. A row taller than the window
+    // keeps its top.
+    fn scroll_to_row(&mut self, index: usize, view: f32) {
+        let Some(span) = self.layout.span(index) else {
+            return;
         };
-        (top, height)
+        let scrolled = self.scrolled();
+        let y = if span.end() - span.top > view || span.top < scrolled {
+            span.top
+        } else if span.end() > scrolled + view {
+            span.end() - view
+        } else {
+            return;
+        };
+        self.thread_scroll
+            .set_offset(gpui_kit::point(px(0.), px(-y.max(0.))));
     }
 
     pub(super) fn row_for_focus(&self, focus: Option<&FocusHandle>) -> Option<String> {
@@ -265,8 +277,9 @@ impl Sidebar {
         self.return_tool.take()
     }
 
+    // The frame keeps a handle for every row it laid out; a drawn row hands its own back, so a
+    // row the frame drew has the handle its keys and its focus ring already share.
     fn add_row(&mut self, id: String, focus: FocusHandle) {
-        self.row_order.push(id.clone());
         self.row_focus.insert(id, focus);
     }
 
@@ -356,7 +369,7 @@ impl Sidebar {
     }
 
     fn focus_row(&mut self, next: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(index) = self.row_order.iter().position(|id| {
+        let Some(index) = self.layout.ids().position(|id| {
             self.row_focus
                 .get(id)
                 .is_some_and(|handle| handle.is_focused(window))
@@ -370,26 +383,28 @@ impl Sidebar {
         } else {
             index - 1
         };
-        let Some(id) = self.row_order.get(target).cloned() else {
+        let Some(id) = self.layout.id(target).map(str::to_owned) else {
             return;
         };
         if let Some(handle) = self.row_focus.get(&id).cloned() {
             window.focus(&handle, cx);
             cx.notify();
         }
-        self.scroll_row(&id);
+        let view = self.view(window);
+        self.scroll_row(&id, view);
     }
 
     pub(super) fn row_or_first(&self, candidate: Option<String>) -> Option<String> {
         candidate
-            .filter(|id| self.row_order.iter().any(|row| row == id))
-            .or_else(|| self.row_order.first().cloned())
+            .filter(|id| self.layout.index(id).is_some())
+            .or_else(|| self.layout.first().map(str::to_owned))
     }
 
     pub(super) fn reveal_row(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let focus = self.row_focus.get(id).unwrap_or(&self.focus).clone();
         window.focus(&focus, cx);
-        self.scroll_row(id);
+        let view = self.view(window);
+        self.scroll_row(id, view);
         cx.notify();
     }
 
@@ -458,13 +473,13 @@ impl Sidebar {
             .collect()
     }
 
-    fn scroll_row(&mut self, id: &str) {
-        if let Some(index) = thread_scroll_index(&self.row_order, id) {
-            self.thread_scroll.scroll_to_item(index);
+    fn scroll_row(&mut self, id: &str, view: f32) {
+        if let Some(index) = self.layout.index(id) {
+            self.scroll_to_row(index, view);
         }
     }
 
-    fn reveal_selected(&mut self, rows: &[Row]) {
+    fn reveal_selected(&mut self, rows: &[Row], view: f32) {
         let Some(index) = rows
             .iter()
             .position(|row| row.selected && matches!(row.kind, Kind::Thread { .. }))
@@ -479,7 +494,7 @@ impl Sidebar {
             return;
         }
         self.scroll_thread = Some(id);
-        self.thread_scroll.scroll_to_item(index);
+        self.scroll_to_row(index, view);
     }
 }
 
@@ -529,7 +544,7 @@ mod rows;
 
 pub(in crate::kagan) use marks::{parent_suffixes, project_name};
 
-use list::{sidebar_rows, thread_scroll_index};
+use list::{Layout, sidebar_rows};
 
 pub(in crate::kagan) use list::Shell;
 pub(super) use list::list;
