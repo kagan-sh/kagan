@@ -210,7 +210,7 @@ fn top_row(window: &mut Window, cx: &mut Context<Sidebar>) -> impl IntoElement {
 /// One row's line in the list, measured from its first row.
 #[derive(Clone, Copy)]
 pub(super) struct Span {
-    /// The top of the row's block, the blank line over a project included.
+    /// The top of the row's block. A project's blank line starts here and is counted by `end`.
     pub(super) top: f32,
     /// The blank line over the row: the space that sets one project apart from the one above it.
     pub(super) gap: f32,
@@ -233,7 +233,7 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    fn of(rows: &[Row], cx: &App) -> Self {
+    fn new(rows: &[Row], cx: &App) -> Self {
         let mut top = 0.;
         let mut projects = 0;
         let mut laid = Vec::with_capacity(rows.len());
@@ -300,10 +300,10 @@ impl Layout {
     }
 }
 
-/// Lays the frame's rows out, and keeps a focus handle for every one of them, drawn or not: a key
-/// that moves the keyboard to a row the window has yet to scroll to lands on it at once.
+// Lays the frame's rows out, and keeps a focus handle for every one of them, drawn or not: a key
+// that moves the keyboard to a row the window has yet to scroll to lands on it at once.
 fn lay_out(sidebar: &mut Sidebar, rows: &[Row], window: &mut Window, cx: &mut App) {
-    sidebar.layout = Layout::of(rows, cx);
+    sidebar.layout = Layout::new(rows, cx);
     for id in sidebar.layout.ids() {
         let focus = crate::kagan::tab_stop(window, cx, SharedString::from(id));
         sidebar.row_focus.insert(id.to_owned(), focus);
@@ -347,7 +347,7 @@ fn thread_lines(
     lines
 }
 
-/// The blank line over or under the rows a frame draws, holding their place in the scroll.
+// The blank line over or under the rows a frame draws, holding their place in the scroll.
 fn filler(height: f32) -> AnyElement {
     div().h(px(height)).flex_shrink_0().into_any_element()
 }

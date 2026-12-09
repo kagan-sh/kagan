@@ -227,8 +227,8 @@ impl Sidebar {
         Some(span.end() > scrolled && span.top < scrolled + view)
     }
 
-    /// How tall the list's own window is. A frame before the first paint has not measured it, so
-    /// the window's height stands in: the list is never taller than that.
+    // How tall the list's own window is. A frame before the first paint has not measured it, so
+    // the window's height stands in: the list is never taller than that.
     fn view(&self, window: &Window) -> f32 {
         let measured = f32::from(self.thread_scroll.bounds().size.height);
         if measured > 0. {
@@ -238,13 +238,13 @@ impl Sidebar {
         }
     }
 
-    /// How far the list is scrolled, in points from its first row.
+    // How far the list is scrolled, in points from its first row.
     fn scrolled(&self) -> f32 {
         -f32::from(self.thread_scroll.offset().y)
     }
 
-    /// Puts row `index` in view, moving the list as little as it can. A row taller than the window
-    /// keeps its top.
+    // Puts row `index` in view, moving the list as little as it can. A row taller than the window
+    // keeps its top.
     fn scroll_to_row(&mut self, index: usize, view: f32) {
         let Some(span) = self.layout.span(index) else {
             return;
