@@ -70,8 +70,7 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
             .into_iter()
             .map(|group| within(group, Category::Keyboard)),
     );
-    let mut installed = installed::group(kagan, window, cx);
-    installed.title = "Installed".into();
+    let installed = installed::group(kagan, window, cx);
     let slots = Slot::ALL.map(|slot| super::slots::row(kagan, slot, cx));
     out.push(within(installed, Category::Installed));
     // The disclosure is the last row of the card above, so the machinery it opens sits next.

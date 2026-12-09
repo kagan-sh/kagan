@@ -25,6 +25,20 @@ fn installed_names_what_a_plugin_adds_and_the_two_ways_to_get_one(cx: &mut TestA
     assert!(present(cx, window, "plugin-empty-make"));
 }
 
+// The page's own heading names the section, so the first card adds none: one heading, not two.
+#[gpui_kit::test]
+fn the_installed_page_names_the_section_once(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-installed");
+    cx.run_until_parked();
+    assert!(present(cx, window, "settings-section-heading"));
+    assert!(
+        !present(cx, window, "settings-heading-installed"),
+        "the card repeats the page's own name"
+    );
+}
+
 #[gpui_kit::test]
 fn plugin_indexes_wait_behind_advanced(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);

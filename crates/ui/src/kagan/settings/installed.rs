@@ -67,7 +67,8 @@ pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>)
         rows.push(rail_row(id, name));
     }
     rows.push(advanced_row(kagan, cx));
-    super::row::group("installed", "Installed", rows)
+    // The page's own heading names this section, so the card adds none.
+    super::row::group("installed", "", rows)
 }
 
 // No plugin yet: the mark, one sentence on what a plugin adds, and the two doors to one.
@@ -75,7 +76,7 @@ fn empty_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
     let mut empty = Empty::new(
         "installed-empty",
         "No plugins yet.",
-        "Plugins add panels, pages, commands and tools.",
+        crate::kagan::setup_guide::PLUGIN_ADDS,
         gpui_kit::assets::IconName::Puzzle,
     );
     if !kagan.plugins.form {
