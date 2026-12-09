@@ -1,6 +1,8 @@
 use crate::kagan::screen_read;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, InputEvent as _, TestAppContext};
+#[cfg(unix)]
 use kg_core::Workspace;
+#[cfg(unix)]
 use kg_domain::{Op, OpResult, ProjectId, ThreadOp};
 
 use crate::kagan::{ArchiveThread, FocusSidebar, Kagan, TogglePinned};
@@ -149,6 +151,7 @@ fn a_failed_rename_keeps_its_error_and_a_later_focus(cx: &mut TestAppContext) {
     assert!(!terminal_focused(cx, window, &kagan));
 }
 
+#[cfg(unix)]
 fn thread_count(cx: &mut TestAppContext) -> usize {
     let task = cx.update(|cx| {
         Workspace::dispatch(

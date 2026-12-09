@@ -2,9 +2,11 @@ use std::time::Duration;
 
 use gpui_kit::{AppContext as _, TestAppContext};
 use kg_core::Workspace;
+#[cfg(unix)]
+use kg_domain::KNOWN_PROGRAMS;
 use kg_domain::{
-    Automation, AutomationOp, AutomationTime, EnvironmentSpec, KNOWN_PROGRAMS, Link, Op, OpResult,
-    OptionChoice, ProjectBranch, ProjectId, ProjectOp, program_label,
+    Automation, AutomationOp, AutomationTime, EnvironmentSpec, Link, Op, OpResult, OptionChoice,
+    ProjectBranch, ProjectId, ProjectOp, program_label,
 };
 
 use crate::tests::kagan::{
