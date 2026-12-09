@@ -2,7 +2,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, div,
+    StatefulInteractiveElement as _, Styled as _, div,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, PreferenceOp, ProgramOp, ProjectId, ProjectKind, SettingsOp};
@@ -19,6 +19,9 @@ use crate::ui_registry::Facts;
 
 const STEPS: usize = 4;
 const INSTALL_HINT: &str = "https://github.com/kagan-sh/kagan/blob/main/book/src/start.md";
+// The one list of what a plugin adds: the guide's last step and the Installed page's empty state
+// both draw it, so the two screens cannot say different things.
+pub(in crate::kagan) const PLUGIN_ADDS: &str = "Plugins add panels, pages, commands and tools.";
 
 pub(super) fn guide_visible(loaded: bool, pref: Option<bool>) -> bool {
     loaded && pref == Some(true)
@@ -150,25 +153,26 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
     }
     let done = done(kagan, cx);
     let finished = done.iter().filter(|done| **done).count();
-    let rows = [
+    let rows: [(&str, String, &str); STEPS] = [
         (
             "Pick an agent",
-            "Install an agent such as Claude Code, Codex, Gemini or Copilot, or run any command.",
+            "Install an agent such as Claude Code, Codex, Gemini or Copilot, or run any command."
+                .to_owned(),
             "Choose agent",
         ),
         (
             "Add a project",
-            "Point kagan at a folder that holds your code.",
+            "Point kagan at a folder that holds your code.".to_owned(),
             "Add project…",
         ),
         (
             "Start a thread",
-            "A thread runs one agent in one folder.",
+            "A thread runs one agent in one folder.".to_owned(),
             "New thread",
         ),
         (
             "Add plugins (optional)",
-            "Plugins add panels and commands. Suggestions are in Installed.",
+            format!("{PLUGIN_ADDS} Suggestions are in Installed."),
             "Browse plugins",
         ),
     ];
@@ -184,7 +188,7 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
             Step::Later
         };
         next = next && done;
-        body = body.child(step(index, title, note, action, state, hint, cx));
+        body = body.child(step(index, title, &note, action, state, hint, cx));
     }
     Some(
         v_flex()
@@ -307,6 +311,9 @@ fn step(
         .child(div().child(title.to_owned()))
         .child(
             div()
+                .id(format!("setup-guide-step-{}-note", index + 1))
+                .ui_container()
+                .aria_label(note.to_owned())
                 .type_caption(cx)
                 .text_color(muted)
                 .child(note.to_owned()),
