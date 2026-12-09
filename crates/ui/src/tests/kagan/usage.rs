@@ -1,10 +1,6 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::TestAppContext;
-#[cfg(unix)]
-use kg_core::Workspace;
-#[cfg(unix)]
-use kg_domain::{Op, OpResult, ThreadOp};
 use serde_json::json;
 
 #[cfg(unix)]
@@ -331,27 +327,7 @@ fn a_signed_out_provider_says_so_and_offers_its_door(cx: &mut TestAppContext) {
         !present(cx, window, "usage-retry"),
         "an expired sign-in is not a retry"
     );
-    // The door starts the provider's own sign-in in a terminal thread of its own.
-    click(cx, window, "usage-sign-in-codex");
-    wait_until(cx, |cx| {
-        let listed = cx.update(|cx| {
-            Workspace::dispatch(
-                Op::Thread(ThreadOp::List {
-                    project_id: None,
-                    archived: None,
-                    limit: None,
-                    before: None,
-                }),
-                cx,
-            )
-        });
-        cx.foreground_executor()
-            .block_test(listed)
-            .is_ok_and(|result| {
-                matches!(result, OpResult::Threads(threads)
-                if threads.iter().any(|thread| thread.title == "Sign in to Codex"))
-            })
-    });
+    // The door is not clicked: it runs the real `codex login` from the login PATH.
 }
 
 /// A Codex sign-in whose access token expired in 2001: no request leaves the machine.
