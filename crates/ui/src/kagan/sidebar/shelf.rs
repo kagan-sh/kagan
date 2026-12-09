@@ -101,12 +101,25 @@ pub(super) struct Door {
     pub(super) selected: bool,
     pub(super) plugin: Option<PluginId>,
     pub(super) hint: SharedString,
+    // Built once with the row; the value a reader hears does not change while it is open.
+    pub(super) value: Option<SharedString>,
+}
+
+/// Where the keyboard goes when a card closes.
+#[derive(Clone, Copy)]
+pub(super) enum FocusReturn {
+    /// Back to the door that opened the card.
+    Door,
+    /// Leave the keyboard alone; the caller moves it.
+    Leave,
 }
 
 /// The card under a door: a fixed list of rooms, or the plugin shelf.
 pub(super) struct Shelf {
     which: Which,
+    // The shelf's rows; the manage row is its footer, one more row in the cursor's list.
     doors: Vec<Door>,
+    footer: Option<Door>,
     cursor: usize,
     width: f32,
     pub(super) focus: FocusHandle,
@@ -119,6 +132,7 @@ impl Shelf {
     fn new(
         which: Which,
         doors: Vec<Door>,
+        footer: Option<Door>,
         width: f32,
         sidebar: WeakEntity<Sidebar>,
         cx: &mut Context<Self>,
@@ -126,6 +140,7 @@ impl Shelf {
         Self {
             which,
             doors,
+            footer,
             cursor: 0,
             width,
             focus: cx.focus_handle(),
@@ -135,26 +150,36 @@ impl Shelf {
         }
     }
 
+    // Every row the cursor can stand on: the doors, then the footer.
+    fn rows(&self) -> impl Iterator<Item = &Door> {
+        self.doors.iter().chain(self.footer.iter())
+    }
+
+    fn len(&self) -> usize {
+        self.doors.len() + usize::from(self.footer.is_some())
+    }
+
     fn move_to(&mut self, next: bool, cx: &mut Context<Self>) {
-        let last = self.doors.len().saturating_sub(1);
+        let last = self.len().saturating_sub(1);
         self.cursor = if next {
             (self.cursor + 1).min(last)
         } else {
             self.cursor.saturating_sub(1)
         };
-        self.scroll.scroll_to_item(self.cursor);
+        self.scroll
+            .scroll_to_item(self.cursor.min(self.doors.len().saturating_sub(1)));
         cx.notify();
     }
 
     fn pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(door) = self.doors.get(self.cursor).cloned() else {
+        let Some(door) = self.rows().nth(self.cursor).cloned() else {
             return;
         };
         let Some(sidebar) = self.sidebar.upgrade() else {
             return;
         };
         sidebar.update(cx, |sidebar, cx| {
-            sidebar.close_shelf(true, window, cx);
+            sidebar.close_shelf(FocusReturn::Door, window, cx);
             sidebar.run_door(&door.opens, door.selected, cx);
         });
     }
@@ -166,7 +191,7 @@ impl Shelf {
         };
         sidebar.update(cx, |sidebar, cx| {
             let focus = sidebar.row_focus.get(which.id()).cloned();
-            sidebar.close_shelf(false, window, cx);
+            sidebar.close_shelf(FocusReturn::Leave, window, cx);
             // The popover moves focus back to whatever was focused before it opened, so the door
             // takes the keyboard after the frame rather than losing it to nothing.
             if let Some(focus) = focus {
@@ -197,8 +222,8 @@ impl Shelf {
             return;
         }
         let Some(plugin) = self
-            .doors
-            .get(self.cursor)
+            .rows()
+            .nth(self.cursor)
             .and_then(|door| door.plugin.clone())
         else {
             return;
@@ -252,7 +277,7 @@ impl Render for Shelf {
             .flex_col()
             .ui_observe_as(Facts {
                 role: Role::Menu,
-                value: Some(self.doors.len().to_string().into()),
+                value: Some(self.len().to_string().into()),
                 ..Facts::button(self.which.title())
             })
             .track_focus(&self.focus)
@@ -309,21 +334,7 @@ impl Shelf {
     }
 
     fn footer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.which != Which::Plugins {
-            return None;
-        }
-        let manage = self.doors.len();
-        let door = Door {
-            id: "plugins-manage".into(),
-            title: "Manage plugins…".into(),
-            mark: Mark::Icon(Box::new(Icon::new(IconName::Puzzle))),
-            kind: None,
-            key: None,
-            opens: Opens::ManagePlugins,
-            selected: false,
-            plugin: None,
-            hint: "Manage plugins".into(),
-        };
+        let door = self.footer.as_ref()?;
         Some(
             div()
                 .flex_shrink(0.)
@@ -331,7 +342,7 @@ impl Shelf {
                 .border_color(cx.theme().border)
                 .mt(px(space(SpaceStep::Sm, cx)))
                 .pt(px(space(SpaceStep::Sm, cx)))
-                .child(self.row(&door, manage, cx))
+                .child(self.row(door, self.doors.len(), cx))
                 .into_any_element(),
         )
     }
@@ -370,7 +381,7 @@ impl Shelf {
                 role: Role::MenuItem,
                 selected: Some(cursor),
                 hint: Some(door.hint.clone()),
-                value: door.value(),
+                value: door.value.clone(),
                 ..Facts::button(door.title.clone())
             })
             .child(mark(&door.mark, &door.id, cx))
@@ -404,7 +415,7 @@ impl Shelf {
             })
             .on_click(move |_, window, cx| {
                 _ = weak.update(cx, |sidebar, cx| {
-                    sidebar.close_shelf(true, window, cx);
+                    sidebar.close_shelf(FocusReturn::Door, window, cx);
                     sidebar.run_door(&opens, selected, cx);
                 });
             })
@@ -421,17 +432,6 @@ impl Shelf {
         };
         row.context_menu(move |menu, _, _| hide_menu(menu, plugin.clone(), list.clone()))
             .into_any_element()
-    }
-}
-
-impl Door {
-    fn value(&self) -> Option<SharedString> {
-        if let Some(plugin) = &self.plugin {
-            return self
-                .kind
-                .map(|kind| SharedString::from(format!("{kind} in {plugin}")));
-        }
-        self.selected.then(|| SharedString::from("shown"))
     }
 }
 
@@ -464,6 +464,22 @@ pub(super) fn count(sidebar: &Sidebar, cx: &App) -> usize {
         .count()
 }
 
+// The shelf's last, always-visible row.
+fn manage_door() -> Door {
+    Door {
+        id: "plugins-manage".into(),
+        title: "Manage plugins…".into(),
+        mark: Mark::Icon(Box::new(Icon::new(IconName::Puzzle))),
+        kind: None,
+        key: None,
+        opens: Opens::ManagePlugins,
+        selected: false,
+        plugin: None,
+        hint: "Manage plugins".into(),
+        value: None,
+    }
+}
+
 // The plugin doors the shelf draws, in the order the rows read: each plugin's left tool once,
 // then its pages.
 fn plugin_doors(sidebar: &Sidebar, cx: &App) -> Vec<Door> {
@@ -480,11 +496,12 @@ fn plugin_doors(sidebar: &Sidebar, cx: &App) -> Vec<Door> {
                 (false, Some(shows)) => shows.tool.as_ref() == Some(&item.plugin),
                 _ => false,
             };
+            let kind = if item.page { "Page" } else { "Tool" };
             Door {
                 id: id.clone().into(),
                 title: item.title.clone().into(),
                 mark: plugin_mark(&item.plugin, &item.title, cx),
-                kind: Some(if item.page { "Page" } else { "Tool" }),
+                kind: Some(kind),
                 key: None,
                 opens: Opens::Surface {
                     open: OpenSurface {
@@ -494,6 +511,7 @@ fn plugin_doors(sidebar: &Sidebar, cx: &App) -> Vec<Door> {
                     page: item.page,
                 },
                 selected,
+                value: Some(SharedString::from(format!("{kind} in {}", item.plugin))),
                 plugin: Some(item.plugin),
                 hint: SharedString::from(item.title),
             }
@@ -510,9 +528,9 @@ impl Sidebar {
         {
             return;
         }
-        let doors = match which {
-            Which::Kagan => super::rail::rooms(self, cx),
-            Which::Plugins => plugin_doors(self, cx),
+        let (doors, footer) = match which {
+            Which::Kagan => (super::rail::rooms(self, cx), None),
+            Which::Plugins => (plugin_doors(self, cx), Some(manage_door())),
         };
         let width = (self
             .room
@@ -523,7 +541,7 @@ impl Sidebar {
             .min(px(fixed::SHELF_MAX)))
         .as_f32();
         let sidebar = cx.entity().downgrade();
-        let card = cx.new(|cx| Shelf::new(which, doors, width, sidebar, cx));
+        let card = cx.new(|cx| Shelf::new(which, doors, footer, width, sidebar, cx));
         let focus = card.read(cx).focus.clone();
         window.focus(&focus, cx);
         self.shelf = Some((which, card));
@@ -532,14 +550,16 @@ impl Sidebar {
 
     pub(super) fn close_shelf(
         &mut self,
-        back_to_door: bool,
+        focus: FocusReturn,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some((which, _)) = self.shelf.take() else {
             return;
         };
-        if back_to_door && let Some(focus) = self.row_focus.get(which.id()).cloned() {
+        if let FocusReturn::Door = focus
+            && let Some(focus) = self.row_focus.get(which.id()).cloned()
+        {
             window.focus(&focus, cx);
         }
         cx.notify();

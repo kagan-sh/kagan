@@ -1,5 +1,5 @@
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
-use kg_domain::{Op, PluginId, PluginOp, RailAction, SettingsOp};
+use kg_domain::{Op, PluginId, PluginOp, RailAction};
 
 use super::{
     PAGES, height_of, install_many, install_pages, install_pair, item, narrow, open_surface, run,
@@ -7,7 +7,8 @@ use super::{
 };
 use crate::tests::kagan::{
     bounds_of, chord, click, focused_of, label, open_manage_plugins, open_with_plugins_then,
-    present, press_key, right_click, run_shell, shows, value_of, wait_until,
+    present, press_key, right_click, ringed_with, run_shell, selected_of, shows, value_of,
+    wait_until,
 };
 
 const ALPHA: &str = "dev.test.alpha";
@@ -154,7 +155,18 @@ fn zero_plugins_says_so_and_keeps_manage(cx: &mut TestAppContext) {
         value_of(cx, window, "plugins-shelf-empty").as_deref(),
         Some("No plugins yet.")
     );
-    assert!(shows(cx, window, "plugins-manage"));
+    assert_eq!(
+        value_of(cx, window, "plugins-shelf").as_deref(),
+        Some("1"),
+        "the footer is a row the cursor can stand on"
+    );
+    assert_eq!(selected_of(cx, window, "plugins-manage"), Some(true));
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "settings-page"));
+    assert!(
+        shows(cx, window, "installed-empty"),
+        "Enter on the footer did not open Settings → Installed"
+    );
 }
 
 #[gpui_kit::test]
@@ -285,11 +297,61 @@ fn the_shelf_is_reachable_from_the_keyboard(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "plugins-shelf"));
 }
 
+// The ring marks the door the keyboard is on, not the list that contains both doors.
 #[gpui_kit::test]
-fn plugins_open_settings(cx: &mut TestAppContext) {
+fn the_doors_ring_only_for_the_keyboard(cx: &mut TestAppContext) {
+    use gpui_kit::component::ActiveTheme as _;
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
-    run(cx, Op::Settings(SettingsOp::Plugins)).unwrap();
+    let ring = cx.update(|cx| cx.theme().ring);
+    assert_eq!(
+        focused_of(cx, window, "sidebar-pane"),
+        Some(true),
+        "the list does not hold the keyboard at rest"
+    );
+    assert!(
+        !ringed_with(cx, window, "kagan-door", ring),
+        "the kagan door rings while the list has the keyboard"
+    );
+    assert!(
+        !ringed_with(cx, window, "plugins-door", ring),
+        "the plugins door rings while the list has the keyboard"
+    );
+    for _ in 0..40 {
+        if focused_of(cx, window, "plugins-door") == Some(true) {
+            break;
+        }
+        press_key(cx, window, "tab");
+    }
+    assert_eq!(
+        focused_of(cx, window, "plugins-door"),
+        Some(true),
+        "Tab never reached the plugins door"
+    );
+    assert!(
+        ringed_with(cx, window, "plugins-door", ring),
+        "the keyboard's door draws no ring"
+    );
+}
+
+// Manage plugins… is the cursor's last row: Down reaches it, Enter opens Settings → Installed.
+#[gpui_kit::test]
+fn the_shelf_footer_opens_settings(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
+    wide(cx, window);
+    open_shelf(cx, window);
+    for _ in 0..8 {
+        if selected_of(cx, window, "plugins-manage") == Some(true) {
+            break;
+        }
+        press_key(cx, window, "down");
+    }
+    assert_eq!(
+        selected_of(cx, window, "plugins-manage"),
+        Some(true),
+        "the footer never became the cursor row"
+    );
+    press_key(cx, window, "enter");
     wait_until(cx, |cx| shows(cx, window, "setting-row-install"));
 }
 

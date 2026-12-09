@@ -1,4 +1,4 @@
-use super::shelf::{self, Door, Mark, Opens, Which};
+use super::shelf::{self, Door, FocusReturn, Mark, Opens, Which};
 use super::{ActivateRow, EnterRow, Sidebar};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
@@ -144,7 +144,7 @@ pub(super) fn door(
                     window.focus(&clicked, cx);
                     sidebar.open_shelf(which, window, cx);
                 } else {
-                    sidebar.close_shelf(true, window, cx);
+                    sidebar.close_shelf(FocusReturn::Door, window, cx);
                 }
             });
         });
@@ -173,7 +173,7 @@ pub(super) fn door(
         // door never moves when the ring appears.
         .border(px(crate::theme::FOCUS_WIDTH))
         .border_color(cx.theme().transparent)
-        .in_focus(|door| door.border_color(cx.theme().ring))
+        .focus_visible(|door| door.border_color(cx.theme().ring))
         .when(open, |door| door.border_color(cx.theme().ring))
         .on_action(cx.listener(move |this, _: &ActivateRow, window, cx| {
             this.open_shelf(which, window, cx);
@@ -211,6 +211,10 @@ pub(super) fn rooms(sidebar: &Sidebar, cx: &App) -> Vec<Door> {
         let keys = bound_keys(action, cx);
         (!keys.is_empty()).then(|| SharedString::from(keys))
     };
+    let skills = shows.is_some_and(|shows| shows.pages.skills);
+    let automations = shows.is_some_and(|shows| shows.pages.automations);
+    let settings = shows.is_some_and(|shows| shows.in_settings);
+    let open_value = || Some(SharedString::from("shown"));
     vec![
         Door {
             id: "kagan-menu-usage".into(),
@@ -222,6 +226,7 @@ pub(super) fn rooms(sidebar: &Sidebar, cx: &App) -> Vec<Door> {
             selected: false,
             plugin: None,
             hint: SharedString::from(tip("Provider usage", &crate::kagan::OpenUsage, cx)),
+            value: None,
         },
         Door {
             id: "kagan-menu-skills".into(),
@@ -230,9 +235,10 @@ pub(super) fn rooms(sidebar: &Sidebar, cx: &App) -> Vec<Door> {
             kind: None,
             key: key(&crate::kagan::OpenSkills),
             opens: Opens::Skills,
-            selected: shows.is_some_and(|shows| shows.pages.skills),
+            selected: skills,
             plugin: None,
             hint: SharedString::from(tip("Skills", &crate::kagan::OpenSkills, cx)),
+            value: skills.then(open_value).flatten(),
         },
         Door {
             id: "kagan-menu-automations".into(),
@@ -241,9 +247,10 @@ pub(super) fn rooms(sidebar: &Sidebar, cx: &App) -> Vec<Door> {
             kind: None,
             key: key(&crate::kagan::OpenAutomations),
             opens: Opens::Automations,
-            selected: shows.is_some_and(|shows| shows.pages.automations),
+            selected: automations,
             plugin: None,
             hint: SharedString::from(tip("Automations", &crate::kagan::OpenAutomations, cx)),
+            value: automations.then(open_value).flatten(),
         },
         Door {
             id: "kagan-menu-manage-plugins".into(),
@@ -255,6 +262,7 @@ pub(super) fn rooms(sidebar: &Sidebar, cx: &App) -> Vec<Door> {
             selected: false,
             plugin: None,
             hint: SharedString::from("Manage plugins"),
+            value: None,
         },
         Door {
             id: "kagan-menu-settings".into(),
@@ -263,9 +271,10 @@ pub(super) fn rooms(sidebar: &Sidebar, cx: &App) -> Vec<Door> {
             kind: None,
             key: key(&crate::kagan::OpenSettings),
             opens: Opens::Settings,
-            selected: shows.is_some_and(|shows| shows.in_settings),
+            selected: settings,
             plugin: None,
             hint: SharedString::from(tip("Settings", &crate::kagan::OpenSettings, cx)),
+            value: settings.then(open_value).flatten(),
         },
     ]
 }
