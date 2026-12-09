@@ -424,6 +424,12 @@ fn the_move_action_files_the_thread_under_the_picked_project(cx: &mut TestAppCon
     wait_until(cx, |cx| {
         thread_record(cx, &id).project_id == ProjectId::personal()
     });
+    // C88: the move re-files the thread only, so the toast says where its folder and branch stay.
+    wait_until(cx, |cx| value_of(cx, window, "toast-message").is_some());
+    assert_eq!(
+        value_of(cx, window, "toast-message").as_deref(),
+        Some("Folder and branch stay in Kagan project.")
+    );
 }
 
 #[gpui_kit::test]

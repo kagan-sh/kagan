@@ -25,7 +25,7 @@ use crate::ui_registry::Facts;
 impl Kagan {
     pub(super) fn strip_foot(
         &mut self,
-        summary: Option<SharedString>,
+        summary: Option<&SharedString>,
         plugins: Vec<StatusItem>,
         hidden: &[String],
         open: bool,
@@ -56,7 +56,7 @@ impl Kagan {
                 .text_color(cx.theme().muted_foreground)
                 .child(shown)
         });
-        let head = (open || summary.is_some()).then(|| self.log_door(summary, open, cx));
+        let head = self.log_door(summary, open, cx);
         let lines = h_flex()
             .flex_wrap()
             .items_center()
@@ -81,38 +81,32 @@ impl Kagan {
             .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
             .children(pending)
-            .children(head)
+            .child(head)
             .child(lines)
             .child(extra)
     }
 
     fn log_door(
         &mut self,
-        summary: Option<SharedString>,
+        summary: Option<&SharedString>,
         open: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let value = summary.clone();
+        let value = summary.cloned();
         let owner = cx.entity();
         let content = cx.entity();
         let toggle_focus = self.activity.focus_of(Part::Log);
-        let trigger = match summary {
-            Some(summary) => Button::new("activity-toggle-button")
-                .small()
-                .ghost()
-                .text_color(cx.theme().muted_foreground)
-                .child(div().type_caption(cx).child(summary))
-                .accessibility_label("Activity log")
-                .tooltip(tip("Activity log", &ToggleActivityLog, cx))
-                .track_focus(&toggle_focus),
-            // With no count the key is the only door, so the trigger is an invisible anchor that
-            // keeps the foot's height and the popover above it.
-            None => Button::new("activity-toggle-button")
-                .small()
-                .ghost()
-                .tab_stop(false)
-                .opacity(0.),
-        };
+        // The door is the working count, and with none it is a quiet word in the same place, so
+        // the foot always has one line to open and the log pops over.
+        let words = summary.map_or_else(|| "Quiet".into(), Clone::clone);
+        let trigger = Button::new("activity-toggle-button")
+            .small()
+            .ghost()
+            .text_color(cx.theme().muted_foreground)
+            .child(div().type_caption(cx).child(words))
+            .accessibility_label("Activity log")
+            .tooltip(tip("Activity log", &ToggleActivityLog, cx))
+            .track_focus(&toggle_focus);
         let toggle = h_flex()
             .id("activity-toggle")
             .occlude()

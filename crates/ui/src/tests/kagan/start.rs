@@ -123,21 +123,30 @@ fn new_thread_asks_for_a_program_and_starts_it(cx: &mut TestAppContext) {
     );
 }
 
-// Moved from the plugin prompt tests: Enter on a project still starts the picked program there.
+// C23: Enter on a project opens its New thread form and starts no program. A normal install's
+// default is a real agent, and the old Enter spent it on one keystroke the row gave no cue for.
 #[cfg(unix)]
 #[gpui_kit::test]
-fn enter_on_a_project_starts_a_thread_there(cx: &mut TestAppContext) {
+fn enter_on_a_project_opens_the_form_and_never_starts_a_thread(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
     fixture_programs(cx, data.path(), &["aider"]);
     crate::tests::sidebar::layout::focus_row(cx, window, "project-prj_kagan");
     press_key(cx, window, "enter");
-    wait_until(cx, |cx| {
-        cx.update(|cx| Workspace::global(cx).read(cx).thread_records(cx))
+    cx.run_until_parked();
+    cx.run_until_parked();
+    assert_eq!(
+        label(cx, window, "start-prompt"),
+        "New thread in Kagan project",
+        "Enter did not open the New thread form"
+    );
+    assert!(
+        !cx.update(|cx| Workspace::global(cx).read(cx).thread_records(cx))
             .iter()
-            .any(|thread| thread.project_id.0 == "prj_kagan" && thread.provider == "aider")
-    });
+            .any(|thread| thread.provider == "aider"),
+        "Enter started a thread"
+    );
 }
 
 #[gpui_kit::test]

@@ -3,13 +3,13 @@ use std::time::Duration;
 use gpui_kit::{AppContext as _, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{
-    Automation, AutomationOp, AutomationTime, EnvironmentSpec, Link, Op, OpResult, OptionChoice,
-    ProjectBranch, ProjectId, ProjectOp, program_label,
+    Automation, AutomationOp, AutomationTime, EnvironmentSpec, KNOWN_PROGRAMS, Link, Op, OpResult,
+    OptionChoice, ProjectBranch, ProjectId, ProjectOp, program_label,
 };
 
 use crate::tests::kagan::{
     bounds_of, chord, click, focused_name, focused_of, hover_to, label, open, present, press,
-    release, run_shell, thread_record, value_of, visible_of, wait_until,
+    release, run_shell, shows, thread_record, value_of, visible_of, wait_until,
 };
 
 fn program() -> &'static str {
@@ -1268,6 +1268,55 @@ fn the_program_pick_is_a_tab_stop_that_enter_opens(cx: &mut TestAppContext) {
         present(cx, window, "automation-program-claude"),
         "Enter opens the installed list"
     );
+}
+
+// C79: the program menu keeps Custom command… above the fold, even when the installed programs
+// alone fill it.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_program_menu_keeps_custom_command_above_the_fold(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let (_kagan, window, data) = open(cx);
+    cx.run_until_parked();
+    let bin = data.path().join("programs");
+    std::fs::create_dir_all(&bin).unwrap();
+    for (name, _) in KNOWN_PROGRAMS {
+        let path = bin.join(name);
+        std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let shell = bin.join("claude");
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, _| {
+            workspace.use_program_environment(&bin, &shell);
+        });
+    });
+    open_page(cx, Some(ProjectId("prj_kagan".into())));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "automation-program").as_deref() == Some("claude")
+    });
+    click(cx, window, "automation-program");
+    cx.run_until_parked();
+    assert!(present(cx, window, "automation-program-custom"));
+    assert_eq!(
+        visible_of(cx, window, "automation-program-custom"),
+        Some(true),
+        "Custom command… sits below the fold"
+    );
+}
+
+// C80: a saved automation with no run yet still writes the next run in words under its line.
+#[gpui_kit::test]
+fn a_new_automation_writes_the_next_run_under_its_timeline(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "First", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    let saved = rows(cx).remove(0);
+    assert!(saved.runs.is_empty(), "a new automation has no run yet");
+    open_page(cx, None);
+    click(cx, window, &format!("automation-{}", saved.id));
+    wait_until(cx, |cx| shows(cx, window, "automation-timeline-labels"));
 }
 
 // F5: the value field is the brackets' one control height.

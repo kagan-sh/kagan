@@ -139,13 +139,19 @@ pub(super) fn timeline(
         .rev()
         .collect::<Vec<&AutomationRun>>();
     let next = next_run(automation);
+    let has_next = next.is_some();
     let marks = marks(automation, &runs, threads, cx);
+    // The first run's date sits at the left and `next …` at the right; with no run yet the left
+    // cell stays empty so the words still sit at the right, under the hollow diamond.
+    let first = runs.first().map_or_else(String::new, |run| when(run.at));
     let labels = h_flex()
+        .id("automation-timeline-labels")
+        .ui_container()
         .w_full()
         .justify_between()
         .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
-        .children(runs.first().map(|run| div().child(when(run.at))))
+        .child(div().child(first))
         .children(next.map(|at| div().child(format!("next {}", when(at)))));
     v_flex()
         .id("automation-timeline")
@@ -177,7 +183,7 @@ pub(super) fn timeline(
                         .children(marks),
                 ),
         )
-        .children((!runs.is_empty()).then_some(labels))
+        .children((!runs.is_empty() || has_next).then_some(labels))
         .into_any_element()
 }
 

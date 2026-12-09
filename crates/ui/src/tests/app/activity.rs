@@ -202,14 +202,9 @@ fn busy_program() -> String {
     "/bin/sh -c \"printf '\\033]0;\\342\\240\\213 working\\007'; sleep 30\"".into()
 }
 
-// The door is the working count, so a test that opens the log needs one agent working.
+// The quiet line is the log's door at rest, so a test opens the log without a busy program.
 #[cfg(unix)]
 fn open_log(cx: &mut TestAppContext, window: AnyWindowHandle) {
-    if !shows(cx, window, "activity-toggle") {
-        let id = run_program(cx, &busy_program());
-        click(cx, window, &format!("thread-{}", id.0));
-    }
-    wait_until(cx, |cx| shows(cx, window, "activity-toggle"));
     cx.dispatch_action(window, crate::kagan::ToggleActivityLog);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "activity-log"));
@@ -264,10 +259,13 @@ fn terminal_focused(
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn the_foot_is_quiet_until_an_agent_works(cx: &mut TestAppContext) {
+fn the_foot_keeps_one_quiet_line_until_an_agent_works(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    assert!(!shows(cx, window, "activity-strip"));
-    assert!(!shows(cx, window, "activity-toggle"));
+    // Decision 412: with nothing running the foot keeps its one line, so the log has an anchor.
+    assert!(shows(cx, window, "activity-strip"));
+    assert!(shows(cx, window, "activity-toggle"));
+    let (_, _, _, height) = bounds_of(cx, window, "activity-toggle");
+    assert!(height > 0., "the quiet line takes no height");
     assert!(!shows(cx, window, "activity-summary"));
     assert!(!shows(cx, window, "activity-log"));
     assert!(!shows(cx, window, "activity-needs"));
@@ -944,7 +942,7 @@ fn the_activity_log_op_shows_and_hides_the_log(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_key_opens_the_log_with_nothing_running(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    assert!(!shows(cx, window, "activity-strip"));
+    assert!(shows(cx, window, "activity-strip"));
     let before = crate::tests::kagan::focused_name(cx, window);
 
     crate::tests::kagan::press_key(cx, window, "secondary-shift-y");
@@ -960,8 +958,8 @@ fn the_key_opens_the_log_with_nothing_running(cx: &mut TestAppContext) {
     crate::tests::kagan::press_key(cx, window, "escape");
     wait_until(cx, |cx| !shows(cx, window, "activity-log"));
     assert!(
-        !shows(cx, window, "activity-strip"),
-        "the quiet foot outlived its log"
+        shows(cx, window, "activity-strip"),
+        "the quiet line outlived its log"
     );
     assert_eq!(crate::tests::kagan::focused_name(cx, window), before);
 

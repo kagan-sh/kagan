@@ -1,5 +1,7 @@
 use crate::kagan::screen_read;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, InputEvent as _, TestAppContext};
+use kg_core::Workspace;
+use kg_domain::{Op, OpResult, ProjectId, ThreadOp};
 
 use crate::kagan::{ArchiveThread, FocusSidebar, Kagan, TogglePinned};
 
@@ -145,6 +147,59 @@ fn a_failed_rename_keeps_its_error_and_a_later_focus(cx: &mut TestAppContext) {
         Some(true)
     );
     assert!(!terminal_focused(cx, window, &kagan));
+}
+
+fn thread_count(cx: &mut TestAppContext) -> usize {
+    let task = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::List {
+                project_id: None,
+                archived: None,
+                limit: None,
+                before: None,
+            }),
+            cx,
+        )
+    });
+    match cx.foreground_executor().block_test(task).unwrap() {
+        OpResult::Threads(threads) => threads.len(),
+        other => panic!("{other:?}"),
+    }
+}
+
+// C23: Enter on a project row opens its New thread form. It must never start a program, because a
+// normal install's default is a real agent and the row gives no cue that Enter starts one.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn enter_on_a_project_opens_the_form_and_starts_no_thread(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let (kagan, window, data) = open(cx);
+    // One installed program, so the old Enter path really would have started a thread; it is a
+    // script, so no agent ever runs.
+    let bin = data.path().join("programs");
+    std::fs::create_dir_all(&bin).unwrap();
+    let fake = bin.join("aider");
+    std::fs::write(&fake, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, _| {
+            workspace.use_program_environment(&bin, &fake);
+        });
+    });
+    let before = thread_count(cx);
+
+    focus_row(cx, window, "project-prj_kagan");
+    press_key(cx, window, "enter");
+    cx.run_until_parked();
+    cx.run_until_parked();
+
+    assert_eq!(
+        cx.update(|cx| screen_read::start_project(kagan.read(cx))),
+        Some(ProjectId("prj_kagan".into())),
+        "Enter did not open the New thread form"
+    );
+    assert!(shows(cx, window, "start-prompt"));
+    assert_eq!(thread_count(cx), before, "Enter started a thread");
 }
 
 #[gpui_kit::test]
