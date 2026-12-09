@@ -6,10 +6,13 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
 use gpui_kit::{
-    Context, ElementId, Focusable as _, InteractiveElement, IntoElement, ParentElement as _, Role,
-    Styled as _, Window, div,
+    App, Context, ElementId, Focusable as _, InteractiveElement, IntoElement, ParentElement as _,
+    Role, Styled as _, Window, div,
 };
-use kg_domain::{Op, PluginId, PluginOp, RailAction, is_git_source};
+use kg_core::Workspace;
+use kg_domain::{
+    InteractionOption, Op, PendingInteractionId, PluginId, PluginOp, RailAction, is_git_source,
+};
 use kg_plugins::{PluginHost, PluginStatus};
 
 use super::Kagan;
@@ -31,13 +34,12 @@ use log::log_row;
 
 pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> Group {
     let statuses = PluginHost::try_global(cx).map_or_default(|host| host.read(cx).status());
-    let installing =
-        PluginHost::try_global(cx).is_some_and(|host| host.read(cx).installing().is_some());
-    let stoppable = PluginHost::try_global(cx).is_some_and(|host| host.read(cx).stoppable());
+    let installing = installing(cx);
     let empty = statuses.is_empty();
+    let busy = installing.is_some();
     let mut rows = Vec::new();
-    if installing {
-        rows.push(install_waiting_row(stoppable));
+    if let Some(state) = installing {
+        rows.push(install_waiting_row(state));
     } else {
         if kagan.plugins.form || !empty {
             rows.push(install_row(kagan));
@@ -46,7 +48,7 @@ pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>)
             rows.push(form_row(kagan, cx));
         }
     }
-    if empty && !installing {
+    if empty && !busy {
         rows.push(empty_row(kagan, cx));
     }
     if statuses
@@ -528,32 +530,94 @@ fn details_row(status: &PluginStatus, focus: &gpui_kit::FocusHandle) -> Row {
     }
 }
 
-fn install_waiting_row(stoppable: bool) -> Row {
-    if !stoppable {
-        return row(
+// What the install that holds the slot is doing. The person is the one thing it can wait for
+// that the row has to name, because the request sits in the Questions above this page.
+enum Installing {
+    Downloading,
+    Asking {
+        approval: PendingInteractionId,
+        source: String,
+    },
+    Finishing,
+}
+
+fn installing(cx: &App) -> Option<Installing> {
+    let host = PluginHost::try_global(cx)?;
+    let host = host.read(cx);
+    let source = host.installing()?;
+    if host.stoppable() {
+        return Some(Installing::Downloading);
+    }
+    Some(match install_approval(cx) {
+        Some(approval) => Installing::Asking { approval, source },
+        None => Installing::Finishing,
+    })
+}
+
+// Only one install holds the slot, so the question that asks to install a plugin is its own.
+fn install_approval(cx: &App) -> Option<PendingInteractionId> {
+    Workspace::global(cx)
+        .read(cx)
+        .approvals()
+        .find(|approval| approval.title.starts_with("Install "))
+        .map(|approval| approval.id.clone())
+}
+
+fn install_waiting_row(state: Installing) -> Row {
+    match state {
+        Installing::Asking { approval, source } => row(
+            "install-waiting",
+            "Waiting for approval",
+            &format!(
+                "Install of {source} waits in the Questions above. Cancel gives up the install."
+            ),
+            control(
+                "plugin-install-cancel",
+                Facts::button("Cancel"),
+                Button::new("button-plugin-install-cancel")
+                    .small()
+                    .outline()
+                    .label("Cancel")
+                    .on_click(move |_, _, cx| decline(approval.clone(), cx)),
+            )
+            .into_any_element(),
+        ),
+        Installing::Finishing => row(
             "install-waiting",
             "Installing plugin…",
             "",
             div().into_any_element(),
-        );
+        ),
+        Installing::Downloading => row(
+            "install-waiting",
+            "Installing plugin…",
+            "Cancel stops the download. A git address gives up after 2 minutes.",
+            control(
+                "plugin-install-cancel",
+                Facts::button("Cancel"),
+                Button::new("button-plugin-install-cancel")
+                    .small()
+                    .outline()
+                    .label("Cancel")
+                    .on_click(|_, _, cx| {
+                        dispatch::logged(Op::Plugin(PluginOp::CancelInstall), cx);
+                    }),
+            )
+            .into_any_element(),
+        ),
     }
-    row(
-        "install-waiting",
-        "Installing plugin…",
-        "Cancel stops the download. A git address gives up after 2 minutes.",
-        control(
-            "plugin-install-cancel",
-            Facts::button("Cancel"),
-            Button::new("button-plugin-install-cancel")
-                .small()
-                .outline()
-                .label("Cancel")
-                .on_click(|_, _, cx| {
-                    dispatch::logged(Op::Plugin(PluginOp::CancelInstall), cx);
-                }),
-        )
-        .into_any_element(),
-    )
+}
+
+// The answer that card's own Cancel gives, so the request leaves both places at once.
+fn decline(approval: PendingInteractionId, cx: &mut App) {
+    if crate::synthetic::refuse_for_person() {
+        return;
+    }
+    let answered = Workspace::answer_standalone(approval, InteractionOption::DECLINE.into(), cx);
+    cx.spawn(async move |_| {
+        _ = answered.await;
+    })
+    .detach();
 }
 
 pub(in crate::kagan) fn update_outcome(

@@ -6,7 +6,7 @@ use kg_domain::{Appearance, Op, Plugin, PluginId, PluginOp, ThemeOp};
 use serde_json::{Value, json};
 
 use super::{aria_label, install_plugins, run_op};
-use crate::tests::kagan::{click, label, open, open_with_plugins_then, present, shows};
+use crate::tests::kagan::{click, label, open, open_with_plugins_then, present, shows, wait_until};
 
 const PREFS: &str = "dev.test.prefs";
 
@@ -37,6 +37,48 @@ fn the_installed_page_names_the_section_once(cx: &mut TestAppContext) {
         !present(cx, window, "settings-heading-installed"),
         "the card repeats the page's own name"
     );
+}
+
+// An install that waits for the person says so, and its Cancel gives the answer the question's
+// own Cancel gives, so the request leaves both places at once.
+#[gpui_kit::test]
+fn an_install_that_waits_for_approval_says_so_and_cancels(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open_with_plugins_then(cx, |_| {});
+    let folder = data.path().join("clock-lab");
+    run_op(
+        cx,
+        Op::Plugin(PluginOp::New {
+            name: "clock-lab".into(),
+            dir: Some(folder.clone()),
+        }),
+    );
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-installed");
+    let installing = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Plugin(PluginOp::Install {
+                source: folder.display().to_string(),
+                plugin: None,
+                thread_id: None,
+            }),
+            cx,
+        )
+    });
+    wait_until(cx, |cx| waiting(cx).is_some());
+    let note = aria_label(cx, window, "setting-row-install-waiting-note").unwrap_or_default();
+    assert!(note.contains("Questions above"), "{note}");
+    assert!(note.contains("Cancel"), "{note}");
+    assert!(present(cx, window, "plugin-install-cancel"));
+    click(cx, window, "plugin-install-cancel");
+    wait_until(cx, |cx| waiting(cx).is_none());
+    cx.run_until_parked();
+    assert!(!present(cx, window, "setting-row-install-waiting"));
+    assert!(
+        present(cx, window, "plugin-install-open"),
+        "the form is back"
+    );
+    // The decline ends the op, as the card's own Cancel does.
+    assert!(cx.foreground_executor().block_test(installing).is_err());
 }
 
 #[gpui_kit::test]
