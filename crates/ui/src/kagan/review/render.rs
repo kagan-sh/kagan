@@ -14,7 +14,7 @@ use kg_domain::Op;
 use super::{
     AddComment, CONTEXT, CloseReview, ExtendNextLine, ExtendPrevLine, FindInDiff, NextChange,
     NextFile, NextLine, NextMatch, Pane, PrevChange, PrevFile, PrevLine, PrevMatch, Review,
-    SendReview, ToggleSplit, ToggleViewed, ToggleWrap, change_position, review_title,
+    SendReview, ToggleSplit, ToggleViewed, ToggleWrap, change_position,
 };
 use crate::kagan::Kagan;
 use crate::ui_observe::UiObserveExt as _;
@@ -101,16 +101,17 @@ impl Kagan {
                 Some(body) => h_flex()
                     .flex_1()
                     .min_h_0()
-                    .child(Self::review_keys(review, body, cx)),
+                    .child(Self::review_keys(review, body)),
                 None => h_flex()
                     .flex_1()
                     .min_h_0()
                     .when(!narrow || review.pane == Pane::File, |row| {
                         row.child(self.review_file_column(review, narrow, cx))
                     })
-                    .when(!narrow || review.pane == Pane::Files, |row| {
-                        row.child(self.review_tree(narrow, window, cx))
-                    }),
+                    .when(
+                        (!narrow && review.tree_shown) || (narrow && review.pane == Pane::Files),
+                        |row| row.child(self.review_tree(narrow, window, cx)),
+                    ),
             })
             .child(self.review_comments(cx))
             .into_any_element()
@@ -133,7 +134,7 @@ impl Kagan {
         cx.notify();
     }
 
-    fn review_keys(review: &Review, body: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+    fn review_keys(review: &Review, body: AnyElement) -> AnyElement {
         div()
             .id("review-keys")
             .ui_container()
@@ -142,7 +143,8 @@ impl Kagan {
             .key_context(crate::kagan::keys::NAV_CONTEXT)
             .track_focus(&review.focus)
             .tab_stop(true)
-            .focus(|keys| keys.border_1().border_color(cx.theme().ring))
+            // The gutter's 2-point bar is the pane's focus mark: a frame around the whole patch
+            // would box the one line C19 wants marked.
             .child(body)
             .into_any_element()
     }
@@ -154,8 +156,6 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let position = change_position(review);
-        let title = review_title(review, cx);
-        let actions = self.review_actions(review, cx);
         let body = self.review_body(review, cx);
         v_flex()
             .flex_1()
@@ -176,9 +176,9 @@ impl Kagan {
                     .when(narrow, |bar| {
                         bar.child(Self::review_pane_toggle(review, cx))
                     })
-                    .child(div().flex_1().min_w_0().child(title))
                     .child(Self::review_position(position, cx))
-                    .child(actions),
+                    .child(div().flex_1())
+                    .child(self.review_actions(review, cx)),
             )
             .when(review.searching.is_some(), |column| {
                 column.child(
@@ -199,7 +199,7 @@ impl Kagan {
             })
             // The body is the review's one Tab stop: a real area that draws its ring while it has
             // the keys, so the gutter's cursor is never a keyboard path into nowhere.
-            .child(Self::review_keys(review, body, cx))
+            .child(Self::review_keys(review, body))
             .into_any_element()
     }
 

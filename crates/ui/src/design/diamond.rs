@@ -16,6 +16,16 @@ pub(crate) enum Diamond {
 }
 
 impl Diamond {
+    /// The one filled diamond in a tone the caller owns: a meter's end cap, whose line is the
+    /// ink and turns `needs` past a threshold.
+    pub(crate) fn filled(size: f32, color: gpui_kit::Hsla) -> AnyElement {
+        div()
+            .flex_shrink_0()
+            .size(px(size))
+            .child(svg().path("marks/run.svg").size(px(size)).text_color(color))
+            .into_any_element()
+    }
+
     /// A `size`-point diamond in the ink of its state.
     pub(crate) fn mark(self, size: f32, cx: &App) -> AnyElement {
         let (path, color) = match self {

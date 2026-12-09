@@ -50,7 +50,7 @@ crates/ui/src/kagan/replace.rs: 1
 crates/ui/src/kagan/review/actions.rs: 2
 crates/ui/src/kagan/review/comment.rs: 9
 crates/ui/src/kagan/review/lines.rs: 6
-crates/ui/src/kagan/review/page.rs: 5
+crates/ui/src/kagan/review/page.rs: 4
 crates/ui/src/kagan/review/render.rs: 5
 crates/ui/src/kagan/review/split.rs: 2
 crates/ui/src/kagan/review/syntax.rs: 1
@@ -82,6 +82,5 @@ crates/ui/src/kagan/start/render.rs: 8
 crates/ui/src/kagan/start/setup.rs: 8
 crates/ui/src/kagan/tabs.rs: 1
 crates/ui/src/kagan/toast.rs: 2
-crates/ui/src/kagan/usage.rs: 6
 crates/ui/src/kagan/variables.rs: 3
 crates/ui/src/terminal.rs: 7

@@ -75,6 +75,7 @@ impl Kagan {
                 filter,
                 _filter_watch: filter_watch,
                 tree: true,
+                tree_shown: true,
                 pane: Pane::File,
                 collapsed: BTreeSet::new(),
                 tree_focus: None,

@@ -71,6 +71,22 @@ pub(crate) mod fixed {
     pub(crate) const PROTOTYPE_BYTES: usize = 64 * 1024;
     /// Live prototype frames held per window, oldest dropped past this.
     pub(crate) const PROTOTYPE_WARM: usize = 3;
+    /// The usage popover's width, its header row, its limit rows, and the room eight of them take.
+    pub(crate) const USAGE_WIDTH: f32 = 340.;
+    pub(crate) const USAGE_HEAD: f32 = 32.;
+    pub(crate) const USAGE_ROW: f32 = 28.;
+    pub(crate) const USAGE_ROWS: f32 = 8.;
+    pub(crate) const USAGE_METER: f32 = 10.;
+    /// The widest a sign-in's account is drawn before it is cut.
+    pub(crate) const USAGE_ACCOUNT: f32 = 130.;
+    /// The used line inside the usage meter, where it sits, and the diamond that ends it.
+    pub(crate) const USAGE_LINE: f32 = 2.;
+    pub(crate) const USAGE_LINE_TOP: f32 = 4.;
+    pub(crate) const USAGE_DIAMOND: f32 = 6.;
+    /// A limit row's label, percent and time-left columns.
+    pub(crate) const USAGE_LABEL: f32 = 92.;
+    pub(crate) const USAGE_PERCENT: f32 = 40.;
+    pub(crate) const USAGE_LEFT: f32 = 80.;
     /// The widest label in the kit's popup menu: its 31.25rem cap less the menu's insets, because
     /// an element row does not shrink to that cap.
     pub(crate) const MENU_LABEL: f32 = 476.;

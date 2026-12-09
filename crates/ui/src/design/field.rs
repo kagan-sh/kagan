@@ -85,7 +85,7 @@ impl Field {
         let label = self.label.map(|label| {
             div()
                 .id(ElementId::Name(format!("{}-label", self.id).into()))
-                .ui_container()
+                .ui_observe_as(Facts::label(label.clone(), label.clone()))
                 .type_body(cx)
                 .text_color(cx.theme().foreground)
                 .child(label)

@@ -1485,7 +1485,7 @@ fn a_toast_stays_off_the_reviews_file_bar(cx: &mut TestAppContext) {
         "review-file-bar",
         "review-tree-bar",
         "review-filter",
-        "review-find",
+        "review-more",
         "review-prev-file",
         "review-next-file",
     ] {
