@@ -216,15 +216,6 @@ impl Sidebar {
     }
 
     /// Whether a listed row is inside the list's viewport; `None` before its first paint.
-    #[cfg(test)]
-    pub(super) fn scroll_past_for_test(&mut self, id: &str) {
-        let Some(index) = self.row_order.iter().position(|row| row == id) else {
-            return;
-        };
-        let target = (index + 5).min(self.row_order.len().saturating_sub(1));
-        self.thread_scroll.scroll_to_top_of_item(target);
-    }
-
     pub(super) fn row_in_view(&self, id: &str, cx: &App) -> Option<bool> {
         let index = self.row_order.iter().position(|row| row == id)?;
         let (top, height) = self.row_span(index, cx);

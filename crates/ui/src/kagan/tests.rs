@@ -18,15 +18,6 @@ pub(crate) use super::web_panel::{
 pub(crate) use super::window::{open, window_options};
 
 impl Kagan {
-    pub(crate) fn scroll_sidebar_past_for_test(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.sidebar
-            .update(cx, |sidebar, _| sidebar.scroll_past_for_test(id));
-    }
-
-    pub(crate) fn sidebar_row_view_for_test(&self, id: &str, cx: &App) -> Option<bool> {
-        self.sidebar.read(cx).row_in_view(id, cx)
-    }
-
     pub(crate) fn question_titles(&self, cx: &App) -> Vec<String> {
         self.questions
             .read(cx)

@@ -239,9 +239,11 @@ pub(crate) use catalog::{
     swatches, watch_system,
 };
 #[cfg(test)]
+pub(crate) use colors::brand_color;
+#[cfg(test)]
 use colors::config;
 pub(crate) use colors::{
-    Families, Tone, added, brand_color, cursor_color, quiet_ink, terminal_color, terminal_ground,
+    Families, Tone, added, cursor_color, quiet_ink, terminal_color, terminal_ground,
     terminal_selection,
 };
 #[cfg(test)]

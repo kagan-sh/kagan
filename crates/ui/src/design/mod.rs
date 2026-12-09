@@ -185,6 +185,9 @@ pub(crate) mod prose {
 pub(crate) mod gallery {
     /// A swatch's box, and the wider column the token names need.
     pub(crate) const SWATCH: f32 = 120.;
+    /// The meridian sample's box, and the ledger sample beside it.
+    pub(crate) const MERIDIAN: f32 = 200.;
+    pub(crate) const LEDGER: f32 = 240.;
 }
 
 /// The almanac page's own columns: page geometry, not a theme size.

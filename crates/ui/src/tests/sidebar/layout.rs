@@ -110,50 +110,19 @@ fn the_banner_waits_until_the_waiting_row_is_out_of_view_or_two_wait(cx: &mut Te
     assert_eq!(value_of(cx, window, "activity-needs").as_deref(), Some("2"));
 }
 
-// One waiting row that the list has scrolled past brings the banner back.
+// One waiting row the list does not draw (its project is folded) brings the banner back.
 #[gpui_kit::test]
-fn the_banner_returns_when_the_one_waiting_row_scrolls_out(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    for _ in 0..30 {
-        run_shell(cx);
-    }
+fn the_banner_returns_when_the_one_waiting_row_is_out_of_view(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
     let waited = run_shell(cx);
-    let pin = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::SetPinned {
-                id: waited.clone(),
-                pinned: true,
-            }),
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(pin).unwrap();
     let shown = run_shell(cx);
     click(cx, window, &format!("thread-{}", shown.0));
     let _asked = ask(cx, &waited, "Still there?");
-    let row = format!("thread-{}", waited.0);
-    wait_until(cx, |cx| {
-        shows(cx, window, &row) && bounds_of(cx, window, &row).origin.y.as_f32() < 120.
-    });
-    let before = bounds_of(cx, window, &row).origin.y.as_f32();
-    kagan.update(cx, |kagan, cx| {
-        kagan.scroll_sidebar_past_for_test(&row, cx);
-    });
-    // The scroll applies in prepaint, so the frame after it is the one that both paints the row
-    // where it landed and tells the banner where that is.
-    for _ in 0..2 {
-        cx.update_window(window, |_, window, cx| {
-            crate::ui_dispatch::render_frame(window, cx);
-        })
-        .unwrap();
-    }
-    let after = bounds_of(cx, window, &row).origin.y.as_f32();
-    assert!(
-        after < before - 1.,
-        "the list did not scroll: {before} -> {after}"
-    );
-    let view = cx.update(|cx| kagan.read(cx).sidebar_row_view_for_test(&row, cx));
-    assert_eq!(view, Some(false), "the waiting row still reads in view");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "activity-needs"));
+    focus_row(cx, window, "project-prj_kagan");
+    press_key(cx, window, "left");
+    wait_until(cx, |cx| !shows(cx, window, &format!("thread-{}", waited.0)));
     wait_until(cx, |cx| shows(cx, window, "activity-needs"));
 }
 

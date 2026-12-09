@@ -5,6 +5,8 @@ use super::{ThemeState, token_color};
 
 /// The sizes look.md keeps off the six-step space scale, so a view spells none of them as a number.
 pub(crate) mod fixed {
+    /// A hairline: one drawn point, never a scaled spacing step.
+    pub(crate) const HAIRLINE: f32 = 1.;
     /// A settings title to its note, and the inset inside a segmented control.
     pub(crate) const GAP_TIGHT: f32 = 2.;
     /// Between rail icons, and in the title bar's thread heading.
@@ -33,6 +35,20 @@ pub(crate) mod fixed {
     pub(crate) const SCROLL_THUMB: f32 = 2.;
     /// The thumb while the pointer is on it or it is dragged.
     pub(crate) const SCROLL_THUMB_HOVER: f32 = 3.;
+    /// The meridian's hairline, measured from the transcript's right edge. The kit's thumb keeps
+    /// the 12 nearest the edge, so the line and its ticks stay clear of it.
+    pub(crate) const MERIDIAN_INSET: f32 = 24.;
+    /// The band the pointer aims at, left of the line and 8 points clear of the thumb.
+    pub(crate) const MERIDIAN_AIM: f32 = 20.;
+    pub(crate) const MERIDIAN_BAND: f32 = 24.;
+    /// One tick: the diamond's side, and the distance below which two ticks merge.
+    pub(crate) const MERIDIAN_TICK: f32 = 6.;
+    pub(crate) const MERIDIAN_GAP: f32 = 8.;
+    /// The in-view bar across the line.
+    pub(crate) const MERIDIAN_BAR: f32 = 8.;
+    /// The ledger's card: its width and the height past which its list scrolls.
+    pub(crate) const LEDGER_WIDTH: f32 = 288.;
+    pub(crate) const LEDGER_MAX: f32 = 360.;
     /// A field or a button in a form.
     pub(crate) const FORM_CONTROL_HEIGHT: f32 = 32.;
     /// One 24-point control's slot at a row's end, such as its `…`.

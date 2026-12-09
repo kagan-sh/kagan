@@ -1676,10 +1676,10 @@ fn an_old_event_is_not_folded_twice() {
 }
 
 #[test]
-fn a_tick_is_named_by_the_first_eight_words() {
+fn a_mark_is_named_by_the_first_line_of_its_message() {
     assert_eq!(
-        ticks::first_words("one two three four five six seven eight nine").as_ref(),
-        "Your message: one two three four five six seven eight…"
+        messages::first_line("one two three\nfour five").as_ref(),
+        "one two three"
     );
-    assert_eq!(ticks::first_words("   ").as_ref(), "Your message");
+    assert_eq!(messages::first_line("   \n\n").as_ref(), "Empty message");
 }
