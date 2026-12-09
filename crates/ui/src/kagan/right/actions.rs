@@ -14,11 +14,35 @@ impl Kagan {
         self.shown_thread(cx).is_some() && !self.shows_archived() && self.screen.page().is_none()
     }
 
+    // The page is the thread's own, so the drawer and its tabs have something to say. A review is
+    // its thread's page too: its file list and preview share the drawer.
+    pub(in crate::kagan) fn shows_a_thread(&self, cx: &App) -> bool {
+        matches!(
+            self.screen.current(),
+            crate::kagan::screen::Center::Work(_) | crate::kagan::screen::Center::Review(_)
+        ) && self.shown_thread(cx).is_some()
+    }
+
+    // The drawer belongs to a thread: it is drawn beside that thread's page and leaves every page
+    // that is not one, while a waiting question keeps its own door open there. A plugin's center
+    // page and its right panel are one experience (390), so a plugin page stays out of the list.
     pub(in crate::kagan) fn has_right_content(&self, cx: &App) -> bool {
-        self.thread_visible(cx)
-            || self.waiting_count(cx) > 0
-            || !self.right.slots.is_empty()
-            || !self.right.panels.is_empty()
+        self.waiting_count(cx) > 0
+            || self.shows_a_thread(cx)
+            || (!self.on_a_page()
+                && (!self.right.slots.is_empty() || !self.right.panels.is_empty()))
+    }
+
+    fn on_a_page(&self) -> bool {
+        matches!(
+            self.screen.current(),
+            crate::kagan::screen::Center::Archived(_)
+                | crate::kagan::screen::Center::Skills(_)
+                | crate::kagan::screen::Center::Project(_)
+                | crate::kagan::screen::Center::Automations(_)
+                | crate::kagan::screen::Center::Design(_)
+                | crate::kagan::screen::Center::Settings
+        )
     }
     /// Whether the `+N` gate has a panel door to offer, even when every tab fits.
     pub(in crate::kagan) fn right_panel_door(&self, cx: &App) -> bool {
@@ -135,7 +159,7 @@ impl Kagan {
         for slot in &self.right.slots {
             tabs.push((Tab::Plugin(slot.id.clone()), slot.title.clone()));
         }
-        if self.thread_visible(cx) {
+        if self.shows_a_thread(cx) {
             if self.tabs.browser {
                 tabs.push((Tab::Browser, "Browser".to_owned()));
             }

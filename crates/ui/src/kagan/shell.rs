@@ -380,11 +380,21 @@ impl Kagan {
 
     /// The drawer's home on the sky beside the page: 8 points clear of both, no fill or edge.
     pub(super) fn drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.drawer_column("RightDrawer", window, cx)
+    }
+
+    // The same column under another key context, so a question a page raises draws it too.
+    pub(in crate::kagan) fn drawer_column(
+        &mut self,
+        context: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let inset = crate::design::fixed::PAGE_INSET;
         div()
             .id("page-drawer")
             .ui_container()
-            .key_context("RightDrawer")
+            .key_context(context)
             .flex_none()
             .w(px(super::right::WIDTH + inset))
             .h_full()

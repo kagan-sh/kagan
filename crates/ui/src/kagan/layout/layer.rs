@@ -80,48 +80,54 @@ impl Kagan {
         if !self.screen.drawn(Side::Right) || self.panes.right || self.in_settings() {
             return None;
         }
-        let left = if self.panes.left {
-            f32::from(self.layout.left_width)
+        // A page has no work to give way, so the question's drawer takes the same column the shell
+        // draws, under the overlay's keys; only a window too narrow to hold both covers the page.
+        let layer = if !self.shows_a_thread(cx) && self.drawer_fits() {
+            self.drawer_column(super::RIGHT_OVERLAY, window, cx)
         } else {
-            0.
-        } + PAGE_INSET;
-        let dismiss =
-            cx.listener(|this, _, window, cx| this.dismiss_overlay(Side::Right, window, cx));
-        let layer = div()
-            .id("right-overlay")
-            .ui_container()
-            .absolute()
-            .top(px(PAGE_INSET + crate::design::fixed::HEADER_HEIGHT))
-            .bottom(px(PAGE_INSET))
-            .right(px(PAGE_INSET))
-            .left(px(left))
-            .child(
-                div()
-                    .id("right-overlay-scrim")
-                    .ui_container()
-                    .absolute()
-                    .inset_0()
-                    .occlude()
-                    .on_click(dismiss),
-            )
-            .child(
-                div()
-                    .id("right-overlay-panel")
-                    .ui_container()
-                    .key_context(super::RIGHT_OVERLAY)
-                    .absolute()
-                    .top_0()
-                    .right_0()
-                    .bottom_0()
-                    .w(px(right::WIDTH))
-                    .bg(cx.theme().sidebar)
-                    .border_l_1()
-                    .border_color(cx.theme().border)
-                    .rounded(px(crate::theme::radius(cx)))
-                    .occlude()
-                    .child(right::render(self, window, cx)),
-            )
-            .into_any_element();
+            let left = if self.panes.left {
+                f32::from(self.layout.left_width)
+            } else {
+                0.
+            } + PAGE_INSET;
+            let dismiss =
+                cx.listener(|this, _, window, cx| this.dismiss_overlay(Side::Right, window, cx));
+            div()
+                .id("right-overlay")
+                .ui_container()
+                .absolute()
+                .top(px(PAGE_INSET + crate::design::fixed::HEADER_HEIGHT))
+                .bottom(px(PAGE_INSET))
+                .right(px(PAGE_INSET))
+                .left(px(left))
+                .child(
+                    div()
+                        .id("right-overlay-scrim")
+                        .ui_container()
+                        .absolute()
+                        .inset_0()
+                        .occlude()
+                        .on_click(dismiss),
+                )
+                .child(
+                    div()
+                        .id("right-overlay-panel")
+                        .ui_container()
+                        .key_context(super::RIGHT_OVERLAY)
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .bottom_0()
+                        .w(px(right::WIDTH))
+                        .bg(cx.theme().sidebar)
+                        .border_l_1()
+                        .border_color(cx.theme().border)
+                        .rounded(px(crate::theme::radius(cx)))
+                        .occlude()
+                        .child(right::render(self, window, cx)),
+                )
+                .into_any_element()
+        };
         if matches!(self.screen.painted(Side::Right), Some(Activation::Focus)) {
             match self.overlay_focus(cx) {
                 crate::kagan::needs::OverlayFocus::Answer(key) => {
