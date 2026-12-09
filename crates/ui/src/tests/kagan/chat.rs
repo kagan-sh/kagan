@@ -626,6 +626,70 @@ fn two_open_rows_keep_their_own_bodies(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "chat-terminal-1"), "the first body stays");
 }
 
+// A light theme's terminal ground is the page's own fill, so a chat's command-output block takes
+// the page's hairline and still reads as one block; a dark theme's own fill needs no edge.
+#[gpui_kit::test]
+fn a_light_chat_output_block_keeps_the_page_hairline(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::Completed,
+            "Ran command",
+            Some(serde_json::json!({"command": "ls"})),
+            Some("line one\nline two"),
+        )],
+    );
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Theme(kg_domain::ThemeOp::Set {
+                theme: "night".into(),
+                mode: kg_domain::Appearance::Light,
+            }),
+            cx,
+        )
+        .detach();
+    });
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    let line = cx.update(|cx| cx.theme().border);
+    wait_until(cx, |cx| ringed_with(cx, window, "chat-terminal-1", line));
+}
+
+// A chat's command-output block selects in the terminal's own foreground wash, not the accent.
+#[gpui_kit::test]
+fn a_chat_output_block_selects_in_the_terminal_wash(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::Completed,
+            "Ran command",
+            Some(serde_json::json!({"command": "ls"})),
+            Some("line one\nline two"),
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    let wash = cx.update(|cx| crate::theme::terminal_selection(cx));
+    let block = bounds_of(cx, window, "chat-terminal-1");
+    let (start, end) = (
+        point(block.origin.x + px(12.), block.origin.y + px(8.)),
+        point(block.right() - px(12.), block.bottom() - px(6.)),
+    );
+    press(cx, window, start, 1, Modifiers::default());
+    drag_to(cx, window, end);
+    assert!(
+        filled_with(cx, window, "chat-terminal-1", wash),
+        "the block did not select in the terminal's own wash"
+    );
+    release(cx, window, end, 1, Modifiers::default());
+}
+
 #[gpui_kit::test]
 fn a_failed_command_row_reads_failed(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(

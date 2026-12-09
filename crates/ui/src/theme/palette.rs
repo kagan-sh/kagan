@@ -54,7 +54,7 @@ impl Swatch {
     }
 }
 
-pub(super) const FJORD: TerminalColors = TerminalColors {
+pub(super) const FJORD_DARK: TerminalColors = TerminalColors {
     bg: Color::new(0x1a_1d24),
     fg: Color::new(0xe5_e9f0),
     cursor: Color::new(0xe5_e9f0),
@@ -76,6 +76,28 @@ pub(super) const FJORD: TerminalColors = TerminalColors {
     bright_white: Color::new(0xec_eff4),
 };
 
+pub(super) const FJORD_LIGHT: TerminalColors = TerminalColors {
+    bg: Color::new(0xee_f1f5),
+    fg: Color::new(0x26_2b36),
+    cursor: Color::new(0x26_2b36),
+    black: Color::new(0x25_2a33),
+    red: Color::new(0xa6_2f3c),
+    green: Color::new(0x3c_6a2c),
+    yellow: Color::new(0x80_570a),
+    blue: Color::new(0x28_5f73),
+    magenta: Color::new(0x6f_3a7a),
+    cyan: Color::new(0x1d_6675),
+    white: Color::new(0xcc_d2dc),
+    bright_black: Color::new(0x53_5c6c),
+    bright_red: Color::new(0x8c_1f2c),
+    bright_green: Color::new(0x2f_5b22),
+    bright_yellow: Color::new(0x6b_4708),
+    bright_blue: Color::new(0x1c_4c5e),
+    bright_magenta: Color::new(0x5d_2a66),
+    bright_cyan: Color::new(0x12_5760),
+    bright_white: Color::new(0xf7_f9fc),
+};
+
 pub(super) fn fjord() -> ThemeFile {
     ThemeFile {
         name: "Ember Fjord".into(),
@@ -94,7 +116,7 @@ pub(super) fn fjord() -> ThemeFile {
             hover: Some(0xdd_e3eb),
             added: Some(0x3c_6a2c),
             working: 0x28_5f73,
-            terminal: Some(FJORD),
+            terminal: Some(FJORD_LIGHT),
         }
         .palette(),
         dark: Swatch {
@@ -112,7 +134,7 @@ pub(super) fn fjord() -> ThemeFile {
             hover: Some(0x27_2c36),
             added: Some(0xa8_c98e),
             working: 0x8f_c7d6,
-            terminal: Some(FJORD),
+            terminal: Some(FJORD_DARK),
         }
         .palette(),
         look: Look::default(),

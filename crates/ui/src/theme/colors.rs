@@ -148,8 +148,8 @@ pub(super) fn quiet_ink_of(palette: &kg_domain::Palette) -> Color {
     Color::new(channel(16) << 16 | channel(8) << 8 | channel(0))
 }
 
-// A terminal fill is dark in both modes, where the accent wash turns brown and barely moves it:
-// a block of terminal colours selects in the terminal's own foreground instead.
+// A terminal's fill is its own theme set in each mode; its own foreground wash keeps the output's
+// colours untinted, where the accent would hue them, so a terminal block selects in that instead.
 pub(crate) fn terminal_selection(cx: &App) -> Hsla {
     terminal_selection_of(&ThemeState::global(cx).read(cx).palette.terminal())
 }
@@ -169,23 +169,19 @@ pub(crate) fn terminal_color(color: kg_core::Color, cx: &App) -> Hsla {
     }
 }
 
-/// The ground a full-page terminal paints on.
+/// The ground a full-page terminal paints on: the page's own `bg` in both modes.
 ///
-/// A dark theme's terminal `bg` sits within a hair of `sky`, which leaves the lifted page reading
-/// as an extension of the window ground. There the page's own `bg` carries the work instead; in
-/// light the terminal keeps its dark ground. The terminal's text and ANSI colours never change.
+/// The terminal's `bg` fills a chat's command block, not the page: a light theme's set is light,
+/// and a dark theme's sits within a hair of `sky`, which would leave the lifted page reading as an
+/// extension of the window ground. The page's `bg` carries it in either mode, so the page still
+/// reads against `sky` and its hairline stays visible on every side.
 pub(crate) fn terminal_ground(cx: &App) -> Hsla {
-    let theme = cx.theme();
     let state = ThemeState::global(cx);
-    token_color(terminal_ground_of(&state.read(cx).palette, theme.is_dark()))
+    token_color(terminal_ground_of(&state.read(cx).palette))
 }
 
-pub(super) fn terminal_ground_of(palette: &kg_domain::Palette, dark: bool) -> Color {
-    if dark {
-        palette.bg
-    } else {
-        palette.terminal().bg
-    }
+pub(super) fn terminal_ground_of(palette: &kg_domain::Palette) -> Color {
+    palette.bg
 }
 
 #[cfg(all(test, unix))]
