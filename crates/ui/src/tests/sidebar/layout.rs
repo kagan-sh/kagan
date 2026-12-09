@@ -35,17 +35,18 @@ fn left_shown(cx: &mut TestAppContext, window: AnyWindowHandle) -> bool {
 fn the_list_handle_draws_no_line_at_rest(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let (x, width) = span(cx, window, "sidebar-pane").expect("the list");
-    let seam = x + width;
-    let line = cx.update(|cx| {
-        use gpui_kit::component::ActiveTheme as _;
-        cx.theme().border
-    });
+    let scale = cx
+        .update_window(window, |_, window, _| f32::from(window.scale_factor()))
+        .unwrap();
+    let seam = (x + width) * scale;
     let quads = painted(cx, window);
     assert!(
         !quads.iter().any(|quad| {
-            quad.background == line.into()
-                && quad.bounds.origin.x.as_f32() <= seam + 1.
-                && quad.bounds.origin.x.as_f32() + quad.bounds.size.width.as_f32() >= seam - 1.
+            let left = quad.bounds.origin.x.as_f32();
+            let right = left + quad.bounds.size.width.as_f32();
+            quad.bounds.size.width.as_f32() <= 2. * scale
+                && left <= seam + scale
+                && right >= seam - scale
         }),
         "the handle paints a line at rest"
     );

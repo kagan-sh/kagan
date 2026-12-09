@@ -389,7 +389,9 @@ impl Kagan {
         let quiet = std::rc::Rc::new(
             move |handle: &ResizeHandleContext, window: &mut Window, cx: &mut App| {
                 if handle.state() == ResizeHandleState::Idle {
-                    None
+                    // The kit falls back to its own line when a renderer declines, so an empty
+                    // element is how the seam stays unpainted at rest.
+                    Some(gpui_kit::div().into_any_element())
                 } else {
                     appearance(handle, window, cx)
                 }

@@ -961,6 +961,33 @@ fn enter_answers_the_drawer_question(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_drawer_caption_names_the_thread(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let (_ask, interaction) = ask_card(cx, &id, "Ship it?", yes_no(), false);
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
+    });
+    let title = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .thread(&id)
+            .map(|thread| thread.read(cx).record().title.clone())
+            .unwrap_or_default()
+    });
+    let meta = value_of(cx, window, &format!("ask-meta-{interaction}")).unwrap_or_default();
+    assert!(
+        meta.starts_with(&title),
+        "the caption {meta:?} does not start with the thread {title:?}"
+    );
+    assert!(
+        !meta.starts_with("Question"),
+        "the Questions tab already says Question"
+    );
+}
+
+#[gpui_kit::test]
 fn an_option_description_is_drawn_and_a_digit_picks_its_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);

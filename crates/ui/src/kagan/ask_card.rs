@@ -260,7 +260,7 @@ fn drawer(asked: &PendingInteraction, draft: &Draft, pieces: Pieces, cx: &mut Ap
 fn meta(asked: &PendingInteraction, cx: &App) -> AnyElement {
     div()
         .id(ElementId::Name(format!("ask-meta-{}", asked.id.0).into()))
-        .ui_observe_as(Facts::label("Question", asked.title.clone()))
+        .ui_observe_as(Facts::label("Question", caption_text(asked, cx)))
         .w_full()
         .min_w_0()
         .px(px(space(SpaceStep::Sm, cx)))
@@ -271,31 +271,34 @@ fn meta(asked: &PendingInteraction, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-// `Question · <thread> · asked 2 min ago`; the title gives way first, the age never.
-fn caption(asked: &PendingInteraction, cx: &App) -> AnyElement {
+// `<thread> · asked 2 min ago`; the title gives way first, the age never.
+fn caption_parts(asked: &PendingInteraction, cx: &App) -> (String, String) {
     let title = Workspace::global(cx)
         .read(cx)
         .thread(&asked.thread_id)
         .map(|thread| thread.read(cx).record().title.clone())
         .unwrap_or_default();
-    let age = format!(
-        " · {}",
-        asked_when(asked.created_at, super::activity::now())
-    );
-    let mut row = h_flex()
-        .w_full()
-        .min_w_0()
-        .items_center()
-        .child(div().flex_none().child("Question"));
+    (title, asked_when(asked.created_at, super::activity::now()))
+}
+
+fn caption_text(asked: &PendingInteraction, cx: &App) -> String {
+    let (title, age) = caption_parts(asked, cx);
+    if title.is_empty() {
+        age
+    } else {
+        format!("{title} · {age}")
+    }
+}
+
+fn caption(asked: &PendingInteraction, cx: &App) -> AnyElement {
+    let (title, age) = caption_parts(asked, cx);
+    let mut row = h_flex().w_full().min_w_0().items_center();
     if !title.is_empty() {
         row = row
-            .child(div().flex_none().child(" · "))
             .child(div().flex_1().min_w_0().text_ellipsis().child(title))
-            .child(div().flex_none().child(age));
-    } else {
-        row = row.child(div().flex_none().child(age));
+            .child(div().flex_none().child(" · "));
     }
-    row.into_any_element()
+    row.child(div().flex_none().child(age)).into_any_element()
 }
 
 fn answer_row(
