@@ -221,7 +221,7 @@ impl Kagan {
         let selected = right::selected_tab(self, cx).map(|tab| tab.id().into_owned());
         let handle = selected
             .and_then(|id| self.right.headers.get(&id).cloned())
-            .unwrap_or_else(|| self.right.overflow_focus.clone());
+            .unwrap_or_else(|| self.door_focus(cx));
         window.focus(&handle, cx);
     }
 

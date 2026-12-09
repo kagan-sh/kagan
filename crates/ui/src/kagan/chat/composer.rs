@@ -191,7 +191,15 @@ pub(super) fn composer(
             view.asking = true;
             // One panel at a time: the question closes the lists over the box.
             view.picker = None;
-            crate::kagan::ask_card::card(&asked, &draft, collapsed, &view.kagan, window, cx)
+            crate::kagan::ask_card::card(
+                &asked,
+                &draft,
+                collapsed,
+                &view.kagan,
+                crate::kagan::ask_card::Place::Dock,
+                window,
+                cx,
+            )
         }
         _ => boxed(view, &shown, &hint, revealed, window, cx),
     };

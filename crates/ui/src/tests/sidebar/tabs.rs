@@ -6,8 +6,8 @@ use serde_json::json;
 use crate::kagan::screen_read::{shown_tab, tab_focused, tab_grid, tab_numbers};
 use crate::kagan::{CloseTerminal, Kagan, NewTerminal, NextTerminal, PreviousTerminal};
 use crate::tests::kagan::{
-    click, focused_of, open, present, run_shell, selected_of, set_preference, show_panels, shows,
-    wait_for_output, wait_until,
+    click, focused_of, open, open_panel_menu, present, run_shell, selected_of, set_preference,
+    show_panels, shows, wait_for_output, wait_until,
 };
 use crate::tests::plugin::panels::disabled_of;
 
@@ -35,7 +35,7 @@ fn shown(cx: &mut TestAppContext, window: AnyWindowHandle) -> (Entity<Kagan>, Th
 }
 
 fn add(cx: &mut TestAppContext, window: AnyWindowHandle, item: &str) {
-    click(cx, window, "right-tab-add");
+    open_panel_menu(cx, window);
     click(cx, window, item);
 }
 
@@ -178,14 +178,14 @@ fn keys_step_through_terminals_and_closing_one_keeps_the_keyboard_right(cx: &mut
 
     cx.dispatch_action(window, CloseTerminal);
     wait_until(cx, |cx| tabs(cx, &kagan) == (vec![1], None));
-    assert_eq!(focused_of(cx, window, "right-tab-add"), Some(true));
+    assert_eq!(focused_of(cx, window, "right-tab-more"), Some(true));
     cx.dispatch_action(window, NextTerminal);
     wait_until(cx, |cx| tabs(cx, &kagan).1 == Some(1));
 
     click(cx, window, "right-tab-close-terminal-1");
     wait_until(cx, |cx| tabs(cx, &kagan) == (vec![], None));
     assert!(!present(cx, window, "right-tab-terminal-1"));
-    assert_eq!(focused_of(cx, window, "right-tab-add"), Some(true));
+    assert_eq!(focused_of(cx, window, "right-tab-more"), Some(true));
 }
 
 #[gpui_kit::test]
@@ -197,7 +197,7 @@ fn a_shell_that_exits_takes_its_right_tab_away(cx: &mut TestAppContext) {
     cx.simulate_input(window, "exit\n");
     wait_until(cx, |cx| tabs(cx, &kagan) == (vec![], None));
     assert!(cx.update(|cx| Workspace::global(cx).read(cx).extras(&id).is_empty()));
-    assert_eq!(focused_of(cx, window, "right-tab-add"), Some(true));
+    assert_eq!(focused_of(cx, window, "right-tab-more"), Some(true));
 }
 
 #[gpui_kit::test]
@@ -236,7 +236,7 @@ fn the_browser_opens_from_the_plus_and_closes(cx: &mut TestAppContext) {
     add(cx, window, "right-add-browser");
     assert_eq!(selected_of(cx, window, "right-tab-browser"), Some(true));
     assert!(shows(cx, window, "browser"));
-    click(cx, window, "right-tab-add");
+    open_panel_menu(cx, window);
     assert!(!present(cx, window, "right-add-browser"));
     assert!(present(cx, window, "right-add-terminal"));
     cx.dispatch_action(window, gpui_kit::base::actions::Cancel);
@@ -245,7 +245,7 @@ fn the_browser_opens_from_the_plus_and_closes(cx: &mut TestAppContext) {
     click(cx, window, "right-tab-close-browser");
     assert!(!present(cx, window, "right-tab-browser"));
     assert!(!present(cx, window, "browser"));
-    assert_eq!(focused_of(cx, window, "right-tab-add"), Some(true));
+    assert_eq!(focused_of(cx, window, "right-tab-more"), Some(true));
 }
 
 #[gpui_kit::test]
@@ -291,7 +291,8 @@ fn the_page_shows_only_while_the_browser_tab_is_drawn(cx: &mut TestAppContext) {
     assert!(drawn(cx));
     click(cx, window, "changes");
     assert!(!drawn(cx));
-    click(cx, window, "right-tab-browser");
+    click(cx, window, "right-tab-all");
+    click(cx, window, "right-tab-all-browser");
     assert!(drawn(cx));
     click(cx, window, "right-sidebar-toggle");
     assert!(!drawn(cx));

@@ -293,6 +293,12 @@ pub(in crate::tests) fn click(cx: &mut TestAppContext, window: AnyWindowHandle, 
     cx.run_until_parked();
 }
 
+/// Opens the drawer's panel door: the `+N` gate holds `Open a panel…`, which lists the panels.
+pub(in crate::tests) fn open_panel_menu(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    click(cx, window, "right-tab-more");
+    click(cx, window, "right-tab-add");
+}
+
 /// Opens the shown thread's right panel when it is closed, the way its toggle does for that thread.
 /// A panel the app drew over the center for a question becomes the column at a width that fits.
 pub(in crate::tests) fn show_panels(cx: &mut TestAppContext, window: AnyWindowHandle) {

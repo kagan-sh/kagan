@@ -117,7 +117,7 @@ fn one_and_two_pick_an_answer_in_the_ask_card(cx: &mut TestAppContext) {
     press_key(cx, window, "f6");
     cx.run_until_parked();
     for _ in 0..30 {
-        if focused_of(cx, window, &format!("ask-header-row-{}", question.id.0)) == Some(true) {
+        if focused_of(cx, window, &format!("ask-card-{}", question.id.0)) == Some(true) {
             break;
         }
         press_key(cx, window, "tab");

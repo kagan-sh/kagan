@@ -286,6 +286,19 @@ impl Kagan {
         });
         let count = threads.len();
         let next = threads.first()?.title.clone();
+        // One waiting thread that is already in view is its own banner; only a row scrolled out
+        // of sight, or two or more waiting, needs the line.
+        if count == 1 {
+            let row = format!("{}{}", super::sidebar::THREAD_ROW, threads[0].id);
+            if self.sidebar.read(cx).row_in_view(&row, cx) == Some(true) {
+                return None;
+            }
+        }
+        let line = if count == 1 {
+            next
+        } else {
+            format!("{count} need you")
+        };
         let keys = super::controls::bound_keys(&super::navigation::NextThreadNeedingYou, cx);
         let hint = (!keys.is_empty())
             .then(|| format!("Go to the next thread that needs you ({keys})").into());
@@ -315,20 +328,30 @@ impl Kagan {
                     focus: None,
                     hint,
                 })
-                .child(div().min_w_0().text_ellipsis().type_body(cx).child(next))
+                .child(
+                    div()
+                        .id("needs-banner-line")
+                        .ui_observe_as(Facts::label(line.clone(), line.clone()))
+                        .min_w_0()
+                        .text_ellipsis()
+                        .type_body(cx)
+                        .child(line),
+                )
                 .child(
                     h_flex()
                         .items_center()
                         .gap(px(space(SpaceStep::Sm, cx)))
-                        .child(
-                            div()
-                                .id("rail-waiting")
-                                .ui_container()
-                                .aria_label(format!("{count} waiting"))
-                                .type_caption(cx)
-                                .text_color(amber)
-                                .child(format!("{count} waiting")),
-                        )
+                        .when(count == 1, |row| {
+                            row.child(
+                                div()
+                                    .id("rail-waiting")
+                                    .ui_container()
+                                    .aria_label("needs you")
+                                    .type_caption(cx)
+                                    .text_color(amber)
+                                    .child("needs you"),
+                            )
+                        })
                         .child(div().flex_1())
                         .when(!keys.is_empty(), |row| {
                             row.child(

@@ -111,12 +111,22 @@ fn every_built_in_theme_has_a_sky_a_step_below_its_ground() {
                 .sky
                 .unwrap_or_else(|| panic!("{} has no sky in {mode:?}", entry.id));
             assert_ne!(sky, p.bg, "{} sky is its bg in {mode:?}", entry.id);
-            let (ink, muted) = (contrast(p.ink, sky), contrast(p.muted, sky));
-            assert!(
-                ink >= 4.5 && muted >= 4.5,
-                "{} {mode:?}: ink {ink:.2}:1 and muted {muted:.2}:1 on sky",
-                entry.id
-            );
+            for (name, token) in [
+                ("ink", p.ink),
+                ("muted", p.muted),
+                ("accent", p.accent),
+                ("needs", p.needs),
+                ("failed", p.failed),
+                ("added()", p.added()),
+                ("working", p.working),
+            ] {
+                let ratio = contrast(token, sky);
+                assert!(
+                    ratio >= 4.5,
+                    "{} {mode:?}: {name} {ratio:.2}:1 on sky",
+                    entry.id
+                );
+            }
         }
     }
 }

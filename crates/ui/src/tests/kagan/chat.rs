@@ -2926,10 +2926,11 @@ fn a_press_on_the_thumb_still_drags_it(cx: &mut TestAppContext) {
     wait_until(cx, |cx| scroller(cx).1 < scroller(cx).0);
     let (count, tail, _) = scroller(cx);
     let track = bounds_of(cx, window, "chat-ticks");
+    let panel = bounds_of(cx, window, "chat-transcript");
     // At the tail the thumb's bottom sits on the track's bottom. Press at the thumb's centre, 6 px
     // in from the panel edge, and drag it up: a press that moves is the kit's drag, not a mark's.
     let from = gpui_kit::point(
-        track.right() - gpui_kit::px(6.),
+        panel.right() - gpui_kit::px(6.),
         track.bottom() - gpui_kit::px(10.),
     );
     let to = gpui_kit::point(from.x, from.y - gpui_kit::px(200.));

@@ -71,10 +71,7 @@ impl Tab {
                 .map(|slot| slot.focus.clone()),
             Self::Questions | Self::Changes | Self::Details => None,
         };
-        window.focus(
-            &focus.unwrap_or_else(|| kagan.right.overflow_focus.clone()),
-            cx,
-        );
+        window.focus(&focus.unwrap_or_else(|| kagan.door_focus(cx)), cx);
     }
 
     /// The tab's own header, which the section key and the panel overlay land on. A tab whose body
@@ -94,7 +91,7 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) {
         let Some(tab) = selected_tab(self, cx) else {
-            return window.focus(&self.right.overflow_focus, cx);
+            return window.focus(&self.door_focus(cx), cx);
         };
         tab.focus(self, window, cx);
     }
@@ -107,7 +104,7 @@ impl Kagan {
     ) {
         let handle = selected_tab(self, cx)
             .and_then(|tab| tab.header(self))
-            .unwrap_or_else(|| self.right.overflow_focus.clone());
+            .unwrap_or_else(|| self.door_focus(cx));
         window.focus(&handle, cx);
     }
 

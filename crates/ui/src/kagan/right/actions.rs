@@ -20,6 +20,21 @@ impl Kagan {
             || !self.right.slots.is_empty()
             || !self.right.panels.is_empty()
     }
+    /// Whether the `+N` gate has a panel door to offer, even when every tab fits.
+    pub(in crate::kagan) fn right_panel_door(&self, cx: &App) -> bool {
+        self.closed_right_panels().next().is_some()
+            || self.can_open_browser(cx)
+            || self.can_open_terminal(cx)
+    }
+
+    /// Where the keyboard lands when no tab has a header: the gate, or the close.
+    pub(in crate::kagan) fn door_focus(&self, cx: &App) -> gpui_kit::FocusHandle {
+        if self.right_panel_door(cx) {
+            self.right.overflow_focus.clone()
+        } else {
+            self.right.close_focus.clone()
+        }
+    }
 
     pub(in crate::kagan) fn open_right_menu(
         &mut self,

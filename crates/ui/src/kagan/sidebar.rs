@@ -19,7 +19,7 @@ use super::surface::OpenSurface;
 use options::ListOptions;
 use order::Place;
 
-use crate::theme::Tone;
+use crate::theme::{SpaceStep, Tone, control_height, row_height, space};
 
 pub(in crate::kagan) const THREAD_ROW: &str = "thread-";
 pub(in crate::kagan) const PROJECT_ROW: &str = "project-";
@@ -213,6 +213,49 @@ impl Sidebar {
 
     pub(super) fn row_focus(&self, id: &str) -> Option<&FocusHandle> {
         self.row_focus.get(id)
+    }
+
+    /// Whether a listed row is inside the list's viewport; `None` before its first paint.
+    #[cfg(test)]
+    pub(super) fn scroll_past_for_test(&mut self, id: &str) {
+        let Some(index) = self.row_order.iter().position(|row| row == id) else {
+            return;
+        };
+        let target = (index + 5).min(self.row_order.len().saturating_sub(1));
+        self.thread_scroll.scroll_to_top_of_item(target);
+    }
+
+    pub(super) fn row_in_view(&self, id: &str, cx: &App) -> Option<bool> {
+        let index = self.row_order.iter().position(|row| row == id)?;
+        let (top, height) = self.row_span(index, cx);
+        let view = f32::from(self.thread_scroll.bounds().size.height);
+        if view <= 0. {
+            return None;
+        }
+        let scrolled = -f32::from(self.thread_scroll.offset().y);
+        Some(top + height > scrolled && top < scrolled + view)
+    }
+
+    fn row_span(&self, index: usize, cx: &App) -> (f32, f32) {
+        let mut top = 0.;
+        let mut projects = 0;
+        for row in &self.row_order[..index] {
+            if row.starts_with(PROJECT_ROW) {
+                if projects > 0 {
+                    top += space(SpaceStep::Sm, cx);
+                }
+                top += control_height(cx);
+                projects += 1;
+            } else {
+                top += row_height(cx);
+            }
+        }
+        let height = if self.row_order[index].starts_with(PROJECT_ROW) {
+            control_height(cx)
+        } else {
+            row_height(cx)
+        };
+        (top, height)
     }
 
     pub(super) fn row_for_focus(&self, focus: Option<&FocusHandle>) -> Option<String> {

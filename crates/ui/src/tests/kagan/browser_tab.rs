@@ -4,7 +4,7 @@
 use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Entity, Pixels, TestAppContext};
 
 use crate::kagan::Kagan;
-use crate::tests::kagan::{click, label, open, run_shell, show_panels, shows};
+use crate::tests::kagan::{click, label, open, open_panel_menu, run_shell, show_panels, shows};
 
 fn driven_browser(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>) {
     let id = run_shell(cx);
@@ -15,7 +15,7 @@ fn driven_browser(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Enti
             kagan.drive_browser_for_test(id.clone(), "http://localhost:1/");
         });
     });
-    click(cx, window, "right-tab-add");
+    open_panel_menu(cx, window);
     click(cx, window, "right-add-browser");
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::render_frame(window, cx);
@@ -35,7 +35,7 @@ fn another_threads_browser_is_not_shown_in_this_one(cx: &mut TestAppContext) {
             kagan.drive_browser_for_test(driver.clone(), "http://localhost:1/");
         });
     });
-    click(cx, window, "right-tab-add");
+    open_panel_menu(cx, window);
     click(cx, window, "right-add-browser");
     assert!(!shows(cx, window, "browser-take-back"));
     assert!(shows(cx, window, "browser-held"));
@@ -181,7 +181,7 @@ fn closing_a_held_browser_tab_leaves_the_drive_running(cx: &mut TestAppContext) 
             kagan.drive_browser_for_test(driver.clone(), "http://localhost:1/");
         });
     });
-    click(cx, window, "right-tab-add");
+    open_panel_menu(cx, window);
     click(cx, window, "right-add-browser");
     click(cx, window, "right-tab-close-browser");
     assert_eq!(
@@ -203,7 +203,7 @@ fn a_link_in_a_held_tab_never_reaches_the_other_page(cx: &mut TestAppContext) {
             kagan.drive_browser_for_test(driver.clone(), "http://localhost:1/");
         });
     });
-    click(cx, window, "right-tab-add");
+    open_panel_menu(cx, window);
     click(cx, window, "right-add-browser");
     let before = Kagan::browser_tab_opens_for_test();
     cx.update_window(window, |_, window, cx| {

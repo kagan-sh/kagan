@@ -107,7 +107,9 @@ pub(super) fn strip(
             .absolute()
             .top_0()
             .bottom_0()
-            .right_0()
+            // The page's edge and the drawer's edge meet 8 points apart; the map keeps one more
+            // margin of its own so the three never stack.
+            .right(px(TRACK))
             .w(px(TRACK))
             .overflow_hidden()
             .children(bands)

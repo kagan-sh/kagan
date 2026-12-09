@@ -8,7 +8,7 @@ use gpui_kit::{
 use kg_core::Workspace;
 use kg_domain::{Op, SurfaceOp};
 
-use crate::theme::{SpaceStep, radius, space};
+use crate::theme::{SpaceStep, TypeScale as _, radius, space};
 
 use super::tabs::{self, CloseTab};
 use super::{ActivatePanelHeader, BUILT_IN, Fill, Tab, plugin_body};
@@ -43,7 +43,7 @@ pub(super) fn tab_body(
             div()
                 .id(ElementId::Name(body_id(&id).into()))
                 .ui_container()
-                .p(px(space(SpaceStep::Md, cx)))
+                .p(px(space(SpaceStep::Sm, cx)))
                 .child(body)
                 .into_any_element(),
         );
@@ -104,9 +104,7 @@ pub(super) fn tab_bar(
     let waiting = tabs.iter().position(|(tab, _, _)| *tab == Tab::Questions);
     // The close is always there; the gate is there whenever a panel can open, so the `+` door
     // has a home even when every tab fits.
-    let door = kagan.closed_right_panels().next().is_some()
-        || kagan.can_open_browser(cx)
-        || kagan.can_open_terminal(cx);
+    let door = kagan.right_panel_door(cx);
     let buttons = 1 + u8::from(door);
     let mut drawn = run(
         &widths,
@@ -260,10 +258,13 @@ fn built_in_tab(
     let header = format!("{id}-header");
     let take = focus.clone();
     let select = tab.clone();
+    let label = match count {
+        Some(count) => tabs::TabLabel::counted(title, count),
+        None => title.into(),
+    };
     let tab = tabs::tab(
         header,
-        title.to_owned().into(),
-        count,
+        label,
         active,
         move |this, window, cx| {
             window.focus(&take, cx);
@@ -299,8 +300,7 @@ fn plugin_tab(slot: &Slot, selected: Option<&Tab>, cx: &mut Context<Kagan>) -> A
     let select = Tab::Plugin(slot.id.clone());
     tabs::tab(
         format!("right-tab-{}", slot.id),
-        slot.title.clone().into(),
-        None,
+        slot.title.clone(),
         selected == Some(&select),
         move |this, _, cx| this.select_right_tab(select.clone(), cx),
         Some(close),
@@ -319,13 +319,17 @@ fn overflow_button(count: usize, kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyE
     let focus = kagan.right.overflow_focus.clone();
     div()
         .id("right-tab-more")
+        .ui_container()
         .relative()
         .flex_shrink_0()
         .track_focus(&focus)
         .tab_stop(true)
         .key_context("PanelHeader")
-        .rounded(px(radius(cx)))
-        .focus(|add| add.border_1().border_color(cx.theme().ring))
+        .rounded_full()
+        .border_1()
+        .border_color(cx.theme().border)
+        .when(menu.is_some(), |add| add.bg(cx.theme().secondary))
+        .focus_visible(|add| add.border_1().border_color(cx.theme().ring))
         .on_action(cx.listener(|this, _: &ActivatePanelHeader, window, cx| {
             this.open_right_overflow(window, cx);
         }))
@@ -339,7 +343,12 @@ fn overflow_button(count: usize, kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyE
             Button::new("right-tab-all-button")
                 .small()
                 .ghost()
-                .child(crate::design::control_label(label.clone(), cx))
+                .child(
+                    div()
+                        .type_caption(cx)
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .child(label.clone()),
+                )
                 .selected(menu.is_some())
                 .accessibility_label("More tabs")
                 .tooltip("More tabs")
@@ -353,9 +362,20 @@ fn overflow_button(count: usize, kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyE
                 &menu,
                 "right-tab-all-layer",
                 "right-tab-all-menu",
-                "All tabs",
+                "More tabs",
             ))
         })
+        .when_some(
+            kagan.right.menu.as_ref().map(|(menu, _)| menu.clone()),
+            |wrap, menu| {
+                wrap.child(menu_popup(
+                    &menu,
+                    "right-tab-menu-layer",
+                    "right-tab-menu",
+                    "Open a panel…",
+                ))
+            },
+        )
         .into_any_element()
 }
 
@@ -364,12 +384,13 @@ fn close_button(kagan: &Kagan, _window: &mut Window, cx: &mut Context<Kagan>) ->
     let focus_for = focus.clone();
     div()
         .id("right-tab-close")
+        .ui_container()
         .flex_shrink_0()
         .track_focus(&focus)
         .tab_stop(true)
         .key_context("PanelHeader")
         .rounded(px(radius(cx)))
-        .focus(|door| door.border_1().border_color(cx.theme().ring))
+        .focus_visible(|door| door.border_1().border_color(cx.theme().ring))
         .on_action(cx.listener(|_, _: &ActivatePanelHeader, window, cx| {
             window.dispatch_action(Box::new(crate::kagan::ToggleRightSidebar), cx);
         }))

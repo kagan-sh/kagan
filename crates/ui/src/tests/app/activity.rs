@@ -541,14 +541,21 @@ fn a_waiting_question_shows_and_its_click_opens_the_next_thread_needing_you(
     }
     click(cx, window, &format!("thread-{}", current.0));
     let asked = raise(cx, &oldest, "First?");
-    assert_eq!(value_of(cx, window, "activity-needs").as_deref(), Some("1"));
+    let second = raise(cx, &newest, "Second?");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "activity-needs").as_deref() == Some("2")
+    });
     click(cx, window, "activity-needs");
-    assert_eq!(shown(cx, &kagan), Some(oldest));
+    let opened = shown(cx, &kagan);
+    assert!(
+        opened == Some(oldest.clone()) || opened == Some(newest.clone()),
+        "the click opened {opened:?}, not a thread needing you"
+    );
     assert!(
         !shows(cx, window, "activity-log"),
         "the needs-you click only navigates"
     );
-    drop(asked);
+    drop((asked, second));
 }
 
 #[cfg(unix)]

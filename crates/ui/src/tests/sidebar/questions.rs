@@ -6,7 +6,7 @@ use kg_domain::{
 
 use crate::tests::app::picker::start_in_plain_folder;
 use crate::tests::kagan::{
-    chord, click, filled_with, focused_of, open, press_key, repo_thread, ringed_with, run_shell,
+    chord, click, filled_with, focused_of, open, press_key, repo_thread, run_shell, selected_of,
     show_panels, shows, value_of, wait_until,
 };
 
@@ -546,7 +546,7 @@ fn focus_card(cx: &mut TestAppContext, window: AnyWindowHandle, interaction: &st
     press_key(cx, window, "f6");
     cx.run_until_parked();
     for _ in 0..30 {
-        if focused_of(cx, window, &format!("ask-header-row-{interaction}")) == Some(true) {
+        if focused_of(cx, window, &format!("ask-card-{interaction}")) == Some(true) {
             return;
         }
         press_key(cx, window, "tab");
@@ -825,7 +825,7 @@ fn a_required_select_has_no_none_item(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_ask_card_is_reachable_by_tab_and_its_header_collapses_it(cx: &mut TestAppContext) {
+fn the_ask_card_is_reachable_by_tab_and_has_no_collapse_header(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
@@ -838,43 +838,19 @@ fn the_ask_card_is_reachable_by_tab_and_its_header_collapses_it(cx: &mut TestApp
         shows(cx, window, &format!("ask-card-{interaction}"))
     });
     focus_card(cx, window, &interaction);
-    let card = format!("ask-card-{interaction}");
-    let header = format!("ask-header-row-{interaction}");
-    let question = format!("ask-question-{interaction}");
     assert_eq!(
-        focused_of(cx, window, &header),
+        focused_of(cx, window, &format!("ask-card-{interaction}")),
         Some(true),
-        "Tab never reached the card's header"
+        "Tab never reached the card"
     );
-    press_key(cx, window, "1");
-    cx.run_until_parked();
-    let yes = format!("ask-option-{interaction}-yes");
-    let picked = cx
-        .update_window(window, |_, window, _| {
-            crate::ui_registry::find(window, &gpui_kit::ElementId::Name(yes.clone().into()))
-                .and_then(|element| element.selected)
-        })
-        .unwrap();
-    assert_eq!(picked, Some(true), "the digit key did not pick the option");
-    // Enter on the header itself toggles it, because the card's binding no longer owns the key.
-    focus_card(cx, window, &interaction);
-    press_key(cx, window, "enter");
-    wait_until(cx, |cx| !shows(cx, window, &question));
-    press_key(cx, window, "enter");
-    wait_until(cx, |cx| shows(cx, window, &question));
-    click(cx, window, &header);
-    wait_until(cx, |cx| !shows(cx, window, &question));
-    click(cx, window, &header);
-    wait_until(cx, |cx| shows(cx, window, &question));
-    assert_eq!(
-        focused_of(cx, window, &card),
-        Some(true),
-        "opening the card again did not give it the keyboard"
+    assert!(
+        !shows(cx, window, &format!("ask-header-row-{interaction}")),
+        "one question in the drawer has nothing to fold"
     );
 }
 
-// The picked answer is the quiet choice: the row fills with `raised` on the card's `surface`,
-// takes one `line` hairline and a 16-point ink check, and choosing never moves a row.
+// The picked answer is the quiet choice: the row fills with `raised` on the drawer's sky, with
+// no card under it and no hairline of its own, and choosing never moves a row.
 #[gpui_kit::test]
 fn the_picked_answer_is_a_quiet_choice(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -890,35 +866,15 @@ fn the_picked_answer_is_a_quiet_choice(cx: &mut TestAppContext) {
     let no_before = bounds(cx, window, &no)[3];
     press_key(cx, window, "1");
     let yes = format!("ask-option-{interaction}-yes");
-    wait_until(cx, |cx| {
-        shows(cx, window, &format!("ask-check-{interaction}-yes"))
-    });
-    let (card_fill, raised, line, brand) = cx.update(|cx| {
+    wait_until(cx, |cx| selected_of(cx, window, &yes) == Some(true));
+    let (card_fill, raised) = cx.update(|cx| {
         use gpui_kit::component::ActiveTheme as _;
-        (
-            cx.theme().muted,
-            cx.theme().secondary,
-            cx.theme().border,
-            crate::theme::brand_color(cx),
-        )
+        (cx.theme().muted, cx.theme().secondary)
     });
-    assert_ne!(raised, card_fill, "the pick must read on the card's ground");
     let card = format!("ask-card-{interaction}");
     assert!(
-        filled_with(cx, window, &card, card_fill),
-        "the card's ground is the surface token"
-    );
-    assert!(
-        !filled_with(
-            cx,
-            window,
-            &card,
-            cx.update(|cx| {
-                use gpui_kit::component::ActiveTheme as _;
-                cx.theme().background
-            })
-        ),
-        "the card paints its own ground, not the window behind it"
+        !filled_with(cx, window, &card, card_fill),
+        "the drawer draws no card under the question"
     );
     assert!(
         filled_with(cx, window, &yes, raised),
@@ -927,18 +883,6 @@ fn the_picked_answer_is_a_quiet_choice(cx: &mut TestAppContext) {
     assert!(
         !filled_with(cx, window, &no, raised),
         "a row nobody picked takes no raised fill"
-    );
-    assert!(
-        ringed_with(cx, window, &yes, line),
-        "the picked row takes one line hairline"
-    );
-    assert!(
-        !filled_with(cx, window, &yes, brand),
-        "the pick is never drawn in the brand's ember"
-    );
-    assert!(
-        !shows(cx, window, &format!("ask-check-{interaction}-no")),
-        "a row nobody picked has no check"
     );
     assert_eq!(
         bounds(cx, window, &yes)[3],
@@ -950,10 +894,16 @@ fn the_picked_answer_is_a_quiet_choice(cx: &mut TestAppContext) {
         no_before,
         "choosing the row above never moved this one"
     );
+    let row_height = cx.update(|cx| crate::theme::row_height(cx));
+    assert!(
+        (bounds(cx, window, &yes)[3] - row_height).abs() < 1.,
+        "an option is one 28-point row: {}",
+        bounds(cx, window, &yes)[3]
+    );
 }
 
 #[gpui_kit::test]
-fn escape_collapses_the_card_and_a_second_escape_keeps_it_collapsed(cx: &mut TestAppContext) {
+fn escape_cancels_the_drawer_question_and_a_second_escape_keeps_it_closed(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));

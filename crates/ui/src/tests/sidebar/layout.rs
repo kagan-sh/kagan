@@ -10,9 +10,10 @@ use serde_json::{Value, json};
 
 use crate::kagan::changes::POLL;
 use crate::tests::kagan::{
-    add_project, chord, click, drag_to, filled_with, focused_of, hover_to, label, open, present,
-    press, press_key, release, repo_thread, run_child, run_program, run_shell, selected_of,
-    set_preference, show_panels, shown, shows, shows_within, thread_record, value_of, wait_until,
+    add_project, bounds_of, chord, click, drag_to, filled_with, focused_name, focused_of, hover_to,
+    label, open, present, press, press_key, release, repo_thread, run_child, run_program,
+    run_shell, selected_of, set_preference, show_panels, shown, shows, shows_within, thread_record,
+    value_of, wait_until,
 };
 
 fn saved(cx: &mut TestAppContext, key: &str) -> Value {
@@ -91,16 +92,81 @@ fn the_waiting_toggle_opens_questions(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_banner_names_the_thread_and_counts_what_waits(cx: &mut TestAppContext) {
+fn the_banner_waits_until_the_waiting_row_is_out_of_view_or_two_wait(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let shown = run_shell(cx);
-    let other = run_shell(cx);
+    let one = run_shell(cx);
+    let two = run_shell(cx);
     click(cx, window, &format!("thread-{}", shown.0));
-    let _asked = cx.update(|cx| {
+    let _one = ask(cx, &one, "Still there?");
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, "activity-needs"),
+        "one waiting row already in view is its own banner"
+    );
+    let _two = ask(cx, &two, "And here?");
+    wait_until(cx, |cx| shows(cx, window, "activity-needs"));
+    assert_eq!(label(cx, window, "needs-banner-line"), "2 need you");
+    assert_eq!(value_of(cx, window, "activity-needs").as_deref(), Some("2"));
+}
+
+// One waiting row that the list has scrolled past brings the banner back.
+#[gpui_kit::test]
+fn the_banner_returns_when_the_one_waiting_row_scrolls_out(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    for _ in 0..30 {
+        run_shell(cx);
+    }
+    let waited = run_shell(cx);
+    let pin = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::SetPinned {
+                id: waited.clone(),
+                pinned: true,
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(pin).unwrap();
+    let shown = run_shell(cx);
+    click(cx, window, &format!("thread-{}", shown.0));
+    let _asked = ask(cx, &waited, "Still there?");
+    let row = format!("thread-{}", waited.0);
+    wait_until(cx, |cx| {
+        shows(cx, window, &row) && bounds_of(cx, window, &row).origin.y.as_f32() < 120.
+    });
+    let before = bounds_of(cx, window, &row).origin.y.as_f32();
+    kagan.update(cx, |kagan, cx| {
+        kagan.scroll_sidebar_past_for_test(&row, cx);
+    });
+    // The scroll applies in prepaint, so the frame after it is the one that both paints the row
+    // where it landed and tells the banner where that is.
+    for _ in 0..2 {
+        cx.update_window(window, |_, window, cx| {
+            crate::ui_dispatch::render_frame(window, cx);
+        })
+        .unwrap();
+    }
+    let after = bounds_of(cx, window, &row).origin.y.as_f32();
+    assert!(
+        after < before - 1.,
+        "the list did not scroll: {before} -> {after}"
+    );
+    let view = cx.update(|cx| kagan.read(cx).sidebar_row_view_for_test(&row, cx));
+    assert_eq!(view, Some(false), "the waiting row still reads in view");
+    wait_until(cx, |cx| shows(cx, window, "activity-needs"));
+}
+
+fn ask(
+    cx: &mut TestAppContext,
+    thread: &kg_domain::ThreadId,
+    title: &str,
+) -> gpui_kit::Task<Result<OpResult, OpError>> {
+    cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Ask {
-                id: other.clone(),
-                title: "Still there?".into(),
+                id: thread.clone(),
+                title: title.into(),
                 options: vec![
                     InteractionOption {
                         id: "yes".into(),
@@ -121,10 +187,7 @@ fn the_banner_names_the_thread_and_counts_what_waits(cx: &mut TestAppContext) {
             }),
             cx,
         )
-    });
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "activity-needs"));
-    assert_eq!(label(cx, window, "rail-waiting"), "1 waiting");
+    })
 }
 
 #[gpui_kit::test]
@@ -238,6 +301,116 @@ fn the_drawer_draws_at_its_one_width(cx: &mut TestAppContext) {
     assert!((width_of(cx, window, "sidebar-pane") - 256.).abs() < 1.);
     assert_eq!(saved(cx, "main.left-width"), Value::Null);
     assert_eq!(saved(cx, "main.right-width"), Value::Null);
+}
+
+// The drawer is a column on the sky: 8 points from the page, 8 from the window, tops level.
+#[gpui_kit::test]
+fn the_drawer_sits_on_the_sky_eight_points_from_the_page(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    let page = bounds_of(cx, window, "page-surface");
+    let drawer = bounds_of(cx, window, "right-sidebar");
+    let viewport = cx
+        .update_window(window, |_, window, _| {
+            f32::from(window.viewport_size().width)
+        })
+        .unwrap();
+    assert!(
+        (f32::from(drawer.origin.x) - f32::from(page.origin.x + page.size.width) - 8.).abs() < 1.
+    );
+    assert!((f32::from(drawer.origin.y) - f32::from(page.origin.y)).abs() < 1.);
+    assert!(
+        (f32::from(drawer.origin.x + drawer.size.width) - (viewport - 8.)).abs() < 1.,
+        "drawer right {} window {viewport}",
+        f32::from(drawer.origin.x + drawer.size.width)
+    );
+    assert!((f32::from(drawer.size.width) - 280.).abs() < 1.);
+}
+
+// Closed, the page takes the drawer's room back to 8 points from the window's edge.
+#[gpui_kit::test]
+fn a_closed_drawer_gives_the_page_the_width_back(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    let open = bounds_of(cx, window, "page-surface");
+    click(cx, window, "right-sidebar-toggle");
+    let shut = bounds_of(cx, window, "page-surface");
+    let viewport = cx
+        .update_window(window, |_, window, _| {
+            f32::from(window.viewport_size().width)
+        })
+        .unwrap();
+    assert!(
+        f32::from(shut.size.width) > f32::from(open.size.width),
+        "closed page {} open {}",
+        f32::from(shut.size.width),
+        f32::from(open.size.width)
+    );
+    assert!((f32::from(shut.origin.x + shut.size.width) - (viewport - 8.)).abs() < 1.);
+}
+
+// The `N changed` chip is the closed drawer's door, never a second count beside the open one.
+#[gpui_kit::test]
+fn the_changed_chip_shows_only_while_the_drawer_is_closed(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (id, _repo) = repo_thread(cx, window, data.path());
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    show_panels(cx, window);
+    assert!(shows(cx, window, "right-sidebar"));
+    assert!(!shows(cx, window, "right-sidebar-changes"));
+    click(cx, window, "right-sidebar-toggle");
+    assert!(!shows(cx, window, "right-sidebar"));
+    assert!(shows(cx, window, "right-sidebar-changes"));
+}
+
+// The row ends with the `+N` gate and the close; the panel door lives inside the gate.
+#[gpui_kit::test]
+fn the_tab_row_ends_with_the_more_gate_and_the_close(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    assert!(shows(cx, window, "right-tab-more"));
+    assert!(shows(cx, window, "right-tab-close"));
+    assert!(!present(cx, window, "right-tab-add"));
+    click(cx, window, "right-tab-more");
+    assert!(present(cx, window, "right-tab-add"));
+    assert!(!present(cx, window, "right-tab-plus"));
+}
+
+// The chosen tab is raised ink, and the waiting count alone keeps the needs colour.
+#[gpui_kit::test]
+fn a_chosen_tab_is_raised_and_the_waiting_count_keeps_the_needs_colour(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown = run_shell(cx);
+    let other = run_shell(cx);
+    click(cx, window, &format!("thread-{}", shown.0));
+    let _asked = ask(cx, &other, "Waiting?");
+    cx.run_until_parked();
+    show_panels(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "needs-you-header-face"));
+    let raised = cx.update(|cx| {
+        use gpui_kit::component::ActiveTheme as _;
+        cx.theme().secondary
+    });
+    assert!(filled_with(cx, window, "needs-you-header-face", raised));
+    assert_eq!(
+        value_of(cx, window, "needs-you-header-count").as_deref(),
+        Some("1")
+    );
+    click(cx, window, "changes-header");
+    assert!(filled_with(cx, window, "changes-header-face", raised));
+    assert!(!filled_with(cx, window, "needs-you-header-face", raised));
 }
 
 // A page too narrow for the drawer draws it over the page, and the page never squeezes.
@@ -641,7 +814,7 @@ fn showing_the_list_after_a_fold_keeps_a_named_control(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
-fn the_right_overlay_gives_the_keyboard_to_its_add_tab_when_the_shown_tab_has_no_header(
+fn the_right_overlay_gives_the_keyboard_to_its_panel_door_when_the_shown_tab_has_no_header(
     cx: &mut TestAppContext,
 ) {
     let (_kagan, window, _data) = open(cx);
@@ -651,7 +824,12 @@ fn the_right_overlay_gives_the_keyboard_to_its_add_tab_when_the_shown_tab_has_no
     cx.run_until_parked();
     cx.simulate_keystrokes(window, &chord("NewTerminal"));
     wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
-    assert_eq!(focused_of(cx, window, "right-tab-add"), Some(true));
+    assert_eq!(
+        focused_of(cx, window, "right-tab-more"),
+        Some(true),
+        "focused {:?}",
+        focused_name(cx, window)
+    );
 }
 
 #[gpui_kit::test]

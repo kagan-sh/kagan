@@ -84,35 +84,42 @@ impl Kagan {
             let thread = self
                 .record(&asked.thread_id, cx)
                 .map_or_else(String::new, |thread| thread.title.clone());
-            let card = if asked.is_permission() {
-                question::card(question::Question::thread(asked), &weak, window, cx)
-                    .into_any_element()
-            } else {
-                let (draft, collapsed) = {
-                    let asks = super::ask_form::global(cx);
-                    let asks = asks.read(cx);
-                    (
-                        asks.drafts.get(&asked.id).cloned(),
-                        asks.collapsed.contains(&asked.id),
-                    )
-                };
-                let Some(draft) = draft else {
-                    continue;
-                };
-                super::ask_card::card(asked, &draft, collapsed, &weak, window, cx)
+            if asked.is_permission() {
+                let caption = div()
+                    .type_caption(cx)
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(thread);
+                let card = question::card(question::Question::thread(asked), &weak, window, cx);
+                cards.push(
+                    v_flex()
+                        .gap_1()
+                        .child(caption)
+                        .child(card)
+                        .into_any_element(),
+                );
+                continue;
+            }
+            let (draft, collapsed) = {
+                let asks = super::ask_form::global(cx);
+                let asks = asks.read(cx);
+                (
+                    asks.drafts.get(&asked.id).cloned(),
+                    asks.collapsed.contains(&asked.id),
+                )
             };
-            cards.push(
-                v_flex()
-                    .gap_1()
-                    .child(
-                        div()
-                            .type_caption(cx)
-                            .text_color(cx.theme().muted_foreground)
-                            .child(thread),
-                    )
-                    .child(card)
-                    .into_any_element(),
-            );
+            let Some(draft) = draft else {
+                continue;
+            };
+            cards.push(super::ask_card::card(
+                asked,
+                &draft,
+                collapsed,
+                &weak,
+                super::ask_card::Place::Drawer,
+                window,
+                cx,
+            ));
         }
         let note = (held > 0).then(|| {
             let text = if held == 1 {

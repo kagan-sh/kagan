@@ -203,6 +203,7 @@ impl Kagan {
 
     pub(super) fn right_holds_focus(&self, window: &Window, cx: &App) -> bool {
         self.right.overflow_focus.is_focused(window)
+            || self.right.close_focus.is_focused(window)
             || self.right.header_holds_focus(window, cx)
             || self.browser.holds_focus(window, cx)
             || self
@@ -316,7 +317,6 @@ impl Kagan {
                 tab(
                     "right-tab-browser",
                     title,
-                    None,
                     selected == Some(&Tab::Browser),
                     |this, window, cx| this.show_right_tab(Tab::Browser, window, cx),
                     Some(close),
@@ -342,7 +342,6 @@ impl Kagan {
                     tab(
                         format!("right-tab-{id}"),
                         title,
-                        None,
                         selected,
                         move |this, window, cx| {
                             this.show_right_tab(Tab::Terminal(number), window, cx);
@@ -366,7 +365,6 @@ impl Kagan {
                 tab(
                     "right-tab-preview",
                     title,
-                    None,
                     selected == Some(&Tab::Preview),
                     |this, window, cx| this.show_right_tab(Tab::Preview, window, cx),
                     Some(close),
@@ -463,10 +461,49 @@ pub(super) type CloseTab = (
     Box<dyn Fn(&mut Kagan, &mut Window, &mut Context<Kagan>)>,
 );
 
+/// A tab's words, and the count a waiting tab carries beside them.
+#[derive(Clone)]
+pub(super) struct TabLabel {
+    title: SharedString,
+    count: Option<usize>,
+}
+
+impl TabLabel {
+    pub(super) fn counted(title: impl Into<SharedString>, count: usize) -> Self {
+        Self {
+            title: title.into(),
+            count: Some(count),
+        }
+    }
+}
+
+impl From<SharedString> for TabLabel {
+    fn from(title: SharedString) -> Self {
+        Self { title, count: None }
+    }
+}
+
+impl From<&str> for TabLabel {
+    fn from(title: &str) -> Self {
+        Self {
+            title: title.into(),
+            count: None,
+        }
+    }
+}
+
+impl From<String> for TabLabel {
+    fn from(title: String) -> Self {
+        Self {
+            title: title.into(),
+            count: None,
+        }
+    }
+}
+
 pub(super) fn tab(
     id: impl Into<SharedString>,
-    label: SharedString,
-    count: Option<usize>,
+    label: impl Into<TabLabel>,
     selected: bool,
     on_select: impl Fn(&mut Kagan, &mut Window, &mut Context<Kagan>) + Clone + 'static,
     close: Option<CloseTab>,
@@ -474,17 +511,19 @@ pub(super) fn tab(
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
     let id: SharedString = id.into();
+    let TabLabel { title, count } = label.into();
     let select = on_select.clone();
     let (ink, muted) = (cx.theme().foreground, cx.theme().muted_foreground);
     let hover = cx.theme().list_hover;
     let needs = crate::theme::Tone::Needs.color(cx);
     let mono = cx.theme().mono_font_family.clone();
     let name: SharedString = match count {
-        Some(count) => format!("{label}, {count} waiting").into(),
-        None => label.clone(),
+        Some(count) => format!("{title}, {count} waiting").into(),
+        None => title.clone(),
     };
     let face = h_flex()
         .id(SharedString::from(format!("{id}-face")))
+        .ui_container()
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
         .h(px(crate::theme::row_height(cx)))
@@ -503,10 +542,12 @@ pub(super) fn tab(
                     FontWeight::NORMAL
                 })
                 .text_color(if selected { ink } else { muted })
-                .child(label.clone()),
+                .child(title.clone()),
         )
         .children(count.map(|count| {
             div()
+                .id(SharedString::from(format!("{id}-count")))
+                .ui_observe_as(Facts::label("Waiting", count.to_string()))
                 .type_caption(cx)
                 .font_family(mono.clone())
                 .text_color(needs)
@@ -514,7 +555,7 @@ pub(super) fn tab(
         }))
         .on_click(cx.listener(move |this, _, window, cx| on_select(this, window, cx)));
     let close = close.map(|(close_id, close)| {
-        let name = format!("Close {label}");
+        let name = format!("Close {title}");
         control(
             close_id.clone(),
             Facts::button(name.clone()),
@@ -548,7 +589,7 @@ pub(super) fn tab(
             .track_focus(&focus)
             .tab_stop(true)
             .key_context("PanelHeader")
-            .focus(|tab| tab.border_1().border_color(cx.theme().ring))
+            .focus_visible(|tab| tab.border_1().border_color(cx.theme().ring))
             .on_action(
                 cx.listener(move |this, _: &ActivatePanelHeader, window, cx| {
                     select(this, window, cx);

@@ -74,6 +74,10 @@ pub(crate) mod fixed {
     /// The widest label in the kit's popup menu: its 31.25rem cap less the menu's insets, because
     /// an element row does not shrink to that cap.
     pub(crate) const MENU_LABEL: f32 = 476.;
+    /// The cap a question's body scrolls at, and its radio mark and dot.
+    pub(crate) const QUESTION_BODY: f32 = 320.;
+    pub(crate) const CHOICE_RADIO: f32 = 14.;
+    pub(crate) const CHOICE_DOT: f32 = 6.;
 }
 
 /// The ring a focused control draws, in pixels.
