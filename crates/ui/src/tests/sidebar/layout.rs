@@ -120,10 +120,20 @@ fn one_panels_door_closes_an_open_drawer(cx: &mut TestAppContext) {
         "the list's toggle ends {} inside the list, not 12",
         pane_right - toggle_right
     );
+    // The door sits on the row's own line, level with the `+N` gate beside it and with the page
+    // header's controls, and it is the list toggle's 24 points.
+    let gate = bounds_of(cx, window, "right-tab-more");
     assert!(
-        (f32::from(door.origin.y) - f32::from(toggle.origin.y)).abs() < 1.
-            && (f32::from(door.size.height) - f32::from(toggle.size.height)).abs() < 1.,
-        "the door is not the list toggle's row: {door:?} against {toggle:?}"
+        (f32::from(door.size.height) - f32::from(toggle.size.height)).abs() < 1.,
+        "the door is not the list toggle's size: {door:?} against {toggle:?}"
+    );
+    let (door_middle, gate_middle) = (
+        f32::from(door.origin.y) + f32::from(door.size.height) / 2.,
+        f32::from(gate.origin.y) + f32::from(gate.size.height) / 2.,
+    );
+    assert!(
+        (door_middle - gate_middle).abs() < 1.5,
+        "the door is off the tab row's line: {door_middle} against {gate_middle}"
     );
     click(cx, window, "right-sidebar-toggle");
     assert!(
@@ -2471,6 +2481,19 @@ fn a_narrow_window_still_covers_the_page_with_a_question(cx: &mut TestAppContext
         cx.update(|cx| Workspace::ask_for_person(None, None, "Install hello?".into(), vec![], cx));
     wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
     assert!(!shows(cx, window, "page-drawer"), "the page was squeezed");
+    // The overlay is the drawer, so the one door is its own last control there too.
+    assert!(shows_within(
+        cx,
+        window,
+        "right-sidebar-toggle",
+        "right-overlay-panel"
+    ));
+    assert!(!shows_within(
+        cx,
+        window,
+        "right-sidebar-toggle",
+        "page-header"
+    ));
 }
 
 // A click on a tab switches the body and leaves the keyboard in the terminal, so typing and the

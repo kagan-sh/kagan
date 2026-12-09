@@ -144,15 +144,9 @@ pub(super) fn tab_bar(
                 ),
         )
         .when(gate, |bar| bar.child(overflow_button(hidden, kagan, cx)))
-        // The drawer's door ends its own row at the column's top-right, 8 from the row's top and
-        // 12 inside the column, mirroring the list's Hide door at the list's top-right.
-        .child(
-            div()
-                .h_full()
-                .flex()
-                .items_start()
-                .child(kagan.drawer_doors(changed, window, cx)),
-        )
+        // The drawer's door ends its own row on the row's line and 12 inside the column, the inset
+        // the list's Hide door keeps from the list's right edge, so the two read as one pair.
+        .child(kagan.drawer_doors(changed, window, cx))
         .into_any_element()
 }
 
