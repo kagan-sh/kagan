@@ -1,15 +1,16 @@
-use crate::design::{Empty, PageClose, PageHeader};
-use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
+use crate::design::{Empty, PageClose, PageHeader, scroll_port};
+use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, fixed, row_height, space};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
-use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{IconName, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, KeyBinding, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div, px,
+    IntoElement, KeyBinding, ParentElement as _, Role, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div,
+    linear_color_stop, linear_gradient, px,
 };
 use kg_core::Workspace;
 use kg_domain::{
@@ -19,6 +20,7 @@ use kg_domain::{
 
 use super::Kagan;
 use super::controls::control;
+use super::sidebar::{parent_suffixes, project_name};
 use super::toast::Toast;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -206,15 +208,55 @@ pub(super) fn list(
                     .when(count > 0, |row| row.child(delete_control(window, cx))),
             )
         })
-        .child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .ui_container()
-                .overflow_y_scrollbar()
-                .id("archived-list")
-                .child(body),
+        .child(retired_list(body, window, cx))
+}
+
+// The list's one scroll line: the rows end before the six-point gutter the thumb sits in, and a
+// fade softens the row the viewport cuts under the note while the list is scrolled.
+fn retired_list(body: AnyElement, window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
+    let scroll = window
+        .use_keyed_state(
+            ElementId::Name("archived-scroll-handle".into()),
+            cx,
+            |_, _| ScrollHandle::default(),
         )
+        .read(cx)
+        .clone();
+    let scrolled = scroll.offset().y < px(0.);
+    div()
+        .id("archived-list")
+        .ui_container()
+        .flex_1()
+        .min_h_0()
+        .relative()
+        .child(scroll_port(
+            "archived-scroll",
+            "archived-rows",
+            "archived-scrollbar",
+            vec![body],
+            &scroll,
+            cx,
+        ))
+        .when(scrolled, |list| list.child(top_fade(cx)))
+        .into_any_element()
+}
+
+fn top_fade(cx: &App) -> AnyElement {
+    let page = cx.theme().background;
+    div()
+        .id("archived-top-fade")
+        .ui_container()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right(px(fixed::SCROLL_GUTTER))
+        .h(px(space(SpaceStep::Lg, cx)))
+        .bg(linear_gradient(
+            180.,
+            linear_color_stop(page, 0.),
+            linear_color_stop(page.opacity(0.), 1.),
+        ))
+        .into_any_element()
 }
 
 // What the list column shows: nothing while loading, the two empty states, or the rows.
@@ -253,10 +295,26 @@ fn archived_body(
         .into_any_element();
     }
     let shown = kagan.shown_thread(cx);
+    // The words the sidebar and the header already use for a project, so two projects with one
+    // name read the same on every surface.
+    let (projects, suffixes) = {
+        let sidebar = kagan.sidebar.read(cx);
+        let projects = sidebar.listing.projects.clone();
+        let suffixes = parent_suffixes(&projects);
+        (projects, suffixes)
+    };
     let rows: Vec<AnyElement> = matched
         .iter()
         .map(|thread| {
-            retired_row(thread, shown.as_ref() == Some(&thread.id), window, cx).into_any_element()
+            let project = project_name(&projects, &suffixes, &thread.project_id);
+            retired_row(
+                thread,
+                project,
+                shown.as_ref() == Some(&thread.id),
+                window,
+                cx,
+            )
+            .into_any_element()
         })
         .collect();
     v_flex().gap_0p5().children(rows).into_any_element()
@@ -303,6 +361,7 @@ fn note(cx: &App, id: &'static str, text: &'static str) -> AnyElement {
 
 fn retired_row(
     thread: &Thread,
+    project: String,
     selected: bool,
     window: &mut Window,
     cx: &mut Context<Kagan>,
@@ -312,18 +371,23 @@ fn retired_row(
     let restore = id.clone();
     let chosen = id.clone();
     let title: SharedString = thread.title.clone().into();
+    let said: SharedString = format!("Restored “{}”", thread.title).into();
+    let project: SharedString = project.into();
     let focus = super::tab_stop(window, cx, SharedString::from(format!("archived-row-{id}")));
     let removal = removal_of(thread, cx);
+    let child = thread.parent_thread_id.is_some();
+    let caption = project.clone();
     v_flex()
         .w_full()
-        .gap_1()
+        .gap(px(space(SpaceStep::Xs, cx)))
         .child(
             h_flex()
                 .w_full()
                 .items_center()
-                .gap_2()
+                .gap(px(space(SpaceStep::Sm, cx)))
+                .when(child, |line| line.pl(px(fixed::CHILD_INDENT)))
                 .child(
-                    div()
+                    h_flex()
                         .id(ElementId::Name(format!("thread-{id}").into()))
                         .key_context("ArchivedRow")
                         .role(Role::TreeItem)
@@ -331,13 +395,12 @@ fn retired_row(
                         .aria_selected(selected)
                         .flex_1()
                         .min_w_0()
-                        .h_7()
-                        .px_2()
-                        .flex()
+                        .h(px(row_height(cx)))
+                        .px(px(space(SpaceStep::Sm, cx)))
+                        .gap(px(space(SpaceStep::Sm, cx)))
                         .items_center()
                         .rounded(cx.theme().radius)
                         .type_body(cx)
-                        .text_ellipsis()
                         .when(selected, |row| {
                             row.font_medium().bg(cx.theme().sidebar_accent)
                         })
@@ -357,7 +420,21 @@ fn retired_row(
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.select(chosen.clone(), window, cx);
                         }))
-                        .child(title),
+                        .child(div().flex_1().min_w_0().text_ellipsis().child(title))
+                        .child(
+                            div()
+                                .id(ElementId::Name(format!("thread-project-{id}").into()))
+                                .ui_container()
+                                .aria_label(caption.clone())
+                                .min_w_0()
+                                .type_caption(cx)
+                                .text_color(cx.theme().muted_foreground)
+                                .text_ellipsis()
+                                .tooltip(move |window, cx| {
+                                    Tooltip::new(caption.clone()).build(window, cx)
+                                })
+                                .child(project),
+                        ),
                 )
                 .child(control(
                     ElementId::Name(format!("restore-{restore}").into()),
@@ -367,12 +444,18 @@ fn retired_row(
                         .ghost()
                         .label("Restore")
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.run(
+                            let said = said.clone();
+                            this.run_then(
                                 Op::Thread(ThreadOp::Unarchive {
                                     id: restore.clone(),
                                 }),
-                                "restore the thread",
                                 cx,
+                                move |this, result, window, cx| {
+                                    if result.is_ok() {
+                                        this.show_toast(Toast::said(said.to_string()), cx);
+                                    }
+                                    this.finish(result, "restore the thread", window, cx);
+                                },
                             );
                         })),
                 )),
