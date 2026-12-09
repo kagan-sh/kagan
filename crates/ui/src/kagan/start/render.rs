@@ -211,35 +211,48 @@ impl Kagan {
     }
 
     // "New thread" in the serif, then the project in muted: the project is the context, not the
-    // action.
+    // action. A long project keeps the line inside the column and cuts itself.
     fn start_title(&self, name: &str, heading: &str, cx: &App) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let heading: SharedString = heading.to_owned().into();
         let title = self.start.ask_title.as_deref().unwrap_or("New thread");
-        let project = self.start.reuse.is_none().then(|| format!("in {name}"));
-        div()
+        let named = self.start.reuse.is_none();
+        let head = if named {
+            crate::design::display_serif(cx)
+                .flex_shrink_0()
+                .child(title.to_owned())
+                .into_any_element()
+        } else {
+            crate::design::display_serif(cx)
+                .max_w_full()
+                .min_w_0()
+                .text_ellipsis()
+                .child(heading.to_string())
+                .into_any_element()
+        };
+        let line = div()
             .id("start-prompt")
             .ui_container()
             .aria_label(heading.clone())
             .flex()
+            .w_full()
+            .min_w_0()
             .items_baseline()
             .justify_center()
-            .gap(px(space(SpaceStep::Sm, cx)))
-            .child(
-                crate::design::display_serif(cx).child(if project.is_some() {
-                    title.to_owned()
-                } else {
-                    heading.to_string()
-                }),
-            )
-            .children(project.map(|project| {
+            .gap(px(space(SpaceStep::Xs, cx)))
+            .child(head);
+        if named {
+            line.child(
                 crate::design::display_serif(cx)
                     .min_w_0()
                     .text_ellipsis()
                     .text_color(muted)
-                    .child(project)
-            }))
+                    .child(format!("in {name}")),
+            )
             .into_any_element()
+        } else {
+            line.into_any_element()
+        }
     }
 
     // Cancel leaves the screen the way Escape does. Start is the default commit, so it keeps its key.

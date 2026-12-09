@@ -820,6 +820,34 @@ fn the_fold_opens_and_its_controls_change_the_sentence(cx: &mut TestAppContext) 
     );
 }
 
+// A project whose name runs past the column: the heading keeps one line and cuts the project,
+// and the whole heading stays inside the column.
+#[gpui_kit::test]
+fn a_long_project_name_keeps_the_heading_in_its_column(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let folder = data
+        .path()
+        .join("a-project-whose-name-is-far-longer-than-the-form-column-can-hold-on-one-line");
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    wait_until(cx, |cx| shows(cx, window, "start-prompt"));
+    cx.simulate_window_resize(window, size(px(528.), px(720.)));
+    cx.run_until_parked();
+    let (column_x, _, column_width, _) = bounds(cx, window, "start-fields").unwrap();
+    let (x, _, width, _) = bounds(cx, window, "start-prompt").unwrap();
+    assert!(
+        x >= column_x - 0.5 && x + width <= column_x + column_width + 0.5,
+        "the heading {x}..{} leaves the column {column_x}..{}",
+        x + width,
+        column_x + column_width
+    );
+    assert!(
+        label(cx, window, "start-prompt").starts_with("New thread in "),
+        "the heading keeps the whole project in its name"
+    );
+}
+
 // The default window is the screen the person opens: the whole calm form, its seal row and Start,
 // sits in view without scrolling.
 #[cfg(unix)]
