@@ -12,20 +12,4 @@
         var el = document.getElementById(id);
         if (el && el.parentElement) el.parentElement.remove();
     });
-
-    // The browser's own bar wears the sky the book is on: #0b1118 or #e6e0d3.
-    var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) {
-        var paint = function () {
-            meta.setAttribute(
-                "content",
-                document.documentElement.classList.contains("light") ? "#e6e0d3" : "#0b1118"
-            );
-        };
-        paint();
-        new MutationObserver(paint).observe(document.documentElement, {
-            attributes: true,
-            attributeFilter: ["class"],
-        });
-    }
 })();

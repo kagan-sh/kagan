@@ -28,17 +28,17 @@ Projects follow in your order, with Personal last. Each project shows its thread
 
 kagan forgets a removed project and its threads. Your folder stays. You cannot remove Personal.
 
-Each thread row leads with a 16 px seal that carries the agent's mark, then the title, and a pin when the thread is pinned. The mark tells you the state too:
+Each thread row leads with a 16 px **seal**: the mark of what runs the thread inside a circle whose rim names its state. The agent's own mark leads a thread an agent runs; a terminal or chat glyph leads a thread with no bundled mark. The title follows, then a pin when the thread is pinned.
 
-| Mark | Meaning |
+| Rim | Meaning |
 | --- | --- |
-| Spinner | The program is busy |
-| Circle with ! | The thread needs you |
-| Octagon with × | The thread failed |
-| Check | The program finished while you looked at a different thread |
-| Small dot | The program runs and waits |
-| Dash | The program ended |
-| Pin | You pinned the thread |
+| No rim | Nothing needs you: the program is idle, its turn is done, or it waits at its prompt |
+| Thin and turning | The program is working; it holds still when the system asks for reduced motion |
+| Full, with a soft glow | The thread needs you |
+| Hatched | The thread failed |
+| Dashed | The program stopped or ended |
+
+A finished turn and an idle program look alike, because the rim names what needs you, not what has finished. A turn that waits on your answer is **needs you**, not working. No state depends on color alone: each rim has its own shape, and the seal's tooltip names the agent and the state.
 
 A child thread is indented under its parent. Deeper levels share the third indent. A selected row fills with the raised color. Up and Down move between rows without opening them; Enter opens the thread. Each row is one Tab stop; its hover controls are reached with a pointer.
 
@@ -62,8 +62,8 @@ Above that row, the foot shows what is happening:
 
 - **N working** means N threads' programs are busy with a reply. Click it, or press Shift+Cmd+Y, to open the activity log: a card above the foot with what happened, newest first. A row says **Finished**, **Stopped**, **Needs you**, **Failed: exit 1**, or **Installed** with the plugin's name; a turn starting is never a row. Eight rows show, then the card scrolls. Enter opens that thread, **Clear** empties the list, and Escape closes it. With nothing in it, the line is not shown; the key still opens the log.
 - **Update available** means a check found a newer kagan, and **Update ready** means it is downloaded. The Update menu offers Release notes, then Install, Copy command, or Restart and install…, and Not now.
-- **Installing kagan-tools** means a plugin install is running. The name is the plugin's folder, never a raw path.
-- A plugin may add one short piece of plain text, such as a usage figure, with its own label first. It can run a command when the plugin names one. At most four show, and only in a window at least 720 px wide. Turn **Plugin status** off in Settings → Installed to hide them.
+- **Waiting to install kagan-tools** means a plugin install is running. The name is the folder the plugin came from, or its own name from an index; an address that starts with `git:` says **a plugin**.
+- A plugin may add one short piece of plain text, such as a usage figure, with its own label first. It can run a command when the plugin names one. At most four show. Turn **Plugin status** off in Settings → Installed to hide them.
 
 A question, a finished turn, or an update never takes your keyboard. Plugins cannot draw inside the foot.
 
@@ -84,7 +84,7 @@ A page of its own, such as Settings, Archived, Skills, Automations, a plugin pag
 
 The panels are a 280-point column on the sky at the page's right, level with the page's top and bottom. It has no card and no fill of its own; one hairline runs under its tab row.
 
-The tab row holds **Questions**, **Changes**, and **Details** for the shown thread, then the open plugin panels, the **Browser**, and each extra **Terminal**, then **Preview** while a file is open. The chosen tab fills with the raised color. A waiting **Questions** tab carries its count in the needs color.
+The tab row holds **Changes** and **Details** for the shown thread, **Questions** while a question waits, then the open plugin panels, the **Browser**, and each extra **Terminal**, then **Preview** while a file is open. The chosen tab fills with the raised color. A waiting **Questions** tab carries its count in the needs color.
 
 The row draws whole tabs only. When a tab does not fit, **+N** lists every tab in the row's order and one **Open a panel…** row for the Browser, a terminal, and the plugin panels that are not open. **✕** closes the panels.
 
@@ -126,7 +126,7 @@ Extra terminals do not change the thread's marks. Archive and Quit end them. The
 
 ### Preview
 
-**Preview** opens one file read-only. The review's **Preview** button, or Preview in the command list (Shift+Cmd+V), shows a file. Inside a review it previews the file on screen instead. UTF-8 text and Markdown scroll, a CSV or TSV draws as a table, and a PNG or JPEG fits the column. One file at a time: asking for another replaces it. A line wider than the panel fades at its right edge. A thread switch closes it.
+**Preview** opens one file read-only. The review's **Preview** button, or `kg preview show <path>`, shows a file. Inside a review it previews the file on screen instead. UTF-8 text and Markdown scroll, a CSV or TSV draws as a table, and a PNG or JPEG fits the column. One file at a time: asking for another replaces it. A line wider than the panel fades at its right edge. A thread switch closes it.
 
 ## Thread
 

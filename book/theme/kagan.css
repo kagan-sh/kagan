@@ -119,6 +119,18 @@ html:not(.js) {
     color: var(--bg);
 }
 
+/* The keyboard's own ring, in the theme's ink: the browser's blue is not kagan's. */
+:focus-visible {
+    outline: 2px solid var(--fg);
+    outline-offset: 2px;
+}
+
+/* The switcher's list clips its box, so its rows take the ring inside their edge. */
+#mdbook-theme-list button:focus-visible {
+    outline-offset: -2px;
+    border-radius: 6px;
+}
+
 /* The sidebar is the sky the page floats on: no panel fill, calm rows. */
 
 #mdbook-menu-bar {
