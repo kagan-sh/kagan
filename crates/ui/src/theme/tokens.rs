@@ -49,6 +49,9 @@ pub(crate) mod fixed {
     /// The ledger's card: its width and the height past which its list scrolls.
     pub(crate) const LEDGER_WIDTH: f32 = 288.;
     pub(crate) const LEDGER_MAX: f32 = 360.;
+    /// The close and the `+N` gate at the end of a tab bar.
+    pub(crate) const BAR_CLOSE: f32 = 24.;
+    pub(crate) const BAR_GATE: f32 = 32.;
     /// A field or a button in a form.
     pub(crate) const FORM_CONTROL_HEIGHT: f32 = 32.;
     /// One 24-point control's slot at a row's end, such as its `…`.

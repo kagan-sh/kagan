@@ -973,8 +973,7 @@ fn the_drawer_caption_names_the_thread(cx: &mut TestAppContext) {
         Workspace::global(cx)
             .read(cx)
             .thread(&id)
-            .map(|thread| thread.read(cx).record().title.clone())
-            .unwrap_or_default()
+            .map_or_default(|thread| thread.read(cx).record().title.clone())
     });
     let meta = value_of(cx, window, &format!("ask-meta-{interaction}")).unwrap_or_default();
     assert!(

@@ -57,7 +57,7 @@ crates/ui/src/kagan/review/syntax.rs: 1
 crates/ui/src/kagan/review/tree/mod.rs: 4
 crates/ui/src/kagan/review/tree/view.rs: 13
 crates/ui/src/kagan/right.rs: 1
-crates/ui/src/kagan/right/bar.rs: 6
+crates/ui/src/kagan/right/bar.rs: 5
 crates/ui/src/kagan/settings/appearance.rs: 7
 crates/ui/src/kagan/settings/command.rs: 2
 crates/ui/src/kagan/settings/general.rs: 2

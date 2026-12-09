@@ -258,16 +258,22 @@ fn drawer(asked: &PendingInteraction, draft: &Draft, pieces: Pieces, cx: &mut Ap
 }
 
 fn meta(asked: &PendingInteraction, cx: &App) -> AnyElement {
+    let (title, age) = caption_parts(asked, cx);
+    let said = if title.is_empty() {
+        age.clone()
+    } else {
+        format!("{title} · {age}")
+    };
     div()
         .id(ElementId::Name(format!("ask-meta-{}", asked.id.0).into()))
-        .ui_observe_as(Facts::label("Question", caption_text(asked, cx)))
+        .ui_observe_as(Facts::label("Question", said))
         .w_full()
         .min_w_0()
         .px(px(space(SpaceStep::Sm, cx)))
         .type_caption(cx)
         .font_family(cx.theme().mono_font_family.clone())
         .text_color(cx.theme().muted_foreground)
-        .child(caption(asked, cx))
+        .child(caption(title, age))
         .into_any_element()
 }
 
@@ -276,22 +282,11 @@ fn caption_parts(asked: &PendingInteraction, cx: &App) -> (String, String) {
     let title = Workspace::global(cx)
         .read(cx)
         .thread(&asked.thread_id)
-        .map(|thread| thread.read(cx).record().title.clone())
-        .unwrap_or_default();
+        .map_or_default(|thread| thread.read(cx).record().title.clone());
     (title, asked_when(asked.created_at, super::activity::now()))
 }
 
-fn caption_text(asked: &PendingInteraction, cx: &App) -> String {
-    let (title, age) = caption_parts(asked, cx);
-    if title.is_empty() {
-        age
-    } else {
-        format!("{title} · {age}")
-    }
-}
-
-fn caption(asked: &PendingInteraction, cx: &App) -> AnyElement {
-    let (title, age) = caption_parts(asked, cx);
+fn caption(title: String, age: String) -> AnyElement {
     let mut row = h_flex().w_full().min_w_0().items_center();
     if !title.is_empty() {
         row = row

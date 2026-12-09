@@ -8,7 +8,7 @@ use gpui_kit::{
 use kg_core::Workspace;
 use kg_domain::{Op, SurfaceOp};
 
-use crate::theme::{SpaceStep, TypeScale as _, radius, space};
+use crate::theme::{SpaceStep, TypeScale as _, fixed, radius, space};
 
 use super::tabs::{self, CloseTab};
 use super::{ActivatePanelHeader, BUILT_IN, Fill, Tab, plugin_body};
@@ -105,17 +105,10 @@ pub(super) fn tab_bar(
     // The close is always there; the gate is there whenever a panel can open, so the `+` door
     // has a home even when every tab fits.
     let door = kagan.right_panel_door(cx);
-    let buttons = 1 + u8::from(door);
-    let mut drawn = run(
-        &widths,
-        room(kagan, window, cx, buttons),
-        chosen,
-        waiting,
-        cx,
-    );
+    let mut drawn = run(&widths, room(kagan, window, cx, door), chosen, waiting, cx);
     let mut hidden = tabs.len() - drawn.len();
     if hidden > 0 && !door {
-        drawn = run(&widths, room(kagan, window, cx, 2), chosen, waiting, cx);
+        drawn = run(&widths, room(kagan, window, cx, true), chosen, waiting, cx);
         hidden = tabs.len() - drawn.len();
     }
     let gate = hidden > 0 || door;
@@ -158,8 +151,6 @@ const TAB_PAD: f32 = 16.;
 const TAB_CLOSE: f32 = 20.;
 // A few points of slack per tab, so a measured label never paints past its share.
 const TAB_SLACK: f32 = 4.;
-// The `+N` and `+` buttons are 24-point icon buttons.
-const BAR_BUTTON: f32 = 24.;
 // The rail at the left edge is 48 points wide.
 const RAIL: f32 = 48.;
 
@@ -182,14 +173,17 @@ fn tab_width(title: &str, tab: &Tab, count: Option<usize>, window: &mut Window, 
     width + TAB_PAD + if tab.closes() { TAB_CLOSE } else { 0. } + TAB_SLACK
 }
 
-// The points the tabs get: the panel's drawn width, less the bar's 8-point side padding and each
-// button with the 8-point gap before it.
-fn tab_room(pane: f32, buttons: u8, gap: f32) -> f32 {
-    pane - gap * 2. - f32::from(buttons) * (BAR_BUTTON + gap)
+// The points the tabs get: the panel's drawn width, less the bar's side padding and each button
+// with the gap before it.
+fn tab_room(pane: f32, door: bool, gap: f32, pad: f32) -> f32 {
+    pane - pad * 2.
+        - f32::from(1 + u8::from(door)) * gap
+        - fixed::BAR_CLOSE
+        - if door { fixed::BAR_GATE } else { 0. }
 }
 
 // The room the tabs have, taken from the width the panel is drawn at, for the buttons beside them.
-fn room(kagan: &Kagan, window: &mut Window, cx: &App, buttons: u8) -> f32 {
+fn room(kagan: &Kagan, window: &mut Window, cx: &App, door: bool) -> f32 {
     let pane = if kagan.screen.drawn(screen::Side::Right) && !kagan.panes.right {
         super::WIDTH
     } else if kagan.right.fill == Fill::Window && kagan.panes.right {
@@ -197,7 +191,12 @@ fn room(kagan: &Kagan, window: &mut Window, cx: &App, buttons: u8) -> f32 {
     } else {
         super::WIDTH
     };
-    tab_room(pane, buttons, space(SpaceStep::Xs, cx))
+    tab_room(
+        pane,
+        door,
+        space(SpaceStep::Xs, cx),
+        space(SpaceStep::Sm, cx),
+    )
 }
 
 // The whole tabs the row draws, in order: the waiting Questions tab and the chosen tab always,
@@ -409,13 +408,13 @@ fn close_button(kagan: &Kagan, _window: &mut Window, cx: &mut Context<Kagan>) ->
 #[cfg(test)]
 mod tests {
     use super::{run, tab_room};
+    use crate::kagan::right::WIDTH;
 
-    // A 320-point panel draws 208 points of tabs: 16 of side padding, three 24-point buttons and
-    // the 8-point gap before each.
+    // The bar pads 8 a side and leaves a 4-point gap before the 24-point close and the pill.
     #[test]
     fn the_tabs_get_the_panel_less_its_padding_buttons_and_gaps() {
-        assert!((tab_room(320., 3, 8.) - 208.).abs() < 0.01);
-        assert!((tab_room(320., 2, 8.) - 240.).abs() < 0.01);
+        assert!((tab_room(320., true, 4., 8.) - 240.).abs() < 0.01);
+        assert!((tab_room(320., false, 4., 8.) - 276.).abs() < 0.01);
     }
 
     // Two tabs of 60 fit in 128 points: 60 + 4 + 60.
@@ -441,16 +440,28 @@ mod tests {
         });
     }
 
-    // The drawer's 280 points leave 232 beside `+` alone, and three labels take 208 of it.
+    // The drawer's 280 points leave 200 beside the close and the gate; a tab in the 200..216 band
+    // is gated, not drawn and cut.
     #[gpui_kit::test]
-    fn three_labels_fit_the_280_point_drawer(cx: &mut gpui_kit::TestAppContext) {
-        let widths = vec![76., 66., 58.];
+    fn a_tab_past_the_280_point_drawers_room_is_gated(cx: &mut gpui_kit::TestAppContext) {
+        let room = cx.update(|cx| {
+            tab_room(
+                WIDTH,
+                true,
+                crate::theme::space(crate::theme::SpaceStep::Xs, cx),
+                crate::theme::space(crate::theme::SpaceStep::Sm, cx),
+            )
+        });
+        assert!((room - 200.).abs() < 0.01, "the bar gives the tabs {room}");
         cx.update(|cx| {
-            assert_eq!(run(&widths, 232., Some(1), None, cx), vec![0, 1, 2]);
             assert_eq!(
-                run(&widths, 200., Some(1), None, cx),
+                run(&[70., 60., 58.], room, Some(1), None, cx),
+                vec![0, 1, 2]
+            );
+            assert_eq!(
+                run(&[70., 60., 74.], room, Some(1), None, cx),
                 vec![0, 1],
-                "with the gate drawn the two in front still fit"
+                "212 points fit the old 216 but not the bar's real 200"
             );
         });
     }

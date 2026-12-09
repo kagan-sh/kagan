@@ -36,7 +36,7 @@ fn the_list_handle_draws_no_line_at_rest(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let (x, width) = span(cx, window, "sidebar-pane").expect("the list");
     let scale = cx
-        .update_window(window, |_, window, _| f32::from(window.scale_factor()))
+        .update_window(window, |_, window, _| window.scale_factor())
         .unwrap();
     let seam = (x + width) * scale;
     let quads = painted(cx, window);

@@ -148,7 +148,7 @@ pub(super) fn render(
             .iter()
             .find(|slot| &slot.id == id)
             .is_some_and(|slot| fills(slot, cx)),
-        _ => false,
+        Tab::Questions | Tab::Changes | Tab::Details => false,
     });
     v_flex()
         .size_full()
