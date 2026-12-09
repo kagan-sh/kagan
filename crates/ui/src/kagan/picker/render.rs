@@ -224,7 +224,7 @@ fn search_row(picker: &Picker, window: &mut Window, cx: &mut Context<Picker>) ->
                     focus: Some(focus.clone()),
                     ..Facts::button("Close programs")
                 },
-                IconButton::new("program-close", IconName::Close, "Close programs")
+                IconButton::new("program-close", IconName::ChevronUp, "Close programs")
                     .focus(&focus)
                     .on_click(cx.listener(|this, _, window, cx| this.close_list(window, cx))),
             )
