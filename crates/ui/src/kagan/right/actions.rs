@@ -51,12 +51,12 @@ impl Kagan {
             || self.can_open_terminal(cx)
     }
 
-    /// Where the keyboard lands when no tab has a header: the gate, or the close.
+    /// Where the keyboard lands when no tab has a header: the gate, or the panels door.
     pub(in crate::kagan) fn door_focus(&self, cx: &App) -> gpui_kit::FocusHandle {
         if self.right_panel_door(cx) {
             self.right.overflow_focus.clone()
         } else {
-            self.right.close_focus.clone()
+            self.right.toggle_focus.clone()
         }
     }
 

@@ -84,6 +84,133 @@ fn empty_panels_do_not_open_from_the_button_or_shortcut(cx: &mut TestAppContext)
     }
 }
 
+// While the drawer is open the door is one control, and it is the drawer column's own top-right
+// control: 12 inside the column and 8 from the window's top, the insets the list's toggle keeps,
+// and the page header's last place is empty.
+#[gpui_kit::test]
+fn one_panels_door_closes_an_open_drawer(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    assert!(shows(cx, window, "right-sidebar"), "the drawer is closed");
+    assert!(
+        shows_within(cx, window, "right-sidebar-toggle", "right-sidebar"),
+        "the door is not the drawer's own control"
+    );
+    assert!(
+        !shows_within(cx, window, "right-sidebar-toggle", "page-header"),
+        "a second door is in the page header"
+    );
+    let door = bounds_of(cx, window, "right-sidebar-toggle");
+    let column = bounds_of(cx, window, "page-drawer-column");
+    let door_right = f32::from(door.origin.x + door.size.width);
+    let column_right = f32::from(column.origin.x + column.size.width);
+    assert!(
+        (column_right - door_right - 12.).abs() < 1.,
+        "the door ends {} inside the drawer column, not 12",
+        column_right - door_right
+    );
+    let toggle = bounds_of(cx, window, "left-sidebar-toggle");
+    let pane = bounds_of(cx, window, "sidebar-pane");
+    let toggle_right = f32::from(toggle.origin.x + toggle.size.width);
+    let pane_right = f32::from(pane.origin.x + pane.size.width);
+    assert!(
+        (pane_right - toggle_right - 12.).abs() < 1.,
+        "the list's toggle ends {} inside the list, not 12",
+        pane_right - toggle_right
+    );
+    assert!(
+        (f32::from(door.origin.y) - f32::from(toggle.origin.y)).abs() < 1.
+            && (f32::from(door.size.height) - f32::from(toggle.size.height)).abs() < 1.,
+        "the door is not the list toggle's row: {door:?} against {toggle:?}"
+    );
+    click(cx, window, "right-sidebar-toggle");
+    assert!(
+        !shows(cx, window, "right-sidebar"),
+        "the door did not close"
+    );
+    assert!(
+        shows_within(cx, window, "right-sidebar-toggle", "page-header"),
+        "the closed drawer left no door in the page header"
+    );
+}
+
+// The door is a Tab stop in both of its places: the page header's last control while the drawer is
+// closed, and the drawer row's last control while it is open, where Escape still closes it.
+#[gpui_kit::test]
+fn the_keyboard_reaches_the_door_in_both_of_its_places(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, "f6");
+    cx.run_until_parked();
+    assert!(
+        tab_to(cx, window, "right-sidebar-toggle"),
+        "Tab never reached the closed drawer's door"
+    );
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert!(shows(cx, window, "right-sidebar"), "Enter opened no drawer");
+    assert!(
+        shows_within(cx, window, "right-sidebar-toggle", "right-sidebar"),
+        "the door stayed in the header"
+    );
+    cx.simulate_keystrokes(window, "shift-tab");
+    cx.run_until_parked();
+    assert!(
+        tab_to(cx, window, "right-sidebar-toggle"),
+        "Tab never came back to the open drawer's door"
+    );
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, "right-sidebar"),
+        "Escape kept the drawer open"
+    );
+    assert!(
+        shows_within(cx, window, "right-sidebar-toggle", "page-header"),
+        "the closed drawer left no door in the page header"
+    );
+}
+
+// Tab forward until the named control holds the keyboard, or give up after a screen's worth.
+fn tab_to(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> bool {
+    for _ in 0..8 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+        if focused_of(cx, window, name) == Some(true) {
+            return true;
+        }
+    }
+    false
+}
+
+// Settings hides the panels itself, so its disabled door says that and not that they belong to a
+// thread.
+#[gpui_kit::test]
+fn settings_says_it_hides_the_panels(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("OpenSettings"));
+    cx.run_until_parked();
+    assert_eq!(
+        crate::tests::plugin::panels::disabled_of(cx, window, "right-sidebar-toggle"),
+        Some(true),
+        "Settings' door opens nothing"
+    );
+    let hint = hint_of(cx, window, "right-sidebar-toggle").unwrap_or_default();
+    assert!(
+        hint.contains("Settings hides the panels"),
+        "Settings' door says {hint:?}"
+    );
+    assert!(
+        !hint.contains("belong to a thread"),
+        "Settings' door says {hint:?}"
+    );
+}
+
 // The Panels door is on every page, in the header row's last place, and says why a page with no
 // thread cannot open it.
 #[gpui_kit::test]
@@ -432,15 +559,26 @@ fn the_changed_chip_shows_only_while_the_drawer_is_closed(cx: &mut TestAppContex
     assert!(shows(cx, window, "right-sidebar-changes"));
 }
 
-// The row ends with the `+N` gate and the close; the panel door lives inside the gate.
+// The row ends with the `+N` gate and then the panels door; the drawer's own close is gone with
+// the header's door while the drawer is open, so one control closes the drawer.
 #[gpui_kit::test]
-fn the_tab_row_ends_with_the_more_gate_and_the_close(cx: &mut TestAppContext) {
+fn the_tab_row_ends_with_the_more_gate_and_the_panels_door(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     show_panels(cx, window);
     assert!(shows(cx, window, "right-tab-more"));
-    assert!(shows(cx, window, "right-tab-close"));
+    assert!(shows_within(
+        cx,
+        window,
+        "right-sidebar-toggle",
+        "right-sidebar"
+    ));
+    assert!(!present(cx, window, "right-tab-close"));
+    assert!(
+        col_x(cx, window, "right-tab-more") < col_x(cx, window, "right-sidebar-toggle"),
+        "the door is the row's last control"
+    );
     assert!(!present(cx, window, "right-tab-add"));
     click(cx, window, "right-tab-more");
     assert!(present(cx, window, "right-tab-add"));
@@ -2442,4 +2580,8 @@ fn the_gate_counts_the_tabs_the_row_hides_and_never_the_panel_door(cx: &mut Test
         value_of(cx, window, "right-tab-all").as_deref(),
         Some(format!("+{hidden}").as_str())
     );
+    // The gate and the popup it opens are named `Panels`, the word its button reads as.
+    assert_eq!(label(cx, window, "right-tab-all"), "Panels");
+    click(cx, window, "right-tab-more");
+    assert_eq!(label(cx, window, "right-tab-all-menu"), "Panels");
 }

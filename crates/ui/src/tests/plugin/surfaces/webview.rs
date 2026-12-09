@@ -14,7 +14,7 @@ use super::{
 use super::{close_surface, run};
 use crate::tests::kagan::{
     click, focused_of, label, open_panel_menu, open_with_plugins_then, present, selected_of, shows,
-    wait_until,
+    shows_within, wait_until,
 };
 
 const ALPHA: &str = "dev.test.alpha";
@@ -34,7 +34,12 @@ fn an_open_draws_a_right_panel_tab(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "alpha-side"));
     assert!(item(&surfaces(cx), ALPHA, "side").visible);
     assert!(shows(cx, window, "right-tab-bar"));
-    assert!(shows(cx, window, "right-tab-close"));
+    assert!(shows_within(
+        cx,
+        window,
+        "right-sidebar-toggle",
+        "right-sidebar"
+    ));
     assert!(shows(cx, window, &format!("right-tab-panel-{ALPHA}-side")));
     assert!(!present(cx, window, "right-tab-close-needs-you"));
 

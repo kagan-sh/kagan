@@ -107,8 +107,9 @@ impl Kagan {
                         ..Facts::button("Header actions")
                     }),
             )
-            // The door is the row's last control, mirrored with the list's at its start.
-            .child(self.drawer_doors(changed, window, cx))
+            // The door is the row's last control, mirrored with the list's at its start; while the
+            // drawer is drawn it owns the door at its own top-right instead, so there is one.
+            .children((!self.right_drawn()).then(|| self.drawer_doors(changed, window, cx)))
             .into_any_element()
     }
 
@@ -146,7 +147,7 @@ impl Kagan {
             .into_any_element()
     }
 
-    fn changed_files(&self, cx: &App) -> usize {
+    pub(in crate::kagan) fn changed_files(&self, cx: &App) -> usize {
         if !self.thread_visible(cx) || self.changes.thread != self.shown_thread(cx) {
             return 0;
         }
@@ -154,8 +155,9 @@ impl Kagan {
     }
 
     // The one action has one look: the Panels mark, with the count it answers for beside it — the
-    // questions that wait first, in `needs`, then the thread's changed files.
-    fn drawer_doors(
+    // questions that wait first, in `needs`, then the thread's changed files. While the drawer is
+    // drawn the door is its tab row's last control, so this is the closed drawer's door only.
+    pub(in crate::kagan) fn drawer_doors(
         &self,
         changed: usize,
         window: &mut Window,
@@ -196,11 +198,15 @@ impl Kagan {
             (Some((line, ..)), false) => format!("hidden, {line}").into(),
             (None, false) => "hidden".into(),
         };
-        let tip = if disabled {
+        let tip = if self.in_settings() {
+            "Settings hides the panels. Close Settings to see them."
+        } else if nothing {
             "Panels belong to a thread. Open one to see its changes and questions."
-        } else if waiting > 0 && !open {
+        } else if open {
+            "Hide panels  ⌘⌥B"
+        } else if waiting > 0 {
             "A question waits for you. Show panels  ⌘⌥B."
-        } else if changed > 0 && !open {
+        } else if changed > 0 {
             "This thread has changed files. Show panels  ⌘⌥B."
         } else {
             "Panels  ⌘⌥B"
@@ -231,8 +237,8 @@ impl Kagan {
             .disabled(disabled)
             .text_color(ink)
             .track_focus(&self.right.toggle_focus)
-            .on_click(cx.listener(|_, _: &gpui_kit::ClickEvent, window, cx| {
-                window.dispatch_action(Box::new(ToggleRightSidebar), cx);
+            .on_click(cx.listener(|this, _: &gpui_kit::ClickEvent, window, cx| {
+                this.toggle_right(&ToggleRightSidebar, window, cx);
             }));
         if let Some((line, tone, id, label)) = counted {
             button = button.child(
@@ -249,6 +255,11 @@ impl Kagan {
             .occlude()
             .ui_observe_as(facts)
             .flex_shrink_0()
+            .key_context(crate::kagan::right::DOOR_CONTEXT)
+            .on_action(cx.listener(|this, _: &ToggleRightSidebar, window, cx| {
+                cx.stop_propagation();
+                this.toggle_right(&ToggleRightSidebar, window, cx);
+            }))
             .child(button)
             .into_any_element()
     }

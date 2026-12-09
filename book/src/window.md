@@ -2,6 +2,8 @@
 
 From left to right: the **rail** (icons), the **left sidebar** (projects and threads), the **center** (the selected thread's terminal), and the **right sidebar**. The right sidebar has Questions, Changes, Details, plugin panels, the Browser, extra terminals, and Preview while a file is open. Open the Browser, a terminal, or a plugin panel with `+`.
 
+The panels toggle sits in the page header's last place on every page while the right sidebar is closed, and at the right sidebar's own top-right corner while it is open, so one control opens and closes it.
+
 On a narrow window, the right sidebar narrows, then hides, then the left one hides. The rail stays. Cmd+B shows the left sidebar. Cmd+Backslash shows the right. Escape closes the one that is open.
 
 ## Use the window
