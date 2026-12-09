@@ -6,8 +6,8 @@ use serde_json::Value;
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    add_project, click, filled_with, open, open_empty, open_with_plugins_then, setup_with, shell,
-    shows, value_of, wait_until,
+    add_project, click, filled_with, open, open_empty, open_with_plugins_then, run_shell,
+    setup_with, shell, shows, value_of, wait_until,
 };
 use crate::tests::settings::page::install_plugins;
 
@@ -179,4 +179,24 @@ fn hiding_the_guide_says_where_to_bring_it_back(cx: &mut TestAppContext) {
         value_of(cx, window, "toast-message")
             .is_some_and(|message| message.contains("Settings, under General"))
     });
+}
+
+// The guide is drawn on the empty window, so asking for it with a thread open says where it is
+// instead of leaving the row looking dead.
+#[gpui_kit::test]
+fn showing_the_guide_with_a_thread_open_says_it_shows_on_the_empty_window(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    assert_eq!(cx.update(|cx| kagan.read(cx).shown_thread(cx)), Some(id));
+    click(cx, window, "settings-gear");
+    cx.run_until_parked();
+    click(cx, window, "setup-guide-show");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "setup-guide"));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "toast-message")
+            .is_some_and(|message| message.contains("empty window"))
+    });
+    assert_eq!(stored(cx), Value::Bool(true));
 }

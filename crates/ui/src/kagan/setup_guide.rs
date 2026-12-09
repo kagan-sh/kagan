@@ -24,6 +24,18 @@ pub(super) fn guide_visible(loaded: bool, pref: Option<bool>) -> bool {
     loaded && pref == Some(true)
 }
 
+// The guide is drawn on the empty window alone, so asking for it while a thread is open says
+// where it is instead of leaving the row looking dead.
+fn guide_notice(show: bool, thread_open: bool) -> Option<&'static str> {
+    match (show, thread_open) {
+        (false, _) => Some("Setup guide hidden. Show it again from Settings, under General."),
+        (true, true) => Some(
+            "Setup guide is on, and it shows on the empty window. Close your thread to see it.",
+        ),
+        (true, false) => None,
+    }
+}
+
 // The guide leaves the empty window once every step is done. The optional plugins step is
 // one of the four, so until it is done the guide stays open.
 pub(super) fn hides_itself(pref: Option<bool>, replaying: bool, done: [bool; STEPS]) -> bool {
@@ -35,13 +47,8 @@ impl Kagan {
     pub(super) fn set_setup_guide(&mut self, show: bool, cx: &mut Context<Self>) {
         self.setup_replay = show;
         self.write_setup_guide(show, cx);
-        if !show {
-            self.show_toast(
-                Toast::said(
-                    "Setup guide hidden. Show it again from Settings, under General.".into(),
-                ),
-                cx,
-            );
+        if let Some(said) = guide_notice(show, self.screen.covered_thread(cx).is_some()) {
+            self.show_toast(Toast::said(said.into()), cx);
         }
     }
 
@@ -331,7 +338,7 @@ fn step(
 
 #[cfg(test)]
 mod tests {
-    use super::{guide_visible, hides_itself};
+    use super::{guide_notice, guide_visible, hides_itself};
 
     #[test]
     fn the_guide_waits_for_the_saved_choice_to_load() {
@@ -358,5 +365,12 @@ mod tests {
     fn a_hidden_or_unsettled_guide_is_not_hidden_again() {
         assert!(!hides_itself(Some(false), false, [true; 4]));
         assert!(!hides_itself(None, false, [true; 4]));
+    }
+
+    #[test]
+    fn asking_for_the_guide_with_a_thread_open_says_where_it_is() {
+        assert!(guide_notice(true, true).is_some_and(|said| said.contains("empty window")));
+        assert!(guide_notice(true, false).is_none());
+        assert!(guide_notice(false, true).is_some_and(|said| said.contains("Settings")));
     }
 }
