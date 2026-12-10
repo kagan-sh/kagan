@@ -144,7 +144,7 @@ impl TerminalView {
                 .px(px(space(SpaceStep::Lg, cx)))
                 .pb(px(space(SpaceStep::Sm, cx)))
                 .type_caption(cx)
-                .text_color(terminal_color(Color::Foreground, cx).opacity(0.6))
+                .text_color(place_color(cx))
                 .child(div().min_w_0().text_ellipsis().child(words))
                 .into_any_element(),
         )
@@ -601,6 +601,11 @@ fn text_run(len: usize, style: Style, font: &Font, cx: &App) -> TextRun {
 
 pub(crate) fn draws_cursor(live: bool, has_cursor: bool) -> bool {
     live && has_cursor
+}
+
+// 65% keeps the caption at 4.5:1 on a light theme, whose terminal ground is the window.
+pub(crate) fn place_color(cx: &App) -> gpui_kit::Hsla {
+    terminal_color(Color::Foreground, cx).opacity(0.65)
 }
 
 fn paint(

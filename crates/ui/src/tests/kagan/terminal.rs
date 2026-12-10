@@ -10,7 +10,9 @@ use gpui_kit::{
     Point, point,
 };
 use kg_core::Workspace;
-use kg_domain::{KeyPlatform, Keymap, Op, ThreadOp};
+use kg_domain::{
+    Appearance, EnvironmentSpec, KeyPlatform, Keymap, Link, Op, OpResult, Run, ThemeOp, ThreadOp,
+};
 
 use crate::kagan::{
     ActualSize, AddProject, ArchiveThread, Bigger, FocusSidebar, Kagan, NewThread, OpenSettings,
@@ -18,10 +20,12 @@ use crate::kagan::{
     ToggleCustomCommand, TogglePinned, ToggleRightSidebar, ToggleSidebar, UseProjectFolder,
     UseWorktreeFolder, chord_for, is_chord,
 };
+use crate::terminal::place_color;
+use crate::theme::{SpaceStep, space};
 
 use super::{
-    bounds_of, click, grid_text, input, open, repo_thread, run_shell, shows, value_of,
-    wait_for_output, wait_for_screen,
+    bounds_of, click, committed_repo, contrast, grid_text, input, open, repo_thread, run_shell,
+    shows, value_of, wait_for_output, wait_for_screen,
 };
 
 #[gpui_kit::test]
@@ -48,6 +52,82 @@ fn a_personal_terminal_names_the_personal_folder(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_worktree_terminal_names_its_branch(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (_, project) = committed_repo(cx, data.path());
+    let run = Run {
+        link: Link::Terminal,
+        project_id: project.id,
+        program: shell().into(),
+        title: None,
+        environment: EnvironmentSpec::Worktree {
+            base_branch: None,
+            branch: Some("feat/check".into()),
+        },
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        metadata: None,
+    };
+    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let OpResult::Thread(thread) = cx.foreground_executor().block_test(started).unwrap() else {
+        panic!("a worktree thread");
+    };
+    cx.run_until_parked();
+    click(cx, window, &format!("thread-{}", thread.id.0));
+    assert_eq!(
+        value_of(cx, window, "terminal-place").as_deref(),
+        Some("Worktree · feat-check · feat/check"),
+        "a worktree's folder is named after its branch, so the caption adds that branch"
+    );
+}
+
+// The caption stands on the terminal ground, which a theme without terminal colours takes from the
+// window, so it must clear AA there in both modes.
+#[gpui_kit::test]
+fn the_terminal_place_reads_on_every_theme(cx: &mut TestAppContext) {
+    let (_kagan, _window, _data) = open(cx);
+    for theme in ["fjord", "ember", "grey", "night"] {
+        for mode in [Appearance::Light, Appearance::Dark] {
+            let set = cx.update(|cx| {
+                Workspace::dispatch(
+                    Op::Theme(ThemeOp::Set {
+                        theme: theme.into(),
+                        mode,
+                    }),
+                    cx,
+                )
+            });
+            cx.foreground_executor().block_test(set).unwrap();
+            cx.run_until_parked();
+            let (ink, ground) =
+                cx.update(|cx| (place_color(cx), crate::theme::terminal_ground(cx)));
+            let ratio = contrast(blend(ink, ground), ground);
+            assert!(
+                ratio >= 4.5,
+                "{theme} {mode:?}: the place caption reads {ratio:.2}:1"
+            );
+        }
+    }
+}
+
+fn blend(text: gpui_kit::Hsla, ground: gpui_kit::Hsla) -> gpui_kit::Hsla {
+    let text = text.to_rgb();
+    let ground = ground.to_rgb();
+    let alpha = text.a;
+    let channel = |over: f32, under: f32| (over * alpha + under * (1. - alpha)) * 255.;
+    gpui_kit::Rgba {
+        r: channel(text.r, ground.r).round() / 255.,
+        g: channel(text.g, ground.g).round() / 255.,
+        b: channel(text.b, ground.b).round() / 255.,
+        a: 1.,
+    }
+    .into()
+}
+
+#[gpui_kit::test]
 fn the_terminal_grid_is_inset_at_the_sides_and_the_bottom(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -60,9 +140,14 @@ fn the_terminal_grid_is_inset_at_the_sides_and_the_bottom(cx: &mut TestAppContex
     let top = (grid.origin.y - terminal.origin.y).as_f32();
     let bottom =
         (terminal.origin.y + terminal.size.height - (grid.origin.y + grid.size.height)).as_f32();
+    let (sides, edges) = cx.update(|cx| (space(SpaceStep::Lg, cx), space(SpaceStep::Sm, cx)));
     assert!(
-        (left - right).abs() < 0.01,
-        "the grid keeps one inset at both sides: {left} left, {right} right"
+        (left - sides).abs() < 0.01 && (right - sides).abs() < 0.01,
+        "the grid keeps the large step at both sides: {left} left, {right} right, {sides} wanted"
+    );
+    assert!(
+        (top - edges).abs() < 0.01,
+        "the grid keeps the small step above the text: {top} top, {edges} wanted"
     );
     assert!(
         bottom > top,
