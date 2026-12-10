@@ -387,7 +387,7 @@ pub(in crate::tests) fn wait_until(
     cx: &mut TestAppContext,
     done: impl FnMut(&mut TestAppContext) -> bool,
 ) {
-    wait_or_report(cx, done, |_| String::new());
+    wait_or_report(cx, WAIT_LIMIT, done, |_| String::new());
 }
 
 // A wait on the terminal grid. A timeout prints the grid rows, their lengths, and whether each row
@@ -398,7 +398,7 @@ pub(in crate::tests) fn wait_for_screen(
     kagan: &Entity<Kagan>,
     done: impl FnMut(&mut TestAppContext) -> bool,
 ) {
-    wait_or_report(cx, done, |cx| grid_report(cx, kagan));
+    wait_or_report(cx, WAIT_LIMIT, done, |cx| grid_report(cx, kagan));
 }
 
 // A wait for output a program prints in real time, which the test clock cannot speed up. A timeout
@@ -409,7 +409,7 @@ pub(in crate::tests) fn wait_for_output(
     kagan: &Entity<Kagan>,
     done: impl FnMut(&mut TestAppContext) -> bool,
 ) {
-    wait_or_report(cx, done, |cx| grid_report(cx, kagan));
+    wait_or_report(cx, OUTPUT_LIMIT, done, |cx| grid_report(cx, kagan));
 }
 
 // A wait ends when its event happens, never when the clock says so: a loaded machine runs the same
@@ -421,15 +421,19 @@ const POLL: Duration = Duration::from_millis(20);
 // A safety net, not a speed limit: a wait that has run this long with no event found the app
 // stuck, not slow. nextest flags a test slow at the same minute and terminates it at 120 s.
 const WAIT_LIMIT: Duration = Duration::from_secs(60);
+// A program's output arrives in real time the app's clock cannot move, so it keeps the pty wait's
+// old budget: the first program of a test can take over a minute on a loaded machine.
+const OUTPUT_LIMIT: Duration = Duration::from_secs(120);
 
 #[track_caller]
 fn wait_or_report(
     cx: &mut TestAppContext,
+    limit: Duration,
     mut done: impl FnMut(&mut TestAppContext) -> bool,
     report: impl FnOnce(&mut TestAppContext) -> String,
 ) {
     let waited = std::panic::Location::caller();
-    let deadline = Instant::now() + WAIT_LIMIT;
+    let deadline = Instant::now() + limit;
     loop {
         cx.executor().advance_clock(STEP);
         cx.run_until_parked();
@@ -438,7 +442,7 @@ fn wait_or_report(
         }
         assert!(
             Instant::now() < deadline,
-            "timed out at {waited}: no event in {WAIT_LIMIT:?}\n{}",
+            "timed out at {waited}: no event in {limit:?}\n{}",
             report(cx)
         );
         std::thread::sleep(POLL);
