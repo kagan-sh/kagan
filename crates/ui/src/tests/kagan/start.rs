@@ -254,6 +254,9 @@ fn tab_walks_the_form_and_never_lands_on_a_folded_control(cx: &mut TestAppContex
     ] {
         assert!(!shows(cx, window, id), "{id} is drawn while folded");
     }
+    // Start is a stop only while it is ready, so the form is given the shell to run.
+    set_program(cx, window, &kagan, shell());
+    wait_until(cx, |cx| disabled(cx, window, "start") == Some(false));
     // The form root is not a Tab stop, so Tab from it starts at the title.
     cx.update_window(window, |_, window, cx| {
         kagan.update(cx, |kagan, cx| kagan.focus_start_form(window, cx));
@@ -925,9 +928,9 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
         start_x + start_width,
         column_x + column_width
     );
-    the_seals_and_custom_command_share_that_form(cx, window);
-    long_branch_fits_in_its_half(cx, window, branch);
-    assert_eq!(cx.update(|cx| cx.theme().radius), px(8.));
+    // Each half of a choice is the same width, wide enough to read. This runs before the program
+    // card opens: opening it ends the custom command, so `Run as` is drawn only while that is the
+    // choice.
     for (left, right) in [
         ("folder-project-button", "folder-worktree-button"),
         ("run-as-terminal-button", "run-as-chat-button"),
@@ -943,6 +946,9 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
             "{left} is {left_width} wide, under 96"
         );
     }
+    the_seals_and_custom_command_share_that_form(cx, window);
+    long_branch_fits_in_its_half(cx, window, branch);
+    assert_eq!(cx.update(|cx| cx.theme().radius), px(8.));
     the_ask_shares_the_column(cx, window, column_x, column_width);
 }
 
@@ -1203,6 +1209,9 @@ fn the_calm_form_fits_the_default_window_with_no_scroll(cx: &mut TestAppContext)
 fn the_plugin_ask_keeps_the_folder_one_door_away(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
+    // Run as is drawn only for a program that answers ACP, so this test installs one instead of
+    // reading whatever agent the machine happens to have.
+    fixture_programs(cx, data.path(), &["claude"]);
     cx.simulate_window_resize(window, size(px(1120.), px(720.)));
     cx.run_until_parked();
     start_plugin(cx);
