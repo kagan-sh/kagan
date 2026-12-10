@@ -21,10 +21,12 @@ use super::notice_of;
 use gpui_kit::component::ActiveTheme as _;
 
 use super::{
-    add_project, approvals_waiting, border_at_row, click, committed_repo, focused_of, git,
-    hover_to, label, open, present, quad_at_row, repo_thread, run_shell, selected_of, shell,
-    show_panels, shows, two_changes, value_of, wait_until,
+    add_project, approvals_waiting, border_at_row, click, focused_of, git, hover_to, label, open,
+    present, quad_at_row, repo_thread, run_shell, selected_of, shell, shows, two_changes, value_of,
+    wait_until,
 };
+#[cfg(unix)]
+use super::{committed_repo, show_panels};
 #[cfg(unix)]
 use super::{grid_text, line, run_program, thread_status};
 
@@ -360,6 +362,7 @@ fn review_draft_keeps_its_file_and_survives_closing(cx: &mut TestAppContext) {
 
 // A chat thread has no terminal, so the footer names its chat and sending puts the comments in
 // the box, where the person reads and sends them.
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_chats_review_sends_into_its_box(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
@@ -417,6 +420,7 @@ fn a_chats_review_sends_into_its_box(cx: &mut TestAppContext) {
 
 // An idle chat thread in `project`, working in `folder`, written straight to the store: a test
 // starts no agent.
+#[cfg(unix)]
 fn seed_chat_in(
     data: &std::path::Path,
     project: &ProjectId,
