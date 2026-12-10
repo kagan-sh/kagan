@@ -21,6 +21,7 @@ Make the choice that improves the experience of the person, a developer and an a
 - `#[cfg(...)]` covers the one item below it. When you delete a gated line, check what the gate now covers: a leftover gate on a `use` fails only on Windows.
 - A test that starts a shell is `#[cfg(unix)]`; keep the rest of its logic in an ungated test.
 - A Windows-only failure has a cause. Find it; do not change behaviour to make the test pass.
+- Pre-push runs `scripts/wincheck.py` on `origin/main...HEAD` and names four shapes a Mac build cannot see: ungated code using a `cfg(unix)` fn or import, an ungated import whose only users are gated, and a private or crate-visible helper whose every caller is gated. It reads attributes, braces and names, not types, so a Windows-only clippy lint (clippy's `borrow_as_ptr`: `&mut free` where `&raw mut free` is meant) and anything only a real Windows build reaches stay in the CI jobs. Its cases: `python3 -I scripts/wincheck.py --selftest`.
 
 ## Laconic
 
