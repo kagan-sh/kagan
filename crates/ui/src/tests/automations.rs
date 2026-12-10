@@ -326,6 +326,37 @@ fn run_now_records_a_run_and_its_timeline_opens_that_thread(cx: &mut TestAppCont
     });
 }
 
+// The drawn Open of a listed run is a stop of the page's ring too, so Tab never skips it.
+#[gpui_kit::test]
+fn tab_on_a_listed_run_reaches_its_open(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    click(cx, window, &format!("automation-menu-{id}"));
+    click(cx, window, "automation-run");
+    wait_until(cx, |cx| !rows(cx)[0].runs.is_empty());
+    let run = rows(cx)[0].runs[0].clone();
+    click(cx, window, &format!("automation-{id}"));
+    cx.run_until_parked();
+    click(cx, window, "automation-all-runs");
+    cx.run_until_parked();
+    let open = format!("automation-open-{}", run.thread_id);
+    let mut reached = false;
+    for _ in 0..40 {
+        if focused_name(cx, window).as_deref() == Some(open.as_str()) {
+            reached = true;
+            break;
+        }
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    assert!(reached, "Tab never reached the listed run's Open");
+}
+
 #[gpui_kit::test]
 fn the_thread_menu_starts_a_new_automation_from_that_threads_setup(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);

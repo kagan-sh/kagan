@@ -230,7 +230,16 @@ impl RenderOnce for PageHeader {
                     ),
             )
             .when_some(subtitle, |column, subtitle| {
-                column.child(div().type_caption(cx).text_color(muted).child(subtitle))
+                column.child(
+                    div()
+                        .id(ElementId::Name(format!("{id}-subtitle").into()))
+                        .ui_container()
+                        .min_w_0()
+                        .text_ellipsis()
+                        .type_caption(cx)
+                        .text_color(muted)
+                        .child(subtitle),
+                )
             })
     }
 }

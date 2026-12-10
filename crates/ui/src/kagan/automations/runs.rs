@@ -15,7 +15,6 @@ use kg_domain::{
 
 use super::Page;
 use crate::design::{Diamond, almanac};
-use crate::kagan::controls::control;
 use crate::kagan::window::open_thread;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -272,6 +271,7 @@ fn spacer(millis: i64) -> AnyElement {
 pub(super) fn all_runs(
     automation: &Automation,
     threads: &[Thread],
+    opens: &[gpui_kit::FocusHandle],
     cx: &mut Context<Page>,
 ) -> AnyElement {
     let runs = automation
@@ -293,10 +293,24 @@ pub(super) fn all_runs(
                 .text_color(cx.theme().muted_foreground)
                 .child("Runs, newest first"),
         )
-        .children(runs.into_iter().map(|run| {
+        .children(runs.into_iter().enumerate().map(|(index, run)| {
             let word = run_word(run, threads);
             let thread = run.thread_id.clone();
             let open = run.thread_id.clone();
+            let focus = opens.get(index).cloned();
+            let mut button = Button::new(ElementId::Name(
+                format!("button-automation-open-{open}").into(),
+            ))
+            .small()
+            .ghost()
+            .label("Open")
+            .on_click(cx.listener(move |_, _, _, cx| {
+                let thread = thread.clone();
+                cx.defer(move |cx| open_thread(&thread, cx));
+            }));
+            if let Some(handle) = &focus {
+                button = button.track_focus(handle);
+            }
             h_flex()
                 .w_full()
                 .items_center()
@@ -312,19 +326,13 @@ pub(super) fn all_runs(
                         .ui_observe_as(Facts::label("Run", word.clone()))
                         .child(word),
                 )
-                .child(control(
+                .child(super::super::controls::reported(
                     format!("automation-open-{}", run.thread_id),
-                    Facts::button("Open thread"),
-                    Button::new(ElementId::Name(
-                        format!("button-automation-open-{open}").into(),
-                    ))
-                    .small()
-                    .ghost()
-                    .label("Open")
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        let thread = thread.clone();
-                        cx.defer(move |cx| open_thread(&thread, cx));
-                    })),
+                    Facts {
+                        focus: focus.clone(),
+                        ..Facts::button("Open thread")
+                    },
+                    button,
                 ))
                 .into_any_element()
         }))

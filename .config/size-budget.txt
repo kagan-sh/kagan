@@ -40,7 +40,7 @@ target 35000
 # Cost: product Rust went from the merged 126495 to 126571 (+76), tests not counted: the page header's place words in one module shared with the chat's context row, the grid's 16/16/8/8 insets, and Details' folder fact wrapping rather than ending in an ellipsis. Decisions 441 to 443 record it.
 # Cost: product Rust went from the merged 126571 to 126566 (-5), tests not counted: the page header's title row with its actions and Close, the row's action keeping its room in every state in place of the 16-point fade it had, the page's Tab ring over every control it draws with the switch's focus ring, and the automation runs' Open row in the ring. Decision 444 records it.
 # Cost: the wave-2 combine's must-dos: product Rust went from the merged 126566 to 126666 (+100), tests not counted: the Archived page's own Tab ring and stored row handles, its row's title floor, and the delete's second read. Decision 445 records the fixes.
-ceiling 126661
+ceiling 126725
 # Cost: product Rust went from main's 123264 to 123415 (+151), tests not counted: the page header draws Panels, Stop and the thread menu at rest in muted ink and insets itself past the window's buttons when the list is hidden, the drag band takes the header's height, a terminal thread's Stop is named for its program, the project name is capped so the title keeps its room, the Panels door counts waiting questions and is the last control of a header row drawn on every page, disabled with its reason where there is nothing to open, and the thread menu's move and notification rows are one reported list with their group titles cut to the menu's width; `crates/ui/src/kagan/shown.rs` is listed at 864 for the menu it now names in one list. 423 records it.
 # Cost: the drawer lane adds 54 product lines on top of the merged 123264 (123318): the question's
 # column on a page, the thread-only drawer gate and tabs, the quieter gate count, the tab click
@@ -118,7 +118,7 @@ crates/ui/src/kagan/chat/composer.rs 770
 crates/ui/src/kagan/controls.rs 692
 crates/ui/src/kagan/settings/installed.rs 601
 # Cost: product Rust went from the merged 114538 to 115229 (+691): the chat prose measure and its heading style in `crates/ui/src/design`, the time and Copy chip in the prose's margin or on a pill, work rows that drop a label their title already says, folder-relative edit paths with the whole one in the tooltip, a file header per diff in chat, a content-sized Open in review, and the ended bar's full exit line with Save diagnostics behind `...`. `crates/ui/src/kagan/design.rs` is listed at 1001 and `crates/ui/src/kagan/shown.rs` at 665. Decision 397 records it.
-crates/ui/src/kagan/automations/mod.rs 669
+crates/ui/src/kagan/automations/mod.rs 705
 # Cost: product Rust went from main's 92570 to 93081 (+511): the full-QA round's 18 screen fixes and the plugin log's own module. Decision 291 records it.
 # Cost: product Rust went from main's 92570 to 93151 (+581): review round 1's tab release word, the review's sized focus area with its scrolling cursor, the shared mono column model and Preview's per-line fade. Decision 291 records it.
 # Cost: the chat refine pass went from the merged 95619 to 95679 (+60): a tool row keeps the output line count and the diff body it used to read whole on every frame, from one diff pass. Decision 302 records it.

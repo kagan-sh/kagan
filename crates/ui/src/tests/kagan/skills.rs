@@ -1,4 +1,4 @@
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
@@ -36,6 +36,22 @@ fn the_skills_page_opens_on_its_search(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
     assert_eq!(focused_of(cx, window, "skills-search"), Some(true));
+}
+
+// A page's subtitle is one line that ends in an ellipsis rather than growing the header, even
+// when the window is narrower than the sentence.
+#[gpui_kit::test]
+fn a_long_page_subtitle_keeps_one_line(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    show_skills(cx, &kagan, window);
+    cx.simulate_window_resize(window, size(px(680.), px(720.)));
+    cx.run_until_parked();
+    let subtitle = bounds_of(cx, window, "skills-title-subtitle");
+    assert!(
+        subtitle.size.height.as_f32() < 24.,
+        "the subtitle took {} points, more than one caption line",
+        subtitle.size.height.as_f32()
+    );
 }
 
 #[gpui_kit::test]

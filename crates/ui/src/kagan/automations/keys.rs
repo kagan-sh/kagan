@@ -60,7 +60,7 @@ impl Page {
     fn ring(&self, cx: &gpui_kit::App) -> Vec<FocusHandle> {
         let mut ring = vec![self.close_focus.clone()];
         if let Some(open) = &self.open {
-            ring.extend(open.tab_order(&self.programs, cx));
+            ring.extend(open.tab_order(&self.programs, &self.runs_opens, cx));
         } else {
             ring.push(self.new_focus.clone());
             if self.rows.is_empty() {
@@ -143,8 +143,10 @@ impl Page {
                 "automation"
             } else if row.switch == focus {
                 "automation-pause"
-            } else {
+            } else if row.menu == focus {
                 "automation-menu"
+            } else {
+                return None;
             };
             return Some(format!("{at}-{}", row.id));
         }
@@ -167,6 +169,15 @@ impl Page {
             ("automation-cancel", open.edit.cancel_focus()),
             ("automation-all-runs", open.edit.runs_focus()),
         ];
+        if let Some(id) = self
+            .runs_opens
+            .iter()
+            .position(|handle| *handle == focus || handle.contains(&focus, window))
+            && let Some(automation) = &open.automation
+            && let Some(run) = automation.runs.iter().rev().take(10).nth(id)
+        {
+            return Some(format!("automation-open-{}", run.thread_id));
+        }
         fields
             .into_iter()
             .find(|(_, handle)| *handle == focus || handle.contains(&focus, window))

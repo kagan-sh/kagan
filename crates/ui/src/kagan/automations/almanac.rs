@@ -60,13 +60,12 @@ pub(super) fn body(
         ))
         .child(block(open, window, cx));
     if let Some(automation) = &open.automation {
-        body = body
-            .child(super::runs::timeline(automation, &threads(cx), cx))
-            .child(all_runs_toggle(open, cx))
-            .children(
-                open.runs
-                    .then(|| super::runs::all_runs(automation, &threads(cx), cx)),
-            );
+        body =
+            body.child(super::runs::timeline(automation, &threads(cx), cx))
+                .child(all_runs_toggle(open, cx))
+                .children(open.runs.then(|| {
+                    super::runs::all_runs(automation, &threads(cx), &view.runs_opens, cx)
+                }));
     }
     v_flex()
         .id("automation-page")
