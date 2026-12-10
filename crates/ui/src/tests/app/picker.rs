@@ -395,7 +395,10 @@ fn a_closed_card_keeps_the_chosen_program_when_no_row_matched(cx: &mut TestAppCo
     fixture_programs(cx, data.path(), &["codex", "gemini"]);
     start_in_plain_folder(cx, window, data.path());
     search(cx, window, &kagan, "gemini");
-    assert_eq!(command(cx, &kagan), Ok("gemini".to_owned()));
+    // The row follows the query once the list is loaded, which a loaded machine can take a frame.
+    wait_until(cx, |cx| {
+        command(cx, &kagan).is_ok_and(|chosen| chosen == "gemini")
+    });
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
     open_programs(cx, window);
