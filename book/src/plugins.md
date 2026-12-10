@@ -13,7 +13,7 @@ kg plugin install git:<url>@<ref> --plugin <name>
 kg plugin install ./<folder>
 ```
 
-kagan reads `kagan.json` before any plugin code runs. Questions then shows an install card. Read the powers and click **Install**.
+kagan reads `kagan.json` before any plugin code runs. kagan then shows an install card in that thread, and **Questions** lists it. Read the powers and click **Install**.
 
 A plugin can ask to:
 
@@ -84,7 +84,7 @@ kg plugin use threads kagan
 
 `kagan` is the built-in version. kagan always keeps its two doors, New thread, Questions, and the review buttons. Only kagan sends your review comments to the agent.
 
-A plugin can put one short status line at the right of the [activity strip](window.md#activity-strip). A line with a command is a button that runs that command. Otherwise you cannot click it. Turn **Plugin status** off in Settings → Installed to hide every line, or turn that plugin off in Installed. [Build a plugin](build-plugin.md#status-line) shows the manifest.
+A plugin can put one short status line in the [foot of the list](window.md#the-lists-foot). A line with a command is a button that runs that command. Otherwise you cannot click it. Turn **Plugin status** off in Settings → Installed to hide every line, or turn that plugin off in Installed. [Build a plugin](build-plugin.md#status-line) shows the manifest.
 
 A plugin can also add a theme. [Themes](themes.md#themes-from-plugins).
 

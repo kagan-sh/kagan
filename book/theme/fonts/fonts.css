@@ -1,5 +1,6 @@
-/* Inter and JetBrains Mono, the faces used on kagan.sh.
-   SIL Open Font License 1.1. The license files sit next to these fonts. */
+/* Inter and JetBrains Mono, the faces used on kagan.sh, and Instrument Serif
+   for the one big moment. SIL Open Font License 1.1. The license files sit
+   next to these fonts. */
 
 @font-face {
     font-family: "Inter";
@@ -31,4 +32,12 @@
     font-weight: 700;
     font-display: swap;
     src: url('{{ resource "fonts/JetBrainsMono-Bold.woff2" }}') format("woff2");
+}
+
+@font-face {
+    font-family: "Instrument Serif";
+    font-style: italic;
+    font-weight: 400;
+    font-display: swap;
+    src: url('{{ resource "fonts/InstrumentSerif-Italic.woff2" }}') format("woff2");
 }

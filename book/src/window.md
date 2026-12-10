@@ -1,40 +1,57 @@
 # The window
 
-From left to right: the **left sidebar** (projects and threads), the **center** (the selected thread's terminal), and the **right sidebar**. The right sidebar has Questions, Changes, Details, plugin panels, the Browser, extra terminals, and Preview while a file is open. Open the Browser, a terminal, or a plugin panel with `+`.
+The window is the night sky: the **thread list** at the left, one lifted **page** for the work, and the **panels** on the sky at the page's right while they are open.
 
-The panels toggle sits in the page header's last place on every page while the right sidebar is closed, and at the right sidebar's own top-right corner while it is open, so one control opens and closes it.
-
-On a narrow window, the right sidebar narrows, then hides, then the left one hides. Cmd+B shows the left sidebar. Cmd+Backslash shows the right. Escape closes the one that is open.
+Cmd+B hides the list, and the page fills the window. Cmd+Alt+B opens or closes the panels. Escape closes the panels. On a narrow window the panels draw over the page instead of squeezing it.
 
 ## Use the window
 
-1. Start or select a thread in the left sidebar. The center is that thread's terminal. Type to the program there.
-2. Open **Changes** in the right sidebar when you want the diff. [Review changes](review.md) sends comments back to the program.
-3. Use **Plugins** at the foot of the list for plugin tools and pages, and **kagan** there for Usage, Skills, Automations, **Manage plugins**, and Settings.
+1. Start or select a thread in the list. The page shows that thread's chat or terminal. Type to the program there.
+2. Open **Changes** in the panels when you want the diff. [Review changes](review.md) sends comments back to the program.
+3. Use **kagan** at the foot's left for Usage, Skills, Automations, **Manage plugins**, and Settings, and **Plugins** at its right for plugin tools and pages.
 
 The rest of this page is each part of that window.
 
-## Left sidebar
+## Thread list
 
-- **+** next to a project starts a thread.
-- **Add project** at the bottom adds a folder.
+The top row holds **New thread** (+), **Search threads**, **List options**, and **Hide list**, beside the macOS window buttons. It is the only chrome on the left; the list itself has no panel fill.
+
+- **New thread** opens the new-thread screen in the page. It is also Cmd+N.
+- **Search threads** finds a thread by title and by the text its program printed. It is also Cmd+Shift+F.
+- **List options** opens Current order or Attention, newest first, **Hide empty projects**, and **Unread first**.
+- **Hide list** hides the list. It is also Cmd+B.
+
+Projects follow in your order, with Personal last. Each project shows its threads under it. Drag a project header onto another to move it: the top half of the target places it before, the bottom half after. Personal cannot be dragged.
+
+- **+** on a project, or **New thread** at the top, starts a thread in that project.
+- **Add project**, the list's last row, adds a folder.
 - Right-click a project and choose **Remove project…**. Stop its programs first.
 
 kagan forgets a removed project and its threads. Your folder stays. You cannot remove Personal.
 
-| Mark | Meaning |
+Each thread row leads with a 16 px **seal**: the mark of what runs the thread inside a circle whose rim names its state. The agent's own mark leads a thread an agent runs; a terminal or chat glyph leads a thread with no bundled mark. The title follows, then a pin when the thread is pinned.
+
+| Rim | Meaning |
 | --- | --- |
-| Spinner | The program is busy |
-| Circle with ! | The thread needs you |
-| Octagon with × | The thread failed |
-| Check | The program finished while you looked at a different thread |
-| Small dot | The program runs and waits |
-| Dash | The program ended |
-| Pin | You pinned the thread |
+| No rim | Nothing needs you: the program is idle, its turn is done, or it waits at its prompt |
+| Thin and turning | The program is working; it holds still when the system asks for reduced motion |
+| Full, with a soft glow | The thread needs you |
+| Hatched | The thread failed |
+| Dashed | The program stopped or ended |
 
-**Archived** at the bottom lists archived threads. **Restore** brings one back. Its program stays stopped. **Delete archived…** deletes every archived thread and its history after one question that names them, how much history goes, and any personal folder it would destroy; while it runs the page says **Freeing space…**, and it shrinks the database file when there is room for it.
+A finished turn and an idle program look alike, because the rim names what needs you, not what has finished. A turn that waits on your answer is **needs you**, not working. No state depends on color alone: each rim has its own shape, and the seal's tooltip names the agent and the state.
 
-## The foot
+A child thread is indented under its parent. Deeper levels share the third indent. A selected row fills with the raised color. Up and Down move between rows without opening them; Enter opens the thread. Each row is one Tab stop; its hover controls are reached with a pointer.
+
+A thread's menu on its row acts on that row and leaves the page as it is. **Rename** shows the row first.
+
+Pinned threads stay first. The choices are preferences.
+
+When a thread needs you and its row is not in view, or when two or more wait, one line at the top of the list names the next thread, or says **N need you**, in the needs color. Click it, or press Shift+Cmd+J, to open that thread. Shift+Cmd+K opens the previous one. The one you are viewing is left out.
+
+**Archived**, the row above Add project while a thread is archived, lists archived threads in a searchable page. **Restore** brings one back. Its program stays stopped. **Delete archived…** deletes every archived thread and its history after one question that names them, how much history goes, and any personal folder it would destroy; while it runs the page says **Freeing space…**, and it shrinks the database file when there is room for it.
+
+## The list's foot
 
 The list closes under one hairline with two named doors on one 32-point line: **kagan** at the left and **Plugins** at the right, with the number of plugin doors after it when there are any. The line is the same height at every plugin count and every list width.
 
@@ -46,32 +63,65 @@ Open a row to open its tool below the threads or its page in the center. A tool 
 
 To take a plugin's doors off the shelf, right-click its row and choose **Hide from shelf**, or press Shift+F10 (or the Menu key) on the row the keyboard is on, then Enter. The plugin keeps working, and its tool and pages still open from menus, `kg` and the command palette. **Settings → Installed** lists hidden doors with **Show** to bring them back. The two doors, and kagan's own rooms, stay.
 
-## Activity strip
+Above the hairline the foot shows what is happening:
 
-The strip lives at the foot of the thread list. It is quiet at rest: no line above the list's hairline.
+- **N working** means N threads' programs are busy with a reply. Click it, or press Shift+Cmd+Y, to open the activity log: a card above the foot with what happened, newest first. A row says **Finished**, **Stopped**, **Needs you**, **Failed: exit 1**, or **Installed** with the plugin's name; a turn starting is never a row. Eight rows show, then the card scrolls. Enter opens that thread, **Clear** empties the list, and Escape closes it. With nothing in it, the line is not shown; the key still opens the log.
+- **Update available** means a check found a newer kagan, and **Update ready** means it is downloaded. The Update menu offers Release notes, then Install, Copy command, or Restart and install…, and Not now.
+- **Waiting to install kagan-tools** means a plugin install is running. The name is the folder the plugin came from, or its own name from an index; an address that starts with `git:` says **a plugin**.
+- A plugin may add one short piece of plain text, such as a usage figure, with its own label first. It can run a command when the plugin names one. At most four show. Turn **Plugin status** off in Settings → Installed to hide them.
 
-- **1 working** means one thread's program is busy with a reply; **2 working** means two. Click the line, or press Shift+Cmd+Y, to open the log.
-- **2 needs you** is the banner at the top of the list: other threads want you. Click it, or press Shift+Cmd+J, to open the next one, and Shift+Cmd+K for the previous one. Both cycle through every thread that needs you, the one you are viewing included; the count leaves out the thread you are viewing.
-- **Update available** means a check found a newer kagan. **Not now** in the Update menu hides it here too.
-- **Waiting to install kagan-tools** means a plugin install is running. The name is the plugin's folder, never a raw path.
+A question, a finished turn, or an update never takes your keyboard. Plugins cannot draw inside the foot.
 
-Press the working line, or press Shift+Cmd+Y, to open a card above the foot with what happened, newest first: a mark, the thread, what it did, and how long ago. A row says **Finished**, **Stopped**, **Needs you**, **Failed: exit 1** or **Installed** with the plugin's name; a turn starting is never a row. Eight rows show, then the card scrolls. Press Enter on a row to open that thread, **Clear** to empty the list, and Escape, or the key again, to close it and give the keyboard back where it was. The card shows only while a program works, because the working line is its door.
+## Page and header
 
-A plugin may add one short piece of plain text after the working line, such as a usage figure. It shows the plugin's own label first, then the text, in a color for quiet, busy, needs you, or failed. You cannot click these, unless the plugin names a command for the line; then the line is a button that runs it. Hovering shows the plugin's tooltip when it sets one. At most four show, and only while the window is at least 720 px wide. Turn **Plugin status** off in Settings → Installed → Activity to hide them all, or turn one plugin off in Installed.
+The page header names the thread in 13 px semibold with its project in muted type, and holds the controls for it:
 
-The list stays in memory and is gone when kagan quits. A question or a finished turn never takes your keyboard. Plugins cannot draw panels in the strip.
+- **N changed** appears while the thread has changed files and the panels are closed. Click it to open **Changes**.
+- **Panels** opens or closes the panel column. It is also Cmd+Alt+B.
+- **Stop** (Cmd+.) ends the program.
+- The thread menu (Cmd+Shift+M) holds **Pin** or **Unpin**, **Archive**, **Rename…**, **Copy thread ID**, **Move to project**, **Notifications**, **New automation…**, and **Save diagnostics**. A plugin command can join the end.
 
-## Thread
+A plugin can put a command button on the header with `"header": true`, and a command in the thread menu with `"menu": true`.
 
-The center is the selected thread's terminal: scrollback, mouse, copy, and paste.
+A page of its own, such as Settings, Archived, Skills, Automations, a plugin page, or a review, draws inside the same lifted page with its own title and **Close**. Nothing draws a second frame around the work.
 
-The header menu has **Pin**, **Archive**, **Rename…**, **Copy thread ID**, and **Save diagnostics**. A plugin can put a command button on that title bar with `"header": true`. When the program ends, the line under the terminal says why, in full, and shows **Start again**; the `…` beside it holds **Save diagnostics** after a failure. Start again picks up a Claude Code or Codex conversation where you left it, when kagan can find it.
+## Panels
 
-A program can rename its thread once. A title you set stays.
+The panels are a 280-point column on the sky at the page's right, level with the page's top and bottom. It has no card and no fill of its own; one hairline runs under its tab row.
+
+The tab row holds **Changes** and **Details** for the shown thread, **Questions** while a question waits, then the open plugin panels, the **Browser**, and each extra **Terminal**, then **Preview** while a file is open. The chosen tab fills with the raised color. A waiting **Questions** tab carries its count in the needs color.
+
+The row draws whole tabs only. When a tab does not fit, **+N** lists every tab in the row's order and one **Open a panel…** row for the Browser, a terminal, and the plugin panels that are not open. While the panels are drawn the door at the row's end, on the row's own line and 12 points inside the column, closes them; while they are closed the same door is the page header's last control.
+
+A question that only you can answer opens the panels over the page. A question in the panels draws no card: the drawer shows its thread, the question, and its options. When that thread's chat is on screen, the question card is drawn in the chat instead, and **Questions** says **Waiting in the chat below**.
+
+### Changes
+
+**Changes** lists the shown thread's changed files. In a git folder, **Uncommitted** is the work not yet committed, and **Branch** is this branch against its base. Click a file, or **Open review**, to open the diff in the page. The review can also show **Last commit**. A folder that is not git says **Not a git folder.**
+
+### Details
+
+**Details** shows the folder, the folder kind, and the program. The copy icon copies the folder path.
+
+In a git folder it also shows the branch, how many commits it is ahead of and behind the base branch, and the last five commits. kagan reads your folder every few seconds. It never fetches and never contacts GitHub. `kg thread details` prints the same facts.
+
+### Questions
+
+**Questions** lists each question that waits, with the thread title. Approvals come before other questions. You can approve a plugin install. Only you can approve a request to delete a thread. An install card selects **Cancel** first, so an accidental Enter does not install.
+
+An approval card says where a command runs, lists the powers it grants, and puts the answer that grants nothing first. A question shows its options, and its answer card takes the keyboard. Tab stays inside it. Escape closes the form without answering, and the question stays in the list.
+
+### Browser
+
+**Open a panel…** lists **Browser** while it is closed. Type an address and press Enter. Only http and https pages open. A local address such as `localhost:3000` opens over http. Your logins end when the page closes. It cannot use your camera or microphone. Closing the tab closes the page. On Linux the page is the system WebKit view. kagan uses an X11 window when `DISPLAY` is set, including XWayland. A Wayland desktop with no X11 display shows one sentence instead of the page.
+
+The address row has **Back**, **Forward**, **Reload**, and a button that opens the address in your usual browser. Back, Forward, and Reload stay off until a page is open. A lock marks an https address.
+
+A thread's agent can drive the same page with `kg browser`. The tab then shows **Driven by** the thread and **Take back page** instead of the address field, and the four buttons stay. Take back page, or `kg browser close`, leaves the page open for you with its address in the field. Showing another thread hides the page without closing it. The Browser tab comes back with that thread. A plugin can drive this same page when you approve the Browser area on its install card. It does not add a second Browser tab. Only one thread drives it. Another thread is refused, and the message names the owner. After 30 minutes with no `kg browser` command, the next command ends that control and leaves the page as yours.
 
 ### Extra terminals
 
-Click **+** in the right sidebar and choose **Terminal**, or press Cmd+T, to open a shell in the thread's folder. Each shell is a tab: **Terminal 1**, **Terminal 2**, and so on. The center always shows the program.
+Choose **Terminal** in **Open a panel…**, or press Cmd+T, to open a shell in the thread's folder. Each shell is a tab: **Terminal 1**, **Terminal 2**, and so on. The page always shows the program.
 
 Click a tab, or press Shift+Cmd+] and Shift+Cmd+[ (Ctrl+Page Down and Ctrl+Page Up off macOS), to move between the program and the shells. Close a shell with **×**, Cmd+Shift+W, or `exit`.
 
@@ -79,47 +129,43 @@ Click a tab, or press Shift+Cmd+] and Shift+Cmd+[ (Ctrl+Page Down and Ctrl+Page 
 
 Extra terminals do not change the thread's marks. Archive and Quit end them. They do not return after kagan restarts.
 
+### Preview
+
+**Preview** opens one file read-only. The review's **Preview** button, or `kg preview show <path>`, shows a file. Inside a review it previews the file on screen instead. UTF-8 text and Markdown scroll, a CSV or TSV draws as a table, and a PNG or JPEG fits the column. One file at a time: asking for another replaces it. A line wider than the panel fades at its right edge. A thread switch closes it.
+
+## Thread
+
+The page is the selected thread's chat or terminal: scrollback, mouse, copy, and paste in a terminal, and a transcript with a prompt box in a chat.
+
+When the program ends, the line under it says why, in full, and shows **Start again**. Start again picks up a Claude Code or Codex conversation where you left it, when kagan can find it.
+
 ### Links
 
 Hold Cmd and click a link in the terminal. On Linux and Windows, hold Ctrl and click it.
 
 When a program prints a local address, **Open localhost:3000** appears over the terminal. Click it, or press Cmd+Alt+O (Ctrl+Shift+K, then O, off macOS). `kg thread links` lists the links from the thread's terminals.
 
-### Browser
-
-Click **+** and choose **Browser**. Type an address and press Enter. Only http and https pages open. A local address such as `localhost:3000` opens over http. Your logins end when the page closes. It cannot use your camera or microphone. Closing the tab closes the page. On Linux the page is the system WebKit view. kagan uses an X11 window when `DISPLAY` is set, including XWayland. A Wayland desktop with no X11 display shows one sentence instead of the page.
-
-The address row has **Back**, **Forward**, **Reload**, and a button that opens the address in your usual browser. Back, Forward, and Reload stay off until a page is open. A lock marks an https address.
-
-A thread's agent can drive the same page with `kg browser`. The tab then shows **Driven by** the thread and **Take back page** instead of the address field, and the four buttons stay. Take back page, or `kg browser close`, leaves the page open for you with its address in the field. Showing another thread hides the page without closing it. The Browser tab comes back with that thread. A plugin can drive this same page when you approve the Browser area on its install card. It does not add a second Browser tab. Only one thread drives it. Another thread is refused, and the message names the owner. After 30 minutes with no `kg browser` command, the next command ends that control and leaves the page as yours.
-
-## Details
-
-**Details** shows the folder, the folder kind, and the program. The copy icon copies the folder path.
-
-In a git folder it also shows the branch, how many commits it is ahead of and behind the base branch, and the last five commits. kagan reads your folder every few seconds. It never fetches and never contacts GitHub. `kg thread details` prints the same facts.
-
-## Questions
-
-**Questions** lists each question that waits, with the thread title. Approvals come before other questions. You can approve a plugin install. Only you can approve a request to delete a thread. An install card selects **Cancel** first, so an accidental Enter does not install.
-
-A question that includes fields opens over that thread's terminal and takes the keyboard. Tab stays inside it. Escape closes the form without answering, and the question stays in this list. The form is not drawn over a review, a plugin page, Archived, or Settings, or when the right sidebar is full screen.
-
-If the right sidebar is hidden, its toggle shows how many questions are waiting. A question that only you can answer opens the sidebar over the center.
-
 ## Command list
 
-Press Cmd+Shift+P, click the search icon at the top of the list, or run `kg window command-list`. The list is one of its own rows, and its footer shows this key.
+Press Cmd+Shift+P, or run `kg window command-list`. The list is one of its own rows, and its footer shows this key.
 
 Type to filter. Each row shows its key. Enter runs the selected command. A command that cannot run now is gray and tells you why.
-
-**Search threads…** (Cmd+Shift+F) finds threads by title and terminal text. Enter opens the thread at the matching line. After an archived thread's 10 seconds end, search finds it only by title. `kg thread search` gives the same results.
 
 **Saved prompts** (Cmd+Shift+I) lists stored text the person can send. The field searches the title and the body. Cmd+D stars the selected row and Cmd+Alt+Backspace deletes it (off macOS, press Ctrl+Shift+K and then D or Backspace). Enter sends its body to the shown thread: a terminal gets it typed and submitted, a chat gets it as a prompt. **New saved prompt** (Cmd+Alt+N, or Ctrl+Shift+K then N off macOS) writes one in the same list; Cmd+Alt+S (Ctrl+Shift+K then S off macOS) saves it and Escape drops it. `kg saved-prompt` does the same.
 
 ## Settings
 
-Press Cmd+, or open **kagan** at the foot's left and choose **Settings…**. Settings has Appearance, Agents, Updates, Keyboard, and Plugins. **Archived** holds **Delete archived threads after 30 days**: turn it on and set the days, and kagan deletes a thread archived longer than that with its history. A thread in a personal folder stays archived, because deleting it would remove the folder. Updates shows the version, **Check now**, what the last check found, and **Check automatically**, which is off until you turn it on. Escape or **Close** leaves Settings.
+Press Cmd+, or open **kagan** at the foot's left and choose **Settings…**. Settings takes over the page: a section list at the left, and one section at a time at the right.
+
+- **General** holds agent integration, notifications, ask before archiving, and the Agents, Branches, and Terminal rows.
+- **Appearance** holds Theme, Mode, Density, UI font, Terminal font, and Terminal text size.
+- **Keyboard** lists every shortcut, grouped by where it applies.
+- **Installed** holds plugin updates, plugins, indexes, plugin status, and the Sidebar and Review choices.
+- **Updates** shows the version, **Check now**, what the last check found, and **Check automatically**, which is off until you turn it on.
+
+Settings → **General** holds **Delete archived threads** and its days: turn it on and set the days, and kagan deletes a thread archived longer than that with its history. A thread in a personal folder stays archived, because deleting it would remove the folder.
+
+Escape or **Close** leaves Settings.
 
 ## Quit
 

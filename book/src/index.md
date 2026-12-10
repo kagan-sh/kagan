@@ -14,7 +14,7 @@ From left to right:
 - **Center.** The terminal or the chat for the thread you selected. You type to the program here.
 - **Right sidebar.** Questions, changed files, details, plugin panels, the browser, and extra terminals.
 
-[The window](window.md) describes each part. On a narrow window the sidebars hide; Cmd+B and Cmd+Backslash show them again.
+[The window](window.md) describes each part. Cmd+B hides the list, and Cmd+Alt+B opens or closes the panels.
 
 ## Start here
 

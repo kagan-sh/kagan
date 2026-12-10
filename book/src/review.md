@@ -1,6 +1,6 @@
 # Review changes
 
-Review is how you read what a thread changed and send comments back to its program. **Changes** in the right sidebar lists those files. In a git folder, **Uncommitted** is the work not yet committed, and **Branch** is this branch against its base. Click a file, or **Open review**, to open the diff in the center. The review can also show **Last commit**. A folder that is not git says **Not a git folder.**
+Review is how you read what a thread changed and send comments back to its program. **Changes** in the panels lists those files. In a git folder, **Uncommitted** is the work not yet committed, and **Branch** is this branch against its base. Click a file, or **Open review**, to open the diff in the page. The review can also show **Last commit**. A folder that is not git says **Not a git folder.**
 
 ## Send comments to the program
 
@@ -17,7 +17,7 @@ If the program cannot take the comments, the terminal shows **Not sent**. Your c
 
 ## Preview a file
 
-On the review, **Preview** opens that file in a **Preview** tab in the right sidebar. Nothing in the tab is edited or saved. It shows text, Markdown, CSV, a PNG, or a JPEG. A file that is too large, or another kind, says why and shows nothing else. Markdown does not load images. An http or https link opens in the system browser.
+On the review, **Preview** opens that file in a **Preview** tab in the panels. Nothing in the tab is edited or saved. It shows text, Markdown, CSV, a PNG, or a JPEG. A file that is too large, or another kind, says why and shows nothing else. Markdown does not load images. An http or https link opens in the system browser.
 
 ```bash
 kg preview show <path>
