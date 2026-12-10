@@ -5,20 +5,16 @@ mod pointer;
 
 use std::rc::Rc;
 
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, h_flex};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, BorderStyle, Bounds, Context, Entity, EventEmitter,
-    FocusHandle, Focusable, Font, FontStyle, FontWeight, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement as _, Pixels, Render, Role, SharedString,
-    StatefulInteractiveElement as _, StrikethroughStyle, Styled as _, Subscription, Task,
-    TextAlign, TextRun, UnderlineStyle, Window, actions, canvas, div, fill, outline, point, px,
-    size,
+    App, AppContext as _, BorderStyle, Bounds, Context, Entity, EventEmitter, FocusHandle,
+    Focusable, Font, FontStyle, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
+    MouseButton, ParentElement as _, Pixels, Render, Role, SharedString, StrikethroughStyle,
+    Styled as _, Subscription, Task, TextAlign, TextRun, UnderlineStyle, Window, actions, canvas,
+    div, fill, outline, point, px, size,
 };
 use kg_core::{Cell, Color, Grid, Weight, Workspace, WorkspaceEvent};
-use kg_domain::{
-    EnvironmentProvider, Op, OpResult, TERMINAL_COLS, TERMINAL_ROWS, ThreadId, ThreadOp,
-};
+use kg_domain::{Op, OpResult, TERMINAL_COLS, TERMINAL_ROWS, ThreadId, ThreadOp};
 
 use crate::theme::terminal_color;
 use crate::ui_observe::UiObserveExt as _;
@@ -105,49 +101,6 @@ impl TerminalView {
 
     pub(crate) fn thread(&self) -> &ThreadId {
         &self.thread
-    }
-
-    // Where the thread runs, in the terminal's own words, and the full path for the tooltip.
-    fn environment_words(&self, cx: &App) -> Option<(String, String)> {
-        let workspace = Workspace::global(cx);
-        let workspace = workspace.read(cx);
-        let thread = workspace.thread(&self.thread)?;
-        let id = thread.read(cx).record().environment_id.as_ref()?;
-        let environment = workspace.environment(id)?;
-        let environment = environment.read(cx).record();
-        let kind = match environment.provider {
-            EnvironmentProvider::Project => "Project folder",
-            EnvironmentProvider::Worktree => "Worktree",
-            EnvironmentProvider::Personal => "Personal folder",
-        };
-        let name = environment.path.file_name()?.to_string_lossy().into_owned();
-        let mut words = vec![kind, name.as_str()];
-        // A worktree's folder is named after its branch, so the branch only adds words when it differs.
-        if let Some(branch) = environment.branch.as_deref()
-            && branch != name.as_str()
-        {
-            words.push(branch);
-        }
-        Some((words.join(" · "), environment.path.display().to_string()))
-    }
-
-    fn environment_row(&self, cx: &App) -> Option<AnyElement> {
-        let (words, path) = self.environment_words(cx)?;
-        Some(
-            h_flex()
-                .id("terminal-place")
-                .ui_observe_as(Facts::label("Folder", words.clone()))
-                .tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx))
-                .occlude()
-                .flex_none()
-                .min_w_0()
-                .px(px(space(SpaceStep::Lg, cx)))
-                .pb(px(space(SpaceStep::Sm, cx)))
-                .type_caption(cx)
-                .text_color(place_color(cx))
-                .child(div().min_w_0().text_ellipsis().child(words))
-                .into_any_element(),
-        )
     }
 
     pub(crate) fn set_font_size(&mut self, size: u8, cx: &mut Context<Self>) {
@@ -453,7 +406,6 @@ impl Render for TerminalView {
             .on_mouse_move(cx.listener(Self::mouse_move))
             .on_scroll(cx.listener(Self::scrolled))
             .child(self.screen(view, cx))
-            .children(self.environment_row(cx))
             .children(self.notice.as_ref().map(|notice| {
                 div()
                     .id("terminal-notice")
@@ -601,11 +553,6 @@ fn text_run(len: usize, style: Style, font: &Font, cx: &App) -> TextRun {
 
 pub(crate) fn draws_cursor(live: bool, has_cursor: bool) -> bool {
     live && has_cursor
-}
-
-// 65% keeps the caption at 4.5:1 on a light theme, whose terminal ground is the window.
-pub(crate) fn place_color(cx: &App) -> gpui_kit::Hsla {
-    terminal_color(Color::Foreground, cx).opacity(0.65)
 }
 
 fn paint(

@@ -1,6 +1,7 @@
 use crate::kagan::screen_read;
 use std::time::Duration;
 
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
     Action, AnyWindowHandle, AppContext as _, ClipboardItem, ElementId, Entity, NoAction,
     TestAppContext, px,
@@ -20,8 +21,7 @@ use crate::kagan::{
     ToggleCustomCommand, TogglePinned, ToggleRightSidebar, ToggleSidebar, UseProjectFolder,
     UseWorktreeFolder, chord_for, is_chord,
 };
-use crate::terminal::place_color;
-use crate::theme::{SpaceStep, space};
+use crate::theme::{Source, SpaceStep, ThemeState, space};
 
 use super::{
     bounds_of, click, committed_repo, contrast, grid_text, input, open, repo_thread, run_shell,
@@ -29,30 +29,30 @@ use super::{
 };
 
 #[gpui_kit::test]
-fn a_terminal_names_the_folder_it_runs_in(cx: &mut TestAppContext) {
+fn the_header_names_the_folder_a_terminal_runs_in(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     repo_thread(cx, window, data.path());
     assert_eq!(
-        value_of(cx, window, "terminal-place").as_deref(),
-        Some("Project folder · repo"),
-        "the page under the terminal names the folder it runs in"
+        value_of(cx, window, "thread-place").as_deref(),
+        Some("repo · project folder"),
+        "the page header names where the thread runs"
     );
 }
 
 #[gpui_kit::test]
-fn a_personal_terminal_names_the_personal_folder(cx: &mut TestAppContext) {
+fn the_header_names_the_personal_folder(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    let words = value_of(cx, window, "terminal-place").unwrap_or_default();
-    assert!(
-        words.starts_with("Personal folder · "),
-        "the page names the personal folder: {words:?}"
+    assert_eq!(
+        value_of(cx, window, "thread-place").as_deref(),
+        Some("Kagan project · personal folder"),
+        "the page header names the personal folder"
     );
 }
 
 #[gpui_kit::test]
-fn a_worktree_terminal_names_its_branch(cx: &mut TestAppContext) {
+fn a_worktree_names_its_branch_once(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_, project) = committed_repo(cx, data.path());
     let run = Run {
@@ -78,23 +78,32 @@ fn a_worktree_terminal_names_its_branch(cx: &mut TestAppContext) {
     cx.run_until_parked();
     click(cx, window, &format!("thread-{}", thread.id.0));
     assert_eq!(
-        value_of(cx, window, "terminal-place").as_deref(),
-        Some("Worktree · feat-check · feat/check"),
-        "a worktree's folder is named after its branch, so the caption adds that branch"
+        value_of(cx, window, "thread-place").as_deref(),
+        Some("repo · worktree feat/check"),
+        "a worktree's folder is named after its branch, so the branch is said once"
     );
 }
 
-// The caption stands on the terminal ground, which a theme without terminal colours takes from the
-// window, so it must clear AA there in both modes.
+// The place words sit in the page header, on the page's muted ink, in every built-in theme.
 #[gpui_kit::test]
-fn the_terminal_place_reads_on_every_theme(cx: &mut TestAppContext) {
+fn the_place_words_read_on_every_built_in_theme(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
-    for theme in ["fjord", "ember", "grey", "night"] {
+    let themes: Vec<String> = cx.update(|cx| {
+        ThemeState::global(cx)
+            .read(cx)
+            .catalog
+            .iter()
+            .filter(|entry| entry.source == Source::Builtin)
+            .map(|entry| entry.id.clone())
+            .collect()
+    });
+    assert!(!themes.is_empty(), "the theme catalog holds a built-in");
+    for theme in themes {
         for mode in [Appearance::Light, Appearance::Dark] {
             let set = cx.update(|cx| {
                 Workspace::dispatch(
                     Op::Theme(ThemeOp::Set {
-                        theme: theme.into(),
+                        theme: theme.clone(),
                         mode,
                     }),
                     cx,
@@ -103,32 +112,18 @@ fn the_terminal_place_reads_on_every_theme(cx: &mut TestAppContext) {
             cx.foreground_executor().block_test(set).unwrap();
             cx.run_until_parked();
             let (ink, ground) =
-                cx.update(|cx| (place_color(cx), crate::theme::terminal_ground(cx)));
-            let ratio = contrast(blend(ink, ground), ground);
+                cx.update(|cx| (cx.theme().muted_foreground, cx.theme().background));
+            let ratio = contrast(ink, ground);
             assert!(
                 ratio >= 4.5,
-                "{theme} {mode:?}: the place caption reads {ratio:.2}:1"
+                "{theme} {mode:?}: the place words read {ratio:.2}:1"
             );
         }
     }
 }
 
-fn blend(text: gpui_kit::Hsla, ground: gpui_kit::Hsla) -> gpui_kit::Hsla {
-    let text = text.to_rgb();
-    let ground = ground.to_rgb();
-    let alpha = text.a;
-    let channel = |over: f32, under: f32| (over * alpha + under * (1. - alpha)) * 255.;
-    gpui_kit::Rgba {
-        r: channel(text.r, ground.r).round() / 255.,
-        g: channel(text.g, ground.g).round() / 255.,
-        b: channel(text.b, ground.b).round() / 255.,
-        a: 1.,
-    }
-    .into()
-}
-
 #[gpui_kit::test]
-fn the_terminal_grid_is_inset_at_the_sides_and_the_bottom(cx: &mut TestAppContext) {
+fn the_terminal_grid_is_inset_on_every_side(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
@@ -146,12 +141,50 @@ fn the_terminal_grid_is_inset_at_the_sides_and_the_bottom(cx: &mut TestAppContex
         "the grid keeps the large step at both sides: {left} left, {right} right, {sides} wanted"
     );
     assert!(
-        (top - edges).abs() < 0.01,
-        "the grid keeps the small step above the text: {top} top, {edges} wanted"
+        (top - edges).abs() < 0.01 && (bottom - edges).abs() < 0.01,
+        "the grid keeps the small step above and below the text: {top} top, {bottom} bottom, {edges} wanted"
     );
+}
+
+#[gpui_kit::test]
+fn the_place_words_sit_outside_the_terminal_grid(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    repo_thread(cx, window, data.path());
     assert!(
-        bottom > top,
-        "the place row keeps the text off the bottom edge: {bottom} bottom, {top} top"
+        !bounds_of(cx, window, "thread-place").intersects(&bounds_of(cx, window, "terminal-grid")),
+        "the place words stay in the header, clear of every terminal cell"
+    );
+}
+
+#[gpui_kit::test]
+fn a_click_at_the_grids_top_right_reaches_the_terminal(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, "sidebar-search");
+    assert!(
+        !cx.update_window(window, |_, window, cx| {
+            screen_read::terminal_focused(kagan.read(cx), window, cx)
+        })
+        .unwrap(),
+        "the search box took the keyboard"
+    );
+    let grid = bounds_of(cx, window, "terminal-grid");
+    let corner = point(
+        grid.origin.x + grid.size.width - px(1.),
+        grid.origin.y + px(1.),
+    );
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::click_at(window, corner, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(
+        cx.update_window(window, |_, window, cx| {
+            screen_read::terminal_focused(kagan.read(cx), window, cx)
+        })
+        .unwrap(),
+        "a click at the grid's top right reaches the terminal"
     );
 }
 

@@ -15,6 +15,8 @@ use crate::design::{self, SpaceScale as _, TypeScale as _, radius, space};
 use crate::theme::SpaceStep;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+use kg_core::Workspace;
+use kg_domain::{EnvironmentProvider, Thread};
 
 impl Kagan {
     /// The header of the one lifted page, for the thread or chat it shows. A page draws its own.
@@ -37,6 +39,13 @@ impl Kagan {
             .as_ref()
             .and_then(|thread| self.sidebar.read(cx).project(&thread.project_id))
             .map(|project| project.name.clone());
+        let place = match (
+            project,
+            thread.as_ref().and_then(|thread| place_words(thread, cx)),
+        ) {
+            (Some(project), Some(words)) => Some(format!("{project} · {words}")),
+            (project, words) => project.or(words),
+        };
         let revealed = self.header_revealed(window, cx);
         let heading = h_flex()
             .id("thread-heading")
@@ -48,13 +57,16 @@ impl Kagan {
             .when_some(thread.as_ref(), |row, thread| {
                 row.child(div().min_w_0().child(self.title_line(thread, cx)))
             })
-            .when_some(project, |row, project| {
+            .when_some(place, |row, place| {
                 row.child(
                     div()
-                        .flex_none()
+                        .id("thread-place")
+                        .ui_observe_as(Facts::label("Place", place.clone()))
+                        .min_w_0()
+                        .text_ellipsis()
                         .type_caption(cx)
                         .text_color(cx.theme().muted_foreground)
-                        .child(project),
+                        .child(place),
                 )
             });
         let changed = self.changed_files(cx);
@@ -409,6 +421,27 @@ impl Kagan {
             .window_control_area(gpui_kit::WindowControlArea::Drag)
             .ui_container()
     }
+}
+
+// A worktree's folder is named after its branch, so the branch is said once.
+fn place_words(thread: &Thread, cx: &App) -> Option<String> {
+    let workspace = Workspace::global(cx);
+    let workspace = workspace.read(cx);
+    let environment = workspace.environment(thread.environment_id.as_ref()?)?;
+    let environment = environment.read(cx).record();
+    Some(match environment.provider {
+        EnvironmentProvider::Worktree => {
+            let branch = environment.branch.clone().or_else(|| {
+                environment
+                    .path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+            })?;
+            format!("worktree {branch}")
+        }
+        EnvironmentProvider::Project => "project folder".to_owned(),
+        EnvironmentProvider::Personal => "personal folder".to_owned(),
+    })
 }
 
 /// The lifted page: `bg` over the sky, the one radius, a hairline edge, and the work alone.
