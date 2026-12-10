@@ -1273,25 +1273,6 @@ fn the_program_pick_is_a_tab_stop_that_enter_opens(cx: &mut TestAppContext) {
     );
 }
 
-// Every program kagan knows, so the program menu cannot show them all at once.
-#[cfg(unix)]
-fn install_every_program(cx: &mut TestAppContext, data: &std::path::Path) {
-    use std::os::unix::fs::PermissionsExt as _;
-    let bin = data.join("programs");
-    std::fs::create_dir_all(&bin).unwrap();
-    for (name, _) in KNOWN_PROGRAMS {
-        let path = bin.join(name);
-        std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let shell = bin.join("claude");
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |workspace, _| {
-            workspace.use_program_environment(&bin, &shell);
-        });
-    });
-}
-
 // C79: the program menu keeps Custom command… above the fold, even when the installed programs
 // alone fill it.
 #[cfg(unix)]
@@ -1299,7 +1280,14 @@ fn install_every_program(cx: &mut TestAppContext, data: &std::path::Path) {
 fn the_program_menu_keeps_custom_command_above_the_fold(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     cx.run_until_parked();
-    install_every_program(cx, data.path());
+    crate::tests::app::picker::fixture_programs(
+        cx,
+        data.path(),
+        &KNOWN_PROGRAMS
+            .iter()
+            .map(|(name, _)| *name)
+            .collect::<Vec<_>>(),
+    );
     open_page(cx, Some(ProjectId("prj_kagan".into())));
     wait_until(cx, |cx| {
         value_of(cx, window, "automation-program").as_deref() == Some("claude")
@@ -1323,7 +1311,14 @@ fn the_program_menu_keeps_custom_command_above_the_fold_under_a_checked_program_
 ) {
     let (_kagan, window, data) = open(cx);
     cx.run_until_parked();
-    install_every_program(cx, data.path());
+    crate::tests::app::picker::fixture_programs(
+        cx,
+        data.path(),
+        &KNOWN_PROGRAMS
+            .iter()
+            .map(|(name, _)| *name)
+            .collect::<Vec<_>>(),
+    );
     let project = ProjectId("prj_kagan".into());
     cx.update(|cx| Workspace::dispatch(add_once(&project, "Gemini", "gemini", 60), cx))
         .detach();

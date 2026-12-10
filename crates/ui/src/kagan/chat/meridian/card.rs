@@ -1,6 +1,6 @@
 //! The ledger's card: one box, for its own paint and for the pointer's hit test.
 
-use gpui_kit::App;
+use gpui_kit::{App, Bounds, Pixels, Point, px};
 
 use super::{ChatView, visible};
 use crate::design::{self, SpaceStep, fixed, space};
@@ -15,6 +15,19 @@ pub(super) struct Card {
     pub(super) top: f32,
     pub(super) height: f32,
     pub(super) list: f32,
+}
+
+impl Card {
+    // Whether the pointer is on the card, as that card was drawn in `bounds`.
+    pub(super) fn holds(&self, position: Point<Pixels>, bounds: Bounds<Pixels>) -> bool {
+        let right = bounds.right();
+        let left = right - px(self.right + self.width);
+        let top = bounds.origin.y + px(self.top);
+        position.x >= left
+            && position.x <= right - px(self.right)
+            && position.y >= top
+            && position.y <= top + px(self.height)
+    }
 }
 
 // The card's own chrome: its two insets, the filter field, and the gap under it.

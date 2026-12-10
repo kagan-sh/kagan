@@ -380,13 +380,7 @@ impl ChatView {
             }
         }
         let card = card_box(self, bounds.size.height.as_f32(), cx);
-        let card_left = right - px(card.right + card.width);
-        let card_top = bounds.origin.y + px(card.top);
-        let on_card = self.meridian.open.is_some()
-            && position.x >= card_left
-            && position.x <= right - px(card.right)
-            && position.y >= card_top
-            && position.y <= card_top + px(card.height);
+        let on_card = self.meridian.open.is_some() && card.holds(position, bounds);
         // The reserved gap between the band and the card stays hot, so crossing it is no flicker.
         let on_gap = self.meridian.open.is_some()
             && position.x < band_left
@@ -497,14 +491,7 @@ fn over_ledger(chat: &ChatView, position: Point<Pixels>, bounds: Bounds<Pixels>,
     if on_rail(position, bounds) {
         return true;
     }
-    let right = bounds.right();
-    let card = card_box(chat, bounds.size.height.as_f32(), cx);
-    let card_left = right - px(card.right + card.width);
-    let card_top = bounds.origin.y + px(card.top);
-    position.x >= card_left
-        && position.x <= right - px(card.right)
-        && position.y >= card_top
-        && position.y <= card_top + px(card.height)
+    card_box(chat, bounds.size.height.as_f32(), cx).holds(position, bounds)
 }
 
 // The person's messages at their row's share of the transcript, merged where the marks would
