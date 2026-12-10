@@ -113,7 +113,13 @@ impl Kagan {
     ) -> Option<AnyElement> {
         let layer = match self.drawer_placement(cx) {
             None => return None,
-            Some(Placement::Beside) => self.drawer_column(super::RIGHT_OVERLAY, window, cx),
+            Some(Placement::Beside) => div()
+                .id("right-beside-column")
+                .ui_container()
+                .flex_none()
+                .w(px(right::WIDTH + PAGE_INSET))
+                .child(self.drawer_column(super::RIGHT_OVERLAY, window, cx))
+                .into_any_element(),
             Some(Placement::Over) => {
                 let left = if self.panes.left {
                     f32::from(self.layout.left_width)

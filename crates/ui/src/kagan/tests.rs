@@ -61,8 +61,14 @@ impl Kagan {
         self.prefs.read(cx).agent_integration
     }
 
-    pub(crate) fn right_width_now(&self, _cx: &App) -> f32 {
-        if self.right_drawn() { right::WIDTH } else { 0. }
+    pub(crate) fn right_width_now(&self, cx: &App) -> f32 {
+        if self.panes.right {
+            self.drawer_width(cx)
+        } else if self.right_drawn() {
+            right::WIDTH
+        } else {
+            0.
+        }
     }
 
     pub(crate) fn resize_left(&self, width: gpui_kit::Pixels, window: &mut Window, cx: &mut App) {

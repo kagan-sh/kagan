@@ -476,7 +476,7 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
         // no session option for its multi-agent tools, so it keeps the MCP server's note (303).
         note: (record.link == Link::Acp && matches!(known, Known::Claude)).then_some(note),
         // A chat's launch command is fixed, so the skills folder a terminal `claude` line names
-        // with `--plugin-dir` rides in the session's options (decision D-ux-skills).
+        // with `--plugin-dir` rides in the session's options (decision 446).
         plugin: (record.link == Link::Acp && matches!(known, Known::Claude))
             .then(|| files::plugin_dir(&agent, &skills_root).to_path_buf()),
     })

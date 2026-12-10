@@ -662,6 +662,135 @@ fn the_drawer_is_280_wide_at_once(cx: &mut TestAppContext) {
     assert!((shown - 280.).abs() < 1., "shown {shown}");
 }
 
+// The drawer's left edge is a seam the person drags, as the left list's edge is: a drag left
+// widens the drawer by what the pointer moved, and a drag right narrows it again.
+#[gpui_kit::test]
+fn a_dragged_drawer_seam_widens_and_narrows_the_drawer(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    assert!((width_of(cx, window, "right-sidebar") - 280.).abs() < 1.);
+
+    let seam = right_seam(cx, window);
+
+    drag_seam(cx, window, seam, -120.);
+    assert!((width_of(cx, window, "right-sidebar") - 400.).abs() < 1.);
+    assert!((saved(cx, "main.right-width").as_f64().unwrap() - 400.).abs() < 1.);
+
+    let seam = right_seam(cx, window);
+
+    drag_seam(cx, window, seam, 120.);
+    assert!((width_of(cx, window, "right-sidebar") - 280.).abs() < 1.);
+    assert!((saved(cx, "main.right-width").as_f64().unwrap() - 280.).abs() < 1.);
+}
+
+// A drag wider than the page allows stops where the page keeps its 480-point minimum.
+#[gpui_kit::test]
+fn a_dragged_drawer_stops_where_the_page_reaches_its_minimum(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+
+    let seam = right_seam(cx, window);
+
+    drag_seam(cx, window, seam, -2000.);
+    // 1400 less the list's 256, the centre panel's 498 (the 480 work column and its 18 points of
+    // page edge) and the drawer's 8-point sky leaves the drawer 638.
+    assert!((width_of(cx, window, "right-sidebar") - 638.).abs() < 1.);
+    assert!(width_of(cx, window, "center") >= 480. - 0.5);
+}
+
+// A window too narrow for the dragged width draws the drawer narrower, and the width the person
+// chose comes back when the window grows again.
+#[gpui_kit::test]
+fn a_drawer_the_window_narrows_keeps_its_dragged_width(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    let seam = right_seam(cx, window);
+    drag_seam(cx, window, seam, -120.);
+
+    // 1100 less the list's 256 and the page's 506 leaves the drawer 338.
+    cx.simulate_window_resize(window, size(px(1100.), px(900.)));
+    cx.run_until_parked();
+    assert!((width_of(cx, window, "right-sidebar") - 338.).abs() < 1.);
+    assert!((saved(cx, "main.right-width").as_f64().unwrap() - 400.).abs() < 1.);
+
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    assert!((width_of(cx, window, "right-sidebar") - 400.).abs() < 1.);
+}
+
+// A press on the seam that does not move keeps the width the person chose, though the room draws
+// the drawer narrower.
+#[gpui_kit::test]
+fn a_press_on_the_seam_keeps_the_saved_width(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    let seam = right_seam(cx, window);
+    drag_seam(cx, window, seam, -120.);
+    cx.simulate_window_resize(window, size(px(1100.), px(900.)));
+    cx.run_until_parked();
+    assert!((width_of(cx, window, "right-sidebar") - 338.).abs() < 1.);
+
+    let seam = right_seam(cx, window);
+    drag_seam(cx, window, seam, -40.);
+    assert!((width_of(cx, window, "right-sidebar") - 338.).abs() < 1.);
+    assert!((saved(cx, "main.right-width").as_f64().unwrap() - 400.).abs() < 1.);
+}
+
+// Full screen is a view state: turning it on and off keeps the drawer's saved width.
+#[gpui_kit::test]
+fn full_screen_keeps_the_saved_drawer_width(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    let seam = right_seam(cx, window);
+    drag_seam(cx, window, seam, -120.);
+    let saved_before = saved(cx, "main.right-width");
+
+    click(cx, window, "right-full");
+    click(cx, window, "right-full");
+    cx.run_until_parked();
+    assert_eq!(saved(cx, "main.right-width"), saved_before);
+    assert!((width_of(cx, window, "right-sidebar") - 400.).abs() < 1.);
+}
+
+// The drawer's width is the person's: a saved width is shown when the drawer is first drawn.
+#[gpui_kit::test]
+fn a_saved_drawer_width_is_shown_at_once(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    set_preference(cx, "main.right-width", json!(392.));
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "right-sidebar"));
+    assert!((width_of(cx, window, "right-sidebar") - 392.).abs() < 1.);
+}
+
+fn right_seam(cx: &mut TestAppContext, window: AnyWindowHandle) -> f32 {
+    let (x, _) = span(cx, window, "right-sidebar").expect("right-sidebar");
+    x
+}
+
 #[gpui_kit::test]
 fn a_saved_left_width_is_shown_at_once(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);

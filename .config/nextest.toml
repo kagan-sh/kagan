@@ -1,7 +1,7 @@
 experimental = ["wrapper-scripts"]
 
 # Every test on macOS and Linux runs through scripts/test-seal.sh, so a Mac run
-# sees what a CI runner sees (decision D-escapes).
+# sees what a CI runner sees (decision 449).
 [scripts.wrapper.seal]
 command = { command-line = "scripts/test-seal.sh", relative-to = "workspace-root" }
 

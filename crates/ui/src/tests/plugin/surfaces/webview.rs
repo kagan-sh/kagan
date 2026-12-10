@@ -13,8 +13,8 @@ use super::{
 #[cfg(target_os = "macos")]
 use super::{close_surface, run};
 use crate::tests::kagan::{
-    click, focused_of, label, open_panel_menu, open_with_plugins_then, present, selected_of, shows,
-    shows_within, wait_until,
+    bounds_of, click, focused_of, label, open_panel_menu, open_with_plugins_then, present,
+    selected_of, shows, shows_within, wait_until,
 };
 
 const ALPHA: &str = "dev.test.alpha";
@@ -314,6 +314,22 @@ fn a_web_panel_is_labeled_for_kg_ui(cx: &mut TestAppContext) {
     let center = web_panel_id(WEB_PANEL, "stage");
     wait_until(cx, |cx| shows(cx, window, &center));
     assert_eq!(label(cx, window, &center), "Web panel");
+}
+
+// The page is native, so it starts 8 points inside the drawer and its seam never sits under it.
+#[gpui_kit::test]
+fn a_web_panel_in_the_drawer_starts_clear_of_its_seam(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_web_panel);
+    wide(cx, window);
+    open_surface(cx, WEB_PANEL, "board").unwrap();
+    let page = web_panel_id(WEB_PANEL, "board");
+    wait_until(cx, |cx| shows(cx, window, &page));
+    let edge = f32::from(bounds_of(cx, window, "right-sidebar").origin.x);
+    let inset = f32::from(bounds_of(cx, window, &page).origin.x) - edge;
+    assert!(
+        inset >= 8. - 0.5,
+        "the page starts {inset} inside the drawer"
+    );
 }
 
 #[gpui_kit::test]
