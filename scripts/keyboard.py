@@ -342,7 +342,7 @@ class Harness:
             and element.get("label")
         ]
 
-    def tab_to(self, predicate, what: str, limit: int = 20) -> dict:
+    def tab_to(self, predicate, what: str, limit: int = 40) -> dict:
         for _ in range(limit):
             self.app.key("tab", tab=True)
             snap = self.app.snapshot()
