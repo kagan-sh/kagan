@@ -227,6 +227,7 @@ pub(super) fn switch(
                 .track_focus(focus)
                 .tab_index(0)
                 .tab_stop(shown)
+                .focus_visible(|line| line.border_1().border_color(cx.theme().ring))
                 .cursor_pointer()
                 .ui_report_as(Facts {
                     role: Role::Switch,

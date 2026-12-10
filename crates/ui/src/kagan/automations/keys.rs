@@ -109,7 +109,7 @@ impl Page {
         let Some(id) = self.focused_id(window, cx) else {
             return;
         };
-        let Some(field) = bounds(window, id) else {
+        let Some(field) = bounds(window, &id) else {
             return;
         };
         let viewport = self.scroll.bounds();
@@ -129,10 +129,24 @@ impl Page {
     }
 
     // The id the page draws the focused control under, so Tab can scroll it into view.
-    pub(super) fn focused_id(&self, window: &Window, cx: &gpui_kit::App) -> Option<&'static str> {
+    pub(super) fn focused_id(&self, window: &Window, cx: &gpui_kit::App) -> Option<String> {
         let focus = window.focused(cx)?;
         if self.close_focus.contains(&focus, window) {
-            return Some("automations-close");
+            return Some("automations-close".to_owned());
+        }
+        if let Some(row) = self.focuses.iter().find(|row| {
+            [&row.row, &row.switch, &row.menu]
+                .into_iter()
+                .any(|handle| *handle == focus)
+        }) {
+            let at = if row.row == focus {
+                "automation"
+            } else if row.switch == focus {
+                "automation-pause"
+            } else {
+                "automation-menu"
+            };
+            return Some(format!("{at}-{}", row.id));
         }
         let open = self.open.as_ref()?;
         let fields = [
@@ -156,6 +170,6 @@ impl Page {
         fields
             .into_iter()
             .find(|(_, handle)| *handle == focus || handle.contains(&focus, window))
-            .map(|(id, _)| id)
+            .map(|(id, _)| id.to_owned())
     }
 }

@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{AppContext as _, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{
@@ -9,7 +10,7 @@ use kg_domain::{
 
 use crate::tests::kagan::{
     bounds_of, chord, click, focused_name, focused_of, hover_to, label, open, present, press,
-    release, run_shell, thread_record, value_of, visible_of, wait_until,
+    release, ringed_with, run_shell, thread_record, value_of, visible_of, wait_until,
 };
 
 fn program() -> &'static str {
@@ -1528,5 +1529,79 @@ fn tab_on_an_open_automation_reaches_its_switch_and_menu(cx: &mut TestAppContext
     assert_eq!(
         walked, stops,
         "Shift+Tab walks the open page's header controls from its title back to the crumb"
+    );
+}
+
+// The person's rule: focus is visible. The switch is a stop of the page's ring, so the frame that
+// holds the keyboard draws the ring, the way the row's `…` beside it does.
+#[gpui_kit::test]
+fn a_focused_switch_draws_the_ring(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    let switch = format!("automation-pause-{id}");
+    let ring = cx.update(|cx| cx.theme().ring);
+    redraw(cx, window);
+    assert!(
+        !ringed_with(cx, window, &switch, ring),
+        "the switch draws no box before the keyboard reaches it"
+    );
+    // Close, New automation and the row come first, so the switch is the fourth Tab.
+    for _ in 0..3 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    redraw(cx, window);
+    assert_eq!(
+        focused_of(cx, window, &switch),
+        Some(true),
+        "the keyboard is on the switch"
+    );
+    assert!(
+        ringed_with(cx, window, &switch, ring),
+        "the focused switch draws the ring"
+    );
+}
+
+// C31: one Shift+Tab from Close lands on the last row's `…` below the fold, and the page scrolls
+// the control the keyboard reached fully into view.
+#[gpui_kit::test]
+fn shift_tab_from_close_brings_the_last_row_into_view(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(1120.), gpui_kit::px(720.)),
+    );
+    cx.run_until_parked();
+    for index in 0..12 {
+        cx.update(|cx| {
+            Workspace::dispatch(
+                add(&ProjectId("prj_kagan".into()), &format!("Run {index}"), 60),
+                cx,
+            )
+        })
+        .detach();
+    }
+    cx.run_until_parked();
+    open_page(cx, None);
+    let last = rows(cx).last().expect("twelve rows").id.clone();
+    cx.simulate_keystrokes(window, "shift-tab");
+    cx.run_until_parked();
+    redraw(cx, window);
+    let menu = format!("automation-menu-{last}");
+    assert_eq!(
+        focused_of(cx, window, &menu),
+        Some(true),
+        "Shift+Tab from Close reaches the last automation's menu"
+    );
+    let field = bounds_of(cx, window, &menu);
+    let viewport = bounds_of(cx, window, "automations-scroll");
+    assert!(
+        field.top() >= viewport.top() && field.bottom() <= viewport.bottom(),
+        "the control the keyboard landed on is fully in view: {field:?} in {viewport:?}"
     );
 }
