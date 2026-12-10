@@ -34,6 +34,7 @@ use crate::ui_registry::Facts;
 pub(crate) const CONTEXT: &str = "SavedPrompts";
 const UNEXPECTED: &str = "Saved prompts gave an unexpected answer.";
 const NO_THREAD: &str = "No thread is shown.";
+const DUPLICATE: &str = "A saved prompt with this title already exists.";
 
 #[derive(Clone)]
 pub(super) struct Draft {
@@ -91,7 +92,8 @@ impl Kagan {
         if let Some(list) = self.commands.as_mut()
             && list.menu.take().is_some()
         {
-            list.state.update(cx, |state, cx| state.focus(window, cx));
+            let field = list.query.read(cx).focus_handle(cx);
+            window.focus(&field, cx);
             cx.notify();
             return;
         }
@@ -205,7 +207,8 @@ impl Kagan {
         list.draft = None;
         list.failed = None;
         list.menu = None;
-        list.state.update(cx, |state, cx| state.focus(window, cx));
+        let field = list.query.read(cx).focus_handle(cx);
+        window.focus(&field, cx);
         cx.notify();
     }
 
@@ -213,13 +216,18 @@ impl Kagan {
         let Some(draft) = self.commands.as_ref().and_then(|list| list.draft.clone()) else {
             return;
         };
-        let title = draft.title.read(cx).value().to_string();
-        let body = draft.body.read(cx).value().to_string();
         // Save is off and the footer says what it still needs, so nothing is sent for a draft
         // the store would refuse.
-        if waiting_on(&title, &body).is_some() {
+        if self
+            .commands
+            .as_ref()
+            .is_some_and(|list| list.draft_waiting(&draft, cx).is_some())
+        {
             return;
         }
+        let title = draft.title.read(cx).value().to_string();
+        let body = draft.body.read(cx).value().to_string();
+        let adding = draft.editing.is_none();
         let op = match draft.editing {
             Some(id) => SavedPromptOp::Edit { id, title, body },
             None => SavedPromptOp::Add {
@@ -239,10 +247,15 @@ impl Kagan {
                     Ok(OpResult::SavedPrompt(_)) => {
                         list.draft = None;
                         list.failed = None;
-                        let query = list.state.read(cx).query(cx).to_string();
+                        let query = list.query.read(cx).value().to_string();
                         this.search_saved(&query, window, cx);
                     }
                     Ok(_) => list.failed = Some(UNEXPECTED.into()),
+                    // The only refusal left after the form's own checks is a title another window
+                    // took first, so it comes back in the form's words and not the store's.
+                    Err(OpError::Invalid(_)) if adding => {
+                        list.failed = Some(DUPLICATE.into());
+                    }
                     Err(error) => list.failed = Some(error.to_string().into()),
                 }
                 cx.notify();
@@ -278,7 +291,7 @@ impl Kagan {
         let query = self
             .commands
             .as_ref()
-            .map_or_default(|list| list.state.read(cx).query(cx).to_string());
+            .map_or_default(|list| list.query.read(cx).value().to_string());
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             _ = this.update_in(cx, |this, window, cx| {
@@ -434,13 +447,8 @@ pub(super) fn view(
     let new_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-new-focus");
     let menu_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-menu-focus");
     let selected = list.state.read(cx).selected_index().map(|index| index.row);
-    Content::List(Box::new(prompt_list(
-        list,
-        this,
-        selected,
-        &new_focus,
-        &menu_focus,
-    )))
+    let (command, page) = prompt_list(list, this, selected, &new_focus, &menu_focus);
+    Content::List(Box::new(command), page)
 }
 
 fn menu_for(list: &CommandList, id: &SavedPromptId) -> Option<Entity<PopupMenu>> {
@@ -456,31 +464,32 @@ fn prompt_list(
     selected: Option<usize>,
     new_focus: &FocusHandle,
     menu_focus: &FocusHandle,
-) -> Command {
+) -> (Command, usize) {
     let new_focus = new_focus.clone();
     let menu_focus = menu_focus.clone();
     let prompts = Rc::new(list.prompts.clone());
     let opened = prompts.clone();
     let sending = this.clone();
-    let searched = this.clone();
     let adding = this.clone();
     let empty = list
         .failed
         .clone()
         .unwrap_or_else(|| "No saved prompts.".into());
     let notice = list.failed.clone();
-    let count = f32::from(u16::try_from(list.prompts.len()).unwrap_or(u16::MAX));
-    let fade = if count * design::ROW_TWO_LINE > super::HEIGHT {
+    let query = list.query.clone();
+    let count = list.prompts.len();
+    let faded = f32::from(u16::try_from(count).unwrap_or(u16::MAX)) * design::ROW_TWO_LINE;
+    let fade = if faded > super::HEIGHT {
         design::overlay::Fade::Cut
     } else {
         design::overlay::Fade::None
     };
+    let page = super::page_rows(std::iter::repeat_n(design::ROW_TWO_LINE, count));
     let mut command = Command::new(&list.state)
-        .filterable(false)
+        .searchable(false)
         .bordered(false)
         .max_h(px(super::HEIGHT))
-        .placeholder("Search saved prompts")
-        .header(move |_, _, cx| {
+        .header(move |_, window, cx| {
             let adding = adding.clone();
             let new_focus = new_focus.clone();
             v_flex()
@@ -497,6 +506,17 @@ fn prompt_list(
                         .child(new_button(adding, &new_focus)),
                 )
                 .children(notice_line(notice.clone(), cx))
+                .child(
+                    div()
+                        .pb(px(space(SpaceStep::Sm, cx)))
+                        .child(design::search_field(
+                            "command-search",
+                            Mode::Saved.search_name(),
+                            &query,
+                            window,
+                            cx,
+                        )),
+                )
         })
         .empty(move |_, _, cx| {
             div()
@@ -506,9 +526,6 @@ fn prompt_list(
                 .p(px(space(SpaceStep::Sm, cx)))
                 .text_color(cx.theme().muted_foreground)
                 .child(empty.clone())
-        })
-        .on_query(move |query, window, cx| {
-            _ = searched.update(cx, |this, cx| this.search_saved(query, window, cx));
         })
         .on_confirm(move |index: IndexPath, window, cx| {
             let Some(prompt) = opened.get(index.row).cloned() else {
@@ -527,7 +544,7 @@ fn prompt_list(
         })
         .collect();
     command = command.group(CommandGroup::new().items(items));
-    command
+    (command, page)
 }
 
 fn new_button(owner: WeakEntity<Kagan>, focus: &FocusHandle) -> AnyElement {
@@ -702,7 +719,7 @@ fn draft_view(
     let notice = notice_line(list.failed.clone(), cx);
     let gap = px(space(SpaceStep::Sm, cx));
     let body_text = body.read(cx).value().to_string();
-    let waiting = waiting_on(&title.read(cx).value(), &body_text);
+    let waiting = list.draft_waiting(draft, cx);
     let title_focus = title.read(cx).focus_handle(cx);
     let body_focus = body.read(cx).focus_handle(cx);
     let title_field = design::Field::new("saved-prompt-title")
@@ -796,8 +813,17 @@ fn draft_header(
 }
 
 // What the draft still waits on before Save can send it, in the words the footer shows. It covers
-// every refusal the store can give for these two fields, so the form never shows one as it is.
-fn waiting_on(title: &str, body: &str) -> Option<String> {
+// every refusal the form's two fields can meet, including a title the list already holds, so the
+// store answers only for a title another window takes between this render and Save.
+impl CommandList {
+    pub(super) fn draft_waiting(&self, draft: &Draft, cx: &App) -> Option<String> {
+        let title = draft.title.read(cx).value();
+        let body = draft.body.read(cx).value();
+        waiting_on(&title, &body, &self.prompts, draft.editing.is_some())
+    }
+}
+
+fn waiting_on(title: &str, body: &str, prompts: &[SavedPrompt], editing: bool) -> Option<String> {
     let title = title.trim();
     if title.is_empty() {
         return Some("A saved prompt needs a title.".to_owned());
@@ -818,6 +844,14 @@ fn waiting_on(title: &str, body: &str) -> Option<String> {
             "A saved prompt's text is at most {} MiB.",
             TEXT_MAX >> 20
         ));
+    }
+    // The store keeps one prompt per title, ignoring case. An edit keeps its own title.
+    if !editing
+        && prompts
+            .iter()
+            .any(|prompt| prompt.title.trim().eq_ignore_ascii_case(title))
+    {
+        return Some(DUPLICATE.to_owned());
     }
     None
 }
@@ -881,7 +915,7 @@ fn draft_footer(
                         .label("Save")
                         .disabled(missing)
                         .track_focus(&save_focus)
-                        .tab_stop(true)
+                        .tab_stop(!missing)
                         .on_click(move |_, window, cx| {
                             _ = saving.update(cx, |this, cx| this.save_draft(window, cx));
                         }),

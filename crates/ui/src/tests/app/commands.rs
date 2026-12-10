@@ -5,8 +5,10 @@ use std::rc::Rc;
 
 #[cfg(unix)]
 use crate::kagan::commands::found as commands_found;
+use crate::kagan::commands::search as commands_search;
 use crate::kagan::commands::state as commands_state;
 use crate::kagan::{Kagan, screen_read};
+use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, px, size};
 use kg_core::Workspace;
@@ -17,8 +19,8 @@ use kg_domain::{KeyPlatform, KeymapOp, Op, OpResult, WindowOp};
 use kg_domain::{Plugin, PluginId, ThreadId, ThreadOp};
 
 use crate::tests::kagan::{
-    chord, click, install_navigator, label, open, open_with_plugins_then, press_key, shows,
-    value_of, wait_until,
+    chord, click, focused_name, install_navigator, label, open, open_with_plugins_then, press_key,
+    shows, value_of, wait_until,
 };
 #[cfg(unix)]
 use crate::tests::kagan::{grid_text, plugin_log, press, release, run_shell, shown, thread_record};
@@ -201,10 +203,14 @@ fn dispatch(cx: &mut TestAppContext, op: Op) -> OpResult {
 
 fn query(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>, text: &str) {
     let state = cx
-        .update(|cx| commands_state(kagan.read(cx)))
+        .update(|cx| commands_search(kagan.read(cx)))
         .expect("the command list is open");
     cx.update_window(window, |_, window, cx| {
-        state.update(cx, |state, cx| state.set_query(text, window, cx));
+        // A test types into the layer's field the way the person does: the value and the change.
+        state.update(cx, |state, cx| {
+            state.set_value(text, window, cx);
+            cx.emit(InputEvent::Change);
+        });
     })
     .unwrap();
     cx.run_until_parked();
@@ -278,6 +284,35 @@ fn the_command_list_filters_runs_a_command_and_closes(cx: &mut TestAppContext) {
         cx.update(|cx| screen_read::start_project(kagan.read(cx)))
             .is_some()
     );
+}
+
+// The layer draws its own search field, so the field that takes the typing is the one that shows
+// the focus ring and the snapshot reports.
+#[gpui_kit::test]
+fn the_layer_shows_and_reports_the_focus_its_search_field_has(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.simulate_keystrokes(window, &chord("OpenCommandList"));
+    cx.run_until_parked();
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("command-search"),
+        "the list opens on its own field, and the field reports the focus"
+    );
+    press_key(cx, window, "tab");
+    cx.run_until_parked();
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("command-search"),
+        "Tab keeps the field in the card's ring"
+    );
+    // Typing reaches the field, and the rows filter by it.
+    cx.simulate_input(window, "shortcut sheet");
+    cx.run_until_parked();
+    assert!(shows(cx, window, "command-ShortcutSheet"));
+    assert!(!shows(cx, window, "command-NewThread"));
+    press_key(cx, window, "enter");
+    cx.run_until_parked();
+    assert!(shows(cx, window, "shortcut-sheet"), "Enter ran the row");
 }
 
 #[gpui_kit::test]
@@ -729,8 +764,8 @@ fn a_page_key_moves_the_shortcut_sheet_a_page_and_scrolls_it(cx: &mut TestAppCon
     cx.run_until_parked();
     assert_eq!(
         selected(cx),
-        Some(9),
-        "a page of ten rows lands on the tenth"
+        Some(13),
+        "a page is the fourteen rows the card shows"
     );
     // A second page passes what the first showed, so the list scrolled rather than standing still.
     press_key(cx, window, "pagedown");
@@ -741,7 +776,7 @@ fn a_page_key_moves_the_shortcut_sheet_a_page_and_scrolls_it(cx: &mut TestAppCon
     );
     press_key(cx, window, "pageup");
     cx.run_until_parked();
-    assert_eq!(selected(cx), Some(9), "PageUp pages back");
+    assert_eq!(selected(cx), Some(13), "PageUp pages back");
     // An empty list has no row to page, and says so.
     query(cx, window, &kagan, "no key is spelled like this");
     press_key(cx, window, "pagedown");

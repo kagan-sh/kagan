@@ -31,6 +31,7 @@ TASKS = [
     "new-thread",
     "threads",
     "search",
+    "command-list",
     "settings",
     "changes-review",
     "terminal",
@@ -40,7 +41,6 @@ TASKS = [
     "archive-restore",
 ]
 PROBES = {
-    "command-list": "probe_command_list",
     "terminal-tabs": "probe_terminal_tabs",
 }
 NOT_RUN = {
@@ -660,16 +660,22 @@ class Harness:
         self.app.key("escape")
         self.app.wait(lambda snap: snap.one("right-sidebar") is None, "the drawer to close")
 
-    def probe_command_list(self) -> None:
+    def command_list(self) -> None:
+        # The layer's own field takes the keyboard and reports it; Tab keeps it in the ring, and
+        # typing filters the rows and Enter runs the one on screen.
         self.app.key("cmd-shift-p")
         self.app.wait(lambda snap: snap.one("command-list") is not None, "the command list")
-        try:
-            self.app.key("tab", tab=True)
-        except TaskFailed as reason:
-            self.app.key("escape")
-            raise GapOpen(f"the command list still reports no focus ({reason})") from None
+        self.focus("command-search", "the command list's search field")
+        self.app.key("tab", tab=True)
+        self.focus("command-search", "the search field after Tab")
+        self.app.type("shortcut sheet")
+        self.app.wait(
+            lambda snap: snap.one("command-ShortcutSheet") is not None, "the filtered row"
+        )
+        self.app.key("enter")
+        self.app.wait(lambda snap: snap.one("shortcut-sheet") is not None, "the sheet it ran")
         self.app.key("escape")
-        raise TaskFailed("the command list takes a Tab now; write its task")
+        self.app.wait(lambda snap: snap.one("shortcut-sheet") is None, "the sheet to close")
 
     def probe_terminal_tabs(self) -> None:
         self.select("Add request tracing")

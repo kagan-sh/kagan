@@ -62,9 +62,6 @@ pub(crate) const ROW_ONE_LINE: f32 = 28.;
 pub(crate) const ROW_TWO_LINE: f32 = 44.;
 /// The powers an approval card lists before it counts the rest.
 pub(crate) const POWERS: usize = 5;
-/// A page of a layer's rows, for `PageUp` and `PageDown`: its list holds nine two-line rows, and
-/// a page of ten one-line rows keeps the row the person left on screen.
-pub(crate) const PAGE_ROWS: usize = 10;
 
 /// How much of a toast's message is drawn before its word-boundary cut: 320 points less its
 /// insets and close control hold about this many bytes of body text, which is what `chat::cut`
