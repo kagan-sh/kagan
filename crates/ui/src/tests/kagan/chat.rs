@@ -9143,6 +9143,23 @@ fn a_focused_message_shows_its_chip_beside_the_prose(cx: &mut TestAppContext) {
     );
 }
 
+// The chip hides itself as soon as the message loses the keyboard, so its Copy takes no Tab stop:
+// one Tab goes on to the next drawn control.
+#[gpui_kit::test]
+fn tab_from_a_message_lands_on_the_next_drawn_stop(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) =
+        show_chat_with(cx, vec![message("m1", "One."), message("m2", "Two.")]);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    focus_message(cx, window, 1);
+    wait_until(cx, |cx| shows(cx, window, "chat-copy-1"));
+    press_key(cx, window, "tab");
+    // On the code before this fix the chip's Copy took the keyboard and nothing drew it, so no
+    // element reports the focused handle and `focused_name` stays on the message that contains it.
+    wait_until(cx, |cx| {
+        focused_name(cx, window).as_deref() == Some("chat-message-2")
+    });
+}
+
 // Without a margin the chip overlays the words' end on the message's own fill, and takes no
 // height: focusing it moves nothing.
 #[gpui_kit::test]

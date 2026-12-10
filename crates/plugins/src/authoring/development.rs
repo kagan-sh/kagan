@@ -10,11 +10,16 @@ use tree_sitter::Node;
 use super::script::shown;
 use crate::{Result, discover};
 
-fn name_too_long(error: std::io::Error) -> OpError {
-    if error.kind() == std::io::ErrorKind::InvalidFilename {
-        OpError::Invalid("the plugin name is too long".into())
-    } else {
-        error.into()
+fn folder_error(path: &Path, error: std::io::Error) -> OpError {
+    match error.kind() {
+        std::io::ErrorKind::InvalidFilename => {
+            OpError::Invalid("the plugin name is too long".into())
+        }
+        std::io::ErrorKind::AlreadyExists => OpError::Invalid(format!(
+            "{} already exists; pick another name or folder",
+            path.display()
+        )),
+        _ => error.into(),
     }
 }
 
@@ -37,9 +42,9 @@ pub(crate) fn new(
     }
     let root = dir.unwrap_or_else(|| PathBuf::from(name));
     if let Some(parent) = root.parent().filter(|path| !path.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent).map_err(name_too_long)?;
+        std::fs::create_dir_all(parent).map_err(|error| folder_error(parent, error))?;
     }
-    std::fs::create_dir(&root).map_err(name_too_long)?;
+    std::fs::create_dir(&root).map_err(|error| folder_error(&root, error))?;
     let manifest = include_str!("../../assets/starter/kagan.json")
         .replace("__NAME__", name)
         .replace("__VERSION__", env!("CARGO_PKG_VERSION"));

@@ -104,6 +104,20 @@ fn a_name_the_disk_cannot_hold_is_refused_plainly() {
     assert_eq!(error.to_string(), "the plugin name is too long");
 }
 
+// The folder is the person's choice, so a name already taken there is a refusal that says how to
+// go on, not a raw OS error.
+#[test]
+fn a_folder_that_is_already_there_is_refused_plainly() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("my-plugin");
+    crate::development::new("my-plugin", Some(root.clone()), &catalog()).unwrap();
+    let error = crate::development::new("my-plugin", Some(root.clone()), &catalog()).unwrap_err();
+    assert!(matches!(error, OpError::Invalid(_)), "{error:?}");
+    let said = error.to_string();
+    assert!(said.contains(&root.display().to_string()), "{said:?}");
+    assert!(said.contains("pick another name or folder"), "{said:?}");
+}
+
 #[test]
 fn logs_rotate_and_reset_the_cursor() {
     let data = tempfile::tempdir().unwrap();
