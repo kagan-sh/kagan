@@ -151,28 +151,24 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
     }
     let done = done(kagan, cx);
     let finished = done.iter().filter(|done| **done).count();
-    let rows: [(&str, String, &str); STEPS] = [
+    let plugins = format!("{PLUGIN_ADDS} Suggestions are in Installed.");
+    let rows: [(&str, &str, &str); STEPS] = [
         (
             "Pick an agent",
-            "Install an agent such as Claude Code, Codex, Gemini or Copilot, or run any command."
-                .to_owned(),
+            "Install an agent such as Claude Code, Codex, Gemini or Copilot, or run any command.",
             "Choose agent",
         ),
         (
             "Add a project",
-            "Point kagan at a folder that holds your code.".to_owned(),
+            "Point kagan at a folder that holds your code.",
             "Add project…",
         ),
         (
             "Start a thread",
-            "A thread runs one agent in one folder.".to_owned(),
+            "A thread runs one agent in one folder.",
             "New thread",
         ),
-        (
-            "Add plugins (optional)",
-            format!("{PLUGIN_ADDS} Suggestions are in Installed."),
-            "Browse plugins",
-        ),
+        ("Add plugins (optional)", plugins.as_str(), "Browse plugins"),
     ];
     let mut body = v_flex().gap_2();
     let mut next = true;
@@ -186,7 +182,7 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
             Step::Later
         };
         next = next && done;
-        body = body.child(step(index, title, &note, action, state, hint, cx));
+        body = body.child(step(index, title, note, action, state, hint, cx));
     }
     Some(
         v_flex()
