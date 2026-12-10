@@ -370,3 +370,23 @@ fn capture_timeout_kills_the_entire_tree() -> std::io::Result<()> {
     }
     Ok(())
 }
+
+// Plain `cargo test` skips this; under nextest a missing seal would let a test read the machine.
+#[cfg(unix)]
+#[test]
+fn nextest_runs_every_test_through_the_seal() {
+    if std::env::var_os("NEXTEST_RUN_ID").is_none() {
+        return;
+    }
+    for (name, sealed) in [
+        ("GIT_CONFIG_NOSYSTEM", "1"),
+        ("TZ", "UTC"),
+        ("TMPDIR", "/tmp"),
+    ] {
+        assert_eq!(
+            std::env::var(name).as_deref(),
+            Ok(sealed),
+            "{name}: scripts/test-seal.sh did not run"
+        );
+    }
+}
