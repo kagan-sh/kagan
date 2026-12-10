@@ -27,6 +27,9 @@ pub(crate) mod fixed {
     pub(crate) const HEADER_HEIGHT: f32 = 36.;
     /// The most room the header's project name takes, so a long one never eats the thread title.
     pub(crate) const HEADER_PROJECT: f32 = 240.;
+
+    /// The room an archived row's title keeps before its project caption gives way.
+    pub(crate) const ROW_TITLE_FLOOR: f32 = 160.;
     /// The most a project's name takes in a move row: under the thread menu's widest row, so a
     /// long name is cut at its own ellipsis rather than at the menu's edge.
     pub(crate) const MOVE_NAME: f32 = 400.;

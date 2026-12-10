@@ -4,8 +4,8 @@ use kg_domain::{Op, ThreadId, ThreadOp};
 
 use super::approvals_waiting;
 use super::{
-    add_project, bounds_of, click, focused_of, label, open, press_key, run_child, run_shell, shows,
-    thread_record, wait_until,
+    add_project, bounds_of, click, focused_name, focused_of, label, open, press_key, run_child,
+    run_shell, shows, thread_record, wait_until,
 };
 
 fn archive(cx: &mut TestAppContext, id: &ThreadId) {
@@ -100,6 +100,39 @@ fn a_thread_restored_while_the_delete_waits_is_kept(cx: &mut TestAppContext) {
     });
     assert!(!gone(cx, &first), "the restored thread was deleted");
     assert!(gone(cx, &second), "the archived thread was kept");
+}
+
+// One Tab stop per row: the row, never its Restore. The page's ring wraps through Close, so Tab
+// never leaves the page and no step lands on nothing.
+#[gpui_kit::test]
+fn an_archived_row_is_one_tab_stop_and_tab_rings_in_the_page(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    archive(cx, &id);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", id.0)));
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archived-search") == Some(true)
+    });
+
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some(format!("thread-{}", id.0).as_str()),
+        "Tab from the search lands on the row"
+    );
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("archived-close"),
+        "the row is the list's last stop, so the next Tab wraps to Close"
+    );
+    press_key(cx, window, "shift-tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some(format!("thread-{}", id.0).as_str()),
+        "Shift+Tab from Close wraps to the row"
+    );
 }
 
 #[gpui_kit::test]
@@ -313,7 +346,7 @@ fn restore_says_which_thread_came_back(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_narrow_row_keeps_its_title_and_restore_under_a_long_project(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
-    let name = "atlas-api-with-a-name-that-runs-past-the-row";
+    let name = &"atlas-api-with-a-name-that-runs-past-the-row-".repeat(4);
     let folder = data.path().join(name);
     std::fs::create_dir_all(&folder).unwrap();
     let project = add_project(cx, &folder);
@@ -347,8 +380,14 @@ fn a_narrow_row_keeps_its_title_and_restore_under_a_long_project(cx: &mut TestAp
     let caption = format!("thread-project-{}", thread.id.0);
     assert_eq!(
         label(cx, window, &caption),
-        name,
+        *name,
         "the whole project name is the caption's name"
+    );
+    let title = bounds_of(cx, window, &format!("thread-{}-title", thread.id.0));
+    assert!(
+        title.size.width.as_f32() >= crate::theme::fixed::ROW_TITLE_FLOOR - 0.5,
+        "the caption took the title down to {} points",
+        title.size.width.as_f32()
     );
     let restore = bounds_of(cx, window, &format!("restore-{}", thread.id.0));
     let caption_bounds = bounds_of(cx, window, &caption);

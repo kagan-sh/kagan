@@ -7,9 +7,9 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{IconName, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, KeyBinding, ParentElement as _, Role, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div,
+    AnyElement, App, Context, ElementId, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div,
     linear_color_stop, linear_gradient, px,
 };
 use kg_core::Workspace;
@@ -25,7 +25,10 @@ use super::toast::Toast;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-actions!(archived, [OpenArchivedRow, CloseArchived]);
+actions!(
+    archived,
+    [OpenArchivedRow, CloseArchived, NextField, PreviousField]
+);
 
 pub(in crate::kagan) fn in_archived_list(thread: &Thread) -> bool {
     thread.visibility == Visibility::Visible && thread.archived_at.is_some()
@@ -42,6 +45,8 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("space", OpenArchivedRow, Some("ArchivedRow")),
         // The empty page draws no search, so its Escape cannot be the input's.
         KeyBinding::new("escape", CloseArchived, Some("ArchivedClose")),
+        KeyBinding::new("tab", NextField, Some("ArchivedPage")),
+        KeyBinding::new("shift-tab", PreviousField, Some("ArchivedPage")),
     ]
 }
 
@@ -120,6 +125,57 @@ impl Kagan {
         );
     }
 
+    // The page's ring in the order the keyboard walks it: Close, the note's Delete, the search, then
+    // the rows the search leaves. The rows are the handles the last frame drew, so no step lands on
+    // a control that is not on screen.
+    fn ring(&self, cx: &App) -> Vec<FocusHandle> {
+        let mut ring = vec![self.archive_close_focus.clone()];
+        if self.archive_rows.is_empty() {
+            return ring;
+        }
+        ring.push(self.archive_delete_focus.clone());
+        ring.push(self.archive_query.focus_handle(cx));
+        ring.extend(self.archive_rows.iter().cloned());
+        ring
+    }
+
+    fn step_field(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let ring = self.ring(cx);
+        if ring.len() > 1
+            && let Some(current) = window.focused(cx)
+            && let Some(at) = ring
+                .iter()
+                .position(|handle| *handle == current)
+                .or_else(|| {
+                    ring.iter()
+                        .position(|handle| handle.contains(&current, window))
+                })
+        {
+            let next = if forward {
+                (at + 1) % ring.len()
+            } else {
+                (at + ring.len() - 1) % ring.len()
+            };
+            window.focus(&ring[next], cx);
+            cx.notify();
+            return;
+        }
+        // A control outside the ring still steps; a step that leaves the page comes back to Close.
+        if forward {
+            window.focus_next(cx);
+        } else {
+            window.focus_prev(cx);
+        }
+        let held = window
+            .focused(cx)
+            .is_some_and(|current| ring.iter().any(|handle| handle.contains(&current, window)));
+        if !held {
+            let close = self.archive_close_focus.clone();
+            window.focus(&close, cx);
+        }
+        cx.notify();
+    }
+
     fn close_archived(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.shows_archived() {
             self.screen.close();
@@ -136,10 +192,11 @@ pub(super) fn list(
 ) -> impl IntoElement {
     let query = kagan.archive_query.read(cx).value().trim().to_lowercase();
     let listed = match kagan.screen.current() {
-        super::screen::Center::Archived(List::Listed(threads)) => Some(threads.as_slice()),
+        super::screen::Center::Archived(List::Listed(threads)) => Some(threads.clone()),
         _ => None,
     };
-    let count = listed.map_or(0, <[Thread]>::len);
+    let count = listed.as_ref().map_or(0, Vec::len);
+    let listed = listed.as_deref();
     let empty = listed.is_some_and(<[Thread]>::is_empty);
     let freeing = Workspace::global(cx).read(cx).freeing_space();
     let close = kagan.archive_close_focus.clone();
@@ -169,6 +226,13 @@ pub(super) fn list(
         .min_h_0()
         .p_xl(cx)
         .gap(px(space(SpaceStep::Sm, cx)))
+        .key_context("ArchivedPage")
+        .on_action(cx.listener(|this, _: &NextField, window, cx| {
+            this.step_field(true, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &PreviousField, window, cx| {
+            this.step_field(false, window, cx);
+        }))
         .on_action(cx.listener(|this, _: &Escape, window, cx| {
             this.close_archived(window, cx);
         }))
@@ -205,7 +269,7 @@ pub(super) fn list(
                         "archived-note",
                         "Restoring brings the thread back. The program stays stopped.",
                     ))
-                    .when(count > 0, |row| row.child(delete_control(window, cx))),
+                    .when(count > 0, |row| row.child(delete_control(kagan, cx))),
             )
         })
         .child(retired_list(body, window, cx))
@@ -242,7 +306,6 @@ fn retired_list(body: AnyElement, window: &mut Window, cx: &mut Context<Kagan>) 
 }
 
 fn top_fade(cx: &App) -> AnyElement {
-    let page = cx.theme().background;
     div()
         .id("archived-top-fade")
         .ui_container()
@@ -250,18 +313,17 @@ fn top_fade(cx: &App) -> AnyElement {
         .top_0()
         .left_0()
         .right(px(fixed::SCROLL_GUTTER))
-        .h(px(space(SpaceStep::Lg, cx)))
-        .bg(linear_gradient(
-            180.,
-            linear_color_stop(page, 0.),
-            linear_color_stop(page.opacity(0.), 1.),
+        .child(crate::design::popover::fade_on(
+            crate::design::popover::Edge::Top,
+            cx.theme().background,
+            cx,
         ))
         .into_any_element()
 }
 
 // What the list column shows: nothing while loading, the two empty states, or the rows.
 fn archived_body(
-    kagan: &Kagan,
+    kagan: &mut Kagan,
     query: &str,
     listed: Option<&[Thread]>,
     window: &mut Window,
@@ -275,6 +337,7 @@ fn archived_body(
         .filter(|thread| query.is_empty() || thread.title.to_lowercase().contains(query))
         .collect();
     if threads.is_empty() {
+        kagan.archive_rows.clear();
         return Empty::new(
             "archived-empty",
             "No archived threads.",
@@ -285,6 +348,7 @@ fn archived_body(
         .into_any_element();
     }
     if matched.is_empty() {
+        kagan.archive_rows.clear();
         return Empty::new(
             "archived-empty",
             "No archived threads match.",
@@ -303,20 +367,28 @@ fn archived_body(
         let suffixes = parent_suffixes(&projects);
         (projects, suffixes)
     };
+    let mut focusses = Vec::with_capacity(matched.len());
     let rows: Vec<AnyElement> = matched
         .iter()
         .map(|thread| {
             let project = project_name(&projects, &suffixes, &thread.project_id);
+            let focus = super::tab_stop(
+                window,
+                cx,
+                SharedString::from(format!("archived-row-{}", thread.id)),
+            );
+            focusses.push(focus.clone());
             retired_row(
                 thread,
                 project,
                 shown.as_ref() == Some(&thread.id),
-                window,
+                focus,
                 cx,
             )
             .into_any_element()
         })
         .collect();
+    kagan.archive_rows = focusses;
     v_flex().gap_0p5().children(rows).into_any_element()
 }
 
@@ -328,8 +400,8 @@ fn archived_count(count: usize) -> String {
     }
 }
 
-fn delete_control(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
-    let focus = super::tab_stop(window, cx, "archived-delete");
+fn delete_control(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
+    let focus = kagan.archive_delete_focus.clone();
     control(
         "archived-delete",
         Facts {
@@ -363,7 +435,7 @@ fn retired_row(
     thread: &Thread,
     project: String,
     selected: bool,
-    window: &mut Window,
+    focus: FocusHandle,
     cx: &mut Context<Kagan>,
 ) -> impl IntoElement {
     let id = thread.id.clone();
@@ -373,7 +445,6 @@ fn retired_row(
     let title: SharedString = thread.title.clone().into();
     let said: SharedString = format!("Restored “{}”", thread.title).into();
     let project: SharedString = project.into();
-    let focus = super::tab_stop(window, cx, SharedString::from(format!("archived-row-{id}")));
     let removal = removal_of(thread, cx);
     let child = thread.parent_thread_id.is_some();
     let caption = project.clone();
@@ -420,7 +491,16 @@ fn retired_row(
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.select(chosen.clone(), window, cx);
                         }))
-                        .child(div().flex_1().min_w_0().text_ellipsis().child(title))
+                        .child(
+                            div()
+                                .id(ElementId::Name(format!("thread-{id}-title").into()))
+                                .ui_container()
+                                .flex_1()
+                                .min_w_0()
+                                .min_w(px(fixed::ROW_TITLE_FLOOR))
+                                .text_ellipsis()
+                                .child(title),
+                        )
                         .child(
                             div()
                                 .id(ElementId::Name(format!("thread-project-{id}").into()))
@@ -443,6 +523,7 @@ fn retired_row(
                         .small()
                         .ghost()
                         .label("Restore")
+                        .tab_stop(false)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let said = said.clone();
                             this.run_then(

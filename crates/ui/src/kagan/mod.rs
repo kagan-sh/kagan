@@ -206,6 +206,8 @@ pub(crate) struct Kagan {
     header_group: FocusHandle,
     surface_close_focus: FocusHandle,
     archive_close_focus: FocusHandle,
+    // The note's Delete archived… is the page's one other button, and part of its ring.
+    archive_delete_focus: FocusHandle,
     slots: surface::SlotState,
     typing: bool,
     quiet: Task<()>,
@@ -233,6 +235,8 @@ pub(crate) struct Kagan {
     open_thread: Option<Thread>,
     retired_load: Task<()>,
     archive_query: Entity<InputState>,
+    // The rows the page drew last, so Tab walks the ring of controls that are on screen.
+    archive_rows: Vec<FocusHandle>,
     // The first frame with archived rows moves the keyboard from Close into the search.
     archive_focus: bool,
     archive_was_empty: bool,
