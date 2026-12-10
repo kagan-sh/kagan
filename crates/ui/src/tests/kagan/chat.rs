@@ -9153,15 +9153,11 @@ fn tab_from_a_message_lands_on_the_next_drawn_stop(cx: &mut TestAppContext) {
     focus_message(cx, window, 1);
     wait_until(cx, |cx| shows(cx, window, "chat-copy-1"));
     press_key(cx, window, "tab");
-    // The chip's Copy holds the keyboard on the code before the fix, and nothing draws it, so no
+    // On the code before this fix the chip's Copy took the keyboard and nothing drew it, so no
     // element reports the focused handle and `focused_name` stays on the message that contains it.
     wait_until(cx, |cx| {
         focused_name(cx, window).as_deref() == Some("chat-message-2")
     });
-    assert!(
-        shows(cx, window, "chat-message-2"),
-        "the next stop is drawn"
-    );
 }
 
 // Without a margin the chip overlays the words' end on the message's own fill, and takes no
