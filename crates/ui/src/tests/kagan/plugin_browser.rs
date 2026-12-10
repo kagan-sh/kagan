@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::tests::kagan::{
     click, open_panel_menu, open_with_plugins_then, present, run_shell, show_panels, shows,
-    wait_until,
+    wait_until, wait_until_reporting,
 };
 
 const DRIVE: &str = "dev.test.drive";
@@ -119,10 +119,14 @@ fn answer(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
         })
         .detach();
     let mut answered = None;
-    wait_until(cx, |_| {
-        answered = receive.try_recv().ok();
-        answered.is_some()
-    });
+    wait_until_reporting(
+        cx,
+        |_| {
+            answered = receive.try_recv().ok();
+            answered.is_some()
+        },
+        |_| "the browser call did not answer".into(),
+    );
     answered.expect("the browser call answered")
 }
 

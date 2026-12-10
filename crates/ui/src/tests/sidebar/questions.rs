@@ -7,7 +7,7 @@ use kg_domain::{
 use crate::tests::app::picker::{open_programs, start_in_plain_folder};
 use crate::tests::kagan::{
     chord, click, filled_with, focused_of, open, open_settings, press_key, repo_thread, run_shell,
-    selected_of, show_panels, shows, value_of, wait_until,
+    selected_of, show_panels, shows, value_of, wait_until, wait_until_reporting,
 };
 
 fn install_options() -> Vec<InteractionOption> {
@@ -525,23 +525,27 @@ fn ask_card(
 #[track_caller]
 fn wait_for_ask(cx: &mut TestAppContext, thread: &kg_domain::ThreadId) -> String {
     let mut opened = None;
-    wait_until(cx, |cx| {
-        let asked = cx
-            .foreground_executor()
-            .block_test(cx.update(|cx| {
-                Workspace::dispatch(
-                    Op::Thread(ThreadOp::Interactions { id: thread.clone() }),
-                    cx,
-                )
-            }))
-            .unwrap();
-        if let OpResult::Interactions(open) = asked
-            && let Some(first) = open.first()
-        {
-            opened = Some(first.id.0.clone());
-        }
-        opened.is_some()
-    });
+    wait_until_reporting(
+        cx,
+        |cx| {
+            let asked = cx
+                .foreground_executor()
+                .block_test(cx.update(|cx| {
+                    Workspace::dispatch(
+                        Op::Thread(ThreadOp::Interactions { id: thread.clone() }),
+                        cx,
+                    )
+                }))
+                .unwrap();
+            if let OpResult::Interactions(open) = asked
+                && let Some(first) = open.first()
+            {
+                opened = Some(first.id.0.clone());
+            }
+            opened.is_some()
+        },
+        |_| "the ask never opened".into(),
+    );
     opened.expect("the ask opened")
 }
 
