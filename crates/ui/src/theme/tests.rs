@@ -245,12 +245,18 @@ fn a_light_theme_fills_a_light_terminal_on_its_page() {
         }
         for name in NAMES {
             let color = terminal::ansi(&terminal, name);
-            if matches!(name, Ansi::Black | Ansi::White | Ansi::BrightWhite) {
-                continue; // background tones, as the dark set's `black` is
+            if matches!(name, Ansi::Black) {
+                continue; // the dark set's background tone, which the light set keeps too
             }
+            // `white` is text that a program may print; `brightWhite` may stay lighter as paper.
+            let floor = if matches!(name, Ansi::BrightWhite) {
+                3.
+            } else {
+                4.5
+            };
             let ratio = contrast(color, terminal.bg);
             assert!(
-                ratio >= 4.5,
+                ratio >= floor,
                 "{id} light: {name:?} is {ratio:.2}:1 on the terminal ground"
             );
         }

@@ -87,7 +87,7 @@ pub(super) const FJORD_LIGHT: TerminalColors = TerminalColors {
     blue: Color::new(0x28_5f73),
     magenta: Color::new(0x6f_3a7a),
     cyan: Color::new(0x1d_6675),
-    white: Color::new(0xcc_d2dc),
+    white: Color::new(0x61_6875),
     bright_black: Color::new(0x53_5c6c),
     bright_red: Color::new(0x8c_1f2c),
     bright_green: Color::new(0x2f_5b22),
@@ -95,7 +95,7 @@ pub(super) const FJORD_LIGHT: TerminalColors = TerminalColors {
     bright_blue: Color::new(0x1c_4c5e),
     bright_magenta: Color::new(0x5d_2a66),
     bright_cyan: Color::new(0x12_5760),
-    bright_white: Color::new(0xf7_f9fc),
+    bright_white: Color::new(0x4b_525d),
 };
 
 pub(super) fn fjord() -> ThemeFile {

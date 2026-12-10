@@ -28,7 +28,7 @@
       "blue": "#285f73",
       "magenta": "#7d3a6b",
       "cyan": "#1f6a74",
-      "white": "#cfc8b9",
+      "white": "#616875",
       "brightBlack": "#59616b",
       "brightRed": "#8f1f2b",
       "brightGreen": "#2f5b22",
@@ -36,7 +36,7 @@
       "brightBlue": "#1d4f61",
       "brightMagenta": "#6a2a5c",
       "brightCyan": "#155c66",
-      "brightWhite": "#fbf9f4"
+      "brightWhite": "#4b525d"
     }
   },
   "dark": {
