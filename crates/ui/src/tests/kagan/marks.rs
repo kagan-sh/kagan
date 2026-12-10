@@ -1,7 +1,7 @@
 use super::chord;
 use kg_core::Workspace;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
 use kg_domain::{InteractionOption, Op, OpResult, Plugin, PluginId, PluginOp, ThreadOp};
@@ -321,24 +321,16 @@ pub(in crate::tests) fn wait_for_mark(
     name: &str,
     word: &str,
 ) -> Vec<String> {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let mut seen = Vec::new();
-    loop {
-        cx.executor().advance_clock(Duration::from_millis(50));
-        cx.run_until_parked();
+    let seen = std::cell::RefCell::new(Vec::new());
+    wait_until(cx, |cx| {
         let text = label(cx, window, name);
+        let mut seen = seen.borrow_mut();
         if seen.last() != Some(&text) {
             seen.push(text.clone());
         }
-        if text == word {
-            return seen;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "{name} never read {word:?}; saw {seen:?}"
-        );
-        std::thread::yield_now();
-    }
+        text == word
+    });
+    seen.into_inner()
 }
 
 /// A plugin with a key command that opens another thread and a panel, and a probe command that
