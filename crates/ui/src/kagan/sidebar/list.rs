@@ -195,7 +195,6 @@ fn top_row(
                     focus: Some(hide_focus.clone()),
                     ..Facts::button("Hide list")
                 })
-                .track_focus(&hide_focus)
                 .key_context("SidebarRow")
                 .on_action(cx.listener(|_, _: &super::ActivateRow, window, cx| {
                     window.dispatch_action(Box::new(crate::kagan::ToggleSidebar), cx);
@@ -211,8 +210,7 @@ fn top_row(
                     )
                     .tooltip(hide_tip)
                     .selected(true)
-                    .focus(&hide_focus)
-                    .tab_stop(false),
+                    .focus(&hide_focus),
                 ),
         )
 }
