@@ -465,7 +465,8 @@ def e5_copy_in_chat(app: Person, project_id: str) -> None:
     bubbles = sorted(snapshot.prefixed(CONTAIN[1]), key=lambda one: one["bounds"]["y"])
     app.drag(name_of(bubbles[0]), name_of(bubbles[1]))
     snapshot = app.settled()
-    copied = snapshot.one("chat-copied")
+    # A copy says its one word in the window's toast wherever its words came from.
+    copied = snapshot.one("toast-message")
     ok(
         copied is not None and copied.get("label") == "Copied",
         "copying the transcript's words said nothing",
