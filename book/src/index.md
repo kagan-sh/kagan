@@ -12,7 +12,7 @@ From left to right:
 
 - **Left sidebar.** Projects, the threads in each project, and the foot's two doors: kagan's own rooms, and the Plugins shelf for plugin tools and pages.
 - **Center.** The terminal or the chat for the thread you selected. You type to the program here.
-- **Right sidebar.** Questions, changed files, details, plugin panels, the browser, and extra terminals.
+- **Right sidebar.** Questions, changed files, details, plugin panels, the browser, and extra terminals. Drag its edge to make it wider, or give it the whole window.
 
 [The window](window.md) describes each part. Cmd+B hides the list, and Cmd+Alt+B opens or closes the panels.
 

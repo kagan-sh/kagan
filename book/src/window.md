@@ -2,7 +2,7 @@
 
 The window is the night sky: the **thread list** at the left, one lifted **page** for the work, and the **panels** on the sky at the page's right while they are open.
 
-Cmd+B hides the list, and the page fills the window. Cmd+Alt+B opens or closes the panels. Escape closes the panels. On a narrow window the panels draw over the page instead of squeezing it.
+Cmd+B hides the list, and the page fills the window. Cmd+Alt+B opens or closes the panels, and the Panels door does the same. On a narrow window the panels draw over the page instead of squeezing it.
 
 ## Use the window
 
@@ -41,7 +41,7 @@ Each thread row leads with a 16 px **seal**: the mark of what runs the thread in
 
 A finished turn and an idle program look alike, because the rim names what needs you, not what has finished. A turn that waits on your answer is **needs you**, not working. No state depends on color alone: each rim has its own shape, and the seal's tooltip names the agent and the state.
 
-A child thread is indented under its parent. Deeper levels share the third indent. A selected row fills with the raised color. Up and Down move between rows without opening them; Enter opens the thread. Each row is one Tab stop; its hover controls are reached with a pointer.
+A child thread is indented under its parent. Deeper levels share the third indent. A selected row fills with the raised color. Up and Down move between rows without opening them; Enter opens the thread. Each row is one Tab stop; its hover controls are reached with a pointer, and Shift+F10 opens the row's menu.
 
 A thread's menu on its row acts on that row and leaves the page as it is. **Rename** shows the row first.
 
@@ -49,7 +49,7 @@ Pinned threads stay first. The choices are preferences.
 
 When a thread needs you and its row is not in view, or when two or more wait, one line at the top of the list names the next thread, or says **N need you**, in the needs color. Click it, or press Shift+Cmd+J, to open that thread. Shift+Cmd+K opens the previous one. The one you are viewing is left out.
 
-**Archived**, the row above Add project while a thread is archived, lists archived threads in a searchable page. **Restore** brings one back. Its program stays stopped. **Delete archived…** deletes every archived thread and its history after one question that names them, how much history goes, and any personal folder it would destroy; while it runs the page says **Freeing space…**, and it shrinks the database file when there is room for it.
+**Archived**, the row above Add project while a thread is archived, lists archived threads in a searchable page. **Restore** brings one back, says its name in a toast, and the program stays stopped. **Delete archived…** deletes every archived thread and its history after one question that names them, how much history goes, and any personal folder it would destroy; while it runs the page says **Freeing space…**, and it shrinks the database file when there is room for it.
 
 ## The list's foot
 
@@ -65,7 +65,7 @@ To take a plugin's doors off the shelf, right-click its row and choose **Hide fr
 
 Above the hairline the foot shows what is happening:
 
-- **N working** means N threads' programs are busy with a reply. Click it, or press Shift+Cmd+Y, to open the activity log: a card above the foot with what happened, newest first. A row says **Finished**, **Stopped**, **Needs you**, **Failed: exit 1**, or **Installed** with the plugin's name; a turn starting is never a row. Eight rows show, then the card scrolls. Enter opens that thread, **Clear** empties the list, and Escape closes it. With nothing in it, the line is not shown; the key still opens the log.
+- **Quiet** while nothing runs, or **N working** while N threads' programs are busy with a reply. Click the line, or press Shift+Cmd+Y at any time, to open the activity log: a card above the foot with what happened, newest first. It says **Nothing has happened yet.** while it holds nothing. A row says **Finished**, **Stopped**, **Needs you**, **Failed: exit 1**, or **Installed** with the plugin's name; a turn starting is never a row. Eight rows show, then the card scrolls. Enter opens that thread, **Clear** empties the list, and Escape closes it.
 - **Update available** means a check found a newer kagan, and **Update ready** means it is downloaded. The Update menu offers Release notes, then Install, Copy command, or Restart and install…, and Not now.
 - **Waiting to install kagan-tools** means a plugin install is running. The name is the folder the plugin came from, or its own name from an index; an address that starts with `git:` says **a plugin**.
 - A plugin may add one short piece of plain text, such as a usage figure, with its own label first. It can run a command when the plugin names one. At most four show. Turn **Plugin status** off in Settings → Installed to hide them.
@@ -74,11 +74,10 @@ A question, a finished turn, or an update never takes your keyboard. Plugins can
 
 ## Page and header
 
-The page header names the thread in 13 px semibold with its project in muted type, and holds the controls for it:
+The page header names the thread in 13 px semibold with its project in muted type. A terminal thread also names where it runs, in the same quiet caption: `repo · worktree feat/x`, `repo · project folder`, or `repo · <personal folder>`. A chat names its branch under its box instead. The header holds the controls for the thread:
 
-- **N changed** appears while the thread has changed files and the panels are closed. Click it to open **Changes**.
-- **Panels** opens or closes the panel column. It is also Cmd+Alt+B.
-- **Stop** (Cmd+.) ends the program.
+- **Panels** opens or closes the panel column. It is also Cmd+Alt+B. It is the last control of its row: the page header's on every page, and the tab row's while the panels are drawn. While they are closed it carries **N waiting** for the questions in them, or **N changed** while the thread has changed files. Click it to open the panels. A page with nothing behind the door keeps it, disabled, with its reason in the tooltip.
+- **Stop** (Cmd+.) ends the program. On a chat it says **Stop agent** and is off between turns.
 - The thread menu (Cmd+Shift+M) holds **Pin** or **Unpin**, **Archive**, **Rename…**, **Copy thread ID**, **Move to project**, **Notifications**, **New automation…**, and **Save diagnostics**. A plugin command can join the end.
 
 A plugin can put a command button on the header with `"header": true`, and a command in the thread menu with `"menu": true`.
@@ -87,13 +86,13 @@ A page of its own, such as Settings, Archived, Skills, Automations, a plugin pag
 
 ## Panels
 
-The panels are a 280-point column on the sky at the page's right, level with the page's top and bottom. It has no card and no fill of its own; one hairline runs under its tab row.
+The panels are a 280-point column on the sky at the page's right, level with the page's top and bottom. It has no card and no fill of its own; one hairline runs under its tab row. Drag the divider at the page's edge to make the column wider: the page keeps at least 480 points, and kagan remembers the width. **Full screen** gives the panels the whole window, and **Exit full screen** brings the page back.
 
 The tab row holds **Changes** and **Details** for the shown thread, **Questions** while a question waits, then the open plugin panels, the **Browser**, and each extra **Terminal**, then **Preview** while a file is open. The chosen tab fills with the raised color. A waiting **Questions** tab carries its count in the needs color.
 
-The row draws whole tabs only. When a tab does not fit, **+N** lists every tab in the row's order and one **Open a panel…** row for the Browser, a terminal, and the plugin panels that are not open. While the panels are drawn the door at the row's end, on the row's own line and 12 points inside the column, closes them; while they are closed the same door is the page header's last control.
+The row draws whole tabs only. When a tab does not fit, **More panels** (**+N**) lists every tab in the row's order and one **Open a panel…** row for the Browser, a terminal, and the plugin panels that are not open. While the panels are drawn the door at the row's end, on the row's own line and 12 points inside the column, closes them; while they are closed the same door is the page header's last control.
 
-A question that only you can answer opens the panels over the page. A question in the panels draws no card: the drawer shows its thread, the question, and its options. When that thread's chat is on screen, the question card is drawn in the chat instead, and **Questions** says **Waiting in the chat below**.
+A question that only you can answer opens the panels. On a thread's page they cover its work; on any other page they draw beside it, so the page keeps its width. A question in the panels draws no card: the drawer shows its thread, the question, and its options. When that thread's chat is on screen, the question card is drawn in the chat instead, and **Questions** says **Waiting in the chat below**.
 
 ### Changes
 
@@ -101,7 +100,7 @@ A question that only you can answer opens the panels over the page. A question i
 
 ### Details
 
-**Details** shows the folder, the folder kind, and the program. The copy icon copies the folder path.
+**Details** shows the folder, the folder kind, and the program. The copy icon copies the folder path. A long folder path wraps over as many lines as it needs instead of ending in an ellipsis; the short values keep one line.
 
 In a git folder it also shows the branch, how many commits it is ahead of and behind the base branch, and the last five commits. kagan reads your folder every few seconds. It never fetches and never contacts GitHub. `kg thread details` prints the same facts.
 
@@ -136,6 +135,8 @@ Extra terminals do not change the thread's marks. Archive and Quit end them. The
 ## Thread
 
 The page is the selected thread's chat or terminal: scrollback, mouse, copy, and paste in a terminal, and a transcript with a prompt box in a chat.
+
+A chat's transcript carries a timeline on its right edge: one mark for each of your messages, and a bar where the message in view sits. Move along the line for a card of the messages there, or click to pin it beside the pointed mark. The card lists the messages oldest first, each with its time and first line, and **Filter messages** searches them. Enter jumps to that message, and Escape closes the card. The line is one Tab stop named **Messages in this thread**, and Opt+Up and Opt+Down step between your prompts without opening it.
 
 When the program ends, the line under it says why, in full, and shows **Start again**. Start again picks up a Claude Code or Codex conversation where you left it, when kagan can find it.
 

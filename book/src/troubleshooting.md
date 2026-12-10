@@ -30,7 +30,7 @@ kg plugin logs <id> --follow
 
 That command prints new log lines until you stop it.
 
-When a plugin draws the thread list or the review, kagan uses the built-in version after a failure. kagan also uses the built-in version when you disable the plugin. Cmd+Alt+B restores the thread list. Cmd+Alt+V restores the review.
+When a plugin draws the thread list or the review, kagan uses the built-in version after a failure. kagan also uses the built-in version when you disable the plugin. Cmd+Alt+Shift+B restores the built-in thread list. Cmd+Alt+V restores the review.
 
 ## A theme has an error
 

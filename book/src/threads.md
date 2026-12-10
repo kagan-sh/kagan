@@ -6,7 +6,7 @@ A thread is one program in one folder, shown as a chat or a terminal on the page
 
 Click **+** next to a project, or press Cmd+N.
 
-The New thread screen lists Claude Code and Codex even when they are not installed, other known agents on your `PATH`, your login shell, and the programs you saved. Use the arrow keys, then Enter. **Custom command…** types a different command.
+The New thread screen lists Claude Code and Codex even when they are not installed, other known agents on your `PATH`, your login shell, and the programs you saved, as one row of round seals. Type a name, or leave the field empty to keep the program's name. Click a seal, or Tab to the row and use the arrow keys; Enter picks the seal, and **Start** starts the thread. **Custom command…**, the last row of the program list, types a different command.
 
 ```bash
 kg thread run --project-id <project-id> --program claude
