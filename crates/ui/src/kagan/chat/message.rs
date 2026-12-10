@@ -333,6 +333,9 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
                 .ghost()
                 .icon(gpui_kit::assets::IconName::Copy)
                 .tooltip("Copy the message")
+                // The message is the one Tab stop here: Enter or Space on it copies, and this
+                // button hides itself the moment the message loses the keyboard.
+                .tab_stop(false)
                 .on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                 }),
