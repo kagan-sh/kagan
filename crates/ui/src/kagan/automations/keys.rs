@@ -40,8 +40,8 @@ impl Page {
     }
 
     // Tab and Shift+Tab ring inside the page and wrap through Close, so the window behind it never
-    // takes the keyboard. A control the ring does not know (the empty state's own action) still
-    // steps, and a step that leaves the page comes back to Close.
+    // takes the keyboard. A control outside the ring (a menu's own row, the page's own background)
+    // still steps, and a step that leaves the page comes back to Close.
     fn step_field(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
         if !self.cycle(step, window, cx) {
             match step {
@@ -49,19 +49,20 @@ impl Page {
                 Step::Back => window.focus_prev(cx),
             }
             if !self.focus.contains_focused(window, cx) {
-                window.focus(&self.close_focus.clone(), cx);
+                window.focus(&self.close_focus, cx);
             }
         }
         self.reveal_focused(window, cx);
     }
 
-    // The page's controls in the order the keyboard walks them: Close first, then the one
-    // automation's fields, or the list's own row, switch and menu per automation.
+    // The page's controls in the order the keyboard walks them: Close first, then the header's own
+    // action and the list's row, switch and menu per automation, or the one automation's fields.
     fn ring(&self, cx: &gpui_kit::App) -> Vec<FocusHandle> {
         let mut ring = vec![self.close_focus.clone()];
         if let Some(open) = &self.open {
             ring.extend(open.tab_order(&self.programs, cx));
         } else {
+            ring.push(self.new_focus.clone());
             if self.rows.is_empty() {
                 ring.push(self.empty_focus.clone());
             }

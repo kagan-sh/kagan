@@ -1064,10 +1064,18 @@ fn a_rows_switch_stays_shown_and_space_pauses_it(cx: &mut TestAppContext) {
     let id = rows(cx)[0].id.clone();
     cx.simulate_keystrokes(window, "tab");
     cx.run_until_parked();
+    redraw(cx, window);
+    assert_eq!(
+        focused_of(cx, window, "automation-new"),
+        Some(true),
+        "Tab from Close reaches the page's own action"
+    );
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
     assert_eq!(
         focused_of(cx, window, &format!("automation-{id}")),
         Some(true),
-        "Tab from Close reaches the row"
+        "Tab then reaches the row"
     );
     redraw(cx, window);
     cx.simulate_keystrokes(window, "tab");
@@ -1401,8 +1409,8 @@ fn the_header_action_and_close_sit_on_the_title_line(cx: &mut TestAppContext) {
     }
 }
 
-// C31: the empty page keeps Tab too: Close and the empty state's one action ring, and nothing
-// behind the page takes the keyboard.
+// C31: the empty page keeps Tab too: Close, the header's action and the empty state's own action
+// ring, and nothing behind the page takes the keyboard.
 #[gpui_kit::test]
 fn tab_on_an_empty_page_reaches_its_action_and_close(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -1412,9 +1420,17 @@ fn tab_on_an_empty_page_reaches_its_action_and_close(cx: &mut TestAppContext) {
     cx.run_until_parked();
     redraw(cx, window);
     assert_eq!(
+        focused_of(cx, window, "automation-new"),
+        Some(true),
+        "Tab from Close reaches the header's own action"
+    );
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    redraw(cx, window);
+    assert_eq!(
         focused_of(cx, window, "automations-empty-new"),
         Some(true),
-        "Tab from Close reaches the empty page's own action"
+        "Tab from the header's action reaches the empty page's own action"
     );
     cx.simulate_keystrokes(window, "tab");
     cx.run_until_parked();
@@ -1427,7 +1443,8 @@ fn tab_on_an_empty_page_reaches_its_action_and_close(cx: &mut TestAppContext) {
 }
 
 // C31: Tab rings inside the page and wraps through Close; the list behind it never takes the
-// keyboard, so Enter can never switch a thread under the page.
+// keyboard, so Enter can never switch a thread under the page. The header's action is a stop, so
+// a control the page draws is never skipped.
 #[gpui_kit::test]
 fn tab_wraps_inside_the_page_and_reaches_close(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -1439,6 +1456,7 @@ fn tab_wraps_inside_the_page_and_reaches_close(cx: &mut TestAppContext) {
     let id = rows(cx)[0].id.clone();
     let stops = [
         "automations-close".to_owned(),
+        "automation-new".to_owned(),
         format!("automation-{id}"),
         format!("automation-pause-{id}"),
         format!("automation-menu-{id}"),
@@ -1465,7 +1483,50 @@ fn tab_wraps_inside_the_page_and_reaches_close(cx: &mut TestAppContext) {
         walked.push(reached.clone());
     }
     assert!(
+        walked.iter().any(|stop| stop == "automation-new"),
+        "Tab never visited the page's own New automation: {walked:?}"
+    );
+    assert!(
         wrapped,
         "Tab never wrapped back to the page's Close: {walked:?}"
+    );
+}
+
+// C31: one automation's page draws its switch and menu on the title line, so its ring holds them
+// too; a control the page draws is never skipped by Tab.
+#[gpui_kit::test]
+fn tab_on_an_open_automation_reaches_its_switch_and_menu(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    click(cx, window, &format!("automation-{id}"));
+    let stops = [
+        format!("automation-menu-{id}"),
+        format!("automation-pause-{id}"),
+        "automation-back".to_owned(),
+    ];
+    let mut walked: Vec<String> = Vec::new();
+    for _ in 0..stops.len() {
+        cx.simulate_keystrokes(window, "shift-tab");
+        cx.run_until_parked();
+        redraw(cx, window);
+        let Some(reached) = stops
+            .iter()
+            .find(|id| focused_of(cx, window, id) == Some(true))
+        else {
+            panic!(
+                "Shift+Tab left the open page for {:?} after {walked:?}",
+                focused_name(cx, window)
+            );
+        };
+        walked.push(reached.clone());
+    }
+    assert_eq!(
+        walked, stops,
+        "Shift+Tab walks the open page's header controls from its title back to the crumb"
     );
 }

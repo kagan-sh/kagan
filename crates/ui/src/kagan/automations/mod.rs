@@ -26,7 +26,6 @@ use kg_domain::{
 use super::Kagan;
 use super::screen::{Center, FocusReturn};
 use crate::design::{PageClose, PageHeader, almanac as geometry};
-use crate::kagan::controls::control;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -82,6 +81,11 @@ impl Open {
         let program = edit.program().read(cx).value().trim().to_owned();
         let agent = kg_domain::acp_command(&program).is_some();
         let mut order = vec![edit.back_focus()];
+        if self.automation.is_some() {
+            // The header's switch and menu, drawn on this page's title line.
+            order.push(edit.switch_focus());
+            order.push(edit.menu_focus());
+        }
         if edit.editing().is_none() {
             order.push(edit.project_focus());
         }
@@ -130,7 +134,9 @@ pub(in crate::kagan) struct Page {
     note: Option<SharedString>,
     focus: FocusHandle,
     pub(super) close_focus: FocusHandle,
-    /// The empty state's one action, so an empty page's keyboard ring holds both of its controls.
+    // The header's New automation, so the page's keyboard ring holds it too.
+    pub(super) new_focus: FocusHandle,
+    // The empty state's one action, so an empty page's keyboard ring holds both of its controls.
     pub(super) empty_focus: FocusHandle,
     pub(super) scroll: gpui_kit::ScrollHandle,
     load: Option<Task<()>>,
@@ -157,6 +163,7 @@ impl Page {
             note: None,
             focus: cx.focus_handle(),
             close_focus: cx.focus_handle().tab_stop(true),
+            new_focus: cx.focus_handle().tab_stop(true),
             empty_focus: cx.focus_handle().tab_stop(true),
             scroll: gpui_kit::ScrollHandle::new(),
             load: None,
@@ -463,14 +470,17 @@ impl Page {
             .subtitle(
                 "A named text, a program, and a time. A due one starts a thread while kagan is open.",
             )
-            .actions(control(
+            .actions(almanac::door(
                 "automation-new",
-                Facts::button("New automation"),
+                "New automation",
+                &self.new_focus,
                 Button::new("button-automation-new")
                     .small()
                     .outline()
                     .label("New automation")
                     .on_click(cx.listener(|this, _, window, cx| this.new_one(window, cx))),
+                Page::new_one,
+                cx,
             ))
             .close(PageClose::action(
                 "automations-close",
