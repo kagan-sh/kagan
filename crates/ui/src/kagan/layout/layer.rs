@@ -72,10 +72,15 @@ impl Kagan {
         self.open_overlay(Side::Right, Activation::Focus, window, cx);
     }
 
+    // The drawer drawn over the page, its scrim and all: the page is too narrow to hold it beside.
+    pub(in crate::kagan) fn drawer_over_page(&self) -> bool {
+        self.screen.drawn(Side::Right) && !self.panes.right && !self.in_settings()
+    }
+
     // The drawer drawn over the page takes its right edge; a page whose actions sit there keeps
     // clear of it.
     pub(in crate::kagan) fn drawer_inset(&self) -> f32 {
-        if self.screen.drawn(Side::Right) && !self.panes.right && !self.in_settings() {
+        if self.drawer_over_page() {
             right::WIDTH + 2. * PAGE_INSET
         } else {
             0.
@@ -87,7 +92,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if !self.screen.drawn(Side::Right) || self.panes.right || self.in_settings() {
+        if !self.drawer_over_page() {
             return None;
         }
         // A page has no work to give way, so the question's drawer takes the same column the shell

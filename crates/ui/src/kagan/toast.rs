@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use super::Kagan;
 use super::controls;
-use super::screen::{Center, Side};
+use super::screen::Center;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
 use crate::ui_observe::UiObserveExt as _;
@@ -369,12 +369,6 @@ impl Kagan {
         }
     }
 
-    /// Whether the panels are drawn over the page, its scrim and all: the page is too narrow for
-    /// the drawer beside it.
-    pub(super) fn drawer_over_page(&self) -> bool {
-        self.screen.drawn(Side::Right) && !self.panes.right && !self.in_settings()
-    }
-
     pub(super) fn render_toasts(
         &self,
         window: &Window,
@@ -576,7 +570,8 @@ mod tests {
     fn a_toast_stays_inside_the_visible_centre() {
         assert_eq!(fitted_width(1400., 0., 16.), MAX_WIDTH);
         assert_eq!(fitted_width(300., 0., 16.), 268.);
-        // What the reported window had: a 632-point centre under a 280-point drawer leaves 320.
-        assert_eq!(fitted_width(632., 280., 16.), 320.);
+        // What the reported window had: a 632-point centre under a 280-point drawer and its 8-point
+        // gap leaves 312.
+        assert_eq!(fitted_width(632., 288., 16.), 312.);
     }
 }
