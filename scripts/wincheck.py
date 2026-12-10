@@ -16,7 +16,8 @@ Findings, each a Windows `-D warnings` error:
      re-export, not gated to unix, whose every user in the crate is unix-only code (a cfg(unix) fn,
      or a file under a cfg(unix) `mod`). Runs for every crate the diff touches, on all its files,
      because the slip can be a caller deleted in a file far from the item.
-A whole `mod` or `impl` under #[cfg(unix)] counts as gated. Strings and comments are ignored.
+A whole `mod` or `impl` under #[cfg(unix)] counts as gated. Strings, `//` comments and `/* */`
+blocks are ignored.
 Heuristic: it reads attributes, braces and names; it is not a Rust parser. Windows CI decides.
 """
 import os
@@ -32,12 +33,37 @@ WORD = re.compile(r"[A-Za-z_]\w*")
 CASES = "scripts/wincheck-cases/"  # its own fixtures, deliberately wrong: not code the build sees
 
 
-def strip(line):
-    """Drop string literals and // comments so a word inside them is not a use."""
+def strip_strings(line):
+    """Drop string literals so a word inside one is not a use."""
     line = re.sub(r'r#*"[^"]*"#*', '""', line)
     line = re.sub(r'"(?:\\.|[^"\\])*"', '""', line)
-    line = re.sub(r"'(?:\\.|[^'\\])'", "''", line)
-    return line.split("//", 1)[0]
+    return re.sub(r"'(?:\\.|[^'\\])'", "''", line)
+
+
+def strip(line):
+    """Drop string literals and // comments so a word inside them is not a use."""
+    return strip_strings(line).split("//", 1)[0]
+
+
+def source_lines(path):
+    """The file's lines without strings or block comments, keeping the line count."""
+    out, in_block = [], False
+    for line in open(path, encoding="utf-8").read().split("\n"):
+        line = strip_strings(line)
+        if in_block:
+            end = line.find("*/")
+            if end < 0:
+                out.append("")
+                continue
+            line, in_block = line[end + 2 :], False
+        while (start := line.find("/*")) >= 0:
+            end = line.find("*/", start + 2)
+            if end < 0:
+                line, in_block = line[:start], True
+                break
+            line = line[:start] + line[end + 2 :]
+        out.append(line)
+    return out
 
 
 def cfg_of(attrs):
@@ -163,7 +189,7 @@ def code_text(lines, start, end):
 def load(path):
     """The file's items, the words in each fn, its module-level text, and whether it has child mods."""
     try:
-        lines = open(path, encoding="utf-8").read().split("\n")
+        lines = source_lines(path)
     except OSError:
         return None
     found = items(lines)
@@ -247,7 +273,7 @@ def crate_files(src):
         if path in gates or not os.path.exists(path):
             return
         gates[path] = gate
-        lines = open(path, encoding="utf-8").read().split("\n")
+        lines = source_lines(path)
         for i, line in enumerate(lines):
             m = MOD_DECL.match(strip(line))
             if not m:
