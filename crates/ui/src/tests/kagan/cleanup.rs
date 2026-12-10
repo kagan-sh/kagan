@@ -1,11 +1,11 @@
-use gpui_kit::{TestAppContext, px, size};
+use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{Op, ThreadId, ThreadOp};
 
 use super::approvals_waiting;
 use super::{
-    bounds_of, click, focused_of, label, open, press_key, run_shell, shows, thread_record,
-    wait_until,
+    add_project, bounds_of, click, focused_of, label, open, press_key, run_child, run_shell, shows,
+    thread_record, wait_until,
 };
 
 fn archive(cx: &mut TestAppContext, id: &ThreadId) {
@@ -36,6 +36,17 @@ fn answer(cx: &mut TestAppContext, option: &str) {
     let (id, _) = question(cx);
     let answered = cx.update(|cx| Workspace::answer_standalone(id, option.into(), cx));
     cx.foreground_executor().block_test(answered).unwrap();
+    cx.run_until_parked();
+}
+
+// A wheel over an archived row, the way a person scrolls the list.
+fn wheel(cx: &mut TestAppContext, window: AnyWindowHandle, row: &str, dy: f32) {
+    let rows = gpui_kit::ElementId::Name(row.to_owned().into());
+    cx.update_window(window, |_, window, cx| {
+        let delta = gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(dy)));
+        crate::ui_dispatch::scroll_within(window, &rows, None, delta, cx).unwrap();
+    })
+    .unwrap();
     cx.run_until_parked();
 }
 
@@ -175,5 +186,154 @@ fn tab_reaches_the_delete_and_escape_leaves_the_threads_alone(cx: &mut TestAppCo
     assert!(
         thread_record(cx, &id).archived_at.is_some(),
         "Cancel deleted nothing"
+    );
+}
+
+#[gpui_kit::test]
+fn the_archived_rows_end_before_the_scroll_gutter(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    archive(cx, &id);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, &format!("restore-{}", id.0)));
+
+    let restore = bounds_of(cx, window, &format!("restore-{}", id.0));
+    let column = bounds_of(cx, window, "archived-search");
+    let gutter = px(crate::theme::fixed::SCROLL_GUTTER);
+    assert!(
+        restore.right() <= column.right() - gutter + px(0.5),
+        "Restore ends at {} past the gutter's left edge {}",
+        restore.right(),
+        column.right() - gutter
+    );
+}
+
+#[gpui_kit::test]
+fn a_scrolled_archived_list_fades_the_row_it_cuts(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let mut archived = Vec::new();
+    for _ in 0..20 {
+        let id = run_shell(cx);
+        archive(cx, &id);
+        archived.push(id);
+    }
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, "archived-search"));
+    let newest = archived.last().expect("an archived thread");
+    assert!(
+        !shows(cx, window, "archived-top-fade"),
+        "a list at rest cuts nothing, so it draws no fade"
+    );
+
+    wheel(cx, window, &format!("thread-{}", newest.0), -300.);
+    assert!(
+        shows(cx, window, "archived-top-fade"),
+        "the row the viewport cuts under the note fades"
+    );
+    let fade = bounds_of(cx, window, "archived-top-fade");
+    let list = bounds_of(cx, window, "archived-search");
+    assert!(
+        fade.top() > list.bottom(),
+        "the fade sits under the note, over the viewport it cuts: {fade:?} under {list:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn an_archived_row_names_its_project_and_indents_a_child(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let parent = run_shell(cx);
+    let child = run_child(cx, &parent);
+    archive(cx, &child);
+    archive(cx, &parent);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", parent.0)));
+
+    let caption = format!("thread-project-{}", parent.0);
+    assert_eq!(label(cx, window, &caption), "Kagan project");
+    let parent_x = bounds_of(cx, window, &format!("thread-{}", parent.0))
+        .origin
+        .x;
+    let child_x = bounds_of(cx, window, &format!("thread-{}", child.0))
+        .origin
+        .x;
+    assert_eq!(
+        child_x - parent_x,
+        px(crate::theme::fixed::CHILD_INDENT),
+        "a child sits one indent in"
+    );
+}
+
+#[gpui_kit::test]
+fn restore_says_which_thread_came_back(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    let title = thread_record(cx, &id).title;
+    archive(cx, &id);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, &format!("restore-{}", id.0)));
+
+    click(cx, window, &format!("restore-{}", id.0));
+    assert_eq!(
+        label(cx, window, "toast-message"),
+        format!("Restored “{title}”")
+    );
+    wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_none());
+}
+
+// C89: a long project name and a long title share a narrow row without hiding either the title or
+// Restore, and the whole project name stays the caption's name.
+#[gpui_kit::test]
+fn a_narrow_row_keeps_its_title_and_restore_under_a_long_project(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let name = "atlas-api-with-a-name-that-runs-past-the-row";
+    let folder = data.path().join(name);
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    let run = kg_domain::Run {
+        link: kg_domain::Link::Terminal,
+        project_id: project.id,
+        program: super::terminal::shell().into(),
+        title: Some("A long title that takes its own share of a narrow row".into()),
+        environment: kg_domain::EnvironmentSpec::ProjectDefault,
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        metadata: None,
+    };
+    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let kg_domain::OpResult::Thread(thread) = cx.foreground_executor().block_test(task).unwrap()
+    else {
+        panic!("thread");
+    };
+    cx.run_until_parked();
+    archive(cx, &thread.id);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("restore-{}", thread.id.0))
+    });
+    cx.simulate_window_resize(window, size(px(680.), px(720.)));
+    cx.run_until_parked();
+
+    let caption = format!("thread-project-{}", thread.id.0);
+    assert_eq!(
+        label(cx, window, &caption),
+        name,
+        "the whole project name is the caption's name"
+    );
+    let restore = bounds_of(cx, window, &format!("restore-{}", thread.id.0));
+    let caption_bounds = bounds_of(cx, window, &caption);
+    assert!(
+        caption_bounds.right() <= restore.left(),
+        "the caption never runs under Restore: {caption_bounds:?} {restore:?}"
+    );
+    let column = bounds_of(cx, window, "archived-search");
+    let gutter = px(crate::theme::fixed::SCROLL_GUTTER);
+    assert!(
+        restore.right() <= column.right() - gutter + px(0.5),
+        "Restore stays whole: {} past the gutter's left edge {}",
+        restore.right(),
+        column.right() - gutter
     );
 }

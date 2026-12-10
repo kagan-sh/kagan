@@ -10,7 +10,7 @@ crates/ui/src/kagan/activity.rs: 5
 crates/ui/src/kagan/activity/plugins.rs: 1
 crates/ui/src/kagan/activity/summary.rs: 4
 crates/ui/src/kagan/archive_prompt.rs: 2
-crates/ui/src/kagan/archived.rs: 7
+crates/ui/src/kagan/archived.rs: 3
 crates/ui/src/kagan/ask_card.rs: 2
 crates/ui/src/kagan/ask_form.rs: 6
 crates/ui/src/kagan/browser.rs: 11
