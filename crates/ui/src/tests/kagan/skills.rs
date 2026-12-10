@@ -1,11 +1,13 @@
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
+use kg_core::Workspace;
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    bounds_of, chord, click, focused_name, focused_of, grid_text, label, open, open_kagan_menu,
-    present, scroll_form_to_end, shell, shows, value_of, wait_for_screen, wait_until,
+    bounds_of, chord, click, focused_name, focused_of, grid_text, hint_of, label, open,
+    open_kagan_menu, present, scroll_form_to_end, shell, shows, value_of, wait_for_screen,
+    wait_until,
 };
-use kg_domain::{Op, SkillOp};
+use kg_domain::{Op, OpResult, SkillOp};
 
 #[cfg(unix)]
 use crate::tests::kagan::thread_record;
@@ -59,6 +61,33 @@ fn the_skills_page_lists_the_built_in_skills(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
     assert!(shows(cx, window, "skill-row-kg-cli"));
+}
+
+// A skill's description is cut to its one caption line, and the whole of it is the row's tooltip.
+#[gpui_kit::test]
+fn a_skill_rows_long_description_is_whole_in_its_tooltip(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    show_skills(cx, &kagan, window);
+    let listed =
+        cx.update(|cx| Workspace::dispatch(Op::Skill(SkillOp::List { project_id: None }), cx));
+    let OpResult::Skills { skills, .. } = cx.foreground_executor().block_test(listed).unwrap()
+    else {
+        panic!("skills");
+    };
+    let skill = skills
+        .iter()
+        .find(|skill| skill.name == "kg-prototype")
+        .expect("the bundled kg-prototype skill");
+    let tip = hint_of(cx, window, "skill-row-kg-prototype").unwrap_or_default();
+    assert_eq!(
+        tip, skill.description,
+        "the row's tooltip is not its whole description"
+    );
+    assert!(
+        skill.description.contains("show me"),
+        "the description's trigger words are the part a cut would lose: {}",
+        skill.description
+    );
 }
 
 #[gpui_kit::test]

@@ -131,6 +131,8 @@ pub(super) struct Session {
     pub(super) resume: Option<kg_domain::Conversation>,
     pub(super) servers: Vec<McpServer>,
     pub(super) note: Option<String>,
+    /// The plugin folder a `claude` chat loads, where a terminal line passes `--plugin-dir`.
+    pub(super) plugin: Option<PathBuf>,
 }
 
 pub(super) struct Launch {
@@ -250,6 +252,7 @@ async fn talk(
         resume,
         servers,
         note,
+        plugin,
     } = session;
     let handshake = async {
         let initialized = cx
@@ -272,7 +275,7 @@ async fn talk(
             embedded: capabilities.embedded_context,
         };
         let prompt = guard::prompt(note.as_deref(), advertised);
-        let meta = guard::meta(note.as_deref());
+        let meta = guard::meta(note.as_deref(), plugin.as_deref());
         let new = async {
             let request = NewSessionRequest::new(&folder)
                 .mcp_servers(servers.clone())

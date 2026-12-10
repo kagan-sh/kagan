@@ -70,6 +70,13 @@ fn cursor_dir(agent: &Path, id: &str) -> PathBuf {
     thread_dir(agent, id).join("cursor")
 }
 
+/// The plugin folder a `claude` thread loads: the content folder that holds `skills` and
+/// `.claude-plugin`, named by `--plugin-dir` on a terminal line and by the session's `_meta` on a
+/// chat's.
+pub(super) fn plugin_dir<'a>(agent: &'a Path, skills_root: &'a Path) -> &'a Path {
+    skills_root.parent().unwrap_or(agent)
+}
+
 pub(super) fn flags(known: &Known, files: &AgentFiles) -> Vec<OsString> {
     let AgentFiles {
         agent,
@@ -85,7 +92,7 @@ pub(super) fn flags(known: &Known, files: &AgentFiles) -> Vec<OsString> {
     match known {
         Known::Claude => {
             let thread = thread_dir(agent, id);
-            let plugin = skills_root.parent().unwrap_or(agent);
+            let plugin = plugin_dir(agent, skills_root);
             let mut flags = vec![
                 OsString::from("--mcp-config"),
                 thread.join("mcp.json").into_os_string(),
