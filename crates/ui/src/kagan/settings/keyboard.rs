@@ -469,23 +469,22 @@ pub(super) fn button(
         )
         .read(cx)
         .clone();
+    let button = Button::new(ElementId::Name(
+        format!("button-shortcut-{id}-{name}").into(),
+    ))
+    .small()
+    .ghost()
+    .label(label.to_owned())
+    .track_focus(&scope)
+    .on_click(cx.listener(move |this, _, window, cx| act(this, window, cx)));
     div()
         .id(ElementId::Name(control_id.into()))
         .flex_shrink_0()
         .ui_observe_as(Facts {
-            focus: Some(scope.clone()),
+            focus: Some(scope),
             ..Facts::button(label)
         })
-        .child(
-            Button::new(ElementId::Name(
-                format!("button-shortcut-{id}-{name}").into(),
-            ))
-            .small()
-            .ghost()
-            .label(label.to_owned())
-            .track_focus(&scope)
-            .on_click(cx.listener(move |this, _, window, cx| act(this, window, cx))),
-        )
+        .child(button)
         .into_any_element()
 }
 
