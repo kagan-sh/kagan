@@ -491,6 +491,61 @@ fn a_waiting_question_leaves_the_start_actions_clickable(cx: &mut TestAppContext
     wait_until(cx, |cx| shown(cx, &kagan).is_some());
 }
 
+// A question in the drawer's own column costs the page that column and nothing more, so the form
+// keeps its 560-point column and every seal stays on it.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_question_in_the_drawers_column_keeps_the_forms_width(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    fixture_programs(
+        cx,
+        data.path(),
+        &["claude", "codex", "gemini", "cursor-agent", "aider"],
+    );
+    start_in_plain_folder(cx, window, data.path());
+    wait_until(cx, |cx| shows(cx, window, "program-row"));
+    let _asked =
+        cx.update(|cx| Workspace::ask_for_person(None, None, "Install hello?".into(), vec![], cx));
+    wait_until(cx, |cx| shows(cx, window, "page-drawer-column"));
+    let (fields_x, _, fields_width, _) = bounds(cx, window, "start-fields").expect("the fields");
+    assert!(
+        fields_width >= 500.,
+        "the form lost the drawer's width twice: {fields_width} wide"
+    );
+    for id in ["program-aider", "program-name-aider", "program-more"] {
+        let (x, _, width, _) = bounds(cx, window, id).unwrap_or_else(|| panic!("{id} is drawn"));
+        assert!(
+            x >= fields_x - 0.5 && x + width <= fields_x + fields_width + 0.5,
+            "{id} sits outside the column: {x}..{} against {fields_x}..{}",
+            x + width,
+            fields_x + fields_width
+        );
+    }
+}
+
+// Too narrow for the drawer's column, it covers the page's right edge, and the form still ends
+// clear of those 280 points.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_narrow_window_keeps_the_form_left_of_the_questions_drawer(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_plain_form(cx);
+    cx.simulate_window_resize(window, size(px(800.), px(720.)));
+    cx.run_until_parked();
+    let _asked =
+        cx.update(|cx| Workspace::ask_for_person(None, None, "Install hello?".into(), vec![], cx));
+    wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
+    let (fields_x, _, fields_width, _) = bounds(cx, window, "start-fields").expect("the fields");
+    let viewport = cx
+        .update_window(window, |_, window, _| window.viewport_size())
+        .unwrap();
+    let room = f32::from(viewport.width) - 280.;
+    assert!(
+        fields_x + fields_width <= room + 0.5,
+        "the form ends at {} under the drawer's {room}",
+        fields_x + fields_width
+    );
+}
+
 // Tab onto the last control scrolls it into view, so the foot is reachable without a pointer.
 #[cfg(unix)]
 #[gpui_kit::test]
