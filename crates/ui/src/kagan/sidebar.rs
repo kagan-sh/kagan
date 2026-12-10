@@ -222,6 +222,16 @@ impl Sidebar {
         self.row_focus.get(id)
     }
 
+    /// Whether the keyboard is on this thread's row, or on the menu that row opened.
+    pub(super) fn holds_row(&self, thread: &ThreadId, window: &Window, cx: &App) -> bool {
+        let row = format!("{THREAD_ROW}{thread}");
+        self.row_focus(&row)
+            .is_some_and(|focus| focus.contains_focused(window, cx))
+            || self
+                .menu_for(thread)
+                .is_some_and(|menu| menu.read(cx).focus_handle(cx).contains_focused(window, cx))
+    }
+
     /// Whether a listed row is inside the list's viewport; `None` before its first paint.
     pub(super) fn row_in_view(&self, id: &str, _cx: &App) -> Option<bool> {
         let span = self.layout.span(self.layout.index(id)?)?;

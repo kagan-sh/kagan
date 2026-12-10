@@ -12,6 +12,86 @@ use super::{
     thread_record, wait_until,
 };
 
+// K1: a row that leaves with the keyboard hands it to the next row, so the window is never left
+// with no owner.
+#[gpui_kit::test]
+fn archiving_the_focused_row_hands_the_keyboard_to_the_next_row(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let shown = run_shell(cx);
+    let leaving = run_shell(cx);
+    click(cx, window, &format!("thread-{}", shown.0));
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)).as_ref() == Some(&shown)
+    });
+    crate::tests::sidebar::layout::focus_row(cx, window, &format!("thread-{}", leaving.0));
+    assert_eq!(
+        focused_of(cx, window, &format!("thread-{}", leaving.0)),
+        Some(true)
+    );
+
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &leaving).archived_at.is_some());
+    cx.run_until_parked();
+    // The hand-off runs in the archive's completion, so read the keyboard after that.
+    assert_eq!(
+        focused_of(cx, window, &format!("thread-{}", shown.0)),
+        Some(true),
+        "the next row did not take the keyboard"
+    );
+}
+
+// The same hand-off when the row's own menu leaves with the keyboard: the menu goes, and the next
+// row takes it rather than leaving the window with no owner.
+#[gpui_kit::test]
+fn archiving_from_a_focused_rows_menu_hands_the_keyboard_to_the_next_row(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let shown = run_shell(cx);
+    let leaving = run_shell(cx);
+    click(cx, window, &format!("thread-{}", shown.0));
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)).as_ref() == Some(&shown)
+    });
+    crate::tests::sidebar::layout::focus_row(cx, window, &format!("thread-{}", leaving.0));
+    press_key(cx, window, "shift-f10");
+    assert!(shows(cx, window, "popup-menu"), "Shift+F10 drew no menu");
+    press_key(cx, window, "down");
+    press_key(cx, window, "down");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| thread_record(cx, &leaving).archived_at.is_some());
+    cx.run_until_parked();
+    assert_eq!(
+        focused_of(cx, window, &format!("thread-{}", shown.0)),
+        Some(true),
+        "the next row did not take the keyboard"
+    );
+}
+
+// K11: the Hide list door joins the walk after List options, and Shift+Tab steps back.
+#[gpui_kit::test]
+fn tab_walks_from_list_options_to_the_hide_list_door(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    run_shell(cx);
+    crate::tests::sidebar::layout::focus_row(cx, window, "sidebar-list-options");
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_of(cx, window, "left-sidebar-toggle"),
+        Some(true),
+        "Tab skipped the Hide list door"
+    );
+    press_key(cx, window, "shift-tab");
+    assert_eq!(
+        focused_of(cx, window, "sidebar-list-options"),
+        Some(true),
+        "Shift+Tab stalled"
+    );
+    press_key(cx, window, "tab");
+    press_key(cx, window, "space");
+    assert!(
+        !shows(cx, window, "sidebar-new-thread"),
+        "Space on the door did not hide the list"
+    );
+}
+
 #[gpui_kit::test]
 fn the_restore_shortcut_brings_an_archived_thread_back(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
