@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="1200" height="720" role="img">
 <title>kagan: ask for a tool, approve it, use it</title>
-<desc>A kagan window in the Night sky design: a thread list on the dark sky, one lifted page for the work, and the panels drawer on the sky at its right. A chat thread fixed a flaky test in its own worktree, with the changed file in the drawer. Then New plugin asks for a kanban board of the threads, an agent builds it in its own thread, and kagan shows what the plugin can do. Nothing runs until the person presses Install. Then the plugin's icon joins the foot of the list and the board opens on the page.</desc>
+<desc>A kagan window in the Night sky design: a thread list on the dark sky, one lifted page for the work, and the panels drawer on the sky at its right. A chat thread fixed a flaky test in its own worktree, with the changed file in the drawer. Then New plugin asks for a kanban board of the threads, an agent builds it in its own thread, and kagan shows what the plugin can do. Nothing runs until the person presses Install. Then the plugin's row joins the Plugins shelf at the foot of the list and the board opens on the page.</desc>
 <style>
 svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e1;--muted:#a3adb5;--faint:#6b7682;--line:#253042;--ember:#e07a4c;--on-ember:#0b1118;--needs:#ecc46e;--working:#8fc7d6;--failed:#ec959c;--added:#a8c98e;font-family:Inter,-apple-system,"Segoe UI",system-ui,sans-serif;text-rendering:geometricPrecision}
 @media (prefers-color-scheme:light){svg{--sky:#e6e0d3;--page:#f7f4ec;--surface:#efebe1;--raised:#e3ded2;--ink:#191d23;--muted:#59616b;--faint:#8b9199;--line:#d8d1c3;--ember:#a1400c;--on-ember:#f7f4ec;--needs:#8a6410;--working:#285f73;--failed:#a62f3c;--added:#3c6a2c}}
@@ -63,18 +63,12 @@ svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e
 <g class="s3"><circle cx="28" cy="234" r="8" fill="none" stroke="var(--needs)" stroke-width="1.3"/><circle cx="28" cy="234" r="8" fill="none" stroke="var(--needs)" stroke-width="4.5" stroke-opacity=".18"/><g fill="none" stroke="var(--muted)" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" transform="translate(28 234)"><use href="#claude"/></g><text x="44" y="238" font-size="13" fill="var(--ink)">New plugin</text></g>
 <g class="s4"><g fill="none" stroke="var(--muted)" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" transform="translate(28 234)"><use href="#claude"/></g><text x="44" y="238" font-size="13" fill="var(--ink)">New plugin</text></g>
 
-<!-- the list's foot: a few icons, and one working line above it -->
+<!-- the list's foot: one working line above the hairline, and two named doors under it -->
 <g class="s2"><text x="16" y="654" font-size="11" fill="var(--muted)">1 working</text></g>
-<g fill="none" stroke="var(--muted)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 676)">
-<g transform="translate(9 0)"><path d="M2 4.5h4l1.4 1.4H14V13H2z"/><path d="M8 7.5v3.6M6.2 9.3h3.6"/></g>
-<g transform="translate(33 0)"><circle cx="8" cy="8" r="5.2"/><path d="M8 8V2.8M8 8l3.7 3.7"/></g>
-<g transform="translate(57 0)"><path d="M2.3 3.6c2 0 3.6.7 5.7 2 2.1-1.3 3.7-2 5.7-2v8.9c-2 0-3.6.7-5.7 2-2.1-1.3-3.7-2-5.7-2z"/><path d="M8 5.6v8.9"/></g>
-<g class="sb" transform="translate(81 0)"><path d="M3 4h10M3 8h7M3 12h10"/></g>
-<g class="sb" transform="translate(105 0)"><path d="M8 1.7L9.89 3.43 12.45 3.55 12.57 6.11 14.3 8 12.57 9.89 12.45 12.45 9.89 12.57 8 14.3 6.11 12.57 3.55 12.45 3.43 9.89 1.7 8 3.43 6.11 3.55 3.55 6.11 3.43Z"/><circle cx="8" cy="8" r="2.2"/></g>
-<g class="s4" transform="translate(81 0)"><rect x="2.4" y="3" width="3" height="9.6" rx=".8"/><rect x="6.6" y="3" width="3" height="6" rx=".8"/><rect x="10.8" y="3" width="3" height="8" rx=".8"/></g>
-<g class="s4" transform="translate(105 0)"><path d="M3 4h10M3 8h7M3 12h10"/></g>
-<g class="s4" transform="translate(129 0)"><path d="M8 1.7L9.89 3.43 12.45 3.55 12.57 6.11 14.3 8 12.57 9.89 12.45 12.45 9.89 12.57 8 14.3 6.11 12.57 3.55 12.45 3.43 9.89 1.7 8 3.43 6.11 3.55 3.55 6.11 3.43Z"/><circle cx="8" cy="8" r="2.2"/></g>
-</g>
+<line x1="8" y1="668" x2="224" y2="668" stroke="var(--line)"/>
+<text x="16" y="690" font-size="12" fill="var(--muted)">kagan</text>
+<text x="196" y="690" font-size="12" fill="var(--muted)" text-anchor="end">Plugins</text>
+<text class="sb mono" x="216" y="690" font-size="11" fill="var(--muted)" text-anchor="end">1</text>
 
 <!-- A: the thread that fixed its test, the page beside its drawer -->
 <g class="s0">
@@ -177,7 +171,7 @@ svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e
 <text x="354" y="700" font-size="11" fill="var(--muted)">Personal</text>
 </g>
 
-<!-- E: the icon joins the foot and the board fills the page -->
+<!-- E: the board joins the Plugins shelf and fills the page -->
 <g class="s4">
 <rect x="240.5" y="8.5" width="951" height="703" rx="8" fill="var(--page)" stroke="var(--line)"/>
 <text x="262" y="33" font-size="15" fill="var(--ink)" font-weight="600">Kanban</text>
