@@ -92,8 +92,9 @@ pub(crate) mod fixed {
     pub(crate) const PROGRAM_ROW_SEAL: f32 = 16.;
     pub(crate) const PROGRAM_ROW_MARK: f32 = 12.;
     pub(crate) const PROGRAM_DETAIL: f32 = 120.;
-    /// A saved seal's own menu: the free corner its 48-point circle leaves in the 72-point cell.
-    pub(crate) const PROGRAM_ACTION: f32 = 12.;
+    /// A saved seal's own menu: a 24-point target whose 12-point mark keeps the free corner its
+    /// 48-point circle leaves in the 72-point cell.
+    pub(crate) const PROGRAM_ACTION: f32 = 24.;
     /// The brand mark's fade on a moment screen: the welcome and the start form.
     pub(crate) const MARK_FADE: f32 = 0.58;
     /// An empty column's one line, at its widest.

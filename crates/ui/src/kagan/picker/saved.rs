@@ -183,10 +183,13 @@ pub(super) fn card_actions(
     let pinned = program.pinned;
     // The button shows on the selected card or the one under the pointer, so a grid of names is
     // not a grid of menus.
+    // The 24-point target grows past the cell's corner by the half the 12-point mark it centres
+    // leaves, so the mark stays where it was, clear of the ring.
+    let overhang = (PROGRAM_ACTION - crate::theme::fixed::PROGRAM_ROW_MARK) / 2.;
     let shown = h_flex()
         .absolute()
-        .top_0()
-        .right_0()
+        .top(px(-overhang))
+        .right(px(-overhang))
         .size(px(PROGRAM_ACTION))
         .invisible()
         .group_hover(card_group.to_owned(), gpui_kit::Styled::visible);
@@ -198,7 +201,7 @@ pub(super) fn card_actions(
         .size(px(PROGRAM_ACTION))
         .min_w(px(PROGRAM_ACTION))
         .min_h(px(PROGRAM_ACTION))
-        .child(Icon::new(IconName::Ellipsis).with_size(px(PROGRAM_ACTION)))
+        .child(Icon::new(IconName::Ellipsis).with_size(px(crate::theme::fixed::PROGRAM_ROW_MARK)))
         .accessibility_label(format!("Actions for {name}"))
         .tooltip("Program actions")
         // Only the selected card shows the button, and only then is it a Tab stop: Enter opens the

@@ -79,6 +79,7 @@ impl Picker {
         self.search
             .update(cx, |state, cx| state.set_value("", window, cx));
         self.set_mode(Mode::Catalog, cx);
+        self.cards.clear_query();
         self.open = false;
         self.state = Programs::Loading;
         self.cards.loading = true;
@@ -151,9 +152,7 @@ impl Picker {
     pub(super) fn pick_cursor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let index = self.cards.search.cursor;
         self.select(index, window, cx);
-        self.open = false;
-        window.focus(&self.grid, cx);
-        cx.notify();
+        self.dismiss_card(window, cx);
     }
 
     // A click in the card picks the row and closes it: the row's seals keep the same choice, and
@@ -278,18 +277,28 @@ impl Picker {
     }
 
     pub(crate) fn close_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_custom(window, cx);
-        self.open = false;
-        window.focus(&self.grid, cx);
-        cx.notify();
+        self.set_mode(Mode::Catalog, cx);
+        self.dismiss_card(window, cx);
     }
 
+    // The fields take the card's place, so leaving them lands on the row, not on a card the person
+    // did not open.
     pub(super) fn close_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.mode == Mode::Catalog {
             return;
         }
         self.set_mode(Mode::Catalog, cx);
-        self.focus(window, cx);
+        self.dismiss_card(window, cx);
+    }
+
+    // A closed card keeps no query: the row shows every program, and the next opening starts from
+    // all of them with the opener naming them all.
+    fn dismiss_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open = false;
+        self.cards.clear_query();
+        self.search
+            .update(cx, |state, cx| state.set_value("", window, cx));
+        window.focus(&self.grid, cx);
         cx.notify();
     }
 

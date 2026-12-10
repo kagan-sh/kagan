@@ -62,15 +62,32 @@ impl Kagan {
             return None;
         }
         let muted = cx.theme().muted_foreground;
+        // The note explains the sentence above it, so its words share that sentence's spine.
+        let note = |text: String, cx: &App| {
+            h_flex()
+                .w_full()
+                .justify_center()
+                .child(
+                    div()
+                        .id("folder")
+                        .min_w_0()
+                        .text_center()
+                        .ui_container()
+                        .aria_label(text.clone())
+                        .type_caption(cx)
+                        .text_color(muted)
+                        .child(text),
+                )
+                .into_any_element()
+        };
         match &self.start.branches {
             Branches::Failed(message) => Some(
                 v_flex()
                     .gap_2()
-                    .items_start()
-                    .child(hint(
-                        "folder",
+                    .w_full()
+                    .items_center()
+                    .child(note(
                         format!("Couldn’t read the git branches: {message}"),
-                        muted,
                         cx,
                     ))
                     .child(control(
@@ -88,10 +105,9 @@ impl Kagan {
                     ))
                     .into_any_element(),
             ),
-            Branches::Loaded(branches) if branches.head.is_none() => Some(hint(
-                "folder",
-                "No git commit to start a worktree from, so the thread runs in the folder itself.",
-                muted,
+            Branches::Loaded(branches) if branches.head.is_none() => Some(note(
+                "No git commit to start a worktree from, so the thread runs in the folder itself."
+                    .to_owned(),
                 cx,
             )),
             // The sentence already says the folder is being read.

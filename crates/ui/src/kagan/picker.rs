@@ -113,6 +113,24 @@ impl Cards {
         self.search.filter(keeps);
     }
 
+    // Every program is shown again, and the program in force stays the chosen one: a query is the
+    // card's, not the screen's, so closing the card takes it and the choice with it.
+    fn clear_query(&mut self) {
+        let chosen = self
+            .selected()
+            .map(|program| (program.command.clone(), program.path.clone()));
+        self.search("");
+        if let Some((command, path)) = chosen
+            && let Some(index) = self
+                .search
+                .matches
+                .iter()
+                .position(|program| program.command == command && program.path == path)
+        {
+            self.search.cursor = index;
+        }
+    }
+
     fn selected(&self) -> Option<&Program> {
         self.search.selected()
     }

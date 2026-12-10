@@ -395,13 +395,26 @@ fn a_saved_seals_menu_never_sits_on_its_ring(cx: &mut TestAppContext) {
     let (seal_x, seal_y, seal_width, seal_height) = bounds(cx, window, "program-saved-Zulu");
     let (action_x, action_y, action_width, action_height) =
         bounds(cx, window, "program-actions-saved-Zulu");
+    // The target is a 24-point box; the 12-point mark it centres keeps the free corner.
     assert!(
-        !(action_x < seal_x + seal_width
-            && seal_x < action_x + action_width
-            && action_y < seal_y + seal_height
-            && seal_y < action_y + action_height),
-        "the menu {action_x},{action_y} {action_width}x{action_height} sits on the seal \
-         {seal_x},{seal_y} {seal_width}x{seal_height}"
+        action_width >= 24. && action_height >= 24.,
+        "the menu's target is {action_width}x{action_height}, under 24 points"
+    );
+    let mark = 12.;
+    let (mark_x, mark_y) = (
+        action_x + (action_width - mark) / 2.,
+        action_y + (action_height - mark) / 2.,
+    );
+    let (seal_cx, seal_cy) = (seal_x + seal_width / 2., seal_y + seal_height / 2.);
+    let nearest = (
+        seal_cx.clamp(mark_x, mark_x + mark),
+        seal_cy.clamp(mark_y, mark_y + mark),
+    );
+    let distance = ((nearest.0 - seal_cx).powi(2) + (nearest.1 - seal_cy).powi(2)).sqrt();
+    assert!(
+        distance > seal_width / 2.,
+        "the menu's mark sits {distance:.1} from the seal's centre, inside its \
+         {seal_width}-point circle"
     );
 }
 

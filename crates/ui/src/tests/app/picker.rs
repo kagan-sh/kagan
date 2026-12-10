@@ -360,17 +360,49 @@ fn a_search_keeps_only_the_matching_program_selected(cx: &mut TestAppContext) {
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn reopening_keeps_the_search_and_its_selection(cx: &mut TestAppContext) {
+fn a_closed_cards_search_is_cleared_for_the_row(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["codex", "gemini"]);
+    start_in_plain_folder(cx, window, data.path());
+    search(cx, window, &kagan, "gem");
+    assert!(
+        !shows(cx, window, "program-codex"),
+        "the query filtered the row"
+    );
+    // Escape closes the card, and its query with it: the row shows every program again.
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "program-search"), "the card is closed");
+    assert!(
+        shows(cx, window, "program-codex"),
+        "the row kept the filter"
+    );
+    assert!(shows(cx, window, "program-gemini"));
+    assert_eq!(label(cx, window, "program-more"), "All programs");
+    // A card opened again starts with an empty field and every program.
+    open_programs(cx, window);
+    assert_eq!(value_of(cx, window, "program-search"), Some(String::new()));
+    assert!(shows(cx, window, "program-option-codex"));
+    assert!(shows(cx, window, "program-option-gemini"));
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_closed_cards_search_does_not_filter_the_next_screen(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex", "gemini"]);
     let project = start_in_plain_folder(cx, window, data.path());
     search(cx, window, &kagan, "gemini");
-    // Reopen: the same project's start screen is shown again, and its programs are read again.
+    assert_eq!(command(cx, &kagan), Ok("gemini".to_owned()));
+    // The search belongs to the card, so a new screen starts on every program and the project's
+    // own program, not on the query an earlier visit typed.
     click(cx, window, &format!("project-new-{}", project.0));
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "program-row"));
     cx.run_until_parked();
-    assert_eq!(command(cx, &kagan), Ok("gemini".to_owned()));
+    assert!(shows(cx, window, "program-codex"));
+    assert!(shows(cx, window, "program-gemini"));
+    assert_eq!(command(cx, &kagan), Ok("codex".to_owned()));
 }
 
 #[cfg(unix)]
@@ -595,14 +627,15 @@ fn escape_leaves_the_program_picker(cx: &mut TestAppContext) {
     open_programs(cx, window);
     click(cx, window, "custom-command-toggle");
     wait_until(cx, |cx| shows(cx, window, "custom-program"));
-    // One layer at a time: the fields, then the card, then the screen.
+    // One layer at a time: the fields take the card's place, so leaving them lands on the row,
+    // and the screen follows.
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
     assert!(!shows(cx, window, "custom-program"));
-    assert!(shows(cx, window, "program-search"));
-    cx.simulate_keystrokes(window, "escape");
-    cx.run_until_parked();
-    assert!(!shows(cx, window, "program-search"));
+    assert!(
+        !shows(cx, window, "program-search"),
+        "leaving the fields redrew the card"
+    );
     assert!(shows(cx, window, "start-cancel"), "the form stays");
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
