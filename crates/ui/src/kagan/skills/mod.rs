@@ -51,10 +51,8 @@ pub(in crate::kagan) struct Page {
     confirming: bool,
     list_task: Option<Task<()>>,
     detail_task: Option<Task<()>>,
-    // The page's own focus, so keys still reach it when a row or the detail is swapped in.
-    focus: FocusHandle,
-    // Set when the page swaps between list and detail; the next frame moves focus to the page.
-    refocus: bool,
+    // Set when the detail opens; the frame that draws it moves the keyboard to its back link.
+    focus_detail: bool,
     _watch: Subscription,
 }
 
@@ -130,8 +128,7 @@ impl Page {
             confirming: false,
             list_task: None,
             detail_task: None,
-            focus: cx.focus_handle(),
-            refocus: false,
+            focus_detail: false,
             expected: String::new(),
             _watch: watch,
         };
@@ -183,7 +180,7 @@ impl Page {
                     Ok(OpResult::Skill { skill, body, files }) => {
                         page.selected = Some(Shown { skill, body, files });
                         page.notice = None;
-                        page.refocus = true;
+                        page.focus_detail = true;
                     }
                     Ok(_) => page.notice = Some("The skill did not load.".into()),
                     Err(error) => page.notice = Some(error.to_string()),
@@ -205,25 +202,28 @@ impl Page {
 
     fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Escape closes the top one: a detail the person opened over the box.
-        if self.selected.is_some() {
-            self.selected = None;
+        if self.selected.take().is_some() {
             self.editor = None;
             self.confirming = false;
             self.notice = None;
-            // The box stays, so the keyboard goes back into it rather than the page.
+            // The box stays, so the keyboard goes back into it rather than the search.
             if self.new.is_some() {
                 self.focus_new(window, cx);
                 return;
             }
-        } else if self.new.take().is_some() {
+            window.focus(&self.search_focus(cx), cx);
+            cx.notify();
+            return;
+        }
+        if self.new.take().is_some() {
             self.notice = None;
             // The box was the layer closed, and the search is the page's named control.
             window.focus(&self.search_focus(cx), cx);
             cx.notify();
             return;
         }
-        self.refocus = true;
-        cx.notify();
+        // Nothing is open, so Escape closes the page, the way Automations and Settings do.
+        cx.emit(LeaveSkills);
     }
 
     fn set_filter(&mut self, filter: Option<SkillSource>, cx: &mut Context<Self>) {
@@ -255,7 +255,7 @@ impl Page {
             .count()
     }
 
-    fn delete(&mut self, cx: &mut Context<Self>) {
+    fn delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(shown) = self.selected.as_ref() else {
             return;
         };
@@ -266,14 +266,18 @@ impl Page {
             }),
             cx,
         );
-        self.detail_task = Some(cx.spawn(async move |this, cx| {
+        self.detail_task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = removed.await;
-            _ = this.update(cx, |page, cx| {
+            _ = this.update_in(cx, |page, window, cx| {
                 match result {
                     Ok(_) => {
                         page.selected = None;
                         page.confirming = false;
                         page.notice = None;
+                        // The Delete button that had the keyboard goes with the detail; the
+                        // search is the list's named control.
+                        let search = page.search_focus(cx);
+                        window.focus(&search, cx);
                         page.reload(cx);
                     }
                     Err(error) => {
@@ -426,18 +430,13 @@ pub(in crate::kagan) fn source_rank(source: SkillSource) -> u8 {
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if std::mem::take(&mut self.refocus) {
-            let focus = self.focus.clone();
-            window.defer(cx, move |window, cx| window.focus(&focus, cx));
-        }
         let content = if self.selected.is_some() {
-            detail::render(self, cx)
+            detail::render(self, window, cx)
         } else {
             list::render(self, window, cx)
         };
         div()
             .key_context(CONTEXT)
-            .track_focus(&self.focus)
             .size_full()
             .min_h_0()
             .on_action(cx.listener(|this, _: &Back, window, cx| this.back(window, cx)))

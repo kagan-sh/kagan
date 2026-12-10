@@ -90,8 +90,8 @@ use chat::ChatView;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::{
-    AnyWindowHandle, App, ElementId, Entity, FocusHandle, SharedString, Subscription, Task, Window,
-    actions,
+    AnyWindowHandle, App, ElementId, Entity, FocusHandle, ScrollHandle, SharedString, Subscription,
+    Task, Window, actions,
 };
 
 use kg_domain::{PendingInteractionId, ProjectId, Thread, ThreadId};
@@ -237,6 +237,8 @@ pub(crate) struct Kagan {
     archive_query: Entity<InputState>,
     // The rows the page drew last, so Tab walks the ring of controls that are on screen.
     archive_rows: Vec<FocusHandle>,
+    // The list's scroll, so a row Tab lands on below the fold is brought into view.
+    archive_scroll: ScrollHandle,
     // The first frame with archived rows moves the keyboard from Close into the search.
     archive_focus: bool,
     archive_was_empty: bool,

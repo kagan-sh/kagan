@@ -4,8 +4,8 @@ use kg_domain::{Op, ThreadId, ThreadOp};
 
 use super::approvals_waiting;
 use super::{
-    add_project, bounds_of, click, focused_name, focused_of, label, open, press_key, run_child,
-    run_shell, shows, thread_record, wait_until,
+    add_project, bounds_of, click, focused_name, focused_of, label, open, present, press_key,
+    run_child, run_shell, shows, thread_record, wait_until,
 };
 
 fn archive(cx: &mut TestAppContext, id: &ThreadId) {
@@ -132,6 +132,74 @@ fn an_archived_row_is_one_tab_stop_and_tab_rings_in_the_page(cx: &mut TestAppCon
         focused_name(cx, window).as_deref(),
         Some(format!("thread-{}", id.0).as_str()),
         "Shift+Tab from Close wraps to the row"
+    );
+}
+
+// Escape with a row focused closes the page, as Settings and Automations do, and the keyboard goes
+// back to the control the page opened from.
+#[gpui_kit::test]
+fn escape_on_an_archived_row_closes_the_page(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    archive(cx, &id);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archived-search") == Some(true)
+    });
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some(format!("thread-{}", id.0).as_str()),
+        "Tab did not land on the row"
+    );
+
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+
+    assert!(
+        !present(cx, window, "archived-title"),
+        "Escape did not close the page"
+    );
+    assert!(
+        focused_name(cx, window).is_some(),
+        "the keyboard was left on nothing"
+    );
+}
+
+// A row Tab reaches below the fold is scrolled whole into the list's viewport (decision 445).
+#[gpui_kit::test]
+fn tab_onto_an_archived_row_below_the_fold_scrolls_it_into_view(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    for _ in 0..20 {
+        let id = run_shell(cx);
+        archive(cx, &id);
+    }
+    click(cx, window, "archived");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archived-search") == Some(true)
+    });
+
+    // The ring after the search is every row it drew, then Close again.
+    let mut rows = 0;
+    let mut last = String::new();
+    for _ in 0..24 {
+        press_key(cx, window, "tab");
+        let Some(name) = focused_name(cx, window) else {
+            break;
+        };
+        if !name.starts_with("thread-") {
+            break;
+        }
+        last = name;
+        rows += 1;
+    }
+    assert_eq!(rows, 20, "Tab walked {rows} of the 20 rows");
+
+    let view = bounds_of(cx, window, "archived-scroll");
+    let row = bounds_of(cx, window, &last);
+    assert!(
+        row.top() >= view.top() - px(0.5) && row.bottom() <= view.bottom() + px(0.5),
+        "the focused row {last} is not drawn whole: {row:?} in {view:?}"
     );
 }
 

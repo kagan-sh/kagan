@@ -8,7 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::resizable::{ResizablePanelEvent, ResizableState};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement as _, Subscription, Task, Window,
+    AnyElement, AppContext as _, Context, Entity, IntoElement as _, ScrollHandle, Subscription,
+    Task, Window,
 };
 use kg_core::{Updater, Workspace, WorkspaceEvent};
 use kg_domain::ProjectId;
@@ -88,6 +89,7 @@ impl Kagan {
             _archive_watch: archived::watch(&archive_query, cx),
             archive_query,
             archive_rows: Vec::new(),
+            archive_scroll: ScrollHandle::default(),
             archive_focus: false,
             archive_was_empty: false,
             browser: browser::Browser::new(window, cx),

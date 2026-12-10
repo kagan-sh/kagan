@@ -8,9 +8,8 @@ use gpui_kit::component::{IconName, Sizable as _, StyledExt as _, h_flex, v_flex
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Role, ScrollHandle,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div,
-    px,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{
@@ -45,6 +44,9 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("space", OpenArchivedRow, Some("ArchivedRow")),
         // The empty page draws no search, so its Escape cannot be the input's.
         KeyBinding::new("escape", CloseArchived, Some("ArchivedClose")),
+        // A row or the note's Delete holds the keyboard on a listed page: Escape closes the page,
+        // and the search's own Escape stays the kit input's, which is the deeper context.
+        KeyBinding::new("escape", CloseArchived, Some("ArchivedPage")),
         KeyBinding::new("tab", NextField, Some("ArchivedPage")),
         KeyBinding::new("shift-tab", PreviousField, Some("ArchivedPage")),
     ]
@@ -168,6 +170,9 @@ impl Kagan {
                 (at + ring.len() - 1) % ring.len()
             };
             window.focus(&ring[next], cx);
+            if self.archive_rows.contains(&ring[next]) {
+                self.reveal_archived_row(window, cx);
+            }
             cx.notify();
             return;
         }
@@ -185,6 +190,29 @@ impl Kagan {
             window.focus(&close, cx);
         }
         cx.notify();
+    }
+
+    // A row the keyboard reaches can sit below the fold, where the person sees no ring; the list
+    // scrolls it whole into view with the 8-point room Settings and Automations give a stop.
+    fn reveal_archived_row(&self, window: &Window, cx: &App) {
+        let Some(row) = crate::ui_registry::focused_bounds(window, cx) else {
+            return;
+        };
+        let view = self.archive_scroll.bounds();
+        if view.size.height <= px(0.) {
+            return;
+        }
+        let room = px(space(SpaceStep::Sm, cx));
+        let current = self.archive_scroll.offset();
+        let y = if row.bottom() + room > view.bottom() {
+            current.y - (row.bottom() + room - view.bottom())
+        } else if row.top() - room < view.top() {
+            current.y + (view.top() - (row.top() - room))
+        } else {
+            return;
+        };
+        self.archive_scroll
+            .set_offset(gpui_kit::point(current.x, y));
     }
 
     fn close_archived(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -283,20 +311,13 @@ pub(super) fn list(
                     .when(count > 0, |row| row.child(delete_control(kagan, cx))),
             )
         })
-        .child(retired_list(body, window, cx))
+        .child(retired_list(kagan, body, cx))
 }
 
 // The list's one scroll line: the rows end before the six-point gutter the thumb sits in, and a
 // fade softens the row the viewport cuts under the note while the list is scrolled.
-fn retired_list(body: AnyElement, window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
-    let scroll = window
-        .use_keyed_state(
-            ElementId::Name("archived-scroll-handle".into()),
-            cx,
-            |_, _| ScrollHandle::default(),
-        )
-        .read(cx)
-        .clone();
+fn retired_list(kagan: &Kagan, body: AnyElement, cx: &mut Context<Kagan>) -> AnyElement {
+    let scroll = &kagan.archive_scroll;
     let scrolled = scroll.offset().y < px(0.);
     div()
         .id("archived-list")
@@ -309,7 +330,7 @@ fn retired_list(body: AnyElement, window: &mut Window, cx: &mut Context<Kagan>) 
             "archived-rows",
             "archived-scrollbar",
             vec![body],
-            &scroll,
+            scroll,
             cx,
         ))
         .when(scrolled, |list| list.child(top_fade(cx)))
