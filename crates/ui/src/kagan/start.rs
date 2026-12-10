@@ -418,7 +418,6 @@ impl Kagan {
             cx.defer_in(window, |this, window, cx| {
                 this.manage_plugins(window, cx);
             });
-            return;
         }
         // `+` opens over the thread the person was on, so Cancel puts it back.
         if let Some(thread) = self.start.back.take()
