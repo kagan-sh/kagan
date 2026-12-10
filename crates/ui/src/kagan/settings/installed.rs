@@ -37,7 +37,7 @@ pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>)
     let busy = installing.is_some();
     let mut rows = Vec::new();
     if let Some(state) = installing {
-        rows.push(install_waiting_row(state, cx));
+        rows.push(install_waiting_row(state));
     } else {
         if kagan.plugins.form || !empty {
             rows.push(install_row(kagan));

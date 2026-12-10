@@ -42,10 +42,10 @@ fn the_installed_page_names_the_section_once(cx: &mut TestAppContext) {
     );
 }
 
-// An install that waits for the person says so, and its Cancel gives the answer the question's
-// own Cancel gives, so the request leaves both places at once.
+// An install that waits for the person names the plugin, and the question above owns the one
+// Cancel, so two controls never end the same request 120 points apart.
 #[gpui_kit::test]
-fn an_install_that_waits_for_approval_says_so_and_cancels(cx: &mut TestAppContext) {
+fn an_install_that_waits_for_approval_names_the_plugin(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, |_| {});
     let folder = data.path().join("clock-lab");
     run_op(
@@ -69,10 +69,18 @@ fn an_install_that_waits_for_approval_says_so_and_cancels(cx: &mut TestAppContex
     });
     wait_until(cx, |cx| waiting(cx).is_some());
     let note = aria_label(cx, window, "setting-row-install-waiting-note").unwrap_or_default();
-    assert!(note.contains("Questions above"), "{note}");
+    assert!(note.contains("clock-lab"), "the plugin's name: {note}");
+    assert!(
+        !note.contains(&folder.display().to_string()),
+        "the row names no machine path: {note}"
+    );
     assert!(note.contains("Cancel"), "{note}");
-    assert!(present(cx, window, "plugin-install-cancel"));
-    click(cx, window, "plugin-install-cancel");
+    assert!(
+        !present(cx, window, "plugin-install-cancel"),
+        "the question above draws the one Cancel"
+    );
+    let approval = waiting(cx).expect("the question");
+    click(cx, window, &format!("answer-{}-decline", approval.0));
     wait_until(cx, |cx| waiting(cx).is_none());
     cx.run_until_parked();
     assert!(!present(cx, window, "setting-row-install-waiting"));
@@ -80,7 +88,7 @@ fn an_install_that_waits_for_approval_says_so_and_cancels(cx: &mut TestAppContex
         present(cx, window, "plugin-install-open"),
         "the form is back"
     );
-    // The decline ends the op, as the card's own Cancel does.
+    // The card's decline ends the op, as it does on any other install.
     assert!(cx.foreground_executor().block_test(installing).is_err());
 }
 

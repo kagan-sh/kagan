@@ -5,7 +5,9 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, div,
 };
 use kg_core::Workspace;
-use kg_domain::{Op, OpResult, PreferenceOp, ProgramOp, ProjectId, ProjectKind, SettingsOp};
+use kg_domain::{
+    Op, OpResult, PreferenceOp, ProgramOp, ProjectId, ProjectKind, SettingsOp, ThreadId,
+};
 use kg_plugins::PluginHost;
 use serde_json::json;
 
@@ -29,11 +31,18 @@ pub(super) fn guide_visible(loaded: bool, pref: Option<bool>) -> bool {
 
 // The guide is drawn on the empty window alone, so asking for it while a thread is open says
 // where it is instead of leaving the row looking dead. The toast keeps one line readable.
-fn guide_notice(show: bool, thread_open: bool) -> Option<&'static str> {
-    match (show, thread_open) {
-        (false, _) => Some("Setup guide hidden. Show it again from Settings, under General."),
-        (true, true) => Some("On. It shows on the empty window."),
-        (true, false) => None,
+enum Setting {
+    Show,
+    Hide,
+}
+
+fn guide_notice(setting: Setting, covered: Option<&ThreadId>) -> Option<&'static str> {
+    match (setting, covered) {
+        (Setting::Hide, _) => {
+            Some("Setup guide hidden. Show it again from Settings, under General.")
+        }
+        (Setting::Show, Some(_)) => Some("On. It shows on the empty window."),
+        (Setting::Show, None) => None,
     }
 }
 
@@ -48,7 +57,8 @@ impl Kagan {
     pub(super) fn set_setup_guide(&mut self, show: bool, cx: &mut Context<Self>) {
         self.setup_replay = show;
         self.write_setup_guide(show, cx);
-        if let Some(said) = guide_notice(show, self.screen.covered_thread(cx).is_some()) {
+        let setting = if show { Setting::Show } else { Setting::Hide };
+        if let Some(said) = guide_notice(setting, self.screen.covered_thread(cx).as_ref()) {
             self.show_toast(Toast::said(said.into()), cx);
         }
     }
@@ -339,7 +349,8 @@ fn step(
 
 #[cfg(test)]
 mod tests {
-    use super::{guide_notice, guide_visible, hides_itself};
+    use super::{Setting, guide_notice, guide_visible, hides_itself};
+    use kg_domain::ThreadId;
 
     #[test]
     fn the_guide_waits_for_the_saved_choice_to_load() {
@@ -370,8 +381,15 @@ mod tests {
 
     #[test]
     fn asking_for_the_guide_with_a_thread_open_says_where_it_is() {
-        assert!(guide_notice(true, true).is_some_and(|said| said.contains("empty window")));
-        assert!(guide_notice(true, false).is_none());
-        assert!(guide_notice(false, true).is_some_and(|said| said.contains("Settings")));
+        let thread = ThreadId("thr_open".into());
+        assert!(
+            guide_notice(Setting::Show, Some(&thread))
+                .is_some_and(|said| said.contains("empty window"))
+        );
+        assert!(guide_notice(Setting::Show, None).is_none());
+        assert!(
+            guide_notice(Setting::Hide, Some(&thread))
+                .is_some_and(|said| said.contains("Settings"))
+        );
     }
 }
