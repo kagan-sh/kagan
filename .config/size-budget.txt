@@ -36,7 +36,8 @@ target 35000
 # Cost: product Rust went from the merged 125770 to 125940 (+170), tests not counted: a copy says `Copied` in the window's toast from one place, `Kagan::said_copied`, the transcript's Jump to latest is kagan's own named button, the transcript fades the row its top cuts, the drawer's cross-thread permission caption says how long ago with the title giving way first, a mark with no words is named by its file or count, the queued rows sit under `Queued`, a person's soft breaks draw as line breaks, and a chat thread's review footer reads `Send review to chat` and sends into its box. Decision 437 records it.
 # Cost: product Rust went from the merged 125940 to 126071 (+131), tests not counted: the setup guide's toast when asked with a thread open, the Installed page's one heading, the one `PLUGIN_ADDS` list, the install slot's three states with their Cancels, the index Add's gate, and `New plugin…` returning to Installed on Cancel or Escape. Decision 438 records it.
 # Cost: product Rust went from the merged 126071 to 126154 (+83), tests not counted: the archived list's shared scroll port with its 6-point gutter and 2 pt thumb, the fade its header cuts, the project caption and child indent on a row, and Restore's toast. Decision 439 records it.
-ceiling 126154
+# Cost: product Rust went from the merged 126154 to 126495 (+341), tests not counted: every layer draws kagan's own 32-point search field and filters its own rows, PageUp and PageDown page by the rows the card shows, and a saved-prompt draft keeps Save off and out of the Tab ring until the store would take it. Decision 440 records it.
+ceiling 126495
 # Cost: product Rust went from main's 123264 to 123415 (+151), tests not counted: the page header draws Panels, Stop and the thread menu at rest in muted ink and insets itself past the window's buttons when the list is hidden, the drag band takes the header's height, a terminal thread's Stop is named for its program, the project name is capped so the title keeps its room, the Panels door counts waiting questions and is the last control of a header row drawn on every page, disabled with its reason where there is nothing to open, and the thread menu's move and notification rows are one reported list with their group titles cut to the menu's width; `crates/ui/src/kagan/shown.rs` is listed at 864 for the menu it now names in one list. 423 records it.
 # Cost: the drawer lane adds 54 product lines on top of the merged 123264 (123318): the question's
 # column on a page, the thread-only drawer gate and tabs, the quieter gate count, the tab click
@@ -98,10 +99,13 @@ crates/kg/src/socket.rs 665
 crates/plugins/src/authoring/manifest/mod.rs 603
 crates/core/src/environment/mod.rs 607
 crates/ui/src/kagan/ask_card.rs 1011
+
 crates/ui/src/kagan/shown.rs 864
-crates/ui/src/kagan/commands.rs 844
+crates/ui/src/kagan/commands.rs 1061
+crates/ui/src/kagan/shown.rs 864
+crates/ui/src/kagan/commands.rs 1061
 crates/ui/src/kagan/chat/option_menu.rs 827
-crates/ui/src/kagan/commands/saved.rs 872
+crates/ui/src/kagan/commands/saved.rs 951
 crates/ui/src/kagan/design.rs 1481
 crates/ui/src/kagan/settings.rs 624
 crates/ui/src/kagan/tabs.rs 601

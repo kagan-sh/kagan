@@ -9,7 +9,8 @@ use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, IndexPath, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IndexPath, Sizable as _, StyledExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -19,7 +20,10 @@ use gpui_kit::{
     relative,
 };
 use kg_core::Workspace;
-use kg_domain::{KeyPlatform, Op, OpError, OpResult, SavedPrompt, SavedPromptId, SavedPromptOp};
+use kg_domain::{
+    KeyPlatform, Op, OpError, OpResult, SavedPrompt, SavedPromptId, SavedPromptOp, TEXT_MAX,
+    TITLE_MAX, unsafe_char,
+};
 
 use super::{CommandList, Content, Mode};
 use crate::kagan::Kagan;
@@ -30,6 +34,7 @@ use crate::ui_registry::Facts;
 pub(crate) const CONTEXT: &str = "SavedPrompts";
 const UNEXPECTED: &str = "Saved prompts gave an unexpected answer.";
 const NO_THREAD: &str = "No thread is shown.";
+const DUPLICATE: &str = "A saved prompt with this title already exists.";
 
 #[derive(Clone)]
 pub(super) struct Draft {
@@ -87,7 +92,8 @@ impl Kagan {
         if let Some(list) = self.commands.as_mut()
             && list.menu.take().is_some()
         {
-            list.state.update(cx, |state, cx| state.focus(window, cx));
+            let field = list.query.read(cx).focus_handle(cx);
+            window.focus(&field, cx);
             cx.notify();
             return;
         }
@@ -184,6 +190,10 @@ impl Kagan {
             body,
             editing: prompt.map(|prompt| prompt.id),
         });
+        // The list hides behind the draft, so a search still narrows the titles the duplicate
+        // rule reads: clear it and ask for every stored prompt again.
+        list.query
+            .update(cx, |state, cx| state.set_value("", window, cx));
         let handle = list
             .draft
             .as_ref()
@@ -191,6 +201,7 @@ impl Kagan {
         if let Some(handle) = handle {
             window.focus(&handle, cx);
         }
+        self.search_saved("", window, cx);
         cx.notify();
     }
 
@@ -201,7 +212,8 @@ impl Kagan {
         list.draft = None;
         list.failed = None;
         list.menu = None;
-        list.state.update(cx, |state, cx| state.focus(window, cx));
+        let field = list.query.read(cx).focus_handle(cx);
+        window.focus(&field, cx);
         cx.notify();
     }
 
@@ -209,8 +221,18 @@ impl Kagan {
         let Some(draft) = self.commands.as_ref().and_then(|list| list.draft.clone()) else {
             return;
         };
+        // Save is off and the footer says what it still needs, so nothing is sent for a draft
+        // the store would refuse.
+        if self
+            .commands
+            .as_ref()
+            .is_some_and(|list| list.draft_waiting(&draft, cx).is_some())
+        {
+            return;
+        }
         let title = draft.title.read(cx).value().to_string();
         let body = draft.body.read(cx).value().to_string();
+        let adding = draft.editing.is_none();
         let op = match draft.editing {
             Some(id) => SavedPromptOp::Edit { id, title, body },
             None => SavedPromptOp::Add {
@@ -230,10 +252,15 @@ impl Kagan {
                     Ok(OpResult::SavedPrompt(_)) => {
                         list.draft = None;
                         list.failed = None;
-                        let query = list.state.read(cx).query(cx).to_string();
+                        let query = list.query.read(cx).value().to_string();
                         this.search_saved(&query, window, cx);
                     }
                     Ok(_) => list.failed = Some(UNEXPECTED.into()),
+                    // The only refusal left after the form's own checks is a title another window
+                    // took first, so it comes back in the form's words and not the store's.
+                    Err(OpError::Invalid(_)) if adding => {
+                        list.failed = Some(DUPLICATE.into());
+                    }
                     Err(error) => list.failed = Some(error.to_string().into()),
                 }
                 cx.notify();
@@ -269,7 +296,7 @@ impl Kagan {
         let query = self
             .commands
             .as_ref()
-            .map_or_default(|list| list.state.read(cx).query(cx).to_string());
+            .map_or_default(|list| list.query.read(cx).value().to_string());
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             _ = this.update_in(cx, |this, window, cx| {
@@ -425,13 +452,8 @@ pub(super) fn view(
     let new_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-new-focus");
     let menu_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-menu-focus");
     let selected = list.state.read(cx).selected_index().map(|index| index.row);
-    Content::List(Box::new(prompt_list(
-        list,
-        this,
-        selected,
-        &new_focus,
-        &menu_focus,
-    )))
+    let (command, page) = prompt_list(list, this, selected, &new_focus, &menu_focus);
+    Content::List(Box::new(command), page)
 }
 
 fn menu_for(list: &CommandList, id: &SavedPromptId) -> Option<Entity<PopupMenu>> {
@@ -447,31 +469,32 @@ fn prompt_list(
     selected: Option<usize>,
     new_focus: &FocusHandle,
     menu_focus: &FocusHandle,
-) -> Command {
+) -> (Command, usize) {
     let new_focus = new_focus.clone();
     let menu_focus = menu_focus.clone();
     let prompts = Rc::new(list.prompts.clone());
     let opened = prompts.clone();
     let sending = this.clone();
-    let searched = this.clone();
     let adding = this.clone();
     let empty = list
         .failed
         .clone()
         .unwrap_or_else(|| "No saved prompts.".into());
     let notice = list.failed.clone();
-    let count = f32::from(u16::try_from(list.prompts.len()).unwrap_or(u16::MAX));
-    let fade = if count * design::ROW_TWO_LINE > super::HEIGHT {
+    let query = list.query.clone();
+    let count = list.prompts.len();
+    let faded = f32::from(u16::try_from(count).unwrap_or(u16::MAX)) * design::ROW_TWO_LINE;
+    let fade = if faded > super::HEIGHT {
         design::overlay::Fade::Cut
     } else {
         design::overlay::Fade::None
     };
+    let page = super::page_rows(std::iter::repeat_n(design::ROW_TWO_LINE, count));
     let mut command = Command::new(&list.state)
-        .filterable(false)
+        .searchable(false)
         .bordered(false)
         .max_h(px(super::HEIGHT))
-        .placeholder("Search saved prompts")
-        .header(move |_, _, cx| {
+        .header(move |_, window, cx| {
             let adding = adding.clone();
             let new_focus = new_focus.clone();
             v_flex()
@@ -488,6 +511,17 @@ fn prompt_list(
                         .child(new_button(adding, &new_focus)),
                 )
                 .children(notice_line(notice.clone(), cx))
+                .child(
+                    div()
+                        .pb(px(space(SpaceStep::Sm, cx)))
+                        .child(design::search_field(
+                            "command-search",
+                            Mode::Saved.search_name(),
+                            &query,
+                            window,
+                            cx,
+                        )),
+                )
         })
         .empty(move |_, _, cx| {
             div()
@@ -497,9 +531,6 @@ fn prompt_list(
                 .p(px(space(SpaceStep::Sm, cx)))
                 .text_color(cx.theme().muted_foreground)
                 .child(empty.clone())
-        })
-        .on_query(move |query, window, cx| {
-            _ = searched.update(cx, |this, cx| this.search_saved(query, window, cx));
         })
         .on_confirm(move |index: IndexPath, window, cx| {
             let Some(prompt) = opened.get(index.row).cloned() else {
@@ -518,7 +549,7 @@ fn prompt_list(
         })
         .collect();
     command = command.group(CommandGroup::new().items(items));
-    command
+    (command, page)
 }
 
 fn new_button(owner: WeakEntity<Kagan>, focus: &FocusHandle) -> AnyElement {
@@ -693,6 +724,7 @@ fn draft_view(
     let notice = notice_line(list.failed.clone(), cx);
     let gap = px(space(SpaceStep::Sm, cx));
     let body_text = body.read(cx).value().to_string();
+    let waiting = list.draft_waiting(draft, cx);
     let title_focus = title.read(cx).focus_handle(cx);
     let body_focus = body.read(cx).focus_handle(cx);
     let title_field = design::Field::new("saved-prompt-title")
@@ -735,7 +767,7 @@ fn draft_view(
                 .child(title_field)
                 .child(body_field),
         )
-        .child(draft_footer(this, window, cx))
+        .child(draft_footer(waiting, this, window, cx))
         .into_any_element()
 }
 
@@ -785,7 +817,52 @@ fn draft_header(
         .into_any_element()
 }
 
+// What the draft still waits on before Save can send it, in the words the footer shows. It covers
+// every refusal the form's two fields can meet, including a title the list already holds, so the
+// store answers only for a title another window takes between this render and Save.
+impl CommandList {
+    pub(super) fn draft_waiting(&self, draft: &Draft, cx: &App) -> Option<String> {
+        let title = draft.title.read(cx).value();
+        let body = draft.body.read(cx).value();
+        waiting_on(&title, &body, &self.prompts, draft.editing.is_some())
+    }
+}
+
+fn waiting_on(title: &str, body: &str, prompts: &[SavedPrompt], editing: bool) -> Option<String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Some("A saved prompt needs a title.".to_owned());
+    }
+    if title.chars().count() > TITLE_MAX {
+        return Some(format!(
+            "A saved prompt title is at most {TITLE_MAX} characters."
+        ));
+    }
+    if title.chars().any(unsafe_char) {
+        return Some("A saved prompt title cannot hold a control or bidi character.".to_owned());
+    }
+    if body.trim().is_empty() || !body.chars().any(|c| !c.is_control()) {
+        return Some("A saved prompt needs text.".to_owned());
+    }
+    if body.len() > TEXT_MAX {
+        return Some(format!(
+            "A saved prompt's text is at most {} MiB.",
+            TEXT_MAX >> 20
+        ));
+    }
+    // The store keeps one prompt per title, ignoring case. An edit keeps its own title.
+    if !editing
+        && prompts
+            .iter()
+            .any(|prompt| prompt.title.trim().eq_ignore_ascii_case(title))
+    {
+        return Some(DUPLICATE.to_owned());
+    }
+    None
+}
+
 fn draft_footer(
+    waiting: Option<String>,
     this: &WeakEntity<Kagan>,
     window: &mut Window,
     cx: &mut Context<Kagan>,
@@ -794,9 +871,18 @@ fn draft_footer(
     let saving = this.clone();
     let cancel_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-cancel-focus");
     let save_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-save-focus");
+    let missing = waiting.is_some();
     let tail = h_flex()
         .items_center()
         .gap(px(space(SpaceStep::Sm, cx)))
+        .children(waiting.as_ref().map(|text| {
+            controls::hint(
+                "saved-prompt-needs",
+                text.clone(),
+                cx.theme().muted_foreground,
+                cx,
+            )
+        }))
         .child(
             div()
                 .id("saved-prompt-cancel")
@@ -822,6 +908,8 @@ fn draft_footer(
                 .id("saved-prompt-save")
                 .ui_report_as(Facts {
                     focus: Some(save_focus.clone()),
+                    disabled: missing,
+                    hint: waiting.map(SharedString::from),
                     ..Facts::button("Save saved prompt")
                 })
                 .key_context(CONTEXT)
@@ -830,8 +918,9 @@ fn draft_footer(
                         .small()
                         .primary()
                         .label("Save")
+                        .disabled(missing)
                         .track_focus(&save_focus)
-                        .tab_stop(true)
+                        .tab_stop(!missing)
                         .on_click(move |_, window, cx| {
                             _ = saving.update(cx, |this, cx| this.save_draft(window, cx));
                         }),

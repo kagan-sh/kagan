@@ -102,7 +102,7 @@ pub(super) fn threads(
     list: &CommandList,
     this: WeakEntity<Kagan>,
     cx: &mut Context<Kagan>,
-) -> Command {
+) -> (Command, usize) {
     let (live, archived): (Vec<&Found>, Vec<&Found>) =
         list.found.iter().partition(|found| !found.archived);
     let opened: Rc<Vec<Vec<Found>>> = Rc::new(
@@ -117,7 +117,6 @@ pub(super) fn threads(
         let sidebar = workspace.read(cx).sidebar(cx);
         crate::kagan::sidebar::parent_suffixes(&sidebar.projects)
     };
-    let searched = this.clone();
     let fade = if 48.
         + list
             .found
@@ -130,15 +129,23 @@ pub(super) fn threads(
     } else {
         crate::design::overlay::Fade::None
     };
+    let page = super::page_rows(list.found.iter().map(|found| {
+        if found.snippet.is_some() {
+            crate::design::ROW_TWO_LINE
+        } else {
+            crate::design::ROW_ONE_LINE
+        }
+    }));
     let empty = list
         .failed
         .clone()
         .unwrap_or_else(|| SharedString::from("No threads match."));
+    let query = list.query.clone();
     let mut command = Command::new(&list.state)
-        .filterable(false)
+        .searchable(false)
         .bordered(false)
         .max_h(px(super::HEIGHT))
-        .placeholder("Search threads…")
+        .header(move |_, window, cx| super::search_row(super::Mode::Threads, &query, window, cx))
         .empty(move |_, _, cx| {
             div()
                 .id("command-threads-empty")
@@ -147,9 +154,6 @@ pub(super) fn threads(
                 .p_3()
                 .text_color(cx.theme().muted_foreground)
                 .child(empty.clone())
-        })
-        .on_query(move |query, window, cx| {
-            _ = searched.update(cx, |this, cx| this.find_threads(query, window, cx));
         })
         .on_confirm(move |index: IndexPath, window, cx| {
             let Some(found) = opened
@@ -173,7 +177,7 @@ pub(super) fn threads(
             .collect();
         command = command.group(CommandGroup::new().label(title).items(items));
     }
-    command
+    (command, page)
 }
 
 fn found_item(found: Found, suffix: Option<String>) -> CommandItem {
