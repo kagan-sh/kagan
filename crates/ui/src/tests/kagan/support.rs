@@ -413,9 +413,9 @@ pub(in crate::tests) fn wait_for_output(
 }
 
 // A wait ends when its event happens, never when the clock says so: a loaded machine runs the same
-// test as an idle one. The app advances on its own clock, one STEP per poll, because its timers
-// (the workspace's watch, a running step's ticker) reschedule themselves and it is never idle. The
-// real POLL is only for what happens outside the app: a program's output, another thread's write.
+// test as an idle one. STEP is one app tick — the workspace's own watch runs every 33 ms — so a
+// timer a test waits on fires within a few polls. POLL is real time only for what happens outside
+// the app (a program's output, another thread's write), which the app's clock cannot move.
 const STEP: Duration = Duration::from_millis(50);
 const POLL: Duration = Duration::from_millis(20);
 // A safety net, not a speed limit: a wait that has run this long with no event found the app
