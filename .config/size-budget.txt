@@ -43,7 +43,10 @@ target 35000
 # Cost: the wave-2 combine's must-dos (with one `#[expect]` for the archived row, so `allow_expect` is 16): product Rust went from the merged 126566 to 126769 (+203), tests not counted: the Archived page's own ring with stored row handles, its title floor and the delete's second read; the caret after a review's comments; one Cancel on the install row; one drawer predicate; the runs' Open handles; the saved-prompt search restored; and the picker's remembered choice. Decision 445 records the fixes.
 # Cost: the r2 fix round adds 21 product lines on top of the merged 126804 (126825): the transcript's top fade ending at the scroll bar's lane, the ring that follows what the frame draws, and the archived list borrowing its set instead of cloning it; `crates/ui/src/kagan/archived.rs` is listed at 625 and `crates/ui/src/kagan/chat.rs` at 1417. D-combine22b-r2 records it.
 # Cost: the skills lane adds 35 product lines on top of the merged 126769 (126804), tests not counted: the claude chat's `_meta` plugin folder, the catalog-first instructions order, the note's prototype sentence and the trigger-rich description; `crates/core/src/thread/agent.rs` is listed at 612 and `crates/core/src/thread/acp/client.rs` at 629. Decision 446 records it.
-ceiling 126825
+# Cost: the pages lane (qa22) adds 92 product lines on top of the merged 126825 (126917): the Skills page's back link and
+# its reported controls, the focus each closing layer hands on, the Archived page's own Escape and its list's scroll
+# handle with the row reveal; `crates/ui/src/kagan/archived.rs` is listed at 646. D-pages records it.
+ceiling 126917
 # Cost: product Rust went from main's 123264 to 123415 (+151), tests not counted: the page header draws Panels, Stop and the thread menu at rest in muted ink and insets itself past the window's buttons when the list is hidden, the drag band takes the header's height, a terminal thread's Stop is named for its program, the project name is capped so the title keeps its room, the Panels door counts waiting questions and is the last control of a header row drawn on every page, disabled with its reason where there is nothing to open, and the thread menu's move and notification rows are one reported list with their group titles cut to the menu's width; `crates/ui/src/kagan/shown.rs` is listed at 864 for the menu it now names in one list. 423 records it.
 # Cost: the drawer lane adds 54 product lines on top of the merged 123264 (123318): the question's
 # column on a page, the thread-only drawer gate and tabs, the quieter gate count, the tab click
@@ -104,7 +107,7 @@ crates/ui/src/kagan/threads.rs 665
 crates/kg/src/socket.rs 665
 crates/plugins/src/authoring/manifest/mod.rs 603
 crates/core/src/environment/mod.rs 607
-crates/ui/src/kagan/archived.rs 625
+crates/ui/src/kagan/archived.rs 646
 crates/ui/src/kagan/ask_card.rs 1011
 
 crates/ui/src/kagan/shown.rs 864
