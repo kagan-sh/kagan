@@ -478,11 +478,14 @@ def e5_copy_in_chat(app: Person, project_id: str) -> None:
 
 # E10: 40 threads show the scroll bar, which must not cover a row's action button.
 def e10_many_threads(app: Person, project_id: str) -> None:
-    first = thread(app, project_id, "Person row 01", program="true")
+    thread(app, project_id, "Person row 01", program="true")
+    newest = ""
     for number in range(2, 41):
-        thread(app, project_id, f"Person row {number:02d}", program="true")
-    snapshot = app.click(f"thread-{first}")
-    ok(snapshot.one(f"thread-{first}") is not None, "the first row is missing")
+        newest = thread(app, project_id, f"Person row {number:02d}", program="true")
+    # The list draws only the rows its window shows, so the click lands on the newest, the one a
+    # person sees without scrolling.
+    snapshot = app.click(f"thread-{newest}")
+    ok(snapshot.one(f"thread-{newest}") is not None, "the newest row is missing")
     bars = snapshot.prefixed(APART[0])
     buttons = snapshot.prefixed(APART[1])
     if not bars:
