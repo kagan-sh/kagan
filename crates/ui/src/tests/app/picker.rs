@@ -386,6 +386,35 @@ fn a_closed_cards_search_is_cleared_for_the_row(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "program-option-gemini"));
 }
 
+// A query that matches nothing never moves the choice: the card opened on it, so closing it
+// leaves the row on the same program.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_closed_card_keeps_the_chosen_program_when_no_row_matched(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["codex", "gemini"]);
+    start_in_plain_folder(cx, window, data.path());
+    search(cx, window, &kagan, "gemini");
+    assert_eq!(command(cx, &kagan), Ok("gemini".to_owned()));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    open_programs(cx, window);
+    let picker = picker(cx, &kagan);
+    cx.update_window(window, |_, window, cx| {
+        picker.update(cx, |picker, cx| picker.focus(window, cx));
+    })
+    .unwrap();
+    cx.simulate_input(window, "zzzz-nothing");
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    assert_eq!(
+        command(cx, &kagan),
+        Ok("gemini".to_owned()),
+        "the no-match query reset the chosen program"
+    );
+}
+
 #[cfg(unix)]
 #[gpui_kit::test]
 fn a_closed_cards_search_does_not_filter_the_next_screen(cx: &mut TestAppContext) {

@@ -166,6 +166,7 @@ impl Picker {
         window.focus(&self.grid, cx);
         self.set_mode(Mode::Catalog, cx);
         self.cards.search.cursor = index;
+        self.cards.remember();
         cx.notify();
     }
 
@@ -218,6 +219,7 @@ impl Picker {
         {
             self.cards.search.cursor = row;
         }
+        self.cards.remember();
         cx.notify();
     }
 

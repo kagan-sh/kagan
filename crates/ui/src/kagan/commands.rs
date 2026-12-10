@@ -95,6 +95,8 @@ pub(super) struct CommandList {
     found: Vec<Found>,
     prompts: Vec<kg_domain::SavedPrompt>,
     draft: Option<saved::Draft>,
+    // The search the draft hid, so cancelling the draft puts it back.
+    query_before: Option<String>,
     failed: Option<SharedString>,
     search: Task<()>,
     menu: Option<(
@@ -215,6 +217,7 @@ impl Kagan {
                 found: Vec::new(),
                 prompts: Vec::new(),
                 draft: None,
+                query_before: None,
                 failed: None,
                 search: Task::ready(()),
                 menu: None,

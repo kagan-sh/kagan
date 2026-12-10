@@ -191,7 +191,8 @@ impl Kagan {
             editing: prompt.map(|prompt| prompt.id),
         });
         // The list hides behind the draft, so a search still narrows the titles the duplicate
-        // rule reads: clear it and ask for every stored prompt again.
+        // rule reads: clear it and ask for every stored prompt again, remembering it for a cancel.
+        list.query_before = Some(list.query.read(cx).value().to_string());
         list.query
             .update(cx, |state, cx| state.set_value("", window, cx));
         let handle = list
@@ -214,6 +215,15 @@ impl Kagan {
         list.menu = None;
         let field = list.query.read(cx).focus_handle(cx);
         window.focus(&field, cx);
+        // The search the draft hid comes back, so the list is where the person left it.
+        if let Some(before) = list.query_before.take() {
+            self.commands
+                .as_mut()
+                .expect("the list is open")
+                .query
+                .update(cx, |state, cx| state.set_value(&before, window, cx));
+            self.search_saved(&before, window, cx);
+        }
         cx.notify();
     }
 
@@ -452,7 +462,8 @@ pub(super) fn view(
     let new_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-new-focus");
     let menu_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-menu-focus");
     let selected = list.state.read(cx).selected_index().map(|index| index.row);
-    let (command, page) = prompt_list(list, this, selected, &new_focus, &menu_focus);
+    let query = list.query.read(cx).value().to_owned();
+    let (command, page) = prompt_list(list, &query, this, selected, &new_focus, &menu_focus);
     Content::List(Box::new(command), page)
 }
 
@@ -465,6 +476,7 @@ fn menu_for(list: &CommandList, id: &SavedPromptId) -> Option<Entity<PopupMenu>>
 
 fn prompt_list(
     list: &CommandList,
+    query: &str,
     this: &WeakEntity<Kagan>,
     selected: Option<usize>,
     new_focus: &FocusHandle,
@@ -476,10 +488,13 @@ fn prompt_list(
     let opened = prompts.clone();
     let sending = this.clone();
     let adding = this.clone();
-    let empty = list
-        .failed
-        .clone()
-        .unwrap_or_else(|| "No saved prompts.".into());
+    let empty = list.failed.clone().unwrap_or_else(|| {
+        if query.is_empty() {
+            "No saved prompts.".into()
+        } else {
+            "No saved prompt matches.".into()
+        }
+    });
     let notice = list.failed.clone();
     let query = list.query.clone();
     let count = list.prompts.len();

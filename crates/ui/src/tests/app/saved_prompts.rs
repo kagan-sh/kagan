@@ -154,6 +154,43 @@ fn the_command_list_opens_saved_prompts_and_can_search_star_delete_and_add(
     assert!(has_value(cx, window, "fresh body"));
 }
 
+// A draft hides the list and its search; cancelling the draft puts the search back.
+#[gpui_kit::test]
+fn cancelling_a_draft_restores_the_search(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let notes = add(cx, "Morning notes", "the body");
+    add(cx, "Evening notes", "the other body");
+    dispatch(cx, Op::Window(WindowOp::SavedPrompts));
+    cx.run_until_parked();
+    query(cx, window, &kagan, "Morning");
+    assert!(shows(cx, window, &row(&notes.id)));
+    click(cx, window, "saved-prompt-new");
+    cx.run_until_parked();
+    click(cx, window, "saved-prompt-title");
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    assert_eq!(
+        value_of(cx, window, "command-search"),
+        Some("Morning".to_owned()),
+        "the search the draft hid came back"
+    );
+    assert!(shows(cx, window, &row(&notes.id)));
+}
+
+// A search that leaves no row says so, apart from a library that stores nothing.
+#[gpui_kit::test]
+fn a_search_with_no_row_says_no_saved_prompt_matches(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    add(cx, "Morning notes", "the body");
+    dispatch(cx, Op::Window(WindowOp::SavedPrompts));
+    cx.run_until_parked();
+    query(cx, window, &kagan, "zzzz");
+    assert_eq!(
+        label(cx, window, "saved-prompts-empty"),
+        "No saved prompt matches."
+    );
+}
+
 // An empty draft never reaches the store: Save is off and the footer says what it still needs.
 #[gpui_kit::test]
 fn an_empty_saved_prompt_says_what_save_needs(cx: &mut TestAppContext) {

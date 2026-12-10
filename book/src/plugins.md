@@ -4,7 +4,7 @@ Plugins are how you extend the IDE. kagan ships with threads, a terminal, review
 
 A plugin can add a tool, a page, a command, an agent tool, a skill, a theme, or one status line. Nothing from a plugin runs until you approve it. An agent cannot approve a plugin.
 
-Small plugins you can install and read are in [`examples/plugins`](https://github.com/kagan-sh/kagan/tree/main/examples/plugins). To write your own, see [Build a plugin](build-plugin.md). Each tool or page is a named row in the **Plugins** shelf at the foot of the list. [The window](window.md#the-foot) explains the shelf.
+Small plugins you can install and read are in [`examples/plugins`](https://github.com/kagan-sh/kagan/tree/main/examples/plugins). To write your own, see [Build a plugin](build-plugin.md). Each tool or page is a named row in the **Plugins** shelf at the foot of the list. [The window](window.md#the-lists-foot) explains the shelf.
 
 ## Install
 

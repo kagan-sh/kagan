@@ -63,6 +63,8 @@ enum Mode {
 pub(super) struct Cards {
     // The one search model every searchable list reads.
     pub(super) search: crate::kagan::search::Search<Program>,
+    // The program the card opened on, so a query that matches nothing never moves the choice.
+    chosen: Option<(String, Option<std::path::PathBuf>)>,
     loading: bool,
     // The seals in a row, as the form's width allows. Up and Down move by this many.
     per_row: usize,
@@ -96,6 +98,7 @@ impl Cards {
     fn new() -> Self {
         Self {
             search: crate::kagan::search::Search::default(),
+            chosen: None,
             loading: false,
             per_row: DEFAULT_PER_ROW,
         }
@@ -107,25 +110,43 @@ impl Cards {
 
     fn search(&mut self, query: &str) {
         self.search.search(query, keeps);
+        self.remember_shown();
     }
 
     fn filter(&mut self) {
         self.search.filter(keeps);
+        self.remember_shown();
+    }
+
+    // A query moves the choice to the one row it leaves, so that row is the choice from then on; a
+    // query that leaves no row moves nothing.
+    fn remember_shown(&mut self) {
+        if self.selected().is_some() {
+            self.remember();
+        }
+    }
+
+    // The program the row wears now, remembered as the choice a query never changes.
+    fn remember(&mut self) {
+        self.chosen = self
+            .selected()
+            .map(|program| (program.command.clone(), program.path.clone()));
     }
 
     // Every program is shown again, and the program in force stays the chosen one: a query is the
-    // card's, not the screen's, so closing the card takes it and the choice with it.
+    // card's, not the screen's, so closing the card takes it and the choice with it. A query that
+    // matched nothing left the cursor on no row, so the remembered choice puts it back.
     fn clear_query(&mut self) {
-        let chosen = self
-            .selected()
-            .map(|program| (program.command.clone(), program.path.clone()));
-        self.search("");
-        if let Some((command, path)) = chosen
-            && let Some(index) = self
-                .search
-                .matches
-                .iter()
-                .position(|program| program.command == command && program.path == path)
+        // The empty query must not re-remember the first row: the choice is the one from before.
+        self.search.search("", keeps);
+        let Some((command, path)) = self.chosen.clone() else {
+            return;
+        };
+        if let Some(index) = self
+            .search
+            .matches
+            .iter()
+            .position(|program| program.command == command && program.path == path)
         {
             self.search.cursor = index;
         }
