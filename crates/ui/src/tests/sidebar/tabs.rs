@@ -289,7 +289,9 @@ fn the_page_shows_only_while_the_browser_tab_is_drawn(cx: &mut TestAppContext) {
     };
     add(cx, window, "right-add-browser");
     assert!(drawn(cx));
-    click(cx, window, "changes");
+    // With Browser open, Changes waits in the `+N` gate at the drawer's 280 points.
+    click(cx, window, "right-tab-more");
+    click(cx, window, "right-tab-all-changes");
     assert!(!drawn(cx));
     click(cx, window, "right-tab-all");
     click(cx, window, "right-tab-all-browser");

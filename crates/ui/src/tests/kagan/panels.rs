@@ -9,8 +9,9 @@ use crate::kagan::changes::POLL;
 use kg_core::TYPING_QUIET;
 
 use super::{
-    PAGE, click, open, open_lines, open_surface, open_with_plugins, pending, repo_thread,
-    run_hidden_shell, run_shell, set_preference, setup, show_panels, shows, value_of, wait_until,
+    PAGE, bounds_of, click, focused_of, open, open_lines, open_surface, open_with_plugins, pending,
+    repo_thread, run_hidden_shell, run_shell, selected_of, set_preference, setup, show_panels,
+    shows, value_of, wait_until,
 };
 
 #[gpui_kit::test]
@@ -226,6 +227,173 @@ fn disabling_a_plugin_takes_its_panel_away(cx: &mut TestAppContext) {
 
 // Full screen stops drawing the center, so the terminal keeps a focus handle with no node in the
 // frame. The exit button still gives the window back.
+#[gpui_kit::test]
+fn full_screen_gives_the_drawer_the_window_and_the_page_back(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "page-drawer"));
+    let column = f32::from(bounds_of(cx, window, "right-sidebar").size.width);
+
+    click(cx, window, "right-full");
+    assert!(!shows(cx, window, "center"), "full screen hides the page");
+    assert!(
+        f32::from(bounds_of(cx, window, "right-sidebar").size.width) > column,
+        "full screen gives the drawer the window"
+    );
+    assert_eq!(selected_of(cx, window, "right-full"), Some(true));
+
+    click(cx, window, "right-full");
+    assert!(shows(cx, window, "center"), "Exit gives the page back");
+    assert!(
+        (f32::from(bounds_of(cx, window, "right-sidebar").size.width) - column).abs() < 0.5,
+        "Exit gives the drawer its column back"
+    );
+}
+
+// Full screen is drawn at rest and the keyboard reaches it and presses it.
+#[gpui_kit::test]
+fn the_full_screen_control_is_drawn_at_rest_and_answers_the_keyboard(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    assert!(
+        shows(cx, window, "right-full"),
+        "the control is drawn without the pointer"
+    );
+    for _ in 0..6 {
+        if focused_of(cx, window, "right-sidebar") == Some(true) {
+            break;
+        }
+        cx.simulate_keystrokes(window, "f6");
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        focused_of(cx, window, "right-sidebar"),
+        Some(true),
+        "F6 never reached the drawer"
+    );
+    for _ in 0..8 {
+        if focused_of(cx, window, "right-full") == Some(true) {
+            break;
+        }
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        focused_of(cx, window, "right-full"),
+        Some(true),
+        "Tab never reached Full screen"
+    );
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "center"), "Enter did not turn it on");
+}
+
+// Full screen ends with the drawer it filled: a drawer closed and opened again shows the page.
+#[gpui_kit::test]
+fn closing_the_drawer_in_full_screen_gives_the_page_back(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    click(cx, window, "right-full");
+    assert!(!shows(cx, window, "center"));
+
+    click(cx, window, "right-sidebar-toggle");
+    wait_until(cx, |cx| !shows(cx, window, "right-sidebar"));
+    show_panels(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "center"));
+    assert_eq!(selected_of(cx, window, "right-full"), Some(false));
+}
+
+// With the keyboard on Full screen, the frame drawn around the control changes.
+#[gpui_kit::test]
+fn the_full_screen_control_draws_a_ring_when_the_keyboard_is_on_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "right-full"));
+    for _ in 0..6 {
+        if focused_of(cx, window, "right-sidebar") == Some(true) {
+            break;
+        }
+        cx.simulate_keystrokes(window, "f6");
+        cx.run_until_parked();
+    }
+    let resting = painted_around(cx, window, "right-full");
+    for _ in 0..8 {
+        if focused_of(cx, window, "right-full") == Some(true) {
+            break;
+        }
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        focused_of(cx, window, "right-full"),
+        Some(true),
+        "Tab never reached Full screen"
+    );
+    assert!(
+        resting != painted_around(cx, window, "right-full"),
+        "the keyboard is on Full screen and its frame does not change"
+    );
+}
+
+// The quads that touch the named element and the 4 points around it, as the frame paints them.
+fn painted_around(
+    cx: &mut TestAppContext,
+    window: gpui_kit::AnyWindowHandle,
+    name: &str,
+) -> Vec<(f32, f32, f32, f32, gpui_kit::Hsla)> {
+    cx.update_window(window, |_, window, _| {
+        let outer = crate::ui_registry::find(window, &gpui_kit::ElementId::Name(name.into()))
+            .expect("an element to frame")
+            .bounds;
+        let scale = window.scale_factor();
+        let grow = 4. * scale;
+        let left = f32::from(outer.origin.x) * scale - grow;
+        let top = f32::from(outer.origin.y) * scale - grow;
+        let right = left + f32::from(outer.size.width) * scale + 2. * grow;
+        let bottom = top + f32::from(outer.size.height) * scale + 2. * grow;
+        window
+            .painted_quads()
+            .into_iter()
+            .filter_map(|quad| {
+                let (x, y) = (quad.bounds.origin.x.as_f32(), quad.bounds.origin.y.as_f32());
+                let (w, h) = (
+                    quad.bounds.size.width.as_f32(),
+                    quad.bounds.size.height.as_f32(),
+                );
+                let touches = x < right && x + w > left && y < bottom && y + h > top;
+                touches.then_some((x, y, w, h, quad.border_color))
+            })
+            .collect()
+    })
+    .unwrap()
+}
+
+// macOS draws its window buttons over the window's top-left, so in Full screen the drawer's first
+// tab starts past them.
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn full_screen_tab_row_starts_clear_of_the_traffic_lights(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    click(cx, window, "right-full");
+    wait_until(cx, |cx| !shows(cx, window, "center"));
+    let first = f32::from(bounds_of(cx, window, "changes-header").origin.x);
+    assert!(
+        first >= crate::design::fixed::TRAFFIC_LIGHT_INSET,
+        "the first tab starts at {first}, under the window's buttons"
+    );
+}
+
 #[gpui_kit::test]
 fn the_right_sidebar_keeps_its_width_when_collapsed(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
