@@ -521,8 +521,8 @@ fn ask_card(
 }
 
 fn wait_for_ask(cx: &mut TestAppContext, thread: &kg_domain::ThreadId) -> String {
-    for _ in 0..400 {
-        cx.run_until_parked();
+    let mut opened = None;
+    wait_until(cx, |cx| {
         let asked = cx
             .foreground_executor()
             .block_test(cx.update(|cx| {
@@ -535,13 +535,11 @@ fn wait_for_ask(cx: &mut TestAppContext, thread: &kg_domain::ThreadId) -> String
         if let OpResult::Interactions(open) = asked
             && let Some(first) = open.first()
         {
-            return first.id.0.clone();
+            opened = Some(first.id.0.clone());
         }
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(1));
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
-    panic!("the ask never opened")
+        opened.is_some()
+    });
+    opened.expect("the ask opened")
 }
 
 /// Tabs to the card's header from the section key, as a person reaches it without a pointer.

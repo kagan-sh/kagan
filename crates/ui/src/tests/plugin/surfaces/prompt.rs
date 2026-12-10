@@ -353,7 +353,6 @@ fn a_second_build_while_starting_starts_one_thread(cx: &mut TestAppContext) {
 #[cfg(unix)]
 #[gpui_kit::test]
 fn a_terminal_thread_offers_copy_when_output_never_settles(cx: &mut TestAppContext) {
-    use std::time::{Duration, Instant};
     let (kagan, window, data) = open(cx);
     plugin_agent(
         cx,
@@ -364,13 +363,7 @@ fn a_terminal_thread_offers_copy_when_output_never_settles(cx: &mut TestAppConte
     wait_until(cx, |cx| ready(cx, window));
     cx.simulate_input(window, "adds a hello button");
     click(cx, window, "start");
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !shows(cx, window, "prompt-notice") {
-        cx.executor().advance_clock(Duration::from_millis(50));
-        cx.run_until_parked();
-        assert!(Instant::now() < deadline, "no copy notice");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    wait_until(cx, |cx| shows(cx, window, "prompt-notice"));
     assert!(!crate::tests::kagan::grid_text(cx, &kagan).contains("Build a kagan plugin"));
 }
 

@@ -1058,14 +1058,9 @@ fn the_archive_prompt_takes_the_keyboard_and_gives_it_back(cx: &mut TestAppConte
     });
     press_key(cx, window, "escape");
     wait_until(cx, |cx| !dialog_open(cx, window));
-    // The dialog's exit overlay covers the window for its quarter-second exit.
-    cx.executor().advance_clock(Duration::from_millis(300));
-    cx.run_until_parked();
-    assert_eq!(
-        focused_name(cx, window),
-        before,
-        "the keyboard returns where it was"
-    );
+    // The dialog's exit overlay covers the window for its quarter-second exit; the keyboard comes
+    // back after it, and that return is the event this test is about.
+    wait_until(cx, |cx| focused_name(cx, window) == before);
     assert!(thread_record(cx, &owner).archived_at.is_none());
 }
 
