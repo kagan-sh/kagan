@@ -136,7 +136,7 @@ Extra terminals do not change the thread's marks. Archive and Quit end them. The
 
 The page is the selected thread's chat or terminal: scrollback, mouse, copy, and paste in a terminal, and a transcript with a prompt box in a chat.
 
-A chat's transcript carries a timeline on its right edge: one mark for each of your messages, and a bar where the message in view sits. Move along the line for the card of your messages, placed where you point, or click to pin it beside the pointed mark. The card lists the messages oldest first, each with its time and first line, and **Filter messages** searches them. Enter jumps to that message, and Escape closes the card. The line is one Tab stop named **Messages in this thread**, and Opt+Up and Opt+Down step between your prompts without opening it.
+A chat's transcript carries a timeline on its right edge: a mark where each of your messages sits, close ones sharing a mark, and a bar where the message in view sits. Move along the line for the card of the thread's messages, placed where you point, or click to pin it beside the pointed mark. The card lists every message oldest first, each with its time and first line, and **Filter messages** searches them. Enter jumps to that message, and Escape closes the card. The line is one Tab stop named **Messages in this thread**, and Opt+Up and Opt+Down step between your prompts without opening it.
 
 When the program ends, the line under it says why, in full, and shows **Start again**. Start again picks up a Claude Code or Codex conversation where you left it, when kagan can find it.
 

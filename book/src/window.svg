@@ -58,7 +58,6 @@ svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e
 <rect class="s0" x="8" y="100" width="224" height="28" rx="8" fill="var(--raised)"/>
 <rect class="s2" x="8" y="220" width="224" height="28" rx="8" fill="var(--raised)"/>
 <rect class="s3" x="8" y="220" width="224" height="28" rx="8" fill="var(--raised)"/>
-<rect class="s4" x="8" y="220" width="224" height="28" rx="8" fill="var(--raised)"/>
 
 <text x="16" y="98" font-size="11" fill="var(--muted)">kagan</text>
 <!-- one seal per row: the agent's mark or a terminal glyph, and a rim only when a state needs one -->
@@ -122,7 +121,7 @@ svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e
 <rect x="240.5" y="8.5" width="951" height="703" rx="8" fill="var(--page)" stroke="var(--line)"/>
 <g fill="none" stroke="var(--faint)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(1163 18)"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M10 3v10"/></g></g>
 <use href="#rings" x="674" y="136" width="84" height="84" color="var(--ink)" opacity=".62"/>
-<text x="716" y="266" font-size="28" fill="var(--ink)" text-anchor="middle" class="serif">New plugin</text>
+<text x="716" y="266" font-size="28" text-anchor="middle" class="serif"><tspan fill="var(--ink)">New plugin</tspan><tspan fill="var(--muted)" dx="6">in Personal</tspan></text>
 <rect x="459.5" y="299.5" width="513" height="33" rx="8" fill="none" stroke="var(--ink)" stroke-width="2"/>
 <text x="474" y="321" font-size="13" fill="var(--ink)">A kanban board of my threads, by stage.</text>
 <g clip-path="url(#ask)"><rect class="typ" x="460" y="300" width="520" height="32" fill="var(--page)"/></g>
@@ -138,9 +137,10 @@ svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e
 <text x="606" y="512" font-size="13" fill="var(--muted)">Chat · your Personal folder</text>
 <text x="779" y="512" font-size="13" fill="var(--ink)" text-decoration="underline">Change</text>
 <text x="460" y="563" font-size="11" fill="var(--muted)">The first message waits in the chat's box.</text>
-<text x="828" y="563" font-size="13" fill="var(--ink)" text-anchor="end">Cancel</text>
-<rect x="834" y="549" width="26" height="18" rx="4" fill="var(--raised)"/><text x="847" y="562" font-size="10" fill="var(--muted)" class="mono" text-anchor="middle">esc</text>
-<rect x="866" y="543" width="106" height="32" rx="8" fill="var(--ember)"/><text x="919" y="564" font-size="12.5" fill="var(--on-ember)" font-weight="600" text-anchor="middle">Build plugin</text>
+<text x="812" y="563" font-size="13" fill="var(--ink)" text-anchor="end">Cancel</text>
+<rect x="818" y="549" width="26" height="18" rx="4" fill="var(--raised)"/><text x="831" y="562" font-size="10" fill="var(--muted)" class="mono" text-anchor="middle">esc</text>
+<rect x="850" y="543" width="122" height="32" rx="8" fill="var(--ember)"/><text x="940" y="564" font-size="12.5" fill="var(--on-ember)" font-weight="600" text-anchor="end">Build plugin</text>
+<path d="M10 1.5v4a3.5 3.5 0 0 1-3.5 3.5H3.5M6.2 6.4L3.4 9l2.8 2.6" fill="none" stroke="var(--on-ember)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" transform="translate(944 557)"/>
 </g>
 
 <!-- C: the plugin is built in its own thread -->
