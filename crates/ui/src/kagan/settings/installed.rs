@@ -28,16 +28,16 @@ mod log;
 mod waiting;
 
 use log::log_row;
-use waiting::{install_waiting_row, installing};
+use waiting::{install_state, install_waiting_row};
 
 pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> Group {
     let statuses = PluginHost::try_global(cx).map_or_default(|host| host.read(cx).status());
-    let installing = installing(cx);
+    let installing = install_state(cx);
     let empty = statuses.is_empty();
     let busy = installing.is_some();
     let mut rows = Vec::new();
     if let Some(state) = installing {
-        rows.push(install_waiting_row(state));
+        rows.push(install_waiting_row(state, cx));
     } else {
         if kagan.plugins.form || !empty {
             rows.push(install_row(kagan));
