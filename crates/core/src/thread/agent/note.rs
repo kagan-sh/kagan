@@ -43,7 +43,9 @@ fn introduction() -> &'static str {
      \n\
      A helper, reviewer, or parallel worker is another kagan thread: `kg thread run` with `--parent-thread-id` set to KG_THREAD_ID and `--environment reuse:$KG_ENVIRONMENT_ID` to keep it in this folder, then `kg thread send` with its prompt, up to 1 MiB; a terminal child takes `kg thread paste --file` for a long one. Task, Agent, and this program's subagent tool are the wrong tool. One task stays in this thread. A child's end arrives as a `[kagan]` message in this conversation, and `kg thread wait` blocks on one. `kg thread ask` asks the person. Before the first child, run `kg skill show kg-threads`. `kg-cli` is the command map. `kg-ui` is the window.\n\
      \n\
-     Plugin powers and a delete are approved by the person in the app. `kg ui` cannot approve them. The program may set the title once with `kg thread rename`. A later one says the title was kept, and a name set in the window stays."
+     Plugin powers and a delete are approved by the person in the app. `kg ui` cannot approve them. The program may set the title once with `kg thread rename`. A later one says the title was kept, and a name set in the window stays.\n\
+     \n\
+     Show a page, chart, diagram or mockup inline in the reply with a ```prototype fence (skill `kg-prototype`); it runs no script."
 }
 
 // Whether the `kg mcp` server's instructions carry the note: a `claude` thread reads it in its

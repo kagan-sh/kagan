@@ -270,6 +270,59 @@ async fn a_claude_thread_reads_the_note_once_and_a_codex_thread_reads_it_in_the_
     );
 }
 
+// An agent cuts a long server-instructions text, so kagan puts the skills first: a person's rules
+// file or a plugin's prose that runs long must not hide a skill's name.
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn the_server_instructions_name_every_skill_before_the_cut(cx: &mut TestAppContext) {
+    const CAP: usize = 2000;
+    let fixture = Fixture::new(cx).await;
+    install_plugin(fixture.dir.path(), true);
+    std::fs::write(
+        fixture.dir.path().join("instructions.md"),
+        format!("ENDPROSE\n{}\n", "p".repeat(4 * 1024)),
+    )
+    .unwrap();
+    let run = fixture.dir.path().join("capped-note");
+    let line = format!("{} --person-arg", fake_agent(&run, "codex").display());
+    let (id, _reap) = started(&fixture, &line, cx).await;
+    ran(&run);
+    let OpResult::Tools { instructions, .. } =
+        op(Op::Thread(ThreadOp::Tools { id }), cx).await.unwrap()
+    else {
+        panic!("tools")
+    };
+    let instructions = instructions.unwrap();
+    let OpResult::Skills { skills, .. } = op(
+        Op::Skill(SkillOp::List {
+            project_id: Some(fixture.project.clone()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("skills")
+    };
+    let names: Vec<&str> = skills.iter().map(|skill| skill.name.as_str()).collect();
+    assert!(
+        names.contains(&"demo"),
+        "the installed plugin's skill is listed: {names:?}"
+    );
+    for name in names {
+        let at = instructions
+            .find(&format!("- {name}: "))
+            .unwrap_or_else(|| panic!("{name} is missing from the instructions: {instructions}"));
+        assert!(
+            at < CAP,
+            "{name} starts at {at}, past the {CAP} characters an agent keeps: {instructions}"
+        );
+    }
+    assert!(
+        instructions.contains("ENDPROSE"),
+        "the person's rules are still in the instructions: {instructions}"
+    );
+}
+
 #[cfg(unix)]
 #[gpui_kit::test]
 async fn instructions_join_the_note_and_stop_at_the_cap(cx: &mut TestAppContext) {

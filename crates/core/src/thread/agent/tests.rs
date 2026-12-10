@@ -31,6 +31,14 @@ fn note_with_appends_plugin_text() {
 }
 
 #[test]
+fn the_note_says_how_to_show_a_page_inline() {
+    let plain = note_with("thr_1", "", "");
+    assert!(plain.contains("```prototype fence"), "{plain}");
+    assert!(plain.contains("kg-prototype"), "{plain}");
+    assert!(plain.contains("runs no script"), "{plain}");
+}
+
+#[test]
 fn the_note_offers_paste_only_to_a_terminal_child() {
     let plain = note_with("thr_1", "", "");
     assert!(

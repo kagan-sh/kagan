@@ -22,7 +22,11 @@ fn tools_follow_scope_and_thread_metadata(cx: &mut TestAppContext) {
 
     let (instructions, names) = tool_names(cx);
     let instructions = instructions.unwrap();
-    assert!(instructions.starts_with("Plugin "));
+    assert!(
+        instructions.starts_with("Available skills"),
+        "the skills come first, because an agent cuts the end of a long text: {instructions}"
+    );
+    assert!(instructions.contains("Plugin "));
     assert!(instructions.contains("Echo things back."));
     assert_eq!(names, ["echo", "broken", "hang", "peek", "skill_load"]);
 

@@ -1,6 +1,6 @@
 ---
 name: kg-prototype
-description: Show an HTML prototype inline in a kagan reply — a layout, chart, diagram, mockup or small report the person should see, drawn with the Workbench CSS tokens. Use when the answer is something to look at, not to read.
+description: Show an HTML page inline in the kagan chat — an interactive page, chart, table, diagram, mockup, demo, report, visualization or dashboard — as a fenced prototype block in the reply; it runs no script. Use when the person says "show it inline in kagan", "show me", "make me an interactive HTML page", or the answer is something to look at rather than read.
 ---
 
 Write the page in a `prototype` fenced block, where it belongs in the reply:

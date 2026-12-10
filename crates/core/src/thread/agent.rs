@@ -1,5 +1,5 @@
 use std::ffi::{OsStr, OsString};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::{AppContext as _, AsyncApp, WeakEntity};
 use kg_domain::{EventKind, Link, NoticeSeverity, OpError, OpResult, ThreadId};
@@ -214,6 +214,9 @@ pub(crate) struct Integration {
     pub(crate) hooks: bool,
     /// The note a chat appends in its session, where a terminal line passes it in its flags.
     pub(crate) note: Option<String>,
+    /// The plugin folder a chat's session offers its agent, where a terminal line names it with a
+    /// `--plugin-dir` flag.
+    pub(crate) plugin: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -294,6 +297,7 @@ pub(crate) async fn integrate(
             args: Vec::new(),
             hooks: false,
             note: None,
+            plugin: None,
         });
     };
     let setup = configure(
@@ -316,6 +320,7 @@ pub(crate) async fn integrate(
         warning,
         hooks,
         note,
+        plugin,
     } = match setup.await {
         Ok(configured) => configured,
         Err(error) => Configured {
@@ -326,6 +331,7 @@ pub(crate) async fn integrate(
             )),
             hooks: false,
             note: None,
+            plugin: None,
         },
     };
     let notice = notice.map(|text| (NoticeSeverity::Info, text.to_owned()));
@@ -354,6 +360,7 @@ pub(crate) async fn integrate(
         args: flags,
         hooks,
         note,
+        plugin,
     })
 }
 
@@ -363,6 +370,7 @@ struct Configured {
     warning: Option<String>,
     hooks: bool,
     note: Option<String>,
+    plugin: Option<PathBuf>,
 }
 
 struct Setup<'a> {
@@ -467,6 +475,10 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
         // A chat appends the note and refuses its own subagent in the session; a codex chat has
         // no session option for its multi-agent tools, so it keeps the MCP server's note (303).
         note: (record.link == Link::Acp && matches!(known, Known::Claude)).then_some(note),
+        // A chat's launch command is fixed, so the skills folder a terminal `claude` line names
+        // with `--plugin-dir` rides in the session's options (decision D-ux-skills).
+        plugin: (record.link == Link::Acp && matches!(known, Known::Claude))
+            .then(|| files::plugin_dir(&agent, &skills_root).to_path_buf()),
     })
 }
 
