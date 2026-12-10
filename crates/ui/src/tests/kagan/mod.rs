@@ -78,7 +78,7 @@ pub(in crate::tests) use support::{
     open_fold, open_kagan_menu, open_manage_plugins, open_panel_menu, open_settings, pending,
     run_child, run_hidden_child, run_program, screen_text, scroll_form_to_end,
     scroll_form_to_start, set_preference, setup, show_panels, thread_record, thread_status,
-    wait_for_output, wait_for_screen, wait_until,
+    wait_for_output, wait_for_screen, wait_until, wait_until_reporting,
 };
 pub(crate) use support::{open, open_empty, open_then, run_shell, start_plugin};
 pub(in crate::tests) use surfaces::{

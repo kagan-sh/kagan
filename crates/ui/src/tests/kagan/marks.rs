@@ -11,7 +11,7 @@ use kg_domain::{InteractionOption, Op, OpResult, Plugin, PluginId, PluginOp, Thr
 use super::run_program;
 use super::{
     click, click_within, focused_of, label, open, pending, press_key, run_op, run_shell,
-    show_panels, shows, value_of, wait_until,
+    show_panels, shows, value_of, wait_until, wait_until_reporting,
 };
 
 #[cfg(unix)]
@@ -324,14 +324,18 @@ pub(in crate::tests) fn wait_for_mark(
     word: &str,
 ) -> Vec<String> {
     let seen = std::cell::RefCell::new(Vec::new());
-    wait_until(cx, |cx| {
-        let text = label(cx, window, name);
-        let mut seen = seen.borrow_mut();
-        if seen.last() != Some(&text) {
-            seen.push(text.clone());
-        }
-        text == word
-    });
+    wait_until_reporting(
+        cx,
+        |cx| {
+            let text = label(cx, window, name);
+            let mut seen = seen.borrow_mut();
+            if seen.last() != Some(&text) {
+                seen.push(text.clone());
+            }
+            text == word
+        },
+        |_| format!("{name} never read {word:?}; saw {:?}", seen.borrow()),
+    );
     seen.into_inner()
 }
 

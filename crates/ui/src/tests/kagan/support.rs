@@ -390,6 +390,16 @@ pub(in crate::tests) fn wait_until(
     wait_or_report(cx, WAIT_LIMIT, done, |_| String::new());
 }
 
+// A wait for an app event whose timeout prints what the wait saw, before the grid or nothing.
+#[track_caller]
+pub(in crate::tests) fn wait_until_reporting(
+    cx: &mut TestAppContext,
+    done: impl FnMut(&mut TestAppContext) -> bool,
+    report: impl FnOnce(&mut TestAppContext) -> String,
+) {
+    wait_or_report(cx, WAIT_LIMIT, done, report);
+}
+
 // A wait on the terminal grid. A timeout prints the grid rows, their lengths, and whether each row
 // wraps, so a failure shows where the text went.
 #[track_caller]
