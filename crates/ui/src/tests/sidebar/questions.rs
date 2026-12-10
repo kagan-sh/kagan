@@ -7,7 +7,7 @@ use kg_domain::{
 use crate::tests::app::picker::{open_programs, start_in_plain_folder};
 use crate::tests::kagan::{
     chord, click, filled_with, focused_of, open, open_settings, press_key, repo_thread, run_shell,
-    selected_of, show_panels, shows, value_of, wait_until,
+    selected_of, show_panels, shows, value_of, wait_until, wait_until_reporting,
 };
 
 fn install_options() -> Vec<InteractionOption> {
@@ -471,6 +471,7 @@ fn yes_no() -> Vec<InteractionOption> {
 }
 
 /// Asks with fields written as JSON, so these tests state the wire shape from decision 144.
+#[track_caller]
 fn ask_fields(
     cx: &mut TestAppContext,
     thread: &kg_domain::ThreadId,
@@ -496,6 +497,7 @@ fn ask_fields(
 }
 
 /// An ask with options and an Other row, answering when the test submits it.
+#[track_caller]
 fn ask_card(
     cx: &mut TestAppContext,
     thread: &ThreadId,
@@ -520,28 +522,31 @@ fn ask_card(
     (ask, id)
 }
 
+#[track_caller]
 fn wait_for_ask(cx: &mut TestAppContext, thread: &kg_domain::ThreadId) -> String {
-    for _ in 0..400 {
-        cx.run_until_parked();
-        let asked = cx
-            .foreground_executor()
-            .block_test(cx.update(|cx| {
-                Workspace::dispatch(
-                    Op::Thread(ThreadOp::Interactions { id: thread.clone() }),
-                    cx,
-                )
-            }))
-            .unwrap();
-        if let OpResult::Interactions(open) = asked
-            && let Some(first) = open.first()
-        {
-            return first.id.0.clone();
-        }
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(1));
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
-    panic!("the ask never opened")
+    let mut opened = None;
+    wait_until_reporting(
+        cx,
+        |cx| {
+            let asked = cx
+                .foreground_executor()
+                .block_test(cx.update(|cx| {
+                    Workspace::dispatch(
+                        Op::Thread(ThreadOp::Interactions { id: thread.clone() }),
+                        cx,
+                    )
+                }))
+                .unwrap();
+            if let OpResult::Interactions(open) = asked
+                && let Some(first) = open.first()
+            {
+                opened = Some(first.id.0.clone());
+            }
+            opened.is_some()
+        },
+        |_| "the ask never opened".into(),
+    );
+    opened.expect("the ask opened")
 }
 
 /// Tabs to the card's header from the section key, as a person reaches it without a pointer.

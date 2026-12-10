@@ -1,7 +1,8 @@
 use super::chord;
 use kg_core::Workspace;
 use std::path::Path;
-use std::time::{Duration, Instant};
+#[cfg(unix)]
+use std::time::Duration;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
 use kg_domain::{InteractionOption, Op, OpResult, Plugin, PluginId, PluginOp, ThreadOp};
@@ -10,7 +11,7 @@ use kg_domain::{InteractionOption, Op, OpResult, Plugin, PluginId, PluginOp, Thr
 use super::run_program;
 use super::{
     click, click_within, focused_of, label, open, pending, press_key, run_op, run_shell,
-    show_panels, shows, value_of, wait_until,
+    show_panels, shows, value_of, wait_until, wait_until_reporting,
 };
 
 #[cfg(unix)]
@@ -315,30 +316,27 @@ fn a_rebuilt_working_seal_keeps_its_phase(cx: &mut TestAppContext) {
     );
 }
 
+#[track_caller]
 pub(in crate::tests) fn wait_for_mark(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
     name: &str,
     word: &str,
 ) -> Vec<String> {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let mut seen = Vec::new();
-    loop {
-        cx.executor().advance_clock(Duration::from_millis(50));
-        cx.run_until_parked();
-        let text = label(cx, window, name);
-        if seen.last() != Some(&text) {
-            seen.push(text.clone());
-        }
-        if text == word {
-            return seen;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "{name} never read {word:?}; saw {seen:?}"
-        );
-        std::thread::yield_now();
-    }
+    let seen = std::cell::RefCell::new(Vec::new());
+    wait_until_reporting(
+        cx,
+        |cx| {
+            let text = label(cx, window, name);
+            let mut seen = seen.borrow_mut();
+            if seen.last() != Some(&text) {
+                seen.push(text.clone());
+            }
+            text == word
+        },
+        |_| format!("{name} never read {word:?}; saw {:?}", seen.borrow()),
+    );
+    seen.into_inner()
 }
 
 /// A plugin with a key command that opens another thread and a panel, and a probe command that

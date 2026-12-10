@@ -8,7 +8,7 @@ use kg_domain::{
 };
 
 use crate::tests::kagan::{
-    app_then, host, open_with_plugins, set_preference, shown, thread_record,
+    app_then, host, open_with_plugins, set_preference, shown, thread_record, wait_until,
 };
 
 const SPINNER: &str = "printf '\\033]2;\\342\\227\\220 work\\007'";
@@ -83,19 +83,12 @@ fn a_thread_on_screen_is_marked_read_and_not_notified(cx: &mut TestAppContext) {
         kagan.update(cx, |kagan, cx| kagan.select(id.clone(), window, cx));
     })
     .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(8);
     let mut saw_busy = false;
-    loop {
-        cx.executor().advance_clock(Duration::from_millis(50));
-        cx.run_until_parked();
+    wait_until(cx, |cx| {
         let (busy, _) = mark(cx, &id);
         saw_busy |= busy;
-        if saw_busy && !busy {
-            break;
-        }
-        assert!(Instant::now() < deadline, "the thread stayed busy");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+        saw_busy && !busy
+    });
     stop(cx, &id);
     assert!(cx.delivered_system_notifications().is_empty());
     assert!(!thread_record(cx, &id).unread());

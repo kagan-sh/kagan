@@ -10,6 +10,7 @@ Make the choice that improves the experience of the person, a developer and an a
 
 - Rust 1.100.1 is pinned in `rust-toolchain.toml`. macOS links with Apple's `ld` from the Xcode command line tools (Xcode 15 or later); Linux and Windows prerequisites are in `book/src/start.md`.
 - `cargo t` is the alias for the pinned nextest (`cargo bin cargo-nextest run`; install `cargo-run-bin` once). Run `cargo t --workspace --locked`; one crate or test with `cargo t -p kg-core <filter>`. Plain `cargo test` is not the gate: it runs a crate's tests in one process, so a `static` set by one test leaks into the next (the `CONFIRMED` flag in `crates/ui/src/kagan/quit.rs`). A test that only fails under `cargo test` is not a bug to fix.
+- On macOS and Linux, `cargo t` runs every test through `scripts/test-seal.sh` (`.config/nextest.toml`), here and in CI: no git config, no installed agent, no login PATH, no kagan thread's `KG_*`, `TMPDIR=/tmp`, UTC. A test that passes on a Mac and fails on a runner is then not about the machine. A test that needs a program, a branch name or a path makes its own.
 - Before a pull request, run: `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo t --workspace --locked`.
 - `too_many_lines` (over 100 lines, `clippy.toml`) fails CI. A line count is an alarm, not a goal: split only along a real seam a reader would look for; never extract a helper just to get under the count, and never add a bool or kind-flag parameter to merge things that differ. When the function is one coherent unit, keep it whole with `#[expect(clippy::too_many_lines, reason = "...")]`; the marker counts against `allow_expect` in the size budget.
 - jscpd (copy detection) runs in CI, not in the hooks: `npx --yes jscpd@5.4.0 --config .config/jscpd.json`.
@@ -20,6 +21,7 @@ Make the choice that improves the experience of the person, a developer and an a
 - `#[cfg(...)]` covers the one item below it. When you delete a gated line, check what the gate now covers: a leftover gate on a `use` fails only on Windows.
 - A test that starts a shell is `#[cfg(unix)]`; keep the rest of its logic in an ungated test.
 - A Windows-only failure has a cause. Find it; do not change behaviour to make the test pass.
+- Pre-push runs `scripts/wincheck.py` on `origin/main...HEAD` and names four shapes a Mac build cannot see: ungated code using a `cfg(unix)` fn or import, an ungated import whose only users are gated, and a private or crate-visible helper whose every caller is gated. It reads attributes, braces and names, not types, so a Windows-only clippy lint (clippy's `borrow_as_ptr`: `&mut free` where `&raw mut free` is meant) and anything only a real Windows build reaches stay in the CI jobs. Its cases: `python3 -I scripts/wincheck.py --selftest`.
 
 ## Laconic
 
@@ -58,7 +60,7 @@ Commit messages and pull requests carry the change, not the tooling. Never add a
 
 A fresh clone turns it on with `git config core.hooksPath .githooks`.
 `.githooks/pre-commit` runs only `cargo fmt --check`, so a commit takes about a second. `.githooks/pre-push-test` fails if it gains any other cargo command.
-`.githooks/pre-push` runs the checks that do not compile. It refuses a dirty tree or a HEAD other than the one pushed. Fetch `origin/main` first. Install the pinned `typos` (`scripts/typos-version`).
+`.githooks/pre-push` runs the checks that do not compile, among them that `assets/THIRD-PARTY-NOTICES.txt` was made from this `Cargo.lock` (`scripts/notices-check.sh`). It refuses a dirty tree or a HEAD other than the one pushed. Fetch `origin/main` first. Install the pinned `typos` (`scripts/typos-version`).
 
 ## Pull requests
 

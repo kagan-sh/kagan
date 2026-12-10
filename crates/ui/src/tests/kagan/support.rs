@@ -387,7 +387,17 @@ pub(in crate::tests) fn wait_until(
     cx: &mut TestAppContext,
     done: impl FnMut(&mut TestAppContext) -> bool,
 ) {
-    wait_or_report(cx, SCREEN_WAIT, done, |_| String::new());
+    wait_or_report(cx, WAIT_LIMIT, done, |_| String::new());
+}
+
+// A wait for an app event whose timeout prints `report`, such as the marks it saw.
+#[track_caller]
+pub(in crate::tests) fn wait_until_reporting(
+    cx: &mut TestAppContext,
+    done: impl FnMut(&mut TestAppContext) -> bool,
+    report: impl FnOnce(&mut TestAppContext) -> String,
+) {
+    wait_or_report(cx, WAIT_LIMIT, done, report);
 }
 
 // A wait on the terminal grid. A timeout prints the grid rows, their lengths, and whether each row
@@ -398,13 +408,8 @@ pub(in crate::tests) fn wait_for_screen(
     kagan: &Entity<Kagan>,
     done: impl FnMut(&mut TestAppContext) -> bool,
 ) {
-    wait_or_report(cx, SCREEN_WAIT, done, |cx| grid_report(cx, kagan));
+    wait_or_report(cx, WAIT_LIMIT, done, |cx| grid_report(cx, kagan));
 }
-
-// How long a wait for the screen may take. A program's real-time output can take longer, so
-// `wait_for_output` gets OUTPUT_WAIT: a hang guard for loaded runners, not a speed-up.
-const SCREEN_WAIT: Duration = Duration::from_secs(8);
-const OUTPUT_WAIT: Duration = Duration::from_secs(120);
 
 // A wait for output a program prints in real time, which the test clock cannot speed up. A timeout
 // prints the grid.
@@ -414,8 +419,21 @@ pub(in crate::tests) fn wait_for_output(
     kagan: &Entity<Kagan>,
     done: impl FnMut(&mut TestAppContext) -> bool,
 ) {
-    wait_or_report(cx, OUTPUT_WAIT, done, |cx| grid_report(cx, kagan));
+    wait_or_report(cx, OUTPUT_LIMIT, done, |cx| grid_report(cx, kagan));
 }
+
+// A wait ends when its event happens, never when the clock says so: a loaded machine runs the same
+// test as an idle one. STEP is one app tick — the workspace's own watch runs every 33 ms — so a
+// timer a test waits on fires within a few polls. POLL is real time only for what happens outside
+// the app (a program's output, another thread's write), which the app's clock cannot move.
+const STEP: Duration = Duration::from_millis(50);
+const POLL: Duration = Duration::from_millis(20);
+// A safety net, not a speed limit: a wait that has run this long with no event found the app
+// stuck, not slow. nextest flags a test slow at the same minute and terminates it at 120 s.
+const WAIT_LIMIT: Duration = Duration::from_secs(60);
+// A program's output arrives in real time the app's clock cannot move, so it keeps the pty wait's
+// old budget: the first program of a test can take over a minute on a loaded machine.
+const OUTPUT_LIMIT: Duration = Duration::from_secs(120);
 
 #[track_caller]
 fn wait_or_report(
@@ -424,19 +442,20 @@ fn wait_or_report(
     mut done: impl FnMut(&mut TestAppContext) -> bool,
     report: impl FnOnce(&mut TestAppContext) -> String,
 ) {
+    let waited = std::panic::Location::caller();
     let deadline = Instant::now() + limit;
     loop {
-        cx.executor().advance_clock(Duration::from_millis(50));
+        cx.executor().advance_clock(STEP);
         cx.run_until_parked();
         if done(cx) {
             return;
         }
         assert!(
             Instant::now() < deadline,
-            "timed out waiting for the screen\n{}",
+            "timed out at {waited}: no event in {limit:?}\n{}",
             report(cx)
         );
-        std::thread::sleep(Duration::from_millis(20));
+        std::thread::sleep(POLL);
     }
 }
 

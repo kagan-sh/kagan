@@ -87,11 +87,17 @@ printf '%s\n' "typos $*" >> "$LOG"
 echo "typos-cli ${TYPOS_VERSION:-1.51.1}"
 exit 0
 EOF
-chmod +x "$bindir/cargo" "$bindir/typos"
+cat > "$bindir/python3" << 'EOF'
+#!/bin/sh
+printf '%s\n' "python3 $*" >> "$LOG"
+exit "${WINCHECK_RC:-0}"
+EOF
+chmod +x "$bindir/cargo" "$bindir/typos" "$bindir/python3"
 
 MUTANTS_EXIT=0
 MUTANTS_MISSED=0
 TYPOS_VERSION=1.51.1
+WINCHECK_RC=0
 
 new_repo() {
   repo=$tmp/repo
@@ -105,7 +111,7 @@ new_repo() {
   cp "$root/scripts/mutants-diff.sh" "$repo/scripts/mutants-diff.sh"
   cp "$root/scripts/typos-version" "$repo/scripts/typos-version"
   cp "$root/scripts/cargo-mutants-version" "$repo/scripts/cargo-mutants-version"
-  for name in glossary-check decisions-check leftover-check test-env-check size-budget crate-boundaries view-colors; do
+  for name in glossary-check decisions-check leftover-check test-env-check size-budget crate-boundaries view-colors notices-check; do
     cat > "$repo/scripts/$name.sh" << EOF
 #!/bin/sh
 printf '%s\\n' "sh scripts/$name.sh" >> "\$LOG"
@@ -146,6 +152,7 @@ run_hook() {
       export GIT_DIR="$GIT_DIR_OVERRIDE"
     fi
     HOME="$tmp/home" LOG="$LOG" PATH="$bindir:$PATH" TYPOS_VERSION="$TYPOS_VERSION" \
+      WINCHECK_RC="$WINCHECK_RC" \
       sh .githooks/pre-push > "$LOG.out" 2> "$LOG.err"
   )
   hook_rc=$?
@@ -208,6 +215,8 @@ logged 'sh scripts/test-env-check.sh' "ui"
 logged 'sh scripts/size-budget.sh' "ui"
 logged 'sh scripts/crate-boundaries.sh' "ui"
 logged 'sh scripts/view-colors.sh' "ui"
+logged 'sh scripts/notices-check.sh' "ui"
+logged 'python3 -I scripts/wincheck.py' "ui"
 logged 'cargo fmt --check' "ui"
 only_fmt "the push hook"
 
@@ -244,6 +253,7 @@ expect 0 "docs-only"
 logged 'typos' "docs"
 not_logged 'cargo ' "docs"
 not_logged 'view-colors' "docs"
+not_logged 'wincheck' "docs"
 
 new_repo
 printf '%s\n' 'fn domain() {}' >> "$repo/crates/domain/src/lib.rs"
@@ -346,5 +356,67 @@ run_hook "$(line_for_head)"
 expect 0 "GIT_DIR from the surrounding hook is ignored"
 logged 'typos' "GIT_DIR"
 GIT_DIR_OVERRIDE=
+
+notices=$tmp/notices
+mkdir -p "$notices/scripts" "$notices/assets"
+cp "$root/scripts/notices-check.sh" "$notices/scripts/notices-check.sh"
+echo 'lock one' > "$notices/Cargo.lock"
+printf 'notices\ncargo-lock %s\n' "$(shasum -a 256 "$notices/Cargo.lock" | awk '{ print $1 }')" \
+  > "$notices/assets/THIRD-PARTY-NOTICES.txt"
+sh "$notices/scripts/notices-check.sh" > /dev/null || fail "notices made from this lock were refused"
+# A machine without shasum (Git for Windows) hashes with sha256sum instead.
+min=$tmp/no-shasum
+mkdir -p "$min"
+for tool in awk grep dirname; do ln -s "$(command -v "$tool")" "$min/$tool"; done
+hash=$(shasum -a 256 "$notices/Cargo.lock" | awk '{ print $1 }')
+printf '#!/bin/sh\nprintf "%%s  %%s\\n" "%s" "$1"\n' "$hash" > "$min/sha256sum"
+chmod +x "$min/sha256sum"
+if PATH="$min" command -v shasum > /dev/null 2>&1; then
+  fail "the no-shasum PATH still finds shasum"
+fi
+PATH="$min" /bin/sh "$notices/scripts/notices-check.sh" > /dev/null 2> "$LOG.err" ||
+  fail "a machine without shasum was refused: $(cat "$LOG.err")"
+echo 'lock two' > "$notices/Cargo.lock"
+if sh "$notices/scripts/notices-check.sh" > /dev/null 2> "$LOG.err"; then
+  fail "a lock change without new notices passed"
+fi
+grep -q 'third-party-notices.sh' "$LOG.err" || fail "missing notices message"
+
+new_repo
+printf '%s\n' 'fn changed() {}' >> "$repo/crates/ui/src/lib.rs"
+commit 'fix: windows slip'
+WINCHECK_RC=1
+run_hook "$(line_for_head)"
+expect 1 "a windows slip"
+WINCHECK_RC=0
+not_logged 'cargo fmt --check' "a windows slip stops the push"
+
+new_repo
+printf '%s\n' '#[cfg(unix)]' 'fn unix_only() -> u8 {' '    1' '}' '' 'fn both() -> u8 {' '    unix_only()' '}' > "$repo/crates/ui/src/lib.rs"
+commit 'fix: windows slip'
+if python3 -I "$root/scripts/wincheck.py" "$repo" origin/main > "$LOG.out" 2>&1; then
+  fail "a cfg(unix) slip passed wincheck"
+fi
+grep -q 'ungated fn both uses unix_only' "$LOG.out" || fail "the slip is not reported: $(cat "$LOG.out")"
+
+new_repo
+printf '%s\n' 'fn plain() -> u8 {' '    1' '}' > "$repo/crates/ui/src/lib.rs"
+commit 'fix: a clean change'
+if ! python3 -I "$root/scripts/wincheck.py" "$repo" origin/main > "$LOG.out" 2>&1; then
+  fail "a clean change reported findings: $(cat "$LOG.out")"
+fi
+grep -q '0 findings' "$LOG.out" || fail "clean summary: $(cat "$LOG.out")"
+python3 -I "$root/scripts/wincheck.py" --selftest > "$LOG.out" 2>&1 || fail "wincheck selftest: $(cat "$LOG.out")"
+
+decisions=$tmp/decisions
+mkdir -p "$decisions/scripts" "$decisions/docs"
+cp "$root/scripts/decisions-check.sh" "$decisions/scripts/decisions-check.sh"
+printf '%s\n' '**1. One.** The first.' '' '**2. Two.** The second.' > "$decisions/docs/decisions.md"
+sh "$decisions/scripts/decisions-check.sh" > /dev/null || fail "a numbered file was refused"
+printf '%s\n' '' '**D-test.** A merge forgot this entry its number.' >> "$decisions/docs/decisions.md"
+if sh "$decisions/scripts/decisions-check.sh" > /dev/null 2> "$LOG.err"; then
+  fail "an unnumbered entry head passed decisions-check"
+fi
+grep -q "entry head 'D-test' is not a number" "$LOG.err" || fail "missing decisions message: $(cat "$LOG.err")"
 
 echo "pre-push hook ok"
