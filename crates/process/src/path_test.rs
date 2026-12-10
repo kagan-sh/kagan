@@ -134,3 +134,26 @@ fn find_program_prefers_the_extension_when_pathext_is_set() {
     );
     fs::remove_dir_all(&dir).ok();
 }
+
+// The seal's SHELL keeps the PATH it is given, even through the `-lc` the product runs, so a
+// test never reads the machine's profile back into its PATH.
+#[cfg(unix)]
+#[test]
+fn the_sealed_shell_drops_the_login_from_lc() {
+    let wrapper = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/test-shell.sh");
+    for flags in [&["-lc"][..], &["-l", "-c"][..]] {
+        let out = std::process::Command::new("/bin/sh")
+            .arg(&wrapper)
+            .args(flags)
+            .arg(r#"printf %s "$PATH""#)
+            .env("PATH", "/usr/kagan-test/bin:/bin")
+            .output()
+            .expect("run the sealed shell");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "/usr/kagan-test/bin:/bin",
+            "sh {flags:?} read a login profile: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
