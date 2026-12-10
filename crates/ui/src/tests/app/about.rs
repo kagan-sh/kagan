@@ -1,11 +1,13 @@
 use std::time::Duration;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, Role, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Role, TestAppContext, px};
 
 use crate::about::{DOCS, LICENSE, NOTICES_ONLINE, REPO, notices, version};
 use crate::kagan::menus::{About, Close};
 
-use crate::tests::kagan::{click, label, open, press_key, role_of, value_of};
+use crate::tests::kagan::{
+    bounds_of, click, label, open, press_key, role_of, value_of, wait_until,
+};
 
 fn open_about(cx: &mut TestAppContext, main: AnyWindowHandle) -> AnyWindowHandle {
     cx.dispatch_action(main, About);
@@ -50,6 +52,107 @@ fn about_opens_its_own_window_with_the_name_version_and_footer(cx: &mut TestAppC
         label(cx, about, "about-footer"),
         "© 2026 Altynbek Orumbayev (MakerX). Apache-2.0 License."
     );
+}
+
+#[gpui_kit::test]
+fn the_footer_fits_inside_the_about_window(cx: &mut TestAppContext) {
+    let (_kagan, main, _data) = open(cx);
+    let about = open_about(cx, main);
+    let footer = bounds_of(cx, about, "about-footer");
+    let height = cx
+        .update_window(about, |_, window, _| window.viewport_size().height)
+        .unwrap();
+    assert!(
+        footer.bottom() <= height,
+        "the footer ends at {} in a {} window",
+        footer.bottom(),
+        height
+    );
+}
+
+// The window takes the height its card paints plus the 24-point pad, so nothing is ever cut.
+#[gpui_kit::test]
+fn the_window_takes_the_height_its_footer_needs(cx: &mut TestAppContext) {
+    let (_kagan, main, _data) = open(cx);
+    let about = open_about(cx, main);
+    // A resize repaints the window in the app; the test's parked loop needs to ask for that frame.
+    wait_until(cx, |cx| {
+        cx.update_window(about, |_, window, _| window.refresh())
+            .unwrap();
+        cx.run_until_parked();
+        let footer = bounds_of(cx, about, "about-footer");
+        let height = cx
+            .update_window(about, |_, window, _| window.viewport_size().height)
+            .unwrap();
+        (footer.bottom() + px(24.) - height).abs() < px(0.5)
+    });
+}
+
+// The type check allows 48 points, and a taller card must grow the window rather than be cut,
+// on both sides: the links row is wider than 360 at that size.
+#[gpui_kit::test]
+fn the_card_fits_at_the_largest_type_the_theme_allows(cx: &mut TestAppContext) {
+    let (_kagan, main, _data) = open(cx);
+    cx.update(|cx| {
+        crate::theme::set_look_for_test(
+            kg_domain::Look {
+                type_sizes: kg_domain::TypeSizes {
+                    caption: 48,
+                    body: 48,
+                    title: 48,
+                    display: 48,
+                    mono: 48,
+                },
+                ..Default::default()
+            },
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let about = open_about(cx, main);
+    // A resize repaints the window in the app; the test's parked loop needs to ask for that frame.
+    wait_until(cx, |cx| {
+        cx.update_window(about, |_, window, _| window.refresh())
+            .unwrap();
+        cx.run_until_parked();
+        let footer = bounds_of(cx, about, "about-footer");
+        let links = bounds_of(cx, about, "about-links");
+        let size = cx
+            .update_window(about, |_, window, _| window.viewport_size())
+            .unwrap();
+        footer.bottom() <= size.height
+            && links.origin.x >= px(0.)
+            && links.origin.x + links.size.width <= size.width
+    });
+    cx.update_window(about, |_, window, _| window.refresh())
+        .unwrap();
+    cx.run_until_parked();
+    let size = cx
+        .update_window(about, |_, window, _| window.viewport_size())
+        .unwrap();
+    assert!(
+        size.width > px(crate::theme::fixed::ABOUT_WIDTH),
+        "the card asks for a wider window: {}",
+        size.width
+    );
+}
+
+// The release the person installs is stamped from its tag; a build whose version is older than
+// a shipped suggested plugin's minimum greys out that plugin's Install.
+#[test]
+fn the_build_can_install_its_own_suggested_plugins() {
+    let shipped: serde_json::Value =
+        serde_json::from_str(include_str!("../../kagan/settings/suggested_plugins.json")).unwrap();
+    let version = env!("CARGO_PKG_VERSION");
+    for plugin in shipped["plugins"].as_array().unwrap() {
+        let minimum = plugin["kagan"].as_str().unwrap();
+        assert_eq!(
+            kg_plugins::kagan_at_least(minimum, version),
+            Some(true),
+            "{} needs kagan {minimum} or later, and this build is {version}",
+            plugin["id"]
+        );
+    }
 }
 
 #[gpui_kit::test]

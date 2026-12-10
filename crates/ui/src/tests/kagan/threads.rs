@@ -1300,7 +1300,7 @@ fn idle_chat(cx: &mut TestAppContext, data: &std::path::Path) -> ThreadId {
     seeded_chat(cx, data, "thr_idle_chat", "Idle chat")
 }
 
-// A toast is content-sized up to 320 points, in the center's top-right corner, clear of the
+// A toast is content-sized up to 380 points, in the center's top-right corner, clear of the
 // right panel that owns the window's right edge.
 #[gpui_kit::test]
 fn a_toast_is_compact_and_sits_in_the_centers_corner(cx: &mut TestAppContext) {
@@ -1351,15 +1351,60 @@ fn a_toast_is_compact_and_sits_in_the_centers_corner(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "toast"));
     let toast = bounds_of(cx, window, "toast");
     assert!(
-        toast.size.width.as_f32() <= 320.5,
+        toast.size.width.as_f32() > 320.5,
+        "a long title takes the room it needs: {}",
+        toast.size.width
+    );
+    assert!(
+        toast.size.width.as_f32() <= 380.5,
         "a long title is capped: {}",
         toast.size.width
+    );
+    let message = bounds_of(cx, window, "toast-message");
+    assert!(
+        message.size.height.as_f32() > 20.,
+        "a long title wraps onto a second line: {}",
+        message.size.height
     );
     assert_eq!(
         label(cx, window, "toast-message"),
         format!("Archived “{long}”"),
         "the whole title is the message's name and tooltip"
     );
+}
+
+// A drawer drawn over the page owns the page's right edge: the card keeps the drawer's width and
+// its own 8-point gap clear, so Undo and Dismiss stay clickable under it.
+#[gpui_kit::test]
+fn a_toast_keeps_clear_of_a_drawer_drawn_over_the_page(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.simulate_window_resize(window, size(px(800.), px(720.)));
+    cx.run_until_parked();
+    let shown = run_titled(cx, "The thread on screen");
+    let leaving = run_titled(cx, "The thread that leaves");
+    click(cx, window, &format!("thread-{}", shown.0));
+    wait_until(cx, |cx| shows(cx, window, "terminal-grid"));
+    cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
+    wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
+
+    archive_from_row(cx, window, &leaving);
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    let toast = bounds_of(cx, window, "toast");
+    let drawer = bounds_of(cx, window, "right-sidebar");
+    let (toast_right, drawer_left) = (
+        (toast.origin.x + toast.size.width).as_f32(),
+        drawer.origin.x.as_f32(),
+    );
+    assert!(
+        toast_right <= drawer_left,
+        "toast ends at {toast_right}, the drawer starts at {drawer_left}"
+    );
+    assert!(shows(cx, window, "toast-undo"), "Undo is drawn");
+    assert!(shows(cx, window, "toast-dismiss"), "Dismiss is drawn");
+    // The card is a window transient: the drawer's scrim must not take its click. A click outside
+    // the panels closes them by design, so the proof is that the card heard the click at all.
+    click(cx, window, "toast-dismiss");
+    assert!(!shows(cx, window, "toast"), "Dismiss reached the card");
 }
 
 #[gpui_kit::test]

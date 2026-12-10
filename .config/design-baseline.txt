@@ -2,7 +2,7 @@
 # Format: <file>: <count>. Regenerate after a migration lowers a file:
 #   sh scripts/view-colors.sh --baseline
 
-crates/ui/src/about.rs: 10
+crates/ui/src/about.rs: 7
 crates/ui/src/components/chat.rs: 6
 crates/ui/src/components/thread.rs: 1
 crates/ui/src/failed.rs: 2

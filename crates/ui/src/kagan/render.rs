@@ -1,12 +1,15 @@
 use super::{
     AddProject, CONTEXT, ChatView, CloseActivityLog, DismissLeftOverlay, DismissRightOverlay,
-    Kagan, NewTheme, OpenThemes, Shown, commands, settings, web_panel,
+    Kagan, NewTheme, OpenThemes, Shown, commands, controls, settings, web_panel,
 };
 use super::{archived, layout, overlays, right, screen, surface};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
+use crate::design::IconButton;
 use crate::kagan::toast::{Anchor, Toast};
 use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
+use gpui_kit::assets::IconName;
 use gpui_kit::base::{ResizeHandleContext, ResizeHandleState};
 use gpui_kit::base::{TextSelection, TextSelectionLayer};
 use gpui_kit::component::ActiveTheme as _;
@@ -333,11 +336,11 @@ impl Render for Kagan {
             // The list layer is the window's, not the body's, so its scrim covers the title bar
             // and the activity strip too; a toast is a window transient and draws after it.
             .children(commands::layer(self, window, cx))
-            // With a layer open the toast moves to the window root, above its scrim; without
-            // one it stays in the center so the page's own layout owns it.
+            // With a layer open, or the panels drawn over the page, the toast moves to the window
+            // root above its scrim; without one it stays in the center so the page's own layout
+            // owns it.
             .children(
-                self.commands
-                    .is_some()
+                (self.commands.is_some() || self.drawer_over_page())
                     .then(|| self.render_toasts(window, cx, Anchor::Window))
                     .flatten(),
             )
@@ -441,9 +444,7 @@ impl Kagan {
     ) -> ResizablePanel {
         self.set_toasts_visible(true, window, cx);
         self.place_toasts(window, cx);
-        let toasts = self
-            .commands
-            .is_none()
+        let toasts = (self.commands.is_none() && !self.drawer_over_page())
             .then(|| self.render_toasts(window, cx, Anchor::Center))
             .flatten();
         let header = self.page_header(window, cx);
@@ -458,15 +459,26 @@ impl Kagan {
             .min_w_0()
             .when_some(self.note.clone(), |main, note| {
                 main.child(
-                    div()
+                    h_flex()
                         .id("note")
                         .ui_container()
                         .aria_label(note.clone())
+                        .items_center()
+                        .gap(px(space(SpaceStep::Sm, cx)))
                         .px(px(space(SpaceStep::Lg, cx)))
                         .py(px(space(SpaceStep::Sm, cx)))
                         .type_body(cx)
                         .text_color(cx.theme().danger)
-                        .child(note),
+                        .child(div().flex_initial().min_w_0().child(note))
+                        .child(controls::reported(
+                            "note-dismiss",
+                            Facts::button("Dismiss"),
+                            IconButton::new("note-dismiss-button", IconName::Close, "Dismiss")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.note = None;
+                                    cx.notify();
+                                })),
+                        )),
                 )
             })
             .children(

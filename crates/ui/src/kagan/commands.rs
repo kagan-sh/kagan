@@ -758,13 +758,14 @@ fn add_doors(groups: &mut Vec<(String, Vec<Entry>)>, cx: &App) {
     }
 }
 
-const GROUPS: [&str; 6] = [
+const GROUPS: [&str; 7] = [
     "Threads",
     "New thread",
     "Review",
     "Window",
     "Settings",
     "Plugins",
+    "Help",
 ];
 
 type Keyless = (
@@ -775,9 +776,16 @@ type Keyless = (
     Rc<dyn Action>,
 );
 
-/// The actions with no row in `SHORTCUTS`: the macOS menu keys and the toast's focus.
-fn menu_keys() -> [Keyless; 7] {
+/// The actions with no row in `SHORTCUTS`: the menu's commands and the toast's focus.
+fn menu_keys() -> [Keyless; 8] {
     [
+        (
+            "Help",
+            "Docs",
+            "kagan Docs",
+            ShortcutWhen::Always,
+            Rc::new(super::menus::Docs),
+        ),
         (
             "Window",
             "FocusLatestToast",

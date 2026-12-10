@@ -587,6 +587,19 @@ fn the_window_actions_without_a_row_stay_in_the_command_list(cx: &mut TestAppCon
     );
 }
 
+// The docs need a door inside the window, because the menu bar that holds the other one is macOS
+// only; the keyboard reaches it by name and Enter from the command list.
+#[gpui_kit::test]
+fn the_command_list_opens_the_docs(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    cx.simulate_keystrokes(window, &chord("OpenCommandList"));
+    cx.run_until_parked();
+    query(cx, window, &kagan, "docs");
+    assert!(shows(cx, window, "command-Docs"), "the Help row is listed");
+    press_key(cx, window, "enter");
+    assert_eq!(cx.opened_url().as_deref(), Some(crate::about::DOCS));
+}
+
 #[gpui_kit::test]
 fn a_command_with_no_default_key_is_listed_and_takes_one(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);

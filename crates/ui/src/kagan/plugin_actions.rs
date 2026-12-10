@@ -1,15 +1,20 @@
+use std::path::Path;
+
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AppContext as _, Context, Entity, KeyBinding, PathPromptOptions, Subscription, Task, Window,
     actions,
 };
 use kg_core::Workspace;
-use kg_domain::{Listing, Op, OpError, OpResult, OutdatedPlugin, PluginId, PluginOp, RailAction};
+use kg_domain::{
+    Listing, Op, OpError, OpResult, OutdatedPlugin, PluginId, PluginOp, RailAction, is_git_source,
+};
 use kg_plugins::PluginHost;
 
 use super::Kagan;
 
 const LOG_LINES: usize = 8;
+const MANIFEST: &str = "kagan.json";
 
 actions!(
     plugins,
@@ -105,6 +110,35 @@ impl Plugins {
     }
 }
 
+// A chosen folder that cannot hold a plugin says so before any op runs, in words a person reads.
+fn folder_problem(source: &str) -> Option<String> {
+    if is_git_source(source) {
+        return None;
+    }
+    let path = Path::new(source);
+    if !path.is_dir() {
+        return Some(format!(
+            "There is no folder at {source}. Choose the plugin's folder and try again."
+        ));
+    }
+    (!path.join(MANIFEST).is_file()).then(|| {
+        format!("There is no {MANIFEST} in {source}. Choose the plugin's folder and try again.")
+    })
+}
+
+// A plugin's own complaint names what in the folder is wrong, and a git source keeps git's. Any
+// other failure came from the system, so it says what to try instead of repeating an OS sentence
+// at the top of the window.
+fn install_failure(source: &str, error: &OpError) -> String {
+    match error {
+        OpError::Invalid(why) => format!("Could not install the plugin from {source}: {why}"),
+        OpError::Failed(why) if is_git_source(source) => {
+            format!("Could not install the plugin from {source}: {why}")
+        }
+        _ => format!("Could not install the plugin from {source}. Check the source and try again."),
+    }
+}
+
 impl Kagan {
     pub(super) fn refresh_plugins(&mut self, cx: &mut Context<Self>) {
         let window = self.window;
@@ -144,6 +178,8 @@ impl Kagan {
         finish: impl FnOnce(&mut Self, Result<OpResult, OpError>, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
+        // A failure belongs to the attempt that caused it, so the next attempt starts clean.
+        self.note = None;
         let task = Workspace::dispatch(Op::Plugin(op), cx);
         let running = cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -164,8 +200,13 @@ impl Kagan {
     }
 
     pub(super) fn install_source(&mut self, source: String, cx: &mut Context<Self>) {
+        if let Some(note) = folder_problem(&source) {
+            self.note = Some(note.into());
+            cx.notify();
+            return;
+        }
         let op = PluginOp::Install {
-            source,
+            source: source.clone(),
             plugin: None,
             thread_id: None,
         };
@@ -176,11 +217,11 @@ impl Kagan {
                 .map(|status| status.id.clone())
                 .collect()
         });
-        self.plugin_op(
+        self.run_plugin_op(
             op,
-            "install the plugin",
             move |this, result, cx| {
-                if result.is_err() {
+                if let Err(error) = result {
+                    this.note = Some(install_failure(&source, &error).into());
                     return;
                 }
                 this.plugins.form = false;
