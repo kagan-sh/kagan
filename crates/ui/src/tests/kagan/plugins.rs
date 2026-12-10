@@ -445,11 +445,12 @@ pub(in crate::tests) fn committed_repo(
     (repo, project)
 }
 
-/// A git folder with one commit, not yet a project.
+/// A git folder with one commit, not yet a project. Its branch is named here, so the reading
+/// does not depend on the machine's `init.defaultBranch`.
 pub(in crate::tests) fn init_repo(data: &Path) -> std::path::PathBuf {
     let repo = data.join("repo");
     std::fs::create_dir_all(&repo).unwrap();
-    git(&repo, &["init", "-q"]);
+    git(&repo, &["init", "-q", "-b", "main"]);
     std::fs::write(repo.join("notes.txt"), "one\n").unwrap();
     git(&repo, &["add", "."]);
     git(
