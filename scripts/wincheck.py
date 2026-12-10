@@ -9,10 +9,10 @@ Findings, each a Windows `-D warnings` error:
   1. a fn or import gated #[cfg(unix)] (with no non-unix twin of the same name) used by ungated code:
      Windows cannot find the name;
   2. an ungated import whose name only gated fns use: Windows warns `unused import`;
-  4. an ungated private helper fn (not a test) whose every caller in the file is gated: dead code
+  3. an ungated private helper fn (not a test) whose every caller in the file is gated: dead code
      on Windows. A `pub` fn, and every fn of a file with child modules, is skipped, since other
      files may call it.
-  5. the same across the crate: a `pub(crate)`/`pub(super)` fn, or its `pub(crate) use`
+  4. the same across the crate: a `pub(crate)`/`pub(super)` fn, or its `pub(crate) use`
      re-export, not gated to unix, whose every user in the crate is unix-only code (a cfg(unix) fn,
      or a file under a cfg(unix) `mod`). Runs for every crate the diff touches, on all its files,
      because the slip can be a caller deleted in a file far from the item.
@@ -250,7 +250,7 @@ def check(path, label=None):
             if users and all(f["cfg"] == "unix" for f in users) and not used(nm, file["loose"]):
                 out.append(f"{label}:{it['start'] + 1}: ungated import {nm} is used only by cfg(unix) fns ({', '.join(f['names'][0] for f in users[:3])})")
     # A file with child modules (`mod name;`) lends its private fns to them; this file alone
-    # cannot see those callers, so check 4 skips it.
+    # cannot see those callers, so check 3 skips it.
     if file["has_children"]:
         return out
     for it in fns:
@@ -298,7 +298,7 @@ def crate_files(src):
 
 
 def crate_check(src, label_root):
-    """Check 5: crate-visible fns and re-exports whose every user is unix-only."""
+    """Check 4: crate-visible fns and re-exports whose every user is unix-only."""
     data, fns_by_word, loose_by_word = {}, {}, {}
     for path, gate in crate_files(src).items():
         file = load(path)
