@@ -1,6 +1,7 @@
 use super::chord;
 use kg_core::Workspace;
 use std::path::Path;
+#[cfg(unix)]
 use std::time::Duration;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
