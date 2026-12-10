@@ -51,6 +51,7 @@ impl Picker {
             grid: cx.focus_handle().tab_stop(true),
             scroll: gpui_kit::ScrollHandle::new(),
             search,
+            custom: cx.focus_handle().tab_stop(true),
             mode: Mode::Catalog,
             program,
             arguments,
@@ -286,7 +287,15 @@ impl Picker {
 
     pub(crate) fn close_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.set_mode(Mode::Catalog, cx);
+        // The card's own controls are the search and the custom command row; when the keyboard is
+        // anywhere else, the person left it there, so closing the card does not take it.
+        let held = window.focused(cx).is_some_and(|focused| {
+            focused == self.search.focus_handle(cx) || focused == self.custom
+        });
         self.dismiss_card(window, cx);
+        if held {
+            window.focus(&self.grid, cx);
+        }
     }
 
     // The fields take the card's place, so leaving them lands on the row, not on a card the person
@@ -297,16 +306,17 @@ impl Picker {
         }
         self.set_mode(Mode::Catalog, cx);
         self.dismiss_card(window, cx);
+        window.focus(&self.grid, cx);
     }
 
     // A closed card keeps no query: the row shows every program, and the next opening starts from
-    // all of them with the opener naming them all.
+    // all of them with the opener naming them all. Where the keyboard goes is the caller's to say,
+    // because the fields that took the card's place leave it on the row.
     fn dismiss_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open = false;
         self.cards.clear_query();
         self.search
             .update(cx, |state, cx| state.set_value("", window, cx));
-        window.focus(&self.grid, cx);
         cx.notify();
     }
 

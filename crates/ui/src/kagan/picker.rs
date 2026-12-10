@@ -166,6 +166,8 @@ pub(crate) struct Picker {
     grid: FocusHandle,
     scroll: ScrollHandle,
     search: Entity<InputState>,
+    // The card's custom command row: the card's other control, beside the search.
+    custom: FocusHandle,
     mode: Mode,
     program: Entity<InputState>,
     arguments: Entity<InputState>,

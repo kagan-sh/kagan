@@ -7,9 +7,9 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, BoxShadow, Context, Edges, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, WeakEntity, Window, anchored, deferred, div, px,
+    Anchor, AnyElement, App, BoxShadow, Context, Edges, FocusHandle, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, RenderOnce, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, anchored, deferred, div, px,
 };
 use kg_domain::{Program, ProgramSource};
 
@@ -345,8 +345,7 @@ fn empty_line(query: &str, muted: Hsla, cx: &App) -> AnyElement {
 
 // The list's last row: it opens the program line fields in the form, and is the way to run a
 // command kagan does not know.
-fn custom_row(window: &mut Window, cx: &mut Context<Picker>) -> AnyElement {
-    let focus = crate::kagan::tab_stop(window, cx, "custom-command-focus");
+fn custom_row(focus: &FocusHandle, cx: &mut Context<Picker>) -> AnyElement {
     h_flex()
         .w_full()
         .flex_shrink_0()
@@ -363,7 +362,7 @@ fn custom_row(window: &mut Window, cx: &mut Context<Picker>) -> AnyElement {
                 .w_full()
                 .justify_start()
                 .px(px(space(SpaceStep::Sm, cx)))
-                .track_focus(&focus)
+                .track_focus(focus)
                 .child(
                     h_flex()
                         .gap(px(space(SpaceStep::Sm, cx)))
@@ -488,7 +487,7 @@ impl Picker {
             ))
             .child(body)
             .child(div().w_full().h(px(1.)).bg(cx.theme().border))
-            .child(custom_row(window, cx))
+            .child(custom_row(&self.custom, cx))
             .when_some(reason, |this, reason| {
                 this.child(hint("program-reason", reason, muted, cx))
             })

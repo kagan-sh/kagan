@@ -698,6 +698,11 @@ fn escape_from_the_title_closes_the_card_and_keeps_the_name(cx: &mut TestAppCont
     );
     assert!(shows(cx, window, "start-cancel"), "the form stays");
     assert_eq!(
+        focused_of(cx, window, "start-title"),
+        Some(true),
+        "the keyboard stays where the person left it"
+    );
+    assert_eq!(
         value_of(cx, window, "start-title").as_deref(),
         Some("A kept name"),
         "the name typed under the card stays"
