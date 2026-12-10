@@ -14,6 +14,7 @@ use gpui_kit::{
 use kg_domain::{DiffNote, DiffScope, DiffSide, ThreadId, format_notes};
 
 use super::Kagan;
+use crate::kagan::Shown;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -173,10 +174,21 @@ impl Kagan {
         }
         let text = clean(&format_notes(&notes));
         self.leave_review(window, cx);
-        let crate::kagan::Shown::Thread(agent) = self.screen.shown().clone() else {
+        // A chat has no terminal for the comments: they land in its box, ready for the person to
+        // send. A terminal takes the paste itself, once it is drawn at its new size.
+        let sent = match self.screen.shown().clone() {
+            Shown::Thread(agent) => {
+                Some(agent.update(cx, |agent, cx| agent.paste_after_fit(text, cx)))
+            }
+            Shown::Chat(view) => {
+                view.update(cx, |view, cx| view.paste_review(&text, window, cx));
+                Some(gpui_kit::Task::ready(true))
+            }
+            Shown::Nothing | Shown::Start(_) => None,
+        };
+        let Some(sent) = sent else {
             return;
         };
-        let sent = agent.update(cx, |agent, cx| agent.paste_after_fit(text, cx));
         cx.spawn(async move |this, cx| {
             if !sent.await {
                 return;
@@ -438,6 +450,10 @@ impl Kagan {
             )
         };
         let can_undo = notes.is_some_and(|notes| !notes.discarded.is_empty());
+        // A chat has no terminal, so the footer names the place the comments really land.
+        let link = self
+            .record(&review.thread, cx)
+            .map_or(kg_domain::Link::Terminal, |thread| thread.link);
         panel
             .child(
                 v_flex()
@@ -456,12 +472,17 @@ impl Kagan {
                             .text_color(cx.theme().muted_foreground)
                             .child(hint),
                     )
-                    .child(Self::review_footer_actions(count, can_undo, cx)),
+                    .child(Self::review_footer_actions(count, can_undo, link, cx)),
             )
             .into_any_element()
     }
 
-    fn review_footer_actions(count: usize, can_undo: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn review_footer_actions(
+        count: usize,
+        can_undo: bool,
+        link: kg_domain::Link,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let undo = Self::undo_discard(cx);
         let discard = super::super::controls::control(
             "review-discard",
@@ -488,7 +509,7 @@ impl Kagan {
             "review-send",
             Facts {
                 disabled: count == 0,
-                ..Facts::button(send_label(count))
+                ..Facts::button(send_label(count, link))
             },
             Button::new("button-review-send")
                 .small()
@@ -499,9 +520,14 @@ impl Kagan {
                         button.primary()
                     }
                 })
-                .label(send_label(count))
+                .label(send_label(count, link))
                 .disabled(count == 0)
-                .tooltip("Paste review comments into this thread's terminal")
+                .tooltip(match link {
+                    kg_domain::Link::Acp => "Paste review comments into this thread's chat",
+                    kg_domain::Link::Terminal => {
+                        "Paste review comments into this thread's terminal"
+                    }
+                })
                 .on_click(cx.listener(|this, _, window, cx| this.send_review(window, cx))),
         );
         h_flex()
@@ -516,11 +542,15 @@ impl Kagan {
 
 // The count is on the button once there is one; the footer's hint above it says why an empty one
 // is off, so the button never reads `(0)`.
-fn send_label(count: usize) -> String {
+fn send_label(count: usize, link: kg_domain::Link) -> String {
+    let to = match link {
+        kg_domain::Link::Acp => "chat",
+        kg_domain::Link::Terminal => "terminal",
+    };
     if count == 0 {
-        "Send review to terminal".to_owned()
+        format!("Send review to {to}")
     } else {
-        format!("Send review to terminal ({count})")
+        format!("Send review to {to} ({count})")
     }
 }
 

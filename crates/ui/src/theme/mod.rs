@@ -251,6 +251,6 @@ use gpui_kit::component::ThemeMode;
 #[cfg(test)]
 use kg_domain::ThemeFile;
 #[cfg(test)]
-use palette::{FJORD, builtins, default_theme, fjord, palette};
+use palette::{FJORD_DARK, FJORD_LIGHT, builtins, default_theme, fjord, palette};
 #[cfg(test)]
 mod tests;

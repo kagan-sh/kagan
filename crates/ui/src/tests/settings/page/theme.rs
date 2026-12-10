@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, ElementId, Pixels, Point, TestAppContext, point, px,
+    AnyWindowHandle, AppContext as _, ElementId, Pixels, Point, TestAppContext, point, px, size,
 };
 use kg_domain::{Color, Op, OpResult, PluginId, PluginOp, ThemeFile, ThemeOp};
 use serde_json::json;
@@ -12,8 +12,8 @@ use super::{
     try_op,
 };
 use crate::tests::kagan::{
-    bounds_of, click, hover_to, open, open_with_plugins_then, present, selected_of, setup, shows,
-    value_of, wait_until,
+    bounds_of, click, hover_to, label, open, open_settings, open_with_plugins_then, present,
+    selected_of, setup, shows, value_of, wait_until,
 };
 use crate::theme::ThemeState;
 
@@ -31,7 +31,7 @@ fn a_fresh_window_paints_night_before_the_saved_theme_loads(cx: &mut TestAppCont
 fn a_fresh_app_starts_on_night_and_settings_shows_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     assert_eq!(get_theme(cx).theme, "night");
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     assert_eq!(selected_of(cx, window, "theme-night"), Some(true));
 }
@@ -42,7 +42,7 @@ fn a_fresh_app_starts_on_night_and_settings_shows_it(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_chosen_theme_tile_is_a_quiet_choice(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     assert!(shows(cx, window, "theme-check-night"));
     assert!(
@@ -57,7 +57,7 @@ fn the_chosen_theme_tile_is_a_quiet_choice(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_theme_doors_sit_on_the_title_line(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     let title = bounds_of(cx, window, "setting-row-theme-title");
     let new = bounds_of(cx, window, "theme-new");
@@ -66,7 +66,7 @@ fn the_theme_doors_sit_on_the_title_line(cx: &mut TestAppContext) {
     let y = |b: &gpui_kit::Bounds<gpui_kit::Pixels>| f32::from(b.origin.y);
     assert!(
         (y(&new) - y(&title)).abs() < 8.,
-        "New theme sits on the title line"
+        "Copy theme sits on the title line"
     );
     assert!((y(&folder) - y(&new)).abs() < 0.5);
     assert!(
@@ -95,7 +95,7 @@ fn a_long_theme_name_keeps_one_line_inside_its_tile(cx: &mut TestAppContext) {
     .unwrap();
     cx.executor().advance_clock(Duration::from_millis(500));
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     let tile = bounds_of(cx, window, "theme-long");
     let label = bounds_of(cx, window, "theme-name-long");
@@ -117,6 +117,46 @@ fn a_long_theme_name_keeps_one_line_inside_its_tile(cx: &mut TestAppContext) {
     );
 }
 
+// A name at the documented 64 characters shrinks the copy door's label; it never pushes the
+// folder door past the row.
+#[gpui_kit::test]
+fn a_long_theme_name_leaves_the_folder_door_on_screen(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let path = data.path().join("themes");
+    std::fs::create_dir_all(&path).unwrap();
+    let name = "Twilight Engraving of the Long Northern Winter Sky Before Dawn X";
+    assert_eq!(name.chars().count(), 64);
+    std::fs::write(
+        path.join("long.json"),
+        TIDE.replace("\"Tide\"", &format!("\"{name}\"")),
+    )
+    .unwrap();
+    cx.executor().advance_clock(Duration::from_millis(500));
+    cx.run_until_parked();
+    set_theme(cx, "long");
+    cx.simulate_window_resize(window, size(px(1120.), px(721.)));
+    cx.run_until_parked();
+    open_settings(cx, window);
+    click(cx, window, "settings-section-appearance");
+    let row = bounds_of(cx, window, "setting-row-theme");
+    let copy = bounds_of(cx, window, "theme-new");
+    let folder = bounds_of(cx, window, "theme-folder");
+    assert_eq!(label(cx, window, "theme-new"), format!("Copy {name}"));
+    assert!(
+        shows(cx, window, "theme-folder"),
+        "the folder door is drawn"
+    );
+    assert!(
+        f32::from(copy.origin.x + copy.size.width) <= f32::from(folder.origin.x),
+        "the copy door was not bounded, so it covers the folder door"
+    );
+    assert!(
+        f32::from(folder.origin.x + folder.size.width)
+            <= f32::from(row.origin.x + row.size.width) + 1.,
+        "the folder door ran past the row"
+    );
+}
+
 #[gpui_kit::test]
 fn the_theme_grid_wraps_at_the_fifth_tile(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
@@ -125,7 +165,7 @@ fn the_theme_grid_wraps_at_the_fifth_tile(cx: &mut TestAppContext) {
     std::fs::write(path.join("tide.json"), TIDE).unwrap();
     cx.executor().advance_clock(Duration::from_millis(500));
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     let first = bounds_of(cx, window, "theme-fjord");
     let second = bounds_of(cx, window, "theme-ember");
@@ -186,7 +226,7 @@ fn a_saved_theme_missing_at_start_says_nothing_and_paints_night(cx: &mut TestApp
 fn appearance_shows_a_missing_theme_and_keeps_its_id(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     set_theme(cx, "ocean");
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     assert_eq!(
         aria_label(cx, window, "theme-error").as_deref(),
@@ -204,7 +244,7 @@ fn a_broken_theme_file_shows_one_notice_and_no_raw_parser_text(cx: &mut TestAppC
     std::fs::write(path.join("tide.json"), "{").unwrap();
     cx.executor().advance_clock(Duration::from_millis(500));
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     let notice = aria_label(cx, window, "theme-broken-notice").unwrap_or_default();
     assert_eq!(notice, "tide could not be read.", "{notice}");
@@ -251,7 +291,7 @@ fn an_oversized_odd_or_special_theme_file_shows_on_its_card(cx: &mut TestAppCont
     std::fs::write(path.join("tide.json"), TIDE).unwrap();
     cx.executor().advance_clock(Duration::from_millis(500));
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     let mut cards = vec![
         ("theme-big", "big theme, does not load: larger than 64 KiB"),
@@ -279,7 +319,7 @@ fn an_oversized_odd_or_special_theme_file_shows_on_its_card(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn an_invalid_edit_keeps_the_last_good_theme_and_says_so_once(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     let path = data.path().join("themes");
     std::fs::create_dir_all(&path).unwrap();
     std::fs::write(path.join("tide.json"), TIDE).unwrap();
@@ -321,7 +361,7 @@ fn appearance_lists_built_in_user_and_plugin_themes(cx: &mut TestAppContext) {
     std::fs::write(path.join("tide.json"), TIDE).unwrap();
     cx.executor().advance_clock(Duration::from_millis(500));
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     for (card, label) in [
         ("theme-night", "Night Engraving theme, in use"),
@@ -348,7 +388,7 @@ fn disabling_a_plugin_drops_its_theme_and_says_so_once(cx: &mut TestAppContext) 
             id: PluginId(THEMES.into()),
         }),
     );
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     assert!(!present(cx, window, "theme-dev.test.themes/midnight"));
     assert_eq!(
         aria_label(cx, window, "toast-message").as_deref(),
@@ -373,7 +413,7 @@ fn disabling_a_plugin_drops_its_theme_and_says_so_once(cx: &mut TestAppContext) 
 #[gpui_kit::test]
 fn new_theme_copies_the_theme_in_use_and_opens_it(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     click(cx, window, "theme-new");
     let path = data.path().join("themes").join("night-copy.json");
@@ -429,7 +469,7 @@ fn open_themes_folder_makes_the_folder_and_opens_it(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let path = data.path().join("themes");
     assert!(!path.exists());
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     click(cx, window, "theme-folder");
     assert!(path.is_dir());
@@ -444,7 +484,7 @@ fn open_themes_folder_makes_the_folder_and_opens_it(cx: &mut TestAppContext) {
 fn density_scales_the_look_and_is_saved(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let default = cx.update(|cx| crate::theme::look(cx).space.xs);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     click(cx, window, "density-roomy");
     wait_until(cx, |cx| {
@@ -517,7 +557,7 @@ fn keyboard_focus_on_a_card_previews_and_leaving_it_restores(cx: &mut TestAppCon
 #[gpui_kit::test]
 fn a_saved_font_is_used_when_installed_and_the_default_otherwise(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     assert!(present(cx, window, "setting-row-terminal-font"));
     let set = |cx: &mut TestAppContext, name: &str| {
@@ -584,7 +624,7 @@ fn a_preview_survives_the_store_refresh_tick(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn closing_settings_ends_a_preview(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     cx.run_until_parked();
     let saved = painted_bg(cx);
@@ -602,7 +642,7 @@ fn closing_settings_ends_a_preview(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_hovered_card_previews_until_the_pointer_leaves(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     cx.run_until_parked();
     let saved = painted_bg(cx);
@@ -637,7 +677,7 @@ fn a_saved_font_is_shown_by_its_picker_once_it_is_installed(cx: &mut TestAppCont
         )
     });
     cx.foreground_executor().block_test(task).unwrap();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     cx.run_until_parked();
     assert!(
@@ -667,5 +707,17 @@ fn a_click_keeps_the_previewed_theme_on_screen_before_the_save_lands(cx: &mut Te
         painted_bg(cx),
         ember,
         "the click put the saved theme back on screen before the save"
+    );
+}
+
+#[gpui_kit::test]
+fn the_new_theme_door_says_it_copies_the_theme_in_use(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-appearance");
+    assert_eq!(
+        label(cx, window, "theme-new"),
+        "Copy Night Engraving",
+        "the door writes a copy at once, so it says Copy"
     );
 }

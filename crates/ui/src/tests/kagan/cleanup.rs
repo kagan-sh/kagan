@@ -1,11 +1,11 @@
-use gpui_kit::{TestAppContext, px, size};
+use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{Op, ThreadId, ThreadOp};
 
 use super::approvals_waiting;
 use super::{
-    bounds_of, click, focused_of, label, open, press_key, run_shell, shows, thread_record,
-    wait_until,
+    add_project, bounds_of, click, focused_name, focused_of, label, open, present, press_key,
+    run_child, run_shell, shows, thread_record, wait_until,
 };
 
 fn archive(cx: &mut TestAppContext, id: &ThreadId) {
@@ -39,6 +39,17 @@ fn answer(cx: &mut TestAppContext, option: &str) {
     cx.run_until_parked();
 }
 
+// A wheel over an archived row, the way a person scrolls the list.
+fn wheel(cx: &mut TestAppContext, window: AnyWindowHandle, row: &str, dy: f32) {
+    let rows = gpui_kit::ElementId::Name(row.to_owned().into());
+    cx.update_window(window, |_, window, cx| {
+        let delta = gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(dy)));
+        crate::ui_dispatch::scroll_within(window, &rows, None, delta, cx).unwrap();
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
 #[gpui_kit::test]
 fn the_archived_page_deletes_every_archived_thread_in_one_question(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -61,6 +72,136 @@ fn the_archived_page_deletes_every_archived_thread_in_one_question(cx: &mut Test
         "nothing left to delete"
     );
     assert!(gone(cx, &first) && gone(cx, &second));
+}
+
+// A restore made while the delete question waits leaves that thread out: the delete reads the set
+// again, so it never removes a thread the person brought back.
+#[gpui_kit::test]
+fn a_thread_restored_while_the_delete_waits_is_kept(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let first = run_shell(cx);
+    let second = run_shell(cx);
+    archive(cx, &first);
+    archive(cx, &second);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, "archived-delete"));
+    click(cx, window, "archived-delete");
+    wait_until(cx, |cx| approvals_waiting(cx) == 1);
+
+    let restored = cx.update(|cx| {
+        Workspace::dispatch(Op::Thread(ThreadOp::Unarchive { id: first.clone() }), cx)
+    });
+    cx.foreground_executor().block_test(restored).unwrap();
+    cx.run_until_parked();
+
+    answer(cx, "approve");
+    wait_until(cx, |cx| {
+        cx.update(|cx| Workspace::global(cx).read(cx).approvals().next().is_none())
+    });
+    assert!(!gone(cx, &first), "the restored thread was deleted");
+    assert!(gone(cx, &second), "the archived thread was kept");
+}
+
+// One Tab stop per row: the row, never its Restore. The page's ring wraps through Close, so Tab
+// never leaves the page and no step lands on nothing.
+#[gpui_kit::test]
+fn an_archived_row_is_one_tab_stop_and_tab_rings_in_the_page(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    archive(cx, &id);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", id.0)));
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archived-search") == Some(true)
+    });
+
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some(format!("thread-{}", id.0).as_str()),
+        "Tab from the search lands on the row"
+    );
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("archived-close"),
+        "the row is the list's last stop, so the next Tab wraps to Close"
+    );
+    press_key(cx, window, "shift-tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some(format!("thread-{}", id.0).as_str()),
+        "Shift+Tab from Close wraps to the row"
+    );
+}
+
+// Escape with a row focused closes the page, as Settings and Automations do, and the keyboard goes
+// back to the control the page opened from.
+#[gpui_kit::test]
+fn escape_on_an_archived_row_closes_the_page(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    archive(cx, &id);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archived-search") == Some(true)
+    });
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some(format!("thread-{}", id.0).as_str()),
+        "Tab did not land on the row"
+    );
+
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+
+    assert!(
+        !present(cx, window, "archived-title"),
+        "Escape did not close the page"
+    );
+    assert_eq!(
+        focused_of(cx, window, "archived"),
+        Some(true),
+        "the keyboard did not return to the sidebar's Archived row, the control that opened the page"
+    );
+}
+
+// A row Tab reaches below the fold is scrolled whole into the list's viewport (decision 445).
+#[gpui_kit::test]
+fn tab_onto_an_archived_row_below_the_fold_scrolls_it_into_view(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    for _ in 0..20 {
+        let id = run_shell(cx);
+        archive(cx, &id);
+    }
+    click(cx, window, "archived");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archived-search") == Some(true)
+    });
+
+    // The ring after the search is every row it drew, then Close again.
+    let mut rows = 0;
+    let mut last = String::new();
+    for _ in 0..24 {
+        press_key(cx, window, "tab");
+        let Some(name) = focused_name(cx, window) else {
+            break;
+        };
+        if !name.starts_with("thread-") {
+            break;
+        }
+        last = name;
+        rows += 1;
+    }
+    assert_eq!(rows, 20, "Tab walked {rows} of the 20 rows");
+
+    let view = bounds_of(cx, window, "archived-scroll");
+    let row = bounds_of(cx, window, &last);
+    assert!(
+        row.top() >= view.top() - px(0.5) && row.bottom() <= view.bottom() + px(0.5),
+        "the focused row {last} is not drawn whole: {row:?} in {view:?}"
+    );
 }
 
 #[gpui_kit::test]
@@ -109,6 +250,44 @@ fn the_archived_page_says_it_is_freeing_space_while_the_file_shrinks(cx: &mut Te
 
     released.send_blocking(()).unwrap();
     wait_until(cx, |cx| shows(cx, window, "archived-empty"));
+}
+
+// The ring holds every control the page draws: a query that leaves no row still draws the search
+// and the note's Delete, so Shift+Tab from the search reaches the Delete, not Close.
+#[gpui_kit::test]
+fn a_search_with_no_match_keeps_the_drawn_controls_in_the_ring(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    archive(cx, &id);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archived-search") == Some(true)
+    });
+
+    cx.simulate_input(window, "zzz");
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "archived-empty"));
+    assert_eq!(
+        label(cx, window, "archived-empty"),
+        "No archived threads match."
+    );
+    assert!(
+        shows(cx, window, "archived-delete"),
+        "the note keeps its Delete while the list has threads"
+    );
+
+    press_key(cx, window, "shift-tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("archived-delete"),
+        "Shift+Tab from the search skipped the Delete the page draws"
+    );
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("archived-search"),
+        "Tab did not come back to the search"
+    );
 }
 
 #[gpui_kit::test]
@@ -175,5 +354,160 @@ fn tab_reaches_the_delete_and_escape_leaves_the_threads_alone(cx: &mut TestAppCo
     assert!(
         thread_record(cx, &id).archived_at.is_some(),
         "Cancel deleted nothing"
+    );
+}
+
+#[gpui_kit::test]
+fn the_archived_rows_end_before_the_scroll_gutter(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    archive(cx, &id);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, &format!("restore-{}", id.0)));
+
+    let restore = bounds_of(cx, window, &format!("restore-{}", id.0));
+    let column = bounds_of(cx, window, "archived-search");
+    let gutter = px(crate::theme::fixed::SCROLL_GUTTER);
+    assert!(
+        restore.right() <= column.right() - gutter + px(0.5),
+        "Restore ends at {} past the gutter's left edge {}",
+        restore.right(),
+        column.right() - gutter
+    );
+}
+
+#[gpui_kit::test]
+fn a_scrolled_archived_list_fades_the_row_it_cuts(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let mut archived = Vec::new();
+    for _ in 0..20 {
+        let id = run_shell(cx);
+        archive(cx, &id);
+        archived.push(id);
+    }
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, "archived-search"));
+    let newest = archived.last().expect("an archived thread");
+    assert!(
+        !shows(cx, window, "archived-top-fade"),
+        "a list at rest cuts nothing, so it draws no fade"
+    );
+
+    wheel(cx, window, &format!("thread-{}", newest.0), -300.);
+    assert!(
+        shows(cx, window, "archived-top-fade"),
+        "the row the viewport cuts under the note fades"
+    );
+    let fade = bounds_of(cx, window, "archived-top-fade");
+    let list = bounds_of(cx, window, "archived-search");
+    assert!(
+        fade.top() > list.bottom(),
+        "the fade sits under the note, over the viewport it cuts: {fade:?} under {list:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn an_archived_row_names_its_project_and_indents_a_child(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let parent = run_shell(cx);
+    let child = run_child(cx, &parent);
+    archive(cx, &child);
+    archive(cx, &parent);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", parent.0)));
+
+    let caption = format!("thread-project-{}", parent.0);
+    assert_eq!(label(cx, window, &caption), "Kagan project");
+    let parent_x = bounds_of(cx, window, &format!("thread-{}", parent.0))
+        .origin
+        .x;
+    let child_x = bounds_of(cx, window, &format!("thread-{}", child.0))
+        .origin
+        .x;
+    assert_eq!(
+        child_x - parent_x,
+        px(crate::theme::fixed::CHILD_INDENT),
+        "a child sits one indent in"
+    );
+}
+
+#[gpui_kit::test]
+fn restore_says_which_thread_came_back(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    let title = thread_record(cx, &id).title;
+    archive(cx, &id);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, &format!("restore-{}", id.0)));
+
+    click(cx, window, &format!("restore-{}", id.0));
+    assert_eq!(
+        label(cx, window, "toast-message"),
+        format!("Restored “{title}”")
+    );
+    wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_none());
+}
+
+// C89: a long project name and a long title share a narrow row without hiding either the title or
+// Restore, and the whole project name stays the caption's name.
+#[gpui_kit::test]
+fn a_narrow_row_keeps_its_title_and_restore_under_a_long_project(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let name = &"atlas-api-with-a-name-that-runs-past-the-row-".repeat(4);
+    let folder = data.path().join(name);
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    let run = kg_domain::Run {
+        link: kg_domain::Link::Terminal,
+        project_id: project.id,
+        program: super::terminal::shell().into(),
+        title: Some("A long title that takes its own share of a narrow row".into()),
+        environment: kg_domain::EnvironmentSpec::ProjectDefault,
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        metadata: None,
+    };
+    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let kg_domain::OpResult::Thread(thread) = cx.foreground_executor().block_test(task).unwrap()
+    else {
+        panic!("thread");
+    };
+    cx.run_until_parked();
+    archive(cx, &thread.id);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("restore-{}", thread.id.0))
+    });
+    cx.simulate_window_resize(window, size(px(680.), px(720.)));
+    cx.run_until_parked();
+
+    let caption = format!("thread-project-{}", thread.id.0);
+    assert_eq!(
+        label(cx, window, &caption),
+        *name,
+        "the whole project name is the caption's name"
+    );
+    let title = bounds_of(cx, window, &format!("thread-{}-title", thread.id.0));
+    assert!(
+        title.size.width.as_f32() >= crate::theme::fixed::ROW_TITLE_FLOOR - 0.5,
+        "the caption took the title down to {} points",
+        title.size.width.as_f32()
+    );
+    let restore = bounds_of(cx, window, &format!("restore-{}", thread.id.0));
+    let caption_bounds = bounds_of(cx, window, &caption);
+    assert!(
+        caption_bounds.right() <= restore.left(),
+        "the caption never runs under Restore: {caption_bounds:?} {restore:?}"
+    );
+    let column = bounds_of(cx, window, "archived-search");
+    let gutter = px(crate::theme::fixed::SCROLL_GUTTER);
+    assert!(
+        restore.right() <= column.right() - gutter + px(0.5),
+        "Restore stays whole: {} past the gutter's left edge {}",
+        restore.right(),
+        column.right() - gutter
     );
 }

@@ -465,7 +465,8 @@ def e5_copy_in_chat(app: Person, project_id: str) -> None:
     bubbles = sorted(snapshot.prefixed(CONTAIN[1]), key=lambda one: one["bounds"]["y"])
     app.drag(name_of(bubbles[0]), name_of(bubbles[1]))
     snapshot = app.settled()
-    copied = snapshot.one("chat-copied")
+    # A copy says its one word in the window's toast wherever its words came from.
+    copied = snapshot.one("toast-message")
     ok(
         copied is not None and copied.get("label") == "Copied",
         "copying the transcript's words said nothing",
@@ -478,11 +479,14 @@ def e5_copy_in_chat(app: Person, project_id: str) -> None:
 
 # E10: 40 threads show the scroll bar, which must not cover a row's action button.
 def e10_many_threads(app: Person, project_id: str) -> None:
-    first = thread(app, project_id, "Person row 01", program="true")
+    thread(app, project_id, "Person row 01", program="true")
+    newest = ""
     for number in range(2, 41):
-        thread(app, project_id, f"Person row {number:02d}", program="true")
-    snapshot = app.click(f"thread-{first}")
-    ok(snapshot.one(f"thread-{first}") is not None, "the first row is missing")
+        newest = thread(app, project_id, f"Person row {number:02d}", program="true")
+    # The list draws only the rows its window shows, so the click lands on the newest, the one a
+    # person sees without scrolling.
+    snapshot = app.click(f"thread-{newest}")
+    ok(snapshot.one(f"thread-{newest}") is not None, "the newest row is missing")
     bars = snapshot.prefixed(APART[0])
     buttons = snapshot.prefixed(APART[1])
     if not bars:
@@ -499,6 +503,56 @@ def e10_many_threads(app: Person, project_id: str) -> None:
         not covered,
         "the scroll bar covers the row action "
         + ", ".join(name_of(button) for _, button in covered[:3]),
+    )
+
+
+# E12: the program card stays inside the form's column, and a folder with no choice still offers
+# `Run as` for an agent that answers ACP.
+def e12_program_card_and_run_as(app: Person, project_id: str) -> None:
+    for number in range(8):
+        app.run("program", "save", f"Person {number:02}", "sleep 100000")
+    app.run("program", "save", "Person ACP", "opencode acp")
+    app.click(f"project-new-{project_id}")
+    screen = app.until(lambda s: s.one("program-more") is not None, "the program row")
+    opener = screen.one("program-more")
+    caption = opener.get("label") or ""
+    ok(
+        caption.endswith("more programs") and caption.split()[0].isdigit(),
+        "the programs do not overflow the row, so the card cannot be reached: " + caption,
+    )
+    screen = app.click("program-more")
+    screen = app.until(lambda s: s.visible("program-list-card"), "the program card")
+    card = screen.one("program-list-card")
+    column = screen.one("start-fields")
+    ok(card is not None and column is not None, "the card or the form's column is missing")
+    ok(screen.inside(card, column), f"the card {name_of(card)} leaves the column {name_of(column)}")
+    rows = screen.prefixed("program-option-")
+    ok(rows, "the card draws no program row")
+    for row in rows:
+        height = row["bounds"]["height"]
+        ok(abs(height - 28) < 0.5, f"a program row is {height} high, not 28")
+    screen = app.key("escape")
+    screen = app.until(lambda s: not s.visible("program-list-card"), "the card closing")
+    ok(screen.visible("start-cancel"), "Escape left the form with the card open")
+    # A Personal folder has no folder choice, and still leaves the agent's own mode reachable.
+    screen = app.click("start-cancel")
+    if screen.visible("setup-guide-dismiss"):
+        app.click("setup-guide-dismiss")
+    app.click("new-personal-thread")
+    screen = app.until(lambda s: s.one("program-more") is not None, "the Personal program row")
+    app.click("program-more")
+    app.until(lambda s: s.visible("program-list"), "the Personal card")
+    screen = app.click("program-option-saved-Person ACP")
+    ok(
+        screen.visible("start-change"),
+        "a Personal folder with an ACP program draws no Change, so Run as is unreachable",
+    )
+    app.click("start-change")
+    screen = app.until(lambda s: s.visible("run-as-terminal"), "Run as in a Personal folder")
+    app.click("run-as-terminal")
+    app.until(
+        lambda s: (s.one("start-summary") or {}).get("label", "").startswith("Terminal"),
+        "the sentence saying Terminal",
     )
 
 
@@ -542,6 +596,7 @@ SCENARIOS = [
     ("E3", e3_long_line, None),
     ("E5", e5_copy_in_chat, None),
     ("E11", e11_restart_mid_turn, None),
+    ("E12", e12_program_card_and_run_as, None),
     ("E10", e10_many_threads, None),
     ("E8", e8_divider, None),
 ]

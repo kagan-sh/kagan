@@ -1,4 +1,6 @@
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
+use std::time::Duration;
+
+use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 
 use serde_json::json;
 
@@ -8,13 +10,14 @@ use kg_plugins::PluginHost;
 use super::{install_plugins, run_op, saved, tab_to};
 use crate::kagan::screen_read;
 use crate::tests::kagan::{
-    click, label, open, open_with_plugins_then, present, press_key, selected_of, shows, value_of,
+    click, label, open, open_settings, open_with_plugins_then, present, press_key, selected_of,
+    shows, value_of,
 };
 
 #[gpui_kit::test]
 fn picking_a_section_shows_only_its_rows(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     assert_eq!(
         selected_of(cx, window, "settings-section-appearance"),
@@ -32,7 +35,7 @@ fn picking_a_section_shows_only_its_rows(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn search_finds_a_row_in_another_section_and_jumps_there(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     tab_to(cx, window, "settings-search");
     cx.simulate_input(window, "text size");
     cx.run_until_parked();
@@ -58,12 +61,12 @@ fn search_finds_a_row_in_another_section_and_jumps_there(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn a_settings_shortcut_names_the_page_that_draws_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     tab_to(cx, window, "settings-search");
-    cx.simulate_input(window, "new theme");
+    cx.simulate_input(window, "copy theme");
     cx.run_until_parked();
     let result = "settings-result-appearance-0";
-    assert_eq!(label(cx, window, result), "New theme…");
+    assert_eq!(label(cx, window, result), "Copy theme…");
     assert!(
         shows(cx, window, "setting-row-theme"),
         "the preview shows Appearance"
@@ -80,7 +83,7 @@ fn a_settings_shortcut_names_the_page_that_draws_it(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_search_with_no_match_says_so_and_keeps_the_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     tab_to(cx, window, "settings-search");
     cx.simulate_input(window, "zzzz");
     cx.run_until_parked();
@@ -94,7 +97,7 @@ fn a_search_with_no_match_says_so_and_keeps_the_page(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn escape_clears_the_search_then_leaves_settings_wherever_focus_is(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     tab_to(cx, window, "settings-search");
     cx.simulate_input(window, "theme");
     cx.run_until_parked();
@@ -121,7 +124,7 @@ fn escape_clears_the_search_then_leaves_settings_wherever_focus_is(cx: &mut Test
     );
 
     // A reopen starts on the sections, never on the search the person left behind.
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     cx.run_until_parked();
     assert_eq!(value_of(cx, window, "settings-search").as_deref(), Some(""));
     assert!(present(cx, window, "settings-section-general"));
@@ -131,14 +134,14 @@ fn escape_clears_the_search_then_leaves_settings_wherever_focus_is(cx: &mut Test
 #[gpui_kit::test]
 fn the_close_button_also_clears_the_search(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     tab_to(cx, window, "settings-search");
     cx.simulate_input(window, "theme");
     cx.run_until_parked();
     click(cx, window, "settings-close");
     cx.run_until_parked();
     assert!(!cx.update(|cx| screen_read::in_settings(kagan.read(cx))));
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     cx.run_until_parked();
     assert_eq!(value_of(cx, window, "settings-search").as_deref(), Some(""));
     assert!(present(cx, window, "settings-section-general"));
@@ -148,7 +151,7 @@ fn the_close_button_also_clears_the_search(cx: &mut TestAppContext) {
 fn a_plugin_with_settings_is_listed_under_plugins(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     assert!(present(
         cx,
         window,
@@ -163,7 +166,7 @@ fn a_plugin_with_settings_is_listed_under_plugins(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_ask_before_archiving_switch_saves_the_preference(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-general");
     assert!(present(cx, window, "setting-row-confirm-archive"));
     cx.run_until_parked();
@@ -182,7 +185,7 @@ fn the_ask_before_archiving_switch_saves_the_preference(cx: &mut TestAppContext)
 #[gpui_kit::test]
 fn the_copy_on_select_switch_starts_on_when_nothing_is_saved(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-general");
     cx.run_until_parked();
     assert_eq!(saved(cx, "terminal-copy-on-select"), json!(null));
@@ -195,7 +198,7 @@ fn the_copy_on_select_switch_starts_on_when_nothing_is_saved(cx: &mut TestAppCon
 #[gpui_kit::test]
 fn enter_after_typing_opens_the_first_result_not_the_old_cursor(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-updates");
     tab_to(cx, window, "settings-search");
     cx.simulate_input(window, "a");
@@ -211,7 +214,7 @@ fn enter_after_typing_opens_the_first_result_not_the_old_cursor(cx: &mut TestApp
 #[gpui_kit::test]
 fn down_in_the_search_box_moves_to_the_next_result(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     tab_to(cx, window, "settings-search");
     cx.simulate_input(window, "text size");
     cx.run_until_parked();
@@ -229,7 +232,7 @@ fn down_in_the_search_box_moves_to_the_next_result(cx: &mut TestAppContext) {
 fn a_plugin_section_comes_back_after_its_plugin_reloads(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     cx.update(|cx| {
         PluginHost::global(cx).update(cx, |host, cx| {
@@ -253,7 +256,7 @@ fn a_plugin_section_comes_back_after_its_plugin_reloads(cx: &mut TestAppContext)
 #[gpui_kit::test]
 fn a_result_in_a_lower_group_scrolls_into_view(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     assert!(!shows(cx, window, "setting-row-FindInDiff"));
     click(cx, window, "settings-search");
@@ -267,7 +270,7 @@ fn a_result_in_a_lower_group_scrolls_into_view(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn search_finds_a_keyboard_row_by_its_key(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-search");
     let key = if cfg!(target_os = "macos") {
         "cmd-shift-j"
@@ -289,11 +292,11 @@ fn search_finds_a_keyboard_row_by_its_key(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_chosen_section_is_kept_when_settings_reopens(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     cx.run_until_parked();
     assert_eq!(
         selected_of(cx, window, "settings-section-appearance"),
@@ -313,7 +316,7 @@ fn height_of(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> f32 
 #[gpui_kit::test]
 fn the_cursor_ring_does_not_change_a_row_height(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     tab_to(cx, window, "settings-search");
     cx.simulate_keystrokes(window, "tab");
     cx.run_until_parked();
@@ -343,7 +346,7 @@ fn bounds_of(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> (f32
 #[gpui_kit::test]
 fn the_section_heading_starts_one_page_gap_below_the_top(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     let (_, page_top, _, _) = bounds_of(cx, window, "settings-page");
     let (_, heading_top, _, heading_height) = bounds_of(cx, window, "settings-section-heading");
     let (_, group_top, _, _) = bounds_of(cx, window, "settings-group-agents");
@@ -362,10 +365,10 @@ fn the_section_heading_starts_one_page_gap_below_the_top(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn a_note_runs_past_half_the_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-general");
-    let (_, _, row_width, _) = bounds_of(cx, window, "setting-row-notify");
-    let (_, _, note_width, _) = bounds_of(cx, window, "setting-row-notify-note");
+    let (_, _, row_width, _) = bounds_of(cx, window, "setting-row-agent-rules");
+    let (_, _, note_width, _) = bounds_of(cx, window, "setting-row-agent-rules-note");
     assert!(
         note_width > row_width * 0.6,
         "the note is {note_width} px of a {row_width} px row"
@@ -375,7 +378,7 @@ fn a_note_runs_past_half_the_row(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_plain_row_is_inset_16_by_12(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-general");
     let (row_x, row_y, _, _) = bounds_of(cx, window, "setting-row-notify");
     let (title_x, title_y, _, _) = bounds_of(cx, window, "setting-row-notify-title");
@@ -400,7 +403,7 @@ fn a_plain_row_is_inset_16_by_12(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_title_and_the_search_box_share_a_left_edge(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     let (title_x, _, _, _) = bounds_of(cx, window, "settings-title");
     let (search_x, _, _, _) = bounds_of(cx, window, "settings-search");
     assert!(
@@ -412,7 +415,7 @@ fn the_title_and_the_search_box_share_a_left_edge(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_one_group_section_has_no_repeated_heading(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-updates");
     assert!(!present(cx, window, "settings-heading-updates"));
 }
@@ -420,7 +423,7 @@ fn a_one_group_section_has_no_repeated_heading(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_settings_list_and_search_report_their_roles(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     let role = cx
         .update_window(window, |_, window, _| {
             crate::ui_registry::find(window, &ElementId::Name("settings-sections".into()))
@@ -433,7 +436,7 @@ fn the_settings_list_and_search_report_their_roles(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_row_a_search_result_opens_is_marked(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     tab_to(cx, window, "settings-search");
     cx.simulate_input(window, "text size");
     cx.run_until_parked();
@@ -442,5 +445,169 @@ fn the_row_a_search_result_opens_is_marked(cx: &mut TestAppContext) {
     assert_eq!(
         selected_of(cx, window, "setting-row-terminal-font-size"),
         Some(true)
+    );
+}
+
+#[gpui_kit::test]
+fn a_title_match_leads_and_the_plugins_heading_lists_its_sections(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
+    cx.run_until_parked();
+    open_settings(cx, window);
+    click(cx, window, "settings-search");
+    cx.simulate_input(window, "plugin");
+    cx.run_until_parked();
+    assert_eq!(
+        label(cx, window, "settings-result-installed-0"),
+        "Install a plugin",
+        "the first result is a title that says plugin, not a note that holds the word"
+    );
+    assert_eq!(
+        label(cx, window, "settings-result-activity-1"),
+        "Plugin status"
+    );
+    assert!(
+        present(cx, window, "settings-section-plugin-dev.test.prefs"),
+        "the Plugins heading did not list the sections under it"
+    );
+}
+
+// UX-2: a Tab stop below the fold is scrolled into view, so the ring and the caret are never off
+// the page.
+#[gpui_kit::test]
+fn tabbing_to_a_control_below_the_fold_brings_it_into_view(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-general");
+    assert!(
+        !shows(cx, window, "delete-archived-days"),
+        "the days field is already on screen, so this test proves nothing"
+    );
+    tab_to(cx, window, "delete-archived-days");
+    assert!(
+        shows(cx, window, "delete-archived-days"),
+        "Tab landed on a control below the fold without scrolling to it"
+    );
+}
+
+// C-1: a plugin page's Select and Choose… report their own focus, so the reveal sees them.
+#[gpui_kit::test]
+fn tabbing_to_a_plugin_select_and_choose_brings_them_into_view(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
+    cx.run_until_parked();
+    open_settings(cx, window);
+    click(cx, window, "settings-section-plugin-dev.test.prefs");
+    cx.simulate_window_resize(window, size(px(640.), px(220.)));
+    cx.run_until_parked();
+    let select = "setting-select-dev.test.prefs/tier";
+    let choose = "choose-dev.test.prefs/folder";
+    assert!(
+        !shows(cx, window, select),
+        "the select is already on screen, so this test proves nothing"
+    );
+    tab_to(cx, window, select);
+    assert!(
+        shows(cx, window, select),
+        "Tab landed on the plugin's select below the fold without scrolling to it"
+    );
+    tab_to(cx, window, choose);
+    assert!(
+        shows(cx, window, choose),
+        "Tab landed on the plugin's Choose… below the fold without scrolling to it"
+    );
+}
+
+#[gpui_kit::test]
+fn a_search_result_brings_its_row_into_view_and_marks_it_for_a_moment(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-search");
+    cx.simulate_input(window, "skill");
+    cx.run_until_parked();
+    let result = "settings-result-shortcuts-window-0";
+    assert_eq!(label(cx, window, result), "Skills");
+    click(cx, window, result);
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "setting-row-OpenSkills"),
+        "the matched row stayed below the fold"
+    );
+    assert_eq!(
+        selected_of(cx, window, "setting-row-OpenSkills"),
+        Some(true),
+        "the matched row was not marked"
+    );
+    cx.executor().advance_clock(Duration::from_millis(2100));
+    cx.run_until_parked();
+    assert_ne!(
+        selected_of(cx, window, "setting-row-OpenSkills"),
+        Some(true),
+        "the mark outlived the jump"
+    );
+}
+
+#[gpui_kit::test]
+fn closing_settings_returns_to_the_skills_page_it_covered(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    cx.simulate_keystrokes(window, &crate::tests::kagan::chord("OpenSkills"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "skills-search"));
+    cx.simulate_keystrokes(window, &crate::tests::kagan::chord("OpenSettings"));
+    cx.run_until_parked();
+    assert!(cx.update(|cx| screen_read::in_settings(kagan.read(cx))));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    assert!(!cx.update(|cx| screen_read::in_settings(kagan.read(cx))));
+    assert!(
+        shows(cx, window, "skills-search"),
+        "Close threw away the page Settings covered"
+    );
+}
+
+// R15: the default program lives on the project's page (decision 221), so Settings search leads to
+// the door that opens it, for the words a person would try.
+#[gpui_kit::test]
+fn the_settings_search_finds_the_program_door(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    for query in ["program", "programs", "agent", "default program"] {
+        click(cx, window, "settings-search");
+        cx.simulate_input(window, query);
+        cx.run_until_parked();
+        let found = cx
+            .update_window(window, |_, window, _| {
+                crate::ui_registry::snapshots(window)
+                    .into_iter()
+                    .any(|element| {
+                        element.label.as_deref() == Some("Default program")
+                            && element.path.last().is_some_and(|id| {
+                                matches!(id, ElementId::Name(name) if name.starts_with("settings-result-"))
+                            })
+                    })
+            })
+            .unwrap();
+        assert!(found, "no Default program result for {query:?}");
+        press_key(cx, window, "escape");
+        cx.run_until_parked();
+    }
+    click(cx, window, "program-door");
+    cx.run_until_parked();
+    assert!(
+        present(cx, window, "setting-row-project-program"),
+        "the door did not open the project's own Default program row"
+    );
+}
+
+// The Programs group follows Agents on General, as docs/look.md lists the page.
+#[gpui_kit::test]
+fn the_programs_group_follows_agents(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-general");
+    let (_, agents, _, _) = bounds_of(cx, window, "settings-group-agents");
+    let (_, programs, _, _) = bounds_of(cx, window, "settings-group-program");
+    let (_, archived, _, _) = bounds_of(cx, window, "settings-group-archived");
+    assert!(
+        agents < programs && programs < archived,
+        "General draws Agents at {agents}, Programs at {programs}, Archived at {archived}"
     );
 }

@@ -933,6 +933,64 @@ async fn a_claude_chat_refuses_its_own_subagents_and_appends_the_note(cx: &mut T
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
+// A chat's launch command takes no flags, so the plugin folder a terminal line passes as
+// `--plugin-dir` rides in the session's `_meta` instead.
+#[cfg(unix)]
+fn assert_plugin(params: &Value, skills: &[String]) {
+    let options = &params["_meta"]["claudeCode"]["options"];
+    let plugin = &options["plugins"][0];
+    assert_eq!(plugin["type"], "local", "{params}");
+    let folder = Path::new(plugin["path"].as_str().unwrap_or_default());
+    assert!(
+        folder.join(".claude-plugin/plugin.json").is_file(),
+        "the session offers kagan's plugin folder: {params}"
+    );
+    for name in skills {
+        assert!(
+            folder.join("skills").join(name).join("SKILL.md").is_file(),
+            "{name} is in the plugin the session offers: {params}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_claude_chat_session_offers_kagans_skills_as_a_plugin(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::named("claude", &["ses_plugin"], &[], None);
+    std::fs::write(
+        agent.path("initialize.json"),
+        json!({ "loadSession": true, "sessionCapabilities": { "systemPrompt": {} } }).to_string(),
+    )
+    .unwrap();
+    fixture.workspace.update(cx, |workspace, _| {
+        workspace.use_program_environment(agent.bin(), Path::new(super::program()));
+    });
+    let id = started(&fixture, &agent, cx).await;
+    let OpResult::Skills { skills, .. } = op(
+        Op::Skill(SkillOp::List {
+            project_id: Some(fixture.project.clone()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("skills")
+    };
+    let names: Vec<String> = skills.iter().map(|skill| skill.name.clone()).collect();
+    assert_plugin(&read_json(&agent.path("new"), cx)["params"], &names);
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    op(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_status(&id, ThreadStatus::Active, cx).await;
+    assert_plugin(&read_json(&agent.path("load"), cx)["params"], &names);
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
 #[cfg(unix)]
 #[gpui_kit::test]
 async fn agent_integration_off_leaves_a_claude_chat_without_the_guard(cx: &mut TestAppContext) {

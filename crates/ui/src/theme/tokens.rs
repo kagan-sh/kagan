@@ -25,14 +25,23 @@ pub(crate) mod fixed {
     pub(crate) const PAGE_INSET: f32 = 8.;
     /// The lifted page's header row.
     pub(crate) const HEADER_HEIGHT: f32 = 36.;
+    /// The most room the header's project name takes, so a long one never eats the thread title.
+    pub(crate) const HEADER_PROJECT: f32 = 240.;
+
+    /// The room an archived row's title keeps before its project caption gives way.
+    pub(crate) const ROW_TITLE_FLOOR: f32 = 160.;
+    /// The most a project's name takes in a move row: under the thread menu's widest row, so a
+    /// long name is cut at its own ellipsis rather than at the menu's edge.
+    pub(crate) const MOVE_NAME: f32 = 400.;
     /// One slice of a page corner's mask.
     pub(crate) const CORNER_STEP: f32 = 0.5;
-    /// A quiet header chip, such as `N changed`.
-    pub(crate) const CHIP_HEIGHT: f32 = 22.;
     /// The thread list's right gutter, so its rows end clear of the scroll thumb.
     pub(crate) const SCROLL_GUTTER: f32 = 6.;
     /// The thread list's scroll thumb, a hairline at rest.
     pub(crate) const SCROLL_THUMB: f32 = 2.;
+    /// The rows a frame of the thread list draws past its window, each side, so a nudge of the
+    /// wheel never shows a gap before the next frame fills it.
+    pub(crate) const LIST_OVERSCAN: usize = 3;
     /// The thumb while the pointer is on it or it is dragged.
     pub(crate) const SCROLL_THUMB_HOVER: f32 = 3.;
     /// The meridian's hairline, measured from the transcript's right edge. The kit's thumb keeps
@@ -49,11 +58,19 @@ pub(crate) mod fixed {
     /// The ledger's card: its width and the height past which its list scrolls.
     pub(crate) const LEDGER_WIDTH: f32 = 288.;
     pub(crate) const LEDGER_MAX: f32 = 360.;
-    /// The close and the `+N` gate at the end of a tab bar.
-    pub(crate) const BAR_CLOSE: f32 = 24.;
+    /// The panels door and the `+N` gate at the end of a tab bar.
+    pub(crate) const BAR_DOOR: f32 = 24.;
     pub(crate) const BAR_GATE: f32 = 32.;
     /// A field or a button in a form.
     pub(crate) const FORM_CONTROL_HEIGHT: f32 = 32.;
+    /// The foot's one line under the hairline, holding both doors at every plugin count.
+    pub(crate) const DOOR_LINE: f32 = 32.;
+    /// The shelf's widest card, at a wide list.
+    pub(crate) const SHELF_MAX: f32 = 320.;
+    /// The shelf's whole rows before it scrolls.
+    pub(crate) const SHELF_ROWS: f32 = 8.;
+    /// The branch picker's own card, opened under its control.
+    pub(crate) const BRANCH_MENU: f32 = 340.;
     /// One 24-point control's slot at a row's end, such as its `…`.
     pub(crate) const ICON_SLOT: f32 = 24.;
     /// One state mark's slot in a row.
@@ -66,6 +83,23 @@ pub(crate) mod fixed {
     pub(crate) const EMPTY_MARK: f32 = 40.;
     /// The welcome mark: the kg outline filled with engraved rings.
     pub(crate) const WELCOME_MARK: f32 = 160.;
+    /// The start form's mark: the same ringed mark, smaller.
+    pub(crate) const FORM_MARK: f32 = 84.;
+    /// A program's seal in the new-thread form: the circle, the mark inside it, and its cell.
+    pub(crate) const PROGRAM_SEAL: f32 = 48.;
+    pub(crate) const PROGRAM_MARK: f32 = 20.;
+    pub(crate) const PROGRAM_CELL: f32 = 72.;
+    pub(crate) const PROGRAM_CELL_HEIGHT: f32 = 72.;
+    /// The searchable card the opener shows, and a row's circle, mark and trailing detail.
+    pub(crate) const PROGRAM_MENU: f32 = 300.;
+    pub(crate) const PROGRAM_ROW_SEAL: f32 = 16.;
+    pub(crate) const PROGRAM_ROW_MARK: f32 = 12.;
+    pub(crate) const PROGRAM_DETAIL: f32 = 120.;
+    /// A saved seal's own menu: a 24-point target whose 12-point mark keeps the free corner its
+    /// 48-point circle leaves in the 72-point cell.
+    pub(crate) const PROGRAM_ACTION: f32 = 24.;
+    /// The brand mark's fade on a moment screen: the welcome and the start form.
+    pub(crate) const MARK_FADE: f32 = 0.58;
     /// An empty column's one line, at its widest.
     pub(crate) const EMPTY_LINE: f32 = 360.;
     /// A prototype's page in a message: a small page the person scrolls inside.
@@ -98,6 +132,12 @@ pub(crate) mod fixed {
     pub(crate) const CHOICE_RADIO: f32 = 14.;
     pub(crate) const CHOICE_DOT: f32 = 6.;
     pub(crate) const KEY_CHIP: f32 = 18.;
+    /// About's own window: 360 wide and 368 tall for its first frame, before the painted rows set
+    /// both sides; the app icon is 96, and 24 sits under the footer and on each side of the card.
+    pub(crate) const ABOUT_WIDTH: f32 = 360.;
+    pub(crate) const ABOUT_HEIGHT: f32 = 368.;
+    pub(crate) const ABOUT_ICON: f32 = 96.;
+    pub(crate) const ABOUT_PAD: f32 = 24.;
 }
 
 /// The ring a focused control draws, in pixels.

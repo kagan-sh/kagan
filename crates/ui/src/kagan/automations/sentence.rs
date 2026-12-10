@@ -162,37 +162,46 @@ fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) ->
     let current = line.clone();
     let choices = programs.to_vec();
     let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-        let menu = choices.iter().fold(menu.scrollable(true), |menu, program| {
+        // A scrolled menu opens on its checked row, so the program in force leads and Custom
+        // command… comes right under it, above the fold, instead of after a list too long to show.
+        let mut rest = choices.clone();
+        let lead = rest
+            .iter()
+            .position(|program| program_label(program) == program_label(&current))
+            .map(|index| rest.remove(index));
+        let item = |program: String| {
             let page = page.clone();
             let chosen = program.clone();
-            let selected = program_label(program) == program_label(&current);
-            menu.item(
-                choice_item(
-                    format!("automation-program-{program}"),
-                    program_label(program),
-                    selected,
-                )
-                .on_click(move |_, window, cx| {
-                    _ = page.update(cx, |page, cx| {
-                        if let Some(open) = &mut page.open {
-                            let state = open.edit.program().clone();
-                            state.update(cx, |state, cx| {
-                                state.set_value(chosen.clone(), window, cx);
-                            });
-                            let run_as = if acp_command(&chosen).is_some() {
-                                open.edit.link()
-                            } else {
-                                kg_domain::Link::Terminal
-                            };
-                            open.edit.set_link(run_as);
-                        }
-                        cx.notify();
-                    });
-                }),
+            let selected = program_label(&program) == program_label(&current);
+            choice_item(
+                format!("automation-program-{program}"),
+                program_label(&program),
+                selected,
             )
-        });
+            .on_click(move |_, window, cx| {
+                _ = page.update(cx, |page, cx| {
+                    if let Some(open) = &mut page.open {
+                        let state = open.edit.program().clone();
+                        state.update(cx, |state, cx| {
+                            state.set_value(chosen.clone(), window, cx);
+                        });
+                        let run_as = if acp_command(&chosen).is_some() {
+                            open.edit.link()
+                        } else {
+                            kg_domain::Link::Terminal
+                        };
+                        open.edit.set_link(run_as);
+                    }
+                    cx.notify();
+                });
+            })
+        };
+        let mut menu = menu.scrollable(true);
+        if let Some(lead) = lead {
+            menu = menu.item(item(lead));
+        }
         let page = page.clone();
-        menu.separator().item(
+        let menu = menu.item(
             action_item("automation-program-custom", "Custom command…").on_click(
                 move |_, window, cx| {
                     _ = page.update(cx, |page, cx| {
@@ -206,7 +215,12 @@ fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) ->
                     });
                 },
             ),
-        )
+        );
+        if rest.is_empty() {
+            return menu;
+        }
+        rest.into_iter()
+            .fold(menu.separator(), |menu, program| menu.item(item(program)))
     };
     bracket(
         "automation-program",

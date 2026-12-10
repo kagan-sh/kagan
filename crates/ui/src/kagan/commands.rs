@@ -2,18 +2,20 @@ use crate::kagan::dispatch;
 use std::rc::Rc;
 
 use crate::theme::TypeScale as _;
-use gpui_kit::base::actions::Cancel;
+use gpui_kit::base::actions::{Cancel, SelectDown, SelectUp};
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
-use gpui_kit::component::input::Escape;
+use gpui_kit::component::input::{Escape, InputEvent, InputState};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, IndexPath, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
-    Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Task, WeakEntity, Window, actions, div, px, relative,
+    Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
+    SharedString, Styled as _, Task, WeakEntity, Window, actions, div, px, relative,
 };
-use kg_domain::{Found, Link, Op, PluginOp, SHORTCUTS, SettingsOp, ShortcutWhen, WindowOp};
+use kg_domain::{
+    Found, Link, Op, PluginOp, SHORTCUTS, SettingsOp, ShortcutWhen, SurfaceOp, WindowOp,
+};
 use kg_plugins::{CommandWhen, RunCommand};
 
 use super::{Kagan, Shown};
@@ -55,20 +57,46 @@ pub(super) const ROW_ONE_CONTENT: f32 = design::ROW_ONE_LINE - 12.;
 pub(super) const ROW_TWO_CONTENT: f32 = design::ROW_TWO_LINE - 12.;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Mode {
+pub(super) enum Mode {
     Commands,
     Threads,
     Saved,
     Sheet,
 }
 
+impl Mode {
+    fn placeholder(self) -> &'static str {
+        match self {
+            Self::Commands => "Type a command",
+            Self::Threads => "Search threads…",
+            Self::Saved => "Search saved prompts",
+            Self::Sheet => "Type a name or a key",
+        }
+    }
+
+    fn search_name(self) -> &'static str {
+        match self {
+            Self::Commands => "Search commands",
+            Self::Threads => "Search threads",
+            Self::Saved => "Search saved prompts",
+            Self::Sheet => "Search keys",
+        }
+    }
+}
+
 pub(super) struct CommandList {
     state: Entity<CommandState>,
+    /// The layer's own search field: the kit draws none when a list is not searchable, and its
+    /// own field has no focus ring to ask for, so every layer draws this one.
+    query: Entity<InputState>,
+    changes: gpui_kit::Subscription,
     mode: Mode,
     back: Option<FocusHandle>,
     found: Vec<Found>,
     prompts: Vec<kg_domain::SavedPrompt>,
     draft: Option<saved::Draft>,
+    // The search the draft hid, so cancelling the draft puts it back.
+    query_before: Option<String>,
     failed: Option<SharedString>,
     search: Task<()>,
     menu: Option<(
@@ -161,32 +189,41 @@ impl Kagan {
         for chat in chats {
             chat.update(cx, |chat, cx| chat.close_panels(window, cx));
         }
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder(mode.placeholder()));
+        let changes = cx.subscribe_in(&query, window, |this, _, event, window, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.query_changed(window, cx);
+            }
+        });
         let list = match self.commands.take() {
             Some(mut list) => {
                 list.mode = mode;
+                list.query = query;
+                list.changes = changes;
                 list.found.clear();
                 list.prompts.clear();
                 list.draft = None;
                 list.failed = None;
                 list.menu = None;
                 list.search = Task::ready(());
-                list.state
-                    .update(cx, |state, cx| state.set_query("", window, cx));
                 list
             }
             None => CommandList {
                 state: cx.new(|cx| CommandState::new(window, cx)),
+                query,
+                changes,
                 mode,
                 back: window.focused(cx),
                 found: Vec::new(),
                 prompts: Vec::new(),
                 draft: None,
+                query_before: None,
                 failed: None,
                 search: Task::ready(()),
                 menu: None,
             },
         };
-        list.state.update(cx, |state, cx| state.focus(window, cx));
+        window.focus(&list.query.read(cx).focus_handle(cx), cx);
         if mode == Mode::Sheet {
             list.state
                 .update(cx, |state, cx| state.set_selected_index(None, window, cx));
@@ -200,6 +237,20 @@ impl Kagan {
             self.find_threads("", window, cx);
         }
         cx.notify();
+    }
+
+    // The layer's field changed: a list that asks the workspace for its rows searches again, and
+    // a list that filters its own rows only has to be drawn again.
+    fn query_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(list) = self.commands.as_ref() else {
+            return;
+        };
+        let text = list.query.read(cx).value().to_string();
+        match list.mode {
+            Mode::Threads => self.find_threads(&text, window, cx),
+            Mode::Saved => self.search_saved(&text, window, cx),
+            Mode::Commands | Mode::Sheet => cx.notify(),
+        }
     }
 
     pub(super) fn close_commands(
@@ -231,7 +282,7 @@ impl Kagan {
 }
 
 pub(super) enum Content {
-    List(Box<Command>),
+    List(Box<Command>, usize),
     Draft(AnyElement),
 }
 
@@ -252,30 +303,37 @@ struct LayerKeys {
 // One list for the Tab ring and the buttons that take Enter, so a new stop cannot be added to
 // one without the other.
 fn layer_keys(list: &CommandList, window: &mut Window, cx: &mut App) -> LayerKeys {
+    let field = list.query.read(cx).focus_handle(cx);
     let entries: Vec<(FocusHandle, Option<EnterAction>)> = match (&list.mode, &list.draft) {
-        (Mode::Saved, Some(draft)) => vec![
-            (
-                super::tab_stop(window, cx, "saved-prompt-back-focus"),
-                Some(EnterAction::Back),
-            ),
-            (draft.title.read(cx).focus_handle(cx), None),
-            (draft.body.read(cx).focus_handle(cx), None),
-            (
-                super::tab_stop(window, cx, "saved-prompt-cancel-focus"),
-                Some(EnterAction::Cancel),
-            ),
-            (
-                super::tab_stop(window, cx, "saved-prompt-save-focus"),
-                Some(EnterAction::Save),
-            ),
-        ],
+        (Mode::Saved, Some(draft)) => {
+            let mut entries = vec![
+                (
+                    super::tab_stop(window, cx, "saved-prompt-back-focus"),
+                    Some(EnterAction::Back),
+                ),
+                (draft.title.read(cx).focus_handle(cx), None),
+                (draft.body.read(cx).focus_handle(cx), None),
+                (
+                    super::tab_stop(window, cx, "saved-prompt-cancel-focus"),
+                    Some(EnterAction::Cancel),
+                ),
+            ];
+            // A Save the draft still waits on takes no Tab: Enter there would do nothing.
+            if list.draft_waiting(draft, cx).is_none() {
+                entries.push((
+                    super::tab_stop(window, cx, "saved-prompt-save-focus"),
+                    Some(EnterAction::Save),
+                ));
+            }
+            entries
+        }
         (Mode::Saved, None) => {
             let mut entries = vec![
                 (
                     super::tab_stop(window, cx, "saved-prompt-new-focus"),
                     Some(EnterAction::New),
                 ),
-                (list.state.read(cx).focus_handle(cx), None),
+                (field, None),
             ];
             // No row is selected on an empty list, so there is no `…` to stop on.
             if list.state.read(cx).selected_index().is_some() {
@@ -286,7 +344,7 @@ fn layer_keys(list: &CommandList, window: &mut Window, cx: &mut App) -> LayerKey
             }
             entries
         }
-        _ => vec![(list.state.read(cx).focus_handle(cx), None)],
+        _ => vec![(field, None)],
     };
     let stops = entries.iter().map(|(handle, _)| handle.clone()).collect();
     let enter = entries
@@ -371,11 +429,27 @@ pub(super) fn layer(
     let LayerKeys { stops, enter } = layer_keys(list, window, cx);
     let enter_this = cx.entity().downgrade();
     let content = match list.mode {
-        Mode::Commands => Content::List(Box::new(commands(kagan, list, this, window, cx))),
-        Mode::Threads => Content::List(Box::new(search::threads(list, this, cx))),
+        Mode::Commands => {
+            let (command, page) = commands(kagan, list, this, window, cx);
+            Content::List(Box::new(command), page)
+        }
+        Mode::Threads => {
+            let (command, page) = search::threads(list, this, cx);
+            Content::List(Box::new(command), page)
+        }
         Mode::Saved => saved::view(list, &this, window, cx),
-        Mode::Sheet => Content::List(Box::new(sheet::view(list, this, cx))),
+        Mode::Sheet => {
+            let (command, page) = sheet::view(list, this, cx);
+            Content::List(Box::new(command), page)
+        }
     };
+    let paged = matches!(content, Content::List(..));
+    let count = match &content {
+        Content::List(_, page) => *page,
+        Content::Draft(_) => 0,
+    };
+    let rows = list.state.clone();
+    let field = list.query.read(cx).focus_handle(cx);
     let card = layer_card(
         if sheet {
             "shortcut-sheet"
@@ -385,6 +459,19 @@ pub(super) fn layer(
         list.mode,
         cx,
     )
+    // The search field owns PageUp and PageDown and can only move its own cursor with them, so a
+    // page of rows is out of reach until the card takes the keys first.
+    .when(paged, move |card| {
+        card.capture_key_down(move |event: &KeyDownEvent, window, cx| {
+            let down = match event.keystroke.key.as_str() {
+                "pagedown" => true,
+                "pageup" => false,
+                _ => return,
+            };
+            cx.stop_propagation();
+            page(&rows, &field, count, down, window, cx);
+        })
+    })
     .on_action({
         let stops = stops.clone();
         move |_: &LayerNext, window: &mut Window, cx: &mut App| {
@@ -419,7 +506,7 @@ pub(super) fn layer(
     })
     .ui_container();
     let body = match content {
-        Content::List(command) => (*command).into_any_element(),
+        Content::List(command, _) => (*command).into_any_element(),
         Content::Draft(view) => view,
     };
     // A nested element carries the saved-prompt key scope, so the card's CommandList context
@@ -439,32 +526,137 @@ pub(super) fn layer(
     Some(design::overlay::frame(card, top, cx))
 }
 
+// The kit's `SelectUp` and `SelectDown` wrap around the list, so a page of steps would turn
+// PageUp on a fresh list into a jump to its last row. Page one row at a time and give back the
+// step that wraps, so both keys stop at the ends. Up from no row lands on the first row.
+fn page(
+    rows: &Entity<CommandState>,
+    field: &FocusHandle,
+    count: usize,
+    down: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if !down && rows.read(cx).selected_index().is_none() {
+        field.dispatch_action(&SelectDown, window, cx);
+        return;
+    }
+    let (step, back): (&dyn Action, &dyn Action) = if down {
+        (&SelectDown, &SelectUp)
+    } else {
+        (&SelectUp, &SelectDown)
+    };
+    // A step counts the rows it crosses, not the row it lands on: the kit skips a greyed row, so
+    // a dispatch can pass one and a page of steps would pass the first row the card never showed.
+    let mut crossed = 0;
+    for _ in 0..count {
+        let before = rows.read(cx).selected_index();
+        field.dispatch_action(step, window, cx);
+        let after = rows.read(cx).selected_index();
+        if after == before {
+            return;
+        }
+        let Some(after) = after else {
+            return;
+        };
+        match before {
+            // The step that picks up the first row is one row of the page.
+            None => crossed += 1,
+            Some(before) => {
+                if wrapped(after, before, down) {
+                    field.dispatch_action(back, window, cx);
+                    return;
+                }
+                crossed += if after.section == before.section {
+                    after.row.abs_diff(before.row)
+                } else {
+                    1
+                };
+            }
+        }
+        if crossed >= count {
+            return;
+        }
+    }
+}
+
+fn wrapped(after: IndexPath, before: IndexPath, down: bool) -> bool {
+    let key = |path: IndexPath| (path.section, path.row);
+    if down {
+        key(after) < key(before)
+    } else {
+        key(after) > key(before)
+    }
+}
+
+// A page is the rows the card shows: its list caps at `HEIGHT` and keeps an 8-point inset, so the
+// page keys move the highlight by one viewport instead of a fixed count that can overrun it.
+pub(super) fn page_rows(heights: impl IntoIterator<Item = f32>) -> usize {
+    let mut used = 0.;
+    let mut rows = 0;
+    for height in heights {
+        if used + height > HEIGHT - 8. {
+            break;
+        }
+        used += height;
+        rows += 1;
+    }
+    rows.max(1)
+}
+
+/// The layer's search field, inset to the card's own margin.
+pub(super) fn search_row(
+    mode: Mode,
+    query: &Entity<InputState>,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    div()
+        .px(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
+        .pt(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
+        .child(design::search_field(
+            "command-search",
+            mode.search_name(),
+            query,
+            window,
+            cx,
+        ))
+        .into_any_element()
+}
+
 fn commands(
     kagan: &Kagan,
     list: &CommandList,
     this: WeakEntity<Kagan>,
     window: &mut Window,
     cx: &mut Context<Kagan>,
-) -> Command {
-    let groups = entries(kagan, cx);
+) -> (Command, usize) {
+    let query = list.query.read(cx).value().to_string();
+    let groups = entries(kagan, &query, cx);
     let back = list.back.clone().unwrap_or_else(|| kagan.focus.clone());
     let keymap = kg_core::Workspace::global(cx).read(cx).keymap().clone();
     let open = super::keys::chord_for("OpenCommandList", &keymap, kg_domain::KeyPlatform::host());
+    // Built from the rows the field leaves, because the kit confirms by the drawn row's path.
     let runs: Rc<Vec<Vec<Run>>> = Rc::new(
         groups
             .iter()
             .map(|(_, entries)| entries.iter().map(|entry| entry.run.clone()).collect())
             .collect(),
     );
-    let fade = if groups
+    let heights: Vec<f32> = groups
         .iter()
-        .map(|(_, entries)| {
-            24. + entries
-                .iter()
-                .map(|entry| if entry.off.is_some() { 44. } else { 28. })
-                .sum::<f32>()
+        .flat_map(|(_, entries)| entries.iter())
+        .map(|entry| {
+            if entry.off.is_some() {
+                design::ROW_TWO_LINE
+            } else {
+                design::ROW_ONE_LINE
+            }
         })
-        .sum::<f32>()
+        .collect();
+    let page = page_rows(heights.iter().copied());
+    let fade = if 24. * f32::from(u16::try_from(groups.len()).unwrap_or(u16::MAX))
+        + heights.iter().sum::<f32>()
         > HEIGHT
     {
         design::overlay::Fade::Cut
@@ -494,36 +686,58 @@ fn commands(
                 command.group(CommandGroup::new().label(title).items(items))
             });
     let footer_key = strokes(&open).into_iter().next();
-    command
-        .bordered(false)
-        .max_h(px(HEIGHT))
-        .placeholder("Type a command")
-        .footer(move |_, _, cx| {
-            let muted = cx.theme().muted_foreground;
-            let keys = footer_key.clone();
-            let trailing = h_flex()
-                .id("command-list-footer")
-                .ui_observe_as(Facts::label(
-                    "Command list key",
-                    super::controls::keys_text(footer_key.iter()),
-                ))
-                .items_center()
-                .gap(px(6.))
-                .child(div().type_caption(cx).text_color(muted).child("This list"))
-                .children(keys.map(Kbd::new))
-                .into_any_element();
-            design::overlay::footer(Some(trailing), fade, cx)
-        })
-        .on_confirm(move |index: IndexPath, window, cx| {
-            let Some(run) = runs
-                .get(index.section)
-                .and_then(|runs| runs.get(index.row))
-                .cloned()
-            else {
-                return;
-            };
-            _ = this.update(cx, |this, cx| this.run_entry(run, window, cx));
-        })
+    let (query, mode) = (list.query.clone(), list.mode);
+    (
+        command
+            .searchable(false)
+            .bordered(false)
+            .max_h(px(HEIGHT))
+            .header(move |_, window, cx| search_row(mode, &query, window, cx))
+            .footer(move |_, _, cx| {
+                let muted = cx.theme().muted_foreground;
+                let keys = footer_key.clone();
+                let trailing = h_flex()
+                    .id("command-list-footer")
+                    .ui_observe_as(Facts::label(
+                        "Command list key",
+                        super::controls::keys_text(footer_key.iter()),
+                    ))
+                    .items_center()
+                    .gap(px(6.))
+                    .child(div().type_caption(cx).text_color(muted).child("This list"))
+                    .children(keys.map(Kbd::new))
+                    .into_any_element();
+                design::overlay::footer(Some(trailing), fade, cx)
+            })
+            .on_confirm(move |index: IndexPath, window, cx| {
+                let Some(run) = runs
+                    .get(index.section)
+                    .and_then(|runs| runs.get(index.row))
+                    .cloned()
+                else {
+                    return;
+                };
+                _ = this.update(cx, |this, cx| this.run_entry(run, window, cx));
+            }),
+        page,
+    )
+}
+
+// The kit's filter, which the layer's own field takes over: a row shows when its label or any of
+// its search words holds the query, ignoring case.
+pub(super) fn holds<'a>(
+    query: &str,
+    label: &str,
+    words: impl IntoIterator<Item = &'a str>,
+) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+    let query = query.to_lowercase();
+    label.to_lowercase().contains(&query)
+        || words
+            .into_iter()
+            .any(|word| word.to_lowercase().contains(&query))
 }
 
 pub(super) fn strokes(chord: &str) -> Vec<gpui_kit::Keystroke> {
@@ -638,7 +852,7 @@ fn why_off(when: ShortcutWhen, kagan: &Kagan, cx: &App) -> Option<&'static str> 
     }
 }
 
-fn entries(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<(String, Vec<Entry>)> {
+fn entries(kagan: &Kagan, query: &str, cx: &mut Context<Kagan>) -> Vec<(String, Vec<Entry>)> {
     let thread = kagan.shown_thread(cx).is_some();
     let project = kagan.shown_project(cx).is_some();
     let mut groups: Vec<(String, Vec<Entry>)> = GROUPS
@@ -730,17 +944,43 @@ fn entries(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<(String, Vec<Entry>)> 
             .collect();
         groups.push((name, entries));
     }
-    groups.retain(|(_, entries)| !entries.is_empty());
+    add_doors(&mut groups, cx);
+    groups.retain_mut(|(_, entries)| {
+        entries.retain(|entry| holds(query, &entry.label, entry.plugin.iter().map(String::as_str)));
+        !entries.is_empty()
+    });
     groups
 }
+// Every plugin door is a row under its plugin's group, so two keys find it.
+fn add_doors(groups: &mut Vec<(String, Vec<Entry>)>, cx: &App) {
+    for item in super::surface::doors(cx) {
+        let name = super::surface::plugin_title(&item.plugin, cx);
+        let entry = Entry {
+            id: format!("open-{}", super::surface::row_id(&item.plugin, &item.id)),
+            label: format!("Open {}", item.title),
+            off: None,
+            run: Run::Op(Rc::new(Op::Surface(SurfaceOp::Open {
+                plugin: item.plugin.clone(),
+                id: item.id.clone(),
+            }))),
+            plugin: Some(name.clone()),
+            chord: None,
+        };
+        match groups.iter_mut().find(|(title, _)| title == &name) {
+            Some((_, entries)) => entries.push(entry),
+            None => groups.push((name, vec![entry])),
+        }
+    }
+}
 
-const GROUPS: [&str; 6] = [
+const GROUPS: [&str; 7] = [
     "Threads",
     "New thread",
     "Review",
     "Window",
     "Settings",
     "Plugins",
+    "Help",
 ];
 
 type Keyless = (
@@ -751,9 +991,16 @@ type Keyless = (
     Rc<dyn Action>,
 );
 
-/// The actions with no row in `SHORTCUTS`: the macOS menu keys and the toast's focus.
-fn menu_keys() -> [Keyless; 7] {
+/// The actions with no row in `SHORTCUTS`: the menu's commands and the toast's focus.
+fn menu_keys() -> [Keyless; 8] {
     [
+        (
+            "Help",
+            "Docs",
+            "kagan Docs",
+            ShortcutWhen::Always,
+            Rc::new(super::menus::Docs),
+        ),
         (
             "Window",
             "FocusLatestToast",
@@ -809,4 +1056,9 @@ fn menu_keys() -> [Keyless; 7] {
 #[cfg(test)]
 pub(crate) fn state(kagan: &Kagan) -> Option<Entity<CommandState>> {
     kagan.commands.as_ref().map(|list| list.state.clone())
+}
+
+#[cfg(test)]
+pub(crate) fn search(kagan: &Kagan) -> Option<Entity<InputState>> {
+    kagan.commands.as_ref().map(|list| list.query.clone())
 }

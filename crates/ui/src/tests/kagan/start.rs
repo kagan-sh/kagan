@@ -8,16 +8,21 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, WindowBounds, px, size,
 };
 use kg_core::Workspace;
+#[cfg(unix)]
+use kg_domain::InteractionOption;
 use kg_domain::{EnvironmentProvider, ProjectId, ThreadId, ThreadStatus};
 
 use crate::kagan::{Kagan, NewThread, StopThread};
 
+#[cfg(unix)]
+use super::open_change;
 use super::setup::disabled;
 use super::{
-    add_project, click, commit_setup, committed_repo, environment_of, git, label, open, run_shell,
-    scroll_form_to_end, selected_of, set_program, setup, shell, shown, shows, start_plugin,
-    thread_status, wait_until,
+    add_project, click, commit_setup, committed_repo, environment_of, git, label, open, open_fold,
+    run_shell, scroll_form_to_end, scroll_form_to_start, selected_of, set_program, setup, shell,
+    shown, shows, start_plugin, thread_status, wait_until,
 };
+use crate::tests::app::picker::open_programs;
 #[cfg(unix)]
 use crate::tests::app::picker::{fixture_programs, start_in_plain_folder};
 
@@ -123,21 +128,29 @@ fn new_thread_asks_for_a_program_and_starts_it(cx: &mut TestAppContext) {
     );
 }
 
-// Moved from the plugin prompt tests: Enter on a project still starts the picked program there.
+// C23: Enter on a project opens its New thread form and starts no program. A normal install's
+// default is a real agent, and the old Enter spent it on one keystroke the row gave no cue for.
 #[cfg(unix)]
 #[gpui_kit::test]
-fn enter_on_a_project_starts_a_thread_there(cx: &mut TestAppContext) {
+fn enter_on_a_project_opens_the_form_and_never_starts_a_thread(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
     fixture_programs(cx, data.path(), &["aider"]);
     crate::tests::sidebar::layout::focus_row(cx, window, "project-prj_kagan");
     press_key(cx, window, "enter");
-    wait_until(cx, |cx| {
-        cx.update(|cx| Workspace::global(cx).read(cx).thread_records(cx))
+    wait_until(cx, |cx| shows(cx, window, "start-prompt"));
+    assert_eq!(
+        label(cx, window, "start-prompt"),
+        "New thread in Kagan project",
+        "Enter did not open the New thread form"
+    );
+    assert!(
+        !cx.update(|cx| Workspace::global(cx).read(cx).thread_records(cx))
             .iter()
-            .any(|thread| thread.project_id.0 == "prj_kagan" && thread.provider == "aider")
-    });
+            .any(|thread| thread.provider == "aider"),
+        "Enter started a thread"
+    );
 }
 
 #[gpui_kit::test]
@@ -165,6 +178,7 @@ fn a_git_folder_starts_a_worktree_by_default(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
     click(cx, window, &format!("project-new-{}", project.id.0));
+    open_fold(cx, window);
     wait_until(cx, |cx| shows(cx, window, "folder-worktree"));
     set_program(cx, window, &kagan, shell());
     click(cx, window, "start");
@@ -179,6 +193,7 @@ fn the_project_folder_choice_runs_in_the_git_folder(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
     click(cx, window, &format!("project-new-{}", project.id.0));
+    open_fold(cx, window);
     wait_until(cx, |cx| shows(cx, window, "folder-project"));
     click(cx, window, "folder-project");
     set_program(cx, window, &kagan, shell());
@@ -195,6 +210,7 @@ fn the_runs_in_sentence_says_where_each_choice_writes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
     click(cx, window, &format!("project-new-{}", project.id.0));
+    open_fold(cx, window);
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "worktree-hint"));
     let hint = label(cx, window, "worktree-hint");
@@ -223,29 +239,39 @@ fn cancel_leaves_the_new_thread_screen(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "start"));
 }
 
-// The form's controls in the order Tab reaches them from the form root.
-const FORM_STOPS: [&str; 7] = [
-    "custom-command-toggle-button",
-    "saved-program-save-button",
-    "folder-project-button",
-    "folder-worktree-button",
-    "branch-from-button",
-    "start-cancel-button",
-    "start-button-control",
-];
-
 #[gpui_kit::test]
-fn tab_visits_each_control_of_the_form_in_order_then_escape_leaves(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open_git_form(cx);
-    // The form root is not a Tab stop, so Tab from it starts at the first control.
+fn tab_walks_the_form_and_never_lands_on_a_folded_control(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (_repo, project) = committed_repo(cx, data.path());
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    wait_until(cx, |cx| shows(cx, window, "program-row"));
+    // The folded controls are not drawn, so the keyboard cannot reach one.
+    for id in [
+        "folder-project",
+        "folder-worktree",
+        "branch-from",
+        "run-as-chat",
+    ] {
+        assert!(!shows(cx, window, id), "{id} is drawn while folded");
+    }
+    // Start is a stop only while it is ready, so the form is given the shell to run.
+    set_program(cx, window, &kagan, shell());
+    wait_until(cx, |cx| disabled(cx, window, "start") == Some(false));
+    // The form root is not a Tab stop, so Tab from it starts at the title.
     cx.update_window(window, |_, window, cx| {
         kagan.update(cx, |kagan, cx| kagan.focus_start_form(window, cx));
     })
     .unwrap();
     cx.run_until_parked();
-    // The program grid is one stop: its cards take the arrow keys. Save sits before the folder.
+    let stops = [
+        "start-title",
+        "program-row",
+        "start-change-button",
+        "start-cancel-button",
+        "start-button-control",
+    ];
     let mut order = Vec::new();
-    for _ in 0..FORM_STOPS.len() + 8 {
+    for _ in 0..stops.len() + 6 {
         if order
             .last()
             .is_some_and(|last| *last == "start-button-control")
@@ -253,13 +279,16 @@ fn tab_visits_each_control_of_the_form_in_order_then_escape_leaves(cx: &mut Test
             break;
         }
         press_key(cx, window, "tab");
-        order.extend(
-            FORM_STOPS
-                .into_iter()
-                .find(|name| choice_focused(cx, window, name) == Some(true)),
-        );
+        // The row contains its opener, so it reports the focus of a child too; a stop counts once.
+        if let Some(name) = stops.into_iter().find(|name| {
+            crate::tests::kagan::focused_of(cx, window, name) == Some(true)
+                || choice_focused(cx, window, name) == Some(true)
+        }) && order.last() != Some(&name)
+        {
+            order.push(name);
+        }
     }
-    assert_eq!(order, FORM_STOPS.to_vec());
+    assert_eq!(order, stops.to_vec());
     press_key(cx, window, "escape");
     wait_until(cx, |cx| {
         cx.update(|cx| screen_read::start_project(kagan.read(cx)))
@@ -272,7 +301,7 @@ fn thread_count(cx: &mut TestAppContext) -> usize {
 }
 
 fn tab_to(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) {
-    for _ in 0..12 {
+    for _ in 0..30 {
         if choice_focused(cx, window, name) == Some(true) {
             return;
         }
@@ -306,6 +335,7 @@ fn open_plain_form(cx: &mut TestAppContext) -> (Entity<Kagan>, AnyWindowHandle, 
 #[gpui_kit::test]
 fn enter_on_a_focused_cancel_leaves_and_starts_no_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_git_form(cx);
+    open_programs(cx, window);
     click(cx, window, "program-search");
     tab_to(cx, window, "start-cancel-button");
     let before = thread_count(cx);
@@ -335,6 +365,7 @@ fn a_disabled_start_says_why_beside_it(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex"]);
     start_in_plain_folder(cx, window, data.path());
+    open_programs(cx, window);
     click(cx, window, "custom-command-toggle");
     wait_until(cx, |cx| shows(cx, window, "custom-program"));
     assert_eq!(disabled(cx, window, "start"), Some(true));
@@ -349,12 +380,17 @@ fn a_disabled_start_says_why_beside_it(cx: &mut TestAppContext) {
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn enter_in_the_program_search_starts_exactly_one_thread(cx: &mut TestAppContext) {
+fn enter_in_the_program_search_picks_and_starts_nothing(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_plain_form(cx);
+    open_programs(cx, window);
     click(cx, window, "program-search");
     press_key(cx, window, "enter");
-    wait_until(cx, |cx| shown(cx, &kagan).is_some());
     cx.run_until_parked();
+    assert!(shown(cx, &kagan).is_none(), "Enter started a thread");
+    assert!(!shows(cx, window, "program-list"));
+    assert_eq!(thread_count(cx), 0);
+    click(cx, window, "start");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
     assert_eq!(thread_count(cx), 1);
 }
 
@@ -385,9 +421,8 @@ fn enter_in_the_title_starts_the_thread(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn enter_in_the_branch_search_picks_a_branch_and_starts_nothing(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_git_form(cx);
-    // The custom command's fields make the form taller than a short window, so the branch control
-    // is below the fold until the person scrolls to it.
-    scroll_form_to_end(cx, window);
+    // The branch control lives in the form's fold, one door away.
+    open_fold(cx, window);
     click(cx, window, "branch-from");
     wait_until(cx, |cx| shows(cx, window, "branch-search"));
     press_key(cx, window, "enter");
@@ -404,12 +439,12 @@ fn an_agent_that_answers_acp_is_started_as_a_chat_by_default(cx: &mut TestAppCon
     let (kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
     click(cx, window, &format!("project-new-{}", project.id.0));
-    wait_until(cx, |cx| shows(cx, window, "program-search"));
+    wait_until(cx, |cx| shows(cx, window, "program-row"));
+    open_fold(cx, window);
     // A program with no ACP command only has a terminal, so the choice is not offered.
     set_program(cx, window, &kagan, shell());
     assert!(!shows(cx, window, "run-as-chat"));
     set_program(cx, window, &kagan, "opencode");
-    // The custom command's fields make the form taller than the window, so Run as is below the fold.
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "run-as-chat"));
     assert_eq!(label(cx, window, "run-as-caption"), "Run as");
@@ -423,6 +458,179 @@ fn an_agent_that_answers_acp_is_started_as_a_chat_by_default(cx: &mut TestAppCon
     click(cx, window, "run-as-terminal");
     assert_eq!(selected_of(cx, window, "run-as-terminal"), Some(true));
     assert_eq!(selected_of(cx, window, "run-as-chat"), Some(false));
+}
+
+// A waiting question opens the drawer over the page; the form keeps composing and the actions
+// stay clear of the drawer and clickable.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_waiting_question_leaves_the_start_actions_clickable(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open_plain_form(cx);
+    let _asked = cx.update(|cx| {
+        Workspace::ask_for_person(
+            None,
+            None,
+            "Install hello?".into(),
+            vec![InteractionOption {
+                id: "ok".into(),
+                label: "OK".into(),
+                description: None,
+                role: None,
+            }],
+            cx,
+        )
+    });
+    // A question over a page takes the drawer's own column when the window holds both.
+    wait_until(cx, |cx| shows(cx, window, "page-drawer-column"));
+    let (start_x, _, start_width, _) = bounds(cx, window, "start").unwrap();
+    let (panel_x, _, _, _) = bounds(cx, window, "page-drawer-column").unwrap();
+    assert!(
+        start_x + start_width <= panel_x + 0.5,
+        "Start sits under the drawer: {}..{} against {panel_x}",
+        start_x,
+        start_x + start_width
+    );
+    click(cx, window, "start");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+}
+
+// A question in the drawer's own column costs the page that column and nothing more, so the form
+// keeps its 560-point column and every seal stays on it.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_question_in_the_drawers_column_keeps_the_forms_width(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    fixture_programs(
+        cx,
+        data.path(),
+        &["claude", "codex", "gemini", "cursor-agent", "aider"],
+    );
+    start_in_plain_folder(cx, window, data.path());
+    wait_until(cx, |cx| shows(cx, window, "program-row"));
+    let _asked =
+        cx.update(|cx| Workspace::ask_for_person(None, None, "Install hello?".into(), vec![], cx));
+    wait_until(cx, |cx| shows(cx, window, "page-drawer-column"));
+    let (fields_x, _, fields_width, _) = bounds(cx, window, "start-fields").expect("the fields");
+    assert!(
+        fields_width >= 500.,
+        "the form lost the drawer's width twice: {fields_width} wide"
+    );
+    for id in ["program-aider", "program-name-aider", "program-more"] {
+        let (x, _, width, _) = bounds(cx, window, id).unwrap_or_else(|| panic!("{id} is drawn"));
+        assert!(
+            x >= fields_x - 0.5 && x + width <= fields_x + fields_width + 0.5,
+            "{id} sits outside the column: {x}..{} against {fields_x}..{}",
+            x + width,
+            fields_x + fields_width
+        );
+    }
+}
+
+// Too narrow for the drawer's column, it covers the page's right edge, and the form still ends
+// clear of those 280 points.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_narrow_window_keeps_the_form_left_of_the_questions_drawer(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_plain_form(cx);
+    cx.simulate_window_resize(window, size(px(800.), px(720.)));
+    cx.run_until_parked();
+    let _asked =
+        cx.update(|cx| Workspace::ask_for_person(None, None, "Install hello?".into(), vec![], cx));
+    wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
+    let (fields_x, _, fields_width, _) = bounds(cx, window, "start-fields").expect("the fields");
+    let viewport = cx
+        .update_window(window, |_, window, _| window.viewport_size())
+        .unwrap();
+    let room = f32::from(viewport.width) - 280.;
+    assert!(
+        fields_x + fields_width <= room + 0.5,
+        "the form ends at {} under the drawer's {room}",
+        fields_x + fields_width
+    );
+}
+
+// Tab onto the last control scrolls it into view, so the foot is reachable without a pointer.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn tab_onto_the_last_control_scrolls_it_into_view(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open_plain_form(cx);
+    // A shorter window leaves the foot below the clip.
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(900.), gpui_kit::px(560.)),
+    );
+    cx.run_until_parked();
+    // A program line makes the form taller than the page, so the foot starts below the clip.
+    set_program(cx, window, &kagan, "aider");
+    wait_until(cx, |cx| shows(cx, window, "custom-program"));
+    let (_, fields_y, _, fields_height) = bounds(cx, window, "start-fields").unwrap();
+    let (_, start_y, _, _) = bounds(cx, window, "start").unwrap();
+    assert!(
+        start_y >= fields_y + fields_height,
+        "the form is not taller than the page: {start_y} against {}",
+        fields_y + fields_height
+    );
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.focus_start_form(window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for _ in 0..24 {
+        if choice_focused(cx, window, "start-button-control") == Some(true) {
+            break;
+        }
+        press_key(cx, window, "tab");
+    }
+    assert_eq!(
+        choice_focused(cx, window, "start-button-control"),
+        Some(true),
+        "Tab never reached Start"
+    );
+    wait_until(cx, |cx| {
+        let (_, fields_y, _, fields_height) = bounds(cx, window, "start-fields").unwrap();
+        let (_, y, _, height) = bounds(cx, window, "start").unwrap();
+        y >= fields_y && y + height <= fields_y + fields_height
+    });
+}
+
+// The branch picker is a card under its control, kept inside the window, and it never grows the
+// form under it.
+#[gpui_kit::test]
+fn the_branch_picker_opens_as_a_card_inside_the_window(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_git_form(cx);
+    open_fold(cx, window);
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "branch-from"));
+    let (_, start_y, _, _) = bounds(cx, window, "start").unwrap();
+    click(cx, window, "branch-from");
+    wait_until(cx, |cx| shows(cx, window, "branch-popover"));
+    let (x, y, width, height) = bounds(cx, window, "branch-popover").unwrap();
+    let (_, button_y, _, _) = bounds(cx, window, "branch-from").unwrap();
+    assert!(
+        (y + height - button_y).abs() < 0.5,
+        "the card opens over its control: {} against {button_y}",
+        y + height
+    );
+    let viewport = cx
+        .update_window(window, |_, window, _| window.viewport_size())
+        .unwrap();
+    assert!(
+        x >= 8. && x + width <= f32::from(viewport.width) - 8.,
+        "the card stays inside the window: {x}..{} of {}",
+        x + width,
+        f32::from(viewport.width)
+    );
+    assert!(
+        y + height <= f32::from(viewport.height) - 8.,
+        "the card's foot stays inside the window: {} of {}",
+        y + height,
+        f32::from(viewport.height)
+    );
+    let (_, after_y, _, _) = bounds(cx, window, "start").unwrap();
+    assert!(
+        (after_y - start_y).abs() < 0.5,
+        "the foot moved from {start_y} to {after_y}"
+    );
 }
 
 #[gpui_kit::test]
@@ -474,19 +682,25 @@ fn new_thread_here_is_offered_only_by_an_ended_thread(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn new_thread_here_opens_the_start_screen_with_the_folder_fixed(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+    let (kagan, window, _data) = open(cx);
     end_shell_thread(cx, window);
     click(cx, window, "new-thread-here");
-    wait_until(cx, |cx| shows(cx, window, "reuse-hint"));
-    let hint = label(cx, window, "reuse-hint");
-    assert!(hint.starts_with("Runs in "), "{hint}");
-    assert!(hint.ends_with(". Changes land there."), "{hint}");
+    wait_until(cx, |cx| shows(cx, window, "start-summary"));
+    // The shell runs only in a terminal, so nothing is left to choose: the folder is fixed and
+    // the program has no `Run as`.
+    set_program(cx, window, &kagan, shell());
+    let hint = label(cx, window, "start-summary");
+    assert!(hint.contains("runs in "), "{hint}");
     let heading = label(cx, window, "start-prompt");
     assert!(heading.starts_with("New thread beside “"), "{heading}");
     assert!(heading.ends_with('”'), "{heading}");
     assert!(!shows(cx, window, "folder-worktree"));
     assert!(!shows(cx, window, "folder-project"));
     assert!(!shows(cx, window, "branch-from"));
+    assert!(
+        !shows(cx, window, "start-change"),
+        "the folder is not a choice"
+    );
 }
 
 #[gpui_kit::test]
@@ -495,7 +709,7 @@ fn start_in_new_thread_here_runs_in_the_ended_threads_folder(cx: &mut TestAppCon
     let ended = end_shell_thread(cx, window);
     let folder = environment_of(cx, &ended).id;
     click(cx, window, "new-thread-here");
-    wait_until(cx, |cx| shows(cx, window, "reuse-hint"));
+    wait_until(cx, |cx| shows(cx, window, "start-summary"));
     set_program(cx, window, &kagan, shell());
     click(cx, window, "start");
     wait_until(cx, |cx| {
@@ -510,7 +724,7 @@ fn escape_in_new_thread_here_goes_back_to_the_ended_thread(cx: &mut TestAppConte
     let (kagan, window, _data) = open(cx);
     let ended = end_shell_thread(cx, window);
     click(cx, window, "new-thread-here");
-    wait_until(cx, |cx| shows(cx, window, "reuse-hint"));
+    wait_until(cx, |cx| shows(cx, window, "start-summary"));
     press_key(cx, window, "escape");
     wait_until(cx, |cx| shown(cx, &kagan) == Some(ended.clone()));
 }
@@ -520,6 +734,7 @@ fn escape_leaves_the_new_thread_screen_from_a_choice(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
     click(cx, window, &format!("project-new-{}", project.id.0));
+    open_fold(cx, window);
     wait_until(cx, |cx| shows(cx, window, "folder-project"));
     for _ in 0..40 {
         if crate::tests::kagan::focused_of(cx, window, "folder-project") == Some(true) {
@@ -545,6 +760,7 @@ fn cancel_leaves_the_screen_with_the_branch_menu_open(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
     click(cx, window, &format!("project-new-{}", project.id.0));
+    open_fold(cx, window);
     wait_until(cx, |cx| shows(cx, window, "folder-project"));
     click(cx, window, "folder-project");
     scroll_form_to_end(cx, window);
@@ -556,15 +772,6 @@ fn cancel_leaves_the_screen_with_the_branch_menu_open(cx: &mut TestAppContext) {
         cx.update(|cx| screen_read::start_project(kagan.read(cx)))
             .is_none()
     });
-}
-
-#[gpui_kit::test]
-fn the_program_list_has_a_caption_like_runs_in(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let (_repo, project) = committed_repo(cx, data.path());
-    click(cx, window, &format!("project-new-{}", project.id.0));
-    wait_until(cx, |cx| shows(cx, window, "program-search"));
-    assert_eq!(label(cx, window, "program-caption"), "Program");
 }
 
 /// The bounds of an element, as x, y, width and height in points.
@@ -647,23 +854,41 @@ fn long_branch_fits_in_its_half(cx: &mut TestAppContext, window: AnyWindowHandle
 }
 
 // Every field and segmented control spans the form's column and is the form's one height.
-fn the_form_controls_share_the_column(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-) -> (f32, f32) {
+#[gpui_kit::test]
+fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (repo, project) = committed_repo(cx, data.path());
+    let branch = "feature/a-rather-long-branch-name-that-will-not-fit-in-half-the-column";
+    git(&repo, &["checkout", "-q", "-b", branch]);
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    wait_until(cx, |cx| shows(cx, window, "program-row"));
+    open_fold(cx, window);
+    set_program(cx, window, &kagan, "claude");
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
+
     let (column_x, _, column_width, _) = bounds(cx, window, "start-fields").unwrap();
-    // One left and right edge for every field and segmented control: they all span the column.
-    for id in [
-        "program-search",
-        "program-list",
-        "folder-segments",
-        "run-as-segments",
-        "branch-from",
-    ] {
+    // The name spans the column; the fold labels a control in an 80-point column. The search and
+    // its card float over the page, so they are not part of the column's spine.
+    let (title_x, _, title_width, _) = bounds(cx, window, "start-title").unwrap();
+    assert!(
+        (title_x - column_x).abs() < 0.5,
+        "the name starts at {title_x}"
+    );
+    assert!(
+        (title_x + title_width - (column_x + column_width)).abs() < 0.5,
+        "the name ends at {}, not {}",
+        title_x + title_width,
+        column_x + column_width
+    );
+    let indent = crate::design::FORM_LABEL
+        + cx.update(|cx| crate::theme::space(crate::theme::SpaceStep::Md, cx));
+    for id in ["folder-segments", "run-as-segments", "branch-from"] {
         let (x, _, width, _) = bounds(cx, window, id).unwrap();
         assert!(
-            (x - column_x).abs() < 0.5,
-            "{id} starts at {x}, not {column_x}"
+            (x - (column_x + indent)).abs() < 0.5,
+            "{id} starts at {x}, not {}",
+            column_x + indent
         );
         assert!(
             (x + width - (column_x + column_width)).abs() < 0.5,
@@ -672,22 +897,6 @@ fn the_form_controls_share_the_column(
             column_x + column_width
         );
     }
-    (column_x, column_width)
-}
-
-#[gpui_kit::test]
-fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    let (repo, project) = committed_repo(cx, data.path());
-    let branch = "feature/a-rather-long-branch-name-that-will-not-fit-in-half-the-column";
-    git(&repo, &["checkout", "-q", "-b", branch]);
-    click(cx, window, &format!("project-new-{}", project.id.0));
-    wait_until(cx, |cx| shows(cx, window, "program-search"));
-    set_program(cx, window, &kagan, "claude");
-    scroll_form_to_end(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
-
-    let (column_x, column_width) = the_form_controls_share_the_column(cx, window);
     // The column is centred in the centre panel.
     let (center_x, _, center_width, _) = bounds(cx, window, "center").unwrap();
     assert!(
@@ -697,7 +906,6 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
         center_x + center_width / 2.
     );
     for id in [
-        "program-search",
         "folder-segments",
         "run-as-segments",
         "branch-from",
@@ -720,21 +928,9 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
         start_x + start_width,
         column_x + column_width
     );
-    // The Custom command button rides on the Program label row, above the search field.
-    let (_, custom_y, _, custom_height) = bounds(cx, window, "custom-command-toggle").unwrap();
-    let (_, search_y, _, _) = bounds(cx, window, "program-search").unwrap();
-    assert!(
-        (custom_height - 24.).abs() < 0.5,
-        "Custom command is {custom_height} high, not 24"
-    );
-    assert!(custom_y < search_y, "Custom command sits on the label row");
-    let (_, _, _, card_height) = bounds(cx, window, "program-claude").unwrap();
-    assert!(
-        (card_height - 56.).abs() < 0.5,
-        "a program card is {card_height} high, not 56"
-    );
-    long_branch_fits_in_its_half(cx, window, branch);
-    assert_eq!(cx.update(|cx| cx.theme().radius), px(8.));
+    // Each half of a choice is the same width, wide enough to read. This runs before the program
+    // card opens: opening it ends the custom command, so `Run as` is drawn only while that is the
+    // choice.
     for (left, right) in [
         ("folder-project-button", "folder-worktree-button"),
         ("run-as-terminal-button", "run-as-chat-button"),
@@ -750,7 +946,39 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
             "{left} is {left_width} wide, under 96"
         );
     }
-    // The plugin ask is a field of the same form: the column's width, the one-row height.
+    the_seals_and_custom_command_share_that_form(cx, window);
+    long_branch_fits_in_its_half(cx, window, branch);
+    assert_eq!(cx.update(|cx| cx.theme().radius), px(8.));
+    the_ask_shares_the_column(cx, window, column_x, column_width);
+}
+
+// The seals are round 48-point seals, and Custom command ends the card under them.
+fn the_seals_and_custom_command_share_that_form(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    let (_, _, seal_width, seal_height) = bounds(cx, window, "program-claude").unwrap();
+    assert!(
+        (seal_height - 48.).abs() < 0.5 && (seal_width - 48.).abs() < 0.5,
+        "a seal is {seal_width} by {seal_height}, not 48"
+    );
+    crate::tests::app::picker::open_programs(cx, window);
+    let (_, _, _, list_bottom) = bounds(cx, window, "program-list").unwrap();
+    let (_, custom_y, _, custom_height) = bounds(cx, window, "custom-command-toggle").unwrap();
+    assert!(
+        custom_y >= list_bottom - 0.5,
+        "Custom command follows the list: {custom_y} against {list_bottom}"
+    );
+    assert!(
+        (custom_height - 28.).abs() < 0.5,
+        "Custom command is {custom_height} high, not 28"
+    );
+}
+
+// The plugin ask is a field of the same form: the column's width, the one-row height.
+fn the_ask_shares_the_column(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    column_x: f32,
+    column_width: f32,
+) {
     start_plugin(cx);
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
     let (ask_x, _, ask_width, ask_height) = bounds(cx, window, "plugin-ask").unwrap();
@@ -765,13 +993,147 @@ fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContex
     );
 }
 
-// The default window is the screen the person opens: every section, including Run as and the
-// folder hint, sits above the footer without scrolling.
+// The fold's door opens the controls, and each control it changes rewrites the sentence it stands
+// for.
+#[gpui_kit::test]
+fn the_fold_opens_and_its_controls_change_the_sentence(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (_repo, project) = committed_repo(cx, data.path());
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    wait_until(cx, |cx| shows(cx, window, "program-row"));
+    open_fold(cx, window);
+    set_program(cx, window, &kagan, "claude");
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
+    assert_eq!(
+        label(cx, window, "start-summary"),
+        "Chat · new worktree from main"
+    );
+    assert_eq!(label(cx, window, "start-change"), "Done");
+    click(cx, window, "folder-project");
+    wait_until(cx, |cx| {
+        label(cx, window, "start-summary").ends_with("project folder")
+    });
+    click(cx, window, "run-as-terminal");
+    wait_until(cx, |cx| {
+        label(cx, window, "start-summary").starts_with("Terminal")
+    });
+    // The door folds the controls away, and the sentence keeps saying where the run writes.
+    scroll_form_to_start(cx, window);
+    click(cx, window, "start-change");
+    wait_until(cx, |cx| !shows(cx, window, "folder-segments"));
+    assert_eq!(label(cx, window, "start-change"), "Change");
+    assert_eq!(
+        label(cx, window, "start-summary"),
+        "Terminal · project folder"
+    );
+}
+
+// Q1: a project with no commit has no worktree to start, so the sentence names the folder.
 #[cfg(unix)]
 #[gpui_kit::test]
-fn the_default_window_shows_every_section_above_the_footer(cx: &mut TestAppContext) {
+fn a_project_with_no_commit_says_the_run_stays_in_the_project_folder(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
-    // Nine cards fill the grid's three rows, and codex answers ACP, so Run as is offered.
+    fixture_programs(cx, data.path(), &["aider"]);
+    start_in_plain_folder(cx, window, data.path());
+    let sentence = label(cx, window, "start-summary");
+    assert!(sentence.ends_with("project folder"), "{sentence}");
+    assert!(!sentence.contains("new worktree"), "{sentence}");
+}
+
+// B2: a folder that is not a choice still leaves the program's own choice reachable.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_folder_without_a_choice_still_offers_run_as(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["claude"]);
+    start_in_plain_folder(cx, window, data.path());
+    assert_eq!(label(cx, window, "start-summary"), "Chat · project folder");
+    assert!(shows(cx, window, "start-change"));
+    open_change(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "run-as-terminal"));
+    click(cx, window, "run-as-terminal");
+    wait_until(cx, |cx| {
+        label(cx, window, "start-summary") == "Terminal · project folder"
+    });
+}
+
+// B2: a Personal folder has no folder choice, and still leaves `Run as` reachable.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_personal_folder_still_offers_run_as(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["claude"]);
+    click(cx, window, "setup-guide-dismiss");
+    click(cx, window, "new-personal-thread");
+    wait_until(cx, |cx| shows(cx, window, "program-claude"));
+    assert_eq!(
+        label(cx, window, "start-summary"),
+        "Chat · your Personal folder"
+    );
+    assert!(shows(cx, window, "start-change"));
+    open_change(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "run-as-terminal"));
+    click(cx, window, "run-as-terminal");
+    wait_until(cx, |cx| {
+        label(cx, window, "start-summary") == "Terminal · your Personal folder"
+    });
+}
+
+// B2: an ended thread's folder is fixed, and still leaves `Run as` reachable.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn an_ended_threads_folder_still_offers_run_as(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["claude"]);
+    let _ended = end_shell_thread(cx, window);
+    click(cx, window, "new-thread-here");
+    wait_until(cx, |cx| shows(cx, window, "program-claude"));
+    let sentence = label(cx, window, "start-summary");
+    assert!(sentence.starts_with("Chat · runs in "), "{sentence}");
+    assert!(shows(cx, window, "start-change"));
+    open_change(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "run-as-terminal"));
+    click(cx, window, "run-as-terminal");
+    wait_until(cx, |cx| {
+        label(cx, window, "start-summary").starts_with("Terminal · runs in ")
+    });
+}
+
+// A project whose name runs past the column: the heading keeps one line and cuts the project,
+// and the whole heading stays inside the column.
+#[gpui_kit::test]
+fn a_long_project_name_keeps_the_heading_in_its_column(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let folder = data
+        .path()
+        .join("a-project-whose-name-is-far-longer-than-the-form-column-can-hold-on-one-line");
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    wait_until(cx, |cx| shows(cx, window, "start-prompt"));
+    cx.simulate_window_resize(window, size(px(528.), px(720.)));
+    cx.run_until_parked();
+    let (column_x, _, column_width, _) = bounds(cx, window, "start-fields").unwrap();
+    let (x, _, width, _) = bounds(cx, window, "start-prompt").unwrap();
+    assert!(
+        x >= column_x - 0.5 && x + width <= column_x + column_width + 0.5,
+        "the heading {x}..{} leaves the column {column_x}..{}",
+        x + width,
+        column_x + column_width
+    );
+    assert!(
+        label(cx, window, "start-prompt").starts_with("New thread in "),
+        "the heading keeps the whole project in its name"
+    );
+}
+
+// The default window is the screen the person opens: the whole calm form, its seal row and Start,
+// sits in view without scrolling.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_calm_form_fits_the_default_window_with_no_scroll(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
     fixture_programs(
         cx,
         data.path(),
@@ -789,20 +1151,38 @@ fn the_default_window_shows_every_section_above_the_footer(cx: &mut TestAppConte
     let (_repo, project) = committed_repo(cx, data.path());
     click(cx, window, &format!("project-new-{}", project.id.0));
     wait_until(cx, |cx| shows(cx, window, "program-codex"));
-    click(cx, window, "program-codex");
-    wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
     let (_, fields_y, _, fields_height) = bounds(cx, window, "start-fields").unwrap();
-    // The title and the program grid fit; the folder choice scrolls above the footer, and the
-    // fields' scrollbar says so while it does.
-    for id in ["start-title", "program-search", "program-codex"] {
+    let (_, _, mark_width, mark_height) = bounds(cx, window, "start-mark").unwrap();
+    assert!((mark_width - 84.).abs() < 0.5 && (mark_height - 84.).abs() < 0.5);
+    assert_eq!(
+        crate::tests::kagan::role_of(cx, window, "start-mark"),
+        None,
+        "the mark is decoration and takes no role"
+    );
+    assert_eq!(
+        crate::tests::kagan::focused_of(cx, window, "start-mark"),
+        None,
+        "the mark takes no focus"
+    );
+    for id in [
+        "start-mark",
+        "start-prompt",
+        "start-title",
+        "program-row",
+        "start-summary",
+        "start",
+    ] {
         let (_, y, _, height) = bounds(cx, window, id).unwrap();
         assert!(
             y >= fields_y && y + height <= fields_y + fields_height,
-            "{id} is cut by the footer: {y}..{} outside {fields_y}..{}",
+            "{id} is cut by the screen: {y}..{} outside {fields_y}..{}",
             y + height,
             fields_y + fields_height
         );
     }
+    // The fold's controls open where they are and scroll into view as one page.
+    open_fold(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
     scroll_form_to_end(cx, window);
     let (_, fields_y, _, fields_height) = bounds(cx, window, "start-fields").unwrap();
     for id in [
@@ -810,38 +1190,28 @@ fn the_default_window_shows_every_section_above_the_footer(cx: &mut TestAppConte
         "folder-segments",
         "branch-from",
         "worktree-hint",
+        "start",
     ] {
         let (_, y, _, height) = bounds(cx, window, id).unwrap();
         assert!(
             y >= fields_y && y + height <= fields_y + fields_height,
-            "{id} is cut by the footer after scrolling: {y}..{} outside {fields_y}..{}",
+            "{id} is cut by the screen after scrolling: {y}..{} outside {fields_y}..{}",
             y + height,
             fields_y + fields_height
         );
     }
 }
 
-// The ask adds its field to the form, so the folder it sends the thread to must still sit above
-// the footer at the default window, where the person picks the project the plugin runs in.
+// The ask adds its field to the form, so the folder it sends the thread to is still one door away
+// at the default window, where the person picks the project the plugin runs in.
 #[cfg(unix)]
 #[gpui_kit::test]
-fn the_plugin_ask_leaves_the_folder_above_the_footer(cx: &mut TestAppContext) {
+fn the_plugin_ask_keeps_the_folder_one_door_away(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
-    fixture_programs(
-        cx,
-        data.path(),
-        &[
-            "codex",
-            "gemini",
-            "aider",
-            "opencode",
-            "cursor-agent",
-            "kimi",
-            "amp",
-            "copilot",
-        ],
-    );
     let (_repo, project) = committed_repo(cx, data.path());
+    // Run as is drawn only for a program that answers ACP, so this test installs one instead of
+    // reading whatever agent the machine happens to have.
+    fixture_programs(cx, data.path(), &["claude"]);
     cx.simulate_window_resize(window, size(px(1120.), px(720.)));
     cx.run_until_parked();
     start_plugin(cx);
@@ -850,21 +1220,22 @@ fn the_plugin_ask_leaves_the_folder_above_the_footer(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         label(cx, window, "start-prompt") == format!("New plugin in {}", project.name)
     });
-    wait_until(cx, |cx| shows(cx, window, "program-codex"));
-    // The default program is already selected. Build plugin stays unpressed: its note on the
-    // empty ask is not the layout this test measures.
+    wait_until(cx, |cx| shows(cx, window, "program-row"));
+    open_fold(cx, window);
     wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
+    scroll_form_to_end(cx, window);
     let (_, fields_y, _, fields_height) = bounds(cx, window, "start-fields").unwrap();
     for id in [
         "run-as-segments",
         "folder-segments",
         "branch-from",
         "worktree-hint",
+        "start",
     ] {
         let (_, y, _, height) = bounds(cx, window, id).unwrap();
         assert!(
             y >= fields_y && y + height <= fields_y + fields_height,
-            "{id} is cut by the footer: {y}..{} outside {fields_y}..{}",
+            "{id} is cut by the screen: {y}..{} outside {fields_y}..{}",
             y + height,
             fields_y + fields_height
         );
@@ -920,6 +1291,7 @@ fn the_folder_choices_are_named_and_show_which_one_a_start_uses(cx: &mut TestApp
     let (_kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
     click(cx, window, &format!("project-new-{}", project.id.0));
+    open_fold(cx, window);
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "folder-project"));
     assert!(
@@ -946,6 +1318,7 @@ fn the_folder_choice_takes_the_keyboard(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
     click(cx, window, &format!("project-new-{}", project.id.0));
+    open_fold(cx, window);
     wait_until(cx, |cx| shows(cx, window, "folder-project"));
     for _ in 0..40 {
         if crate::tests::kagan::focused_of(cx, window, "folder-project") == Some(true) {

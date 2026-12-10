@@ -4,7 +4,7 @@ use gpui_kit::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{EnvOp, Op, OpResult, ProjectId, ProjectOp, SettingsOp};
 
-use crate::tests::kagan::{click, label, open, present, selected_of, wait_until};
+use crate::tests::kagan::{click, label, open, open_settings, present, selected_of, wait_until};
 #[cfg(unix)]
 use crate::tests::kagan::{role_of, shows};
 
@@ -34,7 +34,7 @@ fn snapshot(cx: &mut TestAppContext) -> String {
 fn a_variable_set_in_general_is_listed_by_name_and_its_value_never_shown(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     cx.run_until_parked();
     click(cx, window, "env-name");
     cx.simulate_input(window, "TEST_TOKEN");
@@ -201,7 +201,7 @@ fn stored_program(cx: &mut TestAppContext) -> Option<String> {
 #[gpui_kit::test]
 fn a_variable_set_elsewhere_is_listed_while_settings_is_open(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-general");
     cx.run_until_parked();
     let set = cx.update(|cx| {
@@ -227,7 +227,7 @@ fn a_hand_edited_variables_file_shows_when_settings_opens(cx: &mut TestAppContex
         r#"{"global":{"HAND_EDITED":"x"}}"#,
     )
     .unwrap();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-general");
     wait_until(cx, |cx| present(cx, window, "env-remove-HAND_EDITED"));
 }

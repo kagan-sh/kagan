@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, VecDeque};
 use gpui_kit::component::v_flex;
 use gpui_kit::{
     AnyElement, App, Context, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, ScrollHandle, SharedString, Styled as _, Subscription, Window, div,
+    ParentElement as _, Role, ScrollHandle, SharedString, Styled as _, Subscription, Window,
 };
 use kg_core::{Updater, Workspace};
 use kg_domain::{Event, EventKind, PluginId, ThreadId, Timestamp, TurnOutcome, UpdateState};
@@ -436,16 +436,7 @@ impl Kagan {
         let pending = window
             .pending_input_keystrokes()
             .map_or_default(<[gpui_kit::Keystroke]>::to_vec);
-        let anything = open
-            || summary.is_some()
-            || !plugins.is_empty()
-            || self.activity.update.is_some()
-            || self.activity.install.is_some()
-            || !pending.is_empty();
-        if !anything {
-            return div().into_any_element();
-        }
-        let foot = self.strip_foot(summary, plugins, &hidden, open, &pending, cx);
+        let foot = self.strip_foot(summary.as_ref(), plugins, &hidden, open, &pending, cx);
         v_flex()
             .id("activity-strip")
             .ui_observe_as(Facts {

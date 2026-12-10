@@ -1,14 +1,21 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled, Window, div, px,
 };
 
 use crate::kagan::screen::{Activation, Side};
-use crate::kagan::{Kagan, ToggleRightSidebar, right};
+use crate::kagan::{Kagan, Shown, ToggleRightSidebar, right};
 use crate::ui_observe::UiObserveExt as _;
 
 use crate::design::fixed::PAGE_INSET;
+
+// Where a page's waiting drawer is drawn: in the drawer's own column beside the page, which already
+// lost that width, or over the page's right edge, which must then keep clear of it.
+enum Placement {
+    Beside,
+    Over,
+}
 
 impl Kagan {
     pub(in crate::kagan) fn toggle_sidebar(
@@ -72,56 +79,92 @@ impl Kagan {
         self.open_overlay(Side::Right, Activation::Focus, window, cx);
     }
 
+    // The drawer drawn over the page, its scrim and all: the page is too narrow to hold it beside.
+    pub(in crate::kagan) fn drawer_over_page(&self) -> bool {
+        self.screen.drawn(Side::Right) && !self.panes.right && !self.in_settings()
+    }
+
+    // Where a page's waiting drawer is drawn, when it is drawn over the page at all.
+    fn drawer_placement(&self, cx: &App) -> Option<Placement> {
+        self.drawer_over_page().then(|| {
+            // A page has no work to give way, so the question's drawer takes the same column the
+            // shell draws beside it; only a window too narrow to hold both covers the page.
+            if !self.shows_a_thread(cx) && self.drawer_fits() {
+                Placement::Beside
+            } else {
+                Placement::Over
+            }
+        })
+    }
+
+    // The drawer drawn over the page takes its right edge; a page whose actions sit there keeps
+    // clear of it, and one whose drawer took its own column already lost that width.
+    pub(in crate::kagan) fn drawer_inset(&self, cx: &App) -> f32 {
+        match self.drawer_placement(cx) {
+            Some(Placement::Over) => right::WIDTH + 2. * PAGE_INSET,
+            None | Some(Placement::Beside) => 0.,
+        }
+    }
+
     pub(in crate::kagan) fn right_layer(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if !self.screen.drawn(Side::Right) || self.panes.right || self.in_settings() {
-            return None;
-        }
-        let left = if self.panes.left {
-            f32::from(self.layout.left_width)
-        } else {
-            0.
-        } + PAGE_INSET;
-        let dismiss =
-            cx.listener(|this, _, window, cx| this.dismiss_overlay(Side::Right, window, cx));
-        let layer = div()
-            .id("right-overlay")
-            .ui_container()
-            .absolute()
-            .top(px(PAGE_INSET + crate::design::fixed::HEADER_HEIGHT))
-            .bottom(px(PAGE_INSET))
-            .right(px(PAGE_INSET))
-            .left(px(left))
-            .child(
-                div()
-                    .id("right-overlay-scrim")
+        let layer = match self.drawer_placement(cx) {
+            None => return None,
+            Some(Placement::Beside) => self.drawer_column(super::RIGHT_OVERLAY, window, cx),
+            Some(Placement::Over) => {
+                let left = if self.panes.left {
+                    f32::from(self.layout.left_width)
+                } else {
+                    0.
+                } + PAGE_INSET;
+                let dismiss = cx
+                    .listener(|this, _, window, cx| this.dismiss_overlay(Side::Right, window, cx));
+                let layer = div()
+                    .id("right-overlay")
                     .ui_container()
                     .absolute()
-                    .inset_0()
-                    .occlude()
-                    .on_click(dismiss),
-            )
-            .child(
-                div()
-                    .id("right-overlay-panel")
-                    .ui_container()
-                    .key_context(super::RIGHT_OVERLAY)
-                    .absolute()
-                    .top_0()
-                    .right_0()
-                    .bottom_0()
-                    .w(px(right::WIDTH))
-                    .bg(cx.theme().sidebar)
-                    .border_l_1()
-                    .border_color(cx.theme().border)
-                    .rounded(px(crate::theme::radius(cx)))
-                    .occlude()
-                    .child(right::render(self, window, cx)),
-            )
-            .into_any_element();
+                    .top(px(PAGE_INSET + crate::design::fixed::HEADER_HEIGHT))
+                    .bottom(px(PAGE_INSET))
+                    .right(px(PAGE_INSET))
+                    .left(px(left));
+                // The start form keeps composing under a waiting question, so its controls stay live:
+                // there is no scrim over it, and Escape or the toggle still closes the drawer.
+                let layer = match self.screen.shown() {
+                    Shown::Start(_) => layer,
+                    _ => layer.child(
+                        div()
+                            .id("right-overlay-scrim")
+                            .ui_container()
+                            .absolute()
+                            .inset_0()
+                            .occlude()
+                            .on_click(dismiss),
+                    ),
+                };
+                layer
+                    .child(
+                        div()
+                            .id("right-overlay-panel")
+                            .ui_container()
+                            .key_context(super::RIGHT_OVERLAY)
+                            .absolute()
+                            .top_0()
+                            .right_0()
+                            .bottom_0()
+                            .w(px(right::WIDTH))
+                            .bg(cx.theme().sidebar)
+                            .border_l_1()
+                            .border_color(cx.theme().border)
+                            .rounded(px(crate::theme::radius(cx)))
+                            .occlude()
+                            .child(right::render(self, window, cx)),
+                    )
+                    .into_any_element()
+            }
+        };
         if matches!(self.screen.painted(Side::Right), Some(Activation::Focus)) {
             match self.overlay_focus(cx) {
                 crate::kagan::needs::OverlayFocus::Answer(key) => {

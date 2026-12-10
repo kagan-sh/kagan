@@ -5,9 +5,12 @@ use kg_core::Workspace;
 use kg_domain::{Color, Op, OpResult, PluginId, PluginOp};
 use serde_json::json;
 
-use super::{TIDE, aria_label, install_plugins, plugin_config, run_op, tab_to, write_plugin};
+use super::{
+    TIDE, aria_label, install_plugins, plugin_config, run_op, saved, tab_to, write_plugin,
+};
 use crate::tests::kagan::{
-    click, focused_of, open, open_with_plugins_then, present, run_shell, shows, value_of,
+    click, focused_of, open, open_settings, open_with_plugins_then, present, role_of, run_shell,
+    selected_of, shows, value_of,
 };
 
 const PREFS: &str = "dev.test.prefs";
@@ -54,7 +57,7 @@ pub(in crate::tests) fn install_theme_plugin(data: &Path) {
 #[gpui_kit::test]
 fn general_agent_note_is_one_line(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-general");
     let note = aria_label(cx, window, "setting-row-agent-integration-note").unwrap_or_default();
     assert_eq!(note, "Off keeps kagan’s tools out of the agents it starts.");
@@ -65,7 +68,7 @@ fn close_leaves_settings_and_enter_on_the_page_does_not(cx: &mut TestAppContext)
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
     assert!(shows(cx, window, "settings-page"));
@@ -80,7 +83,7 @@ fn close_leaves_settings_and_enter_on_the_page_does_not(cx: &mut TestAppContext)
 fn a_text_draft_waits_for_enter_and_revert_puts_the_saved_value_back(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     let field = format!("plugin-text-{PREFS}/label");
     click(cx, window, &field);
@@ -114,7 +117,7 @@ fn a_text_draft_waits_for_enter_and_revert_puts_the_saved_value_back(cx: &mut Te
 fn a_newer_draft_survives_the_reply(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     let field = format!("plugin-text-{PREFS}/label");
     click(cx, window, &field);
@@ -133,7 +136,7 @@ fn a_newer_draft_survives_the_reply(cx: &mut TestAppContext) {
 fn a_failed_text_save_keeps_the_draft_until_revert(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     let field = format!("plugin-text-{PREFS}/label");
     click(cx, window, &field);
@@ -167,7 +170,7 @@ fn a_failed_text_save_keeps_the_draft_until_revert(cx: &mut TestAppContext) {
 fn a_failed_switch_keeps_the_saved_value_and_shows_the_error(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::click(
@@ -219,7 +222,7 @@ fn saved_preference(cx: &mut TestAppContext, key: &str) -> serde_json::Value {
 #[gpui_kit::test]
 fn the_archive_age_limit_is_off_until_the_person_turns_it_on(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-general");
     assert_eq!(
         value_of(cx, window, "delete-archived"),
@@ -254,7 +257,10 @@ fn the_archive_age_limit_is_off_until_the_person_turns_it_on(cx: &mut TestAppCon
         "a limit under one day is not saved"
     );
     let note = aria_label(cx, window, "setting-row-archived-cleanup-note").unwrap_or_default();
-    assert!(note.contains("Not a whole number of days"), "{note}");
+    assert!(
+        note.contains("Not saved"),
+        "a value out of range must not read as saved: {note}"
+    );
     assert!(
         note.contains("1 to 3650"),
         "the note names the range: {note}"
@@ -270,12 +276,28 @@ fn the_archive_age_limit_is_off_until_the_person_turns_it_on(cx: &mut TestAppCon
         json!(14),
         "a limit above ten years is not saved"
     );
+
+    // A number too large for the field is still a whole number: the note names the range.
+    click(cx, window, "delete-archived-days");
+    cx.simulate_keystrokes(window, "secondary-a");
+    cx.simulate_input(window, "99999999999999999999");
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    let note = aria_label(cx, window, "setting-row-archived-cleanup-note").unwrap_or_default();
+    assert!(
+        !note.contains("whole number"),
+        "a number past the field's range is a whole number: {note}"
+    );
+    assert!(
+        note.contains("1 to 3650"),
+        "the note names the range: {note}"
+    );
 }
 
 #[gpui_kit::test]
 fn the_branch_prefix_saves_on_enter_and_a_bad_one_is_not_saved(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-general");
     click(cx, window, "branch-prefix");
     cx.simulate_input(window, "feat/");
@@ -292,4 +314,39 @@ fn the_branch_prefix_saves_on_enter_and_a_bad_one_is_not_saved(cx: &mut TestAppC
         aria_label(cx, window, "setting-row-branch-prefix-note").as_deref(),
         Some("Not a valid branch start. It must end in / or -, such as feat/ or fix-.")
     );
+}
+
+#[gpui_kit::test]
+fn a_switch_reports_the_keyboard_and_toggles_from_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-general");
+    tab_to(cx, window, "agent-integration");
+    assert_eq!(
+        focused_of(cx, window, "agent-integration"),
+        Some(true),
+        "the tree did not report the switch the keyboard landed on"
+    );
+    // Space toggles it, and the tree says so.
+    cx.simulate_keystrokes(window, "space");
+    cx.run_until_parked();
+    assert_eq!(saved(cx, "agent-integration"), json!(false));
+}
+
+#[gpui_kit::test]
+fn the_notifications_choice_is_one_segmented_control(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-general");
+    assert_eq!(
+        role_of(cx, window, "notify"),
+        Some(gpui_kit::Role::RadioGroup)
+    );
+    assert_eq!(
+        role_of(cx, window, "notify-off"),
+        Some(gpui_kit::Role::RadioButton)
+    );
+    assert_eq!(selected_of(cx, window, "notify-all"), Some(true));
+    click(cx, window, "notify-off");
+    assert_eq!(saved(cx, "notify"), json!("off"));
 }

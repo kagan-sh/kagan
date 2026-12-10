@@ -16,21 +16,9 @@ impl Kagan {
     ) {
         match event {
             Event::Thread(id) => self.select(id.clone(), window, cx),
-            Event::Project(id) => self.show_start(id.clone(), window, cx),
-            // Enter on a project starts the picked program there, as the README says. The program list
-            // may still be loading, so the start then waits for the picker to have a program.
-            Event::Start(id) => {
-                self.show_start(id.clone(), window, cx);
-                // The plugin ask only moves to the picked project; it never starts its thread on Enter.
-                if self.start.has_ask() {
-                    return;
-                }
-                if self.picker.read(cx).command(cx).is_ok() {
-                    self.start(window, cx);
-                } else {
-                    self.start_on_load = Some(id.clone());
-                }
-            }
+            // Enter on a project opens its New thread form, as Space and the row's + do. It starts
+            // nothing: the form is where a program is picked, and the default is a real agent.
+            Event::Project(id) | Event::Start(id) => self.show_start(id.clone(), window, cx),
             Event::ThreadActions(id) => {
                 let Some(thread) = self
                     .record(id, cx)
@@ -75,6 +63,9 @@ impl Kagan {
     }
 
     fn remove_project(&mut self, project: ProjectId, cx: &mut Context<Self>) {
+        // The banner names the last refusal; the next attempt and its question replace it.
+        self.note = None;
+        cx.notify();
         self.run_then(
             Op::Project(ProjectOp::Remove { id: project }),
             cx,

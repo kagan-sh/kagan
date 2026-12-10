@@ -8,7 +8,8 @@ use gpui_kit::{
 use kg_domain::Role;
 
 use super::super::part::MessageMark;
-use super::{Card, ChatView, visible};
+use super::card::Card;
+use super::{ChatView, visible};
 use crate::design::{self, Diamond, SpaceStep, TypeScale as _, fixed, radius, space};
 use crate::theme::mono_width;
 use crate::ui_observe::UiObserveExt as _;
@@ -82,7 +83,7 @@ fn list(
         .id("chat-ledger-list")
         .ui_container()
         .mt(px(gap))
-        .max_h(px(cap))
+        .h(px(cap))
         .overflow_y_scroll()
         .track_scroll(&chat.meridian.scroll)
         .children(rows)

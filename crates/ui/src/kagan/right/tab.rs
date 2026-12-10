@@ -39,11 +39,11 @@ impl Tab {
     pub(in crate::kagan) fn available(&self, kagan: &Kagan, cx: &App) -> bool {
         match self {
             Self::Questions => kagan.pane_count(cx) > 0,
-            Self::Changes | Self::Details => kagan.thread_visible(cx),
-            Self::Browser => kagan.tabs.browser && kagan.thread_visible(cx),
-            Self::Preview => kagan.tabs.preview.is_some() && kagan.thread_visible(cx),
+            Self::Changes | Self::Details => kagan.shows_a_thread(cx),
+            Self::Browser => kagan.tabs.browser && kagan.shows_a_thread(cx),
+            Self::Preview => kagan.tabs.preview.is_some() && kagan.shows_a_thread(cx),
             Self::Terminal(number) => {
-                kagan.tabs.view(*number).is_some() && kagan.thread_visible(cx)
+                kagan.tabs.view(*number).is_some() && kagan.shows_a_thread(cx)
             }
             Self::Plugin(id) => kagan.right.slots.iter().any(|slot| slot.id == *id),
         }
@@ -113,7 +113,15 @@ impl Kagan {
             return Some(Tab::Questions);
         }
         if self.thread_visible(cx) {
-            return Some(Tab::Changes);
+            // A thread with nothing to look at opens on Details: an empty or non-git Changes tab
+            // is a dead end, and only a read with files in it earns the first tab.
+            let nothing_to_show =
+                self.changes.thread == self.shown_thread(cx) && self.changes.files.is_empty();
+            return Some(if nothing_to_show {
+                Tab::Details
+            } else {
+                Tab::Changes
+            });
         }
         self.right
             .slots

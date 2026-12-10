@@ -379,6 +379,12 @@ impl Kagan {
     }
 
     pub(super) fn move_thread(&self, id: &ThreadId, project: ProjectId, cx: &mut Context<Self>) {
+        let from = {
+            let projects = &self.sidebar.read(cx).listing.projects;
+            let suffixes = super::sidebar::parent_suffixes(projects);
+            self.record(id, cx)
+                .map(|thread| super::sidebar::project_name(projects, &suffixes, &thread.project_id))
+        };
         let op = ThreadOp::Move {
             id: id.clone(),
             project_id: project,
@@ -387,10 +393,18 @@ impl Kagan {
         self.run_then(
             Op::Thread(op),
             cx,
-            |this, result, window, cx| match result {
+            move |this, result, window, cx| match result {
                 Ok(_) => {
                     this.note = None;
                     this.refresh(window, cx);
+                    // The move re-files the thread; its folder and its branch stay where it was made.
+                    // The toast is 320 points wide, so it says the one fact the screen cannot.
+                    if let Some(from) = from {
+                        this.show_toast(
+                            Toast::said(format!("Folder and branch stay in {from}.")),
+                            cx,
+                        );
+                    }
                 }
                 Err(error) => this.finish(Err(error), "move the thread", window, cx),
             },
@@ -519,7 +533,7 @@ impl Kagan {
     pub(super) fn archive_now(
         &mut self,
         thread: &Thread,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let id = thread.id.clone();
@@ -527,7 +541,8 @@ impl Kagan {
         let shown_leaves = self
             .shown_thread(cx)
             .is_some_and(|shown| leaving.contains(&shown));
-        let next = shown_leaves
+        let row_leaves = self.sidebar.read(cx).holds_row(&id, window, cx);
+        let next = (shown_leaves || row_leaves)
             .then(|| self.next_thread(&id, &leaving, cx))
             .flatten();
         self.dismiss_thread_menus(cx);
@@ -542,31 +557,41 @@ impl Kagan {
             },
             cx,
         );
-        if shown_leaves {
-            self.run_then(
-                Op::Thread(ThreadOp::Archive { id }),
-                cx,
-                move |this, result, window, cx| {
-                    let archived = result.is_ok();
-                    this.finish(result, "archive the thread", window, cx);
-                    if archived {
-                        if let Some(next) = next {
-                            this.select(next, window, cx);
-                        } else {
-                            this.cancel_build_start();
-                            this.show_work(Shown::Nothing, window, cx);
-                            window.focus(&this.focus, cx);
-                        }
-                    }
-                },
-            );
-        } else {
+        if !shown_leaves && !row_leaves {
             self.run(
                 Op::Thread(ThreadOp::Archive { id }),
                 "archive the thread",
                 cx,
             );
+            return;
         }
+        self.run_then(
+            Op::Thread(ThreadOp::Archive { id }),
+            cx,
+            move |this, result, window, cx| {
+                let archived = result.is_ok();
+                this.finish(result, "archive the thread", window, cx);
+                if !archived {
+                    return;
+                }
+                if shown_leaves {
+                    if let Some(next) = next {
+                        this.select(next, window, cx);
+                    } else {
+                        this.cancel_build_start();
+                        this.show_work(Shown::Nothing, window, cx);
+                        window.focus(&this.focus, cx);
+                    }
+                } else if let Some(next) = next {
+                    let row = format!("{}{next}", super::sidebar::THREAD_ROW);
+                    this.sidebar
+                        .update(cx, |sidebar, cx| sidebar.reveal_row(&row, window, cx));
+                } else {
+                    let focus = this.sidebar.read(cx).focus().clone();
+                    window.focus(&focus, cx);
+                }
+            },
+        );
     }
 
     pub(super) fn undo_archive(

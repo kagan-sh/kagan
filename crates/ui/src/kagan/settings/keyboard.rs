@@ -353,10 +353,17 @@ fn shortcut_row(
     row.keywords = search_words(&shortcut.keys).into();
     row.title_tip = matches!(shortcut.target, KeymapAction::Plugin { .. })
         .then(|| SharedString::from(shortcut.title.clone()));
+    // The row's menu draws only while its keys hold the keyboard or the pointer is on the row, as
+    // decision 415 has it; the fixed slot still reserves its place, so the keys never move.
     row.trailing = (line.reset || line.remove).then(|| {
         div()
-            .when(!held, gpui_kit::Styled::invisible)
-            .group_hover(super::row::KEY_ROW, gpui_kit::Styled::visible)
+            .id(ElementId::Name(
+                format!("shortcut-{}-menu-slot", shortcut.id).into(),
+            ))
+            .flex_shrink_0()
+            .ui_container()
+            .when(!focus.is_focused(window), gpui_kit::Styled::invisible)
+            .group_hover("shortcut-row", gpui_kit::Styled::visible)
             .child(menu_button(&menu))
             .into_any_element()
     });
@@ -452,7 +459,8 @@ pub(super) fn button(
     act: impl Fn(&mut Kagan, &mut Window, &mut Context<Kagan>) + 'static,
 ) -> AnyElement {
     let control_id = format!("shortcut-{id}-{name}");
-    // Holds the button's own focus, so the page reports where the keyboard is.
+    // The button holds the one handle the wrapper reports, so the page knows where the keyboard
+    // is and `reveal_focus` finds the bounds of the control it reached.
     let scope = window
         .use_keyed_state(
             ElementId::Name(format!("{control_id}-focus").into()),
@@ -461,23 +469,22 @@ pub(super) fn button(
         )
         .read(cx)
         .clone();
+    let button = Button::new(ElementId::Name(
+        format!("button-shortcut-{id}-{name}").into(),
+    ))
+    .small()
+    .ghost()
+    .label(label.to_owned())
+    .track_focus(&scope)
+    .on_click(cx.listener(move |this, _, window, cx| act(this, window, cx)));
     div()
         .id(ElementId::Name(control_id.into()))
         .flex_shrink_0()
-        .track_focus(&scope)
-        .ui_observe_as(Facts {
+        .ui_report_as(Facts {
             focus: Some(scope),
             ..Facts::button(label)
         })
-        .child(
-            Button::new(ElementId::Name(
-                format!("button-shortcut-{id}-{name}").into(),
-            ))
-            .small()
-            .ghost()
-            .label(label.to_owned())
-            .on_click(cx.listener(move |this, _, window, cx| act(this, window, cx))),
-        )
+        .child(button)
         .into_any_element()
 }
 

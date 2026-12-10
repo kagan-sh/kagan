@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 
 use super::{aria_label, install_twin};
 use crate::tests::kagan::{
-    NAVIGATOR, click, install_navigator, open_with_plugins_then, present, shows, value_of,
-    wait_until,
+    NAVIGATOR, click, install_navigator, open_settings, open_with_plugins_then, present, shows,
+    value_of, wait_until,
 };
 
 #[gpui_kit::test]
@@ -77,7 +77,7 @@ fn an_index_added_in_settings_finds_a_plugin_and_install_asks_for_approval(
         .display()
         .to_string();
 
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     cx.run_until_parked();
     click(cx, window, "plugin-indexes-toggle");
@@ -176,7 +176,7 @@ pub(in crate::tests) fn keyboard_with_navigator(
     });
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     (window, data)
 }
@@ -184,7 +184,7 @@ pub(in crate::tests) fn keyboard_with_navigator(
 #[gpui_kit::test]
 fn a_bad_index_address_is_named_beside_its_field(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |_| {});
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     cx.run_until_parked();
     click(cx, window, "plugin-indexes-toggle");

@@ -26,7 +26,6 @@ use kg_domain::{
 use super::Kagan;
 use super::screen::{Center, FocusReturn};
 use crate::design::{PageClose, PageHeader, almanac as geometry};
-use crate::kagan::controls::control;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -77,11 +76,21 @@ pub(super) struct Open {
 impl Open {
     /// The controls the page draws right now, in the order the keyboard walks them. A handle whose
     /// control is not drawn is left out, or Tab would land on nothing.
-    fn tab_order(&self, programs: &[String], cx: &gpui_kit::App) -> Vec<FocusHandle> {
+    fn tab_order(
+        &self,
+        programs: &[String],
+        runs_opens: &[FocusHandle],
+        cx: &gpui_kit::App,
+    ) -> Vec<FocusHandle> {
         let edit = &self.edit;
         let program = edit.program().read(cx).value().trim().to_owned();
         let agent = kg_domain::acp_command(&program).is_some();
         let mut order = vec![edit.back_focus()];
+        if self.automation.is_some() {
+            // The header's switch and menu, drawn on this page's title line.
+            order.push(edit.switch_focus());
+            order.push(edit.menu_focus());
+        }
         if edit.editing().is_none() {
             order.push(edit.project_focus());
         }
@@ -106,6 +115,9 @@ impl Open {
         }
         if self.automation.is_some() {
             order.push(edit.runs_focus());
+            if self.runs {
+                order.extend(runs_opens.iter().cloned());
+            }
         }
         if edit.changed(cx) || edit.editing().is_none() {
             order.push(edit.cancel_focus());
@@ -130,6 +142,12 @@ pub(in crate::kagan) struct Page {
     note: Option<SharedString>,
     focus: FocusHandle,
     pub(super) close_focus: FocusHandle,
+    // The header's New automation, so the page's keyboard ring holds it too.
+    pub(super) new_focus: FocusHandle,
+    // The empty state's one action, so an empty page's keyboard ring holds both of its controls.
+    pub(super) empty_focus: FocusHandle,
+    // The `Open` button of each run listed under `All runs`, so the page's ring holds them.
+    pub(super) runs_opens: Vec<FocusHandle>,
     pub(super) scroll: gpui_kit::ScrollHandle,
     load: Option<Task<()>>,
     change: Option<Task<()>>,
@@ -155,6 +173,9 @@ impl Page {
             note: None,
             focus: cx.focus_handle(),
             close_focus: cx.focus_handle().tab_stop(true),
+            new_focus: cx.focus_handle().tab_stop(true),
+            empty_focus: cx.focus_handle().tab_stop(true),
+            runs_opens: Vec::new(),
             scroll: gpui_kit::ScrollHandle::new(),
             load: None,
             change: None,
@@ -187,10 +208,6 @@ impl Page {
 
     pub(super) fn close_focus(&self) -> FocusHandle {
         self.close_focus.clone()
-    }
-
-    pub(super) fn open_state(&self) -> Option<&Open> {
-        self.open.as_ref()
     }
 
     pub(super) fn row_focus(&self, id: &AutomationId) -> Option<&RowFocus> {
@@ -464,14 +481,17 @@ impl Page {
             .subtitle(
                 "A named text, a program, and a time. A due one starts a thread while kagan is open.",
             )
-            .actions(control(
+            .actions(almanac::door(
                 "automation-new",
-                Facts::button("New automation"),
+                "New automation",
+                &self.new_focus,
                 Button::new("button-automation-new")
                     .small()
                     .outline()
                     .label("New automation")
                     .on_click(cx.listener(|this, _, window, cx| this.new_one(window, cx))),
+                Page::new_one,
+                cx,
             ))
             .close(PageClose::action(
                 "automations-close",
@@ -482,7 +502,33 @@ impl Page {
     }
 
     // The scrolling column: the list or the one automation, with the cue that more is below.
-    fn body(&self, window: &Window, cx: &mut Context<Page>) -> AnyElement {
+    fn body(&mut self, window: &mut Window, cx: &mut Context<Page>) -> AnyElement {
+        // The Open button of each listed run is made here, in the frame that draws them, so the
+        // page's ring holds the controls that are on screen.
+        let opened = self
+            .open
+            .as_ref()
+            .filter(|open| open.runs)
+            .and_then(|open| open.automation.as_ref())
+            .map_or_default(|automation| {
+                automation
+                    .runs
+                    .iter()
+                    .rev()
+                    .take(10)
+                    .map(|run| run.thread_id.clone())
+                    .collect::<Vec<_>>()
+            });
+        self.runs_opens = opened
+            .into_iter()
+            .map(|thread| {
+                crate::kagan::tab_stop(
+                    window,
+                    cx,
+                    gpui_kit::ElementId::Name(format!("automation-open-focus-{thread}").into()),
+                )
+            })
+            .collect();
         let content = match &self.open {
             Some(open) => {
                 let project = self

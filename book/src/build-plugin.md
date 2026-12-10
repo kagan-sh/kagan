@@ -2,7 +2,7 @@
 
 A plugin is how you extend the IDE yourself. It is a folder of JavaScript. kagan runs the files as they are. There is no build step.
 
-**New plugin…**, in the header of **Settings → Installed** or the command list, opens the new-thread screen for the Personal project with one ask, **What should the plugin do?** Pick the agent, **Run as**, and the folder, or click another project in the sidebar and the ask follows it with your words kept. **Build plugin** starts a thread whose first message asks the agent to load the `kg-plugin-authoring` skill and follow it. You can also create the folder yourself.
+**New plugin…**, in the header of **Settings → Installed** or the command list, opens the new-thread screen for the Personal project with one ask, **What should the plugin do?** Pick the agent, **Run as**, and the folder, or click another project in the list and the ask follows it with your words kept. **Build plugin** starts a thread whose first message asks the agent to load the `kg-plugin-authoring` skill and follow it. You can also create the folder yourself.
 
 ## Make a starter plugin
 
@@ -33,10 +33,10 @@ kg plugin dev ./hello
 - `instruct`: when `true`, the plugin gets a job each time a program starts, and may append text for that start only.
 - `schedules`: runs a job every so many minutes while kagan is open, for example `[{ "id": "sync", "every": 15 }]`. kagan loads the plugin for each run. A missed run is not made up.
 - `powers`: what it can do. The starter asks for none.
-- `commands`: commands you can bind to a key. `"header": true` with `"when": "thread"` also draws the command on the thread title. `"menu": true` with `"when": "thread"` also lists it in the thread actions menu.
-- `ui.panels`: `"placement": "left"` is a tool below the threads. `"placement": "center"` is a page in the center. `"placement": "right"` is a tab in the right sidebar. A panel names `"view"` (a class the entry exports) or `"web"` (an HTML file in the plugin, such as `ui/index.html`). A web panel draws that file. The page calls `kagan.post` and the script answers with `kagan/panel`. See `examples/plugins/web-panel`.
+- `commands`: commands you can bind to a key. `"header": true` with `"when": "thread"` also draws the command on the page header. `"menu": true` with `"when": "thread"` also lists it in the thread actions menu.
+- `ui.panels`: `"placement": "left"` is a tool below the threads in the list. `"placement": "center"` is a page that replaces the work. `"placement": "right"` is a tab in the panels. A panel names `"view"` (a class the entry exports) or `"web"` (an HTML file in the plugin, such as `ui/index.html`). A web panel draws that file. The page calls `kagan.post` and the script answers with `kagan/panel`. See `examples/plugins/web-panel`.
 - `tools` and `skills`: agent tools and skills. The starter has none.
-- `ui.status`: one plain line in the [activity strip](window.md#activity-strip). See [Status line](#status-line).
+- `ui.status`: one plain line in the [foot of the list](window.md#the-lists-foot). See [Status line](#status-line).
 
 kagan refuses a manifest with an unknown key. `kg plugin check ./hello` reports those errors. [docs/plugin-api.md](https://github.com/kagan-sh/kagan/blob/main/docs/plugin-api.md) lists every key, power, and the JavaScript API.
 
@@ -44,7 +44,7 @@ kagan refuses a manifest with an unknown key. `kg plugin check ./hello` reports 
 
 ## Status line
 
-A plugin can put one short line at the right of the activity strip. In `kagan.json`:
+A plugin can put one short line in the foot of the list. In `kagan.json`:
 
 ```json
 "ui": { "status": { "title": "Usage" } }

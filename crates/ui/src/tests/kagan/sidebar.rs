@@ -3,15 +3,94 @@ use crate::kagan::screen_read;
 
 use gpui_kit::{AppContext as _, TestAppContext};
 use kg_core::Workspace;
-use kg_domain::{InteractionOption, Op, ProgramOp, ProjectId, ProjectOp, ThreadOp};
+use kg_domain::{InteractionOption, Op, ProjectId, ThreadOp};
 
 use crate::kagan::{ArchiveThread, FocusSidebar, TogglePinned, ToggleSidebar};
 
-use super::terminal::shell;
 use super::{
     click, focused_of, label, open, pending, press_key, run_shell, selected_of, show_panels, shows,
     thread_record, wait_until,
 };
+
+// K1: a row that leaves with the keyboard hands it to the next row, so the window is never left
+// with no owner.
+#[gpui_kit::test]
+fn archiving_the_focused_row_hands_the_keyboard_to_the_next_row(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let shown = run_shell(cx);
+    let leaving = run_shell(cx);
+    click(cx, window, &format!("thread-{}", shown.0));
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)).as_ref() == Some(&shown)
+    });
+    crate::tests::sidebar::layout::focus_row(cx, window, &format!("thread-{}", leaving.0));
+    assert_eq!(
+        focused_of(cx, window, &format!("thread-{}", leaving.0)),
+        Some(true)
+    );
+
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &leaving).archived_at.is_some());
+    cx.run_until_parked();
+    // The hand-off runs in the archive's completion, so read the keyboard after that.
+    assert_eq!(
+        focused_of(cx, window, &format!("thread-{}", shown.0)),
+        Some(true),
+        "the next row did not take the keyboard"
+    );
+}
+
+// The same hand-off when the row's own menu leaves with the keyboard: the menu goes, and the next
+// row takes it rather than leaving the window with no owner.
+#[gpui_kit::test]
+fn archiving_from_a_focused_rows_menu_hands_the_keyboard_to_the_next_row(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let shown = run_shell(cx);
+    let leaving = run_shell(cx);
+    click(cx, window, &format!("thread-{}", shown.0));
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)).as_ref() == Some(&shown)
+    });
+    crate::tests::sidebar::layout::focus_row(cx, window, &format!("thread-{}", leaving.0));
+    press_key(cx, window, "shift-f10");
+    assert!(shows(cx, window, "popup-menu"), "Shift+F10 drew no menu");
+    press_key(cx, window, "down");
+    press_key(cx, window, "down");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| thread_record(cx, &leaving).archived_at.is_some());
+    cx.run_until_parked();
+    assert_eq!(
+        focused_of(cx, window, &format!("thread-{}", shown.0)),
+        Some(true),
+        "the next row did not take the keyboard"
+    );
+}
+
+// K11: the Hide list door joins the walk after List options, and Shift+Tab steps back.
+#[gpui_kit::test]
+fn tab_walks_from_list_options_to_the_hide_list_door(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    run_shell(cx);
+    crate::tests::sidebar::layout::focus_row(cx, window, "sidebar-list-options");
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_of(cx, window, "left-sidebar-toggle"),
+        Some(true),
+        "Tab skipped the Hide list door"
+    );
+    press_key(cx, window, "shift-tab");
+    assert_eq!(
+        focused_of(cx, window, "sidebar-list-options"),
+        Some(true),
+        "Shift+Tab stalled"
+    );
+    press_key(cx, window, "tab");
+    press_key(cx, window, "space");
+    assert!(
+        !shows(cx, window, "sidebar-new-thread"),
+        "Space on the door did not hide the list"
+    );
+}
 
 #[gpui_kit::test]
 fn the_restore_shortcut_brings_an_archived_thread_back(cx: &mut TestAppContext) {
@@ -32,33 +111,24 @@ fn the_restore_shortcut_brings_an_archived_thread_back(cx: &mut TestAppContext) 
 fn the_sidebar_selects_a_project_and_opens_a_thread_from_the_keyboard(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
-    // No agent is installed here, so the project's program is the shell, saved by name.
-    for op in [
-        Op::Program(ProgramOp::Save {
-            name: "Shell here".into(),
-            line: shell().into(),
-        }),
-        Op::Project(ProjectOp::SetProgram {
-            id: ProjectId("prj_kagan".into()),
-            program: Some(shell().into()),
-        }),
-    ] {
-        let task = cx.update(|cx| Workspace::dispatch(op, cx));
-        cx.foreground_executor().block_test(task).unwrap();
-    }
-    cx.run_until_parked();
 
     cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     cx.run_until_parked();
     assert_eq!(focused_of(cx, window, "project-prj_kagan"), Some(true));
+    // C23: Enter on a project opens its New thread form and starts nothing.
     cx.simulate_keystrokes(window, "enter");
-    wait_until(cx, |cx| {
-        let records = cx.update(|cx| Workspace::global(cx).read(cx).thread_records(cx));
-        records
-            .iter()
-            .any(|t| t.project_id.0 == "prj_kagan" && t.id != id)
-    });
-    assert_eq!(selected_of(cx, window, "project-prj_kagan"), Some(false));
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|cx| screen_read::start_project(kagan.read(cx))),
+        Some(ProjectId("prj_kagan".into()))
+    );
+    assert!(shows(cx, window, "start-prompt"));
+    let records = cx.update(|cx| Workspace::global(cx).read(cx).thread_records(cx));
+    assert!(
+        records.iter().all(|thread| thread.id == id),
+        "Enter started a thread"
+    );
+    assert_eq!(selected_of(cx, window, "project-prj_kagan"), Some(true));
 
     crate::tests::sidebar::layout::focus_row(cx, window, &format!("thread-{}", id.0));
     press_key(cx, window, "enter");
@@ -112,6 +182,65 @@ fn focus_sidebar_from_hidden_sidebar_selects_the_thread_row(cx: &mut TestAppCont
     });
 }
 
+// C26, checked against the code: the popup's own cursor moves with the arrows, Enter runs the
+// highlighted row, and Enter with nothing highlighted runs nothing.
+#[gpui_kit::test]
+fn the_thread_menu_cursor_moves_with_the_arrows(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("ThreadActions"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "popup-menu"));
+    press_key(cx, window, "enter");
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "popup-menu"),
+        "Enter ran a row no arrow had reached"
+    );
+    assert!(!thread_record(cx, &id).pinned);
+    assert!(thread_record(cx, &id).archived_at.is_none());
+    press_key(cx, window, "down");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| thread_record(cx, &id).pinned);
+}
+
+// Q3-5: Shift+F10 is listed in the shortcut sheet, so the focused thread row answers it with the
+// same menu its `...` opens.
+#[gpui_kit::test]
+fn shift_f10_opens_the_menu_of_the_focused_thread_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    press_key(cx, window, "shift-f10");
+    cx.run_until_parked();
+    assert!(shows(cx, window, "popup-menu"), "Shift+F10 drew no menu");
+    cx.simulate_keystrokes(window, "down enter");
+    wait_until(cx, |cx| thread_record(cx, &id).pinned);
+}
+
+// The list's last rows and then the foot's two doors are one Tab stop each.
+#[gpui_kit::test]
+fn tab_walks_from_archived_to_the_foots_doors(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| shows(cx, window, "archived"));
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    crate::tests::plugin::tab_to(cx, window, "archived");
+    crate::tests::plugin::tab_to(cx, window, "add-project");
+    crate::tests::plugin::tab_to(cx, window, "kagan-door");
+    crate::tests::plugin::tab_to(cx, window, "plugins-door");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "plugins-shelf"));
+    press_key(cx, window, "escape");
+    assert_eq!(focused_of(cx, window, "plugins-door"), Some(true));
+}
+
 #[gpui_kit::test]
 fn space_on_the_project_selects_it_and_opens_nothing(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
@@ -149,6 +278,7 @@ fn an_archived_thread_that_stays_open_says_it_is_archived_not_an_error(cx: &mut 
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     show_panels(cx, window);
+    click(cx, window, "changes-header");
     wait_until(cx, |cx| shows(cx, window, "changes-not-git"));
     let archive = cx.update(|cx| {
         Workspace::dispatch(
@@ -184,7 +314,7 @@ fn the_section_key_walks_the_sidebar_the_terminal_and_the_panels(cx: &mut TestAp
     assert!(terminal(cx), "the second press reaches the terminal");
     cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     cx.run_until_parked();
-    assert_eq!(focused_of(cx, window, "changes-header"), Some(true));
+    assert_eq!(focused_of(cx, window, "details-header"), Some(true));
     cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     cx.run_until_parked();
     assert_eq!(focused_of(cx, window, &row), Some(true));
@@ -202,7 +332,7 @@ fn hiding_the_panels_while_a_header_has_the_keyboard_gives_it_back_to_the_termin
         cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     }
     cx.run_until_parked();
-    assert_eq!(focused_of(cx, window, "changes-header"), Some(true));
+    assert_eq!(focused_of(cx, window, "details-header"), Some(true));
     cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
     cx.run_until_parked();
     assert!(!cx.update(|cx| kagan.read(cx).right_open()));

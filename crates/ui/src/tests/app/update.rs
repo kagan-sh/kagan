@@ -7,7 +7,7 @@ use kg_domain::{Op, OpError, OpResult, UI_PERSON_ONLY, UiOp, UpdateState};
 use serde_json::json;
 
 use crate::tests::kagan::{
-    click, label, open, present, press, release, shows, value_of, wait_until,
+    click, label, open, open_settings, present, press, release, shows, value_of, wait_until,
 };
 
 fn bundle(dir: &Path) -> PathBuf {
@@ -139,7 +139,7 @@ fn kg_ui_cannot_install_an_update(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn settings_shows_the_version_and_the_automatic_check_starts_off(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-updates");
     assert!(present(cx, window, "setting-row-update-version"));
     assert_eq!(
@@ -230,7 +230,7 @@ fn rect(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> (f32, f
 #[gpui_kit::test]
 fn an_update_does_not_add_a_banner_to_the_page_or_move_it(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     cx.run_until_parked();
     let close = rect(cx, window, "settings-close");
     let title = rect(cx, window, "settings-title");

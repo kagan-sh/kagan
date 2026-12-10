@@ -10,8 +10,8 @@ use kg_domain::{OpResult, WindowOp};
 use crate::kagan::ActivityPart;
 use crate::kagan::screen_read;
 use crate::tests::kagan::{
-    click, focused_of, label, open, open_with_plugins_then, role_of, run_shell, shown, shows,
-    value_of, wait_until,
+    click, focused_of, label, open, open_settings, open_with_plugins_then, role_of, run_shell,
+    shown, shows, value_of, wait_until,
 };
 #[cfg(unix)]
 use crate::tests::kagan::{thread_record, wait_for_output};
@@ -202,14 +202,9 @@ fn busy_program() -> String {
     "/bin/sh -c \"printf '\\033]0;\\342\\240\\213 working\\007'; sleep 30\"".into()
 }
 
-// The door is the working count, so a test that opens the log needs one agent working.
+// The quiet line is the log's door at rest, so a test opens the log without a busy program.
 #[cfg(unix)]
 fn open_log(cx: &mut TestAppContext, window: AnyWindowHandle) {
-    if !shows(cx, window, "activity-toggle") {
-        let id = run_program(cx, &busy_program());
-        click(cx, window, &format!("thread-{}", id.0));
-    }
-    wait_until(cx, |cx| shows(cx, window, "activity-toggle"));
     cx.dispatch_action(window, crate::kagan::ToggleActivityLog);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "activity-log"));
@@ -264,14 +259,28 @@ fn terminal_focused(
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn the_foot_is_quiet_until_an_agent_works(cx: &mut TestAppContext) {
+fn the_foot_keeps_one_quiet_line_until_an_agent_works(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    assert!(!shows(cx, window, "activity-strip"));
-    assert!(!shows(cx, window, "activity-toggle"));
-    assert!(!shows(cx, window, "activity-summary"));
+    // Decision 412: with nothing running the foot keeps its one line, so the log has an anchor.
+    assert!(shows(cx, window, "activity-strip"));
+    assert!(shows(cx, window, "activity-toggle"));
+    let (_, _, _, height) = bounds_of(cx, window, "activity-toggle");
+    assert!(height > 0., "the quiet line takes no height");
+    assert!(shows(cx, window, "activity-summary"));
+    assert_eq!(
+        value_of(cx, window, "activity-summary").as_deref(),
+        Some("Quiet"),
+        "the line at rest does not say Quiet"
+    );
     assert!(!shows(cx, window, "activity-log"));
     assert!(!shows(cx, window, "activity-needs"));
     assert!(!shows(cx, window, "activity-update"));
+
+    // The reported control is the door itself, not a wider box around its word.
+    click(cx, window, "activity-toggle");
+    wait_until(cx, |cx| shows(cx, window, "activity-log"));
+    crate::tests::kagan::press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "activity-log"));
 
     let id = run_program(cx, &busy_program());
     click(cx, window, &format!("thread-{}", id.0));
@@ -742,7 +751,7 @@ fn the_plugin_status_preference_hides_and_shows_every_item(cx: &mut TestAppConte
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_status);
     wait_until(cx, |cx| shows(cx, window, STATUS_ITEM));
 
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     click(cx, window, "plugin-status");
     wait_until(cx, |cx| {
@@ -752,7 +761,7 @@ fn the_plugin_status_preference_hides_and_shows_every_item(cx: &mut TestAppConte
     cx.run_until_parked();
     assert!(!shows(cx, window, STATUS_ITEM));
 
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     click(cx, window, "plugin-status");
     wait_until(cx, |cx| {
@@ -944,7 +953,7 @@ fn the_activity_log_op_shows_and_hides_the_log(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_key_opens_the_log_with_nothing_running(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    assert!(!shows(cx, window, "activity-strip"));
+    assert!(shows(cx, window, "activity-strip"));
     let before = crate::tests::kagan::focused_name(cx, window);
 
     crate::tests::kagan::press_key(cx, window, "secondary-shift-y");
@@ -960,8 +969,8 @@ fn the_key_opens_the_log_with_nothing_running(cx: &mut TestAppContext) {
     crate::tests::kagan::press_key(cx, window, "escape");
     wait_until(cx, |cx| !shows(cx, window, "activity-log"));
     assert!(
-        !shows(cx, window, "activity-strip"),
-        "the quiet foot outlived its log"
+        shows(cx, window, "activity-strip"),
+        "the quiet line outlived its log"
     );
     assert_eq!(crate::tests::kagan::focused_name(cx, window), before);
 
@@ -987,7 +996,9 @@ fn the_log_stays_open_when_the_count_falls_to_zero(cx: &mut TestAppContext) {
     let stopped =
         cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Stop { id: busy.clone() }), cx));
     cx.foreground_executor().block_test(stopped).unwrap();
-    wait_until(cx, |cx| value_of(cx, window, "activity-summary").is_none());
+    wait_until(cx, |cx| {
+        value_of(cx, window, "activity-summary").as_deref() == Some("Quiet")
+    });
     assert!(
         shows(cx, window, "activity-log"),
         "the log closed under the person when the count fell to 0"

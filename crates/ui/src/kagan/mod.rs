@@ -29,6 +29,7 @@ mod needs;
 mod notify;
 mod overlays;
 pub(crate) mod picker;
+mod place;
 mod plugin_actions;
 mod preview;
 mod question;
@@ -89,8 +90,8 @@ use chat::ChatView;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::{
-    AnyWindowHandle, App, ElementId, Entity, FocusHandle, SharedString, Subscription, Task, Window,
-    actions,
+    AnyWindowHandle, App, ElementId, Entity, FocusHandle, ScrollHandle, SharedString, Subscription,
+    Task, Window, actions,
 };
 
 use kg_domain::{PendingInteractionId, ProjectId, Thread, ThreadId};
@@ -145,6 +146,9 @@ actions!(
         UseChatLink,
         RetryBranches,
         RetryPrograms,
+        ToggleStartFold,
+        StartNextField,
+        StartPreviousField,
         SelectCard,
         ToggleCustomCommand,
         CloseCustomCommand,
@@ -202,6 +206,8 @@ pub(crate) struct Kagan {
     header_group: FocusHandle,
     surface_close_focus: FocusHandle,
     archive_close_focus: FocusHandle,
+    // The note's Delete archived… is the page's one other button, and part of its ring.
+    archive_delete_focus: FocusHandle,
     slots: surface::SlotState,
     typing: bool,
     quiet: Task<()>,
@@ -229,6 +235,10 @@ pub(crate) struct Kagan {
     open_thread: Option<Thread>,
     retired_load: Task<()>,
     archive_query: Entity<InputState>,
+    // The rows the page drew last, so Tab walks the ring of controls that are on screen.
+    archive_rows: Vec<FocusHandle>,
+    // The list's scroll, so a row Tab lands on below the fold is brought into view.
+    archive_scroll: ScrollHandle,
     // The first frame with archived rows moves the keyboard from Close into the search.
     archive_focus: bool,
     archive_was_empty: bool,

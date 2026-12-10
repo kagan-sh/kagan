@@ -177,12 +177,14 @@ fn opening_the_same_surface_again_keeps_its_view(cx: &mut TestAppContext) {
 fn enter_and_space_open_a_plugin_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
-    let tool = format!("surface-item-{ALPHA}-tool");
-    tab_to(cx, window, &tool);
+    tab_to(cx, window, "plugins-door");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "plugins-shelf"));
     press_key(cx, window, "enter");
     wait_until(cx, |cx| shows(cx, window, "alpha-tool"));
     close_surface(cx, ALPHA, "tool").unwrap();
-    tab_to(cx, window, &tool);
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "plugins-shelf"));
     press_key(cx, window, "space");
     wait_until(cx, |cx| shows(cx, window, "alpha-tool"));
     close_surface(cx, ALPHA, "tool").unwrap();

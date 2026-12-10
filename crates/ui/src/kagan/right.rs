@@ -31,7 +31,6 @@ pub(super) struct Sidebar {
         gpui_kit::Entity<gpui_kit::component::menu::PopupMenu>,
         gpui_kit::Subscription,
     )>,
-    pub(super) close_focus: gpui_kit::FocusHandle,
     pub(super) scroll: gpui_kit::ScrollHandle,
     pub(super) fill: Fill,
     pub(super) panels: Vec<super::surface::Declared>,
@@ -75,7 +74,6 @@ impl Sidebar {
             thread: None,
             parked: BTreeMap::new(),
             menu: None,
-            close_focus: cx.focus_handle().tab_stop(true),
             scroll: gpui_kit::ScrollHandle::default(),
             fill: Fill::Column,
             panels: Vec::new(),
@@ -106,10 +104,23 @@ pub(super) struct ToggleDetails {
 
 actions!(right, [ActivatePanelHeader]);
 
+/// The panels door's own keys, wherever it is drawn: the header's last control or the drawer row's.
+pub(in crate::kagan) const DOOR_CONTEXT: &str = "PanelsDoor";
+
 pub(crate) fn bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("enter", ActivatePanelHeader, Some("PanelHeader")),
         KeyBinding::new("space", ActivatePanelHeader, Some("PanelHeader")),
+        KeyBinding::new(
+            "enter",
+            crate::kagan::ToggleRightSidebar,
+            Some(DOOR_CONTEXT),
+        ),
+        KeyBinding::new(
+            "space",
+            crate::kagan::ToggleRightSidebar,
+            Some(DOOR_CONTEXT),
+        ),
     ]
 }
 

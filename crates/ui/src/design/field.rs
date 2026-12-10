@@ -2,7 +2,7 @@
 //! border of its own, so the frame owns the rest and the focus ring and never doubles it.
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -229,7 +229,11 @@ fn clear_control(
                 .text_color(muted),
         )
         .on_click(move |_, window, cx| {
-            state.update(cx, |state, cx| state.set_value("", window, cx));
+            // `set_value` writes silently, and the list behind the field redraws on the change.
+            state.update(cx, |state, cx| {
+                state.set_value("", window, cx);
+                cx.emit(InputEvent::Change);
+            });
             window.focus(&focus, cx);
         })
         .into_any_element()

@@ -18,9 +18,9 @@ use kg_domain::{
 
 use super::{
     bounds_of, chord, click, click_through_driver, disabled, drag_to, filled_with, focused_name,
-    focused_of, git, hint_of, hover_to, label, open, open_then, painted, pending, press, press_key,
-    release, ringed_box, ringed_with, row_top, run_shell, selected_of, set_preference, show_panels,
-    shown, shows, shows_within, thread_record, value_of, wait_until,
+    focused_of, git, hint_of, hover_to, label, open, open_then, painted, pending, point_at, press,
+    press_key, release, ringed_box, ringed_with, row_top, run_shell, selected_of, set_preference,
+    show_panels, shown, shows, shows_within, thread_record, value_of, visible_of, wait_until,
 };
 use crate::tests::sidebar::layout::span;
 
@@ -464,31 +464,47 @@ fn the_composer_keeps_attach_until_the_box_is_reached(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_page_header_keeps_its_actions_until_the_keyboard_reaches_them(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat(cx);
-    assert_eq!(
-        value_of(cx, window, "header-actions").as_deref(),
-        Some("hidden"),
-        "the header draws its actions before the keyboard reaches it"
-    );
-    assert!(
-        !shows(cx, window, "header-actions"),
-        "the header paints its actions before the keyboard reaches it"
-    );
-    for _ in 0..80 {
-        if focused_of(cx, window, "thread-actions-trigger") == Some(true) {
-            break;
-        }
-        press_key(cx, window, "tab");
-    }
-    assert_eq!(
-        focused_of(cx, window, "thread-actions-trigger"),
-        Some(true),
-        "Tab never reached the header's menu"
-    );
+fn the_page_header_shows_its_controls_at_rest(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    // The pointer stayed on the row: the header still names its doors, so a person who never
+    // reaches for the top right knows it is there.
     assert!(
         shows(cx, window, "header-actions"),
-        "the header's actions do not come with its focus"
+        "the header paints its actions at rest"
+    );
+    for control in ["stop", "thread-actions-trigger", "right-sidebar-toggle"] {
+        assert_eq!(
+            visible_of(cx, window, control),
+            Some(true),
+            "{control} waits for the pointer"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn pointing_at_the_header_moves_none_of_its_controls(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let place = |cx: &mut TestAppContext, window| {
+        ["stop", "thread-actions-trigger", "right-sidebar-toggle"].map(|control| {
+            let bounds = bounds_of(cx, window, control);
+            (
+                bounds.origin.x.as_f32(),
+                bounds.origin.y.as_f32(),
+                bounds.size.width.as_f32(),
+                bounds.size.height.as_f32(),
+            )
+        })
+    };
+    let before = place(cx, window);
+    point_at(cx, window, "page-header");
+    assert_eq!(
+        place(cx, window),
+        before,
+        "the pointer entering the header moved one of its controls"
     );
 }
 
@@ -505,10 +521,6 @@ fn f6_lands_on_the_page_header_in_a_terminal_thread(cx: &mut TestAppContext) {
         focused_of(cx, window, "stop"),
         Some(true),
         "F6 from the terminal did not land on the header's Stop"
-    );
-    assert!(
-        shows(cx, window, "header-actions"),
-        "the header's actions did not come with its focus"
     );
 }
 
@@ -612,6 +624,70 @@ fn two_open_rows_keep_their_own_bodies(cx: &mut TestAppContext) {
     click(cx, window, "chat-work-2");
     wait_until(cx, |cx| shows(cx, window, "chat-terminal-2"));
     assert!(shows(cx, window, "chat-terminal-1"), "the first body stays");
+}
+
+// A light theme's terminal ground is the page's own fill, so a chat's command-output block takes
+// the page's hairline and still reads as one block; a dark theme's own fill needs no edge.
+#[gpui_kit::test]
+fn a_light_chat_output_block_keeps_the_page_hairline(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::Completed,
+            "Ran command",
+            Some(serde_json::json!({"command": "ls"})),
+            Some("line one\nline two"),
+        )],
+    );
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Theme(kg_domain::ThemeOp::Set {
+                theme: "night".into(),
+                mode: kg_domain::Appearance::Light,
+            }),
+            cx,
+        )
+        .detach();
+    });
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    let line = cx.update(|cx| cx.theme().border);
+    wait_until(cx, |cx| ringed_with(cx, window, "chat-terminal-1", line));
+}
+
+// A chat's command-output block selects in the terminal's own foreground wash, not the accent.
+#[gpui_kit::test]
+fn a_chat_output_block_selects_in_the_terminal_wash(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::Completed,
+            "Ran command",
+            Some(serde_json::json!({"command": "ls"})),
+            Some("line one\nline two"),
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    let wash = cx.update(|cx| crate::theme::terminal_selection(cx));
+    let block = bounds_of(cx, window, "chat-terminal-1");
+    let (start, end) = (
+        point(block.origin.x + px(12.), block.origin.y + px(8.)),
+        point(block.right() - px(12.), block.bottom() - px(6.)),
+    );
+    press(cx, window, start, 1, Modifiers::default());
+    drag_to(cx, window, end);
+    assert!(
+        filled_with(cx, window, "chat-terminal-1", wash),
+        "the block did not select in the terminal's own wash"
+    );
+    release(cx, window, end, 1, Modifiers::default());
 }
 
 #[gpui_kit::test]
@@ -1587,12 +1663,11 @@ fn releasing_a_drag_over_the_draft_copies_it_and_says_so(cx: &mut TestAppContext
     drag_over_draft(cx, window);
 
     wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
-    assert!(shows(cx, window, "chat-copied"));
     assert_eq!(
-        value_of(cx, window, "chat-copied").as_deref(),
-        Some("Copied")
+        label(cx, window, "toast-message"),
+        "Copied",
+        "the copy says its one word where every other confirmation goes"
     );
-    assert!(!shows(cx, window, "toast"), "the row says it, not a toast");
     assert_eq!(
         value_of(cx, window, "chat-prompt").as_deref(),
         Some("copy me"),
@@ -1629,10 +1704,7 @@ fn the_copy_on_select_switch_off_leaves_the_clipboard_alone(cx: &mut TestAppCont
         Some("before"),
         "the switch is off"
     );
-    assert!(
-        !shows(cx, window, "toast") && !shows(cx, window, "chat-copied"),
-        "nothing was copied to say"
-    );
+    assert!(!shows(cx, window, "toast"), "nothing was copied to say");
 
     // The same drag copies once the switch is back on, so the gate, not the drag, kept it quiet.
     set_preference(
@@ -1698,11 +1770,7 @@ fn a_drag_across_the_transcript_copies_its_words_in_reading_order(cx: &mut TestA
         Some("line one\nline two\nUse cargo t here"),
         "the output then the message, as the transcript reads"
     );
-    assert!(shows(cx, window, "chat-copied"));
-    assert_eq!(
-        value_of(cx, window, "chat-copied").as_deref(),
-        Some("Copied")
-    );
+    assert_eq!(label(cx, window, "toast-message"), "Copied");
     assert!(
         !cx.update_window(window, |_, window, cx| TextSelection::has_selection(
             window, cx
@@ -1731,12 +1799,7 @@ fn a_keyboard_copy_of_the_draft_says_the_word(cx: &mut TestAppContext) {
     cx.dispatch_action(window, gpui_kit::component::input::Copy);
 
     wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
-    assert!(shows(cx, window, "chat-copied"));
-    assert_eq!(
-        value_of(cx, window, "chat-copied").as_deref(),
-        Some("Copied")
-    );
-    assert!(!shows(cx, window, "toast"), "the row says it, not a toast");
+    assert_eq!(label(cx, window, "toast-message"), "Copied");
 
     // The copy took the highlight: the next keystroke appends at the end of the selection rather
     // than replacing the words it already took.
@@ -1820,7 +1883,7 @@ fn pressing_send_copies_no_part_of_the_draft(cx: &mut TestAppContext) {
         Some("before"),
         "Send is not a selection"
     );
-    assert!(!shows(cx, window, "chat-copied"), "and says nothing");
+    assert!(!shows(cx, window, "toast"), "and says nothing");
 }
 
 // Cmd+C repeats a copy the release already made: the chat says the word by its box, not a toast.
@@ -1864,12 +1927,7 @@ fn a_keyboard_copy_of_the_transcripts_words_says_the_word(cx: &mut TestAppContex
     wait_until(cx, |cx| {
         clipboard(cx).is_some_and(|text| text.contains("line two"))
     });
-    assert!(shows(cx, window, "chat-copied"));
-    assert_eq!(
-        value_of(cx, window, "chat-copied").as_deref(),
-        Some("Copied")
-    );
-    assert!(!shows(cx, window, "toast"), "the row says it, not a toast");
+    assert_eq!(label(cx, window, "toast-message"), "Copied");
     assert!(
         !cx.update_window(window, |_, window, cx| TextSelection::has_selection(
             window, cx
@@ -2002,7 +2060,7 @@ fn a_draft_drag_released_over_the_list_copies_it(cx: &mut TestAppContext) {
     release(cx, window, end, 1, Modifiers::default());
 
     wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
-    assert!(shows(cx, window, "chat-copied"));
+    assert_eq!(label(cx, window, "toast-message"), "Copied");
 }
 
 #[gpui_kit::test]
@@ -2040,10 +2098,6 @@ fn the_transcript_copies_nothing_while_the_switch_is_off(cx: &mut TestAppContext
         "the switch is off"
     );
     assert!(!shows(cx, window, "toast"), "nothing was copied to say");
-    assert!(
-        !shows(cx, window, "chat-copied"),
-        "nothing was copied to say"
-    );
 }
 
 // From a tool's first output line down past the message that follows it, in one held press: the
@@ -2779,6 +2833,308 @@ fn pointer_leaving_closes_a_hover_opened_ledger(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !shows(cx, window, "chat-ledger"));
 }
 
+// A hover-opened ledger waits for the pointer to arrive, so a path off both the rail and the card
+// for a few frames does not take the card away under the hand.
+#[gpui_kit::test]
+fn a_hover_opened_ledger_closes_after_the_linger(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
+    hover_meridian(cx, window);
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    let message = bounds_of(cx, window, "chat-message-49");
+    hover_to(cx, window, message.center());
+    assert!(
+        shows(cx, window, "chat-ledger"),
+        "the card closed on the first move off the rail"
+    );
+    cx.executor().advance_clock(Duration::from_millis(400));
+    cx.run_until_parked();
+    wait_until(cx, |cx| !shows(cx, window, "chat-ledger"));
+}
+
+// The pointer leaves a low tick for the far corner of the card: the card must survive the walk.
+#[gpui_kit::test]
+fn the_pointer_reaches_a_hover_opened_ledger_from_a_low_tick(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
+    let transcript = bounds_of(cx, window, "chat-transcript");
+    let from = gpui_kit::point(
+        transcript.right() - gpui_kit::px(30.),
+        transcript.bottom() - gpui_kit::px(50.),
+    );
+    hover_to(cx, window, from);
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    let card = bounds_of(cx, window, "chat-ledger");
+    let to = gpui_kit::point(
+        card.left() + gpui_kit::px(6.),
+        card.top() + gpui_kit::px(6.),
+    );
+    for step in [1_u8, 2, 3, 4, 5, 6, 7, 8] {
+        let share = f32::from(step) / 8.;
+        hover_to(
+            cx,
+            window,
+            gpui_kit::point(
+                from.x + (to.x - from.x) * share,
+                from.y + (to.y - from.y) * share,
+            ),
+        );
+        assert!(
+            shows(cx, window, "chat-ledger"),
+            "the card closed {step} steps out from the rail"
+        );
+    }
+}
+
+// The card stands on the point the person aimed at, and never leaves the transcript.
+#[gpui_kit::test]
+fn the_ledger_opens_at_the_point_that_was_hovered(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
+    let transcript = bounds_of(cx, window, "chat-transcript");
+    let inset = gpui_kit::px(8.);
+    let x = transcript.right() - gpui_kit::px(30.);
+    hover_to(
+        cx,
+        window,
+        gpui_kit::point(x, transcript.top() + gpui_kit::px(10.)),
+    );
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    let high = bounds_of(cx, window, "chat-ledger");
+    assert!(
+        (high.top() - transcript.top() - inset).abs() < gpui_kit::px(1.),
+        "a point at the top put the card at {}, not {}",
+        high.top(),
+        transcript.top() + inset
+    );
+    // A low point centres the card on itself, and the bottom inset clamps it inside the chat.
+    hover_to(
+        cx,
+        window,
+        gpui_kit::point(x, transcript.bottom() - gpui_kit::px(50.)),
+    );
+    wait_until(cx, |cx| {
+        let card = bounds_of(cx, window, "chat-ledger");
+        (card.bottom() - (transcript.bottom() - inset)).abs() < gpui_kit::px(1.)
+    });
+    let low = bounds_of(cx, window, "chat-ledger");
+    assert!(
+        low.top() > transcript.top() + gpui_kit::px(100.),
+        "the card stayed at the top: {low:?}"
+    );
+}
+
+// Keyboard opening places the card at the message in view's own place on the line.
+#[gpui_kit::test]
+fn tab_to_the_meridian_opens_the_ledger_at_the_message_in_view(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian-in-view"));
+    let at_tail = row_top(cx, window, "chat-meridian-in-view");
+    scroll_transcript(cx, window, 1200.);
+    wait_until(cx, |cx| {
+        (row_top(cx, window, "chat-meridian-in-view") - at_tail).abs() > 1.
+    });
+    cx.update_window(window, |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+    click(cx, window, "chat-prompt");
+    wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
+    press_key(cx, window, "shift-tab");
+    wait_until(cx, |cx| focused_of(cx, window, "chat-jump") == Some(true));
+    press_key(cx, window, "shift-tab");
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    let transcript = bounds_of(cx, window, "chat-transcript");
+    let inset = gpui_kit::px(8.);
+    let bar = gpui_kit::px(row_top(cx, window, "chat-meridian-in-view"));
+    let card = bounds_of(cx, window, "chat-ledger");
+    let want = (bar - card.size.height / 2.).clamp(
+        transcript.top() + inset,
+        transcript.bottom() - inset - card.size.height,
+    );
+    assert!(
+        (card.top() - want).abs() < gpui_kit::px(2.),
+        "the keys opened the card at {}, not at the message in view's {want}",
+        card.top()
+    );
+}
+
+// Crossing from the rail into the card through the reserved gap moves no pixel of the card.
+#[gpui_kit::test]
+fn crossing_from_the_rail_to_the_card_moves_nothing(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
+    let transcript = bounds_of(cx, window, "chat-transcript");
+    let from = gpui_kit::point(
+        transcript.right() - gpui_kit::px(30.),
+        transcript.bottom() - gpui_kit::px(50.),
+    );
+    hover_to(cx, window, from);
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    let card = bounds_of(cx, window, "chat-ledger");
+    // Cross to the card itself, then into the gap beside it: the card keeps every pixel.
+    let to = card.center();
+    for step in [1_u8, 2, 3, 4, 5, 6, 7, 8] {
+        let share = f32::from(step) / 8.;
+        hover_to(
+            cx,
+            window,
+            gpui_kit::point(
+                from.x + (to.x - from.x) * share,
+                from.y + (to.y - from.y) * share,
+            ),
+        );
+        assert!(
+            shows(cx, window, "chat-ledger"),
+            "the card closed {step} steps out from the rail"
+        );
+        assert_eq!(
+            bounds_of(cx, window, "chat-ledger"),
+            card,
+            "the card moved {step} steps out from the rail"
+        );
+    }
+    let gap = gpui_kit::point(card.right() + gpui_kit::px(4.), card.center().y);
+    hover_to(cx, window, gap);
+    assert_eq!(
+        bounds_of(cx, window, "chat-ledger"),
+        card,
+        "the card moved as the pointer crossed the gap"
+    );
+    hover_to(cx, window, card.center());
+    assert_eq!(
+        bounds_of(cx, window, "chat-ledger"),
+        card,
+        "the card moved back under the pointer"
+    );
+}
+
+// A click on the rail opens the card at that place and pins it past the pointer leaving.
+#[gpui_kit::test]
+fn a_click_on_the_rail_pins_the_ledger_open(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-41"));
+    // 6 points into the tick's own 8-point band, the way a person aims at the mark.
+    let band = bounds_of(cx, window, "chat-meridian-tick-band-41");
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::click_at(
+            window,
+            gpui_kit::point(band.center().x, band.origin.y + gpui_kit::px(6.)),
+            cx,
+        );
+    })
+    .unwrap();
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    let transcript = bounds_of(cx, window, "chat-transcript");
+    let card = bounds_of(cx, window, "chat-ledger");
+    assert!(
+        card.top() > transcript.top() + gpui_kit::px(60.),
+        "the card opened at the top, not at the clicked tick: {card:?}"
+    );
+    let message = bounds_of(cx, window, "chat-message-49");
+    hover_to(cx, window, message.center());
+    cx.executor().advance_clock(Duration::from_millis(600));
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "chat-ledger"),
+        "the pinned card closed when the pointer left"
+    );
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "chat-ledger"));
+}
+
+// Typing narrows the list inside a card that keeps the room it opened with, so the field under
+// the person's hand never moves.
+#[gpui_kit::test]
+fn typing_never_moves_the_ledger_field_or_its_card(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
+    click(cx, window, "chat-meridian");
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "chat-ledger-search") == Some(true)
+    });
+    let field = bounds_of(cx, window, "chat-ledger-search");
+    let card = bounds_of(cx, window, "chat-ledger");
+    cx.simulate_keystrokes(window, "24");
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger-row-49"));
+    assert!(
+        !shows(cx, window, "chat-ledger-row-1"),
+        "the query narrowed the list"
+    );
+    assert_eq!(
+        bounds_of(cx, window, "chat-ledger-search"),
+        field,
+        "the field moved under the person's hand"
+    );
+    assert_eq!(
+        bounds_of(cx, window, "chat-ledger"),
+        card,
+        "the card moved as the query narrowed its list"
+    );
+}
+
+// A press pins the card at that point, and a later move along the rail leaves it there.
+#[gpui_kit::test]
+fn a_pinned_ledger_stays_where_it_was_pinned(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-band-3"));
+    let pressed = bounds_of(cx, window, "chat-meridian-tick-band-3");
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::click_at(window, pressed.center(), cx);
+    })
+    .unwrap();
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    let pinned = bounds_of(cx, window, "chat-ledger");
+    let far = bounds_of(cx, window, "chat-meridian-tick-band-41");
+    hover_to(cx, window, far.center());
+    cx.executor().advance_clock(Duration::from_millis(600));
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "chat-ledger"),
+        "the pinned card closed when the pointer left it"
+    );
+    assert_eq!(
+        bounds_of(cx, window, "chat-ledger"),
+        pinned,
+        "the pinned card followed the rail"
+    );
+}
+
+// A press outside the rail and the card closes a pinned ledger, even below the transcript at the
+// rail's own x, where a band test without the line's y range would keep it open.
+#[gpui_kit::test]
+fn a_press_in_the_composer_closes_a_pinned_ledger(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-band-41"));
+    let band = bounds_of(cx, window, "chat-meridian-tick-band-41");
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::click_at(window, band.center(), cx);
+    })
+    .unwrap();
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    let rail = bounds_of(cx, window, "chat-meridian");
+    let prompt = bounds_of(cx, window, "chat-prompt");
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::click_at(
+            window,
+            gpui_kit::point(rail.center().x, prompt.center().y),
+            cx,
+        );
+    })
+    .unwrap();
+    wait_until(cx, |cx| !shows(cx, window, "chat-ledger"));
+}
+
 #[gpui_kit::test]
 fn opt_arrows_step_between_prompts_without_the_ledger(cx: &mut TestAppContext) {
     let (kagan, window, _data) = show_chat_with(cx, turns(25));
@@ -2857,6 +3213,53 @@ fn scroll_back_to(
     panic!(
         "the pages above did not join: {rows} rows wanted, {} here",
         chat_rows(cx, kagan)
+    );
+}
+
+// A transcript longer than its panel cuts the row at its top, which then fades instead of ending
+// on a floating border, and away from the live end a named control a click and a screen reader
+// reach is the one way back.
+#[gpui_kit::test]
+fn a_scrolled_transcript_names_its_way_back_and_fades_its_top(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(40));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-80"));
+    assert!(
+        shows(cx, window, "chat-top-fade"),
+        "at the tail the top still cuts a row"
+    );
+    assert!(
+        !shows(cx, window, "chat-jump"),
+        "at the live end there is nowhere to go"
+    );
+
+    scroll_transcript(cx, window, 400.);
+    wait_until(cx, |cx| shows(cx, window, "chat-jump"));
+    assert_eq!(label(cx, window, "chat-jump"), "Jump to latest");
+    assert_eq!(
+        focused_of(cx, window, "chat-jump"),
+        Some(false),
+        "the way back is a Tab stop, not only a drawn circle"
+    );
+
+    click(cx, window, "chat-jump");
+    wait_until(cx, |cx| !shows(cx, window, "chat-jump"));
+}
+
+// The top fade dissolves the cut row's words only: it ends where the kit's scroll bar lane begins,
+// so the bar's head keeps its colour while the person scrolls back.
+#[gpui_kit::test]
+fn the_transcripts_top_fade_ends_before_the_scroll_bar(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(40));
+    wait_until(cx, |cx| shows(cx, window, "chat-top-fade"));
+
+    let fade = bounds_of(cx, window, "chat-top-fade");
+    let transcript = bounds_of(cx, window, "chat-transcript");
+    let lane = gpui_kit::component::scroll::Scrollbar::width();
+    assert!(
+        fade.right() <= transcript.right() - lane,
+        "the fade ends at {:?}, inside the bar's {lane:?} lane at {:?}",
+        fade.right(),
+        transcript.right()
     );
 }
 
@@ -2964,34 +3367,27 @@ fn a_chat_shown_again_keeps_its_fold(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_tick_brings_its_message_into_view_and_is_the_turn_in_view(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-49"));
+fn a_ledger_row_brings_its_message_into_view_and_is_the_turn_in_view(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = show_chat_with(cx, turns(25));
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-43"));
     assert!(
         !shows(cx, window, "chat-message-1"),
         "the first message is far above the tail"
     );
-    click(cx, window, "chat-meridian-tick-1");
+    click(cx, window, "chat-meridian");
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "chat-ledger-search") == Some(true)
+    });
+    cx.simulate_keystrokes(window, "question");
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger-row-1"));
+    press_key(cx, window, "enter");
     wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
     assert_eq!(selected_of(cx, window, "chat-meridian-tick-1"), Some(true));
     assert_ne!(selected_of(cx, window, "chat-meridian-tick-49"), Some(true));
-}
-
-#[gpui_kit::test]
-fn a_click_below_the_tick_still_takes_its_message(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-1"));
-    let band = bounds_of(cx, window, "chat-meridian-tick-band-1");
-    cx.update_window(window, |_, window, cx| {
-        // 6 px below the tick is still inside its 8-point band.
-        crate::ui_dispatch::click_at(
-            window,
-            gpui_kit::point(band.center().x, band.origin.y + gpui_kit::px(6.)),
-            cx,
-        );
-    })
-    .unwrap();
-    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    assert_eq!(chat_top(cx, &kagan), 0, "the ledger read the oldest row");
 }
 
 #[gpui_kit::test]
@@ -3085,7 +3481,7 @@ fn hover_meridian(cx: &mut TestAppContext, window: AnyWindowHandle) {
         window,
         gpui_kit::point(
             transcript.right() - gpui_kit::px(30.),
-            transcript.origin.y + gpui_kit::px(40.),
+            transcript.top() + gpui_kit::px(40.),
         ),
     );
 }
@@ -3769,7 +4165,7 @@ fn a_stopped_chats_more_menu_opens_the_start_screen_and_saves_diagnostics(cx: &m
     wait_until(cx, |cx| shows(cx, window, "chat-new-thread"));
     assert!(shows(cx, window, "chat-save-diagnostics"));
     click(cx, window, "chat-new-thread");
-    wait_until(cx, |cx| shows(cx, window, "reuse-hint"));
+    wait_until(cx, |cx| shows(cx, window, "start-summary"));
     super::press_key(cx, window, "escape");
     wait_until(cx, |cx| shows(cx, window, "chat-more"));
 
@@ -5877,6 +6273,15 @@ fn a_send_while_the_agent_answers_waits_over_the_box_and_deletes(cx: &mut TestAp
     assert!(
         row_top(cx, window, "chat-queue-1") < row_top(cx, window, "chat-box"),
         "the queue sits over the box"
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-queue-label").as_deref(),
+        Some("Queued"),
+        "the word says what the rows above the box are"
+    );
+    assert!(
+        row_top(cx, window, "chat-queue-label") < row_top(cx, window, "chat-queue-1"),
+        "the word sits over the rows it names"
     );
     for action in [
         "chat-queue-steer-1",
@@ -8605,6 +9010,38 @@ fn a_long_message_wraps_inside_its_box(cx: &mut TestAppContext) {
     );
 }
 
+// A person's own words keep the line breaks they typed: a message of three lines draws three
+// lines, not one paragraph with the breaks turned into spaces.
+#[gpui_kit::test]
+fn a_persons_message_keeps_the_line_breaks_they_typed(cx: &mut TestAppContext) {
+    let said = |text: &str| EventKind::Message {
+        role: Role::User,
+        text: text.into(),
+        message_id: None,
+        attachments: Vec::new(),
+    };
+    let (window, _data) = chat_window(
+        cx,
+        vec![
+            said("Line one.\nLine two is short.\nLast line."),
+            said("Line one. Line two is short. Last line."),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-message-words-1"));
+    let typed = bounds_of(cx, window, "chat-message-words-1")
+        .size
+        .height
+        .as_f32();
+    let unwrapped = bounds_of(cx, window, "chat-message-words-2")
+        .size
+        .height
+        .as_f32();
+    assert!(
+        typed >= unwrapped * 2.5,
+        "three typed lines take three lines: {typed} against {unwrapped}"
+    );
+}
+
 // A short message keeps its own width rather than filling the bubble's 80%.
 #[gpui_kit::test]
 fn a_short_message_keeps_its_own_width(cx: &mut TestAppContext) {
@@ -8704,6 +9141,23 @@ fn a_focused_message_shows_its_chip_beside_the_prose(cx: &mut TestAppContext) {
             <= 2.,
         "the chip is bottom-aligned with the last line: copy {copy:?} message {message:?}"
     );
+}
+
+// The chip hides itself as soon as the message loses the keyboard, so its Copy takes no Tab stop:
+// one Tab goes on to the next drawn control.
+#[gpui_kit::test]
+fn tab_from_a_message_lands_on_the_next_drawn_stop(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) =
+        show_chat_with(cx, vec![message("m1", "One."), message("m2", "Two.")]);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    focus_message(cx, window, 1);
+    wait_until(cx, |cx| shows(cx, window, "chat-copy-1"));
+    press_key(cx, window, "tab");
+    // On the code before this fix the chip's Copy took the keyboard and nothing drew it, so no
+    // element reports the focused handle and `focused_name` stays on the message that contains it.
+    wait_until(cx, |cx| {
+        focused_name(cx, window).as_deref() == Some("chat-message-2")
+    });
 }
 
 // Without a margin the chip overlays the words' end on the message's own fill, and takes no

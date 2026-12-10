@@ -8,7 +8,7 @@ use kg_domain::{
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use super::{Kagan, Shown};
+use super::{Kagan, Shown, ToggleStartFold};
 
 pub(super) const NO_AGENT: &str =
     "No agent is installed, so kagan cannot start a thread. Install an agent, then try again.";
@@ -37,6 +37,14 @@ pub(super) enum ProjectIntent {
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Panel {
+    #[default]
+    Closed,
+    Open,
+}
+
+// The form's rest, folded into one sentence until the person asks for its controls.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Fold {
     #[default]
     Closed,
     Open,
@@ -133,6 +141,7 @@ pub(super) struct StartState {
     pick: BranchPick,
     intent: ProjectIntent,
     panel: Panel,
+    fold: Fold,
     // The thread's own name, typed first. Empty keeps the program's name.
     pub(super) title: Option<Entity<InputState>>,
     pub(super) title_watch: Option<Subscription>,
@@ -190,6 +199,7 @@ impl StartState {
         self.pick = BranchPick::Current;
         self.intent = ProjectIntent::Current;
         self.panel = Panel::Closed;
+        self.fold = Fold::Closed;
         self.prompt = None;
         self.clear_ask();
         self.branch_query = None;
@@ -216,6 +226,13 @@ impl StartState {
 
     pub(super) fn ask_focus(&self) -> Option<&FocusHandle> {
         self.ask.as_ref().map(build::Ask::focus)
+    }
+
+    // Where the ask leads when it is left: the welcome window unless Settings opened it.
+    pub(super) fn ask_back(&self) -> build::AskBack {
+        self.ask
+            .as_ref()
+            .map_or(build::AskBack::Welcome, |ask| ask.back_to)
     }
 
     // The ask is the start screen's, so leaving that screen drops its words and title too.
@@ -324,6 +341,7 @@ async fn follow_prompt(id: ThreadId, text: String, cx: &mut AsyncApp) -> bool {
 
 mod branches;
 mod build;
+mod fold;
 pub(crate) mod folder;
 mod menu;
 mod render;
@@ -376,12 +394,18 @@ impl Kagan {
             && self.picker.read(cx).command(cx).is_ok()
     }
 
-    // Escape first closes an open branch menu, and leaves the screen only when none was open.
+    // Escape first closes an open branch menu, then an open program card, and leaves the screen only
+    // when neither was open. The title keeps its words because closing a card does not reload it.
     pub(super) fn escape_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Escape unwinds one layer: the branch menu over the screen closes before the setup's
         // answer is given.
         if self.close_branch_menu(window, cx) {
             cx.notify();
+            return;
+        }
+        if self.picker.read(cx).card_open() {
+            self.picker
+                .update(cx, |picker, cx| picker.close_list(window, cx));
             return;
         }
         // A setup script with no answer yet: Escape says Skip and starts without it.
@@ -396,6 +420,7 @@ impl Kagan {
     // shown when the screen opened comes back, with the control that opened it.
     pub(super) fn leave_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_branch_menu(window, cx);
+        let ask_back = self.start.ask_back();
         match self
             .start
             .take_reuse_thread()
@@ -403,6 +428,13 @@ impl Kagan {
         {
             Some(thread) => self.select(thread, window, cx),
             None => self.show_work(Shown::Nothing, window, cx),
+        }
+        // The page the ask left is the one the person was reading, and its section list keeps the
+        // keyboard. Deferred, so the start screen's own focus restore no longer applies.
+        if ask_back == build::AskBack::Installed {
+            cx.defer_in(window, |this, window, cx| {
+                this.manage_plugins(window, cx);
+            });
         }
         // `+` opens over the thread the person was on, so Cancel puts it back.
         if let Some(thread) = self.start.back.take()
@@ -434,6 +466,55 @@ impl Kagan {
                 self.start.ask_title.as_deref().unwrap_or("New thread")
             ),
         }
+    }
+
+    // Tab walks the form and scrolls the control it lands on into view, so the foot is reachable
+    // without a pointer even when the form is taller than the page.
+    pub(super) fn start_next_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus_next(cx);
+        self.reveal_start(window, cx);
+    }
+
+    pub(super) fn start_previous_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus_prev(cx);
+        self.reveal_start(window, cx);
+    }
+
+    fn reveal_start(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(focus) = window.focused(cx) else {
+            return;
+        };
+        let Some(field) = crate::ui_registry::bounds_for_focus(window, &focus) else {
+            return;
+        };
+        let viewport = self.start.scroll.bounds();
+        if viewport.size.height <= gpui_kit::px(0.) {
+            return;
+        }
+        let margin = gpui_kit::px(crate::theme::space(crate::theme::SpaceStep::Xl, cx));
+        let current = self.start.scroll.offset();
+        let y = if field.bottom() + margin > viewport.bottom() {
+            current.y - (field.bottom() + margin - viewport.bottom())
+        } else if field.top() - margin < viewport.top() {
+            current.y + (viewport.top() - (field.top() - margin))
+        } else {
+            return;
+        };
+        self.start.scroll.set_offset(gpui_kit::point(current.x, y));
+        cx.notify();
+    }
+
+    pub(super) fn toggle_start_fold(
+        &mut self,
+        _: &ToggleStartFold,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.start.fold = match self.start.fold {
+            Fold::Open => Fold::Closed,
+            Fold::Closed => Fold::Open,
+        };
+        cx.notify();
     }
 
     pub(super) fn remember_worktree_root(&mut self, cx: &App) {

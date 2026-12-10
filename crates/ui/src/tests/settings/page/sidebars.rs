@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 
 use super::{aria_label, pane_width, run_op, saved, write_plugin};
 use crate::tests::kagan::{
-    chord, click, open, open_with_plugins_then, run_shell, set_preference, shows, value_of,
+    chord, click, open, open_settings, open_with_plugins_then, run_shell, set_preference, shows,
+    value_of,
 };
 
 #[gpui_kit::test]
@@ -25,7 +26,7 @@ fn a_long_note_above_a_settings_row_does_not_block_its_click(cx: &mut TestAppCon
     });
     cx.simulate_window_resize(window, size(px(1100.), px(560.)));
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     click(cx, window, "plugin-details-dev.test.long-note");
     let note =
@@ -72,7 +73,7 @@ fn entering_settings_hides_both_sidebars(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "right-sidebar"));
     assert!(shows(cx, window, "project-prj_kagan"));
     assert!(shows(cx, window, "needs-you"));
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     assert!(
         !shows(cx, window, "project-prj_kagan"),
         "threads leave the sidebar"
@@ -93,7 +94,7 @@ fn leaving_settings_restores_both_sidebars(cx: &mut TestAppContext) {
     // The question drew the panels over the center; the toggle turns that into the column.
     click(cx, window, "right-sidebar-toggle");
     assert!(shows(cx, window, "right-sidebar"));
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
     assert!(shows(cx, window, "project-prj_kagan"));
@@ -111,7 +112,7 @@ fn the_right_sidebar_comes_back_as_it_was(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "right-sidebar"));
     click(cx, window, "right-sidebar-toggle");
     assert!(!shows(cx, window, "needs-you"));
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-close");
     assert!(
         !shows(cx, window, "needs-you"),
@@ -129,7 +130,7 @@ fn sidebar_toggles_do_nothing_in_settings(cx: &mut TestAppContext) {
     // The question drew the panels over the center; the toggle turns that into the column.
     click(cx, window, "right-sidebar-toggle");
     assert!(shows(cx, window, "right-sidebar"));
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
     cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
     cx.run_until_parked();
@@ -148,7 +149,7 @@ fn sidebar_toggles_do_nothing_in_settings(cx: &mut TestAppContext) {
 fn a_width_dragged_in_settings_is_not_kept(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let before = pane_width(cx, window);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     cx.update_window(window, |_, window, cx| {
         kagan.update(cx, |kagan, cx| kagan.resize_left(px(330.), window, cx));
     })
@@ -177,7 +178,7 @@ fn selecting_a_thread_leaves_settings(cx: &mut TestAppContext) {
     click(cx, window, "right-sidebar-toggle");
     assert!(shows(cx, window, "right-sidebar"));
     let id = run_shell(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     let select = id.clone();
     cx.update_window(window, |_, window, cx| {
         kagan.update(cx, |kagan, cx| kagan.select(select, window, cx));
@@ -188,7 +189,7 @@ fn selecting_a_thread_leaves_settings(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| kagan.read(cx).shown_thread(cx)), Some(id));
     assert_eq!(
         value_of(cx, window, "right-sidebar-toggle").as_deref(),
-        Some("hidden"),
+        Some("hidden, 1 waiting"),
         "the question waits in that thread's own panel"
     );
 }

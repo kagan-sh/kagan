@@ -194,6 +194,16 @@ fn screen_bindings() -> Vec<KeyBinding> {
             super::start::StartThread,
             Some(super::start::START_CONTEXT),
         ),
+        KeyBinding::new(
+            "tab",
+            super::StartNextField,
+            Some(super::start::START_CONTEXT),
+        ),
+        KeyBinding::new(
+            "shift-tab",
+            super::StartPreviousField,
+            Some(super::start::START_CONTEXT),
+        ),
         KeyBinding::new("enter", NoAction, Some(super::start::CONTROLS_CONTEXT)),
         KeyBinding::new("escape", super::ToggleRightSidebar, Some("RightDrawer")),
         KeyBinding::new("escape", DismissToast, Some(super::toast::CONTEXT)),

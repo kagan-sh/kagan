@@ -11,8 +11,8 @@ use kg_domain::{
 use crate::kagan::Kagan;
 
 use super::{
-    add_project, click, committed_repo, git, init_repo, label, open, scroll_form_to_end, shell,
-    shows, thread_record, wait_until,
+    add_project, click, committed_repo, git, init_repo, label, open, open_change, open_fold,
+    scroll_form_to_end, shell, shows, thread_record, wait_until,
 };
 
 #[gpui_kit::test]
@@ -87,6 +87,12 @@ fn a_failed_branch_read_shows_its_error_and_starts_nothing(cx: &mut TestAppConte
     });
     assert!(shows(cx, window, "folder-retry"));
     assert!(!shows(cx, window, "folder-worktree"));
+    // An ACP program still offers `Run as` while the branch read has failed: the door belongs to
+    // the program's own mode, not to the folder's read.
+    set_program(cx, window, &kagan, "claude");
+    wait_until(cx, |cx| shows(cx, window, "start-change"));
+    open_change(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "run-as-terminal"));
     set_program(cx, window, &kagan, shell());
     cx.update_window(window, |_, window, cx| {
         _ = crate::ui_dispatch::click(window, &ElementId::Name("start".into()), cx);
@@ -101,6 +107,7 @@ fn a_worktree_starts_from_the_branch_on_screen_after_a_switch(cx: &mut TestAppCo
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
     click(cx, window, &format!("project-new-{}", project.id.0));
+    open_fold(cx, window);
     wait_until(cx, |cx| shows(cx, window, "folder-worktree"));
     let pinned = head_commit(&repo);
     git(&repo, &["checkout", "-q", "-b", "elsewhere"]);
@@ -119,6 +126,7 @@ fn closing_the_window_before_a_worktree_is_prepared_still_finishes_it(cx: &mut T
     let (kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
     click(cx, window, &format!("project-new-{}", project.id.0));
+    open_fold(cx, window);
     wait_until(cx, |cx| shows(cx, window, "folder-worktree"));
     set_program(cx, window, &kagan, shell());
     // Press Start without letting the executor run: the start is queued, not yet prepared. Then
@@ -159,6 +167,7 @@ fn a_detached_head_offers_a_worktree_from_its_commit(cx: &mut TestAppContext) {
     git(&repo, &["branch", "-D", &branch]);
     let head = head_commit(&repo);
     click(cx, window, &format!("project-new-{}", project.id.0));
+    open_fold(cx, window);
     wait_until(cx, |cx| shows(cx, window, "folder-worktree"));
     set_program(cx, window, &kagan, shell());
     click(cx, window, "start");
@@ -180,6 +189,7 @@ fn retry_recovers_a_failed_branch_read_through_its_action(cx: &mut TestAppContex
     });
     init_repo(data.path());
     cx.simulate_keystrokes(window, &chord("RetryBranches"));
+    open_fold(cx, window);
     wait_until(cx, |cx| shows(cx, window, "folder-worktree"));
     set_program(cx, window, &kagan, shell());
     click(cx, window, "start");
@@ -206,6 +216,7 @@ fn the_folder_actions_pick_the_folder_from_the_keyboard(cx: &mut TestAppContext)
     let (kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
     click(cx, window, &format!("project-new-{}", project.id.0));
+    open_fold(cx, window);
     wait_until(cx, |cx| shows(cx, window, "folder-worktree"));
     cx.simulate_keystrokes(window, &chord("UseProjectFolder"));
     cx.simulate_keystrokes(window, &chord("UseWorktreeFolder"));
@@ -226,6 +237,7 @@ fn a_worktree_can_start_from_another_local_branch(cx: &mut TestAppContext) {
     let (repo, project) = committed_repo(cx, data.path());
     let (base, base_commit, topic) = other_branch(&repo);
     click(cx, window, &format!("project-new-{}", project.id.0));
+    open_fold(cx, window);
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "branch-from"));
     assert_eq!(
@@ -269,6 +281,7 @@ fn the_project_folder_can_check_out_another_local_branch(cx: &mut TestAppContext
     let (repo, project) = committed_repo(cx, data.path());
     let (_base, _base_commit, topic) = other_branch(&repo);
     click(cx, window, &format!("project-new-{}", project.id.0));
+    open_fold(cx, window);
     wait_until(cx, |cx| shows(cx, window, "folder-project"));
     click(cx, window, "folder-project");
     scroll_form_to_end(cx, window);
@@ -301,6 +314,7 @@ fn a_dirty_project_folder_stays_on_its_branch(cx: &mut TestAppContext) {
     let base_commit = head_commit(&repo);
     std::fs::write(repo.join("dirty.txt"), "changed\n").unwrap();
     click(cx, window, &format!("project-new-{}", project.id.0));
+    open_fold(cx, window);
     wait_until(cx, |cx| shows(cx, window, "folder-project"));
     click(cx, window, "folder-project");
     scroll_form_to_end(cx, window);
@@ -343,6 +357,7 @@ fn escape_closes_the_branch_menu_before_the_start_screen(cx: &mut TestAppContext
     let (repo, project) = committed_repo(cx, data.path());
     let _ = other_branch(&repo);
     click(cx, window, &format!("project-new-{}", project.id.0));
+    open_fold(cx, window);
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "branch-from"));
     scroll_form_to_end(cx, window);
@@ -357,6 +372,7 @@ fn escape_closes_the_branch_menu_before_the_start_screen(cx: &mut TestAppContext
     cx.run_until_parked();
     assert!(!shows(cx, window, "folder-worktree"));
     click(cx, window, &format!("project-new-{}", project.id.0));
+    open_fold(cx, window);
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "branch-from"));
     click(cx, window, "folder-project");
@@ -372,11 +388,10 @@ fn escape_closes_the_branch_menu_before_the_start_screen(cx: &mut TestAppContext
     click(cx, window, "branch-from");
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "branch-pick-topic"));
-    click(cx, window, "program-search");
-    cx.simulate_keystrokes(window, "escape");
-    cx.run_until_parked();
-    assert!(!shows(cx, window, "branch-pick-topic"));
-    assert!(shows(cx, window, "folder-worktree"));
+    // Opening the programs dismisses the branch menu, so the two cards never stack.
+    crate::tests::app::picker::open_programs(cx, window);
+    crate::tests::kagan::wait_until(cx, |cx| !shows(cx, window, "branch-pick-topic"));
+    assert!(shows(cx, window, "start-cancel"));
 }
 
 pub(in crate::tests) fn current_branch(repo: &Path) -> String {

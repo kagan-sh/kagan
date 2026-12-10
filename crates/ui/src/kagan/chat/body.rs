@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 use kg_domain::{PlanEntry, PlanStatus};
 
-use crate::design::{SpaceStep, space};
+use crate::design::{SpaceStep, space, terminal_ground};
 use crate::kagan::chat::ChatView;
 use crate::kagan::chat::kind;
 use crate::kagan::chat::part::ToolRow;
@@ -442,9 +442,15 @@ fn output_block(block: Block<'_>, lines: Vec<Line>, text: String, cx: &mut App) 
         .font_family(cx.theme().mono_font_family.clone())
         .text_size(px(type_mono(cx)));
     let block = if terminal {
+        let ground = terminal_color(kg_core::Color::Background, cx);
         block
-            .bg(terminal_color(kg_core::Color::Background, cx))
+            .bg(ground)
             .text_color(terminal_color(kg_core::Color::Foreground, cx))
+            // A light theme's terminal ground is the page's own fill, so it borrows the page's
+            // hairline to read as one block on paper; a dark set's fill already sets it apart.
+            .when(ground == terminal_ground(cx), |block| {
+                block.border_1().border_color(cx.theme().border)
+            })
     } else {
         block
             .border_1()
@@ -494,7 +500,7 @@ fn output_block(block: Block<'_>, lines: Vec<Line>, text: String, cx: &mut App) 
 }
 
 // The block's Copy waits for the pointer, like a message's, and sits over the block's top right
-// on its own chip so it reads on the terminal's dark fill as well as the quieter one.
+// on its own chip so it reads on the terminal's own fill in either mode.
 fn copy_block(name: &str, text: String, word: &'static str, cx: &mut App) -> AnyElement {
     let id = format!("{name}-copy");
     let label = format!("Copy the {}", word.to_lowercase());

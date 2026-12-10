@@ -41,9 +41,16 @@ pub(crate) use icon_button::IconButton;
 pub(crate) use keycap::{Keycap, Ring, keycaps};
 pub(crate) use page::{Empty, PageClose, PageHeader};
 pub(crate) use port::scroll_port;
+pub(crate) use row::FAINT;
 pub(crate) use row::Row;
 pub(crate) use seal::{Glyph, Seal};
 pub(crate) use segmented::{Segment, Segmented};
+
+/// The brand's own colour: the ember a theme names, never the kit's `accent` role, which is the
+/// `raised` swatch.
+pub(crate) fn brand(cx: &gpui_kit::App) -> gpui_kit::Hsla {
+    token_color(palette_tokens(cx).accent)
+}
 
 /// A control's own label at body size, so a kit button never falls back to its 14 pt `text_sm`.
 pub(crate) fn control_label(
@@ -63,10 +70,6 @@ pub(crate) const ROW_TWO_LINE: f32 = 44.;
 /// The powers an approval card lists before it counts the rest.
 pub(crate) const POWERS: usize = 5;
 
-/// How much of a toast's message is drawn before its word-boundary cut: 320 points less its
-/// insets and close control hold about this many bytes of body text, which is what `chat::cut`
-/// compares.
-pub(crate) const TOAST_TEXT: usize = 36;
 /// The chat's prose: one readable measure, and headings that never outrank the page title.
 ///
 /// The kit's compatibility style can pin a heading's size but not its weight or the room around
@@ -128,7 +131,10 @@ pub(crate) mod prose {
         blocks: Blocks,
         cx: &App,
     ) -> TextView {
+        // A line break a person typed, or an agent wrote into its message, stays one: CommonMark
+        // reads a single newline as a space, which turns a pasted log into one paragraph.
         TextView::markdown(id, text)
+            .markdown_breaks()
             .style(style(blocks, cx))
             .selection_order(order)
     }

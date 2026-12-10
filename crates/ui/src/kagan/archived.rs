@@ -1,14 +1,14 @@
-use crate::design::{Empty, PageClose, PageHeader};
-use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
+use crate::design::{Empty, PageClose, PageHeader, scroll_port};
+use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, fixed, row_height, space};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
-use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{IconName, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, KeyBinding, ParentElement as _, Role, SharedString,
+    AnyElement, App, Context, ElementId, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div, px,
 };
 use kg_core::Workspace;
@@ -19,11 +19,15 @@ use kg_domain::{
 
 use super::Kagan;
 use super::controls::control;
+use super::sidebar::{parent_suffixes, project_name};
 use super::toast::Toast;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-actions!(archived, [OpenArchivedRow, CloseArchived]);
+actions!(
+    archived,
+    [OpenArchivedRow, CloseArchived, NextField, PreviousField]
+);
 
 pub(in crate::kagan) fn in_archived_list(thread: &Thread) -> bool {
     thread.visibility == Visibility::Visible && thread.archived_at.is_some()
@@ -40,6 +44,11 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("space", OpenArchivedRow, Some("ArchivedRow")),
         // The empty page draws no search, so its Escape cannot be the input's.
         KeyBinding::new("escape", CloseArchived, Some("ArchivedClose")),
+        // A row or the note's Delete holds the keyboard on a listed page: Escape closes the page,
+        // and the search's own Escape stays the kit input's, which is the deeper context.
+        KeyBinding::new("escape", CloseArchived, Some("ArchivedPage")),
+        KeyBinding::new("tab", NextField, Some("ArchivedPage")),
+        KeyBinding::new("shift-tab", PreviousField, Some("ArchivedPage")),
     ]
 }
 
@@ -104,6 +113,14 @@ impl Kagan {
         matches!(self.screen.current(), super::screen::Center::Archived(_))
     }
 
+    // The archived set the page lists, borrowed: a frame draws it without a copy.
+    fn archived_listed(&self) -> Option<&[Thread]> {
+        match self.screen.current() {
+            super::screen::Center::Archived(List::Listed(threads)) => Some(threads),
+            _ => None,
+        }
+    }
+
     fn delete_archived(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         self.run_then(
             Op::Thread(ThreadOp::DeleteArchived),
@@ -116,6 +133,86 @@ impl Kagan {
                 this.load_retired(cx);
             },
         );
+    }
+
+    // The page's ring in the order the keyboard walks it: Close, the note's Delete, the search, then
+    // the rows. A control the frame does not draw is not a step: while the delete frees space the
+    // search and the note go, and an empty list draws neither.
+    fn ring(&self, cx: &App) -> Vec<FocusHandle> {
+        let mut ring = vec![self.archive_close_focus.clone()];
+        let listed = self.archived_listed();
+        let empty = listed.is_some_and(<[Thread]>::is_empty);
+        if !Workspace::global(cx).read(cx).freeing_space() && !empty {
+            if listed.is_some_and(|threads| !threads.is_empty()) {
+                ring.push(self.archive_delete_focus.clone());
+            }
+            ring.push(self.archive_query.focus_handle(cx));
+        }
+        ring.extend(self.archive_rows.iter().cloned());
+        ring
+    }
+
+    fn step_field(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let ring = self.ring(cx);
+        if ring.len() > 1
+            && let Some(current) = window.focused(cx)
+            && let Some(at) = ring
+                .iter()
+                .position(|handle| *handle == current)
+                .or_else(|| {
+                    ring.iter()
+                        .position(|handle| handle.contains(&current, window))
+                })
+        {
+            let next = if forward {
+                (at + 1) % ring.len()
+            } else {
+                (at + ring.len() - 1) % ring.len()
+            };
+            window.focus(&ring[next], cx);
+            if self.archive_rows.contains(&ring[next]) {
+                self.reveal_archived_row(window, cx);
+            }
+            cx.notify();
+            return;
+        }
+        // A control outside the ring still steps; a step that leaves the page comes back to Close.
+        if forward {
+            window.focus_next(cx);
+        } else {
+            window.focus_prev(cx);
+        }
+        let held = window
+            .focused(cx)
+            .is_some_and(|current| ring.iter().any(|handle| handle.contains(&current, window)));
+        if !held {
+            let close = self.archive_close_focus.clone();
+            window.focus(&close, cx);
+        }
+        cx.notify();
+    }
+
+    // A row the keyboard reaches can sit below the fold, where the person sees no ring; the list
+    // scrolls it whole into view with the 8-point room Settings gives a stop.
+    fn reveal_archived_row(&self, window: &Window, cx: &App) {
+        let Some(row) = crate::ui_registry::focused_bounds(window, cx) else {
+            return;
+        };
+        let view = self.archive_scroll.bounds();
+        if view.size.height <= px(0.) {
+            return;
+        }
+        let room = px(space(SpaceStep::Sm, cx));
+        let current = self.archive_scroll.offset();
+        let y = if row.bottom() + room > view.bottom() {
+            current.y - (row.bottom() + room - view.bottom())
+        } else if row.top() - room < view.top() {
+            current.y + (view.top() - (row.top() - room))
+        } else {
+            return;
+        };
+        self.archive_scroll
+            .set_offset(gpui_kit::point(current.x, y));
     }
 
     fn close_archived(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -133,15 +230,13 @@ pub(super) fn list(
     cx: &mut Context<Kagan>,
 ) -> impl IntoElement {
     let query = kagan.archive_query.read(cx).value().trim().to_lowercase();
-    let listed = match kagan.screen.current() {
-        super::screen::Center::Archived(List::Listed(threads)) => Some(threads.as_slice()),
-        _ => None,
+    let (listed_now, empty) = match kagan.archived_listed() {
+        Some(threads) => (true, threads.is_empty()),
+        None => (false, false),
     };
-    let count = listed.map_or(0, <[Thread]>::len);
-    let empty = listed.is_some_and(<[Thread]>::is_empty);
     let freeing = Workspace::global(cx).read(cx).freeing_space();
     let close = kagan.archive_close_focus.clone();
-    let opened = listed.is_some() && std::mem::take(&mut kagan.archive_focus);
+    let opened = listed_now && std::mem::take(&mut kagan.archive_focus);
     if opened {
         let target = if empty {
             close.clone()
@@ -150,7 +245,7 @@ pub(super) fn list(
         };
         window.focus(&target, cx);
     }
-    if listed.is_some() {
+    if listed_now {
         // A search or a row that held the keyboard was just removed; the page's one control left
         // is Close. `window.focused` can still name the removed handle, so the count decides.
         if empty && !kagan.archive_was_empty && !opened {
@@ -158,7 +253,10 @@ pub(super) fn list(
         }
         kagan.archive_was_empty = empty;
     }
-    let body = archived_body(kagan, &query, listed, window, cx);
+    let listed = kagan.archived_listed();
+    let count = listed.map_or(0, <[Thread]>::len);
+    let (body, rows) = archived_body(kagan, &query, listed, window, cx);
+    kagan.archive_rows = rows;
     let header = PageHeader::new("archived-title", "Archived")
         .subtitle(archived_count(count))
         .close(PageClose::action("archived-close", close, CloseArchived).context("ArchivedClose"));
@@ -167,6 +265,13 @@ pub(super) fn list(
         .min_h_0()
         .p_xl(cx)
         .gap(px(space(SpaceStep::Sm, cx)))
+        .key_context("ArchivedPage")
+        .on_action(cx.listener(|this, _: &NextField, window, cx| {
+            this.step_field(true, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &PreviousField, window, cx| {
+            this.step_field(false, window, cx);
+        }))
         .on_action(cx.listener(|this, _: &Escape, window, cx| {
             this.close_archived(window, cx);
         }))
@@ -203,63 +308,127 @@ pub(super) fn list(
                         "archived-note",
                         "Restoring brings the thread back. The program stays stopped.",
                     ))
-                    .when(count > 0, |row| row.child(delete_control(window, cx))),
+                    .when(count > 0, |row| row.child(delete_control(kagan, cx))),
             )
         })
-        .child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .ui_container()
-                .overflow_y_scrollbar()
-                .id("archived-list")
-                .child(body),
-        )
+        .child(retired_list(kagan, body, cx))
 }
 
-// What the list column shows: nothing while loading, the two empty states, or the rows.
+// The list's one scroll line: the rows end before the six-point gutter the thumb sits in, and a
+// fade softens the row the viewport cuts under the note while the list is scrolled.
+fn retired_list(kagan: &Kagan, body: AnyElement, cx: &mut Context<Kagan>) -> AnyElement {
+    let scroll = &kagan.archive_scroll;
+    let scrolled = scroll.offset().y < px(0.);
+    div()
+        .id("archived-list")
+        .ui_container()
+        .flex_1()
+        .min_h_0()
+        .relative()
+        .child(scroll_port(
+            "archived-scroll",
+            "archived-rows",
+            "archived-scrollbar",
+            vec![body],
+            scroll,
+            cx,
+        ))
+        .when(scrolled, |list| list.child(top_fade(cx)))
+        .into_any_element()
+}
+
+fn top_fade(cx: &App) -> AnyElement {
+    div()
+        .id("archived-top-fade")
+        .ui_container()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right(px(fixed::SCROLL_GUTTER))
+        .child(crate::design::popover::fade_on(
+            crate::design::popover::Edge::Top,
+            cx.theme().background,
+            cx,
+        ))
+        .into_any_element()
+}
+
+// What the list column shows: nothing while loading, the two empty states, or the rows. The row
+// handles come back with the body, so the caller stores them after its borrow of the set ends.
 fn archived_body(
     kagan: &Kagan,
     query: &str,
     listed: Option<&[Thread]>,
     window: &mut Window,
     cx: &mut Context<Kagan>,
-) -> AnyElement {
+) -> (AnyElement, Vec<FocusHandle>) {
     let Some(threads) = listed else {
-        return div().into_any_element();
+        return (div().into_any_element(), Vec::new());
     };
     let matched: Vec<&Thread> = threads
         .iter()
         .filter(|thread| query.is_empty() || thread.title.to_lowercase().contains(query))
         .collect();
     if threads.is_empty() {
-        return Empty::new(
-            "archived-empty",
-            "No archived threads.",
-            "Archive a thread from its menu; Restore brings it back.",
-            gpui_kit::assets::IconName::Archive,
-        )
-        .page()
-        .into_any_element();
+        return (
+            Empty::new(
+                "archived-empty",
+                "No archived threads.",
+                "Archive a thread from its menu; Restore brings it back.",
+                gpui_kit::assets::IconName::Archive,
+            )
+            .page()
+            .into_any_element(),
+            Vec::new(),
+        );
     }
     if matched.is_empty() {
-        return Empty::new(
-            "archived-empty",
-            "No archived threads match.",
-            "Clear the search to see them all.",
-            gpui_kit::assets::IconName::Search,
-        )
-        .page()
-        .into_any_element();
+        return (
+            Empty::new(
+                "archived-empty",
+                "No archived threads match.",
+                "Clear the search to see them all.",
+                gpui_kit::assets::IconName::Search,
+            )
+            .page()
+            .into_any_element(),
+            Vec::new(),
+        );
     }
     let shown = kagan.shown_thread(cx);
+    // The words the sidebar and the header already use for a project, so two projects with one
+    // name read the same on every surface.
+    let (projects, suffixes) = {
+        let sidebar = kagan.sidebar.read(cx);
+        let projects = sidebar.listing.projects.clone();
+        let suffixes = parent_suffixes(&projects);
+        (projects, suffixes)
+    };
+    let mut focuses = Vec::with_capacity(matched.len());
     let rows: Vec<AnyElement> = matched
         .iter()
         .map(|thread| {
-            retired_row(thread, shown.as_ref() == Some(&thread.id), window, cx).into_any_element()
+            let project = project_name(&projects, &suffixes, &thread.project_id);
+            let focus = super::tab_stop(
+                window,
+                cx,
+                SharedString::from(format!("archived-row-{}", thread.id)),
+            );
+            focuses.push(focus.clone());
+            retired_row(
+                thread,
+                project,
+                shown.as_ref() == Some(&thread.id),
+                focus,
+                cx,
+            )
+            .into_any_element()
         })
         .collect();
-    v_flex().gap_0p5().children(rows).into_any_element()
+    (
+        v_flex().gap_0p5().children(rows).into_any_element(),
+        focuses,
+    )
 }
 
 fn archived_count(count: usize) -> String {
@@ -270,8 +439,8 @@ fn archived_count(count: usize) -> String {
     }
 }
 
-fn delete_control(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
-    let focus = super::tab_stop(window, cx, "archived-delete");
+fn delete_control(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
+    let focus = kagan.archive_delete_focus.clone();
     control(
         "archived-delete",
         Facts {
@@ -301,10 +470,15 @@ fn note(cx: &App, id: &'static str, text: &'static str) -> AnyElement {
         .into_any_element()
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one archived row is its line, its action and its removal note, one unit a reader follows top to bottom"
+)]
 fn retired_row(
     thread: &Thread,
+    project: String,
     selected: bool,
-    window: &mut Window,
+    focus: FocusHandle,
     cx: &mut Context<Kagan>,
 ) -> impl IntoElement {
     let id = thread.id.clone();
@@ -312,18 +486,22 @@ fn retired_row(
     let restore = id.clone();
     let chosen = id.clone();
     let title: SharedString = thread.title.clone().into();
-    let focus = super::tab_stop(window, cx, SharedString::from(format!("archived-row-{id}")));
+    let said: SharedString = format!("Restored “{}”", thread.title).into();
+    let project: SharedString = project.into();
     let removal = removal_of(thread, cx);
+    let child = thread.parent_thread_id.is_some();
+    let caption = project.clone();
     v_flex()
         .w_full()
-        .gap_1()
+        .gap(px(space(SpaceStep::Xs, cx)))
         .child(
             h_flex()
                 .w_full()
                 .items_center()
-                .gap_2()
+                .gap(px(space(SpaceStep::Sm, cx)))
+                .when(child, |line| line.pl(px(fixed::CHILD_INDENT)))
                 .child(
-                    div()
+                    h_flex()
                         .id(ElementId::Name(format!("thread-{id}").into()))
                         .key_context("ArchivedRow")
                         .role(Role::TreeItem)
@@ -331,13 +509,12 @@ fn retired_row(
                         .aria_selected(selected)
                         .flex_1()
                         .min_w_0()
-                        .h_7()
-                        .px_2()
-                        .flex()
+                        .h(px(row_height(cx)))
+                        .px(px(space(SpaceStep::Sm, cx)))
+                        .gap(px(space(SpaceStep::Sm, cx)))
                         .items_center()
                         .rounded(cx.theme().radius)
                         .type_body(cx)
-                        .text_ellipsis()
                         .when(selected, |row| {
                             row.font_medium().bg(cx.theme().sidebar_accent)
                         })
@@ -357,7 +534,30 @@ fn retired_row(
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.select(chosen.clone(), window, cx);
                         }))
-                        .child(title),
+                        .child(
+                            div()
+                                .id(ElementId::Name(format!("thread-{id}-title").into()))
+                                .ui_container()
+                                .flex_1()
+                                .min_w_0()
+                                .min_w(px(fixed::ROW_TITLE_FLOOR))
+                                .text_ellipsis()
+                                .child(title),
+                        )
+                        .child(
+                            div()
+                                .id(ElementId::Name(format!("thread-project-{id}").into()))
+                                .ui_container()
+                                .aria_label(caption.clone())
+                                .min_w_0()
+                                .type_caption(cx)
+                                .text_color(cx.theme().muted_foreground)
+                                .text_ellipsis()
+                                .tooltip(move |window, cx| {
+                                    Tooltip::new(caption.clone()).build(window, cx)
+                                })
+                                .child(project),
+                        ),
                 )
                 .child(control(
                     ElementId::Name(format!("restore-{restore}").into()),
@@ -366,13 +566,20 @@ fn retired_row(
                         .small()
                         .ghost()
                         .label("Restore")
+                        .tab_stop(false)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.run(
+                            let said = said.clone();
+                            this.run_then(
                                 Op::Thread(ThreadOp::Unarchive {
                                     id: restore.clone(),
                                 }),
-                                "restore the thread",
                                 cx,
+                                move |this, result, window, cx| {
+                                    if result.is_ok() {
+                                        this.show_toast(Toast::said(said.to_string()), cx);
+                                    }
+                                    this.finish(result, "restore the thread", window, cx);
+                                },
                             );
                         })),
                 )),

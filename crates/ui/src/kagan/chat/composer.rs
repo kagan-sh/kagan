@@ -339,7 +339,7 @@ fn boxed(
         .on_mouse_up(
             MouseButton::Left,
             cx.listener(|this, _, window, cx| {
-                if this.copying.pressed {
+                if this.copy_pressed {
                     this.copied_release(window, cx);
                 }
             }),
@@ -348,7 +348,7 @@ fn boxed(
         .on_mouse_up_out(
             MouseButton::Left,
             cx.listener(|this, _, window, cx| {
-                if this.copying.pressed {
+                if this.copy_pressed {
                     this.copied_release(window, cx);
                 }
             }),
@@ -667,24 +667,9 @@ impl ChatView {
         let workspace = Workspace::global(cx);
         let workspace = workspace.read(cx);
         let thread = workspace.thread(&self.thread)?;
-        let record = thread.read(cx).record();
-        let Some(id) = record.environment_id.as_ref() else {
-            let project = workspace.project(&record.project_id)?;
-            let path = &project.read(cx).record().path;
-            return Some((
-                path.file_name()?.to_string_lossy().into_owned().into(),
-                None,
-            ));
-        };
-        let environment = workspace.environment(id)?;
-        let environment = environment.read(cx).record();
-        let name = environment.branch.clone().or_else(|| {
-            environment
-                .path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-        })?;
-        Some((name.clone().into(), Some(name.into())))
+        let thread = thread.read(cx);
+        let place = super::super::place::of(thread.record(), cx)?;
+        Some((place.folder(), place.branch()))
     }
 }
 
@@ -717,8 +702,7 @@ fn end_line(view: &ChatView, cx: &App) -> String {
 fn context_row(view: &ChatView, cx: &App) -> Option<AnyElement> {
     let branch = view.place(cx).and_then(|(_, branch)| branch);
     let usage = view.transcript.usage;
-    let copied = view.copying.said.is_some();
-    if branch.is_none() && usage.is_none() && !copied {
+    if branch.is_none() && usage.is_none() {
         return None;
     }
     Some(
@@ -741,13 +725,6 @@ fn context_row(view: &ChatView, cx: &App) -> Option<AnyElement> {
                     .into_any_element()
             }))
             .child(div().flex_1())
-            .children(copied.then(|| {
-                div()
-                    .id("chat-copied")
-                    .ui_observe_as(Facts::label("Copied", "Copied"))
-                    .child("Copied")
-                    .into_any_element()
-            }))
             .children(usage.map(|(used, size)| usage_gauge(used, size)))
             .into_any_element(),
     )

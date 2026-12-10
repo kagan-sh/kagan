@@ -1,8 +1,8 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::{Icon, IconName};
 use gpui_kit::{
-    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div,
-    px, svg,
+    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
+    div, px, svg,
 };
 use kg_domain::{AGENT_MARKS, Program, ProgramSource, agent_mark};
 
@@ -10,24 +10,27 @@ use crate::kagan::controls::program_key;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 
-const MARK: f32 = 20.;
-
 // The one mark for a program: a shell gets the terminal, a known agent its mark, anything else
 // its first letter. Every mark takes one tint, so it reads in light and dark alike. An icon and a
 // letter have different ids, so a screen shows which one a program has.
-pub(crate) fn program_mark(program: &Program, cx: &App) -> AnyElement {
-    let color = cx.theme().muted_foreground;
+pub(crate) fn program_mark(
+    program: &Program,
+    color: Hsla,
+    size: f32,
+    scope: &str,
+    cx: &App,
+) -> AnyElement {
     let label = program.label.clone();
     let key = program_key(program);
     let frame = div()
         .flex_shrink_0()
-        .size(px(MARK))
+        .size(px(size))
         .flex()
         .items_center()
         .justify_center();
     if program.source == ProgramSource::Shell {
         return frame
-            .id(format!("program-icon-{key}"))
+            .id(format!("program-icon-{scope}{key}"))
             .ui_container()
             .child(Icon::new(IconName::SquareTerminal).text_color(color))
             .into_any_element();
@@ -37,9 +40,9 @@ pub(crate) fn program_mark(program: &Program, cx: &App) -> AnyElement {
         agent_path(&program.command).filter(|_| program.source != ProgramSource::Saved)
     {
         return frame
-            .id(format!("program-icon-{key}"))
+            .id(format!("program-icon-{scope}{key}"))
             .ui_container()
-            .child(svg().path(path).size(px(MARK)).text_color(color))
+            .child(svg().path(path).size(px(size)).text_color(color))
             .into_any_element();
     }
     let letter = label
@@ -47,7 +50,7 @@ pub(crate) fn program_mark(program: &Program, cx: &App) -> AnyElement {
         .next()
         .map_or_default(|letter| letter.to_uppercase().to_string());
     frame
-        .id(format!("program-mark-{key}"))
+        .id(format!("program-mark-{scope}{key}"))
         .ui_container()
         .rounded(px(crate::theme::radius(cx)))
         .bg(cx.theme().border)

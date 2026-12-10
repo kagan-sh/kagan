@@ -60,13 +60,12 @@ pub(super) fn body(
         ))
         .child(block(open, window, cx));
     if let Some(automation) = &open.automation {
-        body = body
-            .child(super::runs::timeline(automation, &threads(cx), cx))
-            .child(all_runs_toggle(open, cx))
-            .children(
-                open.runs
-                    .then(|| super::runs::all_runs(automation, &threads(cx), cx)),
-            );
+        body =
+            body.child(super::runs::timeline(automation, &threads(cx), cx))
+                .child(all_runs_toggle(open, cx))
+                .children(open.runs.then(|| {
+                    super::runs::all_runs(automation, &threads(cx), &view.runs_opens, cx)
+                }));
     }
     v_flex()
         .id("automation-page")
@@ -259,7 +258,7 @@ fn controls(open: &Open, cx: &mut Context<Page>) -> AnyElement {
 // its own Enter and Space; the frame only reports it, so one handle never sits on two painted
 // elements. The explicit key handler is PageClose's reason: a page's own Tab walk moves the
 // keyboard past the button's prepaint, which the kit's key-up activation needs.
-fn door(
+pub(super) fn door(
     id: &'static str,
     name: &'static str,
     focus: &gpui_kit::FocusHandle,

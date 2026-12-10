@@ -18,6 +18,7 @@ pub(crate) struct ElementSnapshot {
     pub(crate) bounds: Bounds<Pixels>,
     pub(crate) clipped: Bounds<Pixels>,
     pub(crate) visible: bool,
+    pub(crate) focus: Option<FocusHandle>,
     pub(crate) focused: Option<bool>,
     pub(crate) disabled: Option<bool>,
     pub(crate) selected: Option<bool>,
@@ -33,6 +34,7 @@ impl fmt::Debug for ElementSnapshot {
             .field("bounds", &self.bounds)
             .field("clipped", &self.clipped)
             .field("visible", &self.visible)
+            .field("focus", &self.focus)
             .field("focused", &self.focused)
             .field("disabled", &self.disabled)
             .field("selected", &self.selected)
@@ -179,6 +181,30 @@ pub(crate) fn find(window: &Window, id: &ElementId) -> Option<ElementSnapshot> {
     }
 }
 
+/// The bounds of the element the keyboard is on, as the last frame drew it. Focus never changes
+/// layout, so the frame before the key landed has the same bounds; the handle it tracks is the one
+/// that says which control the keyboard reached.
+pub(crate) fn focused_bounds(window: &Window, cx: &App) -> Option<Bounds<Pixels>> {
+    let focused = window.focused(cx)?;
+    let elements = snapshots(window);
+    elements
+        .iter()
+        .find(|element| element.focus.as_ref() == Some(&focused))
+        .map(|element| element.bounds)
+}
+
+/// The bounds the last frame gave the element that reports `focus`, when one does.
+pub(crate) fn bounds_for_focus(
+    window: &Window,
+    focus: &gpui_kit::FocusHandle,
+) -> Option<Bounds<Pixels>> {
+    snapshots(window)
+        .into_iter()
+        .filter(|element| element.focus.as_ref() == Some(focus))
+        .max_by_key(|element| element.path.len())
+        .map(|element| element.bounds)
+}
+
 /// The bounds the last frame gave the one element named `name`, when exactly one has that name.
 /// It reads only that entry, so a view can ask every frame.
 pub(crate) fn bounds(window: &Window, name: &str) -> Option<Bounds<Pixels>> {
@@ -229,6 +255,7 @@ pub(crate) fn snapshots(window: &Window) -> Vec<ElementSnapshot> {
                 clipped: element.clipped,
                 visible: element.clipped.size.width > px(0.)
                     && element.clipped.size.height > px(0.),
+                focus: None,
                 focused: None,
                 disabled: None,
                 selected: None,
@@ -311,6 +338,9 @@ impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement> Element fo
             bounds,
             clipped: bounds,
             visible: false,
+            focus: stated
+                .and_then(|stated| stated.focus.clone())
+                .or_else(|| self.focus.clone()),
             focused: None,
             disabled: match stated {
                 Some(stated) => Some(stated.disabled),

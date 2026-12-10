@@ -115,8 +115,8 @@ fn row_text(
         .into_any_element()
 }
 
-// A key row: one fixed line at 36 points, its note under it, and its menu at the right end,
-// drawn on hover or while the row has the keyboard.
+// A key row: one fixed line at 36 points, its note under it, and its menu at the right end, drawn
+// while the pointer is on the row or its keys hold the keyboard.
 fn key_line(mut row: row::Row, last: bool, line: Hsla, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let note = row.note_content.take().or_else(|| {
@@ -131,8 +131,7 @@ fn key_line(mut row: row::Row, last: bool, line: Hsla, cx: &App) -> AnyElement {
                 .into_any_element()
         })
     });
-    // The slot stays whether or not the row draws its menu, so the keys never shift; the button
-    // inside it shows while the row is used.
+    // The slot stays whether or not the row draws its menu, so the keys never shift.
     let slot = div()
         .w(px(crate::theme::fixed::ICON_SLOT))
         .flex()
@@ -150,6 +149,7 @@ fn key_line(mut row: row::Row, last: bool, line: Hsla, cx: &App) -> AnyElement {
         .child(
             h_flex()
                 .id(row.id.clone())
+                .group("shortcut-row")
                 .ui_observe_as(Facts {
                     role: gpui_kit::Role::Group,
                     name: row.title.clone(),
@@ -163,7 +163,6 @@ fn key_line(mut row: row::Row, last: bool, line: Hsla, cx: &App) -> AnyElement {
                 .h(px(crate::theme::fixed::KEY_ROW))
                 .items_center()
                 .gap(px(space(SpaceStep::Lg, cx)))
-                .group(super::row::KEY_ROW)
                 .child(
                     div()
                         .id(ElementId::Name(format!("{}-title", row.id).into()))

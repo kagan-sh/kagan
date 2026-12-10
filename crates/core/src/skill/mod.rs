@@ -450,10 +450,11 @@ pub(crate) async fn tools(
     tools.retain(|tool| tool.name != SKILL_LOAD);
     tools.push(kg_domain::AgentTool { name: SKILL_LOAD.into(), description: "Load a skill's instructions and file list".into(), input_schema: serde_json::json!({ "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"], "additionalProperties": false }) });
     let note = crate::thread::agent::note_in_mcp(&provider, link, note_in_session).then_some(note);
+    // The skills come first, because an agent cuts a long instructions text at its end.
     let parts = [
-        instructions.unwrap_or_default(),
-        note.unwrap_or_default(),
         catalog.prompt(),
+        note.unwrap_or_default(),
+        instructions.unwrap_or_default(),
     ];
     Ok(OpResult::Tools {
         instructions: Some(

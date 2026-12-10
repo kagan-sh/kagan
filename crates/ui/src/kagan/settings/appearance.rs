@@ -213,35 +213,50 @@ fn broken_notice(
 pub(super) fn theme_actions(window: &mut Window, cx: &mut App) -> AnyElement {
     let new_focus = super::super::tab_stop(window, cx, "theme-new-focus");
     let folder_focus = super::super::tab_stop(window, cx, "theme-folder-focus");
+    // The action writes a copy at once, so its label says Copy and names the theme it copies.
+    let copy = format!("Copy {}", crate::theme::theme_summary(cx).0);
     h_flex()
+        .min_w_0()
         .gap_1()
         .justify_end()
-        .child(super::super::controls::reported(
-            "theme-new",
-            Facts {
-                focus: Some(new_focus.clone()),
-                ..Facts::button("New theme…")
-            },
-            Button::new("button-theme-new")
-                .small()
-                .outline()
-                .label("New theme…")
-                .track_focus(&new_focus)
-                .on_click(super::super::controls::dispatch(super::super::NewTheme)),
-        ))
-        .child(super::super::controls::reported(
-            "theme-folder",
-            Facts {
-                focus: Some(folder_focus.clone()),
-                ..Facts::button("Open themes folder")
-            },
-            Button::new("button-theme-folder")
-                .small()
-                .outline()
-                .label("Open themes folder")
-                .track_focus(&folder_focus)
-                .on_click(super::super::controls::dispatch(super::super::OpenThemes)),
-        ))
+        // The copy's label shrinks and ellipsizes, with the whole sentence in its tooltip, so a
+        // long theme name never pushes the folder door past the row.
+        .child(
+            super::super::controls::reported(
+                "theme-new",
+                Facts {
+                    focus: Some(new_focus.clone()),
+                    ..Facts::button(copy.clone())
+                },
+                Button::new("button-theme-new")
+                    .small()
+                    .outline()
+                    .label(copy.clone())
+                    .tooltip(copy)
+                    .min_w_0()
+                    .flex_shrink(1.)
+                    .track_focus(&new_focus)
+                    .on_click(super::super::controls::dispatch(super::super::NewTheme)),
+            )
+            .min_w_0()
+            .flex_shrink(1.),
+        )
+        .child(
+            super::super::controls::reported(
+                "theme-folder",
+                Facts {
+                    focus: Some(folder_focus.clone()),
+                    ..Facts::button("Open themes folder")
+                },
+                Button::new("button-theme-folder")
+                    .small()
+                    .outline()
+                    .label("Open themes folder")
+                    .track_focus(&folder_focus)
+                    .on_click(super::super::controls::dispatch(super::super::OpenThemes)),
+            )
+            .flex_shrink_0(),
+        )
         .into_any_element()
 }
 
@@ -513,6 +528,11 @@ pub(super) fn density_row(window: &mut Window, cx: &mut App) -> Row {
 
 pub(super) fn mode_group(window: &mut Window, cx: &mut App) -> Group {
     let in_use = current_mode(cx);
+    let note = match in_use {
+        Appearance::System => "Follows the system appearance.",
+        Appearance::Light => "Light, whatever the system appearance.",
+        Appearance::Dark => "Dark, whatever the system appearance.",
+    };
     let choices = [
         (Appearance::System, "system", "System"),
         (Appearance::Light, "light", "Light"),
@@ -535,12 +555,7 @@ pub(super) fn mode_group(window: &mut Window, cx: &mut App) -> Group {
         "Mode",
         vec![Row {
             alias: Some("mode"),
-            ..row(
-                "mode",
-                "Mode",
-                "Follows the system appearance.",
-                control.render(window, cx),
-            )
+            ..row("mode", "Mode", note, control.render(window, cx))
         }],
     )
 }

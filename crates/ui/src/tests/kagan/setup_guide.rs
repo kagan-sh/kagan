@@ -6,10 +6,10 @@ use serde_json::Value;
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    add_project, click, filled_with, open, open_empty, open_with_plugins_then, setup_with, shell,
-    shows, value_of, wait_until,
+    add_project, click, filled_with, label, open, open_empty, open_settings,
+    open_with_plugins_then, run_shell, setup_with, shell, shows, value_of, wait_until,
 };
-use crate::tests::settings::page::install_plugins;
+use crate::tests::settings::page::{aria_label, install_plugins};
 
 const KEY: &str = "setup-guide";
 
@@ -25,7 +25,7 @@ fn stored(cx: &mut TestAppContext) -> Value {
 
 fn replay(cx: &mut TestAppContext, kagan: &Entity<Kagan>, window: AnyWindowHandle) {
     let _ = kagan;
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "setup-guide-show");
     cx.run_until_parked();
     cx.simulate_keystrokes(window, "escape");
@@ -154,7 +154,7 @@ fn an_installed_plugin_marks_step_four_done(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn general_settings_has_the_command_line_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     cx.run_until_parked();
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::scroll_within(
@@ -179,4 +179,40 @@ fn hiding_the_guide_says_where_to_bring_it_back(cx: &mut TestAppContext) {
         value_of(cx, window, "toast-message")
             .is_some_and(|message| message.contains("Settings, under General"))
     });
+}
+
+// The guide's last step and the Installed page name one list of what a plugin adds.
+#[gpui_kit::test]
+fn the_guide_and_installed_name_the_same_plugin_additions(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_empty(cx);
+    let guide = aria_label(cx, window, "setup-guide-step-4-note").unwrap_or_default();
+    open_settings(cx, window);
+    click(cx, window, "settings-section-installed");
+    cx.run_until_parked();
+    let page = label(cx, window, "installed-empty-line");
+    assert_eq!(page, "Plugins add panels, pages, commands and tools.");
+    assert!(
+        guide.starts_with(&page),
+        "the guide says {guide:?}, the page {page:?}"
+    );
+}
+
+// The guide is drawn on the empty window, so asking for it with a thread open says where it is
+// instead of leaving the row looking dead.
+#[gpui_kit::test]
+fn showing_the_guide_with_a_thread_open_says_it_shows_on_the_empty_window(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    assert_eq!(cx.update(|cx| kagan.read(cx).shown_thread(cx)), Some(id));
+    open_settings(cx, window);
+    cx.run_until_parked();
+    click(cx, window, "setup-guide-show");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "setup-guide"));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "toast-message")
+            .is_some_and(|message| message.contains("empty window"))
+    });
+    assert_eq!(stored(cx), Value::Bool(true));
 }

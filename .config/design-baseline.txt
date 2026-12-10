@@ -2,7 +2,7 @@
 # Format: <file>: <count>. Regenerate after a migration lowers a file:
 #   sh scripts/view-colors.sh --baseline
 
-crates/ui/src/about.rs: 10
+crates/ui/src/about.rs: 7
 crates/ui/src/components/chat.rs: 6
 crates/ui/src/components/thread.rs: 1
 crates/ui/src/failed.rs: 2
@@ -10,7 +10,7 @@ crates/ui/src/kagan/activity.rs: 5
 crates/ui/src/kagan/activity/plugins.rs: 1
 crates/ui/src/kagan/activity/summary.rs: 4
 crates/ui/src/kagan/archive_prompt.rs: 2
-crates/ui/src/kagan/archived.rs: 7
+crates/ui/src/kagan/archived.rs: 3
 crates/ui/src/kagan/ask_card.rs: 2
 crates/ui/src/kagan/ask_form.rs: 6
 crates/ui/src/kagan/browser.rs: 11
@@ -41,9 +41,8 @@ crates/ui/src/kagan/header.rs: 2
 crates/ui/src/kagan/layout.rs: 3
 crates/ui/src/kagan/mod.rs: 1
 crates/ui/src/kagan/needs.rs: 2
-crates/ui/src/kagan/picker.rs: 3
-crates/ui/src/kagan/picker/mark.rs: 1
-crates/ui/src/kagan/picker/render.rs: 9
+crates/ui/src/kagan/picker.rs: 2
+crates/ui/src/kagan/picker/render.rs: 7
 crates/ui/src/kagan/plugin_actions.rs: 1
 crates/ui/src/kagan/preview/render.rs: 10
 crates/ui/src/kagan/replace.rs: 1
@@ -60,7 +59,7 @@ crates/ui/src/kagan/right.rs: 1
 crates/ui/src/kagan/right/bar.rs: 5
 crates/ui/src/kagan/settings/appearance.rs: 7
 crates/ui/src/kagan/settings/command.rs: 2
-crates/ui/src/kagan/settings/general.rs: 2
+crates/ui/src/kagan/settings/general.rs: 1
 crates/ui/src/kagan/settings/indexes.rs: 3
 crates/ui/src/kagan/settings/installed.rs: 4
 crates/ui/src/kagan/settings/keymap_file.rs: 1
@@ -70,17 +69,17 @@ crates/ui/src/kagan/settings/project.rs: 1
 crates/ui/src/kagan/settings/render.rs: 1
 crates/ui/src/kagan/settings/suggested.rs: 1
 crates/ui/src/kagan/setup_guide.rs: 5
-crates/ui/src/kagan/shown.rs: 9
+crates/ui/src/kagan/shown.rs: 8
 crates/ui/src/kagan/sidebar/marks.rs: 4
 crates/ui/src/kagan/sidebar/order.rs: 2
 crates/ui/src/kagan/sidebar/rows.rs: 1
 crates/ui/src/kagan/skills/detail.rs: 1
 crates/ui/src/kagan/start/build.rs: 2
-crates/ui/src/kagan/start/folder.rs: 2
-crates/ui/src/kagan/start/menu.rs: 6
-crates/ui/src/kagan/start/render.rs: 8
+crates/ui/src/kagan/start/folder.rs: 1
+crates/ui/src/kagan/start/menu.rs: 5
+crates/ui/src/kagan/start/render.rs: 6
 crates/ui/src/kagan/start/setup.rs: 8
 crates/ui/src/kagan/tabs.rs: 1
 crates/ui/src/kagan/toast.rs: 2
 crates/ui/src/kagan/variables.rs: 3
-crates/ui/src/terminal.rs: 7
+crates/ui/src/terminal.rs: 5

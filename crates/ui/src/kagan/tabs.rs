@@ -203,7 +203,7 @@ impl Kagan {
 
     pub(super) fn right_holds_focus(&self, window: &Window, cx: &App) -> bool {
         self.right.overflow_focus.is_focused(window)
-            || self.right.close_focus.is_focused(window)
+            || self.right.toggle_focus.is_focused(window)
             || self.right.header_holds_focus(window, cx)
             || self.browser.holds_focus(window, cx)
             || self

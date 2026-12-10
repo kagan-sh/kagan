@@ -1,15 +1,19 @@
 use std::time::Duration;
 
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{AppContext as _, TestAppContext};
 use kg_core::Workspace;
+#[cfg(unix)]
+use kg_domain::KNOWN_PROGRAMS;
 use kg_domain::{
     Automation, AutomationOp, AutomationTime, EnvironmentSpec, Link, Op, OpResult, OptionChoice,
     ProjectBranch, ProjectId, ProjectOp, program_label,
 };
 
 use crate::tests::kagan::{
-    bounds_of, chord, click, focused_name, focused_of, hover_to, label, open, present, press,
-    release, run_shell, thread_record, value_of, visible_of, wait_until,
+    bounds_of, chord, click, focused_name, focused_of, hover_to, label, open, open_kagan_menu,
+    present, press, release, ringed_with, run_shell, shows, thread_record, value_of, visible_of,
+    wait_until,
 };
 
 fn program() -> &'static str {
@@ -322,6 +326,37 @@ fn run_now_records_a_run_and_its_timeline_opens_that_thread(cx: &mut TestAppCont
     });
 }
 
+// The drawn Open of a listed run is a stop of the page's ring too, so Tab never skips it.
+#[gpui_kit::test]
+fn tab_on_a_listed_run_reaches_its_open(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    click(cx, window, &format!("automation-menu-{id}"));
+    click(cx, window, "automation-run");
+    wait_until(cx, |cx| !rows(cx)[0].runs.is_empty());
+    let run = rows(cx)[0].runs[0].clone();
+    click(cx, window, &format!("automation-{id}"));
+    cx.run_until_parked();
+    click(cx, window, "automation-all-runs");
+    cx.run_until_parked();
+    let open = format!("automation-open-{}", run.thread_id);
+    let mut reached = false;
+    for _ in 0..40 {
+        if focused_name(cx, window).as_deref() == Some(open.as_str()) {
+            reached = true;
+            break;
+        }
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    assert!(reached, "Tab never reached the listed run's Open");
+}
+
 #[gpui_kit::test]
 fn the_thread_menu_starts_a_new_automation_from_that_threads_setup(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -382,7 +417,7 @@ fn the_page_and_its_sentence_fit_the_narrowest_window(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_shortcut_opens_the_page_and_its_foot_icon_does_too(cx: &mut TestAppContext) {
+fn the_shortcut_opens_the_page_and_kagans_menu_does_too(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
     cx.simulate_keystrokes(window, &chord("OpenAutomations"));
@@ -397,11 +432,12 @@ fn the_shortcut_opens_the_page_and_its_foot_icon_does_too(cx: &mut TestAppContex
         !present(cx, window, "automations-close"),
         "Escape closed the page"
     );
-    click(cx, window, "automations-rail");
+    open_kagan_menu(cx, window);
+    click(cx, window, "kagan-menu-automations");
     cx.run_until_parked();
     assert!(
         present(cx, window, "automations-close"),
-        "the foot icon opened the page"
+        "kagan's menu opened the page"
     );
 }
 
@@ -1064,10 +1100,18 @@ fn a_rows_switch_stays_shown_and_space_pauses_it(cx: &mut TestAppContext) {
     let id = rows(cx)[0].id.clone();
     cx.simulate_keystrokes(window, "tab");
     cx.run_until_parked();
+    redraw(cx, window);
+    assert_eq!(
+        focused_of(cx, window, "automation-new"),
+        Some(true),
+        "Tab from Close reaches the page's own action"
+    );
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
     assert_eq!(
         focused_of(cx, window, &format!("automation-{id}")),
         Some(true),
-        "Tab from Close reaches the row"
+        "Tab then reaches the row"
     );
     redraw(cx, window);
     cx.simulate_keystrokes(window, "tab");
@@ -1270,6 +1314,99 @@ fn the_program_pick_is_a_tab_stop_that_enter_opens(cx: &mut TestAppContext) {
     );
 }
 
+// C79: the program menu keeps Custom command… above the fold, even when the installed programs
+// alone fill it.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_program_menu_keeps_custom_command_above_the_fold(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    cx.run_until_parked();
+    crate::tests::app::picker::fixture_programs(
+        cx,
+        data.path(),
+        &KNOWN_PROGRAMS
+            .iter()
+            .map(|(name, _)| *name)
+            .collect::<Vec<_>>(),
+    );
+    open_page(cx, Some(ProjectId("prj_kagan".into())));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "automation-program").as_deref() == Some("claude")
+    });
+    click(cx, window, "automation-program");
+    cx.run_until_parked();
+    assert!(present(cx, window, "automation-program-custom"));
+    assert_eq!(
+        visible_of(cx, window, "automation-program-custom"),
+        Some(true),
+        "Custom command… sits below the fold"
+    );
+}
+
+// C79: the menu opens scrolled to its checked row, so a program in force that is not first must
+// lead too, or Custom command…, last under the old order, opens off the view.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_program_menu_keeps_custom_command_above_the_fold_under_a_checked_program_not_first(
+    cx: &mut TestAppContext,
+) {
+    let (_kagan, window, data) = open(cx);
+    cx.run_until_parked();
+    crate::tests::app::picker::fixture_programs(
+        cx,
+        data.path(),
+        &KNOWN_PROGRAMS
+            .iter()
+            .map(|(name, _)| *name)
+            .collect::<Vec<_>>(),
+    );
+    let project = ProjectId("prj_kagan".into());
+    cx.update(|cx| Workspace::dispatch(add_once(&project, "Gemini", "gemini", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    let saved = rows(cx).remove(0);
+    open_page(cx, None);
+    click(cx, window, &format!("automation-{}", saved.id));
+    wait_until(cx, |cx| shows(cx, window, "automation-program"));
+    assert_eq!(
+        value_of(cx, window, "automation-program").as_deref(),
+        Some("gemini"),
+        "the page shows another program"
+    );
+    click(cx, window, "automation-program");
+    cx.run_until_parked();
+    assert_eq!(
+        visible_of(cx, window, "automation-program-custom"),
+        Some(true),
+        "Custom command… opens off the view under a checked program that is not first"
+    );
+}
+
+// C80: a saved automation with no run yet still writes the next run in words under its line.
+#[gpui_kit::test]
+fn a_new_automation_writes_the_next_run_under_its_timeline(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "First", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    let saved = rows(cx).remove(0);
+    assert!(saved.runs.is_empty(), "a new automation has no run yet");
+    open_page(cx, None);
+    click(cx, window, &format!("automation-{}", saved.id));
+    wait_until(cx, |cx| shows(cx, window, "automation-timeline-labels"));
+    // The hollow diamond ends the line, as docs/look.md says, not two thirds of the way along.
+    let line = bounds_of(cx, window, "automation-timeline");
+    let next = bounds_of(cx, window, &format!("automation-next-{}", saved.id));
+    let (line_end, next_end) = (
+        line.origin.x + line.size.width,
+        next.origin.x + next.size.width,
+    );
+    assert!(
+        (next_end - line_end).abs().as_f32() < 1.,
+        "the next run ends at {next_end} but the line ends at {line_end}"
+    );
+}
+
 // F5: the value field is the brackets' one control height.
 #[gpui_kit::test]
 fn the_sentence_controls_share_one_height(cx: &mut TestAppContext) {
@@ -1379,5 +1516,220 @@ fn a_long_sentence_keeps_one_line_and_the_whole_sentence(cx: &mut TestAppContext
     assert!(
         line.size.height <= gpui_kit::px(18.),
         "the sentence takes one line: {line:?}"
+    );
+}
+
+// C21: the page's Close and its own action sit on the title's line, not on the title and subtitle
+// together, as every page built from PageHeader does.
+#[gpui_kit::test]
+fn the_header_action_and_close_sit_on_the_title_line(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    open_page(cx, None);
+    let title = bounds_of(cx, window, "automations-title");
+    let centre = f32::from(title.origin.y) + f32::from(title.size.height) / 2.;
+    for control in ["automation-new", "automations-close"] {
+        let line = bounds_of(cx, window, control);
+        let at = f32::from(line.origin.y) + f32::from(line.size.height) / 2.;
+        assert!(
+            (at - centre).abs() <= 1.,
+            "{control} sits at {at}, not on the title's line at {centre}"
+        );
+    }
+}
+
+// C31: the empty page keeps Tab too: Close, the header's action and the empty state's own action
+// ring, and nothing behind the page takes the keyboard.
+#[gpui_kit::test]
+fn tab_on_an_empty_page_reaches_its_action_and_close(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    open_page(cx, None);
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    redraw(cx, window);
+    assert_eq!(
+        focused_of(cx, window, "automation-new"),
+        Some(true),
+        "Tab from Close reaches the header's own action"
+    );
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    redraw(cx, window);
+    assert_eq!(
+        focused_of(cx, window, "automations-empty-new"),
+        Some(true),
+        "Tab from the header's action reaches the empty page's own action"
+    );
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    redraw(cx, window);
+    assert_eq!(
+        focused_of(cx, window, "automations-close"),
+        Some(true),
+        "Tab from that action comes back to the page's Close"
+    );
+}
+
+// C31: Tab rings inside the page and wraps through Close; the list behind it never takes the
+// keyboard, so Enter can never switch a thread under the page. The header's action is a stop, so
+// a control the page draws is never skipped.
+#[gpui_kit::test]
+fn tab_wraps_inside_the_page_and_reaches_close(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    let stops = [
+        "automations-close".to_owned(),
+        "automation-new".to_owned(),
+        format!("automation-{id}"),
+        format!("automation-pause-{id}"),
+        format!("automation-menu-{id}"),
+    ];
+    let mut walked: Vec<String> = Vec::new();
+    let mut wrapped = false;
+    for _ in 0..stops.len() {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+        redraw(cx, window);
+        let Some(reached) = stops
+            .iter()
+            .find(|id| focused_of(cx, window, id) == Some(true))
+        else {
+            panic!(
+                "Tab left the page for {:?} after {walked:?}",
+                focused_name(cx, window)
+            );
+        };
+        if reached == &stops[0] {
+            wrapped = true;
+            break;
+        }
+        walked.push(reached.clone());
+    }
+    assert!(
+        walked.iter().any(|stop| stop == "automation-new"),
+        "Tab never visited the page's own New automation: {walked:?}"
+    );
+    assert!(
+        wrapped,
+        "Tab never wrapped back to the page's Close: {walked:?}"
+    );
+}
+
+// C31: one automation's page draws its switch and menu on the title line, so its ring holds them
+// too; a control the page draws is never skipped by Tab.
+#[gpui_kit::test]
+fn tab_on_an_open_automation_reaches_its_switch_and_menu(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    click(cx, window, &format!("automation-{id}"));
+    let stops = [
+        format!("automation-menu-{id}"),
+        format!("automation-pause-{id}"),
+        "automation-back".to_owned(),
+    ];
+    let mut walked: Vec<String> = Vec::new();
+    for _ in 0..stops.len() {
+        cx.simulate_keystrokes(window, "shift-tab");
+        cx.run_until_parked();
+        redraw(cx, window);
+        let Some(reached) = stops
+            .iter()
+            .find(|id| focused_of(cx, window, id) == Some(true))
+        else {
+            panic!(
+                "Shift+Tab left the open page for {:?} after {walked:?}",
+                focused_name(cx, window)
+            );
+        };
+        walked.push(reached.clone());
+    }
+    assert_eq!(
+        walked, stops,
+        "Shift+Tab walks the open page's header controls from its title back to the crumb"
+    );
+}
+
+// The person's rule: focus is visible. The switch is a stop of the page's ring, so the frame that
+// holds the keyboard draws the ring, the way the row's `…` beside it does.
+#[gpui_kit::test]
+fn a_focused_switch_draws_the_ring(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    let switch = format!("automation-pause-{id}");
+    let ring = cx.update(|cx| cx.theme().ring);
+    redraw(cx, window);
+    assert!(
+        !ringed_with(cx, window, &switch, ring),
+        "the switch draws no box before the keyboard reaches it"
+    );
+    // Close, New automation and the row come first, so the switch is the fourth Tab.
+    for _ in 0..3 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    redraw(cx, window);
+    assert_eq!(
+        focused_of(cx, window, &switch),
+        Some(true),
+        "the keyboard is on the switch"
+    );
+    assert!(
+        ringed_with(cx, window, &switch, ring),
+        "the focused switch draws the ring"
+    );
+}
+
+// C31: one Shift+Tab from Close lands on the last row's `…` below the fold, and the page scrolls
+// the control the keyboard reached fully into view.
+#[gpui_kit::test]
+fn shift_tab_from_close_brings_the_last_row_into_view(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(1120.), gpui_kit::px(720.)),
+    );
+    cx.run_until_parked();
+    for index in 0..12 {
+        cx.update(|cx| {
+            Workspace::dispatch(
+                add(&ProjectId("prj_kagan".into()), &format!("Run {index}"), 60),
+                cx,
+            )
+        })
+        .detach();
+    }
+    cx.run_until_parked();
+    open_page(cx, None);
+    let last = rows(cx).last().expect("twelve rows").id.clone();
+    cx.simulate_keystrokes(window, "shift-tab");
+    cx.run_until_parked();
+    redraw(cx, window);
+    let menu = format!("automation-menu-{last}");
+    assert_eq!(
+        focused_of(cx, window, &menu),
+        Some(true),
+        "Shift+Tab from Close reaches the last automation's menu"
+    );
+    let field = bounds_of(cx, window, &menu);
+    let viewport = bounds_of(cx, window, "automations-scroll");
+    assert!(
+        field.top() >= viewport.top() && field.bottom() <= viewport.bottom(),
+        "the control the keyboard landed on is fully in view: {field:?} in {viewport:?}"
     );
 }

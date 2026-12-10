@@ -192,28 +192,19 @@ fn the_gallery_draws_the_overlay_and_popover_at_their_own_widths(cx: &mut TestAp
 #[gpui_kit::test]
 fn a_rows_title_keeps_its_width_in_every_gallery_state(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
-    let widths: Vec<f32> = ["rest", "hover", "selected", "focused", "long"]
-        .iter()
-        .map(|state| {
-            let title =
-                bounds(cx, window, &format!("design-row-{state}-title")).expect("the row's title");
-            f32::from(title.size.width)
-        })
-        .collect();
-    assert!(
-        widths
-            .windows(2)
-            .all(|pair| (pair[0] - pair[1]).abs() < 0.5),
-        "the title changes width across the row states: {widths:?}"
-    );
-    let row = bounds(cx, window, "design-row-rest").expect("the rest row");
-    let title = bounds(cx, window, "design-row-rest-title").expect("the rest row's title");
-    let title_right = f32::from(title.origin.x + title.size.width);
-    let content_right = f32::from(row.origin.x + row.size.width) - 8.;
-    assert!(
-        (title_right - content_right).abs() < 0.5,
-        "the title ends at {title_right}, not the row's content edge {content_right}"
-    );
+    let mut width = |state: &str| {
+        let title =
+            bounds(cx, window, &format!("design-row-{state}-title")).expect("the row's title");
+        f32::from(title.size.width)
+    };
+    let rest = width("rest");
+    // The action keeps its room in every state, so no state moves or re-cuts the title.
+    for state in ["hover", "focused", "long", "selected"] {
+        assert!(
+            (width(state) - rest).abs() < 0.5,
+            "the {state} title changed width"
+        );
+    }
 }
 
 #[gpui_kit::test]

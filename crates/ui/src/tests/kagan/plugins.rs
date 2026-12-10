@@ -1,4 +1,5 @@
 use crate::kagan::review_read;
+use crate::tests::kagan::open_settings;
 use std::path::Path;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, px, size};
@@ -140,7 +141,7 @@ pub(in crate::tests) fn starter_key_runs_hello(cx: &mut TestAppContext, window: 
             .count()
     };
     let row = "shortcut-plugin-dev.kagan.counter-lab-hello";
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     assert_eq!(observed_label(cx, window, row).as_deref(), Some("Not set"));
     click(cx, window, row);
@@ -231,7 +232,7 @@ fn two_panels_with_one_local_id_are_ambiguous_until_a_scope_names_one(cx: &mut T
 #[gpui_kit::test]
 fn the_switch_and_the_custom_command_input_state_their_values(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     let value = |cx: &mut TestAppContext| {
         cx.update_window(window, |_, window, _| {
             crate::ui_registry::find(window, &ElementId::Name("agent-integration".into()))
@@ -252,6 +253,7 @@ fn the_switch_and_the_custom_command_input_state_their_values(cx: &mut TestAppCo
     click(cx, window, "setup-guide-dismiss");
     click(cx, window, "new-personal-thread");
     cx.run_until_parked();
+    crate::tests::app::picker::open_programs(cx, window);
     click(cx, window, "custom-command-toggle");
     click(cx, window, "custom-program");
     cx.simulate_input(window, "zsh");
@@ -287,7 +289,7 @@ fn installing_from_the_plugins_box_asks_for_approval_in_needs_you(cx: &mut TestA
     let root = dunce::canonicalize(plugin.path()).unwrap();
 
     // Type the folder into the install form on the Installed page and press its Install button.
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     click(cx, window, "plugin-install-open");
     click(cx, window, "plugin-source");
@@ -344,7 +346,7 @@ fn installing_from_the_plugins_box_asks_for_approval_in_needs_you(cx: &mut TestA
 #[gpui_kit::test]
 fn choosing_a_plugin_folder_fills_the_install_form(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins(cx, false);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     click(cx, window, "plugin-install-open");
     click(cx, window, "plugin-choose-folder");
@@ -354,6 +356,78 @@ fn choosing_a_plugin_folder_fills_the_install_form(cx: &mut TestAppContext) {
     cx.simulate_path_prompt_response(move |_| Some(vec![path]));
     cx.run_until_parked();
     assert_eq!(value_of(cx, window, "plugin-source"), Some(expected));
+}
+
+#[gpui_kit::test]
+fn a_failed_install_names_the_folder_and_can_be_dismissed(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open_with_plugins(cx, false);
+    let folder = data.path().join("no-such-plugin");
+    open_settings(cx, window);
+    click(cx, window, "settings-section-installed");
+    click(cx, window, "plugin-install-open");
+    click(cx, window, "plugin-source");
+    cx.simulate_input(window, &folder.display().to_string());
+    cx.run_until_parked();
+    click(cx, window, "plugin-install");
+    wait_until(cx, |cx| shows(cx, window, "note"));
+    let note = label(cx, window, "note");
+    assert!(note.contains(&folder.display().to_string()), "{note}");
+    assert!(!note.contains("os error"), "raw system words: {note}");
+    click(cx, window, "note-dismiss");
+    assert!(!shows(cx, window, "note"));
+}
+
+// Choosing a folder that is not a plugin is the easiest mistake with Choose…, and it must say so
+// in plain words before any op runs: the op would print the system's own sentence.
+#[gpui_kit::test]
+fn a_folder_without_a_plugin_manifest_says_so(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open_with_plugins(cx, false);
+    let folder = data.path().join("notes");
+    std::fs::create_dir_all(&folder).unwrap();
+    open_settings(cx, window);
+    click(cx, window, "settings-section-installed");
+    click(cx, window, "plugin-install-open");
+    click(cx, window, "plugin-source");
+    cx.simulate_input(window, &folder.display().to_string());
+    cx.run_until_parked();
+    click(cx, window, "plugin-install");
+    wait_until(cx, |cx| shows(cx, window, "note"));
+    assert_eq!(
+        label(cx, window, "note"),
+        format!(
+            "There is no kagan.json in {}. Choose the plugin's folder and try again.",
+            folder.display()
+        )
+    );
+}
+
+// A manifest kagan refuses speaks in the plugin's own words; the window never repeats an OS
+// sentence at the top of the page.
+#[gpui_kit::test]
+fn an_install_the_manifest_refuses_keeps_the_plugins_own_words(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open_with_plugins(cx, false);
+    let folder = data.path().join("newer-plugin");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("kagan.json"),
+        r#"{"id":"dev.kagan.newer","name":"Newer","version":"0.1.0","kagan":">=9.9.9","entry":"index.js"}"#,
+    )
+    .unwrap();
+    open_settings(cx, window);
+    click(cx, window, "settings-section-installed");
+    click(cx, window, "plugin-install-open");
+    click(cx, window, "plugin-source");
+    cx.simulate_input(window, &folder.display().to_string());
+    cx.run_until_parked();
+    click(cx, window, "plugin-install");
+    wait_until(cx, |cx| shows(cx, window, "note"));
+    let note = label(cx, window, "note");
+    assert!(
+        note.starts_with("Could not install the plugin from"),
+        "{note}"
+    );
+    assert!(note.contains("needs kagan"), "{note}");
+    assert!(!note.contains("os error"), "raw system words: {note}");
 }
 
 /// The open diff's lines as the window holds them.
@@ -371,11 +445,12 @@ pub(in crate::tests) fn committed_repo(
     (repo, project)
 }
 
-/// A git folder with one commit, not yet a project.
+/// A git folder with one commit, not yet a project. Its branch is named here, so the reading
+/// does not depend on the machine's `init.defaultBranch`.
 pub(in crate::tests) fn init_repo(data: &Path) -> std::path::PathBuf {
     let repo = data.join("repo");
     std::fs::create_dir_all(&repo).unwrap();
-    git(&repo, &["init", "-q"]);
+    git(&repo, &["init", "-q", "-b", "main"]);
     std::fs::write(repo.join("notes.txt"), "one\n").unwrap();
     git(&repo, &["add", "."]);
     git(
@@ -475,7 +550,7 @@ fn a_plugin_panel_shows_beside_the_built_in_panels(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "needs-you"));
     assert!(shows(cx, window, "changes"));
     assert!(!shows(cx, window, "plugins"));
-    assert!(shows(cx, window, "plugins-manage"));
+    assert!(shows(cx, window, "plugins-door"));
     assert!(!shows(cx, window, PAGE_FRAME));
 }
 

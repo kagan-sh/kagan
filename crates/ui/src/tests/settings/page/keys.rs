@@ -9,8 +9,8 @@ use super::{
     aria_label, keyboard_with_navigator, keycap, nav, nav_note, plugin_keys, run_op, try_op,
 };
 use crate::tests::kagan::{
-    NAVIGATOR, chord, click, focused_of, open, open_with_plugins_then, plugin_log, present,
-    press_key, pressed, shows, wait_until,
+    NAVIGATOR, chord, click, focused_of, open, open_settings, open_with_plugins_then, plugin_log,
+    present, press_key, pressed, shows, wait_until,
 };
 
 pub(in crate::tests) const TWIN: &str = "dev.kagan.twin";
@@ -143,6 +143,10 @@ fn every_plugin_command_has_a_keyboard_row_and_a_clash_shows_on_both(cx: &mut Te
         aria_label(cx, window, &nav("show")),
         Some(keycap("secondary-alt-y"))
     );
+    // The row's `…` is drawn for the row in use, so reach the row first.
+    click(cx, window, &nav("show"));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
     click(cx, window, &format!("{}-menu", nav("show")));
     cx.run_until_parked();
     assert!(present(cx, window, &format!("{}-remove", nav("show"))));
@@ -246,6 +250,10 @@ fn a_plugin_command_binds_in_settings_and_its_key_runs_it(cx: &mut TestAppContex
 #[gpui_kit::test]
 fn a_plugin_key_is_removed_and_its_rows_go_with_the_plugin(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
+    // The row's `…` is drawn for the row in use, so reach the row first.
+    click(cx, window, &nav("show"));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
     click(cx, window, &format!("{}-menu", nav("show")));
     cx.run_until_parked();
     click(cx, window, &format!("{}-remove", nav("show")));
@@ -276,7 +284,7 @@ fn a_plugin_key_is_removed_and_its_rows_go_with_the_plugin(cx: &mut TestAppConte
 #[gpui_kit::test]
 fn change_on_a_review_shortcut_saves_it_under_its_keymap_name(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     click(cx, window, "shortcut-NextChange");
     cx.simulate_keystrokes(window, "f9");
@@ -381,7 +389,7 @@ fn a_saved_key_wins_over_a_plugin_installed_later(cx: &mut TestAppContext) {
             id: PluginId(AA.into()),
         }),
     );
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     let zz = format!("shortcut-plugin-{ZZ}-run");
     let aa = format!("shortcut-plugin-{AA}-run");

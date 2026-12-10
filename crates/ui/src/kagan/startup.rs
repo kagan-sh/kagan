@@ -8,7 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::resizable::{ResizablePanelEvent, ResizableState};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement as _, Subscription, Task, Window,
+    AnyElement, AppContext as _, Context, Entity, IntoElement as _, ScrollHandle, Subscription,
+    Task, Window,
 };
 use kg_core::{Updater, Workspace, WorkspaceEvent};
 use kg_domain::ProjectId;
@@ -55,6 +56,7 @@ impl Kagan {
             header_group: cx.focus_handle(),
             surface_close_focus: cx.focus_handle().tab_stop(true),
             archive_close_focus: cx.focus_handle().tab_stop(true),
+            archive_delete_focus: cx.focus_handle().tab_stop(true),
             slots: surface::SlotState::default(),
             typing: false,
             quiet: Task::ready(()),
@@ -86,6 +88,8 @@ impl Kagan {
             retired_load: Task::ready(()),
             _archive_watch: archived::watch(&archive_query, cx),
             archive_query,
+            archive_rows: Vec::new(),
+            archive_scroll: ScrollHandle::default(),
             archive_focus: false,
             archive_was_empty: false,
             browser: browser::Browser::new(window, cx),
@@ -203,9 +207,9 @@ impl Kagan {
         self.announce_questions(window, cx);
         let listing = Workspace::global(cx).read(cx).sidebar(cx);
         let records = Workspace::global(cx).read(cx).thread_records(cx);
-        let footer = sidebar::archived_footer(&records);
+        let archived = sidebar::archived_count(&records);
         self.sidebar
-            .update(cx, |sidebar, _| sidebar.replace(listing, footer));
+            .update(cx, |sidebar, _| sidebar.replace(listing, archived));
         chat::draft::retain(
             &records.iter().map(|thread| thread.id.clone()).collect(),
             cx,
@@ -312,6 +316,11 @@ fn listen(
             this.escape_start(window, cx);
         }),
         cx.observe_in(picker, window, |this, picker, window, cx| {
+            // The two cards would stack over the fold, so the programs' card dismisses the
+            // branch menu it was opened over.
+            if picker.read(cx).list_open() && this.branch_menu_open() {
+                this.close_branch_menu(window, cx);
+            }
             if this.start_on_load.is_some() && picker.read(cx).command(cx).is_ok() {
                 this.start_on_load = None;
                 this.start(window, cx);

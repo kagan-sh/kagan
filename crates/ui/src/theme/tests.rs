@@ -69,12 +69,13 @@ fn the_default_theme_is_night_engraving() {
 }
 
 #[test]
-fn fjord_keeps_its_dark_terminal_in_both_modes() {
+fn fjord_light_and_dark_carry_their_own_terminal_sets() {
     let fjord = fjord();
     let light = palette(&fjord, ThemeMode::Light).terminal();
-    assert_eq!(light.bg, Color::new(0x1a_1d24));
-    assert_eq!(light.fg, Color::new(0xe5_e9f0));
-    assert_eq!(light, palette(&fjord, ThemeMode::Dark).terminal());
+    let dark = palette(&fjord, ThemeMode::Dark).terminal();
+    assert_eq!(light, FJORD_LIGHT);
+    assert_eq!(dark, FJORD_DARK);
+    assert_ne!(light.bg, dark.bg);
 }
 
 fn relative_luminance(color: Color) -> f64 {
@@ -219,34 +220,72 @@ fn the_on_switch_keeps_the_ink_fill() {
 }
 
 #[test]
-fn the_night_terminal_stays_dark_in_both_modes() {
-    let night = catalog_file("night");
-    let light = palette(&night, ThemeMode::Light).terminal();
-    let dark = palette(&night, ThemeMode::Dark).terminal();
-    assert_eq!(light, dark);
-    assert_eq!(dark.bg, Color::new(0x0d_141f));
-    assert_eq!(dark.fg, Color::new(0xe5_e9f0));
-    let mut seen = Vec::new();
-    for name in NAMES {
-        let color = terminal::ansi(&dark, name);
-        assert!(!seen.contains(&color), "{name:?} repeats a color");
-        seen.push(color);
+fn a_light_theme_fills_a_light_terminal_on_its_page() {
+    for (id, file) in shipped() {
+        let p = palette(&file, ThemeMode::Light);
+        let terminal = p.terminal();
+        assert_eq!(
+            terminal.bg, p.bg,
+            "{id}: the light terminal's ground is not its page"
+        );
+        assert_eq!(
+            terminal.fg, p.ink,
+            "{id}: the light terminal's text is not the theme's ink"
+        );
+        assert_eq!(
+            terminal.cursor, p.ink,
+            "{id}: the light cursor is not the theme's ink"
+        );
+        assert!(
+            relative_luminance(terminal.bg) > 0.5,
+            "{id}: the light terminal still stands on a dark ground"
+        );
+        if p.terminal.is_none() {
+            continue; // the xterm fallback: its fixed colours are not a theme's to tune
+        }
+        for name in NAMES {
+            let color = terminal::ansi(&terminal, name);
+            if matches!(name, Ansi::Black) {
+                continue; // the dark set's background tone, which the light set keeps too
+            }
+            // `white` is text that a program may print; `brightWhite` may stay lighter as paper.
+            let floor = if matches!(name, Ansi::BrightWhite) {
+                3.
+            } else {
+                4.5
+            };
+            let ratio = contrast(color, terminal.bg);
+            assert!(
+                ratio >= floor,
+                "{id} light: {name:?} is {ratio:.2}:1 on the terminal ground"
+            );
+        }
     }
 }
 
 #[test]
-fn a_dark_theme_stands_its_terminal_on_the_page_ground() {
+fn the_dark_terminal_sets_stay_exactly_as_they_were() {
+    let night = palette(&catalog_file("night"), ThemeMode::Dark).terminal();
+    assert_eq!(night.bg, Color::new(0x0d_141f));
+    assert_eq!(night.fg, Color::new(0xe5_e9f0));
+    for name in NAMES {
+        assert_eq!(
+            terminal::ansi(&night, name),
+            terminal::ansi(&FJORD_DARK, name),
+            "night dark: {name:?} changed"
+        );
+    }
+    assert_eq!(palette(&fjord(), ThemeMode::Dark).terminal(), FJORD_DARK);
+}
+
+#[test]
+fn a_full_page_terminal_stands_on_the_page_ground_in_both_modes() {
     for (id, file) in shipped() {
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             let p = palette(&file, mode);
-            let ground = super::colors::terminal_ground_of(p, mode == ThemeMode::Dark);
-            let want = if mode == ThemeMode::Dark {
-                p.bg
-            } else {
-                p.terminal().bg
-            };
             assert_eq!(
-                ground, want,
+                super::colors::terminal_ground_of(p),
+                p.bg,
                 "{id} {mode:?}: the terminal does not stand on the page ground"
             );
         }
@@ -254,15 +293,26 @@ fn a_dark_theme_stands_its_terminal_on_the_page_ground() {
 }
 
 #[test]
-fn fjord_terminal_colors_are_all_different() {
-    let mut seen = Vec::new();
-    for name in NAMES {
-        let color = terminal::ansi(&FJORD, name);
-        assert!(!seen.contains(&color), "{name:?} repeats a color");
-        seen.push(color);
+fn every_named_terminal_set_has_sixteen_different_colours() {
+    let night = catalog_file("night");
+    for (id, terminal) in [
+        ("fjord light", FJORD_LIGHT),
+        ("fjord dark", FJORD_DARK),
+        ("night light", palette(&night, ThemeMode::Light).terminal()),
+        ("night dark", palette(&night, ThemeMode::Dark).terminal()),
+    ] {
+        let mut seen = Vec::new();
+        for name in NAMES {
+            let color = terminal::ansi(&terminal, name);
+            assert!(!seen.contains(&color), "{id}: {name:?} repeats a color");
+            seen.push(color);
+        }
+        assert_ne!(
+            terminal.bg, terminal.black,
+            "{id}: black is a background tone"
+        );
+        assert_ne!(terminal.fg, terminal.white, "{id}: white is not the text");
     }
-    assert_ne!(FJORD.bg, FJORD.black, "black is the background tone");
-    assert_ne!(FJORD.fg, FJORD.white);
 }
 
 #[test]
@@ -370,22 +420,24 @@ fn a_selection_differs_from_the_fills_it_is_drawn_on() {
     }
 }
 
-// A terminal block fills with the terminal's own dark color in both modes, so a selection there
-// wears the terminal's foreground rather than the accent, which turns brown and barely moves it.
+// A terminal block fills with the terminal's own colour in its mode, so a selection there wears
+// the terminal's foreground rather than the accent, which barely moves that fill.
 #[test]
 fn a_terminal_selection_changes_the_terminal_fill() {
-    let tone: gpui_kit::Rgba = super::colors::terminal_selection_of(&FJORD).into();
-    let [_, red, green, blue] = FJORD.bg.rgb().to_be_bytes();
-    let fill = [f32::from(red), f32::from(green), f32::from(blue)];
-    let wash: f32 = [tone.r, tone.g, tone.b]
-        .iter()
-        .zip(fill)
-        .map(|(channel, beneath)| (channel * 255. - beneath).abs() * tone.a)
-        .sum();
-    assert!(
-        wash >= 96.,
-        "the terminal's foreground changes its fill by {wash}"
-    );
+    for (id, set) in [("fjord light", FJORD_LIGHT), ("fjord dark", FJORD_DARK)] {
+        let tone: gpui_kit::Rgba = super::colors::terminal_selection_of(&set).into();
+        let [_, red, green, blue] = set.bg.rgb().to_be_bytes();
+        let fill = [f32::from(red), f32::from(green), f32::from(blue)];
+        let wash: f32 = [tone.r, tone.g, tone.b]
+            .iter()
+            .zip(fill)
+            .map(|(channel, beneath)| (channel * 255. - beneath).abs() * tone.a)
+            .sum();
+        assert!(
+            wash >= 96.,
+            "{id}: the terminal's foreground changes its fill by {wash}"
+        );
+    }
 }
 
 #[test]

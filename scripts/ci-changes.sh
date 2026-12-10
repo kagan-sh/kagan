@@ -12,7 +12,7 @@ while IFS= read -r path; do
   case $path in
     crates/*) skip=0 ;;
     # Read by the Rust code or by the hygiene job.
-    docs/CONTEXT.md | docs/architecture.md | docs/behaviour.md | docs/plugin-api.md | \
+    docs/CONTEXT.md | docs/architecture.md | docs/behaviour.md | docs/look.md | docs/plugin-api.md | \
       docs/customize.md | docs/self-extend.md | docs/ui-driver.md | docs/themes/* | book/src/cli.md | book/src/start.md | book/src/keys.md | book/src/keymap.example.json) skip=0 ;;
     *.md | docs/* | book/* | LICENSE | .githooks/* | .github/ISSUE_TEMPLATE/* | .github/dependabot.yml | \
       .github/workflows/docs.yml | .github/workflows/pr-title.yml | .github/workflows/release.yml | \

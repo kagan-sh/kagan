@@ -15,7 +15,6 @@ use kg_domain::{
 
 use super::Page;
 use crate::design::{Diamond, almanac};
-use crate::kagan::controls::control;
 use crate::kagan::window::open_thread;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -139,13 +138,19 @@ pub(super) fn timeline(
         .rev()
         .collect::<Vec<&AutomationRun>>();
     let next = next_run(automation);
+    let has_next = next.is_some();
     let marks = marks(automation, &runs, threads, cx);
+    // The first run's date sits at the left and `next …` at the right; with no run yet the left
+    // cell stays empty so the words still sit at the right, under the hollow diamond.
+    let first = runs.first().map_or_else(String::new, |run| when(run.at));
     let labels = h_flex()
+        .id("automation-timeline-labels")
+        .ui_container()
         .w_full()
         .justify_between()
         .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
-        .children(runs.first().map(|run| div().child(when(run.at))))
+        .child(div().child(first))
         .children(next.map(|at| div().child(format!("next {}", when(at)))));
     v_flex()
         .id("automation-timeline")
@@ -177,7 +182,7 @@ pub(super) fn timeline(
                         .children(marks),
                 ),
         )
-        .children((!runs.is_empty()).then_some(labels))
+        .children((!runs.is_empty() || has_next).then_some(labels))
         .into_any_element()
 }
 
@@ -244,7 +249,11 @@ fn marks(
                 .child(Diamond::mark(Diamond::Next, almanac::TIMELINE_DIAMOND, cx))
                 .into_any_element(),
         );
-        marks.push(spacer(1));
+        // With no run yet the next one alone stands at the line's right end (docs/look.md), so
+        // only a line that already has a first run keeps a gap after it.
+        if !runs.is_empty() {
+            marks.push(spacer(1));
+        }
     }
     marks
 }
@@ -262,6 +271,7 @@ fn spacer(millis: i64) -> AnyElement {
 pub(super) fn all_runs(
     automation: &Automation,
     threads: &[Thread],
+    opens: &[gpui_kit::FocusHandle],
     cx: &mut Context<Page>,
 ) -> AnyElement {
     let runs = automation
@@ -283,10 +293,24 @@ pub(super) fn all_runs(
                 .text_color(cx.theme().muted_foreground)
                 .child("Runs, newest first"),
         )
-        .children(runs.into_iter().map(|run| {
+        .children(runs.into_iter().enumerate().map(|(index, run)| {
             let word = run_word(run, threads);
             let thread = run.thread_id.clone();
             let open = run.thread_id.clone();
+            let focus = opens.get(index).cloned();
+            let mut button = Button::new(ElementId::Name(
+                format!("button-automation-open-{open}").into(),
+            ))
+            .small()
+            .ghost()
+            .label("Open")
+            .on_click(cx.listener(move |_, _, _, cx| {
+                let thread = thread.clone();
+                cx.defer(move |cx| open_thread(&thread, cx));
+            }));
+            if let Some(handle) = &focus {
+                button = button.track_focus(handle);
+            }
             h_flex()
                 .w_full()
                 .items_center()
@@ -302,19 +326,13 @@ pub(super) fn all_runs(
                         .ui_observe_as(Facts::label("Run", word.clone()))
                         .child(word),
                 )
-                .child(control(
+                .child(super::super::controls::reported(
                     format!("automation-open-{}", run.thread_id),
-                    Facts::button("Open thread"),
-                    Button::new(ElementId::Name(
-                        format!("button-automation-open-{open}").into(),
-                    ))
-                    .small()
-                    .ghost()
-                    .label("Open")
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        let thread = thread.clone();
-                        cx.defer(move |cx| open_thread(&thread, cx));
-                    })),
+                    Facts {
+                        focus: focus.clone(),
+                        ..Facts::button("Open thread")
+                    },
+                    button,
                 ))
                 .into_any_element()
         }))

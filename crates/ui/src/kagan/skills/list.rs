@@ -1,6 +1,7 @@
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{FocusableExt as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -550,9 +551,14 @@ fn row(skill: &Skill, window: &mut Window, cx: &mut Context<Page>) -> impl IntoE
         .border_b_1()
         .border_color(cx.theme().border)
         .hover(|row| row.bg(cx.theme().list_hover))
+        .tooltip({
+            let description = skill.description.clone();
+            move |window, cx| Tooltip::new(description.clone()).build(window, cx)
+        })
         .ui_observe_as(Facts {
             role: Role::Button,
             focus: Some(focus.clone()),
+            hint: Some(skill.description.clone().into()),
             ..Facts::button(skill.name.clone())
         })
         .on_action(cx.listener(move |this, _: &super::OpenRow, _, cx| {

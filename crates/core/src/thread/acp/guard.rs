@@ -1,6 +1,8 @@
 //! The two things a chat puts in its session where a terminal line carries them in its flags
 //! (decision 303).
 
+use std::path::Path;
+
 use agent_client_protocol::v1::schema::{ContentBlock, Meta, SystemPrompt, TextContent};
 use serde_json::json;
 
@@ -14,12 +16,13 @@ pub(super) fn prompt(note: Option<&str>, advertised: bool) -> Option<SystemPromp
 }
 
 /// The pinned claude adapter's per-session options: the two tools `--disallowed-tools Task,Agent`
-/// takes away from a terminal claude thread.
-pub(super) fn meta(note: Option<&str>) -> Option<Meta> {
+/// takes away from a terminal claude thread, and the plugin folder its `--plugin-dir` names.
+pub(super) fn meta(note: Option<&str>, plugin: Option<&Path>) -> Option<Meta> {
     note.map(|_| {
-        Meta::from_iter([(
-            "claudeCode".to_owned(),
-            json!({ "options": { "disallowedTools": ["Task", "Agent"] } }),
-        )])
+        let mut options = json!({ "disallowedTools": ["Task", "Agent"] });
+        if let Some(plugin) = plugin {
+            options["plugins"] = json!([{ "type": "local", "path": plugin.to_string_lossy() }]);
+        }
+        Meta::from_iter([("claudeCode".to_owned(), json!({ "options": options }))])
     })
 }

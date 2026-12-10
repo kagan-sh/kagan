@@ -1,5 +1,9 @@
 use crate::kagan::screen_read;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, InputEvent as _, TestAppContext};
+#[cfg(unix)]
+use kg_core::Workspace;
+#[cfg(unix)]
+use kg_domain::ProjectId;
 
 use crate::kagan::{ArchiveThread, FocusSidebar, Kagan, TogglePinned};
 
@@ -145,6 +149,34 @@ fn a_failed_rename_keeps_its_error_and_a_later_focus(cx: &mut TestAppContext) {
         Some(true)
     );
     assert!(!terminal_focused(cx, window, &kagan));
+}
+
+// C23: Enter on a project row opens its New thread form. It must never start a program, because a
+// normal install's default is a real agent and the row gives no cue that Enter starts one.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn enter_on_a_project_opens_the_form_and_starts_no_thread(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    // One installed program, so the old Enter path really would have started a thread; it is a
+    // script, so no agent ever runs.
+    crate::tests::app::picker::fixture_programs(cx, data.path(), &["aider"]);
+    let before = cx.update(|cx| Workspace::global(cx).read(cx).thread_records(cx).len());
+
+    focus_row(cx, window, "project-prj_kagan");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "start-prompt"));
+
+    assert_eq!(
+        cx.update(|cx| screen_read::start_project(kagan.read(cx))),
+        Some(ProjectId("prj_kagan".into())),
+        "Enter did not open the New thread form"
+    );
+    assert!(shows(cx, window, "start-prompt"));
+    assert_eq!(
+        cx.update(|cx| Workspace::global(cx).read(cx).thread_records(cx).len()),
+        before,
+        "Enter started a thread"
+    );
 }
 
 #[gpui_kit::test]

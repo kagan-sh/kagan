@@ -4,8 +4,10 @@ use std::time::Duration;
 use crate::theme::TypeScale as _;
 use gpui_kit::base::TextSelection;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
+use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -21,7 +23,9 @@ use kg_domain::{
 };
 
 use crate::design::note::ComposerNote;
+use crate::design::{SpaceStep, space};
 use crate::kagan::attention;
+use crate::kagan::controls::reported;
 use crate::kagan::{CancelTurn, Kagan, SendChat, Shown, screen};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -122,19 +126,8 @@ impl ComposerMenu {
     }
 }
 
-// How long the row under the box says a copy happened.
-const COPIED_FOR: Duration = Duration::from_millis(1200);
-
 // The interval a running step's time counts in, so it never needs an event to move.
 const TICK: Duration = Duration::from_secs(1);
-
-// The copy gesture: a press in the prompt's text, and the word a copy says under the box for a
-// moment.
-#[derive(Default)]
-struct Copying {
-    pressed: bool,
-    said: Option<gpui_kit::Task<()>>,
-}
 
 // The waiting message the person is rewriting, with its own box and the Enter that saves it.
 pub(super) struct Editing {
@@ -194,7 +187,8 @@ pub(crate) struct ChatView {
     // The composer's column width at the last paint, so a card open over a column that moved asks
     // for the frame that redraws it at the new width.
     column: Option<f32>,
-    copying: Copying,
+    // A press in the prompt's own text arms the copy its release takes.
+    copy_pressed: bool,
     notice: Option<ComposerNote>,
     sending: Option<gpui_kit::Task<()>>,
     // The focus path of the composer's controls row, so the row's reveal covers every Tab stop in
@@ -379,7 +373,7 @@ impl ChatView {
             meridian: meridian::new(window, cx),
             ticker: Ticker::default(),
             column: None,
-            copying: Copying::default(),
+            copy_pressed: false,
             notice: None,
             sending: None,
             controls_focus: cx.focus_handle(),
@@ -433,6 +427,24 @@ impl ChatView {
         self.prompt
             .update(cx, |prompt, cx| prompt.replace_all(text, window, cx));
         cx.notify();
+    }
+
+    // Review comments land in the box, under whatever the person already typed, so they read and
+    // send them from there.
+    pub(super) fn paste_review(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let mut next = self.prompt.read(cx).value().trim_end().to_owned();
+        if !next.is_empty() {
+            next.push_str("\n\n");
+        }
+        next.push_str(text);
+        draft::text(&self.thread, next.clone(), cx);
+        let end = next.len();
+        self.set_draft(next, window, cx);
+        // The caret waits after the comments, so the person's next word does not land inside them.
+        self.prompt
+            .update(cx, |prompt, cx| prompt.set_selected_range(end..end, cx));
+        let focus = self.prompt.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
     }
 
     // A chat shown again keeps its fold and starts where a fresh one did: at its newest row, with
@@ -703,7 +715,7 @@ impl ChatView {
     // The release ends the copy wherever it lands: a drag may run past the panel that owns its
     // words, so a release outside it still asks this chat what it was selecting.
     fn release_text(&mut self, window: &mut Window, cx: &mut App) -> Option<String> {
-        let pressed = std::mem::take(&mut self.copying.pressed);
+        let pressed = std::mem::take(&mut self.copy_pressed);
         if TextSelection::has_selection(window, cx) {
             Some(TextSelection::selected_text(window, cx))
         } else if pressed {
@@ -715,7 +727,7 @@ impl ChatView {
 
     // A press in the prompt's text arms the copy: a press on Send or a chip is not a selection.
     fn pressed_in_box(&mut self) {
-        self.copying.pressed = true;
+        self.copy_pressed = true;
     }
 
     pub(super) fn copied_release(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -748,24 +760,18 @@ impl ChatView {
         };
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
         self.say_copied(cx);
+        let kagan = self.kagan.clone();
+        _ = kagan.update(cx, Kagan::said_copied);
         true
     }
 
-    // One calm word in the row under the box, so a copy never covers the box's own branch line
-    // or a destructive action's Undo. The copy takes the box's highlight with it, wherever the
-    // words came from, and the caret stays where the selection ended.
+    // The copy takes the box's highlight with it, and the caret stays where the selection ended,
+    // so the next keystroke continues the draft.
     pub(super) fn say_copied(&mut self, cx: &mut Context<Self>) {
         self.prompt.update(cx, |prompt, cx| {
             let end = prompt.selected_range().end;
             prompt.set_selected_range(end..end, cx);
         });
-        self.copying.said = Some(cx.spawn(async |this, cx| {
-            cx.background_executor().timer(COPIED_FOR).await;
-            _ = this.update(cx, |this, cx| {
-                this.copying.said = None;
-                cx.notify();
-            });
-        }));
         cx.notify();
     }
 
@@ -1012,23 +1018,27 @@ impl ChatView {
     fn transcript(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let weak = cx.weak_entity();
         let scroller = self.scroller.clone();
-        let muted = cx.theme().muted_foreground;
         let empty = self.transcript.rows.is_empty();
         let empty_text = composer::empty_text(self, cx);
         let meridian = meridian::render(self, &weak, window, cx);
+        // The row the top cuts, so its edge dissolves like the bottom's, and whether the reader is
+        // away from the live end, which is the one time the way back is drawn.
+        let top = scroller.read(cx).logical_scroll_top();
+        let cut = top.item_ix > 0 || top.offset_in_item > px(0.);
+        let away = scroller.read(cx).is_scrolled_up();
         // One rhythm for the whole transcript: 8 px at its ends, then 8 px under every top-level
         // row, so a turn, its answer and the next turn read as three blocks. The scroller fills the
         // panel and every row carries the 16 px inset, so the bar sits at the panel's edge and the
         // words stay in the one column the box uses.
-        let list = MessageScroller::new("chat-rows", scroller, move |index, window, cx| {
+        let list = MessageScroller::new("chat-rows", scroller.clone(), move |index, window, cx| {
             row_at(&weak, index, window, cx)
         })
         .with_row_style(StyleRefinement::default().px(px(ROW_INSET)).pb(px(0.)))
         .with_list_style(StyleRefinement::default().pt(px(8.)).pb(px(8.)))
         .with_bottom_fade(cx.theme().background)
-        // The arrow sits on the transcript's own ground, so a line under it never reads through.
-        .with_jump_button_style(StyleRefinement::default().bg(cx.theme().background))
-        .with_jump_button_label("Jump to latest");
+        // The way back to the live end is kagan's own control, so it is in the accessibility tree
+        // and on the Tab path; the kit's is drawn outside both.
+        .jump_button(false);
         v_flex()
             .id("chat-transcript")
             .ui_container()
@@ -1072,17 +1082,7 @@ impl ChatView {
                             .px_4()
                             .items_center()
                             .justify_center()
-                            .child(
-                                div()
-                                    .id("chat-empty")
-                                    .ui_observe_as(Facts::label(
-                                        empty_text.clone(),
-                                        empty_text.clone(),
-                                    ))
-                                    .type_body(cx)
-                                    .text_color(muted)
-                                    .child(empty_text),
-                            )
+                            .child(nothing_yet(empty_text.clone().into(), cx))
                     })
                     .when(!empty, |column| {
                         // A row cuts its title to the width it had at the last paint, so the list
@@ -1116,7 +1116,13 @@ impl ChatView {
                         )
                     }),
             )
+            // The meridian is drawn after the top fade, and the fade ends before the scroll bar's
+            // lane, so neither the top tick nor the bar's head is painted over.
+            .when(cut, |root| root.child(top_fade(cx)))
             .children(meridian)
+            .when(away, |root| {
+                root.child(jump_to_latest(scroller.clone(), window, cx))
+            })
     }
 
     fn compact(tokens: u64) -> String {
@@ -1128,6 +1134,86 @@ impl ChatView {
             tokens.to_string()
         }
     }
+}
+
+// The one word a copy says, wherever its words came from and wherever they were shown.
+impl Kagan {
+    pub(super) fn said_copied(&mut self, cx: &mut Context<Self>) {
+        // A copy never covers an Undo waiting where the toast would sit.
+        if !self.toasts.holds_undo() {
+            self.show_toast(super::toast::Toast::said("Copied".to_owned()), cx);
+        }
+    }
+}
+
+// The one line an empty transcript keeps, centred in the column the box uses.
+fn nothing_yet(text: SharedString, cx: &App) -> AnyElement {
+    div()
+        .id("chat-empty")
+        .ui_observe_as(Facts::label(text.clone(), text.clone()))
+        .type_body(cx)
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
+        .into_any_element()
+}
+
+// The row the top cuts ends on its bubble's border, which reads as a bar under the header: the
+// same fade the bottom keeps dissolves it, while the reader is away from the transcript's top. It
+// stops where the kit's bar lane begins, so a scrolled bar's head keeps its colour.
+fn top_fade(cx: &App) -> AnyElement {
+    let ground = cx.theme().background;
+    div()
+        .id("chat-top-fade")
+        .ui_container()
+        .absolute()
+        .left_0()
+        .right(Scrollbar::width())
+        .top_0()
+        .h(px(space(SpaceStep::Xl, cx)))
+        .bg(gpui_kit::linear_gradient(
+            180.,
+            gpui_kit::linear_color_stop(ground, 0.),
+            gpui_kit::linear_color_stop(ground.opacity(0.), 1.),
+        ))
+        .into_any_element()
+}
+
+// The one way back to the live end: a circle over the transcript's foot that takes the keyboard
+// and says its name, so a pointer, a key and a screen reader all reach it.
+fn jump_to_latest(
+    scroller: gpui_kit::Entity<MessageScrollerState>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let focus = crate::kagan::tab_stop(window, cx, "chat-jump-focus");
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom(px(space(SpaceStep::Sm, cx)))
+        .flex()
+        .justify_center()
+        .child(reported(
+            "chat-jump",
+            Facts {
+                focus: Some(focus.clone()),
+                ..Facts::button("Jump to latest")
+            },
+            Button::new("chat-jump-button")
+                .secondary()
+                .icon(gpui_kit::assets::IconName::ArrowDown)
+                .rounded(cx.theme().radius_full())
+                .border_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().background)
+                .text_color(cx.theme().foreground)
+                .tooltip("Jump to latest")
+                .track_focus(&focus)
+                .on_click(move |_, _, cx| {
+                    scroller.update(cx, MessageScrollerState::scroll_to_end);
+                }),
+        ))
+        .into_any_element()
 }
 
 // One read of a thread's log, in the shape a page step asks for.

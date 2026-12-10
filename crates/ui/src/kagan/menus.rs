@@ -13,7 +13,7 @@ use super::{
 actions!(
     kagan,
     [
-        About, Hide, HideOthers, ShowAll, Quit, Minimize, Zoom, Close
+        About, Docs, Hide, HideOthers, ShowAll, Quit, Minimize, Zoom, Close
     ]
 );
 
@@ -23,6 +23,7 @@ pub(crate) fn bind(cx: &mut App) {
     cx.bind_keys(menu_keys());
     cx.bind_keys(crate::about::bindings());
     window::bind::<About>(cx, WindowOp::About);
+    cx.on_action(|_: &Docs, cx| cx.open_url(crate::about::DOCS));
     window::bind::<Hide>(cx, WindowOp::Hide);
     window::bind::<HideOthers>(cx, WindowOp::HideOthers);
     window::bind::<ShowAll>(cx, WindowOp::ShowAll);
@@ -216,6 +217,11 @@ fn menus() -> Vec<Menu> {
                 MenuItem::Separator,
                 MenuItem::action("Close", Close),
             ],
+            disabled: false,
+        },
+        Menu {
+            name: "Help".into(),
+            items: vec![MenuItem::action("kagan Docs", Docs)],
             disabled: false,
         },
     ]

@@ -5,8 +5,8 @@ use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, point, px, rems,
+    ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, point, px, rems,
 };
 use kg_core::Workspace;
 use kg_domain::PluginId;
@@ -96,7 +96,9 @@ pub(super) fn entries(kagan: &Kagan, groups: &[Group], cx: &App) -> Vec<Entry> {
     if query.is_empty() {
         return listed.into_iter().map(Entry::Category).collect();
     }
-    let mut out = Vec::new();
+    // A row found by its title comes before one found by a note or a key, so a page whose name the
+    // person typed is not outranked by a note that happens to hold the word.
+    let mut out: Vec<(u8, Entry)> = Vec::new();
     for group in groups {
         // The position among this section's groups; settings_activate adds the Questions block.
         let at = groups
@@ -125,17 +127,31 @@ pub(super) fn entries(kagan: &Kagan, groups: &[Group], cx: &App) -> Vec<Entry> {
                 .iter()
                 .find(|item| item.section == target.section)
                 .map_or_default(|item| item.label.clone());
-            out.push(Entry::Result {
-                section: target.section,
-                group: target.group,
-                row: target.row,
-                at: target.at,
-                title,
-                section_label,
-            });
+            let rank = u8::from(!title.to_lowercase().contains(&query));
+            out.push((
+                rank,
+                Entry::Result {
+                    section: target.section,
+                    group: target.group,
+                    row: target.row,
+                    at: target.at,
+                    title,
+                    section_label,
+                },
+            ));
         }
     }
-    out
+    // A section answers to its own name, and the plugin sections to the "Plugins" heading they
+    // sit under in the list.
+    for item in &listed {
+        let named = item.label.to_lowercase().contains(&query);
+        let plugin = matches!(item.section, Category::Plugin(_)) && "plugins".starts_with(&query);
+        if named || plugin {
+            out.push((1, Entry::Category(item.clone())));
+        }
+    }
+    out.sort_by_key(|(rank, _)| *rank);
+    out.into_iter().map(|(_, entry)| entry).collect()
 }
 
 // Where a settings command's shortcut row opens: the page that draws its control, the group and
@@ -147,7 +163,7 @@ struct Target {
     at: usize,
 }
 
-// `New theme…` is an Appearance action, not a Keyboard one.
+// The NewTheme action belongs to Appearance, not to the Keyboard page's list.
 fn page_of(row: &str, groups: &[Group]) -> Option<Target> {
     let (section, group, marked) = match row {
         "setting-row-NewTheme" | "setting-row-OpenThemes" => {
@@ -252,24 +268,96 @@ impl Kagan {
             Entry::Result {
                 section, at, row, ..
             } => {
-                self.select_section(section, window, cx);
-                self.settings.marked = Some(row);
                 // Questions, when it is shown, is child 0 of the content column; the section
-                // heading is always next, and the groups follow it.
+                // heading is always next, the Keyboard page's tools follow it, and then groups.
                 let questions =
                     usize::from(Workspace::global(cx).read(cx).approvals().next().is_some());
-                let at = at + questions + 1;
+                let tools = usize::from(section == Category::Keyboard);
+                self.select_section(section, window, cx);
+                self.settings.marked = Some(row.clone());
+                let at = at + questions + 1 + tools;
                 let kagan = cx.entity();
-                window.defer(cx, move |_, cx| {
-                    kagan.update(cx, |this, cx| {
-                        this.settings.scroll.scroll_to_top_of_item(at);
-                        cx.notify();
-                    });
+                window.defer(cx, move |window, cx| {
+                    kagan.update(cx, |this, cx| this.reveal_row(&row, at, window, cx));
                 });
             }
         }
     }
+
+    // A result's row can sit below the bottom of its group's frame; the group is scrolled to and
+    // then the measured row is brought into view. It keeps its mark for a moment, so the jump is
+    // seen and then the page is itself again.
+    fn reveal_row(
+        &mut self,
+        row: &SharedString,
+        at: usize,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let scroll = &self.settings.scroll;
+        let view = scroll.bounds();
+        let row_bottom = crate::ui_registry::bounds(window, row).map(|row| row.bottom());
+        let group_top = scroll.bounds_for_item(at).map(|group| group.top());
+        if let (Some(group_top), Some(row_bottom)) = (group_top, row_bottom) {
+            // The group's top goes to the view's top; when the row still hangs past the bottom,
+            // the view scrolls that far further.
+            let room = px(space(SpaceStep::Sm, cx));
+            let over = (row_bottom - group_top - view.size.height + room).max(px(0.));
+            self.scroll_to(view.top() - group_top - over, cx);
+        }
+        let marked = row.clone();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(MARK).await;
+            _ = this.update(cx, |this, cx| {
+                if this.settings.marked.as_ref() == Some(&marked) {
+                    this.settings.marked = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    // The content's top goes to `y`, within the range the page can scroll.
+    fn scroll_to(&self, y: Pixels, cx: &mut Context<Self>) {
+        let scroll = &self.settings.scroll;
+        scroll.set_offset(point(
+            scroll.offset().x,
+            y.clamp(-scroll.max_offset().y, px(0.)),
+        ));
+        cx.notify();
+    }
+
+    // Tab can land on a control below the fold, where the person sees no ring and no caret. The
+    // control the keyboard reached is brought in with the same 8-point room a search result gets.
+    pub(super) fn reveal_focus(&self, window: &Window, cx: &mut Context<Self>) {
+        let Some(control) = crate::ui_registry::focused_bounds(window, cx) else {
+            return;
+        };
+        let scroll = &self.settings.scroll;
+        let view = scroll.bounds();
+        // The section list and the header sit beside or above the page, so they never scroll it.
+        if view.size.height <= px(0.)
+            || control.left() < view.left()
+            || control.right() > view.right()
+        {
+            return;
+        }
+        let room = px(space(SpaceStep::Sm, cx));
+        let current = scroll.offset();
+        let y = if control.bottom() + room > view.bottom() {
+            current.y - (control.bottom() + room - view.bottom())
+        } else if control.top() - room < view.top() {
+            current.y + (view.top() - (control.top() - room))
+        } else {
+            return;
+        };
+        self.scroll_to(y, cx);
+    }
 }
+
+// How long a search result's row keeps its mark after the page jumps to it.
+const MARK: std::time::Duration = std::time::Duration::from_secs(2);
 
 fn list_rows(
     kagan: &Kagan,

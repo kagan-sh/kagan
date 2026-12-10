@@ -12,8 +12,8 @@ mod rail;
 mod webview;
 
 pub(in crate::tests) use install::{
-    body, box_of, close_surface, height_of, install_broken, install_many, install_pair, item,
-    manifest, open_surface, run, surfaces, wide, width_of, write_plugin,
+    PAGES, body, box_of, close_surface, height_of, install_broken, install_many, install_pages,
+    install_pair, item, manifest, open_surface, run, surfaces, wide, width_of, write_plugin,
 };
 pub(in crate::tests) use layout::{
     BLANK, FILL, focus_page_input, install_blank, install_fill, replied, saved, show_thread,

@@ -4,14 +4,14 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, actions, div, px,
+    Anchor, AnyElement, App, AppContext as _, Context, Edges, ElementId, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, actions, anchored, deferred, div, px,
 };
 
 use super::{BranchPick, Branches, ProjectIntent, StartFolder, base_label};
 use crate::kagan::Kagan;
-use crate::kagan::controls::{CONTROL_HEIGHT, control, hint};
+use crate::kagan::controls::{CONTROL_HEIGHT, control, hint, reported};
 use crate::theme::{SpaceStep, TypeScale as _, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -25,6 +25,7 @@ impl Kagan {
     pub(super) fn branch_control(
         &self,
         branches: &BranchList,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let label = self.branch_label(branches);
@@ -40,13 +41,14 @@ impl Kagan {
             };
             Some(branch)
         };
-        v_flex()
+        let focus = crate::kagan::tab_stop(window, cx, "branch-from-focus");
+        div()
+            .relative()
             .w_full()
-            .gap_1()
-            .items_stretch()
-            .child(control(
+            .child(reported(
                 "branch-from",
                 Facts {
+                    focus: Some(focus.clone()),
                     selected: Some(open),
                     disabled: self.start.starting,
                     ..Facts::button(label.clone())
@@ -59,6 +61,7 @@ impl Kagan {
                     .w_full()
                     .disabled(self.start.starting)
                     .tooltip(label.clone())
+                    .track_focus(&focus)
                     .child({
                         let split = value.is_some();
                         h_flex()
@@ -102,7 +105,30 @@ impl Kagan {
                         cx.listener(|this, _, window, cx| this.toggle_branch_menu(window, cx)),
                     ),
             ))
-            .when(open, |rows| rows.child(self.branch_menu(branches, cx)))
+            // The picker is its own card under the control, kept inside the window rather than
+            // growing the form under it.
+            .when(open, |anchor| {
+                anchor.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .w_0()
+                        .h_0()
+                        .child(deferred(
+                            anchored()
+                                .anchor(Anchor::BottomLeft)
+                                .snap_to_window_with_margin(Edges::all(px(8.)))
+                                .child(
+                                    div()
+                                        .id("branch-popover")
+                                        .ui_container()
+                                        .w(px(crate::theme::fixed::BRANCH_MENU))
+                                        .child(self.branch_menu(branches, cx)),
+                                ),
+                        )),
+                )
+            })
             .into_any_element()
     }
 

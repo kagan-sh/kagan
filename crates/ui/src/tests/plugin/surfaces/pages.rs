@@ -11,8 +11,8 @@ use super::{
     set_mode, surfaces, wide, width_of,
 };
 use crate::tests::kagan::{
-    click, focused_of, label, open_with_plugins_then, press_key, run_shell, selected_of, shows,
-    thread_record, wait_until,
+    click, focused_of, label, open_settings, open_with_plugins_then, present, press_key, run_shell,
+    shows, thread_record, wait_until,
 };
 
 const ALPHA: &str = "dev.test.alpha";
@@ -42,17 +42,18 @@ fn list_open_and_close_reach_every_placement(cx: &mut TestAppContext) {
     assert!(!item(&listed, ALPHA, "tool").open);
     let tool = format!("surface-item-{ALPHA}-tool");
     let page = format!("surface-item-{ALPHA}-page");
-    assert!(shows(cx, window, &tool));
-    assert!(shows(cx, window, &page));
-    assert!(shows(cx, window, "plugins-manage"));
+    // The shelf names every door; the foot itself is two words.
+    assert!(shown_in_shelf(cx, window, &tool));
+    assert!(shown_in_shelf(cx, window, &page));
+    assert!(shown_in_shelf(cx, window, "plugins-manage"));
     assert!(!shows(cx, window, "plugins"));
     assert!(!shows(cx, window, &format!("surface-item-{ALPHA}-side")));
     assert!(shows(cx, window, "project-prj_kagan"));
+    click(cx, window, "plugins-door");
+    wait_until(cx, |cx| shows(cx, window, "plugins-shelf"));
     assert_eq!(label(cx, window, &tool), "Alpha tool");
-
     click(cx, window, &tool);
     wait_until(cx, |cx| shows(cx, window, "alpha-tool"));
-    assert_eq!(selected_of(cx, window, &tool), Some(true));
     let opened = surfaces(cx);
     let tool_open = item(&opened, ALPHA, "tool").visible || item(&opened, BETA, "tool").visible;
     assert!(tool_open, "{opened:?}");
@@ -75,6 +76,16 @@ fn list_open_and_close_reach_every_placement(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "alpha-side"));
 
     let _ = kagan;
+}
+
+// Whether the shelf lists the door. The shelf is closed at rest, so a door is found by opening it.
+fn shown_in_shelf(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> bool {
+    click(cx, window, "plugins-door");
+    wait_until(cx, |cx| shows(cx, window, "plugins-shelf"));
+    let listed = present(cx, window, id);
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+    listed
 }
 
 pub(in crate::tests) fn open_and_close_the_page(cx: &mut TestAppContext, window: AnyWindowHandle) {
@@ -129,7 +140,7 @@ fn settings_and_a_page_do_not_show_together(cx: &mut TestAppContext) {
         Some(id.clone())
     );
 
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     cx.run_until_parked();
     assert!(shows(cx, window, "settings-page"));
     assert!(!shows(cx, window, "surface-page"));

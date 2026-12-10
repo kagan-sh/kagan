@@ -12,6 +12,7 @@ fn element(id: &'static str, x: f32, y: f32) -> ElementSnapshot {
         bounds,
         clipped: bounds,
         visible: true,
+        focus: None,
         focused: None,
         disabled: None,
         selected: None,

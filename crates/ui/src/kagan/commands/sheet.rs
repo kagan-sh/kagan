@@ -8,7 +8,7 @@ use gpui_kit::{
 use kg_core::Workspace;
 use kg_domain::{FIXED_KEYS, KeyPlatform, SHORTCUTS, ShortcutGroup};
 
-use super::{CommandList, key_item, strokes};
+use super::{CommandList, holds, key_item, strokes};
 use crate::kagan::Kagan;
 use crate::kagan::controls::search_words;
 use crate::kagan::keys::chord_for;
@@ -27,9 +27,10 @@ pub(super) fn view(
     list: &CommandList,
     this: WeakEntity<Kagan>,
     cx: &mut Context<Kagan>,
-) -> Command {
+) -> (Command, usize) {
     let keymap = Workspace::global(cx).read(cx).keymap().clone();
     let platform = KeyPlatform::host();
+    let query = list.query.read(cx).value().to_string();
     let groups: Vec<(&str, Vec<_>)> = GROUPS
         .into_iter()
         .filter_map(|(group, title)| {
@@ -38,18 +39,22 @@ pub(super) fn view(
                 .filter(|shortcut| shortcut.settings_group == group)
                 .filter_map(|shortcut| {
                     let chord = chord_for(shortcut.name, &keymap, platform);
-                    item(shortcut.name, shortcut.label, &chord)
+                    item(&query, shortcut.name, shortcut.label, &chord)
                 })
                 .collect();
             if group == ShortcutGroup::Window {
                 items.extend(FIXED_KEYS.iter().filter_map(|key| {
                     let chord = key.chord(platform);
-                    item(key.name, key.name, chord)
+                    item(&query, key.name, key.name, chord)
                 }));
             }
             (!items.is_empty()).then_some((title, items))
         })
         .collect();
+    let page = super::page_rows(std::iter::repeat_n(
+        crate::design::ROW_ONE_LINE,
+        groups.iter().map(|(_, items)| items.len()).sum(),
+    ));
     let fade = if groups
         .iter()
         .map(|(_, items)| 24. + f32::from(u16::try_from(items.len()).unwrap_or(u16::MAX)) * 28.)
@@ -66,48 +71,70 @@ pub(super) fn view(
             command.group(CommandGroup::new().label(title).items(items))
         });
     let closing = this;
-    command
-        .bordered(false)
-        .max_h(px(super::HEIGHT))
-        .placeholder("Type a name or a key")
-        .header(|_, _, cx| {
-            v_flex()
-                .id("shortcut-sheet-head")
-                .ui_container()
-                .px(px(space(SpaceStep::Lg, cx)))
-                .pt(px(space(SpaceStep::Lg, cx)))
-                .gap(px(2.))
-                .child(div().type_title(cx).font_semibold().child("Shortcut sheet"))
-                .child(
-                    div()
-                        .type_caption(cx)
-                        .text_color(cx.theme().muted_foreground)
-                        .child("Every key that has one, grouped by where it applies."),
-                )
-        })
-        .empty(|_, _, cx| {
-            div()
-                .id("shortcut-sheet-empty")
-                .ui_container()
-                .p(px(space(SpaceStep::Sm, cx)))
-                .type_body(cx)
-                .text_color(cx.theme().muted_foreground)
-                .child("No key matches.")
-        })
-        .footer(move |_, _, cx| crate::design::overlay::footer(None, fade, cx))
-        .on_confirm(move |_: IndexPath, window, cx| {
-            _ = closing.update(cx, |this, cx| this.close_commands(window, cx));
-        })
+    let query = list.query.clone();
+    (
+        command
+            .searchable(false)
+            .bordered(false)
+            .max_h(px(super::HEIGHT))
+            .header(move |_, window, cx| {
+                v_flex()
+                    .id("shortcut-sheet-head")
+                    .ui_container()
+                    .px(px(space(SpaceStep::Lg, cx)))
+                    .pt(px(space(SpaceStep::Lg, cx)))
+                    .gap(px(2.))
+                    .child(div().type_title(cx).font_semibold().child("Shortcut sheet"))
+                    .child(
+                        div()
+                            .type_caption(cx)
+                            .text_color(cx.theme().muted_foreground)
+                            .child("Every key that has one, grouped by where it applies."),
+                    )
+                    .child(
+                        div()
+                            .pt(px(space(SpaceStep::Sm, cx)))
+                            .pb(px(space(SpaceStep::Sm, cx)))
+                            .child(crate::design::search_field(
+                                "command-search",
+                                super::Mode::Sheet.search_name(),
+                                &query,
+                                window,
+                                cx,
+                            )),
+                    )
+            })
+            .empty(|_, _, cx| {
+                div()
+                    .id("shortcut-sheet-empty")
+                    .ui_container()
+                    .p(px(space(SpaceStep::Sm, cx)))
+                    .type_body(cx)
+                    .text_color(cx.theme().muted_foreground)
+                    .child("No key matches.")
+            })
+            .footer(move |_, _, cx| crate::design::overlay::footer(None, fade, cx))
+            .on_confirm(move |_: IndexPath, window, cx| {
+                _ = closing.update(cx, |this, cx| this.close_commands(window, cx));
+            }),
+        page,
+    )
 }
 
-fn item(id: &str, label: &str, chord: &str) -> Option<CommandItem> {
+fn item(query: &str, id: &str, label: &str, chord: &str) -> Option<CommandItem> {
     if chord.is_empty() {
         return None;
     }
     let keys = strokes(chord);
-    let keywords = vec![
-        SharedString::from(chord.to_owned()),
-        search_words(&keys).into(),
-    ];
-    Some(key_item("sheet", id, label, keys, None, keywords))
+    let words = search_words(&keys);
+    holds(query, label, [chord, words.as_str()]).then(|| {
+        key_item(
+            "sheet",
+            id,
+            label,
+            keys,
+            None,
+            vec![SharedString::from(chord.to_owned()), words.into()],
+        )
+    })
 }

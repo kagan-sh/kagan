@@ -1,17 +1,17 @@
-//! A 28 px sidebar row: a mark, a title that keeps its width, and one action over its end.
+//! A 28 px sidebar row: a mark, a title that keeps its width, and one action after its end.
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Background, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, div, linear_color_stop, linear_gradient, px,
+    AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, div, px,
 };
 
 use crate::theme::{SpaceStep, radius, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 
-/// The room the action's fade takes at the row's end.
-const FADE: f32 = 16.;
+// The opacity a row's controls keep at rest where they are drawn faint, such as a chosen project.
+pub(crate) const FAINT: f32 = 0.55;
 
 /// A row's title, a leading mark, and one trailing action shown only while the row is in use.
 pub(crate) struct Row {
@@ -120,47 +120,16 @@ impl Row {
                 .child(self.title),
         );
         if let Some(action) = self.trailing {
-            let follows_hover = !self.selected && !self.hovered;
-            let solid = div()
-                .h_full()
-                .flex()
-                .items_center()
-                .bg(fill)
-                .when(follows_hover, move |solid| {
-                    solid.group_hover("design-row", move |line| line.bg(hover))
-                })
-                .child(action);
             row = row.child(
                 div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .right(px(pad))
+                    .flex_shrink_0()
                     .flex()
                     .items_center()
                     .when(!shows_action, gpui_kit::Styled::invisible)
                     .group_hover("design-row", gpui_kit::Styled::visible)
-                    .child(fade(fill, follows_hover.then_some(hover)))
-                    .child(solid),
+                    .child(action),
             );
         }
         row
     }
-}
-
-// The title runs under the action, so its last letters fade into the row rather than ending hard.
-fn fade(fill: Hsla, hover: Option<Hsla>) -> Div {
-    let line = div().w(px(FADE)).h_full().bg(gradient(fill));
-    match hover {
-        Some(hover) => line.group_hover("design-row", move |line| line.bg(gradient(hover))),
-        None => line,
-    }
-}
-
-fn gradient(fill: Hsla) -> Background {
-    linear_gradient(
-        90.,
-        linear_color_stop(fill.opacity(0.), 0.),
-        linear_color_stop(fill, 1.),
-    )
 }

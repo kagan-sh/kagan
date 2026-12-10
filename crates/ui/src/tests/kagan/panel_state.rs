@@ -129,14 +129,14 @@ fn opening_the_panel_in_one_thread_leaves_the_next_closed(cx: &mut TestAppContex
     let second = run_shell(cx);
     click(cx, window, &thread(&first));
     click(cx, window, "right-sidebar-toggle");
-    wait_until(cx, |cx| shows(cx, window, "changes-header"));
+    wait_until(cx, |cx| shows(cx, window, "details-header"));
 
     click(cx, window, &thread(&second));
     assert!(!shows(cx, window, "right-sidebar"));
-    assert!(!shows(cx, window, "changes-header"));
+    assert!(!shows(cx, window, "details-header"));
 
     click(cx, window, &thread(&first));
-    wait_until(cx, |cx| shows(cx, window, "changes-header"));
+    wait_until(cx, |cx| shows(cx, window, "details-header"));
 }
 
 #[gpui_kit::test]

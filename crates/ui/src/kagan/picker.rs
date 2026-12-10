@@ -48,12 +48,10 @@ enum Programs {
     Failed(String),
 }
 
-// The cards in a row, when the grid is at its widest. A narrower form draws two.
-const COLUMNS: u16 = 3;
-// The cards the grid shows before it offers the rest.
-pub(super) const VISIBLE_CARDS: usize = 6;
-// Under this much form width, three cards a row are too narrow.
-const TWO_COLUMN_WIDTH: f32 = 600.;
+// The most seals a row holds when the form's width is not known yet.
+const DEFAULT_PER_ROW: usize = 6;
+// The fewest: one seal and the door to the rest.
+const MIN_PER_ROW: usize = 2;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Mode {
@@ -65,9 +63,11 @@ enum Mode {
 pub(super) struct Cards {
     // The one search model every searchable list reads.
     pub(super) search: crate::kagan::search::Search<Program>,
+    // The program the card opened on, so a query that matches nothing never moves the choice.
+    chosen: Option<(String, Option<std::path::PathBuf>)>,
     loading: bool,
-    // The cards in a row, as the last paint laid them out. Up and Down move by this many.
-    columns: usize,
+    // The seals in a row, as the form's width allows. Up and Down move by this many.
+    per_row: usize,
 }
 
 fn keeps(program: &Program, needle: &str) -> bool {
@@ -75,14 +75,21 @@ fn keeps(program: &Program, needle: &str) -> bool {
 }
 
 impl Picker {
-    pub(crate) fn set_form_width(&mut self, width: f32) -> bool {
-        let columns = if width > 0. && width < TWO_COLUMN_WIDTH {
-            2
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a form width in points is small and non-negative, and the floor is a seal count"
+    )]
+    pub(crate) fn set_form_width(&mut self, width: f32, gap: f32) -> bool {
+        let pitch = crate::theme::fixed::PROGRAM_CELL + gap;
+        let fit = if width > 0. {
+            ((width + gap) / pitch).floor() as usize
         } else {
-            usize::from(COLUMNS)
+            DEFAULT_PER_ROW
         };
-        let changed = self.cards.columns != columns;
-        self.cards.columns = columns;
+        let fit = fit.max(MIN_PER_ROW);
+        let changed = self.cards.per_row != fit;
+        self.cards.per_row = fit;
         changed
     }
 }
@@ -91,17 +98,58 @@ impl Cards {
     fn new() -> Self {
         Self {
             search: crate::kagan::search::Search::default(),
+            chosen: None,
             loading: false,
-            columns: usize::from(COLUMNS),
+            per_row: DEFAULT_PER_ROW,
         }
+    }
+
+    fn per_row(&self) -> usize {
+        self.per_row.max(MIN_PER_ROW)
     }
 
     fn search(&mut self, query: &str) {
         self.search.search(query, keeps);
+        self.remember_shown();
     }
 
     fn filter(&mut self) {
         self.search.filter(keeps);
+        self.remember_shown();
+    }
+
+    // A query moves the choice to the one row it leaves, so that row is the choice from then on; a
+    // query that leaves no row moves nothing.
+    fn remember_shown(&mut self) {
+        if self.selected().is_some() {
+            self.remember();
+        }
+    }
+
+    // The program the row wears now, remembered as the choice a query never changes.
+    fn remember(&mut self) {
+        self.chosen = self
+            .selected()
+            .map(|program| (program.command.clone(), program.path.clone()));
+    }
+
+    // Every program is shown again, and the program in force stays the chosen one: a query is the
+    // card's, not the screen's, so closing the card takes it and the choice with it. A query that
+    // matched nothing left the cursor on no row, so the remembered choice puts it back.
+    fn clear_query(&mut self) {
+        // The empty query must not re-remember the first row: the choice is the one from before.
+        self.search.search("", keeps);
+        let Some((command, path)) = self.chosen.clone() else {
+            return;
+        };
+        if let Some(index) = self
+            .search
+            .matches
+            .iter()
+            .position(|program| program.command == command && program.path == path)
+        {
+            self.search.cursor = index;
+        }
     }
 
     fn selected(&self) -> Option<&Program> {
@@ -112,10 +160,14 @@ impl Cards {
 pub(crate) struct Picker {
     state: Programs,
     cards: Cards,
-    // Keys go to the grid when a card has the focus; the search field keeps its own arrows.
+    // The seals are one row in the form; the opener shows the searchable list in their place.
+    open: bool,
+    // Keys go to the seals when they have the focus; the search field keeps its own arrows.
     grid: FocusHandle,
     scroll: ScrollHandle,
     search: Entity<InputState>,
+    // The card's custom command row: the card's other control, beside the search.
+    custom: FocusHandle,
     mode: Mode,
     program: Entity<InputState>,
     arguments: Entity<InputState>,
@@ -130,8 +182,6 @@ pub(crate) struct Picker {
     // A save or rename is in flight. A second submit meanwhile is ignored, so Enter twice cannot
     // rename the same program twice.
     saving: bool,
-    // The grid shows every card instead of the first six, until the screen is opened again.
-    expanded: bool,
 }
 
 impl EventEmitter<Start> for Picker {}
@@ -142,6 +192,7 @@ pub(crate) mod mark;
 
 use list::{Field, custom_command};
 mod render;
+mod row;
 pub(crate) mod saved;
 mod state;
 impl Picker {

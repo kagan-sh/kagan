@@ -10,7 +10,7 @@ use super::{
     set_plugin_config, settings_text, write_plugin,
 };
 use crate::tests::kagan::{
-    click, focused_of, open_with_plugins_then, present, shows, value_of, wait_until,
+    click, focused_of, open_settings, open_with_plugins_then, present, shows, value_of, wait_until,
 };
 
 const PREFS: &str = "dev.test.prefs";
@@ -22,7 +22,7 @@ const OLD: &str = "dev.test.old";
 fn a_text_setting_shows_a_change_from_kg_without_saving(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     assert_eq!(settings_text(cx, "label"), "hi");
 
     set_plugin_config(cx, "label", json!("from kg"));
@@ -39,7 +39,7 @@ fn a_text_setting_shows_a_change_from_kg_without_saving(cx: &mut TestAppContext)
 fn a_folder_approval_shows_in_settings(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
 
     let folder = dunce::canonicalize(data.path())
         .unwrap()
@@ -89,7 +89,7 @@ fn a_folder_approval_shows_in_settings(cx: &mut TestAppContext) {
 fn a_plugin_with_only_a_settings_view_gets_a_page(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     assert!(
         cx.update(|cx| kagan.read(cx).settings_view_mounted(&PluginId(VIEW.into()))),
         "its own view is mounted"
@@ -100,7 +100,7 @@ fn a_plugin_with_only_a_settings_view_gets_a_page(cx: &mut TestAppContext) {
 fn the_installed_switch_disables_and_enables_a_plugin(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     assert!(plugin_enabled(cx));
 
@@ -115,7 +115,7 @@ fn the_installed_switch_disables_and_enables_a_plugin(cx: &mut TestAppContext) {
 fn a_plugin_that_did_not_start_offers_update_and_remove(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_old_plugin);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     click(cx, window, &format!("plugin-details-{OLD}"));
     assert!(
@@ -202,7 +202,7 @@ pub(in crate::tests) fn install_old_plugin(data: &Path) {
 fn two_plugins_with_the_same_key_stay_apart(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.other");
     click(cx, window, "setting-row-dev.test.other/sounds");
 
@@ -225,7 +225,7 @@ fn disabling_a_plugin_with_its_page_open_moves_the_page_and_drops_its_view(
 ) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     assert!(cx.update(|cx| kagan.read(cx).settings_view_mounted(&PluginId(VIEW.into()))));
 
     run_op(
@@ -242,7 +242,7 @@ fn disabling_a_plugin_with_its_page_open_moves_the_page_and_drops_its_view(
 fn reloading_a_plugin_with_its_page_open_mounts_its_view_again(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     let before = cx.update(|cx| {
         kagan
             .read(cx)
@@ -276,7 +276,7 @@ fn reloading_a_plugin_with_its_page_open_mounts_its_view_again(cx: &mut TestAppC
 fn an_entry_and_its_control_expose_a_label(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     assert_eq!(
         aria_label(cx, window, "theme-ember").as_deref(),
@@ -288,7 +288,7 @@ fn an_entry_and_its_control_expose_a_label(cx: &mut TestAppContext) {
 fn a_plugin_text_field_states_its_value_and_saves_on_enter(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     let field = format!("plugin-text-{PREFS}/label");
     assert_eq!(value_of(cx, window, &field), Some("hi".into()));
@@ -317,7 +317,7 @@ fn a_plugin_text_field_states_its_value_and_saves_on_enter(cx: &mut TestAppConte
 fn a_plugin_number_field_saves_a_finite_number_on_enter(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-plugin-dev.test.prefs");
     let field = format!("plugin-text-{PREFS}/retries");
     assert_eq!(value_of(cx, window, &field), Some("3".into()));
@@ -380,7 +380,7 @@ fn a_plugin_number_field_saves_a_finite_number_on_enter(cx: &mut TestAppContext)
 fn a_plugin_turns_off_and_on_from_the_installed_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     let switch = format!("plugin-{PREFS}");
     wait_until(cx, |cx| present(cx, window, &switch));
@@ -406,7 +406,7 @@ fn a_plugin_turns_off_and_on_from_the_installed_page(cx: &mut TestAppContext) {
 fn a_plugin_row_starts_with_its_controls_and_no_bullet(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    click(cx, window, "settings-gear");
+    open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     let anchor = format!("plugin-row-{PREFS}");
     wait_until(cx, |cx| present(cx, window, &anchor));

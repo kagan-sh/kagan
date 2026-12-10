@@ -63,7 +63,7 @@ it, and Ctrl alone goes to the terminal program except the few chords the window
 | Not set | Not set | About kagan | The window |
 | Not set | Not set | Show all | The window |
 | Not set | Not set | Check for updates | The window |
-| Not set | Not set | New theme… | The window |
+| Not set | Not set | Copy theme… | The window |
 | Not set | Not set | Open themes folder | The window |
 
 ## Thread keys
@@ -132,12 +132,12 @@ prints the command list's and the shortcut sheet's keys while no thread is open.
 
 Settings → Keyboard groups a row by where it applies. A window key can fire while a panel is open; a
 panel key wins while that panel has the keyboard. A key another action already holds in the same
-context is refused, and **Use anyway** gives it to the action you just bound and leaves the other
-action with no key. A fixed system key such as
+context is refused, and the row offers **Use <key>** and says the other action would lose it; taking it
+leaves that action with no key. A fixed system key such as
 **Quit** or the context-menu key keeps its key in every context, so no row can take it; a saved key it
 owns is not bound, and its row says so. A plugin command's key is changed or removed on that
-command's own row. Two actions in contexts that can be open at once may share a key; both rows say
-which surface wins. Escape cancels a chord you are recording.
+command's own row. Two actions in contexts that can be open at once may share a key; both rows say the screen in
+front gets the key. Escape cancels a chord you are recording.
 
 A key is one chord or two, such as `secondary-k secondary-n`. The recorder waits one second for a
 second key. A window or new-thread shortcut must use Cmd, Alt, Ctrl+Shift, or an F key; a chat or

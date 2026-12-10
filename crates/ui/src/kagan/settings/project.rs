@@ -160,14 +160,18 @@ impl Page {
         }
     }
 
-    fn program_row(&self, cx: &mut Context<Self>) -> Row {
+    fn program_row(&self, window: &mut Window, cx: &mut Context<Self>) -> Row {
         let label = self.program_label();
         let page = cx.entity().downgrade();
         let current = self.program.clone();
         let (picked, programs) = (current.clone(), self.programs.clone());
-        let choice = choice_trigger("project-program-choice", label, move |menu, _, _| {
-            program_menu(menu, &page, picked.as_ref(), &programs)
-        });
+        let focus = crate::kagan::tab_stop(window, cx, "project-program-choice-focus");
+        let choice = choice_trigger(
+            &focus,
+            "project-program-choice",
+            label,
+            move |menu, _, _| program_menu(menu, &page, picked.as_ref(), &programs),
+        );
         let mut column = v_flex().w_full().items_end().gap_2().child(choice);
         if let Some(stored) = current.filter(|stored| {
             self.programs_loaded && !self.programs.iter().any(|p| &p.command == stored)
@@ -195,7 +199,7 @@ impl Page {
         )
     }
 
-    fn groups(&self, cx: &mut Context<Self>) -> Vec<Group> {
+    fn groups(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Group> {
         let variables = row(
             "project-variables",
             "Variables",
@@ -223,7 +227,7 @@ impl Page {
                 ..group(
                     "project-program",
                     "Default program",
-                    vec![self.program_row(cx)],
+                    vec![self.program_row(window, cx)],
                 )
             },
             Group {
@@ -280,9 +284,9 @@ fn program_menu(
 }
 
 impl Render for Page {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
-        let groups = self.groups(cx);
+        let groups = self.groups(window, cx);
         let radius = px(radius(cx));
         v_flex()
             .key_context(CONTEXT)

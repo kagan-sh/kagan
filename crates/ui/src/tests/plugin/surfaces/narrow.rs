@@ -3,37 +3,38 @@ use serde_json::json;
 
 use super::{close_surface, install_pair, open_surface, origin_x, saved, tab_to, wide, width_of};
 use crate::tests::kagan::{
-    chord, click, focused_of, open_with_plugins_then, press_key, run_shell, shows, wait_until,
+    chord, click, focused_of, open_manage_plugins, open_with_plugins_then, press_key, run_shell,
+    shows, wait_until,
 };
 use crate::tests::sidebar::layout::focus_row;
 
-const BETA: &str = "dev.test.beta";
+const ALPHA: &str = "dev.test.alpha";
 
 #[gpui_kit::test]
 fn leaving_settings_returns_to_the_row_that_opened_them(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
-    click(cx, window, "plugins-manage");
-    assert!(shows(cx, window, "setting-row-install"));
+    let (_kagan, window, _data) = open_with_plugins_then(cx, |_| {});
+    open_manage_plugins(cx, window);
+    assert!(shows(cx, window, "settings-page"));
     press_key(cx, window, "escape");
     cx.run_until_parked();
     assert!(!shows(cx, window, "settings-page"));
-    assert_eq!(focused_of(cx, window, "plugins-manage"), Some(true));
+    assert_eq!(focused_of(cx, window, "kagan-door"), Some(true));
 }
 
 #[gpui_kit::test]
-fn closing_the_second_tool_returns_to_its_row(cx: &mut TestAppContext) {
+fn closing_a_tool_returns_to_its_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
-    open_surface(cx, BETA, "tool").unwrap();
-    wait_until(cx, |cx| shows(cx, window, "beta-tool-count"));
-    tab_to(cx, window, "beta-tool-count");
-    close_surface(cx, BETA, "tool").unwrap();
-    let beta = format!("surface-item-{BETA}-tool");
-    assert_eq!(focused_of(cx, window, &beta), Some(true));
-    assert!(!shows(cx, window, "beta-tool"));
-    press_key(cx, window, "enter");
-    wait_until(cx, |cx| shows(cx, window, "beta-tool"));
+    open_surface(cx, ALPHA, "tool").unwrap();
+    wait_until(cx, |cx| shows(cx, window, "alpha-tool-count"));
+    tab_to(cx, window, "alpha-tool-count");
+    close_surface(cx, ALPHA, "tool").unwrap();
+    assert_eq!(focused_of(cx, window, "plugins-door"), Some(true));
     assert!(!shows(cx, window, "alpha-tool"));
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "plugins-shelf"));
+    click(cx, window, &format!("surface-item-{ALPHA}-tool"));
+    wait_until(cx, |cx| shows(cx, window, "alpha-tool"));
 }
 
 /// The minimum window: the list and the page fit side by side, and the drawer has no room.

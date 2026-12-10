@@ -1,5 +1,5 @@
 use gpui_kit::base::actions::{Cancel, Confirm};
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::h_flex;
 use gpui_kit::component::kbd::Kbd;
@@ -16,7 +16,6 @@ use gpui_kit::{
 use kg_domain::{PluginId, Program, ProgramSource};
 
 use super::Kagan;
-use crate::design::choice::ChoiceExt as _;
 use crate::theme::{TypeScale as _, fixed};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -146,21 +145,24 @@ pub(super) fn choice_item(id: String, label: String, selected: bool) -> PopupMen
 }
 
 pub(super) fn choice_trigger(
+    focus: &FocusHandle,
     id: &str,
     shown: String,
     menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
 ) -> AnyElement {
-    choice(id, shown, menu)
+    choice(id, shown, focus, menu)
 }
 
 fn choice(
     id: &str,
     shown: String,
+    focus: &FocusHandle,
     menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
 ) -> AnyElement {
     control(
         id.to_owned(),
         Facts {
+            focus: Some(focus.clone()),
             value: Some(shown.clone().into()),
             ..Facts::button(shown.clone())
         },
@@ -170,6 +172,7 @@ fn choice(
             .h(px(CONTROL_HEIGHT))
             .label(shown)
             .dropdown_caret(true)
+            .track_focus(focus)
             .dropdown_menu(menu),
     )
     .into_any_element()
@@ -563,16 +566,6 @@ pub(crate) fn text_width(
         .shape_line(SharedString::from(text), px(size), &[run], None)
         .width()
         .as_f32()
-}
-
-// A chosen choice among a short fixed set draws the "Run as" segment look, never the action fill,
-// so a choice cannot be mistaken for the one commit button. A check has no room in a segment, so
-// the semibold label carries the choice.
-pub(super) fn chosen(button: Button, cx: &App) -> Button {
-    button
-        .with_variant(ButtonVariant::Secondary)
-        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-        .chosen(cx)
 }
 
 // The footer a confirm dialog opens on. The filled commit holds the keyboard, so its focus ring is

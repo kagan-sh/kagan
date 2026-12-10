@@ -1,12 +1,15 @@
 use super::{
     AddProject, CONTEXT, ChatView, CloseActivityLog, DismissLeftOverlay, DismissRightOverlay,
-    Kagan, NewTheme, OpenThemes, Shown, commands, settings, web_panel,
+    Kagan, NewTheme, OpenThemes, Shown, commands, controls, settings, web_panel,
 };
 use super::{archived, layout, overlays, right, screen, surface};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
-use crate::kagan::toast::{Anchor, Toast};
+use crate::design::IconButton;
+use crate::kagan::toast::Anchor;
 use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
+use gpui_kit::assets::IconName;
 use gpui_kit::base::{ResizeHandleContext, ResizeHandleState};
 use gpui_kit::base::{TextSelection, TextSelectionLayer};
 use gpui_kit::component::ActiveTheme as _;
@@ -107,8 +110,8 @@ impl Kagan {
         .detach();
     }
 
-    // An explicit Copy needs no permission, and says so: a chat says the word by its box while a
-    // page keeps the toast, unless an Undo is waiting.
+    // An explicit Copy needs no permission and says so in the window's toast, unless an Undo is
+    // waiting; a chat's box lets its own highlight go where the copy ended.
     pub(crate) fn copy(
         &mut self,
         text: String,
@@ -121,16 +124,11 @@ impl Kagan {
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
         // The copy takes the highlight with the words. The gated path has no window, only its id.
         TextSelection::clear_for_window(self.window.window_id(), cx);
-        match note {
-            Some(note) => {
-                _ = note.update(cx, ChatView::say_copied);
-            }
-            None => {
-                if !self.toasts.holds_undo() {
-                    self.show_toast(Toast::said("Copied".to_owned()), cx);
-                }
-            }
+        // A chat's box lets its own highlight go where the copy ended; the word is the window's.
+        if let Some(note) = note {
+            _ = note.update(cx, ChatView::say_copied);
         }
+        self.said_copied(cx);
     }
 }
 
@@ -289,6 +287,7 @@ impl Render for Kagan {
             .on_action(cx.listener(Self::use_worktree_folder))
             .on_action(cx.listener(Self::retry_branches_action))
             .on_action(cx.listener(Self::retry_programs))
+            .on_action(cx.listener(Self::toggle_start_fold))
             .on_action(cx.listener(Self::toggle_custom_command))
             .on_action(cx.listener(Self::pin_saved_program))
             .on_action(cx.listener(Self::rename_saved_program))
@@ -332,11 +331,11 @@ impl Render for Kagan {
             // The list layer is the window's, not the body's, so its scrim covers the title bar
             // and the activity strip too; a toast is a window transient and draws after it.
             .children(commands::layer(self, window, cx))
-            // With a layer open the toast moves to the window root, above its scrim; without
-            // one it stays in the center so the page's own layout owns it.
+            // With a layer open, or the panels drawn over the page, the toast moves to the window
+            // root above its scrim; without one it stays in the center so the page's own layout
+            // owns it.
             .children(
-                self.commands
-                    .is_some()
+                (self.commands.is_some() || self.drawer_over_page())
                     .then(|| self.render_toasts(window, cx, Anchor::Window))
                     .flatten(),
             )
@@ -424,9 +423,9 @@ impl Kagan {
             } else {
                 0.
             };
-        let width = super::start::form_width(centre, cx);
+        let width = super::start::form_width(centre - self.drawer_inset(cx), cx);
         self.picker.update(cx, |picker, cx| {
-            if picker.set_form_width(width) {
+            if picker.set_form_width(width, crate::theme::space(crate::theme::SpaceStep::Lg, cx)) {
                 cx.notify();
             }
         });
@@ -440,9 +439,7 @@ impl Kagan {
     ) -> ResizablePanel {
         self.set_toasts_visible(true, window, cx);
         self.place_toasts(window, cx);
-        let toasts = self
-            .commands
-            .is_none()
+        let toasts = (self.commands.is_none() && !self.drawer_over_page())
             .then(|| self.render_toasts(window, cx, Anchor::Center))
             .flatten();
         let header = self.page_header(window, cx);
@@ -457,15 +454,26 @@ impl Kagan {
             .min_w_0()
             .when_some(self.note.clone(), |main, note| {
                 main.child(
-                    div()
+                    h_flex()
                         .id("note")
                         .ui_container()
                         .aria_label(note.clone())
+                        .items_center()
+                        .gap(px(space(SpaceStep::Sm, cx)))
                         .px(px(space(SpaceStep::Lg, cx)))
                         .py(px(space(SpaceStep::Sm, cx)))
                         .type_body(cx)
                         .text_color(cx.theme().danger)
-                        .child(note),
+                        .child(div().flex_initial().min_w_0().child(note))
+                        .child(controls::reported(
+                            "note-dismiss",
+                            Facts::button("Dismiss"),
+                            IconButton::new("note-dismiss-button", IconName::Close, "Dismiss")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.note = None;
+                                    cx.notify();
+                                })),
+                        )),
                 )
             })
             .children(

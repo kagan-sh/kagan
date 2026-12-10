@@ -6,8 +6,8 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, PathPromptOptions, SharedString,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, rems,
 };
 use kg_core::Workspace;
@@ -308,6 +308,7 @@ pub(super) fn select_control(
     scope: &str,
     options: &[String],
     value: &Value,
+    focus: &FocusHandle,
 ) -> AnyElement {
     let current = value.as_str().unwrap_or_default().to_owned();
     let shown = match options.iter().find(|option| *option == &current) {
@@ -319,6 +320,7 @@ pub(super) fn select_control(
     let (plugin, setting_key, scope) = (id.clone(), key.to_owned(), scope.to_owned());
     let weak = weak.clone();
     choice_trigger(
+        focus,
         &format!("setting-select-{scope}"),
         shown,
         move |menu, _, _| {
@@ -376,22 +378,28 @@ pub(super) fn folder_control(
     id: &PluginId,
     key: &str,
     shown: String,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> AnyElement {
     let (plugin, setting, scope) = (id.clone(), key.to_owned(), scope.to_owned());
     let weak = weak.clone();
+    let focus = crate::kagan::tab_stop(window, cx, format!("choose-focus-{}/{key}", id.0));
     h_flex()
         .gap_2()
         .child(div().type_caption(cx).child(SharedString::from(shown)))
         .child(control(
             format!("choose-{}/{key}", id.0),
-            Facts::button("Choose…"),
+            Facts {
+                focus: Some(focus.clone()),
+                ..Facts::button("Choose…")
+            },
             Button::new(ElementId::Name(
                 format!("button-choose-{}/{key}", id.0).into(),
             ))
             .small()
             .outline()
             .label("Choose…")
+            .track_focus(&focus)
             .on_click(move |_, _, cx| {
                 choose_folder(
                     weak.clone(),

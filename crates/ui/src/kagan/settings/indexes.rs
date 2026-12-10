@@ -146,7 +146,10 @@ fn button(
 ) -> AnyElement {
     control(
         id.to_owned(),
-        Facts::button(label),
+        Facts {
+            disabled,
+            ..Facts::button(label)
+        },
         Button::new(ElementId::Name(format!("button-{id}").into()))
             .small()
             .ghost()
@@ -183,6 +186,9 @@ impl Kagan {
     fn add_index(&mut self, cx: &mut Context<Self>) {
         let location = self.plugins.index.read(cx).value().trim().to_owned();
         if location.is_empty() {
+            self.plugins.index_error =
+                Some("Type a folder, a file, or a git address with a ref first.".to_owned());
+            cx.notify();
             return;
         }
         let op = PluginOp::Index {
@@ -226,10 +232,13 @@ impl Kagan {
 }
 
 fn add_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
+    // An empty field says what an address looks like in the row's note, so Add waits for one
+    // rather than doing nothing when it is pressed.
+    let empty = kagan.plugins.index.read(cx).value().trim().is_empty();
     let add = button(
         "plugin-index-add",
         "Add",
-        false,
+        empty,
         cx.listener(|this, _, _, cx| this.add_index(cx)),
     );
     let add = field(

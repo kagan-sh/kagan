@@ -1,4 +1,4 @@
-use crate::theme::TypeScale as _;
+use crate::theme::{SpaceStep, TypeScale as _, space};
 mod keys;
 mod mouse;
 mod pointer;
@@ -7,11 +7,11 @@ use std::rc::Rc;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
-    App, AppContext as _, BorderStyle, Bounds, Context, EventEmitter, FocusHandle, Focusable, Font,
-    FontStyle, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
-    ParentElement as _, Pixels, Render, Role, SharedString, StrikethroughStyle, Styled as _,
-    Subscription, Task, TextAlign, TextRun, UnderlineStyle, Window, actions, canvas, div, fill,
-    outline, point, px, size,
+    App, AppContext as _, BorderStyle, Bounds, Context, Entity, EventEmitter, FocusHandle,
+    Focusable, Font, FontStyle, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
+    MouseButton, ParentElement as _, Pixels, Render, Role, SharedString, StrikethroughStyle,
+    Styled as _, Subscription, Task, TextAlign, TextRun, UnderlineStyle, Window, actions, canvas,
+    div, fill, outline, point, px, size,
 };
 use kg_core::{Cell, Color, Grid, Weight, Workspace, WorkspaceEvent};
 use kg_domain::{Op, OpResult, TERMINAL_COLS, TERMINAL_ROWS, ThreadId, ThreadOp};
@@ -303,17 +303,9 @@ impl TerminalView {
         })
         .detach();
     }
-}
 
-impl Focusable for TerminalView {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
-    }
-}
-
-impl Render for TerminalView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let view = cx.entity();
+    // The canvas that paints the screen and sets the program's size to the room it has.
+    fn screen(&self, view: Entity<Self>, cx: &mut Context<Self>) -> impl IntoElement {
         let grid = self.grid.clone();
         let focus = self.focus.clone();
         // An extra terminal closes when its shell ends, so it is live while it is shown.
@@ -325,34 +317,12 @@ impl Render for TerminalView {
         let font = crate::theme::mono_font(cx);
         let font_size = px(f32::from(self.font_size));
         div()
-            .id("terminal")
-            .ui_observe_as(Facts {
-                role: Role::Terminal,
-                focus: Some(self.focus.clone()),
-                ..Facts::button("Terminal")
-            })
-            .key_context(CONTEXT)
-            .track_focus(&self.focus)
-            .size_full()
-            .bg(crate::design::terminal_ground(cx))
-            .pl_4()
-            .pt_2()
-            .on_key_down(cx.listener(Self::key_down))
-            .on_action(cx.listener(Self::paste))
-            .on_action(cx.listener(Self::paste_menu))
-            .on_action(cx.listener(Self::copy))
-            .on_action(cx.listener(Self::copy_menu))
-            .on_action(cx.listener(Self::page_up))
-            .on_action(cx.listener(Self::page_down))
-            .on_any_mouse_down(cx.listener(Self::mouse_down))
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
-            .on_mouse_up(MouseButton::Middle, cx.listener(Self::mouse_up))
-            .on_mouse_up(MouseButton::Right, cx.listener(Self::mouse_up))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))
-            .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::mouse_up))
-            .on_mouse_up_out(MouseButton::Right, cx.listener(Self::mouse_up))
-            .on_mouse_move(cx.listener(Self::mouse_move))
-            .on_scroll(cx.listener(Self::scrolled))
+            .flex_1()
+            .min_h_0()
+            .pl(px(space(SpaceStep::Lg, cx)))
+            .pr(px(space(SpaceStep::Lg, cx)))
+            .pt(px(space(SpaceStep::Sm, cx)))
+            .pb(px(space(SpaceStep::Sm, cx)))
             .child(
                 div().id("terminal-grid").ui_container().size_full().child(
                     canvas(
@@ -394,6 +364,48 @@ impl Render for TerminalView {
                     .size_full(),
                 ),
             )
+    }
+}
+
+impl Focusable for TerminalView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for TerminalView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        div()
+            .id("terminal")
+            .ui_observe_as(Facts {
+                role: Role::Terminal,
+                focus: Some(self.focus.clone()),
+                ..Facts::button("Terminal")
+            })
+            .key_context(CONTEXT)
+            .track_focus(&self.focus)
+            .size_full()
+            .bg(crate::design::terminal_ground(cx))
+            .flex()
+            .flex_col()
+            .on_key_down(cx.listener(Self::key_down))
+            .on_action(cx.listener(Self::paste))
+            .on_action(cx.listener(Self::paste_menu))
+            .on_action(cx.listener(Self::copy))
+            .on_action(cx.listener(Self::copy_menu))
+            .on_action(cx.listener(Self::page_up))
+            .on_action(cx.listener(Self::page_down))
+            .on_any_mouse_down(cx.listener(Self::mouse_down))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
+            .on_mouse_up(MouseButton::Middle, cx.listener(Self::mouse_up))
+            .on_mouse_up(MouseButton::Right, cx.listener(Self::mouse_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))
+            .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::mouse_up))
+            .on_mouse_up_out(MouseButton::Right, cx.listener(Self::mouse_up))
+            .on_mouse_move(cx.listener(Self::mouse_move))
+            .on_scroll(cx.listener(Self::scrolled))
+            .child(self.screen(view, cx))
             .children(self.notice.as_ref().map(|notice| {
                 div()
                     .id("terminal-notice")
