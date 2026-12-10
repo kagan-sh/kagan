@@ -156,6 +156,22 @@ fn the_plugin_ask_returns_to_installed_on_escape_and_cancel(cx: &mut TestAppCont
     assert_eq!(focused_of(cx, window, "settings-sections"), Some(true));
 }
 
+// Only Cancel and Escape take the ask's own way back: choosing a thread shows that thread, as
+// clicking any thread row does, and the page does not come back over it.
+#[gpui_kit::test]
+fn choosing_a_thread_while_the_plugin_ask_is_open_shows_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let thread = crate::tests::kagan::run_shell(cx);
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-installed");
+    cx.run_until_parked();
+    click(cx, window, "settings-new-plugin");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    click(cx, window, &format!("thread-{}", thread.0));
+    wait_until(cx, |cx| shows(cx, window, "thread-title"));
+    assert!(!present(cx, window, "settings-title"), "the page came back");
+}
+
 #[gpui_kit::test]
 fn an_enabled_plugin_says_what_it_added_without_a_side(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);

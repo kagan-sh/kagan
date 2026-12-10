@@ -218,6 +218,13 @@ impl StartState {
         self.ask.as_ref().map(build::Ask::focus)
     }
 
+    // Where the ask leads when it is left: the welcome window unless Settings opened it.
+    pub(super) fn ask_back(&self) -> build::AskBack {
+        self.ask
+            .as_ref()
+            .map_or(build::AskBack::Welcome, |ask| ask.back_to)
+    }
+
     // The ask is the start screen's, so leaving that screen drops its words and title too.
     pub(super) fn clear_ask(&mut self) {
         self.ask = None;
@@ -396,6 +403,7 @@ impl Kagan {
     // shown when the screen opened comes back, with the control that opened it.
     pub(super) fn leave_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_branch_menu(window, cx);
+        let ask_back = self.start.ask_back();
         match self
             .start
             .take_reuse_thread()
@@ -403,6 +411,14 @@ impl Kagan {
         {
             Some(thread) => self.select(thread, window, cx),
             None => self.show_work(Shown::Nothing, window, cx),
+        }
+        // The page the ask left is the one the person was reading, and its section list keeps the
+        // keyboard. Deferred, so the start screen's own focus restore no longer applies.
+        if ask_back == build::AskBack::Installed {
+            cx.defer_in(window, |this, window, cx| {
+                this.manage_plugins(window, cx);
+            });
+            return;
         }
         // `+` opens over the thread the person was on, so Cancel puts it back.
         if let Some(thread) = self.start.back.take()
