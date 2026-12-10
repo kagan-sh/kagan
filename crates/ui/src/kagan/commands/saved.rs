@@ -20,7 +20,10 @@ use gpui_kit::{
     relative,
 };
 use kg_core::Workspace;
-use kg_domain::{KeyPlatform, Op, OpError, OpResult, SavedPrompt, SavedPromptId, SavedPromptOp};
+use kg_domain::{
+    KeyPlatform, Op, OpError, OpResult, SavedPrompt, SavedPromptId, SavedPromptOp, TEXT_MAX,
+    TITLE_MAX, unsafe_char,
+};
 
 use super::{CommandList, Content, Mode};
 use crate::kagan::Kagan;
@@ -214,7 +217,7 @@ impl Kagan {
         let body = draft.body.read(cx).value().to_string();
         // Save is off and the footer says what it still needs, so nothing is sent for a draft
         // the store would refuse.
-        if needs(&title, &body).is_some() {
+        if waiting_on(&title, &body).is_some() {
             return;
         }
         let op = match draft.editing {
@@ -699,7 +702,7 @@ fn draft_view(
     let notice = notice_line(list.failed.clone(), cx);
     let gap = px(space(SpaceStep::Sm, cx));
     let body_text = body.read(cx).value().to_string();
-    let needs = needs(&title.read(cx).value(), &body_text);
+    let waiting = waiting_on(&title.read(cx).value(), &body_text);
     let title_focus = title.read(cx).focus_handle(cx);
     let body_focus = body.read(cx).focus_handle(cx);
     let title_field = design::Field::new("saved-prompt-title")
@@ -742,7 +745,7 @@ fn draft_view(
                 .child(title_field)
                 .child(body_field),
         )
-        .child(draft_footer(needs, this, window, cx))
+        .child(draft_footer(waiting, this, window, cx))
         .into_any_element()
 }
 
@@ -792,18 +795,35 @@ fn draft_header(
         .into_any_element()
 }
 
-fn needs(title: &str, body: &str) -> Option<&'static str> {
-    if title.trim().is_empty() {
-        Some("A saved prompt needs a title.")
-    } else if body.trim().is_empty() {
-        Some("A saved prompt needs text.")
-    } else {
-        None
+// What the draft still waits on before Save can send it, in the words the footer shows. It covers
+// every refusal the store can give for these two fields, so the form never shows one as it is.
+fn waiting_on(title: &str, body: &str) -> Option<String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Some("A saved prompt needs a title.".to_owned());
     }
+    if title.chars().count() > TITLE_MAX {
+        return Some(format!(
+            "A saved prompt title is at most {TITLE_MAX} characters."
+        ));
+    }
+    if title.chars().any(unsafe_char) {
+        return Some("A saved prompt title cannot hold a control or bidi character.".to_owned());
+    }
+    if body.trim().is_empty() || !body.chars().any(|c| !c.is_control()) {
+        return Some("A saved prompt needs text.".to_owned());
+    }
+    if body.len() > TEXT_MAX {
+        return Some(format!(
+            "A saved prompt's text is at most {} MiB.",
+            TEXT_MAX >> 20
+        ));
+    }
+    None
 }
 
 fn draft_footer(
-    needs: Option<&'static str>,
+    waiting: Option<String>,
     this: &WeakEntity<Kagan>,
     window: &mut Window,
     cx: &mut Context<Kagan>,
@@ -812,11 +832,17 @@ fn draft_footer(
     let saving = this.clone();
     let cancel_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-cancel-focus");
     let save_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-save-focus");
+    let missing = waiting.is_some();
     let tail = h_flex()
         .items_center()
         .gap(px(space(SpaceStep::Sm, cx)))
-        .children(needs.map(|text| {
-            controls::hint("saved-prompt-needs", text, cx.theme().muted_foreground, cx)
+        .children(waiting.as_ref().map(|text| {
+            controls::hint(
+                "saved-prompt-needs",
+                text.clone(),
+                cx.theme().muted_foreground,
+                cx,
+            )
         }))
         .child(
             div()
@@ -843,8 +869,8 @@ fn draft_footer(
                 .id("saved-prompt-save")
                 .ui_report_as(Facts {
                     focus: Some(save_focus.clone()),
-                    disabled: needs.is_some(),
-                    hint: needs.map(SharedString::from),
+                    disabled: missing,
+                    hint: waiting.map(SharedString::from),
                     ..Facts::button("Save saved prompt")
                 })
                 .key_context(CONTEXT)
@@ -853,7 +879,7 @@ fn draft_footer(
                         .small()
                         .primary()
                         .label("Save")
-                        .disabled(needs.is_some())
+                        .disabled(missing)
                         .track_focus(&save_focus)
                         .tab_stop(true)
                         .on_click(move |_, window, cx| {

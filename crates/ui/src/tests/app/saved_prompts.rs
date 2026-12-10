@@ -188,6 +188,65 @@ fn an_empty_saved_prompt_says_what_save_needs(cx: &mut TestAppContext) {
     );
 }
 
+// The page keys stop at either end of a short list rather than wrapping around it.
+#[gpui_kit::test]
+fn the_page_keys_stop_at_the_ends_of_a_saved_prompt_list(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    add(cx, "Notes", "remember this");
+    add(cx, "Other", "Hello body");
+    dispatch(cx, Op::Window(WindowOp::SavedPrompts));
+    cx.run_until_parked();
+    let state = cx
+        .update(|cx| commands_state(kagan.read(cx)))
+        .expect("the saved prompts are open");
+    let selected = |cx: &mut TestAppContext| {
+        cx.update(|cx| state.read(cx).selected_index().map(|index| index.row))
+    };
+    press_key(cx, window, "pageup");
+    cx.run_until_parked();
+    assert_eq!(
+        selected(cx),
+        Some(0),
+        "PageUp from no row wrapped to the last"
+    );
+    press_key(cx, window, "pagedown");
+    cx.run_until_parked();
+    assert_eq!(selected(cx), Some(1), "a page stopped one short");
+    press_key(cx, window, "pagedown");
+    cx.run_until_parked();
+    assert_eq!(selected(cx), Some(1), "PageDown wrapped to the first row");
+}
+
+// A title over the store's limit is refused by the form, in the form's own sentence.
+#[gpui_kit::test]
+fn a_saved_prompt_title_over_the_limit_says_so(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    dispatch(cx, Op::Window(WindowOp::SavedPrompts));
+    cx.run_until_parked();
+    click(cx, window, "saved-prompt-new");
+    cx.run_until_parked();
+    click(cx, window, "saved-prompt-body");
+    cx.simulate_input(window, "fresh body");
+    click(cx, window, "saved-prompt-title");
+    cx.simulate_input(window, &"t".repeat(kg_domain::TITLE_MAX + 1));
+    cx.run_until_parked();
+    assert_eq!(disabled_of(cx, window, "saved-prompt-save"), Some(true));
+    assert_eq!(
+        label(cx, window, "saved-prompt-needs"),
+        "A saved prompt title is at most 200 characters."
+    );
+    assert!(
+        !shows(cx, window, "saved-prompt-notice"),
+        "the store's own message was shown"
+    );
+    cx.simulate_keystrokes(window, &chord("SendChat"));
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "saved-prompt-title"),
+        "an over-long title saved"
+    );
+}
+
 fn has_value(cx: &mut TestAppContext, window: AnyWindowHandle, value: &str) -> bool {
     cx.update_window(window, |_, window, _| {
         crate::ui_registry::snapshots(window)

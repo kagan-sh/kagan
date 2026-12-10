@@ -392,16 +392,13 @@ pub(super) fn layer(
     // page of rows is out of reach until the card takes the keys first.
     .when(paged, move |card| {
         card.capture_key_down(move |event: &KeyDownEvent, window, cx| {
-            let page: &dyn Action = match event.keystroke.key.as_str() {
-                "pagedown" => &SelectDown,
-                "pageup" => &SelectUp,
+            let down = match event.keystroke.key.as_str() {
+                "pagedown" => true,
+                "pageup" => false,
                 _ => return,
             };
-            let list = rows.read(cx).focus_handle(cx);
             cx.stop_propagation();
-            for _ in 0..design::PAGE_ROWS {
-                list.dispatch_action(page, window, cx);
-            }
+            page(&rows, down, window, cx);
         })
     })
     .on_action({
@@ -456,6 +453,45 @@ pub(super) fn layer(
     // from the body's top, below the title bar.
     let top = gpui_kit::component::TITLE_BAR_HEIGHT;
     Some(design::overlay::frame(card, top, cx))
+}
+
+// The kit's `SelectUp` and `SelectDown` wrap around the list, so ten of them would turn PageUp on
+// a fresh list into a jump to its last row. Page one row at a time and give back the step that
+// wraps, so both keys stop at the ends. Up from no row lands on the first row.
+fn page(list: &Entity<CommandState>, down: bool, window: &mut Window, cx: &mut App) {
+    let handle = list.read(cx).focus_handle(cx);
+    if !down && list.read(cx).selected_index().is_none() {
+        handle.dispatch_action(&SelectDown, window, cx);
+        return;
+    }
+    let (step, back): (&dyn Action, &dyn Action) = if down {
+        (&SelectDown, &SelectUp)
+    } else {
+        (&SelectUp, &SelectDown)
+    };
+    for _ in 0..design::PAGE_ROWS {
+        let before = list.read(cx).selected_index();
+        handle.dispatch_action(step, window, cx);
+        let after = list.read(cx).selected_index();
+        if after == before {
+            return;
+        }
+        if let Some(before) = before
+            && after.is_some_and(|after| wrapped(after, before, down))
+        {
+            handle.dispatch_action(back, window, cx);
+            return;
+        }
+    }
+}
+
+fn wrapped(after: IndexPath, before: IndexPath, down: bool) -> bool {
+    let key = |path: IndexPath| (path.section, path.row);
+    if down {
+        key(after) < key(before)
+    } else {
+        key(after) > key(before)
+    }
 }
 
 fn commands(
