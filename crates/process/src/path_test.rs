@@ -141,7 +141,8 @@ fn find_program_prefers_the_extension_when_pathext_is_set() {
 #[test]
 fn the_sealed_shell_drops_the_login_from_lc() {
     let wrapper = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/test-shell.sh");
-    for flags in [&["-lc"][..], &["-l", "-c"][..]] {
+    let forms: [&[&str]; 2] = [&["-lc"], &["-l", "-c"]];
+    for flags in forms {
         let out = std::process::Command::new("/bin/sh")
             .arg(&wrapper)
             .args(flags)

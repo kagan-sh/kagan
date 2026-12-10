@@ -390,7 +390,7 @@ pub(in crate::tests) fn wait_until(
     wait_or_report(cx, WAIT_LIMIT, done, |_| String::new());
 }
 
-// A wait for an app event whose timeout prints what the wait saw, before the grid or nothing.
+// A wait for an app event whose timeout prints `report`, such as the marks it saw.
 #[track_caller]
 pub(in crate::tests) fn wait_until_reporting(
     cx: &mut TestAppContext,
