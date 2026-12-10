@@ -680,19 +680,15 @@ fn escape_leaves_the_program_picker(cx: &mut TestAppContext) {
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn escape_in_the_program_list_closes_only_the_card_and_keeps_the_title(cx: &mut TestAppContext) {
+fn escape_from_the_title_closes_the_card_and_keeps_the_name(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex"]);
     start_in_plain_folder(cx, window, data.path());
+    open_programs(cx, window);
+    // The reported path: the card is open and the keyboard is back in the title, so Escape is the
+    // form's, not the card's.
     click(cx, window, "start-title");
     cx.simulate_input(window, "A kept name");
-    open_programs(cx, window);
-    let picker = picker(cx, &kagan);
-    cx.update_window(window, |_, window, cx| {
-        picker.update(cx, |picker, cx| picker.focus_list(window, cx));
-    })
-    .unwrap();
-    cx.run_until_parked();
     assert_eq!(command(cx, &kagan), Ok("codex".to_owned()));
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();

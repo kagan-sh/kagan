@@ -394,12 +394,18 @@ impl Kagan {
             && self.picker.read(cx).command(cx).is_ok()
     }
 
-    // Escape first closes an open branch menu, and leaves the screen only when none was open.
+    // Escape first closes an open branch menu, then an open program card, and leaves the screen only
+    // when neither was open. The title keeps its words because closing a card does not reload it.
     pub(super) fn escape_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Escape unwinds one layer: the branch menu over the screen closes before the setup's
         // answer is given.
         if self.close_branch_menu(window, cx) {
             cx.notify();
+            return;
+        }
+        if self.picker.read(cx).card_open() {
+            self.picker
+                .update(cx, |picker, cx| picker.close_list(window, cx));
             return;
         }
         // A setup script with no answer yet: Escape says Skip and starts without it.
