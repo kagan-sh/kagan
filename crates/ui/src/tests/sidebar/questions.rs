@@ -471,6 +471,7 @@ fn yes_no() -> Vec<InteractionOption> {
 }
 
 /// Asks with fields written as JSON, so these tests state the wire shape from decision 144.
+#[track_caller]
 fn ask_fields(
     cx: &mut TestAppContext,
     thread: &kg_domain::ThreadId,
@@ -496,6 +497,7 @@ fn ask_fields(
 }
 
 /// An ask with options and an Other row, answering when the test submits it.
+#[track_caller]
 fn ask_card(
     cx: &mut TestAppContext,
     thread: &ThreadId,
@@ -520,6 +522,7 @@ fn ask_card(
     (ask, id)
 }
 
+#[track_caller]
 fn wait_for_ask(cx: &mut TestAppContext, thread: &kg_domain::ThreadId) -> String {
     let mut opened = None;
     wait_until(cx, |cx| {

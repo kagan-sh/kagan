@@ -109,6 +109,7 @@ fn with_sh(cx: &mut TestAppContext) {
     });
 }
 
+#[track_caller]
 fn answer(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
     let task = cx.update(|cx| Workspace::dispatch(op, cx));
     let (sender, receive) = async_channel::bounded(1);

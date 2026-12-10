@@ -316,6 +316,7 @@ fn a_rebuilt_working_seal_keeps_its_phase(cx: &mut TestAppContext) {
     );
 }
 
+#[track_caller]
 pub(in crate::tests) fn wait_for_mark(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
