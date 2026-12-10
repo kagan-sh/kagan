@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 
 use super::{aria_label, install_plugins, run_op};
 use crate::tests::kagan::{
-    click, label, open, open_settings, open_with_plugins_then, present, shows,
+    click, disabled, focused_of, label, open, open_settings, open_with_plugins_then, present,
+    press_key, shows, wait_until,
 };
 
 const PREFS: &str = "dev.test.prefs";
@@ -27,6 +28,62 @@ fn installed_names_what_a_plugin_adds_and_the_two_ways_to_get_one(cx: &mut TestA
     assert!(present(cx, window, "plugin-empty-make"));
 }
 
+// The page's own heading names the section, so the first card adds none: one heading, not two.
+#[gpui_kit::test]
+fn the_installed_page_names_the_section_once(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-installed");
+    cx.run_until_parked();
+    assert!(present(cx, window, "settings-section-heading"));
+    assert!(
+        !present(cx, window, "settings-heading-installed"),
+        "the card repeats the page's own name"
+    );
+}
+
+// An install that waits for the person says so, and its Cancel gives the answer the question's
+// own Cancel gives, so the request leaves both places at once.
+#[gpui_kit::test]
+fn an_install_that_waits_for_approval_says_so_and_cancels(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open_with_plugins_then(cx, |_| {});
+    let folder = data.path().join("clock-lab");
+    run_op(
+        cx,
+        Op::Plugin(PluginOp::New {
+            name: "clock-lab".into(),
+            dir: Some(folder.clone()),
+        }),
+    );
+    open_settings(cx, window);
+    click(cx, window, "settings-section-installed");
+    let installing = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Plugin(PluginOp::Install {
+                source: folder.display().to_string(),
+                plugin: None,
+                thread_id: None,
+            }),
+            cx,
+        )
+    });
+    wait_until(cx, |cx| waiting(cx).is_some());
+    let note = aria_label(cx, window, "setting-row-install-waiting-note").unwrap_or_default();
+    assert!(note.contains("Questions above"), "{note}");
+    assert!(note.contains("Cancel"), "{note}");
+    assert!(present(cx, window, "plugin-install-cancel"));
+    click(cx, window, "plugin-install-cancel");
+    wait_until(cx, |cx| waiting(cx).is_none());
+    cx.run_until_parked();
+    assert!(!present(cx, window, "setting-row-install-waiting"));
+    assert!(
+        present(cx, window, "plugin-install-open"),
+        "the form is back"
+    );
+    // The decline ends the op, as the card's own Cancel does.
+    assert!(cx.foreground_executor().block_test(installing).is_err());
+}
+
 #[gpui_kit::test]
 fn plugin_indexes_wait_behind_advanced(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -37,6 +94,82 @@ fn plugin_indexes_wait_behind_advanced(cx: &mut TestAppContext) {
     click(cx, window, "plugin-indexes-toggle");
     cx.run_until_parked();
     assert!(present(cx, window, "setting-row-index-add"));
+}
+
+// An empty field cannot be added: the button waits for an address, and Enter says what one looks
+// like instead of leaving the row dead.
+#[gpui_kit::test]
+fn adding_an_index_with_an_empty_field_says_what_to_type(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-installed");
+    click(cx, window, "plugin-indexes-toggle");
+    cx.run_until_parked();
+    assert_eq!(disabled(cx, window, "plugin-index-add"), Some(true));
+    click(cx, window, "plugin-index");
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    let error = aria_label(cx, window, "plugin-index-error").unwrap_or_default();
+    assert!(error.starts_with("Type a folder"), "{error}");
+    assert_eq!(disabled(cx, window, "plugin-index-add"), Some(true));
+    cx.simulate_input(window, "/tmp/index");
+    cx.run_until_parked();
+    assert_eq!(disabled(cx, window, "plugin-index-add"), Some(false));
+    assert_eq!(aria_label(cx, window, "plugin-index-error"), None);
+}
+
+// `New plugin…` under Settings comes back to Installed when its ask is left, not to the welcome
+// window, and Cancel takes the same way back.
+#[gpui_kit::test]
+fn the_plugin_ask_returns_to_installed_on_escape_and_cancel(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-installed");
+    cx.run_until_parked();
+    click(cx, window, "settings-new-plugin");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| shows(cx, window, "settings-title"));
+    assert!(!present(cx, window, "welcome-title"));
+    assert!(
+        present(cx, window, "plugin-install-open"),
+        "back on Installed"
+    );
+    assert_eq!(focused_of(cx, window, "settings-sections"), Some(true));
+    click(cx, window, "settings-new-plugin");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    click(cx, window, "start-cancel");
+    wait_until(cx, |cx| shows(cx, window, "settings-title"));
+    assert!(present(cx, window, "settings-new-plugin"));
+    // With a thread behind Settings, leaving the ask still gives the page back, not the thread.
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+    let thread = crate::tests::kagan::run_shell(cx);
+    click(cx, window, &format!("thread-{}", thread.0));
+    open_settings(cx, window);
+    cx.run_until_parked();
+    click(cx, window, "settings-section-installed");
+    click(cx, window, "settings-new-plugin");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| shows(cx, window, "settings-title"));
+    assert_eq!(focused_of(cx, window, "settings-sections"), Some(true));
+}
+
+// Only Cancel and Escape take the ask's own way back: choosing a thread shows that thread, as
+// clicking any thread row does, and the page does not come back over it.
+#[gpui_kit::test]
+fn choosing_a_thread_while_the_plugin_ask_is_open_shows_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let thread = crate::tests::kagan::run_shell(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-installed");
+    cx.run_until_parked();
+    click(cx, window, "settings-new-plugin");
+    wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
+    click(cx, window, &format!("thread-{}", thread.0));
+    wait_until(cx, |cx| shows(cx, window, "thread-title"));
+    assert!(!present(cx, window, "settings-title"), "the page came back");
 }
 
 #[gpui_kit::test]

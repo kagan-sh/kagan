@@ -19,10 +19,18 @@ const PLUGIN_TITLE: &str = "New plugin";
 const ASK: &str = "What should the plugin do?";
 const EMPTY: &str = "Say what the plugin should do first.";
 
+// Where leaving the ask returns to: the welcome window, or the page that opened it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::kagan) enum AskBack {
+    Welcome,
+    Installed,
+}
+
 // The words the person typed for a new plugin, in the field that holds them.
 pub(super) struct Ask {
     text: Entity<TextareaState>,
     focus: FocusHandle,
+    pub(super) back_to: AskBack,
     _watch: Subscription,
 }
 
@@ -42,6 +50,12 @@ impl Kagan {
     pub(in crate::kagan) fn add_plugin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A second `New plugin…` on the ask screen still remembers the thread Escape should return to.
         let back = self.shown_thread(cx).or_else(|| self.start.back.clone());
+        // From Settings, leaving the ask gives the page back rather than the welcome window.
+        let back_to = if self.in_settings() {
+            AskBack::Installed
+        } else {
+            AskBack::Welcome
+        };
         self.show_start(ProjectId::personal(), window, cx);
         self.start.back = back;
         self.start.ask_title = Some(PLUGIN_TITLE.to_owned());
@@ -66,6 +80,7 @@ impl Kagan {
         self.start.ask = Some(Ask {
             text,
             focus: focus.clone(),
+            back_to,
             _watch: watch,
         });
         window.focus(&focus, cx);

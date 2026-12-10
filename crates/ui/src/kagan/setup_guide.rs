@@ -2,7 +2,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, div,
+    StatefulInteractiveElement as _, Styled as _, div,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, PreferenceOp, ProgramOp, ProjectId, ProjectKind, SettingsOp};
@@ -19,9 +19,22 @@ use crate::ui_registry::Facts;
 
 const STEPS: usize = 4;
 const INSTALL_HINT: &str = "https://github.com/kagan-sh/kagan/blob/main/book/src/start.md";
+// The one list of what a plugin adds: the guide's last step and the Installed page's empty state
+// both draw it, so the two screens cannot say different things.
+pub(in crate::kagan) const PLUGIN_ADDS: &str = "Plugins add panels, pages, commands and tools.";
 
 pub(super) fn guide_visible(loaded: bool, pref: Option<bool>) -> bool {
     loaded && pref == Some(true)
+}
+
+// The guide is drawn on the empty window alone, so asking for it while a thread is open says
+// where it is instead of leaving the row looking dead. The toast keeps one line readable.
+fn guide_notice(show: bool, thread_open: bool) -> Option<&'static str> {
+    match (show, thread_open) {
+        (false, _) => Some("Setup guide hidden. Show it again from Settings, under General."),
+        (true, true) => Some("On. It shows on the empty window."),
+        (true, false) => None,
+    }
 }
 
 // The guide leaves the empty window once every step is done. The optional plugins step is
@@ -35,13 +48,8 @@ impl Kagan {
     pub(super) fn set_setup_guide(&mut self, show: bool, cx: &mut Context<Self>) {
         self.setup_replay = show;
         self.write_setup_guide(show, cx);
-        if !show {
-            self.show_toast(
-                Toast::said(
-                    "Setup guide hidden. Show it again from Settings, under General.".into(),
-                ),
-                cx,
-            );
+        if let Some(said) = guide_notice(show, self.screen.covered_thread(cx).is_some()) {
+            self.show_toast(Toast::said(said.into()), cx);
         }
     }
 
@@ -143,7 +151,8 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
     }
     let done = done(kagan, cx);
     let finished = done.iter().filter(|done| **done).count();
-    let rows = [
+    let plugins = format!("{PLUGIN_ADDS} Suggestions are in Installed.");
+    let rows: [(&str, &str, &str); STEPS] = [
         (
             "Pick an agent",
             "Install an agent such as Claude Code, Codex, Gemini or Copilot, or run any command.",
@@ -159,11 +168,7 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
             "A thread runs one agent in one folder.",
             "New thread",
         ),
-        (
-            "Add plugins (optional)",
-            "Plugins add panels and commands. Suggestions are in Installed.",
-            "Browse plugins",
-        ),
+        ("Add plugins (optional)", plugins.as_str(), "Browse plugins"),
     ];
     let mut body = v_flex().gap_2();
     let mut next = true;
@@ -300,6 +305,9 @@ fn step(
         .child(div().child(title.to_owned()))
         .child(
             div()
+                .id(format!("setup-guide-step-{}-note", index + 1))
+                .ui_container()
+                .aria_label(note.to_owned())
                 .type_caption(cx)
                 .text_color(muted)
                 .child(note.to_owned()),
@@ -331,7 +339,7 @@ fn step(
 
 #[cfg(test)]
 mod tests {
-    use super::{guide_visible, hides_itself};
+    use super::{guide_notice, guide_visible, hides_itself};
 
     #[test]
     fn the_guide_waits_for_the_saved_choice_to_load() {
@@ -358,5 +366,12 @@ mod tests {
     fn a_hidden_or_unsettled_guide_is_not_hidden_again() {
         assert!(!hides_itself(Some(false), false, [true; 4]));
         assert!(!hides_itself(None, false, [true; 4]));
+    }
+
+    #[test]
+    fn asking_for_the_guide_with_a_thread_open_says_where_it_is() {
+        assert!(guide_notice(true, true).is_some_and(|said| said.contains("empty window")));
+        assert!(guide_notice(true, false).is_none());
+        assert!(guide_notice(false, true).is_some_and(|said| said.contains("Settings")));
     }
 }

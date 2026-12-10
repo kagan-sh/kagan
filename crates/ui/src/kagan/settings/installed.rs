@@ -1,4 +1,3 @@
-use crate::kagan::dispatch;
 use crate::theme::TypeScale as _;
 
 use gpui_kit::component::Disableable as _;
@@ -9,7 +8,7 @@ use gpui_kit::{
     Context, ElementId, Focusable as _, InteractiveElement, IntoElement, ParentElement as _, Role,
     Styled as _, Window, div,
 };
-use kg_domain::{Op, PluginId, PluginOp, RailAction, is_git_source};
+use kg_domain::{PluginId, PluginOp, RailAction, is_git_source};
 use kg_plugins::{PluginHost, PluginStatus};
 
 use super::Kagan;
@@ -26,18 +25,19 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 mod log;
+mod waiting;
 
 use log::log_row;
+use waiting::{install_state, install_waiting_row};
 
 pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> Group {
     let statuses = PluginHost::try_global(cx).map_or_default(|host| host.read(cx).status());
-    let installing =
-        PluginHost::try_global(cx).is_some_and(|host| host.read(cx).installing().is_some());
-    let stoppable = PluginHost::try_global(cx).is_some_and(|host| host.read(cx).stoppable());
+    let installing = install_state(cx);
     let empty = statuses.is_empty();
+    let busy = installing.is_some();
     let mut rows = Vec::new();
-    if installing {
-        rows.push(install_waiting_row(stoppable));
+    if let Some(state) = installing {
+        rows.push(install_waiting_row(state, cx));
     } else {
         if kagan.plugins.form || !empty {
             rows.push(install_row(kagan));
@@ -46,7 +46,7 @@ pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>)
             rows.push(form_row(kagan, cx));
         }
     }
-    if empty && !installing {
+    if empty && !busy {
         rows.push(empty_row(kagan, cx));
     }
     if statuses
@@ -67,7 +67,8 @@ pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>)
         rows.push(rail_row(id, name));
     }
     rows.push(advanced_row(kagan, cx));
-    super::row::group("installed", "Installed", rows)
+    // The page's own heading names this section, so the card adds none.
+    super::row::group("installed", "", rows)
 }
 
 // No plugin yet: the mark, one sentence on what a plugin adds, and the two doors to one.
@@ -75,7 +76,7 @@ fn empty_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
     let mut empty = Empty::new(
         "installed-empty",
         "No plugins yet.",
-        "Plugins add panels, pages, commands and tools.",
+        crate::kagan::setup_guide::PLUGIN_ADDS,
         gpui_kit::assets::IconName::Puzzle,
     );
     if !kagan.plugins.form {
@@ -527,34 +528,6 @@ fn details_row(status: &PluginStatus, focus: &gpui_kit::FocusHandle) -> Row {
             actions.into_any_element(),
         )
     }
-}
-
-fn install_waiting_row(stoppable: bool) -> Row {
-    if !stoppable {
-        return row(
-            "install-waiting",
-            "Installing plugin…",
-            "",
-            div().into_any_element(),
-        );
-    }
-    row(
-        "install-waiting",
-        "Installing plugin…",
-        "Cancel stops the download. A git address gives up after 2 minutes.",
-        control(
-            "plugin-install-cancel",
-            Facts::button("Cancel"),
-            Button::new("button-plugin-install-cancel")
-                .small()
-                .outline()
-                .label("Cancel")
-                .on_click(|_, _, cx| {
-                    dispatch::logged(Op::Plugin(PluginOp::CancelInstall), cx);
-                }),
-        )
-        .into_any_element(),
-    )
 }
 
 pub(in crate::kagan) fn update_outcome(
