@@ -512,8 +512,12 @@ fn plugin_doors(sidebar: &Sidebar, cx: &App) -> Vec<Door> {
                 },
                 selected,
                 value: Some(SharedString::from(format!("{kind} in {}", item.plugin))),
+                hint: SharedString::from(format!(
+                    "{} in {}",
+                    item.title,
+                    surface::plugin_title(&item.plugin, cx)
+                )),
                 plugin: Some(item.plugin),
-                hint: SharedString::from(item.title),
             }
         })
         .collect()

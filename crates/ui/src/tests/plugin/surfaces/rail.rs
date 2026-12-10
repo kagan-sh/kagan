@@ -6,12 +6,13 @@ use super::{
     surfaces, tab_to, wide,
 };
 use crate::tests::kagan::{
-    bounds_of, chord, click, focused_of, label, open_manage_plugins, open_with_plugins_then,
-    present, press_key, right_click, ringed_with, run_shell, selected_of, shows, value_of,
-    wait_until,
+    bounds_of, chord, click, focused_of, hint_of, label, open_manage_plugins,
+    open_with_plugins_then, present, press_key, right_click, ringed_with, run_shell, selected_of,
+    shows, value_of, wait_until,
 };
 
 const ALPHA: &str = "dev.test.alpha";
+const BETA: &str = "dev.test.beta";
 
 fn open_shelf(cx: &mut TestAppContext, window: AnyWindowHandle) {
     click(cx, window, "plugins-door");
@@ -56,6 +57,25 @@ fn a_shelf_row_names_its_plugin_and_its_kind(cx: &mut TestAppContext) {
     assert_eq!(
         value_of(cx, window, &format!("surface-item-{ALPHA}-page")).as_deref(),
         Some("Page in dev.test.alpha")
+    );
+    assert_eq!(
+        hint_of(cx, window, &tool).as_deref(),
+        Some("Alpha tool in Alpha"),
+        "a row's tooltip does not name its plugin"
+    );
+
+    // One plugin's tools and pages sit together, in the plugin's own order.
+    let alpha_page = format!("surface-item-{ALPHA}-page");
+    let beta_tool = format!("surface-item-{BETA}-tool");
+    let beta_page = format!("surface-item-{BETA}-page");
+    let top = |cx: &mut TestAppContext, id: &str| f32::from(bounds_of(cx, window, id).origin.y);
+    assert!(
+        top(cx, &tool) < top(cx, &alpha_page) && top(cx, &alpha_page) < top(cx, &beta_tool),
+        "the shelf lists every tool before every page"
+    );
+    assert!(
+        top(cx, &beta_tool) < top(cx, &beta_page),
+        "the second plugin's page is not under its own tool"
     );
 }
 
