@@ -8,7 +8,7 @@ pub(super) enum OverlayFocus {
 }
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
@@ -391,17 +391,10 @@ impl Kagan {
     }
 }
 
-// `<thread> · asked 2 min ago`, the words a question's own card says (decision 419), so a
-// permission in the drawer reads like an ask there. The title gives way first, the age never.
+// `<thread> · asked 2 min ago`, the question's own card's caption (decision 419), so a permission
+// in the drawer reads like an ask there. The title gives way first, the age never.
 fn asked_caption(thread: String, created_at: Timestamp) -> AnyElement {
-    let mut row = h_flex().w_full().min_w_0().items_center();
-    if !thread.is_empty() {
-        row = row
-            .child(div().flex_1().min_w_0().text_ellipsis().child(thread))
-            .child(div().flex_none().child(" · "));
-    }
-    row.child(div().flex_none().child(asked_when(created_at)))
-        .into_any_element()
+    super::ask_card::caption(thread, asked_when(created_at))
 }
 
 fn caption_words(thread: &str, created_at: Timestamp) -> String {
@@ -413,13 +406,6 @@ fn caption_words(thread: &str, created_at: Timestamp) -> String {
     }
 }
 
-// At reading distance: a question has no reason to count seconds.
 fn asked_when(created_at: Timestamp) -> String {
-    let minutes = (super::activity::now().0 - created_at.0).max(0) / 60_000;
-    match minutes {
-        0 => "asked just now".to_owned(),
-        1..=59 => format!("asked {minutes} min ago"),
-        60..=1439 => format!("asked {} h ago", minutes / 60),
-        _ => format!("asked {} d ago", minutes / 1440),
-    }
+    super::ask_card::asked_when(created_at, super::activity::now())
 }

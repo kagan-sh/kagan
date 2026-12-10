@@ -451,9 +451,9 @@ impl Kagan {
         };
         let can_undo = notes.is_some_and(|notes| !notes.discarded.is_empty());
         // A chat has no terminal, so the footer names the place the comments really land.
-        let chat = self
+        let link = self
             .record(&review.thread, cx)
-            .is_some_and(|thread| thread.link == kg_domain::Link::Acp);
+            .map_or(kg_domain::Link::Terminal, |thread| thread.link);
         panel
             .child(
                 v_flex()
@@ -472,7 +472,7 @@ impl Kagan {
                             .text_color(cx.theme().muted_foreground)
                             .child(hint),
                     )
-                    .child(Self::review_footer_actions(count, can_undo, chat, cx)),
+                    .child(Self::review_footer_actions(count, can_undo, link, cx)),
             )
             .into_any_element()
     }
@@ -480,7 +480,7 @@ impl Kagan {
     fn review_footer_actions(
         count: usize,
         can_undo: bool,
-        chat: bool,
+        link: kg_domain::Link,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let undo = Self::undo_discard(cx);
@@ -509,7 +509,7 @@ impl Kagan {
             "review-send",
             Facts {
                 disabled: count == 0,
-                ..Facts::button(send_label(count, chat))
+                ..Facts::button(send_label(count, link))
             },
             Button::new("button-review-send")
                 .small()
@@ -520,12 +520,13 @@ impl Kagan {
                         button.primary()
                     }
                 })
-                .label(send_label(count, chat))
+                .label(send_label(count, link))
                 .disabled(count == 0)
-                .tooltip(if chat {
-                    "Paste review comments into this thread's chat"
-                } else {
-                    "Paste review comments into this thread's terminal"
+                .tooltip(match link {
+                    kg_domain::Link::Acp => "Paste review comments into this thread's chat",
+                    kg_domain::Link::Terminal => {
+                        "Paste review comments into this thread's terminal"
+                    }
                 })
                 .on_click(cx.listener(|this, _, window, cx| this.send_review(window, cx))),
         );
@@ -541,8 +542,11 @@ impl Kagan {
 
 // The count is on the button once there is one; the footer's hint above it says why an empty one
 // is off, so the button never reads `(0)`.
-fn send_label(count: usize, chat: bool) -> String {
-    let to = if chat { "chat" } else { "terminal" };
+fn send_label(count: usize, link: kg_domain::Link) -> String {
+    let to = match link {
+        kg_domain::Link::Acp => "chat",
+        kg_domain::Link::Terminal => "terminal",
+    };
     if count == 0 {
         format!("Send review to {to}")
     } else {

@@ -286,7 +286,7 @@ fn caption_parts(asked: &PendingInteraction, cx: &App) -> (String, String) {
     (title, asked_when(asked.created_at, super::activity::now()))
 }
 
-fn caption(title: String, age: String) -> AnyElement {
+pub(super) fn caption(title: String, age: String) -> AnyElement {
     let mut row = h_flex().w_full().min_w_0().items_center();
     if !title.is_empty() {
         row = row
@@ -356,7 +356,7 @@ fn hint(asked: &PendingInteraction, draft: &Draft, cx: &App) -> &'static str {
 }
 
 // `asked 2 min ago`, at reading distance; a question has no reason to count seconds.
-fn asked_when(created_at: kg_domain::Timestamp, now: kg_domain::Timestamp) -> String {
+pub(super) fn asked_when(created_at: kg_domain::Timestamp, now: kg_domain::Timestamp) -> String {
     let minutes = (now.0 - created_at.0).max(0) / 60_000;
     match minutes {
         0 => "asked just now".to_owned(),

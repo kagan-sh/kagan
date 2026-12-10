@@ -110,8 +110,8 @@ impl Kagan {
         .detach();
     }
 
-    // An explicit Copy needs no permission, and says so: a chat says the word by its box while a
-    // page keeps the toast, unless an Undo is waiting.
+    // An explicit Copy needs no permission and says so in the window's toast, unless an Undo is
+    // waiting; a chat's box lets its own highlight go where the copy ended.
     pub(crate) fn copy(
         &mut self,
         text: String,

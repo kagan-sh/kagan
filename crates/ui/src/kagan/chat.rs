@@ -437,7 +437,11 @@ impl ChatView {
         }
         next.push_str(text);
         draft::text(&self.thread, next.clone(), cx);
+        let end = next.len();
         self.set_draft(next, window, cx);
+        // The caret waits after the comments, so the person's next word does not land inside them.
+        self.prompt
+            .update(cx, |prompt, cx| prompt.set_selected_range(end..end, cx));
         let focus = self.prompt.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
     }
@@ -1111,8 +1115,9 @@ impl ChatView {
                         )
                     }),
             )
-            .children(meridian)
+            // The top fade sits under the meridian and the scroll bar, so neither is painted over.
             .when(cut, |root| root.child(top_fade(cx)))
+            .children(meridian)
             .when(away, |root| {
                 root.child(jump_to_latest(scroller.clone(), window, cx))
             })

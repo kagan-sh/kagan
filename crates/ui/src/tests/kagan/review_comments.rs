@@ -366,6 +366,12 @@ fn a_chats_review_sends_into_its_box(cx: &mut TestAppContext) {
     let (repo, project) = committed_repo(cx, data.path());
     std::fs::write(repo.join("notes.txt"), "one\ntwo\n").unwrap();
     let id = seed_chat_in(data.path(), &project.id, &repo);
+    // A running chat's box takes typing, so the test can see where its caret waited.
+    let store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
+    store
+        .set_thread_status(&id, ThreadStatus::Active, kg_domain::Timestamp(1))
+        .unwrap();
+    drop(store);
     // The chat was written straight to the store, so one op reads the workspace again.
     let read = cx.update(|cx| {
         Workspace::dispatch(
@@ -398,6 +404,15 @@ fn a_chats_review_sends_into_its_box(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-prompt").is_some_and(|text| text.contains("keep this draft"))
     });
+    // The caret waits after the comments, so the next word is typed at the draft's end.
+    wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
+    cx.simulate_input(window, "and this one");
+    cx.run_until_parked();
+    let text = value_of(cx, window, "chat-prompt").expect("the box");
+    assert!(
+        text.ends_with("and this one"),
+        "the comments came after the caret: {text:?}"
+    );
 }
 
 // An idle chat thread in `project`, working in `folder`, written straight to the store: a test

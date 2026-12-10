@@ -9,7 +9,7 @@ Review is how you read what a thread changed and send comments back to its progr
 3. Type a comment.
 4. Click **Send review to terminal**, or **Send review to chat** in a chat thread, or press Cmd+Enter.
 
-kagan pastes the comments into the program. It does not press Enter. Edit them, then press Enter to send them.
+In a terminal thread kagan pastes the comments into the program. In a chat thread it puts them in the prompt box, under whatever you already typed. Either way it does not press Enter: edit them, then press Enter to send them.
 
 If the program cannot take the comments, the terminal shows **Not sent**. Your comments stay.
 

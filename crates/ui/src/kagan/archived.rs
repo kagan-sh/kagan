@@ -10,7 +10,7 @@ use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Role, ScrollHandle,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div,
-    linear_color_stop, linear_gradient, px,
+    px,
 };
 use kg_core::Workspace;
 use kg_domain::{
