@@ -5,7 +5,16 @@ set -eu
 
 cd "$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
 
-lock=$(shasum -a 256 Cargo.lock | awk '{ print $1 }')
+# macOS and Linux ship shasum; a machine without it hashes with sha256sum.
+sha256() {
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{ print $1 }'
+  else
+    sha256sum "$1" | awk '{ print $1 }'
+  fi
+}
+
+lock=$(sha256 Cargo.lock)
 if ! grep -qx "cargo-lock $lock" assets/THIRD-PARTY-NOTICES.txt; then
   echo "notices-check: assets/THIRD-PARTY-NOTICES.txt was made from another Cargo.lock; run sh scripts/third-party-notices.sh" >&2
   exit 1

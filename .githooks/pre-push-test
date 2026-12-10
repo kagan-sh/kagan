@@ -364,6 +364,18 @@ echo 'lock one' > "$notices/Cargo.lock"
 printf 'notices\ncargo-lock %s\n' "$(shasum -a 256 "$notices/Cargo.lock" | awk '{ print $1 }')" \
   > "$notices/assets/THIRD-PARTY-NOTICES.txt"
 sh "$notices/scripts/notices-check.sh" > /dev/null || fail "notices made from this lock were refused"
+# A machine without shasum (Git for Windows) hashes with sha256sum instead.
+min=$tmp/no-shasum
+mkdir -p "$min"
+for tool in awk grep dirname; do ln -s "$(command -v "$tool")" "$min/$tool"; done
+hash=$(shasum -a 256 "$notices/Cargo.lock" | awk '{ print $1 }')
+printf '#!/bin/sh\nprintf "%%s  %%s\\n" "%s" "$1"\n' "$hash" > "$min/sha256sum"
+chmod +x "$min/sha256sum"
+if PATH="$min" command -v shasum > /dev/null 2>&1; then
+  fail "the no-shasum PATH still finds shasum"
+fi
+PATH="$min" /bin/sh "$notices/scripts/notices-check.sh" > /dev/null 2> "$LOG.err" ||
+  fail "a machine without shasum was refused: $(cat "$LOG.err")"
 echo 'lock two' > "$notices/Cargo.lock"
 if sh "$notices/scripts/notices-check.sh" > /dev/null 2> "$LOG.err"; then
   fail "a lock change without new notices passed"

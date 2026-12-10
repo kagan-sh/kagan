@@ -3,7 +3,16 @@ set -eu
 
 cd "$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
 
-lock=$(shasum -a 256 Cargo.lock | awk 'NR==1 { print $1 }')
+# macOS and Linux ship shasum; a machine without it hashes with sha256sum.
+sha256() {
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{ print $1 }'
+  else
+    sha256sum "$1" | awk '{ print $1 }'
+  fi
+}
+
+lock=$(sha256 Cargo.lock)
 crates=$(mktemp)
 trap 'rm -f "$crates"' EXIT
 
