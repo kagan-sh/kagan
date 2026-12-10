@@ -7,6 +7,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
+use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -1115,7 +1116,8 @@ impl ChatView {
                         )
                     }),
             )
-            // The top fade sits under the meridian and the scroll bar, so neither is painted over.
+            // The meridian is drawn after the top fade, and the fade ends before the scroll bar's
+            // lane, so neither the top tick nor the bar's head is painted over.
             .when(cut, |root| root.child(top_fade(cx)))
             .children(meridian)
             .when(away, |root| {
@@ -1156,7 +1158,8 @@ fn nothing_yet(text: SharedString, cx: &App) -> AnyElement {
 }
 
 // The row the top cuts ends on its bubble's border, which reads as a bar under the header: the
-// same fade the bottom keeps dissolves it, while the reader is away from the transcript's top.
+// same fade the bottom keeps dissolves it, while the reader is away from the transcript's top. It
+// stops where the kit's bar lane begins, so a scrolled bar's head keeps its colour.
 fn top_fade(cx: &App) -> AnyElement {
     let ground = cx.theme().background;
     div()
@@ -1164,7 +1167,7 @@ fn top_fade(cx: &App) -> AnyElement {
         .ui_container()
         .absolute()
         .left_0()
-        .right_0()
+        .right(Scrollbar::width())
         .top_0()
         .h(px(space(SpaceStep::Xl, cx)))
         .bg(gpui_kit::linear_gradient(

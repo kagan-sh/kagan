@@ -3245,6 +3245,24 @@ fn a_scrolled_transcript_names_its_way_back_and_fades_its_top(cx: &mut TestAppCo
     wait_until(cx, |cx| !shows(cx, window, "chat-jump"));
 }
 
+// The top fade dissolves the cut row's words only: it ends where the kit's scroll bar lane begins,
+// so the bar's head keeps its colour while the person scrolls back.
+#[gpui_kit::test]
+fn the_transcripts_top_fade_ends_before_the_scroll_bar(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(40));
+    wait_until(cx, |cx| shows(cx, window, "chat-top-fade"));
+
+    let fade = bounds_of(cx, window, "chat-top-fade");
+    let transcript = bounds_of(cx, window, "chat-transcript");
+    let lane = gpui_kit::component::scroll::Scrollbar::width();
+    assert!(
+        fade.right() <= transcript.right() - lane,
+        "the fade ends at {:?}, inside the bar's {lane:?} lane at {:?}",
+        fade.right(),
+        transcript.right()
+    );
+}
+
 // A chat opens on its newest page rather than reading its whole log: 600 events fold 200 rows,
 // and the newest answer is the one on screen.
 #[gpui_kit::test]
