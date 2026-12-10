@@ -589,6 +589,22 @@ def e8_divider(app: Person, project_id: str) -> None:
     )
 
 
+# E13: the drawer is widened by its left edge, which kg ui cannot drag, so the drag is in GPUI.
+# Full screen is a button, so it is driven here: it gives the drawer the window and the page back.
+def e13_drawer_full_screen(app: Person, project_id: str) -> None:
+    target = thread(app, project_id, "Person drawer")
+    open_chat(app, target)
+    app.click("right-sidebar-toggle")
+    app.until(lambda screen: screen.one("right-full") is not None, "the Full screen control", 8)
+    app.click("right-full")
+    app.until(lambda screen: screen.one("center") is None, "the page hidden in Full screen", 8)
+    app.click("right-full")
+    app.until(lambda screen: screen.one("center") is not None, "the page back after Exit full screen", 8)
+    raise Skipped(
+        "the drawer's left seam has no element in kg ui snapshot, so kg ui drag cannot widen it; "
+        "a_dragged_drawer_seam_widens_and_narrows_the_drawer covers that half in GPUI"
+    )
+
 SCENARIOS = [
     ("E4", e4_archive_with_children, None),
     ("E7", e7_saved_prompt_in_chat, None),
@@ -599,6 +615,7 @@ SCENARIOS = [
     ("E12", e12_program_card_and_run_as, None),
     ("E10", e10_many_threads, None),
     ("E8", e8_divider, None),
+    ("E13", e13_drawer_full_screen, None),
 ]
 
 
