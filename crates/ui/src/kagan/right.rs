@@ -102,10 +102,13 @@ pub(super) struct ToggleDetails {
     pub(super) panel: String,
 }
 
-actions!(right, [ActivatePanelHeader]);
+actions!(right, [ActivatePanelHeader, ToggleFill]);
 
 /// The panels door's own keys, wherever it is drawn: the header's last control or the drawer row's.
 pub(in crate::kagan) const DOOR_CONTEXT: &str = "PanelsDoor";
+
+/// The Full screen control's own keys, so Enter and Space fill the window from the row.
+pub(in crate::kagan) const FULL_CONTEXT: &str = "FullScreenDoor";
 
 pub(crate) fn bindings() -> Vec<KeyBinding> {
     vec![
@@ -121,6 +124,8 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
             crate::kagan::ToggleRightSidebar,
             Some(DOOR_CONTEXT),
         ),
+        KeyBinding::new("enter", ToggleFill, Some(FULL_CONTEXT)),
+        KeyBinding::new("space", ToggleFill, Some(FULL_CONTEXT)),
     ]
 }
 

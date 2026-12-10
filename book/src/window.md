@@ -87,7 +87,7 @@ A page of its own, such as Settings, Archived, Skills, Automations, a plugin pag
 
 ## Panels
 
-The panels are a 280-point column on the sky at the page's right, level with the page's top and bottom. It has no card and no fill of its own; one hairline runs under its tab row.
+The panels are a column on the sky at the page's right, level with the page's top and bottom. It starts 280 points wide; drag its left edge to widen or narrow it, and the width is kept. The **Full screen** control in its tab row gives the panels the whole window, and **Exit full screen** gives the page back. It has no card and no fill of its own; one hairline runs under its tab row.
 
 The tab row holds **Changes** and **Details** for the shown thread, **Questions** while a question waits, then the open plugin panels, the **Browser**, and each extra **Terminal**, then **Preview** while a file is open. The chosen tab fills with the raised color. A waiting **Questions** tab carries its count in the needs color.
 

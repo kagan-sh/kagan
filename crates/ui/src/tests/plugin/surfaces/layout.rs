@@ -7,14 +7,38 @@ use kg_domain::{Op, OpResult, PluginId, PluginOp, PreferenceOp};
 use serde_json::json;
 
 use super::{
-    body, close_surface, install_pair, item, manifest, open_surface, run, surfaces, wide,
+    body, close_surface, install_pair, item, manifest, open_surface, run, surfaces, wide, width_of,
     write_plugin,
 };
 use crate::tests::kagan::{
-    click, focused_of, label, open_with_plugins_then, press_key, run_shell, shows, wait_until,
+    click, focused_of, label, open_with_plugins_then, press_key, run_shell, selected_of, shows,
+    wait_until,
 };
 
 const ALPHA: &str = "dev.test.alpha";
+
+#[gpui_kit::test]
+fn full_screen_gives_the_right_sidebar_the_window_and_gives_it_back(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
+    wide(cx, window);
+    open_surface(cx, ALPHA, "side").unwrap();
+    wait_until(cx, |cx| shows(cx, window, "alpha-side"));
+    let right = width_of(cx, window, "right-sidebar");
+
+    click(cx, window, "right-full");
+    assert!(!shows(cx, window, "center"));
+    assert!(width_of(cx, window, "right-sidebar") > right);
+    assert_eq!(selected_of(cx, window, "right-full"), Some(true));
+
+    click(cx, window, "right-full");
+    assert!(shows(cx, window, "center"));
+    assert!((width_of(cx, window, "right-sidebar") - right).abs() < 0.5);
+
+    click(cx, window, "right-full");
+    open_surface(cx, ALPHA, "page").unwrap();
+    wait_until(cx, |cx| shows(cx, window, "surface-page"));
+    assert_eq!(selected_of(cx, window, "right-full"), Some(false));
+}
 
 pub(in crate::tests) const BLANK: &str = "dev.test.blank";
 

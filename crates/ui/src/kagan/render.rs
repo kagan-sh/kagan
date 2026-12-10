@@ -6,6 +6,7 @@ use super::{archived, layout, overlays, right, screen, surface};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
 use crate::design::IconButton;
+use crate::design::fixed::PAGE_INSET;
 use crate::kagan::toast::Anchor;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -380,10 +381,14 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let layout = self.layout;
-        let room =
-            (f32::from(self.viewport) - layout::CENTER_MIN - crate::design::fixed::PAGE_INSET * 2.)
-                .max(layout::LEFT_RANGE.0);
+        let room = (f32::from(self.viewport) - layout::CENTER_PANEL_MIN).max(layout::LEFT_RANGE.0);
         let width = px(f32::from(layout.left_width).min(room));
+        // The drawer's column is the group's last panel, so its left edge is a seam the person
+        // drags, 8 points of sky from the page and the window.
+        let drawer = self.panes.right.then(|| {
+            let width = px(self.drawer_width(cx) + PAGE_INSET);
+            (width, self.drawer(window, cx))
+        });
         let appearance = resize_handle_appearance();
         let quiet = std::rc::Rc::new(
             move |handle: &ResizeHandleContext, window: &mut Window, cx: &mut App| {
@@ -410,6 +415,18 @@ impl Kagan {
                 )
             })
             .child(self.center_column(main, window, cx))
+            .when_some(drawer, |columns, (width, column)| {
+                columns.child(
+                    resizable_panel()
+                        .flex_none()
+                        .size(width)
+                        .size_range(
+                            px(right::WIDTH_RANGE.0 + PAGE_INSET)
+                                ..px(right::WIDTH_RANGE.1 + PAGE_INSET),
+                        )
+                        .child(column),
+                )
+            })
             .into_any_element()
     }
 
@@ -443,8 +460,6 @@ impl Kagan {
             .then(|| self.render_toasts(window, cx, Anchor::Center))
             .flatten();
         let header = self.page_header(window, cx);
-        let drawer =
-            (self.panes.right && self.visible_drawer_fits(cx)).then(|| self.drawer(window, cx));
         let content = v_flex()
             .id("center")
             .track_focus(&self.center_focus)
@@ -487,14 +502,13 @@ impl Kagan {
             .children(toasts)
             .into_any_element();
         resizable_panel()
-            .size_range(px(layout::CENTER_MIN)..px(f32::MAX))
+            .size_range(px(layout::CENTER_PANEL_MIN)..px(f32::MAX))
             .child(
                 h_flex()
                     .size_full()
                     .min_h_0()
                     .min_w_0()
-                    .child(super::shell::page_frame(header, content, cx))
-                    .children(drawer),
+                    .child(super::shell::page_frame(header, content, cx)),
             )
     }
 

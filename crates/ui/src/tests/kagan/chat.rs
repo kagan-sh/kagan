@@ -1263,7 +1263,10 @@ fn the_approval_drawn_in_the_chat_leaves_one_row_in_the_drawer(cx: &mut TestAppC
 fn a_new_approval_selects_the_questions_tab(cx: &mut TestAppContext) {
     let (window, _data) = show_approval(cx, ToolKind::Execute, permission_options(), None);
     show_panels(cx, window);
-    click(cx, window, "changes-header");
+    // At the drawer's 280 points the row keeps Full screen beside the door, so Changes waits in
+    // the `+N` gate with its whole label.
+    click(cx, window, "right-tab-more");
+    click(cx, window, "right-tab-all-changes");
     cx.run_until_parked();
     assert!(
         !shows(cx, window, "needs-in-chat-pn_1"),

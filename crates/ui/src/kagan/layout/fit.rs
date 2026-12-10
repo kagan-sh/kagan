@@ -3,7 +3,9 @@ use gpui_kit::{App, Context, Pixels, Window, px};
 use crate::design::fixed::PAGE_INSET;
 use crate::kagan::{Kagan, right};
 
-use super::{CENTER_MIN, LEFT_RANGE, Layout, Panes, clamp_width, key, read, save, saved_or};
+use super::{
+    CENTER_MIN, CENTER_PANEL_MIN, LEFT_RANGE, Layout, Panes, clamp_width, key, read, save, saved_or,
+};
 
 impl Kagan {
     pub(in crate::kagan) fn load_layout(cx: &mut Context<Self>) {
@@ -43,9 +45,13 @@ impl Kagan {
         self.supersede_surface();
         let held = self.panes;
         let list_held = self.sidebar.read(cx).holds_focus(window, cx);
+        let right_width = self.right_fit() + px(PAGE_INSET);
         self.columns.update(cx, |state, cx| {
             if held.left && next.left_width != was.left_width {
                 state.resize_panel(0, next.left_width, window, cx);
+            }
+            if held.right && next.right_width != was.right_width {
+                state.resize_panel(held.drawer(), right_width, window, cx);
             }
         });
         self.sync_panels_keeping_widths(window, cx);
@@ -72,33 +78,45 @@ impl Kagan {
         self.restore_widths(kept, window, cx);
     }
 
-    /// Whether the page drawn this frame has room for the drawer beside a 480 point work
-    /// column. A drag moves the panel before its saved width is read, so this asks the panel.
-    pub(in crate::kagan) fn visible_drawer_fits(&self, cx: &App) -> bool {
-        let left = if self.panes.left {
-            self.columns
+    /// The drawer's own width: the width the person gave it, no wider than the room that leaves
+    /// the page its minimum. A drag moves the panel before its saved width is read, so while the
+    /// column is drawn this asks the panel.
+    pub(in crate::kagan) fn drawer_width(&self, cx: &App) -> f32 {
+        if self.panes.right
+            && let Some(size) = self
+                .columns
                 .read(cx)
                 .sizes()
-                .first()
+                .get(self.panes.drawer())
                 .copied()
-                .map_or_else(|| f32::from(self.layout.left_width), f32::from)
+        {
+            return (f32::from(size) - PAGE_INSET).max(right::WIDTH_RANGE.0);
+        }
+        f32::from(self.right_fit())
+    }
+
+    // The right sidebar narrows to the room it has, down to its minimum, before it hides.
+    pub(in crate::kagan) fn right_fit(&self) -> Pixels {
+        let left = if self.panes.left {
+            f32::from(self.layout.left_width)
         } else {
             0.
         };
-        let page = f32::from(self.viewport) - left - PAGE_INSET * 2.;
-        page >= CENTER_MIN + right::WIDTH + PAGE_INSET
+        let room = f32::from(self.viewport) - left - CENTER_PANEL_MIN - PAGE_INSET;
+        px(f32::from(self.layout.right_width)
+            .min(room)
+            .max(right::WIDTH_RANGE.0))
     }
 
     /// Whether the drawer has room on the sky beside a 480 point work column.
     pub(in crate::kagan) fn drawer_fits(&self) -> bool {
-        let room = (f32::from(self.viewport) - CENTER_MIN - PAGE_INSET * 2.).max(LEFT_RANGE.0);
+        let room = (f32::from(self.viewport) - CENTER_PANEL_MIN).max(LEFT_RANGE.0);
         let left = if self.panes.left {
             f32::from(self.layout.left_width).min(room)
         } else {
             0.
         };
-        let page = f32::from(self.viewport) - left - PAGE_INSET * 2.;
-        page >= CENTER_MIN + right::WIDTH + PAGE_INSET
+        f32::from(self.viewport) - left - CENTER_PANEL_MIN - PAGE_INSET >= right::WIDTH
     }
 
     pub(in crate::kagan) fn room_panes(&self, left_open: bool, right_open: bool) -> Panes {
@@ -232,11 +250,11 @@ impl Kagan {
 
     fn side_fits(&self, width: Pixels) -> bool {
         let right = if self.panes.right {
-            right::WIDTH + PAGE_INSET
+            f32::from(self.right_fit()) + PAGE_INSET
         } else {
             0.
         };
-        f32::from(self.viewport) - CENTER_MIN - PAGE_INSET * 2. - right + 0.5 >= f32::from(width)
+        f32::from(self.viewport) - CENTER_PANEL_MIN - right + 0.5 >= f32::from(width)
     }
 
     pub(super) fn chosen_width(&self, width: Pixels) -> bool {

@@ -6,6 +6,7 @@ use kg_domain::{Op, OpError, OpResult, PreferenceOp};
 use serde::{Serialize, de::DeserializeOwned};
 
 use super::right;
+use crate::design::fixed::PAGE_INSET;
 
 const WINDOW: &str = "main";
 
@@ -13,6 +14,10 @@ const LEFT_DEFAULT: f32 = 256.;
 pub(super) const LEFT_RANGE: (f32, f32) = kg_domain::prefs::LEFT_WIDTH_RANGE;
 
 pub(super) const CENTER_MIN: f32 = 480.;
+// The page's inset and the 1-point edge of its surface, on each side of the work column.
+const PAGE_EDGE: f32 = PAGE_INSET + 1.;
+// The centre panel holds the 480-point work column with the page's edges either side.
+pub(super) const CENTER_PANEL_MIN: f32 = CENTER_MIN + 2. * PAGE_EDGE;
 pub(super) const RAIL_WIDTH: f32 = 48.;
 
 pub(super) const RIGHT_OVERLAY: &str = "RightOverlay";
@@ -54,6 +59,13 @@ impl Default for Layout {
 pub(super) struct Panes {
     pub(super) left: bool,
     pub(super) right: bool,
+}
+
+impl Panes {
+    // The drawer is the columns group's last panel, after the list when the list is drawn.
+    pub(super) fn drawer(self) -> usize {
+        usize::from(self.left) + 1
+    }
 }
 
 pub(super) fn key(name: &str) -> String {

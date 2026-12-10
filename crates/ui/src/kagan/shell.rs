@@ -414,7 +414,8 @@ impl Kagan {
         self.drawer_column("RightDrawer", window, cx)
     }
 
-    // The same column under another key context, so a question a page raises draws it too.
+    // The same column under another key context, so a question a page raises draws it too. It
+    // fills whatever column its caller gives it and keeps 8 points of sky at its right edge.
     pub(in crate::kagan) fn drawer_column(
         &mut self,
         context: &'static str,
@@ -426,17 +427,17 @@ impl Kagan {
             .id("page-drawer")
             .ui_container()
             .key_context(context)
-            .flex_none()
-            .w(px(super::right::WIDTH + inset))
+            .w_full()
             .h_full()
             .min_h_0()
             .pt(px(inset))
+            .pr(px(inset))
             .pb(px(inset))
             .child(
                 div()
                     .id("page-drawer-column")
                     .ui_container()
-                    .w(px(super::right::WIDTH))
+                    .w_full()
                     .h_full()
                     .min_h_0()
                     .child(super::right::render(self, window, cx)),
