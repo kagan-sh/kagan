@@ -39,7 +39,16 @@ pub(super) fn rows(view: &mut ChatView, cx: &mut Context<ChatView>) -> Option<An
         view.editing = None;
     }
     let editing = view.editing.as_ref().map(|editing| editing.message);
-    let mut list = v_flex().id("chat-queue").w_full().gap_1();
+    // The word over the block: a row above the box is a message that waits, and nothing else on
+    // screen would say so.
+    let mut list = v_flex().id("chat-queue").w_full().gap_1().child(
+        div()
+            .id("chat-queue-label")
+            .ui_observe_as(Facts::label("Queued", "Queued"))
+            .type_caption(cx)
+            .text_color(cx.theme().muted_foreground)
+            .child("Queued"),
+    );
     for row in &held {
         list = list.child(if editing == Some(row.id) {
             editor(view, cx)

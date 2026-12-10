@@ -21,9 +21,9 @@ use super::notice_of;
 use gpui_kit::component::ActiveTheme as _;
 
 use super::{
-    add_project, approvals_waiting, border_at_row, click, focused_of, git, hover_to, label, open,
-    present, quad_at_row, repo_thread, run_shell, selected_of, shell, shows, two_changes, value_of,
-    wait_until,
+    add_project, approvals_waiting, border_at_row, click, committed_repo, focused_of, git,
+    hover_to, label, open, present, quad_at_row, repo_thread, run_shell, selected_of, shell,
+    show_panels, shows, two_changes, value_of, wait_until,
 };
 #[cfg(unix)]
 use super::{grid_text, line, run_program, thread_status};
@@ -356,6 +356,99 @@ fn review_draft_keeps_its_file_and_survives_closing(cx: &mut TestAppContext) {
     let screen = grid_text(cx, &kagan);
     assert!(screen.contains("file: notes.txt"), "{screen}");
     assert!(screen.contains("scope: uncommitted"), "{screen}");
+}
+
+// A chat thread has no terminal, so the footer names its chat and sending puts the comments in
+// the box, where the person reads and sends them.
+#[gpui_kit::test]
+fn a_chats_review_sends_into_its_box(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (repo, project) = committed_repo(cx, data.path());
+    std::fs::write(repo.join("notes.txt"), "one\ntwo\n").unwrap();
+    let id = seed_chat_in(data.path(), &project.id, &repo);
+    // The chat was written straight to the store, so one op reads the workspace again.
+    let read = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::SetPinned {
+                id: id.clone(),
+                pinned: false,
+            }),
+            cx,
+        )
+    });
+    let _ = cx.foreground_executor().block_test(read);
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    show_panels(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
+    click(cx, window, "change-notes.txt");
+    wait_until(cx, |cx| shows(cx, window, "comment-New-2"));
+    assert_eq!(
+        label(cx, window, "review-send"),
+        "Send review to chat",
+        "a chat thread's primary names the chat it sends to"
+    );
+    click(cx, window, "comment-New-2");
+    cx.simulate_input(window, "keep this draft");
+    click(cx, window, "review-add-comment");
+    click(cx, window, "review-send");
+    wait_until(cx, |cx| !shows(cx, window, "review"));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").is_some_and(|text| text.contains("keep this draft"))
+    });
+}
+
+// An idle chat thread in `project`, working in `folder`, written straight to the store: a test
+// starts no agent.
+fn seed_chat_in(
+    data: &std::path::Path,
+    project: &ProjectId,
+    folder: &std::path::Path,
+) -> kg_domain::ThreadId {
+    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
+    let id = kg_domain::ThreadId("thr_review_chat".into());
+    let environment = kg_domain::EnvironmentId("env_review_chat".into());
+    store
+        .put_environment(&kg_domain::Environment {
+            id: environment.clone(),
+            project_id: project.clone(),
+            path: folder.to_path_buf(),
+            status: kg_domain::EnvironmentStatus::Ready,
+            provider: kg_domain::EnvironmentProvider::Worktree,
+            branch: None,
+            base_branch: None,
+            retire_at: None,
+            error: None,
+        })
+        .unwrap();
+    store
+        .put_thread(&kg_domain::Thread {
+            id: id.clone(),
+            project_id: project.clone(),
+            environment_id: Some(environment),
+            title: "Chat under review".into(),
+            title_locked: false,
+            provider: "opencode".into(),
+            link: kg_domain::Link::Acp,
+            status: kg_domain::ThreadStatus::Idle,
+            visibility: Visibility::Visible,
+            parent_thread_id: None,
+            quiet: false,
+            notify: kg_domain::ThreadNotify::Default,
+            lifecycle_owner_thread_id: None,
+            section_id: None,
+            pinned: false,
+            last_read_at: None,
+            latest_attention_at: kg_domain::Timestamp(0),
+            mark: kg_domain::ThreadMark::None,
+            archived_at: None,
+            created_at: kg_domain::Timestamp(0),
+            updated_at: kg_domain::Timestamp(0),
+        })
+        .unwrap();
+    id
 }
 
 #[cfg(unix)]

@@ -1663,12 +1663,11 @@ fn releasing_a_drag_over_the_draft_copies_it_and_says_so(cx: &mut TestAppContext
     drag_over_draft(cx, window);
 
     wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
-    assert!(shows(cx, window, "chat-copied"));
     assert_eq!(
-        value_of(cx, window, "chat-copied").as_deref(),
-        Some("Copied")
+        label(cx, window, "toast-message"),
+        "Copied",
+        "the copy says its one word where every other confirmation goes"
     );
-    assert!(!shows(cx, window, "toast"), "the row says it, not a toast");
     assert_eq!(
         value_of(cx, window, "chat-prompt").as_deref(),
         Some("copy me"),
@@ -1705,10 +1704,7 @@ fn the_copy_on_select_switch_off_leaves_the_clipboard_alone(cx: &mut TestAppCont
         Some("before"),
         "the switch is off"
     );
-    assert!(
-        !shows(cx, window, "toast") && !shows(cx, window, "chat-copied"),
-        "nothing was copied to say"
-    );
+    assert!(!shows(cx, window, "toast"), "nothing was copied to say");
 
     // The same drag copies once the switch is back on, so the gate, not the drag, kept it quiet.
     set_preference(
@@ -1774,11 +1770,7 @@ fn a_drag_across_the_transcript_copies_its_words_in_reading_order(cx: &mut TestA
         Some("line one\nline two\nUse cargo t here"),
         "the output then the message, as the transcript reads"
     );
-    assert!(shows(cx, window, "chat-copied"));
-    assert_eq!(
-        value_of(cx, window, "chat-copied").as_deref(),
-        Some("Copied")
-    );
+    assert_eq!(label(cx, window, "toast-message"), "Copied");
     assert!(
         !cx.update_window(window, |_, window, cx| TextSelection::has_selection(
             window, cx
@@ -1807,12 +1799,7 @@ fn a_keyboard_copy_of_the_draft_says_the_word(cx: &mut TestAppContext) {
     cx.dispatch_action(window, gpui_kit::component::input::Copy);
 
     wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
-    assert!(shows(cx, window, "chat-copied"));
-    assert_eq!(
-        value_of(cx, window, "chat-copied").as_deref(),
-        Some("Copied")
-    );
-    assert!(!shows(cx, window, "toast"), "the row says it, not a toast");
+    assert_eq!(label(cx, window, "toast-message"), "Copied");
 
     // The copy took the highlight: the next keystroke appends at the end of the selection rather
     // than replacing the words it already took.
@@ -1896,7 +1883,7 @@ fn pressing_send_copies_no_part_of_the_draft(cx: &mut TestAppContext) {
         Some("before"),
         "Send is not a selection"
     );
-    assert!(!shows(cx, window, "chat-copied"), "and says nothing");
+    assert!(!shows(cx, window, "toast"), "and says nothing");
 }
 
 // Cmd+C repeats a copy the release already made: the chat says the word by its box, not a toast.
@@ -1940,12 +1927,7 @@ fn a_keyboard_copy_of_the_transcripts_words_says_the_word(cx: &mut TestAppContex
     wait_until(cx, |cx| {
         clipboard(cx).is_some_and(|text| text.contains("line two"))
     });
-    assert!(shows(cx, window, "chat-copied"));
-    assert_eq!(
-        value_of(cx, window, "chat-copied").as_deref(),
-        Some("Copied")
-    );
-    assert!(!shows(cx, window, "toast"), "the row says it, not a toast");
+    assert_eq!(label(cx, window, "toast-message"), "Copied");
     assert!(
         !cx.update_window(window, |_, window, cx| TextSelection::has_selection(
             window, cx
@@ -2078,7 +2060,7 @@ fn a_draft_drag_released_over_the_list_copies_it(cx: &mut TestAppContext) {
     release(cx, window, end, 1, Modifiers::default());
 
     wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
-    assert!(shows(cx, window, "chat-copied"));
+    assert_eq!(label(cx, window, "toast-message"), "Copied");
 }
 
 #[gpui_kit::test]
@@ -2116,10 +2098,6 @@ fn the_transcript_copies_nothing_while_the_switch_is_off(cx: &mut TestAppContext
         "the switch is off"
     );
     assert!(!shows(cx, window, "toast"), "nothing was copied to say");
-    assert!(
-        !shows(cx, window, "chat-copied"),
-        "nothing was copied to say"
-    );
 }
 
 // From a tool's first output line down past the message that follows it, in one held press: the
@@ -2968,6 +2946,8 @@ fn tab_to_the_meridian_opens_the_ledger_at_the_message_in_view(cx: &mut TestAppC
     click(cx, window, "chat-prompt");
     wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
     press_key(cx, window, "shift-tab");
+    wait_until(cx, |cx| focused_of(cx, window, "chat-jump") == Some(true));
+    press_key(cx, window, "shift-tab");
     wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
     let transcript = bounds_of(cx, window, "chat-transcript");
     let inset = gpui_kit::px(8.);
@@ -3234,6 +3214,35 @@ fn scroll_back_to(
         "the pages above did not join: {rows} rows wanted, {} here",
         chat_rows(cx, kagan)
     );
+}
+
+// A transcript longer than its panel cuts the row at its top, which then fades instead of ending
+// on a floating border, and away from the live end a named control a click and a screen reader
+// reach is the one way back.
+#[gpui_kit::test]
+fn a_scrolled_transcript_names_its_way_back_and_fades_its_top(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(40));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-80"));
+    assert!(
+        shows(cx, window, "chat-top-fade"),
+        "at the tail the top still cuts a row"
+    );
+    assert!(
+        !shows(cx, window, "chat-jump"),
+        "at the live end there is nowhere to go"
+    );
+
+    scroll_transcript(cx, window, 400.);
+    wait_until(cx, |cx| shows(cx, window, "chat-jump"));
+    assert_eq!(label(cx, window, "chat-jump"), "Jump to latest");
+    assert_eq!(
+        focused_of(cx, window, "chat-jump"),
+        Some(false),
+        "the way back is a Tab stop, not only a drawn circle"
+    );
+
+    click(cx, window, "chat-jump");
+    wait_until(cx, |cx| !shows(cx, window, "chat-jump"));
 }
 
 // A chat opens on its newest page rather than reading its whole log: 600 events fold 200 rows,
@@ -6247,6 +6256,15 @@ fn a_send_while_the_agent_answers_waits_over_the_box_and_deletes(cx: &mut TestAp
         row_top(cx, window, "chat-queue-1") < row_top(cx, window, "chat-box"),
         "the queue sits over the box"
     );
+    assert_eq!(
+        value_of(cx, window, "chat-queue-label").as_deref(),
+        Some("Queued"),
+        "the word says what the rows above the box are"
+    );
+    assert!(
+        row_top(cx, window, "chat-queue-label") < row_top(cx, window, "chat-queue-1"),
+        "the word sits over the rows it names"
+    );
     for action in [
         "chat-queue-steer-1",
         "chat-queue-edit-1",
@@ -8971,6 +8989,38 @@ fn a_long_message_wraps_inside_its_box(cx: &mut TestAppContext) {
         "the agent's longest line ends past its column: {} of {}",
         right(reply_words),
         right(reply)
+    );
+}
+
+// A person's own words keep the line breaks they typed: a message of three lines draws three
+// lines, not one paragraph with the breaks turned into spaces.
+#[gpui_kit::test]
+fn a_persons_message_keeps_the_line_breaks_they_typed(cx: &mut TestAppContext) {
+    let said = |text: &str| EventKind::Message {
+        role: Role::User,
+        text: text.into(),
+        message_id: None,
+        attachments: Vec::new(),
+    };
+    let (window, _data) = chat_window(
+        cx,
+        vec![
+            said("Line one.\nLine two is short.\nLast line."),
+            said("Line one. Line two is short. Last line."),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-message-words-1"));
+    let typed = bounds_of(cx, window, "chat-message-words-1")
+        .size
+        .height
+        .as_f32();
+    let unwrapped = bounds_of(cx, window, "chat-message-words-2")
+        .size
+        .height
+        .as_f32();
+    assert!(
+        typed >= unwrapped * 2.5,
+        "three typed lines take three lines: {typed} against {unwrapped}"
     );
 }
 

@@ -8,13 +8,13 @@ pub(super) enum OverlayFocus {
 }
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::v_flex;
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
 };
 use kg_core::{Approval, Workspace};
-use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId, ThreadId};
+use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId, ThreadId, Timestamp};
 
 use super::changes::line;
 use super::screen::Side;
@@ -85,19 +85,7 @@ impl Kagan {
                 .record(&asked.thread_id, cx)
                 .map_or_else(String::new, |thread| thread.title.clone());
             if asked.is_permission() {
-                let caption = div()
-                    .type_caption(cx)
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .text_color(cx.theme().muted_foreground)
-                    .child(thread);
-                let card = question::card(question::Question::thread(asked), &weak, window, cx);
-                cards.push(
-                    v_flex()
-                        .gap_1()
-                        .child(caption)
-                        .child(card)
-                        .into_any_element(),
-                );
+                cards.push(Self::permission_note(thread, asked, &weak, window, cx));
                 continue;
             }
             let (draft, collapsed) = {
@@ -133,6 +121,38 @@ impl Kagan {
             .gap_2()
             .children(note)
             .children(cards)
+            .into_any_element()
+    }
+
+    // Another thread's permission: how long ago it was asked, then its card.
+    fn permission_note(
+        thread: String,
+        asked: &PendingInteraction,
+        kagan: &WeakEntity<Kagan>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let caption = div()
+            .id(ElementId::Name(
+                format!("needs-caption-{}", asked.id.0).into(),
+            ))
+            .ui_observe_as(Facts::label(
+                "Question",
+                caption_words(&thread, asked.created_at),
+            ))
+            .type_caption(cx)
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_color(cx.theme().muted_foreground)
+            .child(asked_caption(thread, asked.created_at));
+        v_flex()
+            .gap_1()
+            .child(caption)
+            .child(question::card(
+                question::Question::thread(asked),
+                kagan,
+                window,
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -368,5 +388,38 @@ impl Kagan {
             });
         });
         cx.notify();
+    }
+}
+
+// `<thread> · asked 2 min ago`, the words a question's own card says (decision 419), so a
+// permission in the drawer reads like an ask there. The title gives way first, the age never.
+fn asked_caption(thread: String, created_at: Timestamp) -> AnyElement {
+    let mut row = h_flex().w_full().min_w_0().items_center();
+    if !thread.is_empty() {
+        row = row
+            .child(div().flex_1().min_w_0().text_ellipsis().child(thread))
+            .child(div().flex_none().child(" · "));
+    }
+    row.child(div().flex_none().child(asked_when(created_at)))
+        .into_any_element()
+}
+
+fn caption_words(thread: &str, created_at: Timestamp) -> String {
+    let age = asked_when(created_at);
+    if thread.is_empty() {
+        age
+    } else {
+        format!("{thread} · {age}")
+    }
+}
+
+// At reading distance: a question has no reason to count seconds.
+fn asked_when(created_at: Timestamp) -> String {
+    let minutes = (super::activity::now().0 - created_at.0).max(0) / 60_000;
+    match minutes {
+        0 => "asked just now".to_owned(),
+        1..=59 => format!("asked {minutes} min ago"),
+        60..=1439 => format!("asked {} h ago", minutes / 60),
+        _ => format!("asked {} d ago", minutes / 1440),
     }
 }

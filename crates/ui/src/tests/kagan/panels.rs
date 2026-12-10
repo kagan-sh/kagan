@@ -10,7 +10,7 @@ use kg_core::TYPING_QUIET;
 
 use super::{
     PAGE, click, open, open_lines, open_surface, open_with_plugins, pending, repo_thread,
-    run_hidden_shell, run_shell, set_preference, setup, show_panels, shows, wait_until,
+    run_hidden_shell, run_shell, set_preference, setup, show_panels, shows, value_of, wait_until,
 };
 
 #[gpui_kit::test]
@@ -111,6 +111,32 @@ fn dock_count_tracks_distinct_threads_after_the_window_closes(cx: &mut TestAppCo
             attention.questions.len() == 3 && attention.count(cx) == 2
         })
     });
+}
+
+// A permission waiting in another thread's drawer says how long ago it was asked, in the words a
+// question's own card says: a person can tell a fresh wait from one that has waited.
+#[gpui_kit::test]
+fn a_permission_from_another_thread_says_how_long_ago_it_was_asked(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    let option = InteractionOption {
+        id: "yes".into(),
+        label: "Yes".into(),
+        description: None,
+        role: None,
+    };
+    let _asked = cx.update(|cx| {
+        Workspace::ask_for_person(Some(&id), None, "Run the tests?".into(), vec![option], cx)
+    });
+    show_panels(cx, window);
+    let asked = pending(cx, &id).remove(0).id.0;
+    let caption = format!("needs-caption-{asked}");
+    wait_until(cx, |cx| shows(cx, window, &caption));
+    let said = value_of(cx, window, &caption).expect("the caption's words");
+    assert!(
+        said.ends_with(" · asked just now"),
+        "the caption names the thread and then how long ago the question came: {said}"
+    );
 }
 
 #[gpui_kit::test]
