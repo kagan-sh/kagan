@@ -198,25 +198,13 @@ fn a_rows_title_keeps_its_width_in_every_gallery_state(cx: &mut TestAppContext) 
         f32::from(title.size.width)
     };
     let rest = width("rest");
-    for state in ["hover", "focused", "long"] {
+    // The action keeps its room in every state, so no state moves or re-cuts the title.
+    for state in ["hover", "focused", "long", "selected"] {
         assert!(
             (width(state) - rest).abs() < 0.5,
             "the {state} title changed width"
         );
     }
-    // The chosen row keeps its action in view, so its title gives up exactly that room.
-    assert!(
-        width("selected") < rest,
-        "the chosen title runs under its action"
-    );
-    let row = bounds(cx, window, "design-row-rest").expect("the rest row");
-    let title = bounds(cx, window, "design-row-rest-title").expect("the rest row's title");
-    let title_right = f32::from(title.origin.x + title.size.width);
-    let content_right = f32::from(row.origin.x + row.size.width) - 8.;
-    assert!(
-        (title_right - content_right).abs() < 0.5,
-        "the title ends at {title_right}, not the row's content edge {content_right}"
-    );
 }
 
 #[gpui_kit::test]

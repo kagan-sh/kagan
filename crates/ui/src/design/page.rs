@@ -208,30 +208,30 @@ impl RenderOnce for PageHeader {
                 .child(title)
                 .into_any_element()
         });
-        let text = v_flex()
-            .flex_1()
-            .min_w_0()
-            .children(crumb)
-            .child(title)
-            .when_some(subtitle, |column, subtitle| {
-                column.child(div().type_caption(cx).text_color(muted).child(subtitle))
-            });
-        h_flex()
+        v_flex()
             .id(ElementId::Name(format!("{id}-row").into()))
             .ui_container()
             .w_full()
-            .items_center()
-            .justify_between()
-            .gap_sm(cx)
-            .child(text)
+            .children(crumb)
             .child(
                 h_flex()
-                    .flex_shrink_0()
+                    .w_full()
                     .items_center()
+                    .justify_between()
                     .gap_sm(cx)
-                    .children(actions)
-                    .children(close),
+                    .child(div().flex_1().min_w_0().child(title))
+                    .child(
+                        h_flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap_sm(cx)
+                            .children(actions)
+                            .children(close),
+                    ),
             )
+            .when_some(subtitle, |column, subtitle| {
+                column.child(div().type_caption(cx).text_color(muted).child(subtitle))
+            })
     }
 }
 
