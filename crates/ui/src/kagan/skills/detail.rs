@@ -5,24 +5,35 @@ use gpui_kit::component::text::TextView;
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    StatefulInteractiveElement as _, Styled as _, div,
+    AnyElement, Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _,
+    Role, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use kg_domain::SkillSource;
 
 use super::list::source_label;
-use super::{Page, Shown};
-use crate::kagan::controls::{control, note};
+use super::{Land, Page, Shown};
+use crate::kagan::controls::{note, reported};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui_kit::component::scroll::ScrollableElement as _;
 
-pub(super) fn render(page: &Page, cx: &mut Context<Page>) -> AnyElement {
+pub(super) fn render(page: &mut Page, window: &mut Window, cx: &mut Context<Page>) -> AnyElement {
+    let land = page.land.take();
     let Some(shown) = page.selected.as_ref() else {
         return div().into_any_element();
     };
     let editable = matches!(shown.skill.source, SkillSource::User | SkillSource::Project);
+    let back = crate::kagan::tab_stop(window, cx, "skills-back-focus");
+    // A render cannot move the keyboard; the frame after a layer closes can, so the control the
+    // layer hands it to is drawn by then.
+    if let Some(target) = land.map(|land| match land {
+        Land::Back => back.clone(),
+        Land::ConfirmCancel => crate::kagan::tab_stop(window, cx, "skills-confirm-cancel-focus"),
+        Land::Delete => crate::kagan::tab_stop(window, cx, "skills-delete-focus"),
+    }) {
+        window.defer(cx, move |window, cx| window.focus(&target, cx));
+    }
     v_flex()
         .overflow_y_scrollbar()
         .id("skills-detail")
@@ -30,13 +41,13 @@ pub(super) fn render(page: &Page, cx: &mut Context<Page>) -> AnyElement {
         .min_h_0()
         .p(gpui_kit::px(space(SpaceStep::Lg, cx)))
         .gap(gpui_kit::px(space(SpaceStep::Md, cx)))
-        .child(breadcrumb(&shown.skill.name, cx))
-        .child(title(page, shown, editable, cx))
+        .child(breadcrumb(&shown.skill.name, &back, cx))
+        .child(title(page, shown, editable, window, cx))
         .when_some(page.notice.clone(), |this, notice| {
             this.child(note("skills-detail-notice", notice, cx.theme().danger, cx))
         })
         .when_some(page.editor.clone(), |this, editor| {
-            this.child(editor_view(&editor, cx))
+            this.child(editor_view(&editor, window, cx))
         })
         .when(page.editor.is_none(), |this| {
             this.child(frontmatter(shown, cx))
@@ -46,7 +57,7 @@ pub(super) fn render(page: &Page, cx: &mut Context<Page>) -> AnyElement {
         .into_any_element()
 }
 
-fn breadcrumb(name: &str, cx: &Context<Page>) -> impl IntoElement {
+fn breadcrumb(name: &str, back: &FocusHandle, cx: &Context<Page>) -> impl IntoElement {
     h_flex()
         .min_w_0()
         .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
@@ -56,9 +67,16 @@ fn breadcrumb(name: &str, cx: &Context<Page>) -> impl IntoElement {
             div()
                 .id("skills-back")
                 .cursor_pointer()
+                .track_focus(back)
+                .tab_stop(true)
+                .rounded(cx.theme().radius)
                 .hover(|link| link.text_color(cx.theme().foreground))
+                .focus_visible(|link| link.border_1().border_color(cx.theme().ring))
                 .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
-                .ui_observe_as(Facts::button("Skills"))
+                .ui_observe_as(Facts {
+                    focus: Some(back.clone()),
+                    ..Facts::button("Skills")
+                })
                 .child("Skills"),
         )
         .child("/")
@@ -73,7 +91,13 @@ fn breadcrumb(name: &str, cx: &Context<Page>) -> impl IntoElement {
         )
 }
 
-fn title(page: &Page, shown: &Shown, editable: bool, cx: &mut Context<Page>) -> impl IntoElement {
+fn title(
+    page: &Page,
+    shown: &Shown,
+    editable: bool,
+    window: &mut Window,
+    cx: &mut Context<Page>,
+) -> impl IntoElement {
     let source_line = match shown.skill.path.as_ref() {
         Some(path) => format!("{} · {}", source_label(shown.skill.source), path.display()),
         None => source_label(shown.skill.source).to_owned(),
@@ -107,70 +131,103 @@ fn title(page: &Page, shown: &Shown, editable: bool, cx: &mut Context<Page>) -> 
                         .child(source_line),
                 ),
         )
-        .child(actions(page, shown, editable, cx))
+        .child(actions(page, shown, editable, window, cx))
+}
+
+// The delete question stands in for the page's actions while the person answers it.
+fn confirm_row(window: &mut Window, cx: &mut Context<Page>) -> AnyElement {
+    let cancel = crate::kagan::tab_stop(window, cx, "skills-confirm-cancel-focus");
+    let delete = crate::kagan::tab_stop(window, cx, "skills-confirm-delete-focus");
+    h_flex()
+        .flex_wrap()
+        .gap(gpui_kit::px(space(SpaceStep::Sm, cx)))
+        .items_center()
+        .child(note(
+            "skills-confirm-text",
+            "Delete this skill? Its folder and files are removed.",
+            cx.theme().danger,
+            cx,
+        ))
+        .child(reported(
+            "skills-confirm-cancel",
+            Facts {
+                focus: Some(cancel.clone()),
+                ..Facts::button("Cancel")
+            },
+            Button::new("skills-confirm-cancel-button")
+                .small()
+                .outline()
+                .label("Cancel")
+                .track_focus(&cancel)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.confirming = false;
+                    this.land = Some(Land::Delete);
+                    cx.notify();
+                })),
+        ))
+        .child(reported(
+            "skills-confirm-delete",
+            Facts {
+                focus: Some(delete.clone()),
+                ..Facts::button("Delete skill")
+            },
+            Button::new("skills-confirm-delete-button")
+                .small()
+                .danger()
+                .label("Delete skill")
+                .track_focus(&delete)
+                .on_click(cx.listener(|this, _, window, cx| this.delete(window, cx))),
+        ))
+        .into_any_element()
 }
 
 // Edit and Delete are for skills kagan owns. Other skills say why they are read-only, where
 // they live, and what to do instead.
-fn actions(page: &Page, shown: &Shown, editable: bool, cx: &mut Context<Page>) -> AnyElement {
+fn actions(
+    page: &Page,
+    shown: &Shown,
+    editable: bool,
+    window: &mut Window,
+    cx: &mut Context<Page>,
+) -> AnyElement {
     if page.confirming {
-        return h_flex()
-            .flex_wrap()
-            .gap(gpui_kit::px(space(SpaceStep::Sm, cx)))
-            .items_center()
-            .child(note(
-                "skills-confirm-text",
-                "Delete this skill? Its folder and files are removed.",
-                cx.theme().danger,
-                cx,
-            ))
-            .child(control(
-                "skills-confirm-cancel",
-                Facts::button("Cancel"),
-                Button::new("skills-confirm-cancel-button")
-                    .small()
-                    .outline()
-                    .label("Cancel")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.confirming = false;
-                        cx.notify();
-                    })),
-            ))
-            .child(control(
-                "skills-confirm-delete",
-                Facts::button("Delete skill"),
-                Button::new("skills-confirm-delete-button")
-                    .small()
-                    .danger()
-                    .label("Delete skill")
-                    .on_click(cx.listener(|this, _, _, cx| this.delete(cx))),
-            ))
-            .into_any_element();
+        return confirm_row(window, cx);
     }
     let mut row = h_flex()
         .flex_wrap()
         .gap(gpui_kit::px(space(SpaceStep::Sm, cx)))
         .items_center();
     if editable {
+        let edit = crate::kagan::tab_stop(window, cx, "skills-edit-focus");
+        let delete = crate::kagan::tab_stop(window, cx, "skills-delete-focus");
         row = row
-            .child(control(
+            .child(reported(
                 "skills-edit",
-                Facts::button("Edit"),
+                Facts {
+                    focus: Some(edit.clone()),
+                    ..Facts::button("Edit")
+                },
                 Button::new("skills-edit-button")
                     .small()
                     .outline()
                     .label("Edit")
+                    .track_focus(&edit)
                     .on_click(cx.listener(|this, _, window, cx| this.start_edit(window, cx))),
             ))
-            .child(control(
+            .child(reported(
                 "skills-delete",
-                Facts::button("Delete"),
+                Facts {
+                    focus: Some(delete.clone()),
+                    ..Facts::button("Delete")
+                },
                 Button::new("skills-delete-button")
                     .small()
                     .danger()
                     .label("Delete")
+                    .track_focus(&delete)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.confirming = true;
+                        this.land = Some(Land::ConfirmCancel);
                         cx.notify();
                     })),
             ));
@@ -187,14 +244,19 @@ fn actions(page: &Page, shown: &Shown, editable: bool, cx: &mut Context<Page>) -
         ));
     }
     let ready = page.project.is_some();
-    row = row.child(control(
+    let fork = crate::kagan::tab_stop(window, cx, "skills-fork-focus");
+    row = row.child(reported(
         "skills-fork",
-        Facts::button("Fork"),
+        Facts {
+            focus: Some(fork.clone()),
+            ..Facts::button("Fork")
+        },
         Button::new("skills-fork-button")
             .small()
             .outline()
             .label("Fork")
             .disabled(!ready)
+            .track_focus(&fork)
             .on_click(cx.listener(|this, _, _, cx| this.fork(cx))),
     ));
     if !ready {
@@ -210,8 +272,11 @@ fn actions(page: &Page, shown: &Shown, editable: bool, cx: &mut Context<Page>) -
 
 fn editor_view(
     editor: &gpui_kit::Entity<gpui_kit::component::input::TextareaState>,
+    window: &mut Window,
     cx: &mut Context<Page>,
 ) -> impl IntoElement {
+    let save = crate::kagan::tab_stop(window, cx, "skills-save-focus");
+    let cancel = crate::kagan::tab_stop(window, cx, "skills-cancel-edit-focus");
     v_flex()
         .gap(gpui_kit::px(space(SpaceStep::Sm, cx)))
         .child(
@@ -222,25 +287,34 @@ fn editor_view(
         .child(
             h_flex()
                 .gap(gpui_kit::px(space(SpaceStep::Sm, cx)))
-                .child(control(
+                .child(reported(
                     "skills-save",
-                    Facts::button("Save skill"),
+                    Facts {
+                        focus: Some(save.clone()),
+                        ..Facts::button("Save skill")
+                    },
                     Button::new("skills-save-button")
                         .small()
                         .primary()
                         .label("Save skill")
+                        .track_focus(&save)
                         .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
                 ))
-                .child(control(
+                .child(reported(
                     "skills-cancel-edit",
-                    Facts::button("Cancel edit"),
+                    Facts {
+                        focus: Some(cancel.clone()),
+                        ..Facts::button("Cancel edit")
+                    },
                     Button::new("skills-cancel-edit-button")
                         .small()
                         .outline()
                         .label("Cancel")
+                        .track_focus(&cancel)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.editor = None;
                             this.notice = None;
+                            this.land = Some(Land::Back);
                             cx.notify();
                         })),
                 )),

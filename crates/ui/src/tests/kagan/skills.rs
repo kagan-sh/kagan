@@ -4,8 +4,8 @@ use kg_core::Workspace;
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
     bounds_of, chord, click, focused_name, focused_of, grid_text, hint_of, label, open,
-    open_kagan_menu, present, scroll_form_to_end, shell, shows, value_of, wait_for_screen,
-    wait_until,
+    open_kagan_menu, present, press_key, scroll_form_to_end, shell, shows, value_of,
+    wait_for_screen, wait_until,
 };
 use kg_domain::{Op, OpResult, SkillOp};
 
@@ -33,11 +33,90 @@ fn write_user_skill(data: &std::path::Path, name: &str) {
     .unwrap();
 }
 
+fn tab_to(cx: &mut TestAppContext, window: AnyWindowHandle, control: &str) {
+    for _ in 0..8 {
+        if focused_of(cx, window, control) == Some(true) {
+            return;
+        }
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    panic!("Tab never reached {control}");
+}
+
 #[gpui_kit::test]
 fn the_skills_page_opens_on_its_search(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
     assert_eq!(focused_of(cx, window, "skills-search"), Some(true));
+}
+
+// Escape with nothing open leaves the page, as Automations and Settings do, and the keyboard goes
+// back to the control the page opened from.
+#[gpui_kit::test]
+fn escape_on_the_skill_list_leaves_the_page_and_gives_the_keyboard_back(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let opener = focused_name(cx, window);
+    assert!(opener.is_some(), "the window opens on a named control");
+    show_skills(cx, &kagan, window);
+    assert!(present(cx, window, "skills-title"), "the page did not open");
+
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+
+    assert!(
+        !present(cx, window, "skills-title"),
+        "Escape did not leave the page"
+    );
+    assert_eq!(
+        focused_name(cx, window),
+        opener,
+        "the keyboard did not return to the control the page opened from"
+    );
+}
+
+// Opening a skill puts the keyboard on the page's first control, and Tab reports each of its own
+// controls in turn, so no stop on the page is unnamed (decision 324).
+#[gpui_kit::test]
+fn a_skill_page_lands_on_its_back_link_and_reports_each_control(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    // Fork needs a project, and a disabled button takes no Tab stop.
+    click(cx, window, "project-prj_kagan");
+    cx.run_until_parked();
+    write_user_skill(data.path(), "mine");
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skill-row-mine");
+    wait_until(cx, |cx| focused_of(cx, window, "skills-back") == Some(true));
+
+    for control in ["skills-edit", "skills-delete", "skills-fork"] {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+        assert_eq!(
+            focused_of(cx, window, control),
+            Some(true),
+            "{control} does not report the focus Tab lands on"
+        );
+    }
+}
+
+// A read-only skill has no Edit or Delete, so its own control after the back link is Fork.
+#[gpui_kit::test]
+fn a_read_only_skill_page_tabs_from_its_back_link_to_fork(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    click(cx, window, "project-prj_kagan");
+    cx.run_until_parked();
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skill-row-kg-cli");
+    wait_until(cx, |cx| focused_of(cx, window, "skills-back") == Some(true));
+
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+
+    assert_eq!(
+        focused_of(cx, window, "skills-fork"),
+        Some(true),
+        "Fork does not report the focus Tab lands on"
+    );
 }
 
 // A page's subtitle is one line that ends in an ellipsis rather than growing the header, even
@@ -123,6 +202,108 @@ fn a_user_skill_can_be_deleted_after_confirming(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!data.path().join("skills/mine").exists());
     assert!(!shows(cx, window, "skill-row-mine"));
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "skills-search") == Some(true)
+    });
+}
+
+// The question replaces the actions row, so the keyboard follows it: it lands on the safe answer,
+// Escape cancels the question before the page, and Cancel hands the keyboard back to Delete.
+#[gpui_kit::test]
+fn the_delete_question_lands_on_cancel_and_hands_the_keyboard_back(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    write_user_skill(data.path(), "mine");
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skill-row-mine");
+    wait_until(cx, |cx| focused_of(cx, window, "skills-back") == Some(true));
+
+    tab_to(cx, window, "skills-delete");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "skills-confirm-delete"));
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "skills-confirm-cancel") == Some(true)
+    });
+
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "skills-confirm-delete"));
+    assert!(
+        shows(cx, window, "skills-back"),
+        "Escape closed the skill page instead of the question"
+    );
+    assert_eq!(
+        focused_of(cx, window, "skills-delete"),
+        Some(true),
+        "Escape did not give the keyboard back to Delete"
+    );
+
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "skills-confirm-delete"));
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "skills-confirm-cancel") == Some(true)
+    });
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| !shows(cx, window, "skills-confirm-delete"));
+    assert_eq!(
+        focused_of(cx, window, "skills-delete"),
+        Some(true),
+        "Cancel did not give the keyboard back to Delete"
+    );
+}
+
+// Cancel under the editor closes it and leaves the keyboard on the back link, as Save does.
+#[gpui_kit::test]
+fn cancelling_an_edit_returns_the_keyboard_to_the_back_link(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    write_user_skill(data.path(), "mine");
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skill-row-mine");
+    wait_until(cx, |cx| focused_of(cx, window, "skills-back") == Some(true));
+
+    tab_to(cx, window, "skills-edit");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "skills-cancel-edit"));
+    tab_to(cx, window, "skills-cancel-edit");
+
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| !shows(cx, window, "skills-cancel-edit"));
+    assert_eq!(
+        focused_of(cx, window, "skills-back"),
+        Some(true),
+        "Cancel left the keyboard on nothing"
+    );
+}
+
+// A delete that fails closes the question and keeps the keyboard on the Delete it came from.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_delete_that_fails_keeps_the_keyboard_on_delete(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let (kagan, window, data) = open(cx);
+    write_user_skill(data.path(), "mine");
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skill-row-mine");
+    wait_until(cx, |cx| focused_of(cx, window, "skills-back") == Some(true));
+
+    tab_to(cx, window, "skills-delete");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "skills-confirm-cancel") == Some(true)
+    });
+    // The skills folder refuses the removal, so Remove fails.
+    let root = data.path().join("skills");
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o500)).unwrap();
+    press_key(cx, window, "tab");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "skills-detail-notice"));
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    assert!(!shows(cx, window, "skills-confirm-delete"));
+    assert_eq!(
+        focused_of(cx, window, "skills-delete"),
+        Some(true),
+        "a failed delete left the keyboard on nothing"
+    );
 }
 
 #[gpui_kit::test]
