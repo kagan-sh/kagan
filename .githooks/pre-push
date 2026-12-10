@@ -100,6 +100,8 @@ echo "pre-push: third-party notices" >&2
 sh scripts/notices-check.sh
 echo "pre-push: view colors" >&2
 sh scripts/view-colors.sh
+echo "pre-push: windows cfg" >&2
+python3 -I scripts/wincheck.py . "$from"
 
 echo "pre-push: fmt" >&2
 cargo fmt --check
