@@ -309,6 +309,24 @@ fn closing_the_drawer_in_full_screen_gives_the_page_back(cx: &mut TestAppContext
     assert_eq!(selected_of(cx, window, "right-full"), Some(false));
 }
 
+// macOS draws its window buttons over the window's top-left, so in Full screen the drawer's first
+// tab starts past them.
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn full_screen_tab_row_starts_clear_of_the_traffic_lights(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    click(cx, window, "right-full");
+    wait_until(cx, |cx| !shows(cx, window, "center"));
+    let first = f32::from(bounds_of(cx, window, "changes-header").origin.x);
+    assert!(
+        first >= crate::design::fixed::TRAFFIC_LIGHT_INSET,
+        "the first tab starts at {first}, under the window's buttons"
+    );
+}
+
 #[gpui_kit::test]
 fn the_right_sidebar_keeps_its_width_when_collapsed(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);

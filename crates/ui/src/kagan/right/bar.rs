@@ -126,7 +126,7 @@ pub(super) fn tab_bar(
         .items_center()
         .h_9()
         .gap(px(space(SpaceStep::Xs, cx)))
-        .pl(px(space(SpaceStep::Sm, cx)))
+        .pl(px(space(SpaceStep::Sm, cx) + leading_inset(kagan)))
         // 12, so the door ends 12 inside the column, the same 12 the list's toggle keeps from the
         // list's right edge.
         .pr(px(space(SpaceStep::Sm, cx) + space(SpaceStep::Xs, cx)))
@@ -243,8 +243,17 @@ fn room(kagan: &Kagan, window: &mut Window, cx: &App, door: bool) -> f32 {
         pane,
         buttons,
         space(SpaceStep::Xs, cx),
-        space(SpaceStep::Sm, cx) * 2. + space(SpaceStep::Xs, cx),
+        space(SpaceStep::Sm, cx) * 2. + space(SpaceStep::Xs, cx) + leading_inset(kagan),
     )
+}
+
+// In Full screen the drawer takes the window's top-left, where macOS draws its window buttons.
+fn leading_inset(kagan: &Kagan) -> f32 {
+    if cfg!(target_os = "macos") && kagan.panes.right && kagan.right.fill == Fill::Window {
+        fixed::TRAFFIC_LIGHT_INSET
+    } else {
+        0.
+    }
 }
 
 // The whole tabs the row draws, in order: the waiting Questions tab and the chosen tab always,
