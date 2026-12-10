@@ -77,11 +77,12 @@ Run `kg` to open kagan later. On first start, kagan makes `~/.kagan`.
 
 ## First thread
 
-1. Click **Add project** in the list's foot and select a folder.
-2. Select Claude Code, Codex, or another program on the New thread screen.
-3. Press Enter.
-4. Type to the program as you do in any terminal.
-5. Open the panels with Cmd+Alt+B, or click the **N changed** chip in the page header, and choose **Changes** to see the changed files.
+1. Click **Add project** at the end of the list and select a folder.
+2. Type a name for the thread on the New thread screen, or leave it empty to keep the program's name.
+3. Click a program's seal, or press Tab to the row and use the arrow keys, then Enter to pick one.
+4. Press **Start**.
+5. Type to the program as you do in any terminal.
+6. Open the panels with Cmd+Alt+B, or click the **Panels** door in the page header, and choose **Changes** to see the changed files.
 
 For a git repository, the thread gets its own git worktree by default. Your project folder does not change. [Threads](threads.md#folders) explains the other choices.
 

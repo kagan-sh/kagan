@@ -1,6 +1,6 @@
 # Themes
 
-The window ships with four themes: `night` (Night Engraving, the default, the landing page's plate), `fjord`, `ember`, and `grey`. Each has a light mode and a dark mode. **System**, the default mode, follows your computer's light or dark setting. A plugin can add more themes, and you can write your own file.
+The window ships with four themes: `night` (Night Engraving, the default, the landing page's plate), `fjord`, `ember`, and `grey`. Each has a light mode and a dark mode. **System**, the default mode, follows your computer's light or dark setting. A plugin can add more themes, and you can write your own file. A theme's terminal and code blocks follow its mode, so a light theme's terminal stands on a light ground with its own readable text and colors.
 
 ## Change the theme
 

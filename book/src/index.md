@@ -4,7 +4,7 @@ kagan is the agentic IDE you extend by asking. It works with Claude Code, Codex,
 
 The window already has threads, a terminal or a chat, and the changed files. A plugin adds more of the window: a tool, a page, a command, a skill, or a theme. Your agent can write the plugin. Nothing from a plugin runs until you see what it can do and press Install.
 
-![The kagan window. A chat thread fixes a test in its own worktree. Then New plugin asks an agent for a kanban board, kagan shows what the plugin can do, and after Install a Kanban tool is a named row in the Plugins shelf at the foot.](window.svg)
+![The kagan window: a thread list on the night sky, one lifted page for the work, and the panels on the sky at its right. A chat thread fixes a flaky test in its own worktree, with the changed file in the panels. Then New plugin asks an agent for a kanban board, kagan shows what the plugin can do, and after Install Plugins at the foot of the list gains its first door, the shelf lists Kanban as a page, and the board opens.](window.svg)
 
 ## The window
 
@@ -12,7 +12,7 @@ From left to right:
 
 - **Left sidebar.** Projects, the threads in each project, and the foot's two doors: kagan's own rooms, and the Plugins shelf for plugin tools and pages.
 - **Center.** The terminal or the chat for the thread you selected. You type to the program here.
-- **Right sidebar.** Questions, changed files, details, plugin panels, the browser, and extra terminals.
+- **Right sidebar.** Questions, changed files, details, plugin panels, the browser, and extra terminals. Drag its edge to make it wider, or give it the whole window.
 
 [The window](window.md) describes each part. Cmd+B hides the list, and Cmd+Alt+B opens or closes the panels.
 
