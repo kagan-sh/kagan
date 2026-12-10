@@ -375,6 +375,59 @@ fn a_failed_install_names_the_folder_and_can_be_dismissed(cx: &mut TestAppContex
     assert!(!shows(cx, window, "note"));
 }
 
+// Choosing a folder that is not a plugin is the easiest mistake with Choose…, and it must say so
+// in plain words before any op runs: the op would print the system's own sentence.
+#[gpui_kit::test]
+fn a_folder_without_a_plugin_manifest_says_so(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open_with_plugins(cx, false);
+    let folder = data.path().join("notes");
+    std::fs::create_dir_all(&folder).unwrap();
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-installed");
+    click(cx, window, "plugin-install-open");
+    click(cx, window, "plugin-source");
+    cx.simulate_input(window, &folder.display().to_string());
+    cx.run_until_parked();
+    click(cx, window, "plugin-install");
+    wait_until(cx, |cx| shows(cx, window, "note"));
+    assert_eq!(
+        label(cx, window, "note"),
+        format!(
+            "There is no kagan.json in {}. Choose the plugin's folder and try again.",
+            folder.display()
+        )
+    );
+}
+
+// A manifest kagan refuses speaks in the plugin's own words; the window never repeats an OS
+// sentence at the top of the page.
+#[gpui_kit::test]
+fn an_install_the_manifest_refuses_keeps_the_plugins_own_words(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open_with_plugins(cx, false);
+    let folder = data.path().join("newer-plugin");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("kagan.json"),
+        r#"{"id":"dev.kagan.newer","name":"Newer","version":"0.1.0","kagan":">=9.9.9","entry":"index.js"}"#,
+    )
+    .unwrap();
+    click(cx, window, "settings-gear");
+    click(cx, window, "settings-section-installed");
+    click(cx, window, "plugin-install-open");
+    click(cx, window, "plugin-source");
+    cx.simulate_input(window, &folder.display().to_string());
+    cx.run_until_parked();
+    click(cx, window, "plugin-install");
+    wait_until(cx, |cx| shows(cx, window, "note"));
+    let note = label(cx, window, "note");
+    assert!(
+        note.starts_with("Could not install the plugin from"),
+        "{note}"
+    );
+    assert!(note.contains("needs kagan"), "{note}");
+    assert!(!note.contains("os error"), "raw system words: {note}");
+}
+
 /// The open diff's lines as the window holds them.
 pub(in crate::tests) fn open_lines(cx: &mut TestAppContext, kagan: &Entity<Kagan>) -> Vec<String> {
     cx.update(|cx| review_read::open_diff_lines(kagan.read(cx)))

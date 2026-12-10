@@ -98,6 +98,12 @@ pub(crate) mod fixed {
     pub(crate) const CHOICE_RADIO: f32 = 14.;
     pub(crate) const CHOICE_DOT: f32 = 6.;
     pub(crate) const KEY_CHIP: f32 = 18.;
+    /// About's own window: 360 wide and 368 tall for its first frame, before the painted rows set
+    /// both sides; the app icon is 96, and 24 sits under the footer and on each side of the card.
+    pub(crate) const ABOUT_WIDTH: f32 = 360.;
+    pub(crate) const ABOUT_HEIGHT: f32 = 368.;
+    pub(crate) const ABOUT_ICON: f32 = 96.;
+    pub(crate) const ABOUT_PAD: f32 = 24.;
 }
 
 /// The ring a focused control draws, in pixels.

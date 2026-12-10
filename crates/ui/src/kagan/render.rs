@@ -335,11 +335,11 @@ impl Render for Kagan {
             // The list layer is the window's, not the body's, so its scrim covers the title bar
             // and the activity strip too; a toast is a window transient and draws after it.
             .children(commands::layer(self, window, cx))
-            // With a layer open the toast moves to the window root, above its scrim; without
-            // one it stays in the center so the page's own layout owns it.
+            // With a layer open, or the panels drawn over the page, the toast moves to the window
+            // root above its scrim; without one it stays in the center so the page's own layout
+            // owns it.
             .children(
-                self.commands
-                    .is_some()
+                (self.commands.is_some() || self.drawer_over_page())
                     .then(|| self.render_toasts(window, cx, Anchor::Window))
                     .flatten(),
             )
@@ -443,9 +443,7 @@ impl Kagan {
     ) -> ResizablePanel {
         self.set_toasts_visible(true, window, cx);
         self.place_toasts(window, cx);
-        let toasts = self
-            .commands
-            .is_none()
+        let toasts = (self.commands.is_none() && !self.drawer_over_page())
             .then(|| self.render_toasts(window, cx, Anchor::Center))
             .flatten();
         let header = self.page_header(window, cx);
@@ -471,7 +469,7 @@ impl Kagan {
                         .type_body(cx)
                         .text_color(cx.theme().danger)
                         .child(div().flex_initial().min_w_0().child(note))
-                        .child(controls::control(
+                        .child(controls::reported(
                             "note-dismiss",
                             Facts::button("Dismiss"),
                             IconButton::new("note-dismiss-button", IconName::Close, "Dismiss")

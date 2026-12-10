@@ -13,6 +13,7 @@ use gpui_kit::{
 
 use crate::kagan::menus::Close;
 use crate::theme::TypeScale as _;
+use crate::theme::fixed;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -30,7 +31,6 @@ pub(crate) const NOTICES_ONLINE: &str =
     "https://github.com/kagan-sh/kagan/blob/main/assets/THIRD-PARTY-NOTICES.txt";
 const NOTICES: &str = "THIRD-PARTY-NOTICES.txt";
 const COPIED_FOR: Duration = Duration::from_millis(1500);
-const ICON: f32 = 96.;
 // The corner of kagan-app-icon.svg: rx 229 on a 1024 side.
 const ICON_RADIUS: f32 = 229. / 1024.;
 
@@ -68,10 +68,9 @@ pub(crate) fn shown(cx: &App) -> Option<AnyWindowHandle> {
 pub(crate) fn options(cx: &mut App) -> WindowOptions {
     crate::prepare_window(
         WindowOptions {
-            // The footer's two lines end at 343, and the 24-point bottom pad sits under them.
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
-                size(px(360.), px(368.)),
+                size(px(fixed::ABOUT_WIDTH), px(fixed::ABOUT_HEIGHT)),
                 cx,
             ))),
             titlebar: Some(TitlebarOptions {
@@ -111,6 +110,9 @@ struct AboutWindow {
     focus: FocusHandle,
     notices: SharedString,
     copied: Option<Task<()>>,
+    // The widths and heights the card has been sized to, so each frame measures what it asked for.
+    width: Option<f32>,
+    fitted: Option<gpui_kit::Pixels>,
     was_active: bool,
     _activation: Subscription,
     _appearance: Subscription,
@@ -127,6 +129,8 @@ impl AboutWindow {
             focus,
             notices,
             copied: None,
+            width: None,
+            fitted: None,
             was_active: window.is_window_active(),
             _activation: cx.observe_window_activation(window, |this, window, _| {
                 if window.is_window_active() {
@@ -154,6 +158,44 @@ impl AboutWindow {
                 cx.notify();
             });
         }));
+        cx.notify();
+    }
+
+    // The card is one column of rows, so the footer's bottom is everything it draws and the
+    // widest row is how wide it wants to be. A fixed 360 by 368 cut the last line and the links
+    // once a theme's type scale grew; the painted rows now set both sides.
+    fn fit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(width) = row_width(window) else {
+            // The frame that paints the rows is the one that measures them.
+            cx.notify();
+            return;
+        };
+        let current = window.viewport_size();
+        if (width - f32::from(current.width)).abs() >= 0.5 {
+            window.resize(size(px(width), current.height));
+            window.bounds_changed(cx);
+            cx.notify();
+            return;
+        }
+        // The bounds above were painted at the old width, so the height must wait for the frame
+        // that lays the card out at this one.
+        if self.width != Some(width) {
+            self.width = Some(width);
+            cx.notify();
+            return;
+        }
+        let Some(footer) = crate::ui_registry::bounds(window, "about-footer") else {
+            cx.notify();
+            return;
+        };
+        let wanted = footer.bottom() + px(fixed::ABOUT_PAD);
+        if self.fitted == Some(wanted) {
+            return;
+        }
+        self.fitted = Some(wanted);
+        window.resize(size(current.width, wanted));
+        // The platform reads the new size through this on macOS; the test window has no callback.
+        window.bounds_changed(cx);
         cx.notify();
     }
 
@@ -188,6 +230,16 @@ fn label(text: impl Into<SharedString>) -> Facts {
         role: Role::Label,
         ..Facts::button(text)
     }
+}
+
+// The width the card asks for: its widest content-sized row plus its inset on each side.
+fn row_width(window: &Window) -> Option<f32> {
+    ["about-name", "about-version", "about-copy", "about-links"]
+        .into_iter()
+        .filter_map(|name| crate::ui_registry::bounds(window, name))
+        .map(|row| f32::from(row.size.width))
+        .reduce(f32::max)
+        .map(|widest| (widest + 2. * fixed::ABOUT_PAD).max(fixed::ABOUT_WIDTH))
 }
 
 impl AboutWindow {
@@ -238,7 +290,8 @@ impl AboutWindow {
 }
 
 impl Render for AboutWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.fit(window, cx);
         let build = self.build(cx);
         let theme = cx.theme();
         let separator = || div().text_color(theme.muted_foreground).child("·");
@@ -251,8 +304,8 @@ impl Render for AboutWindow {
             .size_full()
             .items_center()
             .pt_8()
-            .pb_6()
-            .px_6()
+            .pb(px(fixed::ABOUT_PAD))
+            .px(px(fixed::ABOUT_PAD))
             .bg(theme.background)
             .text_color(theme.foreground)
             .child(
@@ -260,8 +313,8 @@ impl Render for AboutWindow {
                     .id("about-icon")
                     .border_1()
                     .border_color(theme.border)
-                    .rounded(px(ICON * ICON_RADIUS))
-                    .child(crate::brand::app_icon(ICON))
+                    .rounded(px(fixed::ABOUT_ICON * ICON_RADIUS))
+                    .child(crate::brand::app_icon(fixed::ABOUT_ICON))
                     .ui_observe_as(Facts {
                         role: Role::Image,
                         ..Facts::button("kagan")
