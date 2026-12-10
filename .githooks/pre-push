@@ -96,6 +96,8 @@ echo "pre-push: size budget" >&2
 sh scripts/size-budget.sh
 echo "pre-push: crate boundaries" >&2
 sh scripts/crate-boundaries.sh
+echo "pre-push: third-party notices" >&2
+sh scripts/notices-check.sh
 echo "pre-push: view colors" >&2
 sh scripts/view-colors.sh
 

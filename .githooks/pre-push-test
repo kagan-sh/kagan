@@ -105,7 +105,7 @@ new_repo() {
   cp "$root/scripts/mutants-diff.sh" "$repo/scripts/mutants-diff.sh"
   cp "$root/scripts/typos-version" "$repo/scripts/typos-version"
   cp "$root/scripts/cargo-mutants-version" "$repo/scripts/cargo-mutants-version"
-  for name in glossary-check decisions-check leftover-check test-env-check size-budget crate-boundaries view-colors; do
+  for name in glossary-check decisions-check leftover-check test-env-check size-budget crate-boundaries view-colors notices-check; do
     cat > "$repo/scripts/$name.sh" << EOF
 #!/bin/sh
 printf '%s\\n' "sh scripts/$name.sh" >> "\$LOG"
@@ -208,6 +208,7 @@ logged 'sh scripts/test-env-check.sh' "ui"
 logged 'sh scripts/size-budget.sh' "ui"
 logged 'sh scripts/crate-boundaries.sh' "ui"
 logged 'sh scripts/view-colors.sh' "ui"
+logged 'sh scripts/notices-check.sh' "ui"
 logged 'cargo fmt --check' "ui"
 only_fmt "the push hook"
 
@@ -346,5 +347,18 @@ run_hook "$(line_for_head)"
 expect 0 "GIT_DIR from the surrounding hook is ignored"
 logged 'typos' "GIT_DIR"
 GIT_DIR_OVERRIDE=
+
+notices=$tmp/notices
+mkdir -p "$notices/scripts" "$notices/assets"
+cp "$root/scripts/notices-check.sh" "$notices/scripts/notices-check.sh"
+echo 'lock one' > "$notices/Cargo.lock"
+printf 'notices\ncargo-lock %s\n' "$(shasum -a 256 "$notices/Cargo.lock" | awk '{ print $1 }')" \
+  > "$notices/assets/THIRD-PARTY-NOTICES.txt"
+sh "$notices/scripts/notices-check.sh" > /dev/null || fail "notices made from this lock were refused"
+echo 'lock two' > "$notices/Cargo.lock"
+if sh "$notices/scripts/notices-check.sh" > /dev/null 2> "$LOG.err"; then
+  fail "a lock change without new notices passed"
+fi
+grep -q 'third-party-notices.sh' "$LOG.err" || fail "missing notices message"
 
 echo "pre-push hook ok"

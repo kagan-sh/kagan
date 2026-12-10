@@ -59,7 +59,7 @@ Commit messages and pull requests carry the change, not the tooling. Never add a
 
 A fresh clone turns it on with `git config core.hooksPath .githooks`.
 `.githooks/pre-commit` runs only `cargo fmt --check`, so a commit takes about a second. `.githooks/pre-push-test` fails if it gains any other cargo command.
-`.githooks/pre-push` runs the checks that do not compile. It refuses a dirty tree or a HEAD other than the one pushed. Fetch `origin/main` first. Install the pinned `typos` (`scripts/typos-version`).
+`.githooks/pre-push` runs the checks that do not compile, among them that `assets/THIRD-PARTY-NOTICES.txt` was made from this `Cargo.lock` (`scripts/notices-check.sh`). It refuses a dirty tree or a HEAD other than the one pushed. Fetch `origin/main` first. Install the pinned `typos` (`scripts/typos-version`).
 
 ## Pull requests
 
