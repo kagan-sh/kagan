@@ -534,21 +534,11 @@ fn a_page_job_queued_before_close_does_not_reach_the_reopened_panel(cx: &mut Tes
             cx
         ));
     });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
-    loop {
-        cx.run_until_parked();
-        if std::fs::read_to_string(&seen)
+    wait_until(cx, |_| {
+        std::fs::read_to_string(&seen)
             .unwrap_or_default()
             .contains("fresh")
-        {
-            break;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "timed out waiting for the page job"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
+    });
     let text = std::fs::read_to_string(&seen).unwrap();
     assert!(!text.contains("stale"), "{text}");
     assert!(text.contains("fresh"), "{text}");

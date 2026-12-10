@@ -2,7 +2,6 @@
 //! calls reach the Browser's one session, which answers with the documented no-session refusal.
 
 use std::path::Path;
-use std::time::{Duration, Instant};
 
 use gpui_kit::AppContext as _;
 use gpui_kit::TestAppContext;
@@ -12,6 +11,7 @@ use serde_json::json;
 
 use crate::tests::kagan::{
     click, open_panel_menu, open_with_plugins_then, present, run_shell, show_panels, shows,
+    wait_until,
 };
 
 const DRIVE: &str = "dev.test.drive";
@@ -117,18 +117,12 @@ fn answer(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
             let _ = sender.send(task.await).await;
         })
         .detach();
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(12) {
-        cx.run_until_parked();
-        if let Ok(result) = receive.try_recv() {
-            return result;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-        if start.elapsed() > Duration::from_secs(8) {
-            cx.executor().advance_clock(Duration::from_millis(200));
-        }
-    }
-    panic!("the browser call did not answer");
+    let mut answered = None;
+    wait_until(cx, |_| {
+        answered = receive.try_recv().ok();
+        answered.is_some()
+    });
+    answered.expect("the browser call answered")
 }
 
 #[gpui_kit::test]
