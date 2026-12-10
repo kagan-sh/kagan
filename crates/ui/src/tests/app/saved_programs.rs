@@ -405,12 +405,12 @@ fn a_saved_seals_menu_never_sits_on_its_ring(cx: &mut TestAppContext) {
         action_x + (action_width - mark) / 2.,
         action_y + (action_height - mark) / 2.,
     );
-    let (seal_cx, seal_cy) = (seal_x + seal_width / 2., seal_y + seal_height / 2.);
+    let (circle_x, circle_y) = (seal_x + seal_width / 2., seal_y + seal_height / 2.);
     let nearest = (
-        seal_cx.clamp(mark_x, mark_x + mark),
-        seal_cy.clamp(mark_y, mark_y + mark),
+        circle_x.clamp(mark_x, mark_x + mark),
+        circle_y.clamp(mark_y, mark_y + mark),
     );
-    let distance = ((nearest.0 - seal_cx).powi(2) + (nearest.1 - seal_cy).powi(2)).sqrt();
+    let distance = ((nearest.0 - circle_x).powi(2) + (nearest.1 - circle_y).powi(2)).sqrt();
     assert!(
         distance > seal_width / 2.,
         "the menu's mark sits {distance:.1} from the seal's centre, inside its \
