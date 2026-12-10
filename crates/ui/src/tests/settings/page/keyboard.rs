@@ -628,6 +628,30 @@ fn every_keyboard_row_is_one_tab_stop(cx: &mut TestAppContext) {
     }
 }
 
+// The Keymap file group's buttons sit below the shortcuts, so a Tab onto one must scroll the page
+// to it: the button tracks the same handle the wrapper reports.
+#[gpui_kit::test]
+fn tabbing_to_the_keymap_file_buttons_brings_them_into_view(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-keyboard");
+    cx.simulate_window_resize(window, size(px(696.), px(260.)));
+    cx.run_until_parked();
+    click(cx, window, "shortcuts-search");
+    cx.simulate_input(window, "zzz");
+    cx.run_until_parked();
+    let reset = "shortcut-keymap-reset-reset";
+    assert!(
+        !shows(cx, window, reset),
+        "Reset all is already on screen, so this test proves nothing"
+    );
+    tab_to(cx, window, reset);
+    assert!(
+        shows(cx, window, reset),
+        "Tab landed on Reset all below the fold without scrolling to it"
+    );
+}
+
 #[gpui_kit::test]
 fn a_refused_fixed_key_says_why_and_offers_no_take(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
