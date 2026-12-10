@@ -367,7 +367,7 @@ fn archived_body(
         let suffixes = parent_suffixes(&projects);
         (projects, suffixes)
     };
-    let mut focusses = Vec::with_capacity(matched.len());
+    let mut focuses = Vec::with_capacity(matched.len());
     let rows: Vec<AnyElement> = matched
         .iter()
         .map(|thread| {
@@ -377,7 +377,7 @@ fn archived_body(
                 cx,
                 SharedString::from(format!("archived-row-{}", thread.id)),
             );
-            focusses.push(focus.clone());
+            focuses.push(focus.clone());
             retired_row(
                 thread,
                 project,
@@ -388,7 +388,7 @@ fn archived_body(
             .into_any_element()
         })
         .collect();
-    kagan.archive_rows = focusses;
+    kagan.archive_rows = focuses;
     v_flex().gap_0p5().children(rows).into_any_element()
 }
 
