@@ -270,6 +270,12 @@ impl Picker {
         self.open
     }
 
+    // The searchable card is the list drawn over the form in the row's place; the custom command's
+    // fields take that place instead, so only the card is a layer of its own.
+    pub(crate) fn card_open(&self) -> bool {
+        self.open && self.mode == Mode::Catalog
+    }
+
     pub(crate) fn open_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open = true;
         self.focus(window, cx);

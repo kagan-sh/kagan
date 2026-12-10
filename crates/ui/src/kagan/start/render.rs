@@ -47,6 +47,7 @@ impl Kagan {
         let kind = project_kind(project, cx);
         let heading = self.start_heading(&name);
         let section = space(SpaceStep::Xl, cx);
+        let inset = self.drawer_inset(cx);
         v_flex()
             .id("start-form")
             .size_full()
@@ -72,9 +73,7 @@ impl Kagan {
                     .flex_1()
                     .min_h_0()
                     .items_center()
-                    .when(self.drawer_inset() > 0., |page| {
-                        page.pr(px(self.drawer_inset()))
-                    })
+                    .when(inset > 0., |page| page.pr(px(inset)))
                     .child(
                         v_flex()
                             .w_full()

@@ -423,7 +423,7 @@ impl Kagan {
             } else {
                 0.
             };
-        let width = super::start::form_width(centre - self.drawer_inset(), cx);
+        let width = super::start::form_width(centre - self.drawer_inset(cx), cx);
         self.picker.update(cx, |picker, cx| {
             if picker.set_form_width(width, crate::theme::space(crate::theme::SpaceStep::Lg, cx)) {
                 cx.notify();
