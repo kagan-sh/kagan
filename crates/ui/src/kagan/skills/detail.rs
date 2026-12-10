@@ -60,6 +60,7 @@ pub(super) fn render(page: &mut Page, window: &mut Window, cx: &mut Context<Page
 fn breadcrumb(name: &str, back: &FocusHandle, cx: &Context<Page>) -> impl IntoElement {
     h_flex()
         .min_w_0()
+        .items_center()
         .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
         .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
@@ -67,6 +68,10 @@ fn breadcrumb(name: &str, back: &FocusHandle, cx: &Context<Page>) -> impl IntoEl
             div()
                 .id("skills-back")
                 .cursor_pointer()
+                .h(gpui_kit::px(crate::theme::control_height(cx)))
+                .px(gpui_kit::px(space(SpaceStep::Xs, cx)))
+                .flex()
+                .items_center()
                 .track_focus(back)
                 .tab_stop(true)
                 .rounded(cx.theme().radius)

@@ -99,6 +99,24 @@ fn a_skill_page_lands_on_its_back_link_and_reports_each_control(cx: &mut TestApp
     }
 }
 
+// The back link is a control as tall as the page's others, so its focus ring sits clear of its
+// word instead of hugging the glyphs.
+#[gpui_kit::test]
+fn the_skills_back_link_rings_at_the_pages_control_height(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skill-row-kg-cli");
+    wait_until(cx, |cx| focused_of(cx, window, "skills-back") == Some(true));
+
+    let back = bounds_of(cx, window, "skills-back");
+    let control = cx.update(|cx| crate::theme::control_height(cx));
+    assert!(
+        back.size.height.as_f32() >= control,
+        "the back link is {} points tall, under the {control}-point control its ring should match",
+        back.size.height.as_f32()
+    );
+}
+
 // A read-only skill has no Edit or Delete, so its own control after the back link is Fork.
 #[gpui_kit::test]
 fn a_read_only_skill_page_tabs_from_its_back_link_to_fork(cx: &mut TestAppContext) {
