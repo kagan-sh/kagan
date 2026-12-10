@@ -37,6 +37,30 @@ fn a_question_keeps_the_order_it_was_asked_in() {
 }
 
 #[test]
+fn a_confirm_draws_cancel_first_and_its_commit_last_on_the_action_fill() {
+    let confirm = vec![
+        option(InteractionOption::DECLINE, Some(OptionRole::Safe)),
+        option(InteractionOption::APPROVE, Some(OptionRole::Destructive)),
+    ];
+    let ids: Vec<_> = ordered(&confirm, true)
+        .into_iter()
+        .map(|option| option.id)
+        .collect();
+    assert_eq!(
+        ids,
+        ["decline", "approve"],
+        "Delete is never the first hand"
+    );
+    assert!(commits(&confirm[1]), "Delete takes the action fill");
+    assert!(!commits(&confirm[0]), "Cancel stays a ghost");
+    assert_eq!(
+        opening_option(&confirm, true).map(|option| option.id.as_str()),
+        Some("decline"),
+        "the card still opens on Cancel"
+    );
+}
+
+#[test]
 fn only_an_approval_or_a_question_without_fields_asks_permission() {
     let asked = |fields| PendingInteraction {
         id: PendingInteractionId("pn_1".into()),

@@ -258,10 +258,11 @@ fn answer_buttons(
                 .accessibility_label(option.label.clone())
                 .child(crate::design::control_label(option.label.clone(), cx));
                 // The one commit carries the action fill and sits last; every other answer is a
-                // plain ghost, so Deny reads as the safe answer rather than a failure.
-                button = match option.role {
-                    Some(OptionRole::Primary) => button.primary(),
-                    _ => button.ghost(),
+                // plain ghost, so Cancel reads as the safe answer rather than a failure.
+                button = if commits(option) {
+                    button.primary()
+                } else {
+                    button.ghost()
                 };
                 button.on_click(move |_, _, cx| on_click(cx))
             });
@@ -434,17 +435,38 @@ fn power_lines(
     parts
 }
 
+// The one answer that commits the decision: kagan's own confirm marks it `APPROVE`, and an agent's
+// grant is its `Primary`.
+fn commits(option: &InteractionOption) -> bool {
+    option.id == InteractionOption::APPROVE || option.role == Some(OptionRole::Primary)
+}
+
+// The order a permission's answers are drawn in: a reject the agent marked `Destructive` first as a
+// plain ghost, then every other answer as it came, and the commit last on the action fill, so the
+// safe answer is the one the hand meets first.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Rank {
+    Reject,
+    Answer,
+    Commit,
+}
+
+fn rank(option: &InteractionOption) -> Rank {
+    if commits(option) {
+        Rank::Commit
+    } else if option.role == Some(OptionRole::Destructive) {
+        Rank::Reject
+    } else {
+        Rank::Answer
+    }
+}
+
 fn ordered(options: &[InteractionOption], permission: bool) -> Vec<InteractionOption> {
     if !permission {
         return options.to_vec();
     }
-    let rank = |role: Option<OptionRole>| match role {
-        Some(OptionRole::Destructive) => 0,
-        Some(OptionRole::Primary) => 2,
-        _ => 1,
-    };
     let mut ordered = options.to_vec();
-    ordered.sort_by_key(|option| rank(option.role));
+    ordered.sort_by_key(rank);
     ordered
 }
 
