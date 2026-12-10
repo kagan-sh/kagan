@@ -74,6 +74,34 @@ fn the_archived_page_deletes_every_archived_thread_in_one_question(cx: &mut Test
     assert!(gone(cx, &first) && gone(cx, &second));
 }
 
+// A restore made while the delete question waits leaves that thread out: the delete reads the set
+// again, so it never removes a thread the person brought back.
+#[gpui_kit::test]
+fn a_thread_restored_while_the_delete_waits_is_kept(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let first = run_shell(cx);
+    let second = run_shell(cx);
+    archive(cx, &first);
+    archive(cx, &second);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, "archived-delete"));
+    click(cx, window, "archived-delete");
+    wait_until(cx, |cx| approvals_waiting(cx) == 1);
+
+    let restored = cx.update(|cx| {
+        Workspace::dispatch(Op::Thread(ThreadOp::Unarchive { id: first.clone() }), cx)
+    });
+    cx.foreground_executor().block_test(restored).unwrap();
+    cx.run_until_parked();
+
+    answer(cx, "approve");
+    wait_until(cx, |cx| {
+        cx.update(|cx| Workspace::global(cx).read(cx).approvals().next().is_none())
+    });
+    assert!(!gone(cx, &first), "the restored thread was deleted");
+    assert!(gone(cx, &second), "the archived thread was kept");
+}
+
 #[gpui_kit::test]
 fn an_empty_archived_page_draws_no_delete_button(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);

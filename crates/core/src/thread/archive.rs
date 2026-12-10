@@ -171,7 +171,7 @@ pub(super) async fn delete_archived(
         cx.notify();
     })
     .map_err(closed)?;
-    let result = delete_all(this, database, archived, cx).await;
+    let result = delete_all(this, database, cx).await;
     this.update(cx, |workspace, cx| {
         workspace.freeing_space = false;
         cx.emit(WorkspaceEvent::Changed);
@@ -286,9 +286,14 @@ fn refused(store: &kg_store::Store, root: &ThreadId) -> kg_store::Result<bool> {
 async fn delete_all(
     this: &WeakEntity<Workspace>,
     database: Database,
-    archived: Archived,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
+    // Read again: a thread restored while the question waited is out of the set, so the delete
+    // removes what is still archived rather than the ids the question named.
+    let archived = archived(&database).await?;
+    if archived.count == 0 {
+        return Ok(OpResult::Text("No archived threads.".into()));
+    }
     let Archived {
         count,
         history,
