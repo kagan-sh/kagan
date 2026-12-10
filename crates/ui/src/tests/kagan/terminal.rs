@@ -161,13 +161,14 @@ fn a_click_at_the_grids_top_right_reaches_the_terminal(cx: &mut TestAppContext) 
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    click(cx, window, "sidebar-search");
+    cx.simulate_keystrokes(window, &super::chord("FocusSidebar"));
+    cx.run_until_parked();
     assert!(
         !cx.update_window(window, |_, window, cx| {
             screen_read::terminal_focused(kagan.read(cx), window, cx)
         })
         .unwrap(),
-        "the search box took the keyboard"
+        "the sidebar took the keyboard"
     );
     let grid = bounds_of(cx, window, "terminal-grid");
     let corner = point(
