@@ -132,7 +132,7 @@ fn fact(id: &'static str, label: &'static str, value: String, cx: &App) -> AnyEl
                 .text_color(cx.theme().muted_foreground)
                 .child(label),
         )
-        .child(div().type_body(cx).min_w_0().text_ellipsis().child(value))
+        .child(div().type_body(cx).min_w_0().child(value))
         .into_any_element()
 }
 

@@ -29,6 +29,7 @@ mod needs;
 mod notify;
 mod overlays;
 pub(crate) mod picker;
+mod place;
 mod plugin_actions;
 mod preview;
 mod question;

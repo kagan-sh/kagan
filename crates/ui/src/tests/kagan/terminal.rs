@@ -1,6 +1,7 @@
 use crate::kagan::screen_read;
 use std::time::Duration;
 
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
     Action, AnyWindowHandle, AppContext as _, ClipboardItem, ElementId, Entity, NoAction,
     TestAppContext, px,
@@ -10,7 +11,10 @@ use gpui_kit::{
     Point, point,
 };
 use kg_core::Workspace;
-use kg_domain::{KeyPlatform, Keymap, Op, ThreadOp};
+use kg_domain::{
+    Appearance, EnvironmentSpec, KeyPlatform, Keymap, Link, Op, OpResult, Project, Run, ThemeOp,
+    ThreadId, ThreadOp,
+};
 
 use crate::kagan::{
     ActualSize, AddProject, ArchiveThread, Bigger, FocusSidebar, Kagan, NewThread, OpenSettings,
@@ -18,10 +22,216 @@ use crate::kagan::{
     ToggleCustomCommand, TogglePinned, ToggleRightSidebar, ToggleSidebar, UseProjectFolder,
     UseWorktreeFolder, chord_for, is_chord,
 };
+use crate::theme::{Source, SpaceStep, ThemeState, space};
 
 use super::{
-    click, grid_text, input, open, run_shell, shows, value_of, wait_for_output, wait_for_screen,
+    bounds_of, click, committed_repo, contrast, grid_text, input, open, repo_thread, run_shell,
+    shows, value_of, wait_for_output, wait_for_screen,
 };
+
+#[gpui_kit::test]
+fn the_header_names_the_folder_a_terminal_runs_in(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    repo_thread(cx, window, data.path());
+    assert_eq!(
+        value_of(cx, window, "thread-place").as_deref(),
+        Some("repo · project folder"),
+        "the page header names where the thread runs"
+    );
+}
+
+#[gpui_kit::test]
+fn the_header_names_the_personal_folder(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let folder = cx.update(|cx| {
+        let workspace = Workspace::global(cx);
+        let workspace = workspace.read(cx);
+        let thread = workspace.thread(&id).unwrap().read(cx).record().clone();
+        let id = thread.environment_id.clone().unwrap();
+        let environment = workspace.environment(&id).unwrap();
+        let path = environment.read(cx).record().path.clone();
+        path.file_name().unwrap().to_string_lossy().into_owned()
+    });
+    assert_eq!(
+        value_of(cx, window, "thread-place").as_deref(),
+        Some(format!("Kagan project · {folder}").as_str()),
+        "the page header names the personal folder, not only its kind"
+    );
+}
+
+fn worktree_thread(cx: &mut TestAppContext, project: &Project, branch: &str) -> ThreadId {
+    let run = Run {
+        link: Link::Terminal,
+        project_id: project.id.clone(),
+        program: shell().into(),
+        title: None,
+        environment: EnvironmentSpec::Worktree {
+            base_branch: None,
+            branch: Some(branch.into()),
+        },
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        metadata: None,
+    };
+    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let OpResult::Thread(thread) = cx.foreground_executor().block_test(started).unwrap() else {
+        panic!("a worktree thread");
+    };
+    cx.run_until_parked();
+    thread.id
+}
+
+#[gpui_kit::test]
+fn a_worktree_names_its_branch_once(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (_, project) = committed_repo(cx, data.path());
+    let id = worktree_thread(cx, &project, "feat/check");
+    click(cx, window, &format!("thread-{}", id.0));
+    assert_eq!(
+        value_of(cx, window, "thread-place").as_deref(),
+        Some("repo · worktree feat/check"),
+        "a worktree's folder is named after its branch, so the branch is said once"
+    );
+}
+
+// A long place never takes the title's room: the slot keeps its 240-point cap, so the same name
+// paints its whole width whether the branch is short or long.
+#[gpui_kit::test]
+fn a_long_place_never_clips_the_threads_title(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (_, project) = committed_repo(cx, data.path());
+    let short = worktree_thread(cx, &project, "feat/a");
+    click(cx, window, &format!("thread-{}", short.0));
+    let whole = f32::from(bounds_of(cx, window, "thread-title").size.width);
+    let long = worktree_thread(
+        cx,
+        &project,
+        &"feat/a-branch-that-runs-past-its-slot-".repeat(4),
+    );
+    click(cx, window, &format!("thread-{}", long.0));
+    let clipped = f32::from(bounds_of(cx, window, "thread-title").size.width);
+    assert!(
+        (whole - clipped).abs() < 1.,
+        "the place took the title from {whole} points to {clipped}"
+    );
+    let place = bounds_of(cx, window, "thread-place");
+    assert!(
+        place.size.width.as_f32() <= crate::design::fixed::HEADER_PROJECT + 1.,
+        "the place paints {} points, past its {} cap",
+        place.size.width.as_f32(),
+        crate::design::fixed::HEADER_PROJECT
+    );
+}
+
+// The place words sit in the page header, on the page's muted ink, in every built-in theme.
+#[gpui_kit::test]
+fn the_place_words_read_on_every_built_in_theme(cx: &mut TestAppContext) {
+    let (_kagan, _window, _data) = open(cx);
+    let themes: Vec<String> = cx.update(|cx| {
+        ThemeState::global(cx)
+            .read(cx)
+            .catalog
+            .iter()
+            .filter(|entry| entry.source == Source::Builtin)
+            .map(|entry| entry.id.clone())
+            .collect()
+    });
+    assert!(!themes.is_empty(), "the theme catalog holds a built-in");
+    for theme in themes {
+        for mode in [Appearance::Light, Appearance::Dark] {
+            let set = cx.update(|cx| {
+                Workspace::dispatch(
+                    Op::Theme(ThemeOp::Set {
+                        theme: theme.clone(),
+                        mode,
+                    }),
+                    cx,
+                )
+            });
+            cx.foreground_executor().block_test(set).unwrap();
+            cx.run_until_parked();
+            let (ink, ground) =
+                cx.update(|cx| (cx.theme().muted_foreground, cx.theme().background));
+            let ratio = contrast(ink, ground);
+            assert!(
+                ratio >= 4.5,
+                "{theme} {mode:?}: the place words read {ratio:.2}:1"
+            );
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_terminal_grid_is_inset_on_every_side(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let terminal = bounds_of(cx, window, "terminal");
+    let grid = bounds_of(cx, window, "terminal-grid");
+    let left = (grid.origin.x - terminal.origin.x).as_f32();
+    let right =
+        (terminal.origin.x + terminal.size.width - (grid.origin.x + grid.size.width)).as_f32();
+    let top = (grid.origin.y - terminal.origin.y).as_f32();
+    let bottom =
+        (terminal.origin.y + terminal.size.height - (grid.origin.y + grid.size.height)).as_f32();
+    let (sides, edges) = cx.update(|cx| (space(SpaceStep::Lg, cx), space(SpaceStep::Sm, cx)));
+    assert!(
+        (left - sides).abs() < 0.01 && (right - sides).abs() < 0.01,
+        "the grid keeps the large step at both sides: {left} left, {right} right, {sides} wanted"
+    );
+    assert!(
+        (top - edges).abs() < 0.01 && (bottom - edges).abs() < 0.01,
+        "the grid keeps the small step above and below the text: {top} top, {bottom} bottom, {edges} wanted"
+    );
+}
+
+#[gpui_kit::test]
+fn the_place_words_sit_outside_the_terminal_grid(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    repo_thread(cx, window, data.path());
+    assert!(
+        !bounds_of(cx, window, "thread-place").intersects(&bounds_of(cx, window, "terminal-grid")),
+        "the place words stay in the header, clear of every terminal cell"
+    );
+}
+
+#[gpui_kit::test]
+fn a_click_at_the_grids_top_right_reaches_the_terminal(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &super::chord("FocusSidebar"));
+    cx.run_until_parked();
+    assert!(
+        !cx.update_window(window, |_, window, cx| {
+            screen_read::terminal_focused(kagan.read(cx), window, cx)
+        })
+        .unwrap(),
+        "the sidebar took the keyboard"
+    );
+    let grid = bounds_of(cx, window, "terminal-grid");
+    let corner = point(
+        grid.origin.x + grid.size.width - px(1.),
+        grid.origin.y + px(1.),
+    );
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::click_at(window, corner, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(
+        cx.update_window(window, |_, window, cx| {
+            screen_read::terminal_focused(kagan.read(cx), window, cx)
+        })
+        .unwrap(),
+        "a click at the grid's top right reaches the terminal"
+    );
+}
 
 #[gpui_kit::test]
 fn a_program_that_ends_keeps_its_last_output_on_screen(cx: &mut TestAppContext) {

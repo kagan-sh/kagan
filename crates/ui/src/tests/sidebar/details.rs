@@ -2,7 +2,8 @@ use gpui_kit::TestAppContext;
 
 use crate::kagan::changes::POLL;
 use crate::tests::kagan::{
-    click, open, present, repo_thread, run_shell, show_panels, shows, value_of, wait_until,
+    bounds_of, click, open, present, repo_thread, run_shell, show_panels, shows, value_of,
+    wait_until,
 };
 
 fn head(repo: &std::path::Path) -> String {
@@ -53,6 +54,20 @@ fn details_shows_the_folder_program_and_branch_of_the_thread(cx: &mut TestAppCon
         cx.executor().advance_clock(POLL);
         value_of(cx, window, "details-branch").as_deref() == Some("topic")
     });
+}
+
+#[gpui_kit::test]
+fn details_wraps_a_long_folder_path_instead_of_cutting_it(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    repo_thread(cx, window, data.path());
+    click(cx, window, "details-header");
+    wait_until(cx, |cx| present(cx, window, "details-folder"));
+    let folder = bounds_of(cx, window, "details-folder");
+    let program = bounds_of(cx, window, "details-program");
+    assert!(
+        folder.size.height > program.size.height,
+        "the whole path wraps: folder {folder:?}, program {program:?}"
+    );
 }
 
 #[gpui_kit::test]

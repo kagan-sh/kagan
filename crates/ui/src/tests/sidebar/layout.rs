@@ -1071,7 +1071,7 @@ fn the_window_drags_from_a_band_as_tall_as_the_header(cx: &mut TestAppContext) {
 
 fn gap_beside_the_title(cx: &mut TestAppContext, window: AnyWindowHandle) -> f32 {
     let title = bounds_of(cx, window, "thread-title");
-    let project = bounds_of(cx, window, "thread-project");
+    let project = bounds_of(cx, window, "thread-place");
     f32::from(project.origin.x) - f32::from(title.origin.x + title.size.width)
 }
 
@@ -1083,7 +1083,7 @@ fn a_longer_thread_title_moves_its_project_right(cx: &mut TestAppContext) {
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     cx.run_until_parked();
-    let short = f32::from(bounds_of(cx, window, "thread-project").origin.x);
+    let short = f32::from(bounds_of(cx, window, "thread-place").origin.x);
     let renamed = cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Rename {
@@ -1095,7 +1095,7 @@ fn a_longer_thread_title_moves_its_project_right(cx: &mut TestAppContext) {
     });
     cx.foreground_executor().block_test(renamed).unwrap();
     cx.run_until_parked();
-    let long = f32::from(bounds_of(cx, window, "thread-project").origin.x);
+    let long = f32::from(bounds_of(cx, window, "thread-place").origin.x);
     assert!(
         long > short + 20.,
         "the longer title moved its project from {short} to {long}, so the header keeps an empty \
@@ -1139,7 +1139,7 @@ fn a_long_project_name_leaves_the_thread_title_its_room(cx: &mut TestAppContext)
         "the long project took the title from {natural} points to {}",
         title.size.width.as_f32()
     );
-    let project = bounds_of(cx, window, "thread-project");
+    let project = bounds_of(cx, window, "thread-place");
     assert!(
         project.size.width.as_f32() <= crate::design::fixed::HEADER_PROJECT + 1.,
         "the project paints {} points, past its {} cap",
@@ -1182,7 +1182,7 @@ fn a_long_thread_title_is_cut_at_the_row_it_shares_with_the_controls(cx: &mut Te
         "the title paints to {title_right}, past its row's edge at {heading_right}"
     );
     assert!(title.size.width.as_f32() > 0., "the long title is erased");
-    let project = bounds_of(cx, window, "thread-project");
+    let project = bounds_of(cx, window, "thread-place");
     assert!(
         project.size.width.as_f32() > 0.,
         "a long title squeezed the project to nothing"
@@ -1231,7 +1231,7 @@ fn a_long_thread_title_and_a_long_project_name_keep_their_rooms(cx: &mut TestApp
         "the title paints to {title_right}, past its row's edge at {heading_right}"
     );
     assert!(title.size.width.as_f32() > 0., "the long title is erased");
-    let project = bounds_of(cx, window, "thread-project");
+    let project = bounds_of(cx, window, "thread-place");
     assert!(
         (project.size.width.as_f32() - crate::design::fixed::HEADER_PROJECT).abs() < 1.,
         "the long project paints {} points, not its {} cap",
@@ -1251,7 +1251,7 @@ fn a_rename_field_takes_the_header_row(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "thread-title-input"));
     let heading = bounds_of(cx, window, "thread-heading");
     let field = bounds_of(cx, window, "thread-title-input");
-    let project = bounds_of(cx, window, "thread-project");
+    let project = bounds_of(cx, window, "thread-place");
     let gap = cx.update(|cx| crate::theme::space(crate::theme::SpaceStep::Sm, cx));
     let room = heading.size.width.as_f32() - project.size.width.as_f32() - gap;
     assert!(

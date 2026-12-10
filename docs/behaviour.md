@@ -104,6 +104,7 @@ A thread is one program running in one environment, with a status (`pending`, `i
 
 ### Terminal in the window
 
+- The page header's quiet slot beside the title names the project and where the thread runs: `repo · project folder`, `repo · <personal folder>`, or `repo · worktree feat/x` for a worktree, whose branch is said once; a chat says its branch only under its box, so the header names the project alone there. The slot keeps its 240-point cap, so it never takes the title's room, and the whole folder path stays in Details.
 - The wheel and trackpad scroll the history. Shift+PageUp and Shift+PageDown page it. Output that arrives while the view is scrolled up does not move it; typing does.
 - Drag selects, double-click selects a word, and triple-click selects a line. The selection is drawn in the theme's selection color. Releasing the mouse copies that text. `terminal-copy-on-select` is on when unset, and saved `false` leaves the clipboard alone. A selection that ends empty, such as a plain click, copies nothing [decision 231]. A release that copied says `Copied` in the window's toast and clears the selection, so nothing looks selected after the copy.
 - Copy is Cmd+C, or Ctrl+Shift+C off macOS; it copies, says `Copied` and clears the selection even while `terminal-copy-on-select` is off, because the person asked for it. Paste is Cmd+V, or Ctrl+Shift+V off macOS. `kg thread copy` also clears the selection it takes.

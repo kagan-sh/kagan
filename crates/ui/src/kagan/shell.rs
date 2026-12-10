@@ -41,6 +41,19 @@ impl Kagan {
             .and_then(|thread| self.sidebar.read(cx).project(&thread.project_id))
             .map(|project| project.name.clone());
         let renaming = self.title.rename.is_some();
+        // A chat names its branch under the box, so the header does not say it a second time.
+        let words = if matches!(self.screen.current(), Center::Work(Shown::Chat(_))) {
+            None
+        } else {
+            thread
+                .as_ref()
+                .and_then(|thread| super::place::of(thread, cx))
+                .map(|place| place.words())
+        };
+        let place = match (project, words) {
+            (Some(project), Some(words)) => Some(format!("{project} · {words}")),
+            (project, words) => project.or(words),
+        };
         let heading = h_flex()
             .id("thread-heading")
             .ui_container()
@@ -58,18 +71,18 @@ impl Kagan {
                         .child(self.title_line(thread, cx)),
                 )
             })
-            .when_some(project, |row, project| {
+            .when_some(place, |row, place| {
                 row.child(
                     div()
-                        .id("thread-project")
-                        .ui_container()
+                        .id("thread-place")
+                        .ui_observe_as(Facts::label("Place", place.clone()))
                         .flex_shrink_0()
                         .min_w_0()
                         .max_w(px(crate::design::fixed::HEADER_PROJECT))
                         .text_ellipsis()
                         .type_caption(cx)
                         .text_color(cx.theme().muted_foreground)
-                        .child(project),
+                        .child(place),
                 )
             });
         let changed = self.changed_files(cx);

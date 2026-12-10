@@ -667,24 +667,9 @@ impl ChatView {
         let workspace = Workspace::global(cx);
         let workspace = workspace.read(cx);
         let thread = workspace.thread(&self.thread)?;
-        let record = thread.read(cx).record();
-        let Some(id) = record.environment_id.as_ref() else {
-            let project = workspace.project(&record.project_id)?;
-            let path = &project.read(cx).record().path;
-            return Some((
-                path.file_name()?.to_string_lossy().into_owned().into(),
-                None,
-            ));
-        };
-        let environment = workspace.environment(id)?;
-        let environment = environment.read(cx).record();
-        let name = environment.branch.clone().or_else(|| {
-            environment
-                .path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-        })?;
-        Some((name.clone().into(), Some(name.into())))
+        let thread = thread.read(cx);
+        let place = super::super::place::of(thread.record(), cx)?;
+        Some((place.folder(), place.branch()))
     }
 }
 
