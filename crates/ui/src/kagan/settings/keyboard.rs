@@ -459,7 +459,8 @@ pub(super) fn button(
     act: impl Fn(&mut Kagan, &mut Window, &mut Context<Kagan>) + 'static,
 ) -> AnyElement {
     let control_id = format!("shortcut-{id}-{name}");
-    // Holds the button's own focus, so the page reports where the keyboard is.
+    // The button holds the one handle the wrapper reports, so the page knows where the keyboard
+    // is and `reveal_focus` finds the bounds of the control it reached.
     let scope = window
         .use_keyed_state(
             ElementId::Name(format!("{control_id}-focus").into()),
@@ -471,9 +472,8 @@ pub(super) fn button(
     div()
         .id(ElementId::Name(control_id.into()))
         .flex_shrink_0()
-        .track_focus(&scope)
         .ui_observe_as(Facts {
-            focus: Some(scope),
+            focus: Some(scope.clone()),
             ..Facts::button(label)
         })
         .child(
@@ -483,6 +483,7 @@ pub(super) fn button(
             .small()
             .ghost()
             .label(label.to_owned())
+            .track_focus(&scope)
             .on_click(cx.listener(move |this, _, window, cx| act(this, window, cx))),
         )
         .into_any_element()
