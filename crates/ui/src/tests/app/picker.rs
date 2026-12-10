@@ -386,6 +386,12 @@ fn a_closed_cards_search_is_cleared_for_the_row(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "program-option-gemini"));
 }
 
+// A query that leaves no row, however the temp folder is named: a fixture program's command is
+// its own path, so every prefix of the typed query must be one no path can hold. A path holds no
+// `#`, so no prefix of this query can match one.
+#[cfg(unix)]
+const NO_MATCH: &str = "#nothing-matches";
+
 // A query that matches nothing never moves the choice: the card opened on it, so closing it
 // leaves the row on the same program.
 #[cfg(unix)]
@@ -407,7 +413,7 @@ fn a_closed_card_keeps_the_chosen_program_when_no_row_matched(cx: &mut TestAppCo
         picker.update(cx, |picker, cx| picker.focus(window, cx));
     })
     .unwrap();
-    cx.simulate_input(window, "zzzz-nothing");
+    cx.simulate_input(window, NO_MATCH);
     cx.run_until_parked();
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
@@ -528,11 +534,13 @@ fn a_search_with_no_match_says_what_to_do_and_gives_no_second_reason(cx: &mut Te
     let (kagan, window, data) = open(cx);
     let _bin = fixture_programs(cx, data.path(), &["codex"]);
     start_in_plain_folder(cx, window, data.path());
-    search(cx, window, &kagan, "zzz");
-    wait_until(cx, |cx| label(cx, window, "program-empty").contains("zzz"));
+    search(cx, window, &kagan, NO_MATCH);
+    wait_until(cx, |cx| {
+        label(cx, window, "program-empty").contains(NO_MATCH)
+    });
     assert_eq!(
         label(cx, window, "program-empty"),
-        "No program matches “zzz”. Clear the search to see them all."
+        format!("No program matches “{NO_MATCH}”. Clear the search to see them all.")
     );
     assert!(!shows(cx, window, "program-reason"));
 }

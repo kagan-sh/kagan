@@ -59,7 +59,12 @@ fn details_shows_the_folder_program_and_branch_of_the_thread(cx: &mut TestAppCon
 #[gpui_kit::test]
 fn details_wraps_a_long_folder_path_instead_of_cutting_it(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
-    repo_thread(cx, window, data.path());
+    // The folder's own name is long enough to need a second line whatever a runner's temp folder
+    // is called, so the test reads the wrap and not that name's length.
+    let deep = data
+        .path()
+        .join("a-folder-name-that-is-far-too-long-to-fit-one-line-of-the-details-row");
+    repo_thread(cx, window, &deep);
     click(cx, window, "details-header");
     wait_until(cx, |cx| present(cx, window, "details-folder"));
     let folder = bounds_of(cx, window, "details-folder");
