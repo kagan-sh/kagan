@@ -5,7 +5,7 @@ use crate::kagan::Kagan;
 use crate::kagan::right::Fill;
 use crate::kagan::screen::Side;
 
-use super::{Panes, key, right_index, save};
+use super::{Panes, key, save};
 
 impl Kagan {
     pub(in crate::kagan) fn sync_panels(&mut self, cx: &mut Context<Self>) {
@@ -31,8 +31,8 @@ impl Kagan {
         self.hide_browser(cx);
         let (left_width, right_width) = (self.layout.left_width, self.right_fit() + px(PAGE_INSET));
         self.columns.update(cx, |state, cx| {
-            if held.right && !want.right && state.sizes().len() > right_index(held.left) {
-                state.remove_panel(right_index(held.left), cx);
+            if held.right && !want.right && state.sizes().len() > held.drawer() {
+                state.remove_panel(held.drawer(), cx);
             }
             if held.left && !want.left && !state.sizes().is_empty() {
                 state.remove_panel(0, cx);
@@ -58,7 +58,7 @@ impl Kagan {
         }
         // Restoring makes resize events that are not the person's choice, so they are ignored.
         self.hold_resizes(cx);
-        let index = right_index(self.panes.left);
+        let index = self.panes.drawer();
         let (left_width, right_width) = (self.layout.left_width, self.right_fit() + px(PAGE_INSET));
         self.columns.update(cx, |state, cx| {
             if kept.left {
@@ -85,7 +85,7 @@ impl Kagan {
         // A drawer width equal to its fit was set by the room, not chosen by the person.
         let fit = f32::from(self.right_fit());
         if self.panes.right
-            && let Some(width) = sizes.get(right_index(self.panes.left)).copied()
+            && let Some(width) = sizes.get(self.panes.drawer()).copied()
             && (f32::from(width) - PAGE_INSET - fit).abs() > 0.5
         {
             next.right_width = width - px(PAGE_INSET);

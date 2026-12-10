@@ -172,13 +172,17 @@ fn full_button(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> A
         Fill::Column => (IconName::Maximize, "Full screen"),
         Fill::Window => (IconName::Minimize, "Exit full screen"),
     };
-    // The button's own keyed focus handle: the one it tracks, so the keyboard activates it.
+    // The wrapper is the Tab stop and draws the keyboard ring, as the panel gate beside it does.
     let focus = tab_stop(window, cx, "right-full-focus");
     div()
         .id("right-full")
         .track_focus(&focus)
         .tab_stop(true)
         .key_context(super::FULL_CONTEXT)
+        .rounded(px(crate::theme::radius(cx)))
+        .border_1()
+        .border_color(gpui_kit::Hsla::transparent_black())
+        .focus_visible(|control| control.border_color(cx.theme().ring))
         .on_action(cx.listener(|this, _: &ToggleFill, _, cx| this.toggle_fill(cx)))
         .ui_observe_as(Facts {
             selected: Some(kagan.right.fill == Fill::Window),
@@ -225,15 +229,15 @@ fn tab_room(pane: f32, buttons: &[f32], gap: f32, sides: f32) -> f32 {
 
 // The room the tabs have, taken from the width the panel is drawn at, for the buttons beside them.
 fn room(kagan: &Kagan, window: &mut Window, cx: &App, door: bool) -> f32 {
-    let full = kagan.panes.right;
+    let drawn = kagan.panes.right;
     let pane = if kagan.screen.drawn(screen::Side::Right) && !kagan.panes.right {
         super::WIDTH
-    } else if full && kagan.right.fill == Fill::Window {
+    } else if drawn && kagan.right.fill == Fill::Window {
         f32::from(window.viewport_size().width) - RAIL
     } else {
         kagan.drawer_width(cx)
     };
-    let buttons: &[f32] = match (door, full) {
+    let buttons: &[f32] = match (door, drawn) {
         (true, true) => &[fixed::BAR_GATE, fixed::BAR_DOOR, fixed::BAR_DOOR],
         (true, false) => &[fixed::BAR_GATE, fixed::BAR_DOOR],
         (false, true) => &[fixed::BAR_DOOR, fixed::BAR_DOOR],

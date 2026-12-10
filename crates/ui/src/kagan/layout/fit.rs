@@ -4,8 +4,7 @@ use crate::design::fixed::PAGE_INSET;
 use crate::kagan::{Kagan, right};
 
 use super::{
-    CENTER_MIN, CENTER_PANEL_MIN, LEFT_RANGE, Layout, Panes, clamp_width, key, read, right_index,
-    save, saved_or,
+    CENTER_MIN, CENTER_PANEL_MIN, LEFT_RANGE, Layout, Panes, clamp_width, key, read, save, saved_or,
 };
 
 impl Kagan {
@@ -52,7 +51,7 @@ impl Kagan {
                 state.resize_panel(0, next.left_width, window, cx);
             }
             if held.right && next.right_width != was.right_width {
-                state.resize_panel(right_index(held.left), right_width, window, cx);
+                state.resize_panel(held.drawer(), right_width, window, cx);
             }
         });
         self.sync_panels_keeping_widths(window, cx);
@@ -88,7 +87,7 @@ impl Kagan {
                 .columns
                 .read(cx)
                 .sizes()
-                .get(right_index(self.panes.left))
+                .get(self.panes.drawer())
                 .copied()
         {
             return (f32::from(size) - PAGE_INSET).max(right::WIDTH_RANGE.0);

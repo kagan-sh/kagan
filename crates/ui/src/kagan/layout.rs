@@ -61,8 +61,11 @@ pub(super) struct Panes {
     pub(super) right: bool,
 }
 
-pub(super) fn right_index(left_open: bool) -> usize {
-    if left_open { 2 } else { 1 }
+impl Panes {
+    // The drawer is the columns group's last panel, after the list when the list is drawn.
+    pub(super) fn drawer(self) -> usize {
+        usize::from(self.left) + 1
+    }
 }
 
 pub(super) fn key(name: &str) -> String {

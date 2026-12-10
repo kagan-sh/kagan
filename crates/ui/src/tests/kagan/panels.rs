@@ -1,4 +1,5 @@
 use super::chord;
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{InteractionOption, Op, PluginId, PluginOp, ProjectId};
@@ -307,6 +308,44 @@ fn closing_the_drawer_in_full_screen_gives_the_page_back(cx: &mut TestAppContext
     show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "center"));
     assert_eq!(selected_of(cx, window, "right-full"), Some(false));
+}
+
+// With the keyboard on Full screen the control draws the same ring the panel gate beside it draws.
+#[gpui_kit::test]
+fn the_full_screen_control_draws_a_ring_when_the_keyboard_is_on_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "right-full"));
+    let ring = cx.update(|cx| cx.theme().ring);
+    assert!(
+        super::paint::ringed_box(cx, window, "right-full", ring).is_none(),
+        "the control rings before the keyboard reaches it"
+    );
+    for _ in 0..6 {
+        if focused_of(cx, window, "right-sidebar") == Some(true) {
+            break;
+        }
+        cx.simulate_keystrokes(window, "f6");
+        cx.run_until_parked();
+    }
+    for _ in 0..8 {
+        if focused_of(cx, window, "right-full") == Some(true) {
+            break;
+        }
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        focused_of(cx, window, "right-full"),
+        Some(true),
+        "Tab never reached Full screen"
+    );
+    assert!(
+        super::paint::ringed_box(cx, window, "right-full", ring).is_some(),
+        "the keyboard is on Full screen and nothing rings it"
+    );
 }
 
 // macOS draws its window buttons over the window's top-left, so in Full screen the drawer's first
