@@ -480,7 +480,7 @@ pub(super) fn button(
     div()
         .id(ElementId::Name(control_id.into()))
         .flex_shrink_0()
-        .ui_observe_as(Facts {
+        .ui_report_as(Facts {
             focus: Some(scope),
             ..Facts::button(label)
         })
