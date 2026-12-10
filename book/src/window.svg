@@ -96,15 +96,15 @@ svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e
 <g font-size="13" fill="var(--ink)"><text x="486" y="118">The worktree test fails one run in ten on CI.</text><text x="486" y="138">Find out why and fix it.</text></g>
 <g font-size="13" fill="var(--ink)"><text x="282" y="182">The test raced the cleanup: it removed the folder while git</text><text x="282" y="202">still held index.lock. It now waits for the lock, and 50 runs</text><text x="282" y="222">in a row pass.</text></g>
 <rect x="282" y="620" width="580" height="64" rx="8" fill="var(--surface)" stroke="var(--line)"/>
-<text x="300" y="648" font-size="13" fill="var(--faint)">Ask, or / for commands</text>
+<text x="300" y="648" font-size="13" fill="var(--faint)">Ask Claude Code…</text>
 <circle cx="836" cy="669" r="12" fill="none" stroke="var(--line)"/><path d="M836 675v-11M831.5 668.5l4.5-4.5 4.5 4.5" fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-<g fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(284 696)"><path d="M1.5 3h4.2l1.6 1.6H12.5V11H1.5z"/></g></g>
+<g fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(284 694)"><circle cx="9" cy="3" r="1.4"/><circle cx="3" cy="9" r="1.4"/><path d="M3 1.5V7.6M9 4.4a4.6 4.6 0 0 1-4.6 4.6"/></g></g>
 <text x="302" y="704" font-size="11" fill="var(--muted)" class="mono">fix-flaky-worktree-test</text>
 </g>
 <g class="s0">
 <!-- the panels: no card of their own, one hairline under the tab row, and the door last -->
-<rect x="912" y="17" width="70" height="26" rx="7" fill="var(--raised)"/><text x="922" y="34" font-size="11" fill="var(--ink)" class="mono">Changes</text>
-<text x="994" y="34" font-size="11" fill="var(--muted)" class="mono">Details</text>
+<rect x="920" y="17" width="70" height="26" rx="7" fill="var(--raised)"/><text x="930" y="34" font-size="11" fill="var(--ink)" class="mono">Changes</text>
+<text x="1002" y="34" font-size="11" fill="var(--muted)" class="mono">Details</text>
 <g fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(1164 18)"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M10 3v10"/></g></g>
 <path d="M912 52h280" stroke="var(--line)"/>
 <rect x="920" y="64" width="168" height="24" rx="8" fill="none" stroke="var(--line)"/><rect x="922" y="66" width="82" height="20" rx="6" fill="var(--raised)"/><text x="933" y="80" font-size="11" fill="var(--ink)" class="mono">Uncommitted</text><text x="1018" y="80" font-size="11" fill="var(--muted)" class="mono">Branch</text>
@@ -157,10 +157,8 @@ svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e
 <text x="500" y="197" font-size="11" fill="var(--muted)" class="mono">Writing ~/plugins/kanban/main.js</text>
 <text x="1096" y="197" font-size="11" fill="var(--faint)" class="mono" text-anchor="end">38 s</text>
 <rect x="282" y="620" width="814" height="64" rx="8" fill="var(--surface)" stroke="var(--line)"/>
-<text x="300" y="648" font-size="13" fill="var(--faint)">Ask, or / for commands</text>
+<text x="300" y="648" font-size="13" fill="var(--faint)">Ask Claude Code…</text>
 <circle cx="1070" cy="669" r="12" fill="none" stroke="var(--line)"/><path d="M1070 675v-11M1065.5 668.5l4.5-4.5 4.5 4.5" fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-<g fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(284 696)"><path d="M1.5 3h4.2l1.6 1.6H12.5V11H1.5z"/></g></g>
-<text x="302" y="704" font-size="11" fill="var(--muted)" class="mono">person</text>
 </g>
 
 <!-- D: nothing runs until the person presses Install -->
@@ -181,25 +179,27 @@ svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e
 <text x="352" y="626" font-size="11" fill="var(--needs)">A folder on this computer is not pinned to a commit.</text>
 <text x="922" y="662" font-size="13" fill="var(--ink)" text-anchor="end">Cancel</text>
 <rect x="946" y="642" width="134" height="30" rx="8" fill="var(--ember)"/><text x="1013" y="662" font-size="12.5" fill="var(--on-ember)" font-weight="600" text-anchor="middle">Install</text>
-<g fill="none" stroke="var(--muted)" stroke-width=".9" stroke-linecap="round" stroke-linejoin="round" transform="translate(342 696) scale(.6)"><use href="#claude"/></g>
-<text x="354" y="700" font-size="11" fill="var(--muted)">person</text>
 </g>
 
 <!-- E: the board opens on the page, and the plugin is one row in the shelf -->
 <g class="s4">
 <rect x="240.5" y="8.5" width="951" height="703" rx="8" fill="var(--page)" stroke="var(--line)"/>
-<text x="262" y="32" font-size="15" fill="var(--ink)" font-weight="600">Kanban</text>
-<text x="1140" y="31" font-size="13" fill="var(--muted)" text-anchor="end">Close</text>
+<!-- a page of its own keeps the window's 32-point row empty under its door, then draws its own title row -->
 <g fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(1163 18)"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M10 3v10"/></g></g>
-<rect x="264" y="68" width="220" height="492" rx="8" fill="var(--surface)"/><text x="276" y="92" font-size="11" fill="var(--muted)" class="mono">Backlog</text><text x="472" y="92" font-size="11" fill="var(--faint)" class="mono" text-anchor="end">1</text>
+<text x="258" y="66" font-size="15" fill="var(--ink)" font-weight="600">Kanban</text>
+<text x="1168" y="65" font-size="13" fill="var(--muted)" text-anchor="end">Close</text>
+<path d="M240.5 81.5h951" stroke="var(--line)"/>
+<g transform="translate(0 30)">
+<rect x="264" y="68" width="220" height="462" rx="8" fill="var(--surface)"/><text x="276" y="92" font-size="11" fill="var(--muted)" class="mono">Backlog</text><text x="472" y="92" font-size="11" fill="var(--faint)" class="mono" text-anchor="end">1</text>
 <rect x="272" y="104" width="204" height="48" rx="8" fill="var(--page)" stroke="var(--line)"/><g font-size="12" fill="var(--ink)"><text x="282" y="125">Review: terminal</text><text x="282" y="141">resize</text></g>
-<rect x="492" y="68" width="220" height="492" rx="8" fill="var(--surface)"/><text x="504" y="92" font-size="11" fill="var(--muted)" class="mono">In progress</text><text x="700" y="92" font-size="11" fill="var(--faint)" class="mono" text-anchor="end">1</text>
+<rect x="492" y="68" width="220" height="462" rx="8" fill="var(--surface)"/><text x="504" y="92" font-size="11" fill="var(--muted)" class="mono">In progress</text><text x="700" y="92" font-size="11" fill="var(--faint)" class="mono" text-anchor="end">1</text>
 <rect x="500" y="104" width="204" height="48" rx="8" fill="var(--page)" stroke="var(--line)"/><g font-size="12" fill="var(--ink)"><text x="510" y="125">Checkout: retry</text><text x="510" y="141">failed payments</text></g>
-<rect x="720" y="68" width="220" height="492" rx="8" fill="var(--surface)"/><text x="732" y="92" font-size="11" fill="var(--muted)" class="mono">Review</text><text x="928" y="92" font-size="11" fill="var(--faint)" class="mono" text-anchor="end">1</text>
+<rect x="720" y="68" width="220" height="462" rx="8" fill="var(--surface)"/><text x="732" y="92" font-size="11" fill="var(--muted)" class="mono">Review</text><text x="928" y="92" font-size="11" fill="var(--faint)" class="mono" text-anchor="end">1</text>
 <rect x="728" y="104" width="204" height="48" rx="8" fill="var(--page)" stroke="var(--line)"/><g font-size="12" fill="var(--ink)"><text x="738" y="125">Fix flaky worktree</text><text x="738" y="141">test</text></g>
-<rect x="948" y="68" width="220" height="492" rx="8" fill="var(--surface)"/><text x="960" y="92" font-size="11" fill="var(--muted)" class="mono">Done</text><text x="1156" y="92" font-size="11" fill="var(--faint)" class="mono" text-anchor="end">2</text>
+<rect x="948" y="68" width="220" height="462" rx="8" fill="var(--surface)"/><text x="960" y="92" font-size="11" fill="var(--muted)" class="mono">Done</text><text x="1156" y="92" font-size="11" fill="var(--faint)" class="mono" text-anchor="end">2</text>
 <rect x="956" y="104" width="204" height="48" rx="8" fill="var(--page)" stroke="var(--line)"/><g font-size="12" fill="var(--ink)"><text x="966" y="125">Docs: plugin API</text><text x="966" y="141">examples</text></g>
 <rect x="956" y="160" width="204" height="32" rx="8" fill="var(--page)" stroke="var(--line)"/><text x="966" y="181" font-size="12" fill="var(--ink)">New plugin</text>
+</g>
 
 <!-- the shelf above the foot: one row per plugin door, and Manage plugins… last -->
 <rect x="12" y="516" width="216" height="124" rx="8" fill="var(--surface)" stroke="var(--line)"/>

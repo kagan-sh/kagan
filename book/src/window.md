@@ -2,7 +2,7 @@
 
 The window is the night sky: the **thread list** at the left, one lifted **page** for the work, and the **panels** on the sky at the page's right while they are open.
 
-Cmd+B hides the list, and the page fills the window. Cmd+Alt+B opens or closes the panels, and the Panels door does the same. On a narrow window the panels draw over the page instead of squeezing it.
+Cmd+B hides the list, and the page fills the window. Cmd+Alt+B opens or closes the panels, and the Panels door does the same; Escape closes them while the keyboard is in them. On a narrow window the panels draw over the page instead of squeezing it.
 
 ## Use the window
 
@@ -92,7 +92,7 @@ The tab row holds **Changes** and **Details** for the shown thread, **Questions*
 
 The row draws whole tabs only. When a tab does not fit, **More panels** (**+N**) lists every tab in the row's order and one **Open a panel…** row for the Browser, a terminal, and the plugin panels that are not open. While the panels are drawn the door at the row's end, on the row's own line and 12 points inside the column, closes them; while they are closed the same door is the page header's last control.
 
-A question that only you can answer opens the panels. On a thread's page they cover its work; on any other page they draw beside it, so the page keeps its width. A question in the panels draws no card: the drawer shows its thread, the question, and its options. When that thread's chat is on screen, the question card is drawn in the chat instead, and **Questions** says **Waiting in the chat below**.
+A question that only you can answer opens the panels. On a thread's page they cover its work; on any other page they draw beside it when the window is wide enough, and cover it when it is not. A question in the panels draws no card: the panels show its thread, the question, and its options. When that thread's chat is on screen, the question card is drawn in the chat instead, and **Questions** says **Waiting in the chat below**.
 
 ### Changes
 
@@ -136,7 +136,7 @@ Extra terminals do not change the thread's marks. Archive and Quit end them. The
 
 The page is the selected thread's chat or terminal: scrollback, mouse, copy, and paste in a terminal, and a transcript with a prompt box in a chat.
 
-A chat's transcript carries a timeline on its right edge: one mark for each of your messages, and a bar where the message in view sits. Move along the line for a card of the messages there, or click to pin it beside the pointed mark. The card lists the messages oldest first, each with its time and first line, and **Filter messages** searches them. Enter jumps to that message, and Escape closes the card. The line is one Tab stop named **Messages in this thread**, and Opt+Up and Opt+Down step between your prompts without opening it.
+A chat's transcript carries a timeline on its right edge: one mark for each of your messages, and a bar where the message in view sits. Move along the line for the card of your messages, placed where you point, or click to pin it beside the pointed mark. The card lists the messages oldest first, each with its time and first line, and **Filter messages** searches them. Enter jumps to that message, and Escape closes the card. The line is one Tab stop named **Messages in this thread**, and Opt+Up and Opt+Down step between your prompts without opening it.
 
 When the program ends, the line under it says why, in full, and shows **Start again**. Start again picks up a Claude Code or Codex conversation where you left it, when kagan can find it.
 
