@@ -111,6 +111,14 @@ impl Kagan {
         matches!(self.screen.current(), super::screen::Center::Archived(_))
     }
 
+    // The archived set the page lists, borrowed: a frame draws it without a copy.
+    fn archived_listed(&self) -> Option<&[Thread]> {
+        match self.screen.current() {
+            super::screen::Center::Archived(List::Listed(threads)) => Some(threads),
+            _ => None,
+        }
+    }
+
     fn delete_archived(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         self.run_then(
             Op::Thread(ThreadOp::DeleteArchived),
@@ -126,15 +134,18 @@ impl Kagan {
     }
 
     // The page's ring in the order the keyboard walks it: Close, the note's Delete, the search, then
-    // the rows the search leaves. The rows are the handles the last frame drew, so no step lands on
-    // a control that is not on screen.
+    // the rows. A control the frame does not draw is not a step: while the delete frees space the
+    // search and the note go, and an empty list draws neither.
     fn ring(&self, cx: &App) -> Vec<FocusHandle> {
         let mut ring = vec![self.archive_close_focus.clone()];
-        if self.archive_rows.is_empty() {
-            return ring;
+        let listed = self.archived_listed();
+        let empty = listed.is_some_and(<[Thread]>::is_empty);
+        if !Workspace::global(cx).read(cx).freeing_space() && !empty {
+            if listed.is_some_and(|threads| !threads.is_empty()) {
+                ring.push(self.archive_delete_focus.clone());
+            }
+            ring.push(self.archive_query.focus_handle(cx));
         }
-        ring.push(self.archive_delete_focus.clone());
-        ring.push(self.archive_query.focus_handle(cx));
         ring.extend(self.archive_rows.iter().cloned());
         ring
     }
@@ -191,16 +202,13 @@ pub(super) fn list(
     cx: &mut Context<Kagan>,
 ) -> impl IntoElement {
     let query = kagan.archive_query.read(cx).value().trim().to_lowercase();
-    let listed = match kagan.screen.current() {
-        super::screen::Center::Archived(List::Listed(threads)) => Some(threads.clone()),
-        _ => None,
+    let (listed_now, empty) = match kagan.archived_listed() {
+        Some(threads) => (true, threads.is_empty()),
+        None => (false, false),
     };
-    let count = listed.as_ref().map_or(0, Vec::len);
-    let listed = listed.as_deref();
-    let empty = listed.is_some_and(<[Thread]>::is_empty);
     let freeing = Workspace::global(cx).read(cx).freeing_space();
     let close = kagan.archive_close_focus.clone();
-    let opened = listed.is_some() && std::mem::take(&mut kagan.archive_focus);
+    let opened = listed_now && std::mem::take(&mut kagan.archive_focus);
     if opened {
         let target = if empty {
             close.clone()
@@ -209,7 +217,7 @@ pub(super) fn list(
         };
         window.focus(&target, cx);
     }
-    if listed.is_some() {
+    if listed_now {
         // A search or a row that held the keyboard was just removed; the page's one control left
         // is Close. `window.focused` can still name the removed handle, so the count decides.
         if empty && !kagan.archive_was_empty && !opened {
@@ -217,7 +225,10 @@ pub(super) fn list(
         }
         kagan.archive_was_empty = empty;
     }
-    let body = archived_body(kagan, &query, listed, window, cx);
+    let listed = kagan.archived_listed();
+    let count = listed.map_or(0, <[Thread]>::len);
+    let (body, rows) = archived_body(kagan, &query, listed, window, cx);
+    kagan.archive_rows = rows;
     let header = PageHeader::new("archived-title", "Archived")
         .subtitle(archived_count(count))
         .close(PageClose::action("archived-close", close, CloseArchived).context("ArchivedClose"));
@@ -321,42 +332,47 @@ fn top_fade(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-// What the list column shows: nothing while loading, the two empty states, or the rows.
+// What the list column shows: nothing while loading, the two empty states, or the rows. The row
+// handles come back with the body, so the caller stores them after its borrow of the set ends.
 fn archived_body(
-    kagan: &mut Kagan,
+    kagan: &Kagan,
     query: &str,
     listed: Option<&[Thread]>,
     window: &mut Window,
     cx: &mut Context<Kagan>,
-) -> AnyElement {
+) -> (AnyElement, Vec<FocusHandle>) {
     let Some(threads) = listed else {
-        return div().into_any_element();
+        return (div().into_any_element(), Vec::new());
     };
     let matched: Vec<&Thread> = threads
         .iter()
         .filter(|thread| query.is_empty() || thread.title.to_lowercase().contains(query))
         .collect();
     if threads.is_empty() {
-        kagan.archive_rows.clear();
-        return Empty::new(
-            "archived-empty",
-            "No archived threads.",
-            "Archive a thread from its menu; Restore brings it back.",
-            gpui_kit::assets::IconName::Archive,
-        )
-        .page()
-        .into_any_element();
+        return (
+            Empty::new(
+                "archived-empty",
+                "No archived threads.",
+                "Archive a thread from its menu; Restore brings it back.",
+                gpui_kit::assets::IconName::Archive,
+            )
+            .page()
+            .into_any_element(),
+            Vec::new(),
+        );
     }
     if matched.is_empty() {
-        kagan.archive_rows.clear();
-        return Empty::new(
-            "archived-empty",
-            "No archived threads match.",
-            "Clear the search to see them all.",
-            gpui_kit::assets::IconName::Search,
-        )
-        .page()
-        .into_any_element();
+        return (
+            Empty::new(
+                "archived-empty",
+                "No archived threads match.",
+                "Clear the search to see them all.",
+                gpui_kit::assets::IconName::Search,
+            )
+            .page()
+            .into_any_element(),
+            Vec::new(),
+        );
     }
     let shown = kagan.shown_thread(cx);
     // The words the sidebar and the header already use for a project, so two projects with one
@@ -388,8 +404,10 @@ fn archived_body(
             .into_any_element()
         })
         .collect();
-    kagan.archive_rows = focuses;
-    v_flex().gap_0p5().children(rows).into_any_element()
+    (
+        v_flex().gap_0p5().children(rows).into_any_element(),
+        focuses,
+    )
 }
 
 fn archived_count(count: usize) -> String {

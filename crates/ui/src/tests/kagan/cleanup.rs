@@ -183,6 +183,44 @@ fn the_archived_page_says_it_is_freeing_space_while_the_file_shrinks(cx: &mut Te
     wait_until(cx, |cx| shows(cx, window, "archived-empty"));
 }
 
+// The ring holds every control the page draws: a query that leaves no row still draws the search
+// and the note's Delete, so Shift+Tab from the search reaches the Delete, not Close.
+#[gpui_kit::test]
+fn a_search_with_no_match_keeps_the_drawn_controls_in_the_ring(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    archive(cx, &id);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archived-search") == Some(true)
+    });
+
+    cx.simulate_input(window, "zzz");
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "archived-empty"));
+    assert_eq!(
+        label(cx, window, "archived-empty"),
+        "No archived threads match."
+    );
+    assert!(
+        shows(cx, window, "archived-delete"),
+        "the note keeps its Delete while the list has threads"
+    );
+
+    press_key(cx, window, "shift-tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("archived-delete"),
+        "Shift+Tab from the search skipped the Delete the page draws"
+    );
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("archived-search"),
+        "Tab did not come back to the search"
+    );
+}
+
 #[gpui_kit::test]
 fn a_narrow_archived_page_keeps_the_note_clear_of_delete(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
