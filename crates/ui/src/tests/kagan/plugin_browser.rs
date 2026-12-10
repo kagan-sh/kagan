@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::tests::kagan::{
     click, open_panel_menu, open_with_plugins_then, present, run_shell, show_panels, shows,
-    wait_until, wait_until_reporting,
+    wait_until_reporting,
 };
 
 const DRIVE: &str = "dev.test.drive";
