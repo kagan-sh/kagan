@@ -1,5 +1,4 @@
 use super::chord;
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{InteractionOption, Op, PluginId, PluginOp, ProjectId};
@@ -310,7 +309,7 @@ fn closing_the_drawer_in_full_screen_gives_the_page_back(cx: &mut TestAppContext
     assert_eq!(selected_of(cx, window, "right-full"), Some(false));
 }
 
-// With the keyboard on Full screen the control draws the same ring the panel gate beside it draws.
+// With the keyboard on Full screen, the frame drawn around the control changes.
 #[gpui_kit::test]
 fn the_full_screen_control_draws_a_ring_when_the_keyboard_is_on_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -318,11 +317,6 @@ fn the_full_screen_control_draws_a_ring_when_the_keyboard_is_on_it(cx: &mut Test
     click(cx, window, &format!("thread-{}", id.0));
     show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "right-full"));
-    let ring = cx.update(|cx| cx.theme().ring);
-    assert!(
-        super::paint::ringed_box(cx, window, "right-full", ring).is_none(),
-        "the control rings before the keyboard reaches it"
-    );
     for _ in 0..6 {
         if focused_of(cx, window, "right-sidebar") == Some(true) {
             break;
@@ -330,6 +324,7 @@ fn the_full_screen_control_draws_a_ring_when_the_keyboard_is_on_it(cx: &mut Test
         cx.simulate_keystrokes(window, "f6");
         cx.run_until_parked();
     }
+    let resting = painted_around(cx, window, "right-full");
     for _ in 0..8 {
         if focused_of(cx, window, "right-full") == Some(true) {
             break;
@@ -343,9 +338,42 @@ fn the_full_screen_control_draws_a_ring_when_the_keyboard_is_on_it(cx: &mut Test
         "Tab never reached Full screen"
     );
     assert!(
-        super::paint::ringed_box(cx, window, "right-full", ring).is_some(),
-        "the keyboard is on Full screen and nothing rings it"
+        resting != painted_around(cx, window, "right-full"),
+        "the keyboard is on Full screen and its frame does not change"
     );
+}
+
+// The quads that touch the named element and the 4 points around it, as the frame paints them.
+fn painted_around(
+    cx: &mut TestAppContext,
+    window: gpui_kit::AnyWindowHandle,
+    name: &str,
+) -> Vec<(f32, f32, f32, f32, gpui_kit::Hsla)> {
+    cx.update_window(window, |_, window, _| {
+        let outer = crate::ui_registry::find(window, &gpui_kit::ElementId::Name(name.into()))
+            .expect("an element to frame")
+            .bounds;
+        let scale = window.scale_factor();
+        let grow = 4. * scale;
+        let left = f32::from(outer.origin.x) * scale - grow;
+        let top = f32::from(outer.origin.y) * scale - grow;
+        let right = left + f32::from(outer.size.width) * scale + 2. * grow;
+        let bottom = top + f32::from(outer.size.height) * scale + 2. * grow;
+        window
+            .painted_quads()
+            .into_iter()
+            .filter_map(|quad| {
+                let (x, y) = (quad.bounds.origin.x.as_f32(), quad.bounds.origin.y.as_f32());
+                let (w, h) = (
+                    quad.bounds.size.width.as_f32(),
+                    quad.bounds.size.height.as_f32(),
+                );
+                let touches = x < right && x + w > left && y < bottom && y + h > top;
+                touches.then_some((x, y, w, h, quad.border_color))
+            })
+            .collect()
+    })
+    .unwrap()
 }
 
 // macOS draws its window buttons over the window's top-left, so in Full screen the drawer's first

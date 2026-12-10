@@ -172,17 +172,13 @@ fn full_button(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> A
         Fill::Column => (IconName::Maximize, "Full screen"),
         Fill::Window => (IconName::Minimize, "Exit full screen"),
     };
-    // The wrapper is the Tab stop and draws the keyboard ring, as the panel gate beside it does.
+    // The Panels door's way: the button tracks the handle, so its own focus ring draws, and its
+    // icon takes the focused ink the header's shared helper gives.
     let focus = tab_stop(window, cx, "right-full-focus");
+    let ink = crate::kagan::header::ink(&focus, window, cx);
     div()
         .id("right-full")
-        .track_focus(&focus)
-        .tab_stop(true)
         .key_context(super::FULL_CONTEXT)
-        .rounded(px(crate::theme::radius(cx)))
-        .border_1()
-        .border_color(gpui_kit::Hsla::transparent_black())
-        .focus_visible(|control| control.border_color(cx.theme().ring))
         .on_action(cx.listener(|this, _: &ToggleFill, _, cx| this.toggle_fill(cx)))
         .ui_observe_as(Facts {
             selected: Some(kagan.right.fill == Fill::Window),
@@ -196,7 +192,8 @@ fn full_button(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> A
                 .icon(icon)
                 .accessibility_label(label)
                 .tooltip(label)
-                .tab_stop(false)
+                .text_color(ink)
+                .track_focus(&focus)
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_fill(cx))),
         )
         .into_any_element()

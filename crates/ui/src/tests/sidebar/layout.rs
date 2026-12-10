@@ -747,7 +747,7 @@ fn a_press_on_the_seam_keeps_the_saved_width(cx: &mut TestAppContext) {
     assert!((width_of(cx, window, "right-sidebar") - 338.).abs() < 1.);
 
     let seam = right_seam(cx, window);
-    drag_seam(cx, window, seam, 0.);
+    drag_seam(cx, window, seam, -40.);
     assert!((width_of(cx, window, "right-sidebar") - 338.).abs() < 1.);
     assert!((saved(cx, "main.right-width").as_f64().unwrap() - 400.).abs() < 1.);
 }
