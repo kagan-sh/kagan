@@ -11,7 +11,7 @@ use gpui_kit::{
 use kg_domain::SkillSource;
 
 use super::list::source_label;
-use super::{Page, Shown};
+use super::{Land, Page, Shown};
 use crate::kagan::controls::{note, reported};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -19,17 +19,20 @@ use crate::ui_registry::Facts;
 use gpui_kit::component::scroll::ScrollableElement as _;
 
 pub(super) fn render(page: &mut Page, window: &mut Window, cx: &mut Context<Page>) -> AnyElement {
-    let land = std::mem::take(&mut page.focus_detail);
+    let land = page.land.take();
     let Some(shown) = page.selected.as_ref() else {
         return div().into_any_element();
     };
     let editable = matches!(shown.skill.source, SkillSource::User | SkillSource::Project);
     let back = crate::kagan::tab_stop(window, cx, "skills-back-focus");
-    // A render cannot move the keyboard; the frame after the detail opens can, and the back link
-    // is its first control.
-    if land {
-        let first = back.clone();
-        window.defer(cx, move |window, cx| window.focus(&first, cx));
+    // A render cannot move the keyboard; the frame after a layer closes can, so the control the
+    // layer hands it to is drawn by then.
+    if let Some(target) = land.map(|land| match land {
+        Land::Back => back.clone(),
+        Land::ConfirmCancel => crate::kagan::tab_stop(window, cx, "skills-confirm-cancel-focus"),
+        Land::Delete => crate::kagan::tab_stop(window, cx, "skills-delete-focus"),
+    }) {
+        window.defer(cx, move |window, cx| window.focus(&target, cx));
     }
     v_flex()
         .overflow_y_scrollbar()
@@ -158,6 +161,7 @@ fn confirm_row(window: &mut Window, cx: &mut Context<Page>) -> AnyElement {
                 .track_focus(&cancel)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.confirming = false;
+                    this.land = Some(Land::Delete);
                     cx.notify();
                 })),
         ))
@@ -223,6 +227,7 @@ fn actions(
                     .track_focus(&delete)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.confirming = true;
+                        this.land = Some(Land::ConfirmCancel);
                         cx.notify();
                     })),
             ));
@@ -309,6 +314,7 @@ fn editor_view(
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.editor = None;
                             this.notice = None;
+                            this.land = Some(Land::Back);
                             cx.notify();
                         })),
                 )),

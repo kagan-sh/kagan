@@ -193,7 +193,7 @@ impl Kagan {
     }
 
     // A row the keyboard reaches can sit below the fold, where the person sees no ring; the list
-    // scrolls it whole into view with the 8-point room Settings and Automations give a stop.
+    // scrolls it whole into view with the 8-point room Settings gives a stop.
     fn reveal_archived_row(&self, window: &Window, cx: &App) {
         let Some(row) = crate::ui_registry::focused_bounds(window, cx) else {
             return;

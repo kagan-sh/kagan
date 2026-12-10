@@ -51,9 +51,20 @@ pub(in crate::kagan) struct Page {
     confirming: bool,
     list_task: Option<Task<()>>,
     detail_task: Option<Task<()>>,
-    // Set when the detail opens; the frame that draws it moves the keyboard to its back link.
-    focus_detail: bool,
+    // A render cannot move the keyboard; it hands the frame after to the control named here.
+    land: Option<Land>,
     _watch: Subscription,
+}
+
+// The control the frame after a render gives the keyboard to, when the one that held it is gone.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Land {
+    // The detail's `Skills` back link.
+    Back,
+    // The question's safe answer, first in its row.
+    ConfirmCancel,
+    // The `Delete` the question opened from, or the one left after it fails.
+    Delete,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -128,7 +139,7 @@ impl Page {
             confirming: false,
             list_task: None,
             detail_task: None,
-            focus_detail: false,
+            land: None,
             expected: String::new(),
             _watch: watch,
         };
@@ -180,7 +191,7 @@ impl Page {
                     Ok(OpResult::Skill { skill, body, files }) => {
                         page.selected = Some(Shown { skill, body, files });
                         page.notice = None;
-                        page.focus_detail = true;
+                        page.land = Some(Land::Back);
                     }
                     Ok(_) => page.notice = Some("The skill did not load.".into()),
                     Err(error) => page.notice = Some(error.to_string()),
@@ -201,6 +212,13 @@ impl Page {
     }
 
     fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The question is the top layer: Escape cancels it and keeps the page it asks about.
+        if self.confirming {
+            self.confirming = false;
+            self.land = Some(Land::Delete);
+            cx.notify();
+            return;
+        }
         // Escape closes the top one: a detail the person opened over the box.
         if self.selected.take().is_some() {
             self.editor = None;
@@ -283,6 +301,8 @@ impl Page {
                     Err(error) => {
                         page.confirming = false;
                         page.notice = Some(error.to_string());
+                        // The question's answers go with it; Delete is the control it came from.
+                        page.land = Some(Land::Delete);
                     }
                 }
                 cx.notify();

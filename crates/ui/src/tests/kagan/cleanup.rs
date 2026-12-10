@@ -160,9 +160,10 @@ fn escape_on_an_archived_row_closes_the_page(cx: &mut TestAppContext) {
         !present(cx, window, "archived-title"),
         "Escape did not close the page"
     );
-    assert!(
-        focused_name(cx, window).is_some(),
-        "the keyboard was left on nothing"
+    assert_eq!(
+        focused_of(cx, window, "archived"),
+        Some(true),
+        "the keyboard did not return to the sidebar's Archived row, the control that opened the page"
     );
 }
 
