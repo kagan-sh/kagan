@@ -1,7 +1,19 @@
+experimental = ["wrapper-scripts"]
+
+# Every test on macOS and Linux runs through scripts/test-seal.sh, so a Mac run
+# sees what a CI runner sees (decision D-escapes).
+[scripts.wrapper.seal]
+command = { command-line = "scripts/test-seal.sh", relative-to = "workspace-root" }
+
 # ClosePseudoConsole on Windows before build 26100 can block forever.
 # Stop a stuck test after two minutes instead of the CI job cap.
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 2 }
+
+[[profile.default.scripts]]
+platform = 'cfg(unix)'
+filter = 'all()'
+run-wrapper = 'seal'
 
 [profile.ci]
 fail-fast = false
