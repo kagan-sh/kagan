@@ -190,6 +190,10 @@ impl Kagan {
             body,
             editing: prompt.map(|prompt| prompt.id),
         });
+        // The list hides behind the draft, so a search still narrows the titles the duplicate
+        // rule reads: clear it and ask for every stored prompt again.
+        list.query
+            .update(cx, |state, cx| state.set_value("", window, cx));
         let handle = list
             .draft
             .as_ref()
@@ -197,6 +201,7 @@ impl Kagan {
         if let Some(handle) = handle {
             window.focus(&handle, cx);
         }
+        self.search_saved("", window, cx);
         cx.notify();
     }
 

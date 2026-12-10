@@ -785,6 +785,35 @@ fn a_page_key_moves_the_shortcut_sheet_a_page_and_scrolls_it(cx: &mut TestAppCon
     assert_eq!(selected(cx), None);
 }
 
+// C28: a page counts the rows it crosses, so the greyed rows still count one each and a page of
+// the rows the card shows stops on the first row it does not show.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_page_key_counts_the_greyed_rows_it_crosses(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    cx.run_until_parked();
+    let state = cx
+        .update(|cx| commands_state(kagan.read(cx)))
+        .expect("the command list is open");
+    let selected = |cx: &mut TestAppContext| {
+        cx.update(|cx| state.read(cx).selected_index().map(|index| index.row))
+    };
+    assert_eq!(disabled_of(cx, window, "command-CancelTurn"), Some(true));
+    assert_eq!(disabled_of(cx, window, "command-SendChat"), Some(true));
+    assert_eq!(selected(cx), Some(0), "the list opens on its first row");
+    // Thirteen rows fit the card, and the greyed pair spends a row each, so the page lands on
+    // Thread 4 (the first row the card did not show) and not on Thread 6.
+    press_key(cx, window, "pagedown");
+    cx.run_until_parked();
+    assert_eq!(selected(cx), Some(13), "the page passed Thread 4");
+    press_key(cx, window, "pageup");
+    cx.run_until_parked();
+    assert_eq!(selected(cx), Some(0), "PageUp pages back to the first row");
+}
+
 // Escape closes the sheet from outside its card too: F6 moves the keyboard to another section
 // while the sheet stays drawn, and the close key must not depend on the card holding the keyboard.
 #[cfg(unix)]

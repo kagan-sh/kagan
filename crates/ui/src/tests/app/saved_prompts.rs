@@ -296,6 +296,44 @@ fn a_title_the_list_already_shows_keeps_save_off(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "saved-prompt-needs"));
 }
 
+// The search hides rows, but a draft still reads every stored title: the query goes when the
+// draft opens, so a title the list was filtered out of keeps Save off.
+#[gpui_kit::test]
+fn a_title_a_search_hides_keeps_save_off(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let notes = add(cx, "Notes", "remember this");
+    add(cx, "Prompt 1", "first body");
+    dispatch(cx, Op::Window(WindowOp::SavedPrompts));
+    cx.run_until_parked();
+    query(cx, window, &kagan, "Prompt 1");
+    assert!(
+        !shows(cx, window, &format!("saved-prompt-{}", notes.id.0)),
+        "the search did not hide Notes"
+    );
+    click(cx, window, "saved-prompt-new");
+    cx.run_until_parked();
+    click(cx, window, "saved-prompt-title");
+    cx.simulate_input(window, "Notes");
+    click(cx, window, "saved-prompt-body");
+    cx.simulate_input(window, "duplicate body");
+    cx.run_until_parked();
+    assert_eq!(disabled_of(cx, window, "saved-prompt-save"), Some(true));
+    assert_eq!(
+        label(cx, window, "saved-prompt-needs"),
+        "A saved prompt with this title already exists."
+    );
+    assert!(
+        !shows(cx, window, "saved-prompt-notice"),
+        "the store's own message was shown"
+    );
+    cx.simulate_keystrokes(window, &chord("SendChat"));
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "saved-prompt-title"),
+        "a title the search hid saved"
+    );
+}
+
 // A page is the rows the card shows: nine of these two-line rows fit its cap, so a page moves nine
 // and leaves the tenth row as the first one the person had not seen.
 #[gpui_kit::test]

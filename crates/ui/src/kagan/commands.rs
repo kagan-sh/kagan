@@ -541,6 +541,9 @@ fn page(
     } else {
         (&SelectUp, &SelectDown)
     };
+    // A step counts the rows it crosses, not the row it lands on: the kit skips a greyed row, so
+    // a dispatch can pass one and a page of steps would pass the first row the card never showed.
+    let mut crossed = 0;
     for _ in 0..count {
         let before = rows.read(cx).selected_index();
         field.dispatch_action(step, window, cx);
@@ -548,10 +551,25 @@ fn page(
         if after == before {
             return;
         }
-        if let Some(before) = before
-            && after.is_some_and(|after| wrapped(after, before, down))
-        {
-            field.dispatch_action(back, window, cx);
+        let Some(after) = after else {
+            return;
+        };
+        match before {
+            // The step that picks up the first row is one row of the page.
+            None => crossed += 1,
+            Some(before) => {
+                if wrapped(after, before, down) {
+                    field.dispatch_action(back, window, cx);
+                    return;
+                }
+                crossed += if after.section == before.section {
+                    after.row.abs_diff(before.row)
+                } else {
+                    1
+                };
+            }
+        }
+        if crossed >= count {
             return;
         }
     }
