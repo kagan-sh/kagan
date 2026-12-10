@@ -431,6 +431,10 @@ fn note(cx: &App, id: &'static str, text: &'static str) -> AnyElement {
         .into_any_element()
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one archived row is its line, its action and its removal note, one unit a reader follows top to bottom"
+)]
 fn retired_row(
     thread: &Thread,
     project: String,

@@ -510,7 +510,7 @@ impl Page {
             .as_ref()
             .filter(|open| open.runs)
             .and_then(|open| open.automation.as_ref())
-            .map(|automation| {
+            .map_or_default(|automation| {
                 automation
                     .runs
                     .iter()
@@ -518,15 +518,14 @@ impl Page {
                     .take(10)
                     .map(|run| run.thread_id.clone())
                     .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+            });
         self.runs_opens = opened
             .into_iter()
             .map(|thread| {
                 crate::kagan::tab_stop(
                     window,
                     cx,
-                    gpui_kit::ElementId::Name(format!("automation-open-focus-{}", thread).into()),
+                    gpui_kit::ElementId::Name(format!("automation-open-focus-{thread}").into()),
                 )
             })
             .collect();

@@ -216,15 +216,15 @@ impl Kagan {
         let field = list.query.read(cx).focus_handle(cx);
         window.focus(&field, cx);
         // The search the draft hid comes back, so the list is where the person left it.
-        if let Some(before) = list.query_before.take() {
-            self.commands
-                .as_mut()
-                .expect("the list is open")
-                .query
-                .update(cx, |state, cx| state.set_value(&before, window, cx));
-            self.search_saved(&before, window, cx);
+        let before = list.query_before.take();
+        if let Some(before) = &before {
+            list.query
+                .update(cx, |state, cx| state.set_value(before, window, cx));
         }
         cx.notify();
+        if let Some(before) = before {
+            self.search_saved(&before, window, cx);
+        }
     }
 
     pub(super) fn save_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -462,7 +462,7 @@ pub(super) fn view(
     let new_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-new-focus");
     let menu_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-menu-focus");
     let selected = list.state.read(cx).selected_index().map(|index| index.row);
-    let query = list.query.read(cx).value().to_owned();
+    let query = list.query.read(cx).value().clone();
     let (command, page) = prompt_list(list, &query, this, selected, &new_focus, &menu_focus);
     Content::List(Box::new(command), page)
 }

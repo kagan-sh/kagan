@@ -84,7 +84,7 @@ pub(crate) enum Edge {
 
 /// The 16-point fade a cut edge takes, into the card's own fill. The caller positions it.
 pub(crate) fn fade(edge: Edge, cx: &App) -> gpui_kit::Div {
-    fade_on(edge, cx.theme().popover.clone(), cx)
+    fade_on(edge, cx.theme().popover, cx)
 }
 
 /// The same fade into a surface of the caller's own, such as a page's background.
