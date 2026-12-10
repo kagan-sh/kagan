@@ -28,6 +28,16 @@ decisions_text = decisions_path.read_text(encoding="utf-8")
 entry_re = re.compile(r"^\*\*(\d+)\.(?:\*\*| )", re.MULTILINE)
 entries = [int(m.group(1)) for m in entry_re.finditer(decisions_text)]
 
+# A head that is not a number is a placeholder: the merge that landed the entry never gave it
+# one. This tag was in the file before the check looked for them.
+UNNUMBERED = {"D-combine22b-r2"}
+head_re = re.compile(r"^\*\*([^*\n]+?)\.(?:\*\*| )", re.MULTILINE)
+for match in head_re.finditer(decisions_text):
+    tag = match.group(1)
+    if not tag.isdigit() and tag not in UNNUMBERED:
+        line = decisions_text[: match.start()].count("\n") + 1
+        fail(decisions_path, line, f"entry head {tag!r} is not a number")
+
 if len(entries) != len(set(entries)):
     dupes = sorted({n for n in entries if entries.count(n) > 1})
     fail(decisions_path, 1, f"repeated numbers: {dupes}")

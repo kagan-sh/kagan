@@ -408,4 +408,15 @@ fi
 grep -q '0 findings' "$LOG.out" || fail "clean summary: $(cat "$LOG.out")"
 python3 -I "$root/scripts/wincheck.py" --selftest > "$LOG.out" 2>&1 || fail "wincheck selftest: $(cat "$LOG.out")"
 
+decisions=$tmp/decisions
+mkdir -p "$decisions/scripts" "$decisions/docs"
+cp "$root/scripts/decisions-check.sh" "$decisions/scripts/decisions-check.sh"
+printf '%s\n' '**1. One.** The first.' '' '**2. Two.** The second.' > "$decisions/docs/decisions.md"
+sh "$decisions/scripts/decisions-check.sh" > /dev/null || fail "a numbered file was refused"
+printf '%s\n' '' '**D-test.** A merge forgot this entry its number.' >> "$decisions/docs/decisions.md"
+if sh "$decisions/scripts/decisions-check.sh" > /dev/null 2> "$LOG.err"; then
+  fail "an unnumbered entry head passed decisions-check"
+fi
+grep -q "entry head 'D-test' is not a number" "$LOG.err" || fail "missing decisions message: $(cat "$LOG.err")"
+
 echo "pre-push hook ok"
