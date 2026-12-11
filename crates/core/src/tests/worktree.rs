@@ -655,6 +655,31 @@ async fn a_forgotten_folder_with_a_file_is_kept_and_named(cx: &mut TestAppContex
     );
 }
 
+// A `.git` directory is a repository of its own, not git's pointer file, so a forgotten folder
+// that holds one is kept with it.
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_forgotten_folder_with_a_git_directory_is_kept(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (_thread, environment_id) = refused_worktree(&fixture, cx).await;
+    let folder = environment_of(&environment_id, cx).await.path;
+    forget_worktree(&fixture);
+    std::fs::remove_file(folder.join("kept-marker")).unwrap();
+    std::fs::remove_file(folder.join(".git")).unwrap();
+    std::fs::create_dir(folder.join(".git")).unwrap();
+    std::fs::write(folder.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+
+    op(
+        Op::Environment(EnvironmentOp::Remove {
+            id: environment_id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert!(folder.join(".git/HEAD").exists(), "{}", folder.display());
+}
+
 #[cfg(unix)]
 async fn refused_worktree(fixture: &Fixture, cx: &mut TestAppContext) -> (ThreadId, EnvironmentId) {
     let repo = repo_dir(fixture);

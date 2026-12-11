@@ -333,9 +333,11 @@ fn forgotten(project: &Path, folder: &Path, notices: &mut Vec<String>) -> Result
 
 fn is_tool_leftover(entry: &std::fs::DirEntry) -> bool {
     let name = entry.file_name();
-    name == ".git"
-        || (name.to_string_lossy().starts_with('.')
-            && entry.file_type().is_ok_and(|kind| kind.is_dir()))
+    let kind = entry.file_type();
+    if name == ".git" {
+        return kind.as_ref().is_ok_and(std::fs::FileType::is_file);
+    }
+    name.to_string_lossy().starts_with('.') && kind.as_ref().is_ok_and(std::fs::FileType::is_dir)
 }
 
 async fn tell_removal(
