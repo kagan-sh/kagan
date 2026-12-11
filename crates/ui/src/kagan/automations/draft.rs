@@ -57,6 +57,9 @@ pub(super) struct Draft {
     /// Whether the draft has named a program yet, so the first installed one is offered once.
     program_seeded: bool,
     kind_focus: FocusHandle,
+    hour_focus: FocusHandle,
+    minute_focus: FocusHandle,
+    minutes_focus: FocusHandle,
     program_focus: FocusHandle,
     program_pick_focus: FocusHandle,
     folder_focus: FocusHandle,
@@ -209,6 +212,9 @@ impl Draft {
             custom: false,
             program_seeded,
             kind_focus: cx.focus_handle(),
+            hour_focus: cx.focus_handle(),
+            minute_focus: cx.focus_handle(),
+            minutes_focus: cx.focus_handle(),
             program_focus: cx.focus_handle(),
             program_pick_focus: cx.focus_handle(),
             folder_focus: cx.focus_handle(),
@@ -342,6 +348,45 @@ impl Draft {
     /// One bracket's own Tab stop, so the keyboard reaches it and the page knows it did.
     pub(super) fn kind_focus(&self) -> FocusHandle {
         self.kind_focus.clone()
+    }
+
+    pub(super) fn hour_focus(&self) -> FocusHandle {
+        self.hour_focus.clone()
+    }
+
+    pub(super) fn minute_focus(&self) -> FocusHandle {
+        self.minute_focus.clone()
+    }
+
+    pub(super) fn minutes_focus(&self) -> FocusHandle {
+        self.minutes_focus.clone()
+    }
+
+    /// The clock the time holds, or `None` while a new draft has not picked one yet.
+    pub(super) fn clock(&self, cx: &gpui_kit::App) -> Option<Clock> {
+        self.value_text(cx).parse().ok()
+    }
+
+    /// The minutes the time holds, or `None` while a new draft has not picked a span yet.
+    pub(super) fn minutes(&self, cx: &gpui_kit::App) -> Option<u16> {
+        self.value_text(cx).parse().ok()
+    }
+
+    pub(super) fn set_clock(&mut self, clock: Clock, window: &mut Window, cx: &mut Context<Page>) {
+        self.value.update(cx, |state, cx| {
+            state.set_value(clock.to_string(), window, cx);
+        });
+    }
+
+    pub(super) fn set_minutes(
+        &mut self,
+        minutes: u16,
+        window: &mut Window,
+        cx: &mut Context<Page>,
+    ) {
+        self.value.update(cx, |state, cx| {
+            state.set_value(minutes.to_string(), window, cx);
+        });
     }
 
     pub(super) fn program_focus(&self) -> FocusHandle {

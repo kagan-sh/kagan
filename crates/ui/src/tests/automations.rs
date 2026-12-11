@@ -139,6 +139,21 @@ fn redraw(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) {
     cx.run_until_parked();
 }
 
+// Picks a daily time the way a person does: the hour menu, then the minute menu. A new automation
+// starts on Every day at a time, so the repeat is only chosen when the time is not daily already.
+fn pick_clock(
+    cx: &mut TestAppContext,
+    window: gpui_kit::AnyWindowHandle,
+    hour: &str,
+    minute: &str,
+) {
+    click(cx, window, "automation-hour");
+    click(cx, window, &format!("automation-hour-{hour}"));
+    click(cx, window, "automation-minute");
+    click(cx, window, &format!("automation-minute-{minute}"));
+    cx.run_until_parked();
+}
+
 fn type_into(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle, id: &str, text: &str) {
     click(cx, window, id);
     cx.simulate_input(window, text);
@@ -207,14 +222,14 @@ fn one_automation_opens_its_sentence_and_saves_from_it(cx: &mut TestAppContext) 
     cx.run_until_parked();
     open_page(cx, None);
     click(cx, window, "automation-new");
-    assert!(present(cx, window, "automation-when"), "the sentence opens");
+    assert!(present(cx, window, "automation-hour"), "the time opens");
     type_into(cx, window, "automation-name", "Morning");
     assert_eq!(
-        value_of(cx, window, "automation-when").as_deref(),
-        Some(""),
-        "the new sentence waits for its time"
+        value_of(cx, window, "automation-summary").as_deref(),
+        Some("Pick a time · sh · Kagan project"),
+        "the new automation waits for its time"
     );
-    type_into(cx, window, "automation-when", "09:00");
+    pick_clock(cx, window, "09", "00");
     type_into(cx, window, "automation-text", "ping");
     assert_eq!(
         value_of(cx, window, "automation-program").as_deref(),
@@ -267,7 +282,7 @@ fn an_empty_sentence_says_what_it_is_missing_and_hides_save(cx: &mut TestAppCont
     type_into(cx, window, "automation-name", "Morning");
     let missing = value_of(cx, window, "automation-missing").unwrap_or_default();
     assert!(missing.contains("Pick a time."), "{missing}");
-    type_into(cx, window, "automation-when", "09:00");
+    pick_clock(cx, window, "09", "00");
     let missing = value_of(cx, window, "automation-missing").unwrap_or_default();
     assert!(missing.contains("Say what to send."), "{missing}");
     assert!(!present(cx, window, "automation-save"));
@@ -485,9 +500,9 @@ fn an_edit_that_leaves_the_time_alone_keeps_a_one_time_instant(cx: &mut TestAppC
     open_page(cx, None);
     click(cx, window, &format!("automation-{}", before.id));
     assert_eq!(
-        value_of(cx, window, "automation-when").as_deref(),
-        Some("40"),
-        "the sentence shows how long is left"
+        value_of(cx, window, "automation-minutes").as_deref(),
+        Some("40 minutes"),
+        "the time shows how long is left"
     );
     replace_into(cx, window, "automation-name", "One shot, renamed");
     click(cx, window, "automation-save");
@@ -666,7 +681,7 @@ fn the_project_bracket_names_each_folder_when_projects_share_a_name(cx: &mut Tes
         Some("proj · b")
     );
     type_into(cx, window, "automation-name", "Same name");
-    type_into(cx, window, "automation-when", "09:00");
+    pick_clock(cx, window, "09", "00");
     type_into(cx, window, "automation-text", "ping");
     cx.update(|cx| {
         Workspace::dispatch(
@@ -704,7 +719,7 @@ fn tabbing_through_the_sentence_keeps_each_bracket_in_view(cx: &mut TestAppConte
     let fields = [
         "automation-name",
         "automation-when-kind",
-        "automation-when",
+        "automation-hour",
         "automation-program",
         "automation-folder",
         "automation-project",
@@ -732,7 +747,7 @@ fn tabbing_through_the_sentence_keeps_each_bracket_in_view(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
-fn a_time_the_bracket_cannot_read_keeps_save_away(cx: &mut TestAppContext) {
+fn a_time_not_picked_yet_keeps_save_away(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
     cx.update(|cx| {
@@ -748,7 +763,6 @@ fn a_time_the_bracket_cannot_read_keeps_save_away(cx: &mut TestAppContext) {
     cx.run_until_parked();
     open_page(cx, Some(ProjectId("prj_kagan".into())));
     type_into(cx, window, "automation-name", "Morning");
-    replace_into(cx, window, "automation-when", "99:99");
     type_into(cx, window, "automation-text", "ping");
     assert!(
         !present(cx, window, "automation-save"),
@@ -930,7 +944,7 @@ fn an_unfinished_sentence_whispers_and_an_op_failure_is_the_only_red_line(cx: &m
         !present(cx, window, "automation-note"),
         "no op has failed, so no red line is drawn"
     );
-    type_into(cx, window, "automation-when", "09:00");
+    pick_clock(cx, window, "09", "00");
     type_into(cx, window, "automation-text", "ping");
     // A name over the cap is something the op refuses, so the page's one red line says so.
     type_into(cx, window, "automation-name", &"n".repeat(121));
@@ -955,7 +969,7 @@ fn the_engraved_text_starts_under_its_label(cx: &mut TestAppContext) {
     let id = rows(cx)[0].id.clone();
     click(cx, window, &format!("automation-{id}"));
     let name = bounds_of(cx, window, "automation-name");
-    let label = bounds_of(cx, window, "automation-block-label");
+    let label = bounds_of(cx, window, "automation-prompt-field-label");
     let editor = bounds_of(cx, window, "automation-text-editor");
     let inset = gpui_kit::component::Size::Small.input_px();
     assert_eq!(
@@ -1065,7 +1079,7 @@ fn a_new_automation_saves_with_no_pointer(cx: &mut TestAppContext) {
     cx.run_until_parked();
     open_page(cx, Some(ProjectId("prj_kagan".into())));
     type_into(cx, window, "automation-name", "Morning");
-    type_into(cx, window, "automation-when", "09:00");
+    pick_clock(cx, window, "09", "00");
     type_into(cx, window, "automation-text", "ping");
     assert!(present(cx, window, "automation-save"));
     let mut reached_save = false;
@@ -1206,8 +1220,8 @@ fn picking_the_current_kind_or_link_keeps_the_value(cx: &mut TestAppContext) {
     click(cx, window, "automation-when-Every N minutes");
     cx.run_until_parked();
     assert_eq!(
-        value_of(cx, window, "automation-when").as_deref(),
-        Some("30"),
+        value_of(cx, window, "automation-minutes").as_deref(),
+        Some("30 minutes"),
         "the selected kind kept its minutes"
     );
     assert!(!present(cx, window, "automation-save"), "nothing changed");
@@ -1413,7 +1427,7 @@ fn the_sentence_controls_share_one_height(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
     open_page(cx, Some(ProjectId("prj_kagan".into())));
-    let value = bounds_of(cx, window, "automation-when");
+    let value = bounds_of(cx, window, "automation-hour");
     let bracket = bounds_of(cx, window, "automation-when-kind");
     assert_eq!(
         value.size.height, bracket.size.height,
@@ -1477,7 +1491,7 @@ fn the_options_field_says_its_own_word_under_itself(cx: &mut TestAppContext) {
     click(cx, window, &format!("automation-{id}"));
     replace_into(cx, window, "automation-options", "not-a-pair");
     cx.run_until_parked();
-    let note = value_of(cx, window, "automation-options-note").unwrap_or_default();
+    let note = value_of(cx, window, "automation-options-field-note").unwrap_or_default();
     assert!(note.contains("id=value"), "{note}");
     let sentence = value_of(cx, window, "automation-missing").unwrap_or_default();
     assert!(
@@ -1766,4 +1780,160 @@ fn the_form_is_a_640_point_column_centred_at_every_width(cx: &mut TestAppContext
             "the form is centred at {width}: {left} left, {right} right"
         );
     }
+}
+
+// The form's keyboard ring, from its name to its commit: When, Agent, Folder, Options, Prompt,
+// then Cancel and Save. Each stop is a control's own tab stop, so the list names what it may be.
+#[gpui_kit::test]
+fn the_form_ring_walks_when_agent_folder_options_prompt_then_the_foot(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| {
+        Workspace::dispatch(
+            add_chat(&ProjectId("prj_kagan".into()), "Morning", Vec::new()),
+            cx,
+        )
+    })
+    .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    click(cx, window, &format!("automation-{id}"));
+    replace_into(cx, window, "automation-name", "Morning, renamed");
+    assert_eq!(
+        focused_of(cx, window, "automation-name"),
+        Some(true),
+        "the walk starts on the name"
+    );
+    let stops: [(&str, &[&str]); 10] = [
+        ("name", &["automation-name"]),
+        ("when", &["automation-when-kind"]),
+        ("minutes", &["automation-minutes"]),
+        ("agent", &["automation-program"]),
+        ("run as", &["automation-link"]),
+        ("folder", &["automation-folder"]),
+        (
+            "options",
+            &["automation-options", "automation-options-input"],
+        ),
+        ("prompt", &["automation-text", "automation-text-editor"]),
+        ("cancel", &["automation-cancel"]),
+        ("save", &["automation-save"]),
+    ];
+    let mut walked: Vec<&str> = Vec::new();
+    for _ in 0..12 {
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+        redraw(cx, window);
+        let reached = stops.iter().find(|(_, ids)| {
+            ids.iter()
+                .any(|id| focused_of(cx, window, id) == Some(true))
+        });
+        if let Some((name, _)) = reached
+            && walked.last() != Some(name)
+        {
+            walked.push(name);
+        }
+    }
+    let ring: Vec<&str> = stops.iter().skip(1).map(|(name, _)| *name).collect();
+    assert_eq!(
+        walked, ring,
+        "Tab walks When, Agent, Folder, Options, Prompt, then Cancel and Save"
+    );
+}
+
+// The time takes no free text: a day is an hour menu and a minute menu, and an interval is a
+// menu of spans. Only a cron expression keeps a text field, because an expression is text.
+#[gpui_kit::test]
+fn the_time_is_picked_from_menus_and_takes_no_free_text(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    open_page(cx, None);
+    click(cx, window, "automation-new");
+    assert!(
+        present(cx, window, "automation-hour") && present(cx, window, "automation-minute"),
+        "a new day picks its hour and minute from menus"
+    );
+    assert!(
+        !present(cx, window, "automation-when-input"),
+        "a day's time has no text field"
+    );
+    pick_clock(cx, window, "09", "05");
+    assert_eq!(
+        value_of(cx, window, "automation-summary").as_deref(),
+        Some("Every day at 09:05 · test-shell · Kagan project"),
+        "the picked time reads in the summary"
+    );
+    click(cx, window, "automation-when-kind");
+    click(cx, window, "automation-when-Every N minutes");
+    cx.run_until_parked();
+    assert!(
+        present(cx, window, "automation-minutes") && !present(cx, window, "automation-when-input"),
+        "an interval picks its span from a menu"
+    );
+}
+
+// The list's controls are drawn at rest: a row's switch and its menu show without a hover.
+#[gpui_kit::test]
+fn a_rows_switch_and_menu_are_drawn_at_rest(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    redraw(cx, window);
+    let id = rows(cx)[0].id.clone();
+    assert_eq!(
+        visible_of(cx, window, &format!("automation-switch-{id}")),
+        Some(true),
+        "the switch is drawn before the pointer reaches the row"
+    );
+    assert_eq!(
+        visible_of(cx, window, &format!("automation-menu-{id}")),
+        Some(true),
+        "the menu is drawn before the pointer reaches the row"
+    );
+}
+
+// The cron reader says a clock every day or every weekday, and keeps any other cron as written.
+#[gpui_kit::test]
+fn the_cron_reader_says_weekday_clocks_and_keeps_other_cron_as_written(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    for (name, expression) in [("Standup", "30 9 * * 1-5"), ("Odd", "0 9 * * 1,3")] {
+        let op = Op::Automation(AutomationOp::Add {
+            name: name.into(),
+            body: "ping".into(),
+            project_id: ProjectId("prj_kagan".into()),
+            program: program().into(),
+            link: Link::Terminal,
+            every: None,
+            daily: None,
+            weekdays: None,
+            cron: Some(expression.into()),
+            in_minutes: None,
+            environment: EnvironmentSpec::ProjectDefault,
+            options: Vec::new(),
+        });
+        cx.update(|cx| Workspace::dispatch(op, cx)).detach();
+        cx.run_until_parked();
+    }
+    open_page(cx, None);
+    let stored = rows(cx);
+    let standup = stored
+        .iter()
+        .find(|row| row.name == "Standup")
+        .expect("a row");
+    let odd = stored.iter().find(|row| row.name == "Odd").expect("a row");
+    assert!(
+        value_of(cx, window, &format!("automation-{}", standup.id))
+            .is_some_and(|said| said.contains("Every weekday at 09:30")),
+        "a weekday clock reads in words"
+    );
+    assert!(
+        value_of(cx, window, &format!("automation-{}", odd.id))
+            .is_some_and(|said| said.contains("Cron 0 9 * * 1,3")),
+        "any other cron stays as written"
+    );
 }
