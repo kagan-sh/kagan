@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gpui_kit::{AppContext, AsyncApp, Entity, WeakEntity};
+use gpui_kit::{App, AppContext, AsyncApp, Entity, WeakEntity};
 use kg_domain::{EventKind, OpError, OpResult, SelectMode, ThreadId, ThreadOp, ThreadStatus};
 use kg_terminal::{Finished, Launch, Terminal, View};
 
@@ -191,12 +191,12 @@ pub(crate) async fn submit(
     cx: &mut AsyncApp,
 ) -> Result<String> {
     let (typed, written) = this
-        .update(cx, |workspace, _| match workspace.shown(id) {
+        .update(cx, |workspace, cx| match workspace.shown(id) {
             Some(Shown::Running(terminal)) => {
                 terminal.submit(text).map_err(|error| refused(&error))
             }
             Some(Shown::Ended(_)) => Err(OpError::Invalid("the program has ended".into())),
-            None => Err(missing("thread", id)),
+            None => Err(no_screen(workspace, id, cx)),
         })
         .map_err(closed)??;
     // A blocking recv would pin a background worker and starve Stop and the DB.
@@ -257,6 +257,12 @@ pub(crate) fn run(
     // Scrolling and selecting move the view, so the window redraws even when nothing else changed.
     let moves_view = matches!(op, ThreadOp::Scroll { .. } | ThreadOp::Select { .. });
     this.update(cx, |workspace, cx| {
+        if number.is_none()
+            && matches!(&op, ThreadOp::Input { .. } | ThreadOp::Paste { .. })
+            && workspace.shown(id).is_none()
+        {
+            return Err(no_screen(workspace, id, cx));
+        }
         if number.is_none()
             && let ThreadOp::Resize { cols, rows, .. } = &op
         {
@@ -374,6 +380,19 @@ fn refused(error: &std::io::Error) -> OpError {
         OpError::Full(error.to_string())
     } else {
         OpError::Invalid(error.to_string())
+    }
+}
+
+/// Why there is no screen to type into: the archive took it, so the person is told to restore the
+/// thread, not shown the id of a thread that is still there.
+fn no_screen(workspace: &Workspace, id: &ThreadId, cx: &App) -> OpError {
+    let archived = workspace
+        .thread(id)
+        .is_some_and(|thread| thread.read(cx).record().archived_at.is_some());
+    if archived {
+        OpError::Invalid("this thread is archived; restore it to type".into())
+    } else {
+        missing("thread", id)
     }
 }
 
