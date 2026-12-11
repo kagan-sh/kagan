@@ -1,16 +1,16 @@
 use super::Kagan;
 use {
     crate::kagan::controls::control,
+    crate::theme::{SpaceStep, space},
     crate::ui_observe::UiObserveExt as _,
     crate::ui_registry::Facts,
     crate::web_page::WebPage,
     gpui_kit::assets::IconName,
-    gpui_kit::component::button::{Button, ButtonVariants as _},
     gpui_kit::component::input::Input,
-    gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex},
+    gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex},
     gpui_kit::{
-        AnyElement, App, Context, ElementId, Entity, Focusable as _, InteractiveElement as _,
-        IntoElement, ParentElement as _, Styled as _, div,
+        AnyElement, App, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
+        ParentElement as _, Styled as _, div, px,
     },
     std::time::Duration,
 };
@@ -33,7 +33,7 @@ impl Kagan {
             .id("browser-chrome")
             .w_full()
             .items_center()
-            .gap_1()
+            .gap(px(space(SpaceStep::Xs, cx)))
             .child(self.browser_nav(cx))
             .child(div().flex_1().min_w_0().child(field))
             .child(self.external_button(cx))
@@ -42,7 +42,10 @@ impl Kagan {
 
     pub(super) fn browser_nav(&self, cx: &mut Context<Self>) -> AnyElement {
         let idle = self.browser.page.is_none();
-        let mut row = h_flex().flex_none().gap_1().items_center();
+        let mut row = h_flex()
+            .flex_none()
+            .gap(px(space(SpaceStep::Xs, cx)))
+            .items_center();
         for (id, icon, label, nav) in [
             ("browser-back", IconName::ChevronLeft, "Back", Nav::Back),
             (
@@ -60,6 +63,16 @@ impl Kagan {
 
     pub(super) fn external_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let off = self.external_url(cx).is_none();
+        let mut button = crate::design::IconButton::new(
+            "browser-external-button",
+            IconName::ExternalLink,
+            "Open in external browser",
+        )
+        .tooltip("Open in external browser")
+        .on_click(cx.listener(|this, _, _, cx| this.open_in_browser(cx)));
+        if off {
+            button = button.disabled("No page to open");
+        }
         control(
             "browser-external",
             Facts {
@@ -67,14 +80,7 @@ impl Kagan {
                 hint: Some("Open in external browser".into()),
                 ..Facts::button("Open in external browser")
             },
-            Button::new("browser-external-button")
-                .ghost()
-                .small()
-                .icon(IconName::ExternalLink)
-                .accessibility_label("Open in external browser")
-                .tooltip("Open in external browser")
-                .disabled(off)
-                .on_click(cx.listener(|this, _, _, cx| this.open_in_browser(cx))),
+            button,
         )
         .into_any_element()
     }
@@ -162,6 +168,12 @@ impl Kagan {
         disabled: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let mut button = crate::design::IconButton::new(format!("button-{id}"), icon, label)
+            .tooltip(label)
+            .on_click(cx.listener(move |this, _, _, cx| this.step(nav, cx)));
+        if disabled {
+            button = button.disabled("No page loaded");
+        }
         control(
             id,
             Facts {
@@ -169,14 +181,7 @@ impl Kagan {
                 hint: Some(label.into()),
                 ..Facts::button(label)
             },
-            Button::new(ElementId::Name(format!("button-{id}").into()))
-                .ghost()
-                .small()
-                .icon(icon)
-                .accessibility_label(label)
-                .tooltip(label)
-                .disabled(disabled)
-                .on_click(cx.listener(move |this, _, _, cx| this.step(nav, cx))),
+            button,
         )
         .into_any_element()
     }

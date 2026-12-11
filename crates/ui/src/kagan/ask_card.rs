@@ -2,8 +2,6 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::Disableable as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
@@ -325,7 +323,6 @@ fn answer_row(
             Kind::Secondary,
             None,
             moves.cancel,
-            cx,
         ))
         .child(action(
             format!("ask-submit-{}", parts.id),
@@ -334,7 +331,6 @@ fn answer_row(
             if ready { Kind::Primary } else { Kind::Quiet },
             reason,
             moves.submit,
-            cx,
         ))
         .into_any_element()
 }
@@ -433,7 +429,7 @@ fn body(
                 .max_h(px(fixed::QUESTION_BODY))
                 .overflow_y_scrollbar()
                 .px(px(space(SpaceStep::Md, cx)))
-                .gap_1()
+                .gap(px(space(SpaceStep::Xs, cx)))
                 .child(question(asked, Place::Dock, cx))
                 .children(rows)
                 .children(extra),
@@ -442,7 +438,7 @@ fn body(
             v_flex()
                 .px(px(space(SpaceStep::Md, cx)))
                 .pb(px(space(SpaceStep::Md, cx)))
-                .gap_1()
+                .gap(px(space(SpaceStep::Xs, cx)))
                 .children(reason.map(|reason| why(asked, reason, cx)))
                 .child(
                     h_flex()
@@ -456,7 +452,6 @@ fn body(
                             Kind::Secondary,
                             None,
                             moves.cancel,
-                            cx,
                         ))
                         .child(div().flex_1())
                         .child(action(
@@ -466,7 +461,6 @@ fn body(
                             Kind::Primary,
                             reason,
                             moves.submit,
-                            cx,
                         )),
                 ),
         )
@@ -806,39 +800,16 @@ fn action(
     kind: Kind,
     reason: Option<&str>,
     on_click: Rc<dyn Fn(&mut App)>,
-    cx: &App,
 ) -> AnyElement {
-    let mut button = Button::new(ElementId::Name(format!("{id}-button").into()))
-        .small()
-        .label(label.to_owned())
-        .track_focus(focus)
-        .disabled(reason.is_some())
-        .on_click(move |_, _, cx| on_click(cx));
-    button = match kind {
-        Kind::Primary => button
-            .primary()
-            .border_1()
-            .border_color(cx.theme().transparent),
-        Kind::Secondary => button.ghost(),
-        Kind::Quiet => button
-            .ghost()
-            .border_1()
-            .border_color(cx.theme().border)
-            .text_color(crate::design::disabled_ink(cx)),
+    let mut button = match kind {
+        Kind::Primary => crate::design::Button::primary(id, label),
+        Kind::Secondary | Kind::Quiet => crate::design::Button::quiet(id, label),
     };
+    button = button.focus(focus).on_click(move |_, _, cx| on_click(cx));
     if let Some(reason) = reason {
-        button = button.tooltip(reason.to_owned());
+        button = button.disabled(reason);
     }
-    super::controls::reported(
-        id,
-        Facts {
-            disabled: reason.is_some(),
-            focus: Some(focus.clone()),
-            ..Facts::button(label.to_owned())
-        },
-        button,
-    )
-    .into_any_element()
+    button.into_any_element()
 }
 
 fn keyboard(

@@ -21,8 +21,6 @@ pub(super) const CONTEXT: &str = "ActivityStrip";
 // What the log keeps and how many rows it shows before it scrolls.
 const KEEP: usize = 100;
 pub(super) const VISIBLE: usize = 8;
-const ROW: f32 = 28.;
-const PLUGIN_ITEM_MAX: f32 = 200.;
 const PLUGIN_ITEMS: usize = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

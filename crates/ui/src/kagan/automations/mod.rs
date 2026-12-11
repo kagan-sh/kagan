@@ -10,9 +10,8 @@ mod store;
 mod when;
 mod words;
 
-use gpui_kit::component::button::Button;
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, FocusHandle, Focusable as _, InteractiveElement as _,
     IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
@@ -476,13 +475,8 @@ impl Page {
                 "A named text, a program, and a time. A due one starts a thread while kagan is open.",
             )
             .actions(almanac::door(
-                "automation-new",
-                "New automation",
-                &self.new_focus,
-                Button::new("button-automation-new")
-                    .small()
-                    .outline()
-                    .label("New automation")
+                crate::design::Button::secondary("automation-new", "New automation")
+                    .focus(&self.new_focus)
                     .on_click(cx.listener(|this, _, window, cx| this.new_one(window, cx))),
                 Page::new_one,
                 cx,

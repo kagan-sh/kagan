@@ -1,12 +1,10 @@
-use crate::theme::TypeScale as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Window, div, px,
@@ -20,10 +18,10 @@ use serde_json::{Value, json};
 use super::controls::control;
 use super::screen::Center;
 use super::{Kagan, Shown};
+use crate::design::geometry::pages;
+use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-
-const MENU_WIDTH: f32 = 360.;
 
 #[derive(Clone)]
 pub(super) struct Draft {
@@ -296,7 +294,7 @@ pub(super) fn fields(
     let fields = asked.fields.as_deref().unwrap_or(&[]);
     let error = draft.error.clone();
     v_flex()
-        .gap_2()
+        .gap_sm(cx)
         .children(fields.iter().map(|field| {
             let control = match field {
                 AskField::String { id, label, .. } | AskField::Number { id, label, .. } => {
@@ -306,7 +304,7 @@ pub(super) fn fields(
                 AskField::Select { .. } => select_field(asked, draft, field, cx),
             };
             v_flex()
-                .gap_1()
+                .gap(px(space(SpaceStep::Xs, cx)))
                 .child(control)
                 .children(draft.errors.get(field.id()).map(|message| {
                     div()
@@ -340,7 +338,7 @@ fn text_field(
     let input = draft.texts.get(id).cloned();
     let scope = format!("ask-field-{}-{}", asked.id.0, id);
     v_flex()
-        .gap_1()
+        .gap(px(space(SpaceStep::Xs, cx)))
         .child(
             div()
                 .type_caption(cx)
@@ -373,7 +371,7 @@ fn flag_field(
     let ask_id = asked.id.clone();
     let scope = format!("ask-field-{}-{}", asked.id.0, id);
     h_flex()
-        .gap_2()
+        .gap_sm(cx)
         .items_center()
         .child(
             div()
@@ -436,17 +434,15 @@ fn select_field(
         .collect();
     let ask_id = asked.id.clone();
     let field_id = id.to_owned();
-    let button = Button::new(ElementId::Name(
-        format!("ask-select-btn-{}-{}", asked.id.0, id).into(),
-    ))
-    .small()
-    .outline()
-    .w_full()
-    .label(shown.clone())
+    let button = crate::design::Button::secondary(
+        format!("ask-select-btn-{}-{}", asked.id.0, id),
+        shown.clone(),
+    )
+    .fill()
     .tooltip(shown.clone())
-    .dropdown_menu(move |menu, _, _| {
+    .menu(move |menu, _, _| {
         options.iter().fold(
-            menu.scrollable(true).max_w(px(MENU_WIDTH)),
+            menu.scrollable(true).max_w(px(pages::ASK_MENU_WIDTH)),
             |menu, (pick, name)| {
                 let selected = *pick == picked;
                 let item = match pick {
@@ -466,7 +462,7 @@ fn select_field(
                                 ..Facts::button(name.clone())
                             })
                             .w_full()
-                            .max_w(px(MENU_WIDTH))
+                            .max_w(px(pages::ASK_MENU_WIDTH))
                             .child(name.clone())
                     })
                     .on_click(move |_, _, cx| {
@@ -484,7 +480,7 @@ fn select_field(
         )
     });
     v_flex()
-        .gap_1()
+        .gap(px(space(SpaceStep::Xs, cx)))
         .child(
             div()
                 .type_caption(cx)

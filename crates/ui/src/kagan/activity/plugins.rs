@@ -1,17 +1,16 @@
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::h_flex;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::{
     AnyElement, App, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use kg_domain::PluginId;
 use kg_plugins::{PluginHost, RunCommand, StatusItem, StatusTone};
 
-use super::PLUGIN_ITEM_MAX;
+use crate::design::geometry::pages;
 use crate::kagan::controls::{self, control};
-use crate::theme::{Tone, TypeScale as _};
+use crate::theme::{SpaceStep, Tone, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -25,11 +24,11 @@ pub(super) fn plugin_item(item: StatusItem, focus: Option<&FocusHandle>, cx: &Ap
     let body = h_flex()
         .min_w_0()
         .items_center()
-        .gap_1()
+        .gap(px(space(SpaceStep::Xs, cx)))
         .child(
             div()
                 .min_w_0()
-                .max_w(px(PLUGIN_ITEM_MAX / 2.))
+                .max_w(px(pages::PLUGIN_ITEM_MAX / 2.))
                 .text_ellipsis()
                 .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
@@ -57,7 +56,7 @@ pub(super) fn plugin_item(item: StatusItem, focus: Option<&FocusHandle>, cx: &Ap
                 selected: None,
             })
             .flex_shrink_1()
-            .max_w(px(PLUGIN_ITEM_MAX))
+            .max_w(px(pages::PLUGIN_ITEM_MAX))
             .min_w_0()
             .items_center()
             .child(body);
@@ -75,27 +74,26 @@ pub(super) fn plugin_item(item: StatusItem, focus: Option<&FocusHandle>, cx: &Ap
         Some(text) => format!("{text} — {command_tip}"),
         None => command_tip,
     };
+    let mut button = crate::design::Button::secondary(format!("{id}-button"), item.title.clone())
+        .content(body)
+        .tooltip(tooltip.clone())
+        .on_click(controls::dispatch(run));
+    if let Some(focus) = focus {
+        button = button.focus(focus);
+    }
     let facts = Facts {
         role: Role::Button,
         name: item.title.clone().into(),
         value: Some(item.text.clone().into()),
         focus: None,
-        hint: Some(SharedString::from(tooltip.clone())),
+        hint: Some(tooltip.into()),
         disabled: false,
         selected: None,
     };
-    let button = Button::new(SharedString::from(format!("{id}-button")))
-        .small()
-        .outline()
-        .max_w(px(PLUGIN_ITEM_MAX))
-        .child(body)
-        .tooltip(tooltip)
-        .on_click(controls::dispatch(run));
-    let button = match focus {
-        Some(focus) => button.track_focus(focus),
-        None => button,
-    };
-    control(ElementId::Name(id.into()), facts, button).into_any_element()
+    div()
+        .max_w(px(pages::PLUGIN_ITEM_MAX))
+        .child(control(ElementId::Name(id.into()), facts, button))
+        .into_any_element()
 }
 
 fn command_title(plugin: &PluginId, command: &str, cx: &App) -> String {

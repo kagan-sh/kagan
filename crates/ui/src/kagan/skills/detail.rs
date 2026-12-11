@@ -1,5 +1,3 @@
-use gpui_kit::component::Disableable as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Textarea;
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
@@ -12,7 +10,8 @@ use kg_domain::SkillSource;
 
 use super::list::source_label;
 use super::{Land, Page, Shown};
-use crate::kagan::controls::{note, reported};
+use crate::design::geometry::pages::SKILL_BODY_MAX_HEIGHT;
+use crate::kagan::controls::note;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -156,36 +155,20 @@ fn confirm_row(window: &mut Window, cx: &mut Context<Page>) -> AnyElement {
             cx.theme().danger,
             cx,
         ))
-        .child(reported(
-            "skills-confirm-cancel",
-            Facts {
-                focus: Some(cancel.clone()),
-                ..Facts::button("Cancel")
-            },
-            Button::new("skills-confirm-cancel-button")
-                .small()
-                .outline()
-                .label("Cancel")
-                .track_focus(&cancel)
+        .child(
+            crate::design::Button::secondary("skills-confirm-cancel", "Cancel")
+                .focus(&cancel)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.confirming = false;
                     this.land = Some(Land::Delete);
                     cx.notify();
                 })),
-        ))
-        .child(reported(
-            "skills-confirm-delete",
-            Facts {
-                focus: Some(delete.clone()),
-                ..Facts::button("Delete skill")
-            },
-            Button::new("skills-confirm-delete-button")
-                .small()
-                .danger()
-                .label("Delete skill")
-                .track_focus(&delete)
+        )
+        .child(
+            crate::design::Button::primary("skills-confirm-delete", "Delete skill")
+                .focus(&delete)
                 .on_click(cx.listener(|this, _, window, cx| this.delete(window, cx))),
-        ))
+        )
         .into_any_element()
 }
 
@@ -209,36 +192,20 @@ fn actions(
         let edit = crate::kagan::tab_stop(window, cx, "skills-edit-focus");
         let delete = crate::kagan::tab_stop(window, cx, "skills-delete-focus");
         row = row
-            .child(reported(
-                "skills-edit",
-                Facts {
-                    focus: Some(edit.clone()),
-                    ..Facts::button("Edit")
-                },
-                Button::new("skills-edit-button")
-                    .small()
-                    .outline()
-                    .label("Edit")
-                    .track_focus(&edit)
+            .child(
+                crate::design::Button::secondary("skills-edit", "Edit")
+                    .focus(&edit)
                     .on_click(cx.listener(|this, _, window, cx| this.start_edit(window, cx))),
-            ))
-            .child(reported(
-                "skills-delete",
-                Facts {
-                    focus: Some(delete.clone()),
-                    ..Facts::button("Delete")
-                },
-                Button::new("skills-delete-button")
-                    .small()
-                    .danger()
-                    .label("Delete")
-                    .track_focus(&delete)
+            )
+            .child(
+                crate::design::Button::secondary("skills-delete", "Delete")
+                    .focus(&delete)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.confirming = true;
                         this.land = Some(Land::ConfirmCancel);
                         cx.notify();
                     })),
-            ));
+            );
     } else {
         let text = match shown.skill.source {
             SkillSource::Bundled => "Built into kagan, so it is read-only here.",
@@ -253,20 +220,15 @@ fn actions(
     }
     let ready = page.project.is_some();
     let fork = crate::kagan::tab_stop(window, cx, "skills-fork-focus");
-    row = row.child(reported(
-        "skills-fork",
-        Facts {
-            focus: Some(fork.clone()),
-            ..Facts::button("Fork")
-        },
-        Button::new("skills-fork-button")
-            .small()
-            .outline()
-            .label("Fork")
-            .disabled(!ready)
-            .track_focus(&fork)
-            .on_click(cx.listener(|this, _, _, cx| this.fork(cx))),
-    ));
+    row = row.child({
+        let mut fork = crate::design::Button::secondary("skills-fork", "Fork")
+            .focus(&fork)
+            .on_click(cx.listener(|this, _, _, cx| this.fork(cx)));
+        if !ready {
+            fork = fork.disabled("Fork needs a project");
+        }
+        fork
+    });
     if !ready {
         row = row.child(note(
             "skills-fork-reason",
@@ -295,37 +257,22 @@ fn editor_view(
         .child(
             h_flex()
                 .gap(gpui_kit::px(space(SpaceStep::Sm, cx)))
-                .child(reported(
-                    "skills-save",
-                    Facts {
-                        focus: Some(save.clone()),
-                        ..Facts::button("Save skill")
-                    },
-                    Button::new("skills-save-button")
-                        .small()
-                        .primary()
-                        .label("Save skill")
-                        .track_focus(&save)
+                .child(
+                    crate::design::Button::primary("skills-save", "Save skill")
+                        .focus(&save)
                         .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
-                ))
-                .child(reported(
-                    "skills-cancel-edit",
-                    Facts {
-                        focus: Some(cancel.clone()),
-                        ..Facts::button("Cancel edit")
-                    },
-                    Button::new("skills-cancel-edit-button")
-                        .small()
-                        .outline()
-                        .label("Cancel")
-                        .track_focus(&cancel)
+                )
+                .child(
+                    crate::design::Button::secondary("skills-cancel-edit", "Cancel")
+                        .accessible_name("Cancel edit")
+                        .focus(&cancel)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.editor = None;
                             this.notice = None;
                             this.land = Some(Land::Back);
                             cx.notify();
                         })),
-                )),
+                ),
         )
 }
 
@@ -375,7 +322,6 @@ fn frontmatter(shown: &Shown, cx: &Context<Page>) -> impl IntoElement {
         )
 }
 
-const BODY_MAX_HEIGHT: f32 = 420.;
 fn body(shown: &Shown, cx: &Context<Page>) -> impl IntoElement {
     div()
         .w_full()
@@ -387,7 +333,7 @@ fn body(shown: &Shown, cx: &Context<Page>) -> impl IntoElement {
             div()
                 .overflow_y_scrollbar()
                 .id("skills-body")
-                .max_h(gpui_kit::px(BODY_MAX_HEIGHT))
+                .max_h(gpui_kit::px(SKILL_BODY_MAX_HEIGHT))
                 .child(TextView::markdown("skills-body-text", shown.body.clone())),
         )
 }

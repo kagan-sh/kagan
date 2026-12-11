@@ -2,15 +2,13 @@ use crate::theme::{SpaceStep, TypeScale as _, space};
 use std::rc::Rc;
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
-    Window, div, px,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_core::{Approval, Workspace};
 use kg_domain::{
@@ -249,18 +247,17 @@ fn answer_buttons(
                 }
             })
             .child({
-                let mut button = Button::new(SharedString::from(
-                    question.element("answer-button", &option.id),
-                ))
-                .small()
-                .tab_stop(false)
-                .accessibility_label(option.label.clone())
-                .child(crate::design::control_label(option.label.clone(), cx));
-                button = match fill {
-                    Fill::Action => button.primary(),
-                    Fill::Quiet => button.ghost(),
+                let button = match fill {
+                    Fill::Action => crate::design::Button::primary(
+                        question.element("answer-button", &option.id),
+                        option.label.clone(),
+                    ),
+                    Fill::Quiet => crate::design::Button::quiet(
+                        question.element("answer-button", &option.id),
+                        option.label.clone(),
+                    ),
                 };
-                button.on_click(move |_, _, cx| on_click(cx))
+                button.skip_tab().on_click(move |_, _, cx| on_click(cx))
             });
         let answer = h_flex()
             .items_center()

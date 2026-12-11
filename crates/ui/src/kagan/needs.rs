@@ -1,4 +1,4 @@
-use crate::theme::TypeScale as _;
+use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use std::collections::BTreeSet;
 
 // What takes the keyboard when the right panels open over the center.
@@ -11,7 +11,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_core::{Approval, Workspace};
 use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId, ThreadId, Timestamp};
@@ -118,7 +118,7 @@ impl Kagan {
             line("needs-held", text, cx.theme().muted_foreground, cx)
         });
         v_flex()
-            .gap_2()
+            .gap_sm(cx)
             .children(note)
             .children(cards)
             .into_any_element()
@@ -145,7 +145,7 @@ impl Kagan {
             .text_color(cx.theme().muted_foreground)
             .child(asked_caption(thread, asked.created_at));
         v_flex()
-            .gap_1()
+            .gap(px(space(SpaceStep::Xs, cx)))
             .child(caption)
             .child(question::card(
                 question::Question::thread(asked),

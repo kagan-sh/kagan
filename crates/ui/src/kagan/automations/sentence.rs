@@ -1,7 +1,6 @@
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, Window, div, px,
@@ -279,14 +278,14 @@ fn program_line(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> An
                 focus: Some(edit.program_pick_focus()),
                 ..Facts::button("Pick an installed program")
             },
-            Button::new("button-automation-program-pick")
-                .small()
-                .ghost()
-                .icon(gpui_kit::assets::IconName::Ellipsis)
-                .track_focus(&edit.program_pick_focus())
-                .tab_stop(true)
-                .tooltip("Pick an installed program")
-                .dropdown_menu(menu),
+            crate::design::IconButton::new(
+                "automation-program-pick-button",
+                gpui_kit::assets::IconName::Ellipsis,
+                "Pick an installed program",
+            )
+            .tooltip("Pick an installed program")
+            .focus(&edit.program_pick_focus())
+            .menu(menu),
         ));
     }
     line.into_any_element()

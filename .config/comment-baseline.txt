@@ -230,7 +230,7 @@ crates/ui/src/kagan/activity/summary.rs 2
 crates/ui/src/kagan/archive_prompt.rs 2
 crates/ui/src/kagan/archived.rs 29
 crates/ui/src/kagan/ask_card.rs 10
-crates/ui/src/kagan/automations/almanac.rs 14
+crates/ui/src/kagan/automations/almanac.rs 13
 crates/ui/src/kagan/automations/draft.rs 6
 crates/ui/src/kagan/automations/keys.rs 10
 crates/ui/src/kagan/automations/list.rs 8
@@ -269,7 +269,7 @@ crates/ui/src/kagan/chat/prototype.rs 18
 crates/ui/src/kagan/chat/queue.rs 5
 crates/ui/src/kagan/chat/work.rs 13
 crates/ui/src/kagan/chat/work/row.rs 25
-crates/ui/src/kagan/commands.rs 34
+crates/ui/src/kagan/commands.rs 33
 crates/ui/src/kagan/commands/saved.rs 16
 crates/ui/src/kagan/commands/search.rs 3
 crates/ui/src/kagan/controls.rs 26

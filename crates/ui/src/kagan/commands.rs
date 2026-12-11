@@ -1,7 +1,6 @@
 use crate::kagan::dispatch;
 use std::rc::Rc;
 
-use crate::theme::TypeScale as _;
 use gpui_kit::base::actions::{Cancel, SelectDown, SelectUp};
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
 use gpui_kit::component::input::{Escape, InputEvent, InputState};
@@ -20,6 +19,8 @@ use kg_plugins::{CommandWhen, RunCommand};
 
 use super::{Kagan, Shown};
 use crate::design;
+use crate::design::geometry::pages;
+use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -48,13 +49,6 @@ actions!(
         SavedPromptEnter,
     ]
 );
-
-const HEIGHT: f32 = 420.;
-
-// The kit's command row adds 6 points above and below its content, so the overlay's rows take
-// their 28 and 44 from these content heights plus that inset.
-pub(super) const ROW_ONE_CONTENT: f32 = design::ROW_ONE_LINE - 12.;
-pub(super) const ROW_TWO_CONTENT: f32 = design::ROW_TWO_LINE - 12.;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mode {
@@ -586,13 +580,14 @@ fn wrapped(after: IndexPath, before: IndexPath, down: bool) -> bool {
     }
 }
 
-// A page is the rows the card shows: its list caps at `HEIGHT` and keeps an 8-point inset, so the
-// page keys move the highlight by one viewport instead of a fixed count that can overrun it.
+// A page is the rows the card shows: its list caps at `COMMAND_HEIGHT` and keeps an 8-point
+// inset, so the page keys move the highlight by one viewport instead of a fixed count that can
+// overrun it.
 pub(super) fn page_rows(heights: impl IntoIterator<Item = f32>) -> usize {
     let mut used = 0.;
     let mut rows = 0;
     for height in heights {
-        if used + height > HEIGHT - 8. {
+        if used + height > pages::COMMAND_HEIGHT - 8. {
             break;
         }
         used += height;
@@ -653,7 +648,7 @@ fn commands(
     let page = page_rows(heights.iter().copied());
     let fade = if 24. * f32::from(u16::try_from(groups.len()).unwrap_or(u16::MAX))
         + heights.iter().sum::<f32>()
-        > HEIGHT
+        > pages::COMMAND_HEIGHT
     {
         design::overlay::Fade::Cut
     } else {
@@ -687,7 +682,7 @@ fn commands(
         command
             .searchable(false)
             .bordered(false)
-            .max_h(px(HEIGHT))
+            .max_h(px(pages::COMMAND_HEIGHT))
             .header(move |_, window, cx| search_row(mode, &query, window, cx))
             .footer(move |_, _, cx| {
                 let muted = cx.theme().muted_foreground;
@@ -699,7 +694,7 @@ fn commands(
                         super::controls::keys_text(footer_key.iter()),
                     ))
                     .items_center()
-                    .gap(px(6.))
+                    .gap(px(pages::COMMAND_FOOTER_GAP))
                     .child(div().type_caption(cx).text_color(muted).child("This list"))
                     .children(keys.map(Kbd::new))
                     .into_any_element();
@@ -786,13 +781,13 @@ pub(super) fn key_item(
                     ..Facts::button(label.clone())
                 })
                 .w_full()
-                .gap_2()
+                .gap_sm(cx)
                 .justify_between()
                 .line_height(relative(1.2))
                 .h(px(if off.is_some() {
-                    ROW_TWO_CONTENT
+                    pages::COMMAND_ROW_TWO_CONTENT
                 } else {
-                    ROW_ONE_CONTENT
+                    pages::COMMAND_ROW_ONE_CONTENT
                 }))
                 .child(
                     v_flex()
@@ -809,7 +804,7 @@ pub(super) fn key_item(
                 )
                 .child(
                     h_flex()
-                        .gap_1()
+                        .gap(px(space(SpaceStep::Xs, cx)))
                         .flex_shrink_0()
                         .children(keys.iter().cloned().map(key_cap)),
                 )

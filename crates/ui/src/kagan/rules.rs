@@ -1,8 +1,5 @@
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
@@ -12,7 +9,7 @@ use gpui_kit::{
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{INSTRUCTIONS_MAX, InstructionsOp, Op, OpError, OpResult, ProjectId};
 
-use crate::kagan::controls::{control, hint};
+use crate::kagan::controls::hint;
 use crate::theme::{SpaceStep, TypeScale as _, space, type_body};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -229,19 +226,17 @@ impl Render for RulesEditor {
             focus: Some(focus.clone()),
             hint: None,
         };
-        let save = control(
-            "agent-rules-save",
-            Facts {
-                disabled: !can_save,
-                ..Facts::button("Save agent rules")
-            },
-            Button::new("agent-rules-save-button")
-                .small()
-                .primary()
-                .label("Save")
-                .disabled(!can_save)
-                .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
-        );
+        let mut save = crate::design::Button::primary("agent-rules-save", "Save")
+            .accessible_name("Save agent rules")
+            .on_click(cx.listener(|this, _, window, cx| this.save(window, cx)));
+        if !can_save {
+            let reason = if over > 0 {
+                "Remove text to fit the limit"
+            } else {
+                "No changes to save"
+            };
+            save = save.disabled(reason);
+        }
         let muted = cx.theme().muted_foreground;
         v_flex()
             .gap(px(space(SpaceStep::Sm, cx)))
