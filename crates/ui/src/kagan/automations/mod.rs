@@ -145,8 +145,8 @@ pub(in crate::kagan) struct Page {
     projects: Vec<Project>,
     programs: Vec<String>,
     pub(super) open: Option<Open>,
-    /// One focus group per row: the row itself and the two controls it reveals, so Tab reaches
-    /// them and they stay drawn while the keyboard is anywhere in the row.
+    /// One focus group per row: the row itself and the two controls it holds, so Tab reaches
+    /// them while the keyboard is anywhere in the row.
     pub(super) focuses: Vec<RowFocus>,
     note: Option<SharedString>,
     focus: FocusHandle,

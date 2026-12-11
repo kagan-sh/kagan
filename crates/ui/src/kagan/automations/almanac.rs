@@ -232,14 +232,14 @@ fn controls(open: &Open, cx: &mut Context<Page>) -> AnyElement {
         row = row
             .child(super::list::switch(
                 automation,
-                true,
+                super::list::Ring::Inside,
                 &open.edit.switch_focus(),
                 cx,
             ))
             .child(super::list::menu(
                 automation,
                 Pick::Here,
-                true,
+                super::list::Ring::Inside,
                 Some(&open.edit.menu_focus()),
                 cx,
             ));

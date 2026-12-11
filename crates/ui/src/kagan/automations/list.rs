@@ -69,11 +69,15 @@ fn row(
     let name = automation.name.clone();
     let focus = page.row_focus(&automation.id);
     // The row is one Tab stop; its switch and menu join the ring only while the keyboard is in it.
-    let reachable = focus.is_some_and(|focus| {
+    let ring = if focus.is_some_and(|focus| {
         [&focus.row, &focus.switch, &focus.menu]
             .into_iter()
             .any(|handle| handle.is_focused(window))
-    });
+    }) {
+        Ring::Inside
+    } else {
+        Ring::Outside
+    };
     let fallback = cx.focus_handle();
     let threads = threads(cx);
     let project = page.project_name(&automation.project_id);
@@ -129,14 +133,14 @@ fn row(
         .child(super::runs::constellation(automation, &threads, cx))
         .child(switch(
             automation,
-            reachable,
+            ring,
             focus.map_or(&fallback, |focus| &focus.switch),
             cx,
         ))
         .child(menu(
             automation,
             Pick::Open,
-            reachable,
+            ring,
             focus.map(|focus| &focus.menu),
             cx,
         ));
@@ -198,12 +202,12 @@ fn seal(program: &str, id: &kg_domain::AutomationId, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-// The switch rests out of sight until the row is hovered or its keyboard focus arrives. It is our
-// own focusable control around the design's switch, because the kit's switch keeps a handle the
+// The switch rests drawn on its row, and joins the Tab order only while the keyboard is in the row.
+// It is our own focusable control around the design's switch, because the kit's switch keeps a handle the
 // page cannot track: Tab reaches it, Space toggles it, and its click never opens the row.
 pub(super) fn switch(
     automation: &Automation,
-    reachable: bool,
+    ring: Ring,
     focus: &gpui_kit::FocusHandle,
     cx: &mut Context<Page>,
 ) -> AnyElement {
@@ -225,7 +229,7 @@ pub(super) fn switch(
                 .id(ElementId::Name(format!("automation-pause-{id}").into()))
                 .track_focus(focus)
                 .tab_index(0)
-                .tab_stop(reachable)
+                .tab_stop(ring == Ring::Inside)
                 .focus_visible(|line| line.border_1().border_color(cx.theme().ring))
                 .cursor_pointer()
                 .ui_report_as(Facts {
@@ -269,11 +273,18 @@ pub(super) enum Pick {
     Here,
 }
 
+/// Whether a row's switch and menu are in the Tab order: only while the keyboard is in that row.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Ring {
+    Inside,
+    Outside,
+}
+
 /// The one menu an automation keeps: everything a person does to it but open it.
 pub(super) fn menu(
     automation: &Automation,
     pick: Pick,
-    reachable: bool,
+    ring: Ring,
     focus: Option<&gpui_kit::FocusHandle>,
     cx: &mut Context<Page>,
 ) -> AnyElement {
@@ -339,7 +350,7 @@ pub(super) fn menu(
     .icon(IconName::Ellipsis)
     .accessibility_label(name.clone())
     .tooltip("Automation actions")
-    .tab_stop(reachable);
+    .tab_stop(ring == Ring::Inside);
     if let Some(focus) = focus {
         trigger = trigger.track_focus(focus);
     }

@@ -49,7 +49,8 @@ target 35000
 # Cost: product Rust went from this branch base 127211 to 127505 (+294): the Automations form (labelled fields, the typed time, Create and Cancel at the foot, the list controls drawn at rest, the cron reader) in crates/ui/src/kagan/automations/.
 # Cost: product Rust went from this branch base 127505 to 127528 (+23): the hour-alone pick waits on the draft as `Picked`, so the time is written only when both parts are picked; `draft.rs` is listed at 610 for it.
 # Cost: product Rust went from 127528 to 127535 (+7): the hour and minute triggers name themselves Hour and Minute, with a `name` on the clock part in `crates/ui/src/kagan/automations/when.rs`.
-ceiling 127535
+# Cost: product Rust went from 127535 to 127546 (+11): the row's Tab ring is a two-variant `Ring` enum in `crates/ui/src/kagan/automations/list.rs` in place of two `reachable` bools, and its one-line caller reads `Ring::Inside`.
+ceiling 127546
 # Cost: product Rust went from main's 123264 to 123415 (+151), tests not counted: the page header draws Panels, Stop and the thread menu at rest in muted ink and insets itself past the window's buttons when the list is hidden, the drag band takes the header's height, a terminal thread's Stop is named for its program, the project name is capped so the title keeps its room, the Panels door counts waiting questions and is the last control of a header row drawn on every page, disabled with its reason where there is nothing to open, and the thread menu's move and notification rows are one reported list with their group titles cut to the menu's width; `crates/ui/src/kagan/shown.rs` is listed at 864 for the menu it now names in one list. 423 records it.
 # Cost: the drawer lane adds 54 product lines on top of the merged 123264 (123318): the question's
 # column on a page, the thread-only drawer gate and tabs, the quieter gate count, the tab click
