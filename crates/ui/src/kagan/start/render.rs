@@ -1,13 +1,11 @@
-use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
+use crate::design::{self, SpaceScale as _, fixed};
+use crate::theme::{SpaceStep, TypeScale as _, space};
 use gpui_kit::Role;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
-use gpui_kit::component::{
-    Disableable as _, FocusableExt as _, Icon, Sizable as _, h_flex, v_flex,
-};
+use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Focusable as _, Half as _, InteractiveElement as _,
@@ -19,17 +17,15 @@ use kg_domain::{Op, OpResult, ProjectId, ProjectKind, ProjectOp};
 use std::path::PathBuf;
 
 use super::{CONTROLS_CONTEXT, LeaveStart, START_CONTEXT, StartThread, project_kind};
-use crate::kagan::controls::{CONTROL_HEIGHT, bound_strokes, hint, keys_text, reported};
+use crate::kagan::controls::{bound_strokes, hint, keys_text};
 use crate::kagan::{Kagan, StartNextField, StartPreviousField};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-// The form is one calm column this wide, however wide the center is.
-pub(in crate::kagan) const COLUMN_WIDTH: f32 = 560.;
-const KEY_GAP: f32 = 6.;
 // The fields' width inside the centred form column, as the program row needs it.
 pub(in crate::kagan) fn form_width(centre: f32, cx: &App) -> f32 {
-    (centre.min(COLUMN_WIDTH) - 2. * space(SpaceStep::Xl, cx)).max(0.)
+    (centre.min(design::geometry::forms::START_COLUMN_WIDTH) - 2. * space(SpaceStep::Xl, cx))
+        .max(0.)
 }
 
 impl Kagan {
@@ -77,7 +73,7 @@ impl Kagan {
                     .child(
                         v_flex()
                             .w_full()
-                            .max_w(px(COLUMN_WIDTH))
+                            .max_w(px(design::geometry::forms::START_COLUMN_WIDTH))
                             .h_full()
                             .min_h_0()
                             .px(px(section))
@@ -164,7 +160,7 @@ impl Kagan {
                     .bordered(false)
                     .focus_ring(false)
                     .type_body(cx)
-                    .min_h(px(CONTROL_HEIGHT))
+                    .min_h(px(fixed::FORM_CONTROL_HEIGHT))
                     .small(),
                 cx,
             )
@@ -299,13 +295,16 @@ impl Kagan {
             self.ask_hint(cx).map(SharedString::from)
         };
         let no_reason = reason.is_none();
+        let disabled_reason = reason
+            .clone()
+            .or_else(|| self.start.starting.then(|| "Starting…".into()));
         h_flex()
             .id("start-actions")
             .ui_container()
             .key_context(CONTROLS_CONTEXT)
             .w_full()
             .items_center()
-            .gap_2()
+            .gap_sm(cx)
             .children(reason.map(|text| {
                 div()
                     .flex_1()
@@ -316,7 +315,7 @@ impl Kagan {
             }))
             .children(no_reason.then(|| div().flex_1()))
             .child(cancel_control(window, cx))
-            .child(self.start_control(label, ready, window, cx))
+            .child(self.start_control(label, ready, disabled_reason, window, cx))
             .into_any_element()
     }
 
@@ -324,6 +323,7 @@ impl Kagan {
         &self,
         label: &'static str,
         ready: bool,
+        reason: Option<SharedString>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -331,47 +331,42 @@ impl Kagan {
         let key_label = keys_text(&keys);
         let enter = matches!(keys.as_slice(), [key] if key.key == "enter");
         let focus = crate::kagan::tab_stop(window, cx, "start-focus");
-        reported(
-            "start",
-            Facts {
-                focus: Some(focus.clone()),
-                disabled: !ready,
-                ..Facts::button(label)
-            },
-            Button::new("start-button-control")
-                .primary()
-                .h(px(CONTROL_HEIGHT))
-                .px(px(space(SpaceStep::Lg, cx)))
-                .loading(self.start.starting)
-                .disabled(!ready)
-                .track_focus(&focus)
-                .child(
-                    h_flex()
-                        .gap(px(KEY_GAP))
-                        .items_center()
-                        .child(div().type_body(cx).child(label))
-                        .child(
-                            div()
-                                .id("start-key")
-                                .ui_container()
-                                .aria_label(key_label)
-                                .flex()
-                                .items_center()
-                                .child(if enter {
-                                    Icon::new(gpui_kit::assets::IconName::CornerDownLeft)
-                                        .with_size(px(12.))
-                                        .into_any_element()
-                                } else {
-                                    h_flex()
-                                        .gap_1()
-                                        .children(keys.into_iter().map(Kbd::new))
-                                        .into_any_element()
-                                }),
-                        ),
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.start_thread(window, cx))),
-        )
-        .into_any_element()
+        let content = h_flex()
+            .gap(px(fixed::GAP_ICON))
+            .items_center()
+            .child(design::control_label(label, cx))
+            .child(
+                div()
+                    .id("start-key")
+                    .ui_container()
+                    .aria_label(key_label)
+                    .flex()
+                    .items_center()
+                    .child(if enter {
+                        Icon::new(gpui_kit::assets::IconName::CornerDownLeft)
+                            .with_size(px(fixed::KIND_COLUMN))
+                            .into_any_element()
+                    } else {
+                        h_flex()
+                            .gap(px(space(SpaceStep::Xs, cx)))
+                            .children(keys.into_iter().map(Kbd::new))
+                            .into_any_element()
+                    }),
+            );
+        let mut button = design::Button::primary("start", label)
+            .height(design::Height::Form)
+            .pad_x(SpaceStep::Lg)
+            .focus(&focus)
+            .content(content)
+            .on_click(cx.listener(|this, _, window, cx| this.start_thread(window, cx)));
+        if self.start.starting {
+            button = button.loading();
+        }
+        if !ready {
+            button = button
+                .disabled(reason.unwrap_or_else(|| "Unavailable until the form is ready.".into()));
+        }
+        button.into_any_element()
     }
 
     pub(crate) fn add_picked_project(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -398,43 +393,34 @@ impl Kagan {
 fn cancel_control(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
     let cancel_key = bound_strokes(&LeaveStart, cx).into_iter().next();
     let focus = crate::kagan::tab_stop(window, cx, "start-cancel-focus");
-    reported(
-        "start-cancel",
-        Facts {
-            focus: Some(focus.clone()),
-            ..Facts::button("Cancel")
-        },
-        Button::new("start-cancel-button")
-            .ghost()
-            .h(px(CONTROL_HEIGHT))
-            .px(px(space(SpaceStep::Md, cx)))
-            .track_focus(&focus)
-            .child(
-                h_flex()
-                    .gap(px(KEY_GAP))
-                    .items_center()
-                    .child(div().type_body(cx).child("Cancel"))
-                    .children(cancel_key.map(|_| {
-                        // The word, not the platform's escape glyph, in the cap `Kbd` draws.
-                        div()
-                            .id("cancel-key")
-                            .ui_container()
-                            .aria_label("esc")
-                            .py_0p5()
-                            .px_1()
-                            .min_w_5()
-                            .text_center()
-                            .rounded(cx.theme().radius.half())
-                            .line_height(relative(1.))
-                            .text_xs()
-                            .whitespace_normal()
-                            .flex_shrink_0()
-                            .text_color(cx.theme().muted_foreground)
-                            .bg(cx.theme().tokens.muted)
-                            .child("esc")
-                    })),
-            )
-            .on_click(cx.listener(|this, _, window, cx| this.leave_start(window, cx))),
-    )
-    .into_any_element()
+    let content = h_flex()
+        .gap(px(fixed::GAP_ICON))
+        .items_center()
+        .child(design::control_label("Cancel", cx))
+        .children(cancel_key.map(|_| {
+            // The word, not the platform's escape glyph, in the cap `Kbd` draws.
+            div()
+                .id("cancel-key")
+                .ui_container()
+                .aria_label("esc")
+                .py(px(fixed::GAP_TIGHT))
+                .px(px(space(SpaceStep::Xs, cx)))
+                .min_w(px(fixed::PILL))
+                .text_center()
+                .rounded(cx.theme().radius.half())
+                .line_height(relative(1.))
+                .text_xs()
+                .whitespace_normal()
+                .flex_shrink_0()
+                .text_color(cx.theme().muted_foreground)
+                .bg(cx.theme().tokens.muted)
+                .child("esc")
+        }));
+    design::Button::quiet("start-cancel", "Cancel")
+        .height(design::Height::Form)
+        .pad_x(SpaceStep::Md)
+        .focus(&focus)
+        .content(content)
+        .on_click(cx.listener(|this, _, window, cx| this.leave_start(window, cx)))
+        .into_any_element()
 }

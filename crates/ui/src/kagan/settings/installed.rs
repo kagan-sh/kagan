@@ -1,20 +1,18 @@
+use crate::design::{self, Empty, SpaceStep, space};
 use crate::theme::TypeScale as _;
 
-use gpui_kit::component::Disableable as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
 use gpui_kit::{
-    Context, ElementId, Focusable as _, InteractiveElement, IntoElement, ParentElement as _, Role,
-    Styled as _, Window, div,
+    App, Context, ElementId, Focusable as _, InteractiveElement, IntoElement, ParentElement as _,
+    Role, Styled as _, Window, div, px,
 };
 use kg_domain::{PluginId, PluginOp, RailAction, is_git_source};
 use kg_plugins::{PluginHost, PluginStatus};
 
 use super::Kagan;
 use super::row::{Group, Row, row, switch};
-use crate::design::Empty;
-use crate::kagan::controls::{act, answer, control, dispatch};
+use crate::kagan::controls::{act, answer, dispatch};
 use crate::kagan::plugin_actions::{
     CheckPluginUpdates, InstallPlugin, ReloadPlugin, RemovePlugin, ShowPluginLogs,
     ToggleInstallForm, TogglePluginDetails, TogglePluginEnabled, UpdateAllPlugins, UpdatePlugin,
@@ -67,11 +65,9 @@ pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>)
         rows.push(rail_row(id, name));
     }
     rows.push(advanced_row(kagan, cx));
-    // The page's own heading names this section, so the card adds none.
     super::row::group("installed", "", rows)
 }
 
-// No plugin yet: the mark, one sentence on what a plugin adds, and the two doors to one.
 fn empty_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
     let mut empty = Empty::new(
         "installed-empty",
@@ -80,24 +76,10 @@ fn empty_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
         gpui_kit::assets::IconName::Puzzle,
     );
     if !kagan.plugins.form {
-        let install = control(
-            "plugin-install-open",
-            Facts::button("Install a plugin…"),
-            Button::new("button-plugin-install-open")
-                .small()
-                .primary()
-                .label("Install a plugin…")
-                .on_click(dispatch(ToggleInstallForm)),
-        );
-        let make = control(
-            "plugin-empty-make",
-            Facts::button("Make one with an agent…"),
-            Button::new("button-plugin-empty-make")
-                .small()
-                .ghost()
-                .label("Make one with an agent…")
-                .on_click(cx.listener(|this, _, window, cx| this.add_plugin(window, cx))),
-        );
+        let install = design::Button::primary("plugin-install-open", "Install a plugin…")
+            .on_click(dispatch(ToggleInstallForm));
+        let make = design::Button::quiet("plugin-empty-make", "Make one with an agent…")
+            .on_click(cx.listener(|this, _, window, cx| this.add_plugin(window, cx)));
         empty = empty.action(
             h_flex()
                 .justify_center()
@@ -113,7 +95,6 @@ fn empty_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
     }
 }
 
-// The one disclosure between the everyday page and the machinery under it.
 fn advanced_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
     let open = kagan.settings.advanced;
     let label = if open { "Hide" } else { "Show" };
@@ -121,36 +102,26 @@ fn advanced_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
         "advanced",
         "Advanced",
         "Plugin indexes: git sources kagan reads for plugins.",
-        control(
-            "plugin-indexes-toggle",
-            Facts::button(label),
-            Button::new("button-plugin-indexes-toggle")
-                .small()
-                .ghost()
-                .label(label)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.settings.advanced = !this.settings.advanced;
-                    cx.notify();
-                })),
-        )
-        .into_any_element(),
+        design::Button::quiet("plugin-indexes-toggle", label)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.settings.advanced = !this.settings.advanced;
+                cx.notify();
+            }))
+            .into_any_element(),
     )
 }
 
 fn rail_row(id: &PluginId, name: &str) -> Row {
     let show = {
         let id = id.clone();
-        Button::new(ElementId::Name(format!("button-rail-show-{}", id.0).into()))
-            .small()
-            .outline()
-            .label("Show")
+        design::Button::secondary(format!("rail-show-{}", id.0), "Show")
             .on_click(move |_, _, cx| set_rail(id.clone(), RailAction::Show, cx))
     };
     row(
         &format!("rail-hidden-{}", id.0),
         &format!("{name} icons are hidden from the rail"),
         "They still open from menus, kg and the command palette.",
-        control(format!("rail-show-{}", id.0), Facts::button("Show"), show).into_any_element(),
+        show.into_any_element(),
     )
 }
 
@@ -164,35 +135,20 @@ fn install_row(kagan: &Kagan) -> Row {
         "install",
         "Install a plugin",
         "A folder on this computer, or a git address with a ref: git:<url>@<ref>.",
-        control(
-            "plugin-install-open",
-            Facts::button(label),
-            Button::new("button-plugin-install-open")
-                .small()
-                .ghost()
-                .label(label)
-                .on_click(dispatch(ToggleInstallForm)),
-        )
-        .into_any_element(),
+        design::Button::quiet("plugin-install-open", label)
+            .on_click(dispatch(ToggleInstallForm))
+            .into_any_element(),
     )
 }
 
 fn updates_row(kagan: &Kagan) -> Row {
     let busy = kagan.plugins.busy;
-    let check = control(
-        "plugin-updates-check",
-        Facts {
-            disabled: busy,
-            ..Facts::button("Check for updates")
-        },
-        Button::new("button-plugin-updates-check")
-            .small()
-            .outline()
-            .label("Check for updates")
-            .disabled(busy)
-            .on_click(dispatch(CheckPluginUpdates)),
-    )
-    .into_any_element();
+    let mut check = design::Button::secondary("plugin-updates-check", "Check for updates")
+        .on_click(dispatch(CheckPluginUpdates));
+    if busy {
+        check = check.disabled("Checking for updates");
+    }
+    let check = check.into_any_element();
     let found = kagan.plugins.updates.as_ref();
     let behind: Vec<&str> = found.map_or_default(|found| {
         found
@@ -205,20 +161,12 @@ fn updates_row(kagan: &Kagan) -> Row {
         return row("plugin-updates", "Plugin updates", note, check);
     }
     if !behind.is_empty() {
-        let all = control(
-            "plugin-updates-all",
-            Facts {
-                disabled: busy,
-                ..Facts::button("Update all")
-            },
-            Button::new("button-plugin-updates-all")
-                .small()
-                .outline()
-                .label("Update all")
-                .disabled(busy)
-                .on_click(dispatch(UpdateAllPlugins)),
-        )
-        .into_any_element();
+        let mut all = design::Button::secondary("plugin-updates-all", "Update all")
+            .on_click(dispatch(UpdateAllPlugins));
+        if busy {
+            all = all.disabled("Updating plugins");
+        }
+        let all = all.into_any_element();
         return row(
             "plugin-updates",
             "Plugin updates",
@@ -250,27 +198,13 @@ fn form_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
                 .text_size(gpui_kit::px(crate::theme::type_body(cx)))
                 .small(),
         );
-    let install = control(
-        "plugin-install",
-        Facts::button("Install"),
-        Button::new("button-plugin-install")
-            .small()
-            .primary()
-            .label("Install")
-            .on_click(move |_, window, cx| {
-                window.focus(&field, cx);
-                window.dispatch_action(Box::new(InstallPlugin), cx);
-            }),
-    );
-    let choose = control(
-        "plugin-choose-folder",
-        Facts::button("Choose…"),
-        Button::new("button-plugin-choose-folder")
-            .small()
-            .outline()
-            .label("Choose…")
-            .on_click(cx.listener(|this, _, _, cx| this.choose_plugin_folder(cx))),
-    );
+    let install =
+        design::Button::primary("plugin-install", "Install").on_click(move |_, window, cx| {
+            window.focus(&field, cx);
+            window.dispatch_action(Box::new(InstallPlugin), cx);
+        });
+    let choose = design::Button::secondary("plugin-choose-folder", "Choose…")
+        .on_click(cx.listener(|this, _, _, cx| this.choose_plugin_folder(cx)));
     Row {
         wide: true,
         bare: true,
@@ -282,7 +216,13 @@ fn form_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
                 .id("plugin-install-form")
                 .key_context("PluginInstall")
                 .on_action(cx.listener(|this, _: &InstallPlugin, _, cx| this.install_plugin(cx)))
-                .child(h_flex().gap_2().child(source).child(choose).child(install))
+                .child(
+                    h_flex()
+                        .gap_sm(cx)
+                        .child(source)
+                        .child(choose)
+                        .child(install),
+                )
                 .into_any_element(),
         )
     }
@@ -366,8 +306,8 @@ fn plugin_rows(
         .key_context(keyed)
         .focus(|row| row.border_1().border_color(cx.theme().ring))
         .rounded(cx.theme().radius)
-        .px_1()
-        .gap_2()
+        .px(px(space(SpaceStep::Xs, cx)))
+        .gap_sm(cx)
         .items_center()
         .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
@@ -382,7 +322,7 @@ fn plugin_rows(
     );
     let mut rows = vec![head];
     if open {
-        rows.push(details_row(status, &focus));
+        rows.push(details_row(status, &focus, cx));
         if let Some((logged, text)) = &kagan.plugins.logs
             && *logged == id
         {
@@ -476,7 +416,7 @@ fn row_keys<E: InteractiveElement>(row: E, id: &PluginId, git: bool, cx: &mut Co
     })
 }
 
-fn details_row(status: &PluginStatus, focus: &gpui_kit::FocusHandle) -> Row {
+fn details_row(status: &PluginStatus, focus: &gpui_kit::FocusHandle, cx: &App) -> Row {
     let id = status.id.clone();
     let powers = if status.powers.is_empty() {
         "no powers".to_owned()
@@ -491,7 +431,7 @@ fn details_row(status: &PluginStatus, focus: &gpui_kit::FocusHandle) -> Row {
         note = format!("{note} · {extra}");
     }
     let git = is_git_source(&status.source);
-    let mut actions = h_flex().gap_2().flex_wrap();
+    let mut actions = h_flex().gap_sm(cx).flex_wrap();
     if git {
         actions = actions.child(act(
             format!("plugin-update-{}", id.0),

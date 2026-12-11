@@ -1,16 +1,15 @@
+use crate::design::{self, SpaceScale as _, geometry::forms};
 use crate::theme::TypeScale as _;
 
-use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AppContext as _, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Subscription, Task, Window, div, rems,
+    AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, Task, Window, div, px,
 };
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{EnvOp, Op, OpResult, ProjectId};
 
-use crate::kagan::controls::control;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -20,7 +19,6 @@ pub(crate) struct Variables {
     name: gpui_kit::Entity<InputState>,
     value: gpui_kit::Entity<InputState>,
     note: Option<SharedString>,
-    // Each task is kept while it runs; dropping one cancels it.
     load: Option<Task<()>>,
     change: Option<Task<()>>,
     _stored: Subscription,
@@ -130,7 +128,7 @@ impl Render for Variables {
             let remove_name = name.clone();
             h_flex()
                 .w_full()
-                .gap_2()
+                .gap_sm(cx)
                 .items_center()
                 .child(
                     div()
@@ -140,52 +138,44 @@ impl Render for Variables {
                         .child(name.clone()),
                 )
                 .child(div().type_caption(cx).text_color(muted).child("Set"))
-                .child(control(
-                    format!("env-remove-{name}"),
-                    Facts::button("Remove"),
-                    Button::new(ElementId::Name(format!("button-env-remove-{name}").into()))
-                        .small()
-                        .outline()
-                        .label("Remove")
-                        .on_click(cx.listener(move |this, _, window, cx| {
+                .child(
+                    design::Button::secondary(format!("env-remove-{name}"), "Remove").on_click(
+                        cx.listener(move |this, _, window, cx| {
                             this.remove(remove_name.clone(), window, cx);
-                        })),
-                ))
+                        }),
+                    ),
+                )
         });
         v_flex()
             .w_full()
-            .gap_2()
+            .gap_sm(cx)
             .children(rows)
             .child(
                 h_flex()
                     .w_full()
-                    .gap_2()
+                    .gap_sm(cx)
                     .items_center()
                     .child(
                         div()
                             .id("env-name")
                             .ui_observe_as(Facts::input("Variable name", &self.name, cx))
-                            .w(rems(11.))
+                            .w(px(forms::ENV_NAME_WIDTH))
                             .child(Input::new(&self.name).small()),
                     )
                     .child(
                         div()
                             .id("env-value")
                             .ui_observe_as(Facts::input("Variable value", &self.value, cx))
-                            .w(rems(13.75))
+                            .w(px(forms::ENV_VALUE_WIDTH))
                             .child(Input::new(&self.value).small()),
                     )
-                    .child(control(
-                        "env-save",
-                        Facts::button("Set variable"),
-                        Button::new("button-env-save")
-                            .small()
-                            .outline()
-                            .label("Set")
-                            .on_click(cx.listener(|this, _, window, cx| {
+                    .child(
+                        design::Button::secondary("env-save", "Set").on_click(cx.listener(
+                            |this, _, window, cx| {
                                 this.save(window, cx);
-                            })),
-                    )),
+                            },
+                        )),
+                    ),
             )
             .children(self.note.clone().map(|note| {
                 div()

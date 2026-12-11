@@ -118,7 +118,7 @@ pub(super) fn switch(
             .track_focus(&focus)
             .p(px(ring))
             .m(px(-ring))
-            .border_2()
+            .border(px(crate::design::FOCUS_WIDTH))
             .border_color(cx.theme().transparent)
             .rounded_full()
             .focus_visible(move |frame| frame.border_color(ring_color))

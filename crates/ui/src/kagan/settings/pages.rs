@@ -41,7 +41,7 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
         &kagan.settings.terminal_font,
         cx,
     ));
-    appearance.rows.push(terminal_size(kagan));
+    appearance.rows.push(terminal_size(kagan, cx));
     let mut out = vec![within(
         agents(kagan, agent, notify, confirm_archive, window, cx),
         Category::General,

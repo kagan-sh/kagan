@@ -1,7 +1,6 @@
 use std::sync::OnceLock;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex};
 use gpui_kit::{
     AnyElement, App, Context, IntoElement as _, ParentElement as _, Styled as _, div, px,
 };
@@ -10,9 +9,8 @@ use serde::Deserialize;
 
 use super::Kagan;
 use super::row::{Group, Row, group as row_group, row};
-use crate::kagan::controls::control;
+use crate::design::{self, SpaceScale as _};
 use crate::theme::{SpaceStep, TypeScale as _, space};
-use crate::ui_registry::Facts;
 
 #[derive(Deserialize)]
 pub(super) struct Suggested {
@@ -20,7 +18,6 @@ pub(super) struct Suggested {
     pub(super) name: String,
     pub(super) description: String,
     pub(super) source: String,
-    // The oldest kagan the plugin's manifest accepts. Checked against this build.
     pub(super) kagan: String,
 }
 
@@ -84,7 +81,6 @@ pub(super) fn group(cx: &mut Context<Kagan>) -> Option<Group> {
     Some(row_group("suggested", "Suggested plugins", rows))
 }
 
-// The one plugin mark every plugin named without its own icon carries.
 pub(in crate::kagan) fn plugin_mark(cx: &App) -> AnyElement {
     let size = px(space(SpaceStep::Lg, cx));
     div()
@@ -96,15 +92,14 @@ pub(in crate::kagan) fn plugin_mark(cx: &App) -> AnyElement {
 }
 
 fn install_control(suggested: &Suggested, state: &Install, cx: &mut Context<Kagan>) -> AnyElement {
-    let needs = matches!(state, Install::Needs(_));
     let source = suggested.source.clone();
-    let button = Button::new(format!("suggested-install-button-{}", suggested.id))
-        .small()
-        .ghost()
-        .label("Install")
-        .disabled(needs)
-        .on_click(cx.listener(move |this, _, _, cx| this.install_source(source.clone(), cx)));
-    let mut line = h_flex().gap_2().items_center();
+    let mut button =
+        design::Button::quiet(format!("suggested-install-{}", suggested.id), "Install")
+            .on_click(cx.listener(move |this, _, _, cx| this.install_source(source.clone(), cx)));
+    if let Install::Needs(minimum) = state {
+        button = button.disabled(format!("Needs kagan {minimum} or later"));
+    }
+    let mut line = h_flex().gap_sm(cx).items_center();
     if let Install::Needs(minimum) = state {
         line = line.child(
             div()
@@ -113,15 +108,7 @@ fn install_control(suggested: &Suggested, state: &Install, cx: &mut Context<Kaga
                 .child(format!("Needs kagan {minimum} or later")),
         );
     }
-    line.child(control(
-        format!("suggested-install-{}", suggested.id),
-        Facts {
-            disabled: needs,
-            ..Facts::button("Install")
-        },
-        button,
-    ))
-    .into_any_element()
+    line.child(button).into_any_element()
 }
 
 #[cfg(test)]

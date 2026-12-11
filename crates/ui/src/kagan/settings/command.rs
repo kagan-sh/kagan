@@ -3,15 +3,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use gpui_kit::component::button::Button;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex};
 use gpui_kit::{ClipboardItem, Context, IntoElement as _, ParentElement as _, Styled as _, div};
 
 use super::Kagan;
 use super::row::{Group, group as row_group, row};
-use crate::kagan::controls::control;
+use crate::design::{self, SpaceScale as _};
 use crate::theme::TypeScale as _;
-use crate::ui_registry::Facts;
 
 const CHECK_LIMIT: Duration = Duration::from_secs(3);
 
@@ -231,7 +229,7 @@ fn command_row(
     v_stack(note, cx)
         .child(
             h_flex()
-                .gap_2()
+                .gap_sm(cx)
                 .child(
                     div()
                         .flex_1()
@@ -239,23 +237,19 @@ fn command_row(
                         .font_family(cx.theme().mono_font_family.clone())
                         .child(command),
                 )
-                .child(control(
-                    "kg-command-copy",
-                    Facts::button("Copy"),
-                    Button::new("kg-command-copy-button")
-                        .small()
-                        .outline()
-                        .label("Copy")
-                        .on_click(cx.listener(move |_, _, _, cx| {
+                .child(
+                    design::Button::secondary("kg-command-copy", "Copy").on_click(cx.listener(
+                        move |_, _, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                        })),
-                )),
+                        },
+                    )),
+                ),
         )
         .into_any_element()
 }
 
 fn v_stack(note: &str, cx: &mut Context<Kagan>) -> gpui_kit::Div {
-    gpui_kit::component::v_flex().gap_2().child(
+    gpui_kit::component::v_flex().gap_sm(cx).child(
         div()
             .type_caption(cx)
             .text_color(cx.theme().muted_foreground)

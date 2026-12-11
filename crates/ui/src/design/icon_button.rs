@@ -1,15 +1,17 @@
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _};
 use gpui_kit::{
-    App, ClickEvent, ElementId, FocusHandle, IntoElement, RenderOnce, SharedString, Styled as _,
-    Window,
+    App, ClickEvent, Context, ElementId, FocusHandle, IntoElement, RenderOnce, SharedString,
+    Styled as _, Window,
 };
 
 use crate::design::{palette_tokens, token_color};
 
 type Pressed = dyn Fn(&ClickEvent, &mut Window, &mut App);
+type Menu = dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static;
 
 #[derive(Clone, Copy)]
 enum Kind {
@@ -32,6 +34,7 @@ pub(crate) struct IconButton {
     focus: Option<FocusHandle>,
     tab_stop: bool,
     on_click: Option<Rc<Pressed>>,
+    menu: Option<Rc<Menu>>,
 }
 
 impl IconButton {
@@ -78,6 +81,7 @@ impl IconButton {
             focus: None,
             tab_stop: true,
             on_click: None,
+            menu: None,
         }
     }
 
@@ -119,6 +123,14 @@ impl IconButton {
         self.on_click = Some(Rc::new(on_click));
         self
     }
+
+    pub(crate) fn menu(
+        mut self,
+        menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+    ) -> Self {
+        self.menu = Some(Rc::new(menu));
+        self
+    }
 }
 
 impl RenderOnce for IconButton {
@@ -149,6 +161,11 @@ impl RenderOnce for IconButton {
         if let Some(on_click) = self.on_click {
             button = button.on_click(move |event, window, cx| on_click(event, window, cx));
         }
-        button
+        match self.menu {
+            Some(menu) => button
+                .dropdown_menu(move |menu_popup, window, cx| menu(menu_popup, window, cx))
+                .into_any_element(),
+            None => button.into_any_element(),
+        }
     }
 }

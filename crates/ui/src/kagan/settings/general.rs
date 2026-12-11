@@ -1,4 +1,3 @@
-use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::{ActiveTheme as _, FocusableExt as _, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -11,7 +10,8 @@ use serde_json::json;
 use super::Kagan;
 use super::pages::set_flag;
 use super::row::{Group, Row, group, row, save, switch};
-use crate::kagan::controls::{control, reported};
+use crate::design::{self, geometry::forms};
+use crate::kagan::controls::control;
 use crate::theme::{SpaceStep, TypeScale as _, radius, space};
 use crate::ui_registry::Facts;
 
@@ -23,16 +23,9 @@ pub(super) fn setup_guide_group(cx: &mut Context<Kagan>) -> Group {
             "setup-guide",
             "Setup guide",
             "Show the first steps again on the empty window.",
-            control(
-                "setup-guide-show",
-                Facts::button("Show setup guide"),
-                Button::new("setup-guide-show-button")
-                    .small()
-                    .outline()
-                    .label("Show setup guide")
-                    .on_click(cx.listener(|this, _, _, cx| this.set_setup_guide(true, cx))),
-            )
-            .into_any_element(),
+            design::Button::secondary("setup-guide-show", "Show setup guide")
+                .on_click(cx.listener(|this, _, _, cx| this.set_setup_guide(true, cx)))
+                .into_any_element(),
         )],
     )
 }
@@ -53,7 +46,7 @@ pub(super) fn branch_group(kagan: &Kagan, cx: &App) -> Group {
     let field = control(
         "branch-prefix",
         Facts::input("Branch prefix", &input, cx),
-        Input::new(&input).small().w(px(220.)),
+        Input::new(&input).small().w(px(forms::BRANCH_PREFIX_WIDTH)),
     );
     let field = div()
         .rounded(px(radius(cx)))
@@ -272,24 +265,14 @@ pub(super) fn program_group(kagan: &Kagan, window: &mut Window, cx: &mut App) ->
         .map_or_default(|project| project.name.clone());
     let focus = crate::kagan::tab_stop(window, cx, "program-door-focus");
     let opened = project.clone();
-    let door = reported(
-        "program-door",
-        Facts {
-            focus: Some(focus.clone()),
-            ..Facts::button("Open the project")
-        },
-        Button::new("button-program-door")
-            .small()
-            .outline()
-            .label("Open the project")
-            .track_focus(&focus)
-            .on_click(move |_, _, cx| {
-                save(
-                    Op::Settings(kg_domain::SettingsOp::Project { id: opened.clone() }),
-                    cx,
-                );
-            }),
-    );
+    let door = design::Button::secondary("program-door", "Open the project")
+        .focus(&focus)
+        .on_click(move |_, _, cx| {
+            save(
+                Op::Settings(kg_domain::SettingsOp::Project { id: opened.clone() }),
+                cx,
+            );
+        });
     let mut row = row(
         "default-program",
         "Default program",

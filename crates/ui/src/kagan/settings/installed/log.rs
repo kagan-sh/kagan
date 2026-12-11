@@ -52,7 +52,7 @@ pub(super) fn log_row(id: &PluginId, text: &str, cx: &mut Context<Kagan>) -> Row
             .into_any_element()
     } else {
         v_flex()
-            .gap_0p5()
+            .gap(gpui_kit::px(crate::design::fixed::GAP_TIGHT))
             .children(
                 shown
                     .lines()

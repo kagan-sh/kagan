@@ -1,7 +1,7 @@
-use crate::theme::TypeScale as _;
+use crate::design::{self, SpaceScale as _};
+use crate::theme::{SpaceStep, TypeScale as _, space};
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Sizable as _, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -11,16 +11,14 @@ use kg_domain::{ProjectId, SetupFile};
 
 use super::{StartFolder, setup_announcement, setup_script};
 use crate::kagan::Kagan;
-use crate::kagan::controls::{control, hint};
+use crate::kagan::controls::hint;
 use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
 
 // The lines the consent card draws. A longer script says the rest is not shown, the same note as
 // the body cut, so a repository cannot make the screen lay out a quarter million rows.
 const CONSENT_LINES: usize = 200;
 
 impl Kagan {
-    // The setup script the window has no answer for, with the project and content it belongs to.
     pub(super) fn setup_pending(&self) -> Option<(ProjectId, String)> {
         let crate::kagan::Shown::Start(project) = self.screen.shown() else {
             return None;
@@ -84,25 +82,19 @@ impl Kagan {
         let open = self.start.setup_open;
         let name = if open { "Hide script" } else { "Show script" };
         let ink = cx.theme().foreground;
+        let mut disclose = design::Button::quiet("setup-disclose", name).on_click(cx.listener(
+            |this, _, _, cx| {
+                this.start.setup_open = !this.start.setup_open;
+                cx.notify();
+            },
+        ));
+        if open {
+            disclose = disclose.selected();
+        }
         v_flex()
-            .gap_1()
+            .gap(px(space(SpaceStep::Xs, cx)))
             .items_start()
-            .child(control(
-                "setup-disclose",
-                Facts {
-                    selected: Some(open),
-                    ..Facts::button(name)
-                },
-                Button::new("setup-disclose-button")
-                    .small()
-                    .ghost()
-                    .px_0()
-                    .child(div().type_body(cx).child(name))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.start.setup_open = !this.start.setup_open;
-                        cx.notify();
-                    })),
-            ))
+            .child(disclose)
             .when(open, |rows| {
                 rows.child(script_body(text.lines(), &ink, cx))
                     .when(truncated, |rows| rows.child(setup_not_shown(cx)))
@@ -110,7 +102,6 @@ impl Kagan {
             .into_any_element()
     }
 
-    // The person reads the whole script once per version, then says whether it runs.
     fn setup_consent(
         &self,
         project: ProjectId,
@@ -138,7 +129,7 @@ impl Kagan {
             this.choose_setup(project.clone(), hash.clone(), true, window, cx);
         });
         v_flex()
-            .gap_2()
+            .gap_sm(cx)
             .items_start()
             .child(
                 div()
@@ -154,7 +145,7 @@ impl Kagan {
                     .id("setup-consent-script")
                     .ui_container()
                     .aria_label(body.to_owned())
-                    .max_h(px(260.))
+                    .max_h(px(design::geometry::forms::SETUP_SCRIPT_MAX_HEIGHT))
                     .overflow_y_scroll()
                     .child(script_body(body.lines().take(CONSENT_LINES), &ink, cx)),
             )
@@ -167,25 +158,9 @@ impl Kagan {
             )
             .child(
                 gpui_kit::component::h_flex()
-                    .gap_2()
-                    .child(control(
-                        "setup-skip",
-                        Facts::button("Skip"),
-                        Button::new("setup-skip-button")
-                            .small()
-                            .ghost()
-                            .child(div().type_body(cx).child("Skip"))
-                            .on_click(skip),
-                    ))
-                    .child(control(
-                        "setup-run",
-                        Facts::button("Run setup"),
-                        Button::new("setup-run-button")
-                            .small()
-                            .primary()
-                            .child(div().type_body(cx).child("Run setup"))
-                            .on_click(run),
-                    )),
+                    .gap_sm(cx)
+                    .child(design::Button::quiet("setup-skip", "Skip").on_click(skip))
+                    .child(design::Button::primary("setup-run", "Run setup").on_click(run)),
             )
             .into_any_element()
     }
@@ -195,7 +170,7 @@ impl Kagan {
             this.choose_setup(project.clone(), hash.clone(), true, window, cx);
         });
         v_flex()
-            .gap_2()
+            .gap_sm(cx)
             .items_start()
             .child(hint(
                 "setup-skipped",
@@ -203,16 +178,7 @@ impl Kagan {
                 cx.theme().muted_foreground,
                 cx,
             ))
-            .child(control(
-                "setup-run-later",
-                Facts::button("Run setup"),
-                Button::new("setup-run-later-button")
-                    .small()
-                    .ghost()
-                    .px_0()
-                    .child(div().type_body(cx).child("Run setup"))
-                    .on_click(run),
-            ))
+            .child(design::Button::quiet("setup-run-later", "Run setup").on_click(run))
             .into_any_element()
     }
 
@@ -229,7 +195,7 @@ impl Kagan {
             }
             return Some(
                 v_flex()
-                    .gap_2()
+                    .gap_sm(cx)
                     .items_start()
                     .children(rows)
                     .into_any_element(),
@@ -259,7 +225,7 @@ impl Kagan {
         }
         (!rows.is_empty()).then(|| {
             v_flex()
-                .gap_2()
+                .gap_sm(cx)
                 .items_start()
                 .children(rows)
                 .into_any_element()
@@ -267,7 +233,6 @@ impl Kagan {
     }
 }
 
-// What a cut script leaves out, in the same words wherever the card shows less than the file.
 fn setup_not_shown(cx: &mut Context<Kagan>) -> AnyElement {
     div()
         .id("setup-truncated")

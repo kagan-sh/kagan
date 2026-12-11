@@ -266,16 +266,13 @@ fn tab_walks_the_form_and_never_lands_on_a_folded_control(cx: &mut TestAppContex
     let stops = [
         "start-title",
         "program-row",
-        "start-change-button",
-        "start-cancel-button",
-        "start-button-control",
+        "start-change",
+        "start-cancel",
+        "start",
     ];
     let mut order = Vec::new();
     for _ in 0..stops.len() + 6 {
-        if order
-            .last()
-            .is_some_and(|last| *last == "start-button-control")
-        {
+        if order.last().is_some_and(|last| *last == "start") {
             break;
         }
         press_key(cx, window, "tab");
@@ -302,7 +299,9 @@ fn thread_count(cx: &mut TestAppContext) -> usize {
 
 fn tab_to(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) {
     for _ in 0..30 {
-        if choice_focused(cx, window, name) == Some(true) {
+        if crate::tests::kagan::focused_of(cx, window, name) == Some(true)
+            || choice_focused(cx, window, name) == Some(true)
+        {
             return;
         }
         press_key(cx, window, "tab");
@@ -337,7 +336,7 @@ fn enter_on_a_focused_cancel_leaves_and_starts_no_thread(cx: &mut TestAppContext
     let (kagan, window, _data) = open_git_form(cx);
     open_programs(cx, window);
     click(cx, window, "program-search");
-    tab_to(cx, window, "start-cancel-button");
+    tab_to(cx, window, "start-cancel");
     let before = thread_count(cx);
     press_key(cx, window, "enter");
     wait_until(cx, |cx| {
@@ -580,13 +579,13 @@ fn tab_onto_the_last_control_scrolls_it_into_view(cx: &mut TestAppContext) {
     .unwrap();
     cx.run_until_parked();
     for _ in 0..24 {
-        if choice_focused(cx, window, "start-button-control") == Some(true) {
+        if crate::tests::kagan::focused_of(cx, window, "start") == Some(true) {
             break;
         }
         press_key(cx, window, "tab");
     }
     assert_eq!(
-        choice_focused(cx, window, "start-button-control"),
+        crate::tests::kagan::focused_of(cx, window, "start"),
         Some(true),
         "Tab never reached Start"
     );

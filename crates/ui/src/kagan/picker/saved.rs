@@ -1,9 +1,6 @@
-// Saved programs in the new thread picker: pin, rename and delete; the rows come from `Discover`.
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::{
     AnyElement, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
@@ -142,18 +139,10 @@ impl Picker {
     }
 }
 
-// Save, or Rename while a saved program is being renamed. Its key is the same action.
 pub(super) fn save_control(editing: bool) -> impl IntoElement {
     let label = if editing { "Rename" } else { "Save program" };
-    control(
-        "saved-program-save",
-        Facts::button(label),
-        Button::new("saved-program-save-button")
-            .small()
-            .outline()
-            .label(label)
-            .on_click(dispatch(SaveSavedProgram)),
-    )
+    crate::design::Button::secondary("saved-program-save", label)
+        .on_click(dispatch(SaveSavedProgram))
 }
 
 pub(super) fn notice(text: SharedString, cx: &gpui_kit::App) -> impl IntoElement {
@@ -195,46 +184,44 @@ pub(super) fn card_actions(
         .group_hover(card_group.to_owned(), gpui_kit::Styled::visible);
     let picker = picker.clone();
     let menu_key = key.clone();
-    let button = Button::new(format!("program-actions-{key}-button"))
-        .ghost()
-        .p_0()
-        .size(px(PROGRAM_ACTION))
-        .min_w(px(PROGRAM_ACTION))
-        .min_h(px(PROGRAM_ACTION))
-        .child(Icon::new(IconName::Ellipsis).with_size(px(crate::theme::fixed::PROGRAM_ROW_MARK)))
-        .accessibility_label(format!("Actions for {name}"))
-        .tooltip("Program actions")
-        // Only the selected card shows the button, and only then is it a Tab stop: Enter opens the
-        // menu, so Pin, Rename and Delete are reachable without a pointer.
-        .tab_stop(selected)
-        .dropdown_menu(move |menu, _, _| {
-            let pin = if pinned {
-                ("Unpin", false)
-            } else {
-                ("Pin", true)
-            };
-            let pin_name = name.clone();
-            let rename_name = name.clone();
-            let delete_name = name.clone();
-            menu.item(action_item(
-                format!("program-pin-{menu_key}"),
-                pin.0.to_owned(),
-                picker.clone(),
-                move |this, window, cx| this.set_pinned(pin_name.clone(), pin.1, window, cx),
-            ))
-            .item(action_item(
-                format!("program-rename-{menu_key}"),
-                "Rename".to_owned(),
-                picker.clone(),
-                move |this, window, cx| this.begin_rename(&rename_name, window, cx),
-            ))
-            .item(action_item(
-                format!("program-delete-{menu_key}"),
-                "Delete".to_owned(),
-                picker.clone(),
-                move |this, window, cx| this.remove_saved(delete_name.clone(), window, cx),
-            ))
-        });
+    let mut button = crate::design::IconButton::new(
+        format!("program-actions-{key}"),
+        Icon::new(IconName::Ellipsis).with_size(px(crate::theme::fixed::PROGRAM_ROW_MARK)),
+        format!("Actions for {name}"),
+    )
+    .tooltip("Program actions")
+    .menu(move |menu, _, _| {
+        let pin = if pinned {
+            ("Unpin", false)
+        } else {
+            ("Pin", true)
+        };
+        let pin_name = name.clone();
+        let rename_name = name.clone();
+        let delete_name = name.clone();
+        menu.item(action_item(
+            format!("program-pin-{menu_key}"),
+            pin.0.to_owned(),
+            picker.clone(),
+            move |this, window, cx| this.set_pinned(pin_name.clone(), pin.1, window, cx),
+        ))
+        .item(action_item(
+            format!("program-rename-{menu_key}"),
+            "Rename".to_owned(),
+            picker.clone(),
+            move |this, window, cx| this.begin_rename(&rename_name, window, cx),
+        ))
+        .item(action_item(
+            format!("program-delete-{menu_key}"),
+            "Delete".to_owned(),
+            picker.clone(),
+            move |this, window, cx| this.remove_saved(delete_name.clone(), window, cx),
+        ))
+    });
+    // Only the selected card is a Tab stop, so Enter opens the menu without tabbing through hidden buttons.
+    if !selected {
+        button = button.skip_tab();
+    }
     Some(
         if selected { shown.visible() } else { shown }
             .child(control(
