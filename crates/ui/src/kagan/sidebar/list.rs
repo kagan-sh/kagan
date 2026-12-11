@@ -21,7 +21,6 @@ use super::rows::{project_line, row_identity, row_line};
 use super::{Kind, Row, Shows, Sidebar};
 use crate::design::{IconButton, Row as DesignRow, fixed};
 
-/// The host's own lines in the list: the needs banner and the activity foot.
 pub(in crate::kagan) struct Shell {
     pub(in crate::kagan) banner: Option<AnyElement>,
     pub(in crate::kagan) activity: Option<AnyElement>,
@@ -216,14 +215,10 @@ fn top_row(
         )
 }
 
-/// One row's line in the list, measured from its first row.
 #[derive(Clone, Copy)]
 pub(super) struct Span {
-    /// The top of the row's block. A project's blank line starts here and is counted by `end`.
     pub(super) top: f32,
-    /// The blank line over the row: the space that sets one project apart from the one above it.
     pub(super) gap: f32,
-    /// The row's own height.
     pub(super) height: f32,
 }
 
@@ -233,8 +228,8 @@ impl Span {
     }
 }
 
-/// The rows a frame laid out, in draw order, and where each one sits. Held by the sidebar between
-/// frames: the keyboard, the reveal and the needs banner read rows the frame did not draw.
+// The rows a frame laid out, in draw order, and where each one sits. Held by the sidebar between
+// frames: the keyboard, the reveal and the needs banner read rows the frame did not draw.
 #[derive(Default)]
 pub(super) struct Layout {
     rows: Vec<(String, Span)>,

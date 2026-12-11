@@ -1,5 +1,3 @@
-//! One limit row: its words, its meter, and how long a reading or a reset takes.
-
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, h_flex};
 use gpui_kit::{
@@ -149,7 +147,6 @@ fn meter(fraction: f32, tone: Hsla, line: Hsla) -> AnyElement {
         .into_any_element()
 }
 
-/// How long ago a reading was taken, as the header says it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Elapsed {
     JustNow,
@@ -176,7 +173,6 @@ impl Elapsed {
     }
 }
 
-/// A reading's age in seconds, read in words: `just now`, `N min ago`, `N h ago`.
 pub(super) fn elapsed(seconds: i64) -> Elapsed {
     match seconds {
         ..60 => Elapsed::JustNow,
@@ -185,8 +181,6 @@ pub(super) fn elapsed(seconds: i64) -> Elapsed {
     }
 }
 
-/// A limit's length in words: `5h` is `5 hours`, `7d` is `Week`, `7d · Fable` is
-/// `Week · Fable`. A limit kagan cannot read stays as the provider wrote it.
 pub(super) fn limit_words(label: &str) -> String {
     let (base, scope) = label
         .split_once(" · ")

@@ -165,7 +165,6 @@ pub struct Workspace {
     pub(crate) diffs: std::sync::Arc<crate::diff::Cache>,
     pub(crate) usage: crate::usage::Cache,
     keymap: kg_domain::Keymap,
-    /// Why the keymap file could not be read, when it could not: Settings says so.
     keymap_error: Option<String>,
     pub(crate) plugins: Option<PluginDispatch>,
     /// Where this workspace finds programs, when a test has set it; None is the login PATH

@@ -172,7 +172,7 @@ fn terminal_size(op: &ThreadOp) -> Result<(), String> {
     }
 }
 
-/// Text a paste or a fill carries. A client reads `--file` and sends the text, never the path.
+// Text a paste or a fill carries. A client reads `--file` and sends the text, never the path.
 pub(super) fn carried_text<P>(text: Option<&String>, file: Option<&P>) -> Result<(), String> {
     match (text, file) {
         (Some(_), Some(_)) => Err("pass the text or --file, not both".into()),

@@ -1,5 +1,3 @@
-//! The activity log: a flat list, newest first, one row per thing that happened.
-
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
@@ -17,7 +15,6 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use kg_domain::Timestamp;
 
-/// What a row says happened, in words a reader needs no key to read.
 pub(super) fn event_text(what: &What) -> String {
     match what {
         What::Finished => "Finished".to_owned(),
@@ -40,7 +37,6 @@ fn tone(what: &What) -> Tone {
     }
 }
 
-/// How long ago a row happened, at reading distance: `now` up to five seconds, then the unit.
 pub(super) fn when(at: Timestamp, now: Timestamp) -> String {
     let seconds = (now.0 - at.0).max(0) / 1000;
     match seconds {

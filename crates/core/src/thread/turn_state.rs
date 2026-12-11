@@ -54,12 +54,9 @@ pub(crate) struct TurnState {
     open: bool,
     source: Source,
     spinner_seen: bool,
-    /// When the window title went plain during this turn.
     plain_since: Option<Instant>,
     output_at: Option<Instant>,
-    /// A submitted line that no output has answered yet.
     submitted_at: Option<Instant>,
-    /// The visible text the last time it was read.
     screen: Option<u64>,
 }
 

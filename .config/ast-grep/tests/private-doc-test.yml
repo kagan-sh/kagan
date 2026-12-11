@@ -1,0 +1,78 @@
+id: private-doc
+valid:
+  - |
+    /// A public function keeps its doc.
+    pub fn open() {}
+  - |
+    /// A crate function keeps its doc.
+    pub(crate) fn open() {}
+  - |
+    /// A public struct field keeps its doc.
+    pub struct Thing {
+        /// The name.
+        pub name: String,
+    }
+  - |
+    /// Plugin help text: the clap enum's variant doc is runtime help.
+    #[derive(Debug, clap::Subcommand)]
+    pub enum Op {
+        /// Starts a thread.
+        Start,
+    }
+  - |
+    #[derive(Debug, JsonSchema)]
+    struct Args {
+        /// The title, shown to the agent.
+        title: String,
+    }
+  - |
+    pub trait Public {
+        /// A member of a public trait keeps its doc.
+        fn run(&self);
+    }
+  - |
+    /// The exported macro keeps its doc.
+    #[macro_export]
+    macro_rules! make {
+        () => {};
+    }
+  - |
+    // A line comment is not a doc comment.
+    fn open() {}
+invalid:
+  - |
+    /// A private function.
+    fn open() {}
+  - |
+    /// A pub(super) function.
+    pub(super) fn open() {}
+  - |
+    pub struct Thing {
+        /// A private field of a public struct.
+        name: String,
+    }
+  - |
+    enum Choice {
+        /// A variant of a private enum.
+        Start,
+    }
+  - |
+    trait Hidden {
+        /// A member of a private trait.
+        fn run(&self);
+    }
+  - |
+    struct Pair(u8);
+    impl From<u8> for Pair {
+        /// A trait method's doc belongs on the trait.
+        fn from(v: u8) -> Self { Pair(v) }
+    }
+  - |
+    struct Pt;
+    impl std::fmt::Display for Pt {
+        /// A Display method's doc belongs on the trait.
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { Ok(()) }
+    }
+  - |
+    /// A private type alias.
+    type Name = String;

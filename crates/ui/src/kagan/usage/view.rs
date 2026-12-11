@@ -1,5 +1,3 @@
-//! What the usage popover draws: one header, one section per sign-in, and one row per limit.
-
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
@@ -401,7 +399,6 @@ fn issue_line(id: impl Into<ElementId>, text: String, tone: Hsla, cx: &App) -> A
         .into_any_element()
 }
 
-/// An 11-point mono label, the tone its meaning carries.
 pub(super) fn mono(text: String, tone: Hsla, cx: &App) -> AnyElement {
     div()
         .type_caption(cx)

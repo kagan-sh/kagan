@@ -1,6 +1,3 @@
-//! The When field: the repeat, and the time's own controls, typed. A day is an hour menu and a minute
-//! menu, an interval is a menu of spans, and only a cron expression keeps a text field.
-
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
@@ -24,7 +21,6 @@ use crate::ui_registry::Facts;
 // The spans a minutes menu offers: a quarter hour to a day, in minutes.
 const MINUTE_PRESETS: [u16; 13] = [5, 10, 15, 20, 30, 45, 60, 120, 180, 240, 360, 720, 1440];
 
-/// What the schedule's bracket calls itself: the words its kind puts before the value.
 pub(super) fn kind_bracket(edit: &Draft, kind: Kind, cx: &mut Context<Page>) -> AnyElement {
     let page = cx.entity().downgrade();
     let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
@@ -58,8 +54,6 @@ pub(super) fn kind_bracket(edit: &Draft, kind: Kind, cx: &mut Context<Page>) -> 
     )
 }
 
-/// The time's own controls, typed: a clock for a day or weekday, a minutes menu for an interval
-/// or a one-time delay, and the one text field a cron expression needs.
 pub(super) fn time_controls(
     edit: &Draft,
     kind: Kind,
@@ -73,7 +67,6 @@ pub(super) fn time_controls(
     }
 }
 
-/// A cron expression, typed: the one free text the time takes, because an expression is text.
 fn cron_input(edit: &Draft, window: &Window, cx: &mut Context<Page>) -> AnyElement {
     let state = edit.value();
     let focused = state.focus_handle(cx).is_focused(window);
@@ -105,7 +98,6 @@ fn cron_input(edit: &Draft, window: &Window, cx: &mut Context<Page>) -> AnyEleme
         .into_any_element()
 }
 
-/// The hour and the minute, each a menu of its own range, so the time cannot be typed wrong.
 fn clock_pickers(edit: &Draft, cx: &mut Context<Page>) -> AnyElement {
     let hour = clock_menu(edit, cx, ClockPart::Hour);
     let minute = clock_menu(edit, cx, ClockPart::Minute);
@@ -118,7 +110,6 @@ fn clock_pickers(edit: &Draft, cx: &mut Context<Page>) -> AnyElement {
         .into_any_element()
 }
 
-/// Which part of the clock a menu sets: the hour or the minute.
 #[derive(Clone, Copy)]
 enum ClockPart {
     Hour,
@@ -155,7 +146,6 @@ impl ClockPart {
     }
 }
 
-/// One part's menu. A part that is not picked yet says `--`; picking one part keeps the other.
 fn clock_menu(edit: &Draft, cx: &mut Context<Page>, part: ClockPart) -> AnyElement {
     let id = part.id();
     let (hour, minute) = edit.held(cx);
@@ -210,8 +200,6 @@ fn clock_menu(edit: &Draft, cx: &mut Context<Page>, part: ClockPart) -> AnyEleme
         .into_any_element()
 }
 
-/// Every N minutes, or once in N minutes: a menu of common spans, and the stored one when it is
-/// not among them, so an edit that leaves the time alone keeps its instant.
 fn minutes_picker(edit: &Draft, cx: &mut Context<Page>) -> AnyElement {
     let current = edit.minutes(cx);
     let page = cx.entity().downgrade();

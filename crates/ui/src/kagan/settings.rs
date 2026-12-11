@@ -108,7 +108,6 @@ pub(super) struct Prefs {
 
 #[derive(Default)]
 pub(super) struct ShortcutFilter {
-    /// Whether the Keyboard page lists only the keys the person changed.
     pub(super) changed: bool,
 }
 
@@ -126,7 +125,6 @@ pub(super) struct SettingsState {
     pub(super) cursor: usize,
     pub(super) query: Entity<InputState>,
     _query_watch: Subscription,
-    /// The Keyboard page's own search, which filters its list in place.
     pub(super) shortcuts: Entity<InputState>,
     pub(super) shortcuts_filter: Entity<ShortcutFilter>,
     _shortcuts_watch: [Subscription; 2],

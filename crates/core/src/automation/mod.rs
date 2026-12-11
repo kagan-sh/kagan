@@ -1,5 +1,3 @@
-//! While kagan is open, a due automation starts a thread and sends its text.
-
 mod time;
 
 use std::time::Duration;
@@ -130,7 +128,6 @@ pub(crate) async fn run(
     Ok(result)
 }
 
-/// The fields a new automation takes.
 struct New {
     name: String,
     body: String,
@@ -145,7 +142,6 @@ struct New {
     options: Vec<OptionChoice>,
 }
 
-/// The fields an update may name; a field left out keeps its value.
 struct Change {
     name: Option<String>,
     text: Option<String>,

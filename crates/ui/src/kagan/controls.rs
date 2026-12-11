@@ -54,7 +54,6 @@ pub(super) fn menu_item(id: &'static str, label: &'static str) -> impl IntoEleme
     )
 }
 
-/// A menu row's key: the chords' display text, drawn once in the shared muted column.
 #[derive(Clone)]
 pub(super) struct MenuKey {
     text: SharedString,

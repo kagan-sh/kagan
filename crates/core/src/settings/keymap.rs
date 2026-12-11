@@ -241,7 +241,6 @@ fn validate(keymap: &kg_domain::Keymap) -> Result<()> {
     Ok(())
 }
 
-/// What an import changes, one line per saved key.
 fn changes(old: &kg_domain::Keymap, new: &kg_domain::Keymap, platform: KeyPlatform) -> Vec<String> {
     let mut names = BTreeSet::new();
     for keymap in [old, new] {
@@ -347,7 +346,6 @@ async fn migrate(database: &Database, path: &Path, cx: &mut AsyncApp) -> Result<
     Ok(keymap)
 }
 
-/// The keymap file, or None when it does not exist yet.
 fn read_keymap(
     path: &Path,
     cx: &mut AsyncApp,
@@ -356,7 +354,7 @@ fn read_keymap(
     cx.background_spawn(async move { read_keymap_file(&path) })
 }
 
-/// The most a keymap file may hold. A larger file is a mistake and would be read on a timer.
+// The most a keymap file may hold. A larger file is a mistake and would be read on a timer.
 const KEYMAP_MAX: u64 = 64 * 1024;
 
 pub(crate) fn read_keymap_file(path: &Path) -> Result<Option<kg_domain::Keymap>> {
@@ -477,8 +475,8 @@ pub fn fixed_owner(chord: &str, platform: KeyPlatform) -> Option<String> {
     fixed_conflict(&keys_for(chord, platform)?, platform)
 }
 
-/// A fixed key belongs to the OS or the window in every context, so a deeper surface can never
-/// take it.
+// A fixed key belongs to the OS or the window in every context, so a deeper surface can never
+// take it.
 fn fixed_conflict(entered: &[String], platform: KeyPlatform) -> Option<String> {
     kg_domain::FIXED_KEYS.iter().find_map(|key| {
         let fixed = keys_for(key.chord(platform), platform)?;
@@ -495,9 +493,6 @@ fn context_for(action: &str, overrides: &kg_domain::Keymap) -> KeyContext {
     })
 }
 
-/// Every built-in's saved override or its default for `platform`, in its own context. An empty
-/// chord is left out, and a saved chord the machine cannot read falls back to the default, as the
-/// window does. Fixed keys are separate: no context can take one.
 fn effective(
     overrides: &kg_domain::Keymap,
     platform: KeyPlatform,
@@ -517,7 +512,6 @@ fn effective(
         .collect()
 }
 
-/// The first saved key in `keymap` a fixed key owns, named by that fixed key.
 fn fixed_collision(keymap: &kg_domain::Keymap, platform: KeyPlatform) -> Option<String> {
     keymap.bindings.values().flatten().find_map(|(_, key)| {
         let entered = keys_for(key, platform)?;

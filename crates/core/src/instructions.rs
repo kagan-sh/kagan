@@ -1,6 +1,3 @@
-//! The agent rules: the global file in the data folder, and each project's file in its folder.
-//! A thread's program is told both when it starts.
-
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
@@ -110,11 +107,8 @@ fn project_file(folder: &Path) -> PathBuf {
     folder.join(".kagan").join("instructions.md")
 }
 
-/// Most bytes a Get reads. A file past this is a mistake; the editor shows the start of it.
 const READ_MAX: u64 = 1024 * 1024;
 
-/// What a start reads. A missing or unreadable file adds nothing. Only the first bytes past the
-/// cap are read, because `compose` cuts the text at the cap anyway.
 fn read_for_start(path: &Path) -> String {
     let Ok(file) = std::fs::File::open(path) else {
         return String::new();
@@ -126,8 +120,6 @@ fn read_for_start(path: &Path) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-/// What Get shows. Only a missing file is empty; any other read error is refused. A file that
-/// is not UTF-8 is refused too, so Save cannot write replacement characters back.
 fn read_text(path: &Path) -> Result<String, OpError> {
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
@@ -151,9 +143,6 @@ fn read_text(path: &Path) -> Result<String, OpError> {
     }
 }
 
-/// Creates only the file's own folder, so a project whose folder is gone is not built again.
-/// The text goes to a temp file first and is renamed into place, so a start never reads half a
-/// file.
 fn write(path: &Path, text: &str) -> Result<(), OpError> {
     let Some(dir) = path.parent() else {
         return Err(OpError::Failed(format!("{} has no folder", path.display())));
@@ -193,8 +182,6 @@ fn remove(path: &Path) -> Result<(), OpError> {
     }
 }
 
-/// The text a start adds to its note. Each file is trimmed and cut at the cap; an empty one
-/// adds nothing.
 fn compose(global: &str, project: &str) -> String {
     [(GLOBAL_HEADING, global), (PROJECT_HEADING, project)]
         .into_iter()

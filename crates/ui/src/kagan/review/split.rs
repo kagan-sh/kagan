@@ -10,7 +10,6 @@ use super::lines::{GUTTER, ROW_HEIGHT, fold_key, line_fade, line_key, line_width
 use super::rows::{ReviewRow, SplitRow, split_rows};
 use crate::kagan::Kagan;
 
-/// The narrowest a code column may be, in the theme's mono columns, before the file draws inline.
 const MIN_COLUMNS: usize = 40;
 const INSET: f32 = 4.;
 
@@ -31,7 +30,6 @@ impl SideLine<'_> {
 }
 
 impl Kagan {
-    /// The review's width rule: under 640 points the file and its tree take turns.
     pub(super) fn review_narrow(&self) -> bool {
         f32::from(self.viewport)
             - if self.panes.left {

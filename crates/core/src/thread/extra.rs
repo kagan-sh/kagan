@@ -144,7 +144,6 @@ pub(super) fn find<'a>(
         .find_map(|(n, terminal)| (*n == number).then_some(terminal))
 }
 
-/// Every link the thread's terminals printed, the program's first, each once at its last place.
 pub(super) async fn links(
     this: &WeakEntity<Workspace>,
     id: ThreadId,
@@ -191,7 +190,6 @@ pub(super) async fn links(
     Ok(OpResult::Links(found))
 }
 
-/// Sends their screen changes and closes the ones whose shell exited. Returns whether any are open.
 pub(super) fn poll(workspace: &mut Workspace, cx: &mut Context<Workspace>) -> bool {
     let mut closed = false;
     for (id, run) in &mut workspace.runs {

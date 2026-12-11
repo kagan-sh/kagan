@@ -1,0 +1,10 @@
+id: narrative
+language: rust
+severity: error
+message: "a narrative comment; state the fact the code needs, not the story of the change"
+note: "Each phrase is matched at the start of the comment text. Add a reason with an ast-grep-ignore comment naming this rule and a reason only when the comment states a fact a reader needs."
+rule:
+  any:
+    - kind: line_comment
+    - kind: block_comment
+  regex: '^/[/*][/!]?\s*(This (function|method)|Note that|Here we|We now|Now we|Basically|Simply put)\b'

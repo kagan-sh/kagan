@@ -229,7 +229,6 @@ pub(super) enum Known {
     Pi,
 }
 
-/// The `KG_*` variables and the PATH with `kg` on it, which every terminal of the thread gets.
 pub(super) async fn variables(
     this: &WeakEntity<Workspace>,
     record: &kg_domain::Thread,

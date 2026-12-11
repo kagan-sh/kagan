@@ -1,6 +1,3 @@
-//! The modes and options an agent offers a thread: its snapshot, the call that changes one, and
-//! the values a new start asks for again.
-
 use agent_client_protocol::Agent;
 use agent_client_protocol::v1::ActiveSession;
 use agent_client_protocol::v1::schema::{
@@ -66,7 +63,6 @@ impl Options {
         self.list != before
     }
 
-    /// Whether the agent changed its mode or its options, so the snapshot needs writing.
     pub(super) fn changed(&mut self, update: &map::Update) -> bool {
         match update {
             map::Update::Mode(id) => self.mode(id),

@@ -1,5 +1,3 @@
-//! Finds, downloads, checks and installs a newer kagan (decisions 113 to 116).
-
 mod install;
 
 use std::collections::HashMap;

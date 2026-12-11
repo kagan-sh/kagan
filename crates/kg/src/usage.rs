@@ -1,5 +1,3 @@
-//! `kg usage` text: one block per signed-in provider, with its windows and reset times.
-
 use kg_domain::{UsageAccount, UsageStatus, UsageView, resets_in};
 
 pub(crate) fn format(view: &UsageView, now: i64) -> String {

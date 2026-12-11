@@ -22,8 +22,6 @@ use kg_plugins::RunCommand;
 
 pub(super) const CONTEXT: &str = "Toast";
 
-/// Where the toast stack is measured from: its own center (no layer) or the window root (above a
-/// layer's scrim).
 #[derive(Clone, Copy)]
 pub(super) enum Anchor {
     Center,

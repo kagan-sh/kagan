@@ -1,6 +1,3 @@
-//! One field: a label, a frame with one hairline, and one line under it. The input inside draws no
-//! border of its own, so the frame owns the rest and the focus ring and never doubles it.
-
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, Size, h_flex, v_flex};

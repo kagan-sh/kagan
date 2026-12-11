@@ -1,5 +1,3 @@
-//! The sentence: one automation in words, the brackets that change it, and what it still needs.
-
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -25,7 +23,6 @@ use crate::theme::{SpaceStep, control_height, mono_font, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-/// The form's fields: the one line that says the automation, then the labelled rows it is made of.
 pub(super) fn fields(
     edit: &Draft,
     project: Option<&Project>,
@@ -73,7 +70,6 @@ pub(super) fn fields(
         .into_any_element()
 }
 
-/// The automation in one line, read from the draft: the time, the program and the folder.
 pub(super) fn summary(edit: &Draft, project: &str, cx: &App) -> String {
     let value = edit.value().read(cx).value().trim().to_owned();
     let program = edit.program().read(cx).value().trim().to_owned();
@@ -90,7 +86,6 @@ pub(super) fn summary(edit: &Draft, project: &str, cx: &App) -> String {
     format!("{when} · {agent} · {}", edit.folder().words(project))
 }
 
-/// Run as: Chat or Terminal, for a program that can run as a chat.
 fn link(edit: &Draft, cx: &mut Context<Page>) -> AnyElement {
     let link = edit.link();
     let label = match link {
@@ -372,7 +367,6 @@ fn mono(text: &str, size: f32, color: Hsla, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The list's sentence: the same automation said in one line.
 pub(super) fn row(automation: &Automation, project: &str, cx: &App) -> AnyElement {
     let size = crate::theme::type_caption(cx);
     let muted = cx.theme().muted_foreground;
@@ -413,7 +407,6 @@ pub(super) fn row(automation: &Automation, project: &str, cx: &App) -> AnyElemen
         .into_any_element()
 }
 
-/// A schedule as the words around its value, so the list and the page say one sentence.
 pub(super) fn schedule(automation: &Automation) -> (&'static str, String, &'static str) {
     let clock = |hour: u8, minute: u8| Clock { hour, minute }.to_string();
     match &automation.time {
@@ -427,8 +420,6 @@ pub(super) fn schedule(automation: &Automation) -> (&'static str, String, &'stat
     }
 }
 
-/// The words for a cron expression that is one clock every day or every weekday. Any other
-/// expression stays `Cron <expression>`, so the reader never claims words it cannot read.
 pub(super) fn cron_schedule(expression: &str) -> (&'static str, String, &'static str) {
     let fallback = ("Cron", expression.to_owned(), "");
     let fields: Vec<&str> = expression.split_whitespace().collect();

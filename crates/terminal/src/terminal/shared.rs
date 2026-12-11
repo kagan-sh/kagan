@@ -106,7 +106,7 @@ impl Shared {
         read(&screen)
     }
 
-    /// Applies the queued changes in order and publishes the result. Call with the screen locked.
+    // Applies the queued changes in order and publishes the result. Call with the screen locked.
     pub(super) fn drain(&self, screen: &mut Screen) {
         let edits = std::mem::take(&mut *lock(&self.edits));
         if edits.is_empty() {
@@ -145,7 +145,7 @@ impl Shared {
     }
 }
 
-/// Replaces the frame unless it is newer. The old grid is dropped after the frame lock is released.
+// Replaces the frame unless it is newer. The old grid is dropped after the frame lock is released.
 pub(super) fn store_frame(frame: &Mutex<Frame>, version: u64, grid: Grid) {
     let previous = {
         let mut current = lock(frame);
@@ -167,7 +167,7 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Takes the lock only if nobody holds it now. A poisoned lock is still taken.
+// Takes the lock only if nobody holds it now. A poisoned lock is still taken.
 pub(super) fn try_lock<T>(mutex: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
     match mutex.try_lock() {
         Ok(guard) => Some(guard),

@@ -36,8 +36,6 @@ pub(super) fn prompt(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
         .collect()
 }
 
-/// The ink a header control takes: `muted` at rest and the window's own ink while the keyboard is
-/// on it, so the header reads without the pointer and nothing appears when the pointer enters it.
 pub(super) fn ink(
     focus: &gpui_kit::FocusHandle,
     window: &mut Window,

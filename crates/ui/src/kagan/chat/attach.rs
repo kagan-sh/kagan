@@ -1,5 +1,3 @@
-//! The files a prompt carries: the paperclip's menu, the row in the box, and the message's cards.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 

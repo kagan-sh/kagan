@@ -1,6 +1,3 @@
-//! The thread folder's files, as paths relative to it: what git tracks and what git does not
-//! ignore. A folder git cannot list, or one that is not a repository, has no files to offer.
-
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{AppContext as _, AsyncApp};
@@ -8,8 +5,6 @@ use kg_domain::{OpResult, ThreadId};
 
 use crate::host::database::{Database, Result};
 
-/// The most paths one read carries. A picker filters this list in memory on every keystroke, so it
-/// stays small enough to read whole.
 const LIMIT: usize = 2000;
 
 pub(super) async fn files(database: Database, id: ThreadId, cx: &mut AsyncApp) -> Result<OpResult> {

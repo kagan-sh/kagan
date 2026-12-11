@@ -374,12 +374,8 @@ enum Line {
     Done(Box<OpResult>),
 }
 
-/// Connections served at once; a client past this is told the app is busy rather than given a
-/// thread. One person has no use for more, and an agent that opens in a loop stops here.
 const CONNECTIONS: usize = 64;
 
-/// Requests one connection may have waiting for their reply. A full queue stops its reader, so a
-/// flood waits in the client's own pipe instead of growing the app.
 const REQUESTS: usize = 16;
 
 /// `handle` gets each op, a channel that closes when its connection does, and a way to tell the

@@ -37,7 +37,6 @@ pub(super) fn font_row(
     row(id, title, note, picker.into_any_element())
 }
 
-/// One choice in a font picker: the family name, or the empty name for the theme's own font.
 pub(in crate::kagan) type FontSelect = SelectState<SearchableVec<FontItem>>;
 
 #[derive(Clone)]
@@ -58,7 +57,6 @@ impl SearchableListItem for FontItem {
     }
 }
 
-/// The choices for a font picker. The terminal's picker lists monospace faces only.
 pub(super) fn font_items(cx: &App, monospace_only: bool) -> Vec<FontItem> {
     let state = ThemeState::global(cx).read(cx);
     let families = if monospace_only {

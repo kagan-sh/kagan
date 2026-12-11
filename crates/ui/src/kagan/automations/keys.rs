@@ -1,13 +1,9 @@
-//! The page's keyboard: which control Tab reaches next, where the focus is, and the rows whose
-//! controls are drawn from it.
-
 use gpui_kit::{Context, FocusHandle, Focusable as _, Window, px};
 
 use super::Page;
 use crate::theme::{SpaceStep, space};
 use crate::ui_registry::bounds;
 
-/// Which way the page's own keyboard walk moves.
 #[derive(Clone, Copy)]
 pub(super) enum Step {
     Forward,

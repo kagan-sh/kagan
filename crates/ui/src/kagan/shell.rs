@@ -1,5 +1,3 @@
-//! The window's own frame: one lifted page beside the list, and the drag strip over the sky.
-
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{
@@ -19,8 +17,8 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 impl Kagan {
-    /// The one row at the top of the page: the shown thread's name and controls, and the Panels door
-    /// every page carries so the drawer is never out of reach.
+    // The one row at the top of the page: the shown thread's name and controls, and the Panels door
+    // every page carries so the drawer is never out of reach.
     pub(super) fn page_header(
         &mut self,
         window: &mut Window,
@@ -300,7 +298,6 @@ impl Kagan {
             .into_any_element()
     }
 
-    /// Keeps the native window title on the shown thread, project and all.
     pub(super) fn sync_window_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let thread = self
             .thread_visible(cx)
@@ -326,7 +323,6 @@ impl Kagan {
         }
     }
 
-    /// The one calm banner at the top of the list while a thread needs the person.
     pub(super) fn needs_banner(&self, cx: &App) -> Option<AnyElement> {
         let shown = self.shown_thread(cx);
         let questions = self.questions.read(cx);
@@ -424,7 +420,6 @@ impl Kagan {
         )
     }
 
-    /// The drawer's home on the sky beside the page: 8 points clear of both, no fill or edge.
     pub(super) fn drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.drawer_column("RightDrawer", window, cx)
     }
@@ -460,8 +455,6 @@ impl Kagan {
             .into_any_element()
     }
 
-    /// The band of sky over the page's top edge. It is as tall as the header, so a press anywhere
-    /// along the window's top moves it, as a title bar does.
     pub(super) fn drag_strip(_cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("window-drag")
@@ -475,7 +468,6 @@ impl Kagan {
     }
 }
 
-/// The leading inset the window's own buttons take on the platform that draws them at the left.
 fn strip_leading(_cx: &App) -> f32 {
     #[cfg(target_os = "macos")]
     {
@@ -487,9 +479,6 @@ fn strip_leading(_cx: &App) -> f32 {
     }
 }
 
-/// The lifted page: `bg` over the sky, the one radius, a hairline edge, and the work alone. Its
-/// header row is the window's top strip on the sky, so the page starts one header row lower than
-/// the window and the window's own buttons clear its corner whether the list is drawn or hidden.
 pub(super) fn page_frame(header: AnyElement, work: AnyElement, cx: &App) -> AnyElement {
     let inset = px(space(SpaceStep::Sm, cx));
     let surface = div()
@@ -562,7 +551,6 @@ fn corner_masks(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The page's own background: `bg`, the one step above the sky.
 pub(super) fn page_ground(cx: &App) -> Hsla {
     cx.theme().background
 }

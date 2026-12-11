@@ -78,9 +78,9 @@ impl Kagan {
         self.restore_widths(kept, window, cx);
     }
 
-    /// The drawer's own width: the width the person gave it, no wider than the room that leaves
-    /// the page its minimum. A drag moves the panel before its saved width is read, so while the
-    /// column is drawn this asks the panel.
+    // The drawer's own width: the width the person gave it, no wider than the room that leaves
+    // the page its minimum. A drag moves the panel before its saved width is read, so while the
+    // column is drawn this asks the panel.
     pub(in crate::kagan) fn drawer_width(&self, cx: &App) -> f32 {
         if self.panes.right
             && let Some(size) = self
@@ -108,7 +108,6 @@ impl Kagan {
             .max(right::WIDTH_RANGE.0))
     }
 
-    /// Whether the drawer has room on the sky beside a 480 point work column.
     pub(in crate::kagan) fn drawer_fits(&self) -> bool {
         let room = (f32::from(self.viewport) - CENTER_PANEL_MIN).max(LEFT_RANGE.0);
         let left = if self.panes.left {

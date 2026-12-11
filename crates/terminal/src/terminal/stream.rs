@@ -14,13 +14,12 @@ use super::shared::Shared;
 use super::shared::lock;
 use crate::screen::MIN_COLS;
 
-/// Most input the writer may hold for the program's pty. A write past it is refused until the writer hands bytes over.
+// Most input the writer may hold for the program's pty. A write past it is refused until the writer hands bytes over.
 pub(super) const INPUT_MAX: usize = 4 << 20;
 
 pub(super) enum Outgoing {
-    /// The program's own query answers and the writer's wake-up. Never refused.
+    // The program's own query answers and the writer's wake-up. Never refused.
     Reply(Vec<u8>),
-    /// Input from a person or an agent, counted against `INPUT_MAX` until the writer hands it to the pty.
     Input {
         bytes: Vec<u8>,
         done: Option<Sender<io::Result<()>>>,
@@ -28,7 +27,6 @@ pub(super) enum Outgoing {
     },
 }
 
-/// Bytes queued for the program. Dropping it gives them back, so every path that ends a message frees them.
 pub(super) struct Charge {
     queued: Arc<AtomicUsize>,
     bytes: usize,
@@ -293,8 +291,6 @@ pub(super) fn pty_size(cols: u16, rows: u16) -> io::Result<PtySize> {
     })
 }
 
-/// Text for the program. Escape and the other control characters go, so the text cannot end a
-/// bracketed paste early or type a command. Tab, newline and carriage return stay.
 pub(super) fn paste_text(text: &str, bracketed: bool) -> String {
     let text: String = text.chars().filter(|c| !is_unsafe_control(*c)).collect();
     if bracketed {

@@ -1,6 +1,3 @@
-//! The sentence's doors and brackets: the quiet controls that carry its words, and the words
-//! between them.
-
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_kit::{
@@ -14,7 +11,6 @@ use crate::theme::control_height;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-/// One quiet bracket: a word of the sentence that opens its own small menu.
 pub(super) fn bracket<M>(
     id: &'static str,
     label: impl Into<SharedString>,

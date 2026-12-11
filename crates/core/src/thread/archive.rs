@@ -14,9 +14,7 @@ use crate::{Requester, Workspace, WorkspaceEvent};
 use super::interaction::{remove_interactions, take_thread_replies};
 use super::thread;
 
-/// A day, as the age limit reads it.
 const DAY_MILLIS: i64 = 86_400_000;
-/// How many thread titles the delete question names before it counts the rest.
 const NAMED: usize = 3;
 
 pub(super) async fn archive(
@@ -148,7 +146,6 @@ pub(super) async fn delete(
     Ok(OpResult::Done)
 }
 
-/// Deletes every archived thread after one question, then shrinks the file once.
 pub(super) async fn delete_archived(
     this: &WeakEntity<Workspace>,
     database: Database,
@@ -198,8 +195,6 @@ pub(super) async fn delete_archived(
     result
 }
 
-/// What the delete question needs, read in one pass: the archived threads, their history, and the
-/// personal folders the whole delete would destroy.
 struct Archived {
     titles: Vec<String>,
     // Every archived thread: the set the question names, read again after the answer.

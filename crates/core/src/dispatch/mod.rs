@@ -1,5 +1,3 @@
-//! The global `Op` router: one match over every operation, and the queue policy around it.
-
 mod diagnostics;
 mod guide;
 pub(crate) mod ui;
@@ -226,8 +224,6 @@ fn announce(
     Ok(OpResult::Done)
 }
 
-/// Whether a thread op runs on the one-at-a-time request queue: a change that takes no waiting
-/// answer does, and reading a thread's log, screen or terminal does not.
 fn thread_serialized(op: &ThreadOp) -> bool {
     match op {
         ThreadOp::Stop { .. }
@@ -278,7 +274,6 @@ fn thread_serialized(op: &ThreadOp) -> bool {
     }
 }
 
-/// Whether a saved program change runs on the one-at-a-time request queue.
 fn saved_program_change(op: &ProgramOp) -> bool {
     matches!(
         op,

@@ -1,5 +1,3 @@
-//! A shelf row's mark, the empty line a plugin-less shelf draws, and a plugin's own mark.
-
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{

@@ -316,9 +316,7 @@ pub enum Attachment {
         name: String,
         #[serde(alias = "mime_type")]
         mime_type: String,
-        /// Base64, without a `data:` prefix.
         data: String,
-        /// The copy kagan keeps, once the message is sent; the preview panel opens it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         uri: Option<String>,
     },

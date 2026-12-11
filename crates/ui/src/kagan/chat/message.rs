@@ -1,5 +1,3 @@
-//! The rows that are words alone: a person's or agent's message, and a notice.
-
 use gpui_kit::assets::IconName;
 use gpui_kit::base::SelectableText;
 use gpui_kit::component::ActiveTheme as _;

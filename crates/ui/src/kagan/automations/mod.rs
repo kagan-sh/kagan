@@ -1,5 +1,3 @@
-//! The automations page: every automation as one sentence, and one automation as its almanac.
-
 mod almanac;
 mod doors;
 mod draft;
@@ -40,7 +38,6 @@ actions!(
 );
 
 const CONTEXT: &str = "AutomationsPage";
-/// A list row's own key context, so Enter opens the row and never a button it does not own.
 pub(super) const ROW_CONTEXT: &str = "AutomationRow";
 
 pub(in crate::kagan) fn bindings() -> Vec<KeyBinding> {
@@ -52,7 +49,6 @@ pub(in crate::kagan) fn bindings() -> Vec<KeyBinding> {
     ]
 }
 
-/// What the page opens with: a new automation for a project, optionally from a thread's setup.
 pub(in crate::kagan) struct Seed {
     pub project: Option<ProjectId>,
     pub name: String,
@@ -61,7 +57,6 @@ pub(in crate::kagan) struct Seed {
     pub environment: Option<EnvironmentId>,
 }
 
-/// A row's own focus handles: the row, its switch and its menu.
 pub(super) struct RowFocus {
     pub id: AutomationId,
     pub row: FocusHandle,
@@ -69,7 +64,6 @@ pub(super) struct RowFocus {
     pub menu: FocusHandle,
 }
 
-/// The one automation the page has open, and whether its runs are listed under it.
 pub(super) struct Open {
     automation: Option<Automation>,
     edit: Draft,
@@ -77,8 +71,6 @@ pub(super) struct Open {
 }
 
 impl Open {
-    /// The controls the page draws right now, in the order the keyboard walks them. A handle whose
-    /// control is not drawn is left out, or Tab would land on nothing.
     fn tab_order(
         &self,
         programs: &[String],
@@ -146,8 +138,6 @@ pub(in crate::kagan) struct Page {
     projects: Vec<Project>,
     programs: Vec<String>,
     pub(super) open: Option<Open>,
-    /// One focus group per row: the row itself and the two controls it holds, so Tab reaches
-    /// them while the keyboard is anywhere in the row.
     pub(super) focuses: Vec<RowFocus>,
     note: Option<SharedString>,
     focus: FocusHandle,

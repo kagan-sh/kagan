@@ -1,6 +1,3 @@
-//! The provider usage button in the sidebar footer and its popover (decision 268, C38). The window
-//! only shows what the `Op` returns; the popover refreshes itself while it is open.
-
 use std::time::Duration;
 
 use gpui_kit::component::Sizable as _;

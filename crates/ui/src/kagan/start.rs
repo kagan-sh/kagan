@@ -111,7 +111,6 @@ impl Reuse {
     }
 }
 
-/// Whether a thread runs in the chosen project's folder, as of the last window refresh.
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub(super) enum FolderUse {
     #[default]

@@ -23,7 +23,6 @@ use crate::ui_registry::Facts;
 // One sentence for the grant the agent's own "Always allow" makes.
 const SCOPE: &str = "Always allow stops this agent asking before this kind of call.";
 
-/// Where a tool call runs, read from the thread rather than guessed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RunsIn {
     Worktree,
@@ -52,7 +51,6 @@ impl ChatView {
         Some((first, 1 + waiting.count()))
     }
 
-    /// The question this thread waits on, with its draft and whether the card is collapsed.
     pub(super) fn question(&self, cx: &App) -> Option<(PendingInteraction, ask_form::Draft, bool)> {
         let attention = attention::global(cx);
         let asked = attention

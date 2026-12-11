@@ -9,7 +9,6 @@ use crate::Result;
 use crate::index::Origin;
 use crate::manifest::Setting;
 
-/// `origin` says where the code comes from, between the question and the powers.
 pub(in crate::runtime::ops) async fn approve(
     thread_id: Option<&ThreadId>,
     requester: Option<Requester>,
@@ -39,7 +38,6 @@ pub(in crate::runtime::ops) async fn approve(
     .await
 }
 
-/// Cancel, and the one thing a person can agree to.
 pub(in crate::runtime::ops) fn options(verb: &str, destructive: bool) -> Vec<InteractionOption> {
     vec![
         InteractionOption {

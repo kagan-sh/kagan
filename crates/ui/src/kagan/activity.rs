@@ -25,7 +25,6 @@ const ROW: f32 = 28.;
 const PLUGIN_ITEM_MAX: f32 = 200.;
 const PLUGIN_ITEMS: usize = 4;
 
-/// What happened, as a value: a turn started has no variant, so the log cannot say one happened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum What {
     Finished,
@@ -37,7 +36,6 @@ pub(super) enum What {
     Paused(String),
 }
 
-/// Whose row this is: a thread the person can open, or the host's own name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Subject {
     Thread { id: ThreadId, title: String },

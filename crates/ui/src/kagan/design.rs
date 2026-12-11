@@ -1,5 +1,3 @@
-//! The design gallery: every token, every control state, on one page for `kg ui design`.
-
 use gpui_kit::component::FocusableExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;

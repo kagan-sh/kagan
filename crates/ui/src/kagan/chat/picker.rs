@@ -1,8 +1,3 @@
-//! The prompt's two lists: `/` over the commands the agent advertised, and `@` over the things a
-//! prompt can name — this project's threads, the projects, the folder's folders and its files.
-//! Each list is the token the person is typing, filtered as they type; picking one replaces that
-//! whole token, and the keyboard stays in the box.
-
 use std::collections::BTreeSet;
 use std::ops::Range;
 
@@ -16,7 +11,6 @@ use crate::kagan::search::Search;
 mod rows;
 pub(super) use rows::card;
 
-/// The folder's files, read once per chat.
 pub(super) enum Files {
     Idle,
     Loading { _task: gpui_kit::Task<()> },
@@ -60,7 +54,6 @@ impl Trigger {
     }
 }
 
-/// What a row names, which gives its group, mark and element id.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
     Command,
@@ -105,16 +98,11 @@ impl Kind {
 #[derive(Clone)]
 pub(super) struct Choice {
     kind: Kind,
-    /// The row's own name or id, so the element id stays the same across filters.
     key: String,
     label: String,
-    /// The agent's description, or the project a thread or project row belongs to.
     detail: Option<String>,
-    /// The small word at the row's right end, such as `child thread`.
     badge: Option<&'static str>,
-    /// What replaces the token.
     insert: String,
-    /// The agent's hint for the input a command takes.
     hint: Option<String>,
 }
 
@@ -130,7 +118,6 @@ pub(super) struct Picker {
     pub(super) search: Search<Choice>,
     pub(super) lines: Vec<Line>,
     pub(super) scroll: UniformListScrollHandle,
-    /// What a file list says about its folder, under the groups.
     pub(super) note: Option<&'static str>,
 }
 
@@ -154,8 +141,6 @@ fn fuzzy(name: &str, needle: &str) -> bool {
     needle.chars().all(|want| letters.any(|have| have == want))
 }
 
-/// The token the caret is in, when it starts with `/` or `@` at a word boundary: its trigger, its
-/// whole range, and the query between the trigger and the caret.
 pub(super) fn token(text: &str, caret: usize) -> Option<(Trigger, Range<usize>, &str)> {
     let caret = caret.min(text.len());
     let start = text[..caret]

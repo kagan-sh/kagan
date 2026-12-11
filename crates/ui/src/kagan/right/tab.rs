@@ -74,8 +74,6 @@ impl Tab {
         window.focus(&focus.unwrap_or_else(|| kagan.door_focus(cx)), cx);
     }
 
-    /// The tab's own header, which the section key and the panel overlay land on. A tab whose body
-    /// takes the keyboard has no header target.
     pub(in crate::kagan) fn header(&self, kagan: &Kagan) -> Option<FocusHandle> {
         match self {
             Self::Questions | Self::Changes | Self::Details => kagan.right.tab_focus(self).cloned(),

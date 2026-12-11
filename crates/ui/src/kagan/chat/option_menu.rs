@@ -1,6 +1,3 @@
-//! The one popover a model chip opens: a search over the models, the model group's rows, and every
-//! other group the agent offers as its own section.
-
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -786,8 +783,6 @@ impl ChatView {
     }
 }
 
-/// The frame every searchable list under the box wears: the box's width, one height ceiling, the
-/// theme's border and fill, and one horizontal inset so the rows and the count line share an edge.
 pub(super) fn overlay(id: &'static str, cx: &App, children: Vec<AnyElement>) -> AnyElement {
     design::popover::card(id, design::popover::Width::Column, cx)
         .flex()
@@ -798,7 +793,6 @@ pub(super) fn overlay(id: &'static str, cx: &App, children: Vec<AnyElement>) -> 
         .into_any_element()
 }
 
-/// A count line over a list: one muted caption on the rows' own left edge.
 pub(super) fn count_line(
     id: &'static str,
     name: &'static str,

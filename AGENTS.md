@@ -28,7 +28,7 @@ Make the choice that improves the experience of the person, a developer and an a
 - Write the smallest code that does the ticket: no speculative options, no trait with one implementor, no wrapper that only forwards.
 - Before you write a helper, a check, or a start path, search for the one that exists and call it.
 - Delete what you replace: no shims, no dead code. `scripts/size-budget.sh` fails a `dead_code` allow.
-- No comments except where the code would surprise a reader. No doc comments on private items.
+- No comments except where the code would surprise a reader. No doc comments on private items. `scripts/comment-check.sh` (ast-grep rules in `.config/ast-grep/`) refuses a doc comment on a private item and the narrative phrases, and the per-file count in `.config/comment-baseline.txt` only goes down.
 - Names come from `docs/CONTEXT.md`, one word per concept; `scripts/glossary-check.sh` fails a banned synonym.
 - Before adding to the host or UI core, ask: does kagan itself act on it, can only the host see it, can a plugin not do it correctly? Three noes mean it belongs in a plugin.
 
@@ -59,7 +59,7 @@ Make the choice that improves the experience of the person, a developer and an a
 Commit messages and pull requests carry the change, not the tooling. Never add a `Co-authored-by`, `Generated with`, `Assisted-by`, `Created-by`, or `Made-with` line that names an AI tool, and never bypass `.githooks/commit-msg`. The hook is only a backstop.
 
 A fresh clone turns it on with `git config core.hooksPath .githooks`.
-`.githooks/pre-commit` runs only `cargo fmt --check`, so a commit takes about a second. `.githooks/pre-push-test` fails if it gains any other cargo command.
+`.githooks/pre-commit` runs `cargo fmt --check` and the comment check (`scripts/comment-check.sh --staged`, which needs the ast-grep version in `scripts/ast-grep-version`; install it with `cargo install ast-grep --version <that version> --locked`), so a commit takes about a second. `.githooks/pre-push-test` fails if it gains any other cargo command.
 `.githooks/pre-push` runs the checks that do not compile, among them that `assets/THIRD-PARTY-NOTICES.txt` was made from this `Cargo.lock` (`scripts/notices-check.sh`). It refuses a dirty tree or a HEAD other than the one pushed. Fetch `origin/main` first. Install the pinned `typos` (`scripts/typos-version`).
 
 ## Pull requests

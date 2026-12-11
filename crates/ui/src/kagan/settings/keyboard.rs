@@ -31,10 +31,8 @@ use menu::{RowMenu, menu_button};
 use note::{note_for, note_line};
 pub(in crate::kagan) use record::Recorder;
 
-/// What a row says when no key is set.
 const NOT_SET: &str = "Not set";
 
-/// A key the person is recording on one row: none, its first, or the second after the first.
 #[derive(Clone, Copy)]
 enum Recording<'a> {
     Off,
@@ -48,15 +46,10 @@ impl Recording<'_> {
     }
 }
 
-/// What a key map op asks for: a new key, no key, or a key another command holds.
 enum Save {
     Key(String),
     Remove,
-    /// Take the key another command holds, and free that command.
-    Take {
-        key: String,
-        owner: String,
-    },
+    Take { key: String, owner: String },
 }
 
 struct Shortcut {
@@ -64,11 +57,8 @@ struct Shortcut {
     id: String,
     title: String,
     keys: Vec<Keystroke>,
-    /// The key differs from the default, so the row offers Reset and the Changed filter lists it.
     changed: bool,
-    /// The fixed key that owns the saved chord, so the row says why that chord is not used.
     fixed: Option<String>,
-    /// Other shortcuts whose keys overlap this one in a context that can also be active.
     shadowed: Vec<String>,
 }
 
@@ -76,7 +66,6 @@ type Labels = BTreeMap<String, String>;
 
 const TITLES: [&str; 5] = ["Window", "Thread", "New thread", "Review", "Saved prompts"];
 
-/// What the page lists: the search's words, and whether only the keys the person changed count.
 struct Showing {
     query: String,
     changed_only: bool,
@@ -297,7 +286,6 @@ fn label(labels: &Labels, action: &str) -> String {
         .unwrap_or_else(|| action.to_owned())
 }
 
-/// The saved chord the window does not bind, because a fixed key keeps its key in every context.
 fn fixed_note(action: &str, keymap: &Keymap) -> Option<String> {
     let platform = kg_domain::KeyPlatform::host();
     let owner = kg_core::fixed_owner(keymap.binding(action)?, platform)?;
@@ -311,8 +299,6 @@ fn fixed_note(action: &str, keymap: &Keymap) -> Option<String> {
     ))
 }
 
-/// Whether the row reads as changed: a saved chord that is not the default, a removed key, or one
-/// the person saved that a fixed key owns. A chord saved exactly as the default is no change.
 fn changed(name: &str, keymap: &Keymap) -> bool {
     let platform = kg_domain::KeyPlatform::host();
     keymap.binding(name).is_some()

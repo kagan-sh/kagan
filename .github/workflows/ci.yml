@@ -152,6 +152,48 @@ jobs:
       - run: cargo shear
       - name: Crate boundaries
         run: sh scripts/crate-boundaries.sh
+      - id: ast-grep
+        name: Comment check version
+        run: echo "version=$(tr -d '[:space:]' < scripts/ast-grep-version)" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: ast-grep@${{ steps.ast-grep.outputs.version }}
+      - name: Comment rules
+        run: ast-grep test -c .config/sgconfig.yml --skip-snapshot-tests
+      - name: Comment check
+        run: sh scripts/comment-check.sh
+      - name: Comment ratchet probe
+        run: |
+          set -eu
+          probe=$(mktemp -d)
+          trap 'rm -rf -- "${probe:?}"' EXIT
+          mkdir -p "$probe/scripts" "$probe/.config" "$probe/crates/a/src"
+          cp scripts/comment-check.sh scripts/ast-grep-version "$probe/scripts/"
+          cp .config/sgconfig.yml "$probe/.config/"
+          cp -R .config/ast-grep "$probe/.config/"
+          cd "$probe"
+          git init -q
+          printf '// one\nfn a() {}\n' > crates/a/src/lib.rs
+          printf 'crates/a/src/lib.rs 1\n' > .config/comment-baseline.txt
+          git add -A
+          sh scripts/comment-check.sh --staged
+          printf '// one\n// two\nfn a() {}\n' > crates/a/src/lib.rs
+          git add -A
+          if sh scripts/comment-check.sh --staged; then echo "probe: a staged count above the baseline passed"; exit 1; fi
+          printf '// one\nfn a() {}\n' > crates/a/src/lib.rs
+          if sh scripts/comment-check.sh --staged; then echo "probe: a fix made only in the working tree passed"; exit 1; fi
+      - name: Comment baseline does not rise
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if ! git show "origin/$BASE_REF:.config/comment-baseline.txt" > "$RUNNER_TEMP/base.txt" 2>/dev/null; then
+            echo "comment-check: origin/$BASE_REF has no baseline yet; nothing to compare"
+            exit 0
+          fi
+          awk 'FILENAME == ARGV[1] { base[$1] = $2; next }
+            ($1 in base) && $2 + 0 > base[$1] + 0 { print "comment-check: " $1 " rose from " base[$1] " to " $2; bad = 1 }
+            END { exit bad }' "$RUNNER_TEMP/base.txt" .config/comment-baseline.txt
 
   linux-clippy:
     needs: scope

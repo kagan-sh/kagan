@@ -8,9 +8,7 @@ use kg_domain::InstallKind;
 #[derive(Clone, Debug, Default)]
 pub struct Target {
     pub(crate) install: InstallKind,
-    /// The `.app` bundle, the `AppImage` file, or the running executable.
     path: PathBuf,
-    /// The staged file or folder, beside `path` so the swap is one rename.
     staged: PathBuf,
 }
 
@@ -76,15 +74,12 @@ impl Target {
         }
     }
 
-    /// Removes what an earlier update left beside this copy: a download, or the copy it replaced.
     pub(super) fn clean(&self) {
         if matches!(self.install, InstallKind::App | InstallKind::AppImage) {
             remove(&self.staged);
         }
     }
 
-    /// Makes room for the download beside this copy, so a folder kagan cannot write fails before
-    /// anything is downloaded.
     pub(super) fn prepare(&self) -> io::Result<()> {
         remove(&self.staged);
         let made = match self.install {
@@ -108,7 +103,6 @@ impl Target {
         })
     }
 
-    /// Writes the checked download beside this copy and returns what `replace` moves in.
     pub(super) fn stage(&self, bytes: &[u8]) -> io::Result<PathBuf> {
         match self.install {
             InstallKind::App => {
@@ -131,8 +125,8 @@ impl Target {
         }
     }
 
-    /// Puts `staged` in place of this copy in one step. The copy it replaced is left where
-    /// `staged` was, for the next start to remove. On Windows it starts the installer instead.
+    // Puts `staged` in place of this copy in one step. The copy it replaced is left where
+    // `staged` was, for the next start to remove. On Windows it starts the installer instead.
     pub(super) fn replace(&self, staged: &Path) -> io::Result<()> {
         match self.install {
             InstallKind::App => swap(staged, &self.path),
@@ -141,7 +135,6 @@ impl Target {
         }
     }
 
-    /// Starts the new copy once this process has ended.
     pub(super) fn relaunch(&self) -> io::Result<()> {
         let mut command = match self.install {
             InstallKind::Installer => {

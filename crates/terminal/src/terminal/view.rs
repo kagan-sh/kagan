@@ -115,9 +115,9 @@ impl View {
         });
     }
 
-    /// Queues a change to the screen. A running program applies it now if the reader lets go and
-    /// never waits for the reader: otherwise the change waits for the reader's next chunk or the
-    /// next call here. An ended program has no reader, so it applies the change itself.
+    // Queues a change to the screen. A running program applies it now if the reader lets go and
+    // never waits for the reader: otherwise the change waits for the reader's next chunk or the
+    // next call here. An ended program has no reader, so it applies the change itself.
     pub(super) fn edit(&self, edit: Edit) {
         lock(&self.shared.edits).push(edit);
         if let Some(replies) = &self.replies {

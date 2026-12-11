@@ -1,5 +1,6 @@
 #!/bin/sh
-# Formatting only, so a commit takes seconds. CI compiles.
+# Formatting and the comment check, so a commit takes seconds. CI compiles.
 set -eu
 cd "$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
 cargo fmt --check
+sh scripts/comment-check.sh --staged

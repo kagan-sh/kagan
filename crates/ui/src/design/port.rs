@@ -1,6 +1,3 @@
-//! One scrolling list with the Meridian's scroll line: the rows end before a six-point gutter, and
-//! a two-point thumb sits in it, three points under the pointer.
-
 use gpui_kit::component::InteractiveElementExt as _;
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{ActiveTheme as _, v_flex};

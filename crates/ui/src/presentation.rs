@@ -1,7 +1,3 @@
-//! Whether kagan's windows are shown. An offscreen window is never shown or brought forward, so a
-//! test run cannot take focus or tile beside the person's windows. `kg ui` still drives it and
-//! captures its scene.
-
 use gpui_kit::{App, Global, Window, WindowOptions};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

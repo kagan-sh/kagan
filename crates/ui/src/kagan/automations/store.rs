@@ -1,6 +1,3 @@
-//! The page's store: the automations it lists, the projects and programs behind them, and the
-//! copy of the one automation it has open.
-
 use gpui_kit::{Context, Window};
 use kg_core::Workspace;
 use kg_domain::{AutomationOp, Link, Op, OpResult, Program, ProgramOp, ProjectOp, acp_command};

@@ -1,6 +1,3 @@
-//! The meridian: one hairline down the transcript's right margin, the person's messages engraved
-//! on it at their place in the thread, and the ledger it opens.
-
 use std::time::Duration;
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -36,7 +33,6 @@ enum Opened {
     Pinned,
 }
 
-/// The meridian's state, kept with its chat: its Tab stop, its filter, and the ledger it opens.
 pub(super) struct Meridian {
     focus: FocusHandle,
     search: Entity<InputState>,

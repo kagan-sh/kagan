@@ -1,5 +1,3 @@
-//! The content blocks one prompt sends, and the copies the transcript keeps behind it.
-
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 

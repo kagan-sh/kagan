@@ -70,9 +70,6 @@ fn cursor_dir(agent: &Path, id: &str) -> PathBuf {
     thread_dir(agent, id).join("cursor")
 }
 
-/// The plugin folder a `claude` thread loads: the content folder that holds `skills` and
-/// `.claude-plugin`, named by `--plugin-dir` on a terminal line and by the session's `_meta` on a
-/// chat's.
 pub(super) fn plugin_dir<'a>(agent: &'a Path, skills_root: &'a Path) -> &'a Path {
     skills_root.parent().unwrap_or(agent)
 }

@@ -1,5 +1,3 @@
-//! The chrome of one transcript row: its 28 px line, its chevron, and the body under it.
-
 use std::rc::Rc;
 
 use gpui_kit::WeakEntity;

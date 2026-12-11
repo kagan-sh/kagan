@@ -1,5 +1,3 @@
-//! The `Op` the CLI and the window share, its result, and its error.
-
 mod automation;
 mod browser;
 mod check;
@@ -237,7 +235,6 @@ pub enum OpResult {
     Updated {
         updated: Vec<PluginId>,
         failed: Vec<String>,
-        /// Plugins whose update adds powers, so the person must approve them one at a time
         needs_approval: Vec<PluginId>,
     },
     PluginLogs(Vec<PluginLog>),

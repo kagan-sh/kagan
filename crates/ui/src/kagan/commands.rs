@@ -86,8 +86,6 @@ impl Mode {
 
 pub(super) struct CommandList {
     state: Entity<CommandState>,
-    /// The layer's own search field: the kit draws none when a list is not searchable, and its
-    /// own field has no focus ring to ask for, so every layer draws this one.
     query: Entity<InputState>,
     changes: gpui_kit::Subscription,
     mode: Mode,
@@ -118,7 +116,6 @@ struct Entry {
     run: Run,
     off: Option<&'static str>,
     plugin: Option<String>,
-    /// The chord the table binds, so a row shows its key even from another context.
     chord: Option<String>,
 }
 
@@ -604,7 +601,6 @@ pub(super) fn page_rows(heights: impl IntoIterator<Item = f32>) -> usize {
     rows.max(1)
 }
 
-/// The layer's search field, inset to the card's own margin.
 pub(super) fn search_row(
     mode: Mode,
     query: &Entity<InputState>,
@@ -765,7 +761,6 @@ fn command_item(entry: Entry, keys: Vec<gpui_kit::Keystroke>) -> CommandItem {
     )
 }
 
-/// One label and its keys, which the command list and the shortcut sheet both draw.
 pub(super) fn key_item(
     prefix: &str,
     id: &str,
@@ -821,7 +816,6 @@ pub(super) fn key_item(
         })
 }
 
-/// One key's cap. Escape gets its word, because its glyph reads as an undo arrow.
 fn key_cap(stroke: gpui_kit::Keystroke) -> Kbd {
     if stroke.key == "escape" && !stroke.modifiers.modified() {
         Kbd::label("Esc")
@@ -991,7 +985,6 @@ type Keyless = (
     Rc<dyn Action>,
 );
 
-/// The actions with no row in `SHORTCUTS`: the menu's commands and the toast's focus.
 fn menu_keys() -> [Keyless; 8] {
     [
         (

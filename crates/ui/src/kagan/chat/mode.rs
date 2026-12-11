@@ -1,5 +1,3 @@
-//! The composer's mode control, and the helpers the model chip's popover shares with it.
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;

@@ -1,5 +1,3 @@
-//! The Browser tab's page, driven by a thread.
-
 use std::path::PathBuf;
 
 use clap::Subcommand;

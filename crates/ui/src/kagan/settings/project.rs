@@ -1,6 +1,3 @@
-//! The page for one project: its environment variables, its default program, and the spot where
-//! its agent rules, which are the same editor the project menu opens. It lists the way Settings does.
-
 use crate::theme::{SpaceStep, TypeScale as _, radius, space};
 
 use gpui_kit::component::menu::PopupMenu;

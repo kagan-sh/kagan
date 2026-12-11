@@ -22,12 +22,10 @@ use order::Place;
 
 use crate::theme::Tone;
 
-/// The right-hand foot door, which a closed tool's keyboard returns to.
 pub(in crate::kagan) const PLUGINS_DOOR: &str = "plugins-door";
 const THREAD_ROW: &str = "thread-";
 pub(in crate::kagan) const PROJECT_ROW: &str = "project-";
 
-/// One thread's row id, so the list, its menus and the pages that point at a row spell it once.
 pub(in crate::kagan) fn thread_row(id: &ThreadId) -> String {
     format!("{THREAD_ROW}{id}")
 }
@@ -79,7 +77,6 @@ pub(super) enum Event {
     Automations,
 }
 
-/// The window's own pages, each drawn in the center.
 #[derive(Default, Clone, Copy)]
 pub(super) struct Pages {
     pub(super) archived: bool,
@@ -222,7 +219,6 @@ impl Sidebar {
         self.show_list_focus.clone()
     }
 
-    /// Whether the keyboard is anywhere in this list: its own focus, the rail, or one of its rows.
     pub(super) fn holds_focus(&self, window: &Window, cx: &App) -> bool {
         self.focus.contains_focused(window, cx)
             || self
@@ -235,7 +231,6 @@ impl Sidebar {
         self.row_focus.get(id)
     }
 
-    /// Whether the keyboard is on this thread's row, or on the menu that row opened.
     pub(super) fn holds_row(&self, thread: &ThreadId, window: &Window, cx: &App) -> bool {
         let row = thread_row(thread);
         self.row_focus(&row)
@@ -245,7 +240,6 @@ impl Sidebar {
                 .is_some_and(|menu| menu.read(cx).focus_handle(cx).contains_focused(window, cx))
     }
 
-    /// Whether a listed row is inside the list's viewport; `None` before its first paint.
     pub(super) fn row_in_view(&self, id: &str, _cx: &App) -> Option<bool> {
         let span = self.layout.span(self.layout.index(id)?)?;
         let view = f32::from(self.thread_scroll.bounds().size.height);
@@ -556,9 +550,7 @@ enum Kind {
         depth: u16,
         children: bool,
         expanded: bool,
-        /// The agent's command name and mark path, when kagan bundles a mark for the provider.
         agent: Option<(&'static str, &'static str)>,
-        /// What runs the thread when no mark names it: a terminal or a chat.
         link: kg_domain::Link,
     },
 }

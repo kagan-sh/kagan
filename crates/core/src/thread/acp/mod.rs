@@ -211,7 +211,6 @@ async fn consume(
     }
 }
 
-/// One event as the log keeps it. A session's open also releases a message the agent's absence held.
 async fn record(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
@@ -415,8 +414,6 @@ async fn permission(
     tool_event(this, id, call, cx).await
 }
 
-/// What the session answer brought: its id, whether the earlier conversation loaded, and the modes
-/// and options the agent offers.
 struct Opened {
     session: String,
     restored: Restored,

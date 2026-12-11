@@ -2,7 +2,6 @@ use std::ops::Range;
 
 use kg_domain::{DiffFileView, DiffLine, DiffLineKind};
 
-/// A patch row or a run of unchanged lines between hunks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::kagan) enum ReviewRow {
     Line {
@@ -14,7 +13,6 @@ pub(in crate::kagan) enum ReviewRow {
     },
 }
 
-/// One drawn row of the side-by-side view: a pair of canonical rows, by index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SplitRow {
     Fold(usize),
@@ -24,8 +22,6 @@ pub(super) enum SplitRow {
     },
 }
 
-/// Pairs each run of removed rows with the added run that follows it, row by row, and puts
-/// unchanged rows on both sides. A shorter block keeps empty filler rows opposite its lines.
 #[must_use]
 pub(super) fn split_rows(rows: &[ReviewRow]) -> Vec<SplitRow> {
     let mut out = Vec::new();

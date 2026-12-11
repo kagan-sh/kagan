@@ -1,6 +1,3 @@
-//! Provider usage limits, read live and kept in memory only (decision 268). A token is read for
-//! one request to its own provider and is never written, copied, cached or logged.
-
 mod claude;
 mod codex;
 mod http;
@@ -26,7 +23,6 @@ struct Entry {
     busy_runs: usize,
 }
 
-/// One provider's reading. `busy` is set for a 429 or a 5xx, which backs the next ask off.
 pub(super) struct Answer {
     pub(super) account: UsageAccount,
     pub(super) busy: bool,
@@ -40,7 +36,6 @@ pub(super) struct Sources {
 
 pub(crate) struct Cache {
     entries: BTreeMap<UsageProvider, Entry>,
-    /// The floor of a provider that has no answer yet: its first ask, or a no-sign-in answer.
     waiting: BTreeMap<UsageProvider, Instant>,
     sources: Sources,
     skew: Duration,
@@ -63,8 +58,8 @@ impl Cache {
         Instant::now() + self.skew
     }
 
-    /// The providers to ask now. A provider that is asked gets its floor before its answer comes
-    /// back, so an ask that lands while the first one runs waits for it.
+    // The providers to ask now. A provider that is asked gets its floor before its answer comes
+    // back, so an ask that lands while the first one runs waits for it.
     fn plan(&mut self, op: UsageOp, now: Instant) -> Vec<UsageProvider> {
         let mut asks = Vec::new();
         for provider in UsageProvider::ALL {

@@ -87,8 +87,6 @@ struct CursorMeta {
     cwd: Option<PathBuf>,
 }
 
-/// The arguments that resume the thread's conversation or begin one kagan can find again, and a
-/// notice when Start again could not resume.
 pub(super) async fn args(
     this: &WeakEntity<Workspace>,
     known: &Known,

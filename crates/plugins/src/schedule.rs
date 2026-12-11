@@ -1,5 +1,3 @@
-//! Plugin schedules: kagan's clock wakes a plugin every so many minutes, while kagan is open.
-
 use std::time::Duration;
 
 use gpui_kit::{AsyncApp, Context, Task, WeakEntity};

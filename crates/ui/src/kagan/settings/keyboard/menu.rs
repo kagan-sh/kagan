@@ -13,7 +13,6 @@ use crate::kagan::controls::control;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-/// A row's menu, opened by its `…` or by Shift+F10 on its keys.
 #[derive(Clone)]
 pub(super) struct RowMenu {
     pub(super) id: String,

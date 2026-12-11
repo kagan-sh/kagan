@@ -64,9 +64,7 @@ pub(super) enum AcpEvent {
         options: Vec<ThreadOption>,
         support: SessionSupport,
     },
-    /// Every mode and option the agent offers, whole.
     Options(Vec<ThreadOption>),
-    /// Every slash command the agent advertises, whole.
     Commands(Vec<kg_domain::ThreadCommand>),
     Notice {
         severity: NoticeSeverity,
@@ -131,7 +129,6 @@ pub(super) struct Session {
     pub(super) resume: Option<kg_domain::Conversation>,
     pub(super) servers: Vec<McpServer>,
     pub(super) note: Option<String>,
-    /// The plugin folder a `claude` chat loads, where a terminal line passes `--plugin-dir`.
     pub(super) plugin: Option<PathBuf>,
 }
 

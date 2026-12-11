@@ -3,7 +3,6 @@ use crate::runtime::strip::forbidden_status_char;
 
 const USAGE_CAP: usize = 200;
 
-/// Group and command names become `kg <group> <command>`, and usage text lands in a skill, so both are checked here.
 pub(super) fn check(groups: &[CliGroup]) -> Result<(), Error> {
     for (index, group) in groups.iter().enumerate() {
         if !plain_word(&group.name) {

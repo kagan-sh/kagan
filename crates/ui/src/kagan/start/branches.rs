@@ -164,8 +164,6 @@ impl Kagan {
             .flatten()
     }
 
-    /// Whether a thread is running in the project's folder. Read on the window thread, so it is
-    /// kept in `start.busy` and set again whenever the window refreshes.
     pub(in crate::kagan) fn compute_busy(&self, cx: &App) -> bool {
         let Shown::Start(project) = self.screen.shown() else {
             return false;

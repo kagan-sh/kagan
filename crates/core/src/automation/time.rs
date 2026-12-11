@@ -1,5 +1,3 @@
-//! When an automation's next run is due, in the person's own time zone.
-
 use jiff::Span;
 use jiff::civil::{Date, Weekday};
 use jiff::tz::TimeZone;

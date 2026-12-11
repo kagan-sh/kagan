@@ -2,7 +2,6 @@ use kg_domain::PluginCommand;
 
 use super::PluginHost;
 
-/// Every `kg` command of the running plugins, in plugin id and manifest order.
 pub(super) fn running(host: &PluginHost) -> Vec<PluginCommand> {
     host.active
         .iter()

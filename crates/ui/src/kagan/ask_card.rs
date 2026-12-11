@@ -26,7 +26,6 @@ use crate::ui_registry::Facts;
 const OTHER: &str = "Other…";
 const DRAWER_OTHER: &str = "Something else";
 
-/// Where a question is drawn: the chat's dock, or a row on the drawer's sky.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Place {
     Dock,
@@ -143,7 +142,6 @@ pub(super) fn card(
     }
 }
 
-/// The parts a card has built before it picks its presentation.
 struct Pieces {
     parts: Parts,
     rows: Vec<AnyElement>,

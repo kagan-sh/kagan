@@ -1,6 +1,3 @@
-//! The foot's two doors and the card each opens: kagan's own rooms, and one named row per plugin
-//! tool or page.
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
@@ -28,7 +25,6 @@ mod rows;
 
 use rows::{empty_row, mark, plugin_mark};
 
-/// One door under the hairline, and the card it opens.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Which {
     Kagan,
@@ -105,16 +101,12 @@ pub(super) struct Door {
     pub(super) value: Option<SharedString>,
 }
 
-/// Where the keyboard goes when a card closes.
 #[derive(Clone, Copy)]
 pub(super) enum FocusReturn {
-    /// Back to the door that opened the card.
     Door,
-    /// Leave the keyboard alone; the caller moves it.
     Leave,
 }
 
-/// The card under a door: a fixed list of rooms, or the plugin shelf.
 pub(super) struct Shelf {
     which: Which,
     // The shelf's rows; the manage row is its footer, one more row in the cursor's list.

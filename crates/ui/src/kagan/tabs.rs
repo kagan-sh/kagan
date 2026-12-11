@@ -461,7 +461,6 @@ pub(super) type CloseTab = (
     Box<dyn Fn(&mut Kagan, &mut Window, &mut Context<Kagan>)>,
 );
 
-/// A tab's words, and the count a waiting tab carries beside them.
 #[derive(Clone)]
 pub(super) struct TabLabel {
     title: SharedString,

@@ -1,6 +1,3 @@
-//! The environment variables a person sets, for every program or for one project. The list shows
-//! names and that each one is set. A value goes into the field once and is never read back.
-
 use crate::theme::TypeScale as _;
 
 use gpui_kit::component::button::Button;

@@ -1,5 +1,3 @@
-//! The list: every automation as one sentence row, its last runs, and the switch that pauses it.
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -23,7 +21,6 @@ use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-/// Every row, or the one empty state when there is nothing to list.
 pub(super) fn body(page: &Page, window: &Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
     if page.rows.is_empty() {
         return vec![empty(&page.empty_focus, cx)];
@@ -264,23 +261,18 @@ pub(super) fn switch(
         .into_any_element()
 }
 
-/// Which page a menu is drawn on: the list, or the automation's own page.
 #[derive(Clone, Copy)]
 pub(super) enum Pick {
-    /// The list: History and Edit open the automation's page.
     Open,
-    /// The automation's page: History lists its runs here.
     Here,
 }
 
-/// Whether a row's switch and menu are in the Tab order: only while the keyboard is in that row.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Ring {
     Inside,
     Outside,
 }
 
-/// The one menu an automation keeps: everything a person does to it but open it.
 pub(super) fn menu(
     automation: &Automation,
     pick: Pick,

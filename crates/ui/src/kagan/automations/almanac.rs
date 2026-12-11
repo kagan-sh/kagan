@@ -1,5 +1,3 @@
-//! One automation: its sentence, the text it sends, and the night of its runs.
-
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
@@ -22,7 +20,6 @@ use crate::theme::{SpaceStep, TypeScale as _, control_height, mono_font, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-/// One automation's page header: the crumb back to the list, its name, and its own controls.
 pub(super) fn header(
     view: &Page,
     open: &Open,
@@ -42,8 +39,6 @@ pub(super) fn header(
         .into_any_element()
 }
 
-/// One automation's body: the one-line summary, its labelled fields, the commit at the foot, and
-/// the night of its runs.
 pub(super) fn body(
     view: &Page,
     open: &Open,

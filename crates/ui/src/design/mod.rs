@@ -1,6 +1,3 @@
-//! The one door a view opens for design tokens: spacing, type, fixed sizes, and the colours a
-//! view paints. `theme` reads the theme file behind it and is not a second door.
-
 pub(crate) use crate::theme::{
     FOCUS_WIDTH, SpaceScale, SpaceStep, TypeScale, control_height, disabled_ink, fixed,
     palette_tokens, radius, scrim, sky, space, terminal_ground, theme_summary, token_color,
