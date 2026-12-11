@@ -439,7 +439,7 @@ fn changed_word(
     if text.get(changed.clone())?.trim().is_empty() {
         return None;
     }
-    Some((changed, tint.opacity(0.30)))
+    Some((changed, tint.opacity(crate::design::alpha::WORD_TINT)))
 }
 
 fn with_background(

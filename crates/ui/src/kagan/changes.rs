@@ -3,21 +3,19 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use gpui_kit::Role;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
     KeyBinding, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Task, Window, actions, div,
+    Task, Window, actions, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{DiffFile, DiffOp, DiffQuery, DiffScope, DiffStatus, Op, OpResult, ThreadId};
 
 use super::Kagan;
-use super::controls::control;
-use crate::design::Empty;
+use crate::design::{Empty, ROW_ONE_LINE, SpaceScale as _, SpaceStep, fixed, space};
 use crate::theme;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -128,7 +126,7 @@ pub(super) fn files_label(count: usize) -> String {
 
 pub(super) fn counts(added: u32, removed: u32, cx: &App) -> impl IntoElement {
     h_flex()
-        .gap_1()
+        .gap(px(space(SpaceStep::Xs, cx)))
         .type_caption(cx)
         .font_family(cx.theme().mono_font_family.clone())
         .when(added > 0, |line| {
@@ -298,7 +296,7 @@ impl Kagan {
             .into_any_element();
         }
         v_flex()
-            .gap_2()
+            .gap_sm(cx)
             .when(self.changes.repository, |body| {
                 body.child(self.scope_row(window, cx))
             })
@@ -384,7 +382,7 @@ impl Kagan {
             .items_center()
             .child(
                 h_flex()
-                    .gap_2()
+                    .gap_sm(cx)
                     .child(
                         div()
                             .type_caption(cx)
@@ -393,17 +391,13 @@ impl Kagan {
                     )
                     .child(counts(added, removed, cx)),
             )
-            .child(control(
-                "changes-open-review",
-                Facts::button("Open review"),
-                Button::new("button-changes-open-review")
-                    .small()
-                    .outline()
-                    .label("Open review")
-                    .on_click(cx.listener(|this, _, window, cx| {
+            .child(
+                crate::design::Button::secondary("changes-open-review", "Open review").on_click(
+                    cx.listener(|this, _, window, cx| {
                         this.open_selected_review(window, cx);
-                    })),
-            ));
+                    }),
+                ),
+            );
         let rows: Vec<AnyElement> = self
             .changes
             .files
@@ -411,7 +405,7 @@ impl Kagan {
             .map(|file| self.change_row(file, cx))
             .collect();
         v_flex()
-            .gap_1()
+            .gap(px(space(SpaceStep::Xs, cx)))
             .child(summary)
             .children(rows)
             .into_any_element()
@@ -447,23 +441,25 @@ impl Kagan {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_review(opened.clone(), window, cx);
             }))
-            .h_7()
-            .px_2()
-            .gap_2()
+            .h(px(ROW_ONE_LINE))
+            .px_sm(cx)
+            .gap_sm(cx)
             .flex()
             .items_center()
             .rounded(cx.theme().radius)
+            .border_1()
+            .border_color(gpui_kit::transparent_black())
             .type_body(cx)
             .when(selected, |row| row.bg(cx.theme().list_active))
             .hover(|row| row.bg(cx.theme().list_hover))
-            .focus(|row| row.border_1().border_color(cx.theme().ring))
+            .focus(|row| row.border_color(cx.theme().ring))
             .tooltip({
                 let path = file.path.clone();
                 move |window, cx| Tooltip::new(path.clone()).build(window, cx)
             })
             .child(
                 div()
-                    .w_3()
+                    .w(px(fixed::KIND_COLUMN))
                     .type_caption(cx)
                     .font_family(cx.theme().mono_font_family.clone())
                     .font_weight(gpui_kit::FontWeight::MEDIUM)

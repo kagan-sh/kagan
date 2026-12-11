@@ -2,18 +2,19 @@ use crate::theme::TypeScale as _;
 use std::collections::BTreeMap;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    px,
 };
 use kg_domain::{DiffNote, DiffScope, DiffSide, ThreadId, format_notes};
 
 use super::Kagan;
+use crate::design::{IconButton, SpaceScale as _, SpaceStep, geometry::review, space};
 use crate::kagan::Shown;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -28,7 +29,9 @@ struct Notes {
     pending: Vec<Draft>,
 }
 
-const COMMENT_ROW: gpui_kit::Rems = gpui_kit::rems(1.75);
+fn comment_row() -> gpui_kit::Rems {
+    gpui_kit::rems(review::COMMENT_ROW_REMS)
+}
 
 struct Draft {
     input: gpui_kit::Entity<TextareaState>,
@@ -220,7 +223,7 @@ impl Kagan {
             .relative()
             .left(-review.scroll.offset().x)
             .w(review.scroll.bounds().size.width)
-            .pl(super::lines::GUTTER)
+            .pl(super::lines::gutter())
             .child(notes)
             .into_any_element()
     }
@@ -237,7 +240,7 @@ impl Kagan {
         v_flex()
             .w_full()
             .min_w_0()
-            .pl(super::lines::GUTTER)
+            .pl(super::lines::gutter())
             .child(notes)
             .into_any_element()
     }
@@ -268,8 +271,8 @@ impl Kagan {
             let label = line_label(note);
             list = list.child(
                 h_flex()
-                    .h(COMMENT_ROW)
-                    .gap_2()
+                    .h(comment_row())
+                    .gap_sm(cx)
                     .child(
                         div()
                             .flex_1()
@@ -280,14 +283,11 @@ impl Kagan {
                     .child(super::super::controls::control(
                         gpui_kit::ElementId::Name(format!("review-remove-{index}").into()),
                         Facts::button("Remove comment"),
-                        Button::new(gpui_kit::ElementId::Name(
-                            format!("button-review-remove-{index}").into(),
-                        ))
-                        .ghost()
-                        .small()
-                        .icon(IconName::X)
-                        .accessibility_label("Remove comment")
-                        .tooltip("Remove comment")
+                        IconButton::new(
+                            format!("button-review-remove-{index}"),
+                            IconName::X,
+                            "Remove comment",
+                        )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(review) = this.screen.review()
                                 && let Some(notes) = this.review_drafts.0.get_mut(&review.thread)
@@ -300,9 +300,9 @@ impl Kagan {
                     )),
             );
         }
-        let mut panel = v_flex().gap_1().child(
+        let mut panel = v_flex().gap(px(space(SpaceStep::Xs, cx))).child(
             div()
-                .max_h(COMMENT_ROW * 3.)
+                .max_h(comment_row() * 3.)
                 .ui_container()
                 .overflow_y_scrollbar()
                 .id(gpui_kit::ElementId::Name(
@@ -322,7 +322,7 @@ impl Kagan {
         let line = format!("Comment on line {label} for the agent · Enter to add");
         v_flex()
             .key_context(super::DRAFT)
-            .gap_1()
+            .gap(px(space(SpaceStep::Xs, cx)))
             .child(
                 div()
                     .id(gpui_kit::ElementId::Name("review-draft-line".into()))
@@ -351,29 +351,19 @@ impl Kagan {
             )
             .child(
                 h_flex()
-                    .gap_2()
-                    .child(super::super::controls::control(
-                        "review-cancel-comment",
-                        Facts::button("Cancel"),
-                        Button::new("button-review-cancel-comment")
-                            .outline()
-                            .small()
-                            .label("Cancel")
+                    .gap_sm(cx)
+                    .child(
+                        crate::design::Button::secondary("review-cancel-comment", "Cancel")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.cancel_comment(window, cx);
                             })),
-                    ))
-                    .child(super::super::controls::control(
-                        "review-add-comment",
-                        Facts::button("Add comment"),
-                        Button::new("button-review-add-comment")
-                            .outline()
-                            .small()
-                            .label("Add comment")
+                    )
+                    .child(
+                        crate::design::Button::secondary("review-add-comment", "Add comment")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.add_comment(window, cx);
                             })),
-                    )),
+                    ),
             )
             .into_any_element()
     }
@@ -403,23 +393,17 @@ impl Kagan {
     }
 
     fn undo_discard(cx: &mut Context<Self>) -> AnyElement {
-        super::super::controls::control(
-            "review-undo-discard",
-            Facts::button("Undo discard"),
-            Button::new("button-review-undo-discard")
-                .outline()
-                .small()
-                .label("Undo")
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if let Some(review) = this.screen.review()
-                        && let Some(notes) = this.review_drafts.0.get_mut(&review.thread)
-                    {
-                        notes.saved.append(&mut notes.discarded);
-                    }
-                    cx.notify();
-                })),
-        )
-        .into_any_element()
+        crate::design::Button::secondary("review-undo-discard", "Undo")
+            .accessible_name("Undo discard")
+            .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(review) = this.screen.review()
+                    && let Some(notes) = this.review_drafts.0.get_mut(&review.thread)
+                {
+                    notes.saved.append(&mut notes.discarded);
+                }
+                cx.notify();
+            }))
+            .into_any_element()
     }
 
     pub(super) fn review_comments(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -429,7 +413,7 @@ impl Kagan {
         let panel = v_flex()
             .border_t_1()
             .border_color(cx.theme().border)
-            .gap_1();
+            .gap(px(space(SpaceStep::Xs, cx)));
         let notes = self.review_drafts.0.get(&review.thread);
         let count = notes.map_or(0, |notes| notes.saved.len());
         let files = notes.map_or(0, |notes| {
@@ -460,9 +444,9 @@ impl Kagan {
                     .flex_none()
                     .w_full()
                     .min_w_0()
-                    .px_3()
-                    .py_2()
-                    .gap_1()
+                    .px(px(space(SpaceStep::Md, cx)))
+                    .py(px(space(SpaceStep::Sm, cx)))
+                    .gap(px(space(SpaceStep::Xs, cx)))
                     .child(
                         div()
                             .id("review-comment-hint")
@@ -484,18 +468,12 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let undo = Self::undo_discard(cx);
-        let discard = super::super::controls::control(
-            "review-discard",
-            Facts {
-                disabled: count == 0,
-                ..Facts::button("Discard comments")
-            },
-            Button::new("button-review-discard")
-                .outline()
-                .small()
-                .label("Discard comments")
+        let mut discard = crate::design::Button::secondary("review-discard", "Discard comments");
+        if count == 0 {
+            discard = discard.disabled("Add a comment first.");
+        } else {
+            discard = discard
                 .tooltip("Discard review comments")
-                .disabled(count == 0)
                 .on_click(cx.listener(|this, _, _, cx| {
                     if let Some(review) = this.screen.review()
                         && let Some(notes) = this.review_drafts.0.get_mut(&review.thread)
@@ -503,35 +481,24 @@ impl Kagan {
                         notes.discarded = std::mem::take(&mut notes.saved);
                     }
                     cx.notify();
-                })),
-        );
-        let send = super::super::controls::control(
-            "review-send",
-            Facts {
-                disabled: count == 0,
-                ..Facts::button(send_label(count, link))
-            },
-            Button::new("button-review-send")
-                .small()
-                .map(|button| {
-                    if count == 0 {
-                        button.outline()
-                    } else {
-                        button.primary()
-                    }
-                })
-                .label(send_label(count, link))
-                .disabled(count == 0)
+                }));
+        }
+        let send_text = send_label(count, link);
+        let send = if count == 0 {
+            crate::design::Button::secondary("review-send", send_text)
+                .disabled("Add a comment first.")
+        } else {
+            crate::design::Button::primary("review-send", send_text)
                 .tooltip(match link {
                     kg_domain::Link::Acp => "Paste review comments into this thread's chat",
                     kg_domain::Link::Terminal => {
                         "Paste review comments into this thread's terminal"
                     }
                 })
-                .on_click(cx.listener(|this, _, window, cx| this.send_review(window, cx))),
-        );
+                .on_click(cx.listener(|this, _, window, cx| this.send_review(window, cx)))
+        };
         h_flex()
-            .gap_2()
+            .gap_sm(cx)
             .justify_end()
             .when(can_undo, |row| row.child(undo))
             .child(discard)

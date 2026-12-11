@@ -1,10 +1,7 @@
 use gpui_kit::component::FocusableExt as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::{
-    ActiveTheme as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, IconName, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, FocusHandle, FontWeight, InteractiveElement as _,
@@ -325,16 +322,8 @@ impl Page {
             (label, design::Field::new(id).render(body, cx))
         };
         let actions = vec![
-            Button::new("design-inline-cancel")
-                .small()
-                .ghost()
-                .label("Cancel")
-                .into_any_element(),
-            Button::new("design-inline-save")
-                .small()
-                .primary()
-                .label("Save")
-                .into_any_element(),
+            design::Button::quiet("design-inline-cancel", "Cancel").into_any_element(),
+            design::Button::primary("design-inline-save", "Save").into_any_element(),
         ];
         let form = design::inline_form(
             "design-inline-form",
@@ -362,12 +351,7 @@ impl Page {
     fn components_section(cx: &mut Context<Self>) -> AnyElement {
         let header = design::PageHeader::new("design-sample-title", "Page title")
             .subtitle("A count or a subtitle in 12 muted")
-            .actions(
-                Button::new("design-sample-action")
-                    .small()
-                    .outline()
-                    .label("Action"),
-            )
+            .actions(design::Button::secondary("design-sample-action", "Action"))
             .close(design::PageClose::run(
                 "design-sample-close",
                 cx.focus_handle(),
@@ -379,7 +363,7 @@ impl Page {
             "One line says why, and what to do about it.",
             gpui_kit::assets::IconName::FileDiff,
         )
-        .action(Button::new("design-empty-action").small().label("Action"));
+        .action(design::Button::secondary("design-empty-action", "Action"));
         section(
             "design-components",
             "Components",
