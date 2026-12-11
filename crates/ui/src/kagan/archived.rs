@@ -438,6 +438,21 @@ fn archived_body(
         .iter()
         .map(|thread| {
             let project = project_name(&projects, &suffixes, &thread.project_id);
+            // Rows that share one failed environment show its line once, on the first of them.
+            let removal = match removal_of(thread, cx) {
+                Some((environment, message)) if !shown_removal.contains(&environment) => {
+                    shown_removal.push(environment.clone());
+                    Some((environment, message))
+                }
+                _ => None,
+            };
+            let retry = removal.as_ref().map(|(environment, _)| {
+                super::tab_stop(
+                    window,
+                    cx,
+                    SharedString::from(format!("retry-removal-{environment}")),
+                )
+            });
             let controls = RowControls {
                 row: super::tab_stop(
                     window,
@@ -454,20 +469,14 @@ fn archived_body(
                     cx,
                     SharedString::from(format!("archived-thread-delete-{}", thread.id)),
                 ),
+                retry,
             };
             focuses.extend([
                 controls.row.clone(),
                 controls.restore.clone(),
                 controls.delete.clone(),
             ]);
-            // Rows that share one failed environment show its line once, on the first of them.
-            let removal = match removal_of(thread, cx) {
-                Some((environment, message)) if !shown_removal.contains(&environment) => {
-                    shown_removal.push(environment.clone());
-                    Some((environment, message))
-                }
-                _ => None,
-            };
+            focuses.extend(controls.retry.clone());
             retired_row(
                 thread,
                 project,
@@ -556,11 +565,13 @@ fn note(cx: &App, id: &'static str, text: &'static str) -> AnyElement {
         .into_any_element()
 }
 
-// The stops one archived row draws, in the order Tab walks them: the row, Restore, then Delete.
+// The stops one archived row draws, in the order Tab walks them: the row, Restore, then Delete,
+// then the Retry of a failed removal the row shows.
 struct RowControls {
     row: FocusHandle,
     restore: FocusHandle,
     delete: FocusHandle,
+    retry: Option<FocusHandle>,
 }
 
 #[expect(
@@ -579,6 +590,7 @@ fn retired_row(
         row: focus,
         restore: restore_focus,
         delete: delete_focus,
+        retry,
     } = controls;
     let id = thread.id.clone();
     let open = id.clone();
@@ -704,9 +716,12 @@ fn retired_row(
                         })),
                 )),
         )
-        .when_some(removal, |row, (environment, message)| {
-            row.child(removal_line(&environment, &id, message, cx))
-        })
+        .when_some(
+            removal.zip(retry),
+            |row, ((environment, message), retry)| {
+                row.child(removal_line(&environment, &id, message, retry, cx))
+            },
+        )
 }
 
 fn removal_of(thread: &Thread, cx: &App) -> Option<(EnvironmentId, String)> {
@@ -724,6 +739,7 @@ fn removal_line(
     environment: &EnvironmentId,
     thread: &ThreadId,
     message: String,
+    retry_focus: FocusHandle,
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
     let retry = environment.clone();
@@ -746,13 +762,18 @@ fn removal_line(
         )
         .child(control(
             ElementId::Name(format!("retry-removal-{environment}").into()),
-            Facts::button("Retry"),
+            Facts {
+                focus: Some(retry_focus.clone()),
+                ..Facts::button("Retry")
+            },
             Button::new(SharedString::from(format!(
                 "retry-removal-control-{environment}"
             )))
             .small()
             .outline()
             .label("Retry")
+            .track_focus(&retry_focus)
+            .tab_stop(true)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.run(
                     Op::Environment(EnvironmentOp::Remove { id: retry.clone() }),

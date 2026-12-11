@@ -1,11 +1,23 @@
-use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
+#[cfg(unix)]
+use std::time::Duration;
+
+use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{AutomationOp, EnvironmentSpec, Link, Op, OpResult, ProjectId, ThreadId, ThreadOp};
+#[cfg(unix)]
+use kg_domain::{EnvironmentStatus, ThreadStatus};
+
+#[cfg(unix)]
+use crate::kagan::{ArchiveThread, Kagan, StopThread};
 
 use super::approvals_waiting;
 use super::{
     add_project, bounds_of, click, focused_name, focused_of, label, open, present, press_key,
     run_child, run_shell, shows, thread_record, wait_until,
+};
+#[cfg(unix)]
+use super::{
+    commit_setup, committed_repo, environment_of, scroll_form_to_end, set_program, shell, shown,
 };
 
 fn archive(cx: &mut TestAppContext, id: &ThreadId) {
@@ -671,4 +683,74 @@ fn an_automation_delete_question_opens_on_cancel(cx: &mut TestAppContext) {
     let (id, _) = question(cx);
     let cancel = format!("answer-{}-decline", id.0);
     wait_until(cx, |cx| focused_of(cx, window, &cancel) == Some(true));
+}
+
+// A thread whose worktree cannot be removed: a file it left untracked keeps git from removing it,
+// so the environment records the failure and the archived row shows its Retry line.
+#[cfg(unix)]
+fn a_failed_removal(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    kagan: &Entity<Kagan>,
+    data: &tempfile::TempDir,
+) -> ThreadId {
+    let (repo, project) = committed_repo(cx, data.path());
+    commit_setup(&repo, "touch kept-marker\n");
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "setup-consent-note"));
+    set_program(cx, window, kagan, shell());
+    click(cx, window, "start");
+    wait_until(cx, |cx| shown(cx, kagan).is_some());
+    let thread = shown(cx, kagan).unwrap();
+    cx.dispatch_action(window, StopThread);
+    wait_until(cx, |cx| {
+        thread_record(cx, &thread).status == ThreadStatus::Idle
+    });
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &thread).archived_at.is_some());
+    for _ in 0..40 {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        if environment_of(cx, &thread).status == EnvironmentStatus::Error {
+            break;
+        }
+    }
+    thread
+}
+
+// The failed row's Retry is a stop of the page's ring: Tab from the row's Delete reaches it, and
+// Shift+Tab from it goes back to that Delete.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn tab_walks_a_failed_rows_delete_then_its_retry(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let thread = a_failed_removal(cx, window, &kagan, &data);
+    let environment = environment_of(cx, &thread).id;
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, &format!("delete-{}", thread.0)));
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archived-search") == Some(true)
+    });
+    // Delete all, the row, Restore, then Delete.
+    for _ in 0..4 {
+        press_key(cx, window, "tab");
+    }
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some(format!("delete-{}", thread.0).as_str()),
+        "Tab from the search reaches the row's Delete"
+    );
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some(format!("retry-removal-{}", environment.0).as_str()),
+        "Tab from the row's Delete reaches the failed row's Retry"
+    );
+    press_key(cx, window, "shift-tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some(format!("delete-{}", thread.0).as_str()),
+        "Shift+Tab from Retry goes back to the row's Delete"
+    );
 }
