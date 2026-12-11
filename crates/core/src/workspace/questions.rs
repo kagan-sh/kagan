@@ -1,5 +1,5 @@
 use async_channel::Sender;
-use gpui_kit::{App, AsyncApp, Task};
+use gpui_kit::{App, AsyncApp, Context, Task};
 
 use crate::host::database::Result;
 use kg_domain::{
@@ -124,7 +124,7 @@ impl Workspace {
             Some(thread_id) => {
                 Self::raise_question(thread_id, title, detail, options, true, requester, cx)
             }
-            None => Self::standalone(title, detail, options, requester, cx),
+            None => Self::standalone(title, detail, options, requester, cx).1,
         }
     }
     fn raise_question(
@@ -188,14 +188,50 @@ impl Workspace {
 /// What a question in a preview says: no one can see it there, so it is refused where it starts.
 pub const NO_ONE_HERE: &str = "this is a preview kagan; no one can answer here. Run this without KG_DATA_DIR and KG_SOCKET set";
 
-pub(crate) async fn approve(
-    thread_id: Option<ThreadId>,
-    requester: Option<Requester>,
+impl Workspace {
+    /// A restore or an archive changed the set the archived delete's question named, so the
+    /// question goes and the delete asks again with the words it now has.
+    pub(crate) fn withdraw_delete_questions(&mut self, cx: &mut Context<Self>) {
+        for id in std::mem::take(&mut self.archived_delete_questions) {
+            let Some(waiting) = self.pending.remove(&id) else {
+                continue;
+            };
+            let _ = waiting.answer.try_send(Reply {
+                option: InteractionOption::DECLINE.into(),
+                fields: std::collections::BTreeMap::new(),
+            });
+            cx.emit(crate::WorkspaceEvent::Changed);
+            cx.notify();
+        }
+    }
+}
+
+/// The archived delete's own question: it keeps its id while it waits, so a restore can withdraw it
+/// and the delete can ask again with the set it now names.
+pub(crate) async fn ask_archived_delete(
     question: String,
-    verb: &str,
+    requester: Option<Requester>,
     cx: &mut AsyncApp,
-) -> Result<()> {
-    let options = vec![
+) -> Result<String> {
+    let (id, asked) = cx.update(|cx| {
+        Workspace::standalone(question, None, confirm_options("Delete"), requester, cx)
+    });
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, _| {
+            workspace.archived_delete_questions.insert(id.clone());
+        });
+    });
+    let answer = asked.await;
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, _| {
+            workspace.archived_delete_questions.remove(&id);
+        });
+    });
+    answer
+}
+
+fn confirm_options(verb: &str) -> Vec<InteractionOption> {
+    vec![
         InteractionOption {
             id: InteractionOption::DECLINE.into(),
             label: "Cancel".into(),
@@ -208,7 +244,18 @@ pub(crate) async fn approve(
             description: None,
             role: Some(OptionRole::Destructive),
         },
-    ];
+    ]
+}
+
+pub(crate) async fn approve(
+    thread_id: Option<ThreadId>,
+    requester: Option<Requester>,
+    question: String,
+    verb: &str,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    let options = confirm_options(verb);
+
     let answer = cx
         .update(|cx| {
             Workspace::ask_for_person(thread_id.as_ref(), requester, question.clone(), options, cx)

@@ -75,19 +75,21 @@ impl Workspace {
             .filter_map(|waiting| waiting.approval.as_ref())
     }
 
+    /// The question's id and its answer: the id is there before the answer, so the caller can keep
+    /// it while the question waits.
     pub(crate) fn standalone(
         title: String,
         detail: Option<ApprovalDetail>,
         options: Vec<InteractionOption>,
         requester: Option<Requester>,
         cx: &mut App,
-    ) -> Task<Result<String, OpError>> {
+    ) -> (PendingInteractionId, Task<Result<String, OpError>>) {
+        let id = PendingInteractionId(crate::workspace::id("approval"));
         if requester.as_ref().is_some_and(Requester::is_gone) {
-            return Task::ready(Err(Requester::stopped()));
+            return (id, Task::ready(Err(Requester::stopped())));
         }
         let workspace = Self::global(cx);
         let (answer, answered) = async_channel::bounded(1);
-        let id = PendingInteractionId(crate::workspace::id("approval"));
         workspace.update(cx, |workspace, cx| {
             workspace.pending.insert(
                 id.clone(),
@@ -108,12 +110,13 @@ impl Workspace {
             cx.notify();
         });
         let workspace = workspace.downgrade();
-        cx.spawn(async move |cx| {
+        let asked_id = id.clone();
+        let answer = cx.spawn(async move |cx| {
             let Some(answer) = Requester::unless_gone(requester.as_ref(), answered.recv()).await
             else {
                 // The workspace is gone, so there is nothing left to withdraw from.
                 let _ = workspace.update(cx, |workspace, cx| {
-                    workspace.pending.remove(&id);
+                    workspace.pending.remove(&asked_id);
                     cx.emit(WorkspaceEvent::Changed);
                     cx.notify();
                 });
@@ -122,7 +125,8 @@ impl Workspace {
             answer
                 .map(|reply| reply.option)
                 .map_err(|_| OpError::Failed("the approval was cancelled".into()))
-        })
+        });
+        (id, answer)
     }
 
     /// Answers a standalone approval from native UI only; no operation exposes this method.

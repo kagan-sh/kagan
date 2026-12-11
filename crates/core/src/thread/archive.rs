@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 
 use gpui_kit::{AsyncApp, WeakEntity};
 use kg_domain::{
-    EnvironmentId, Event, OpError, OpResult, ProjectId, Thread, ThreadId, Timestamp, prefs,
+    EnvironmentId, Event, InteractionOption, OpError, OpResult, ProjectId, Thread, ThreadId,
+    Timestamp, prefs,
 };
 
 use crate::environment;
@@ -70,6 +71,7 @@ fn set_archived(
                 });
             }
         }
+        workspace.withdraw_delete_questions(cx);
         cx.emit(WorkspaceEvent::Changed);
         cx.notify();
     })
@@ -153,17 +155,29 @@ pub(super) async fn delete_archived(
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let archived = archived(&database).await?;
-    if archived.count == 0 {
-        return Ok(OpResult::Text("No archived threads.".into()));
+    loop {
+        let set = archived(&database).await?;
+        if set.count == 0 {
+            return Ok(OpResult::Text("No archived threads.".into()));
+        }
+        if set.blocked {
+            return Err(OpError::Invalid(
+                "remove the worktree again before deleting the archived threads".into(),
+            ));
+        }
+        let question = question(&set, cx).await;
+        let answer =
+            crate::workspace::ask_archived_delete(question.clone(), requester.clone(), cx).await;
+        // A restore, or an archive, withdrew the question because it changed the set: ask again
+        // with the words the set now has, so the person deletes what the question names.
+        if archived(&database).await?.ids != set.ids {
+            continue;
+        }
+        match answer? {
+            option if option == InteractionOption::APPROVE => break,
+            _ => return Err(OpError::Invalid(format!("declined: {question}"))),
+        }
     }
-    if archived.blocked {
-        return Err(OpError::Invalid(
-            "remove the worktree again before deleting the archived threads".into(),
-        ));
-    }
-    let question = question(&archived, cx).await;
-    crate::workspace::approve(None, requester, question, "Delete", cx).await?;
     crate::workspace::hold(this, crate::workspace::Hold::Delete, cx).await;
     this.update(cx, |workspace, cx| {
         workspace.freeing_space = true;
@@ -185,6 +199,8 @@ pub(super) async fn delete_archived(
 /// personal folders the whole delete would destroy.
 struct Archived {
     titles: Vec<String>,
+    /// Every archived thread: the set the question names, read again after the answer.
+    ids: BTreeSet<ThreadId>,
     roots: Vec<ThreadId>,
     count: usize,
     history: u64,
@@ -235,6 +251,7 @@ async fn archived(database: &Database) -> Result<Archived> {
             }
             Ok(Archived {
                 titles: archived.iter().map(|thread| thread.title.clone()).collect(),
+                ids: ids.iter().cloned().collect(),
                 count: archived.len(),
                 history: store.archived_history_bytes()?,
                 roots,
@@ -353,6 +370,8 @@ pub(crate) async fn sweep_archived(
     }
     let ids = forget(this, deleted, cx)?;
     super::agent::forget(this, ids, cx).await;
+    this.update(cx, Workspace::withdraw_delete_questions)
+        .map_err(closed)?;
     Ok(true)
 }
 
