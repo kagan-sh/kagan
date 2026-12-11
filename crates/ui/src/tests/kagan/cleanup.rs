@@ -102,8 +102,9 @@ fn a_thread_restored_while_the_delete_waits_is_kept(cx: &mut TestAppContext) {
     assert!(gone(cx, &second), "the archived thread was kept");
 }
 
-// One Tab stop per row: the row, never its Restore. The page's ring wraps through Close, so Tab
-// never leaves the page and no step lands on nothing.
+// One Tab stop per row: the row, never its Restore. The page's ring walks the controls in the
+// order it draws them — Close, the search, the note's Delete, the rows — and wraps through Close,
+// so Tab never leaves the page and no step lands on nothing.
 #[gpui_kit::test]
 fn an_archived_row_is_one_tab_stop_and_tab_rings_in_the_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -118,8 +119,14 @@ fn an_archived_row_is_one_tab_stop_and_tab_rings_in_the_page(cx: &mut TestAppCon
     press_key(cx, window, "tab");
     assert_eq!(
         focused_name(cx, window).as_deref(),
+        Some("archived-delete"),
+        "Tab from the search lands on the note's Delete, the next control drawn"
+    );
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
         Some(format!("thread-{}", id.0).as_str()),
-        "Tab from the search lands on the row"
+        "Tab from Delete lands on the row"
     );
     press_key(cx, window, "tab");
     assert_eq!(
@@ -146,6 +153,12 @@ fn escape_on_an_archived_row_closes_the_page(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         focused_of(cx, window, "archived-search") == Some(true)
     });
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("archived-delete"),
+        "Tab did not land on Delete, the next control drawn"
+    );
     press_key(cx, window, "tab");
     assert_eq!(
         focused_name(cx, window).as_deref(),
@@ -180,7 +193,13 @@ fn tab_onto_an_archived_row_below_the_fold_scrolls_it_into_view(cx: &mut TestApp
         focused_of(cx, window, "archived-search") == Some(true)
     });
 
-    // The ring after the search is every row it drew, then Close again.
+    // The ring after the search is Delete, every row it drew, then Close again.
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("archived-delete"),
+        "Tab did not land on Delete, the next control drawn"
+    );
     let mut rows = 0;
     let mut last = String::new();
     for _ in 0..24 {
@@ -253,7 +272,7 @@ fn the_archived_page_says_it_is_freeing_space_while_the_file_shrinks(cx: &mut Te
 }
 
 // The ring holds every control the page draws: a query that leaves no row still draws the search
-// and the note's Delete, so Shift+Tab from the search reaches the Delete, not Close.
+// and the note's Delete, so Tab from the search reaches the Delete, not Close.
 #[gpui_kit::test]
 fn a_search_with_no_match_keeps_the_drawn_controls_in_the_ring(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -276,17 +295,17 @@ fn a_search_with_no_match_keeps_the_drawn_controls_in_the_ring(cx: &mut TestAppC
         "the note keeps its Delete while the list has threads"
     );
 
-    press_key(cx, window, "shift-tab");
-    assert_eq!(
-        focused_name(cx, window).as_deref(),
-        Some("archived-delete"),
-        "Shift+Tab from the search skipped the Delete the page draws"
-    );
     press_key(cx, window, "tab");
     assert_eq!(
         focused_name(cx, window).as_deref(),
+        Some("archived-delete"),
+        "Tab from the search reached Close instead of the Delete the page draws"
+    );
+    press_key(cx, window, "shift-tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
         Some("archived-search"),
-        "Tab did not come back to the search"
+        "Shift+Tab did not come back to the search"
     );
 }
 

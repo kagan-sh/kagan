@@ -1,6 +1,7 @@
 //! The automations page: every automation as one sentence, and one automation as its almanac.
 
 mod almanac;
+mod doors;
 mod draft;
 mod keys;
 mod list;
@@ -8,6 +9,7 @@ mod op;
 mod runs;
 mod sentence;
 mod store;
+mod when;
 mod words;
 
 use gpui_kit::component::button::Button;
@@ -30,6 +32,7 @@ use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use draft::Draft;
+use words::Kind;
 
 actions!(
     automations,
@@ -95,8 +98,17 @@ impl Open {
             order.push(edit.project_focus());
         }
         order.push(edit.name_focus(cx));
+        // When: the repeat, then the controls that kind draws.
         order.push(edit.kind_focus());
-        order.push(edit.value_focus(cx));
+        match edit.kind() {
+            Kind::Daily | Kind::Weekdays => {
+                order.push(edit.hour_focus());
+                order.push(edit.minute_focus());
+            }
+            Kind::Every | Kind::Once => order.push(edit.minutes_focus()),
+            Kind::Cron => order.push(edit.value_focus(cx)),
+        }
+        // Agent, then Run as when the program is an agent.
         if edit.custom() {
             order.push(edit.program_line_focus(cx));
             if !programs.is_empty() {
@@ -105,14 +117,14 @@ impl Open {
         } else {
             order.push(edit.program_focus());
         }
-        order.push(edit.folder_focus());
         if agent {
             order.push(edit.link_focus());
         }
-        order.push(edit.text().read(cx).focus_handle(cx));
+        order.push(edit.folder_focus());
         if agent && edit.link() == Link::Acp {
             order.push(edit.options_focus(cx));
         }
+        order.push(edit.text().read(cx).focus_handle(cx));
         if self.automation.is_some() {
             order.push(edit.runs_focus());
             if self.runs {
@@ -134,11 +146,9 @@ pub(in crate::kagan) struct Page {
     projects: Vec<Project>,
     programs: Vec<String>,
     pub(super) open: Option<Open>,
-    /// One focus group per row: the row itself and the two controls it reveals, so Tab reaches
-    /// them and they stay drawn while the keyboard is anywhere in the row.
+    /// One focus group per row: the row itself and the two controls it holds, so Tab reaches
+    /// them while the keyboard is anywhere in the row.
     pub(super) focuses: Vec<RowFocus>,
-    /// One focus listener per row, so entering or leaving a row redraws the switch it reveals.
-    pub(super) row_watch: Vec<(AutomationId, Subscription)>,
     note: Option<SharedString>,
     focus: FocusHandle,
     pub(super) close_focus: FocusHandle,
@@ -169,7 +179,6 @@ impl Page {
             programs: Vec::new(),
             open: None,
             focuses: Vec::new(),
-            row_watch: Vec::new(),
             note: None,
             focus: cx.focus_handle(),
             close_focus: cx.focus_handle().tab_stop(true),
@@ -436,25 +445,6 @@ impl Page {
         self.scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
     }
 
-    // A row's switch and menu are drawn from the row's focus, so the page redraws whenever the
-    // focus enters or leaves a row; a stale frame kept them out of the tab order.
-    fn watch_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rows: Vec<(AutomationId, FocusHandle)> = self
-            .focuses
-            .iter()
-            .map(|focus| (focus.id.clone(), focus.row.clone()))
-            .collect();
-        for (id, handle) in rows {
-            if self.row_watch.iter().any(|(seen, _)| *seen == id) {
-                continue;
-            }
-            let entered = cx.on_focus_in(&handle, window, |_, _, cx| cx.notify());
-            let left = cx.on_blur(&handle, window, |_, _, cx| cx.notify());
-            self.row_watch.push((id.clone(), entered));
-            self.row_watch.push((id, left));
-        }
-    }
-
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(kagan) = self.kagan.upgrade() {
             kagan.update(cx, |kagan, cx| kagan.leave_automations(window, cx));
@@ -540,6 +530,7 @@ impl Page {
             None => v_flex()
                 .w_full()
                 .max_w(px(geometry::COLUMN))
+                .mx_auto()
                 .gap(px(space(SpaceStep::Sm, cx)))
                 .children(list::body(self, window, cx))
                 .into_any_element(),
@@ -586,7 +577,6 @@ impl Page {
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.watch_rows(window, cx);
         let note = self.note.clone();
         let head = match &self.open {
             Some(open) => {
@@ -598,6 +588,11 @@ impl Render for Page {
             }
             None => self.header(cx),
         };
+        let column = match self.open {
+            Some(_) => crate::design::prose::MEASURE,
+            None => geometry::COLUMN,
+        };
+        let head = div().w_full().max_w(px(column)).mx_auto().child(head);
         let body = self.body(window, cx);
         v_flex()
             .key_context(CONTEXT)

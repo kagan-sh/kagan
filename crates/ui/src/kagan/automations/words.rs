@@ -33,6 +33,20 @@ impl Kind {
         }
     }
 
+    /// The time in plain words, for a value the draft holds: `Every day at 09:00`.
+    pub(super) fn when(self, value: &str) -> String {
+        match self {
+            Self::Every => format!("Every {value} minutes"),
+            Self::Daily => format!("Every day at {value}"),
+            Self::Weekdays => format!("Every weekday at {value}"),
+            Self::Cron => {
+                let (before, text, _) = super::sentence::cron_schedule(value);
+                format!("{before} {text}")
+            }
+            Self::Once => format!("Once in {value} minutes"),
+        }
+    }
+
     /// The sentence's words around its value: `Every day at` + `09:00`, `Every` + `30` + `minutes,`.
     pub(super) fn words(self) -> (&'static str, &'static str) {
         match self {

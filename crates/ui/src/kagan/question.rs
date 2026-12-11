@@ -156,15 +156,14 @@ fn body(
 ) -> impl IntoElement + use<> {
     let failed = Rc::clone(failed);
     let parts = parts(&question, cx);
-    let options = ordered(&question.options, question.asks_permission());
+    let answers = answers(&question.options, question.asks_permission());
     let handles = number_focuses(
         &format!("{}{}", question.region, question.id.0),
-        &question.options,
-        question.asks_permission(),
+        &answers,
         window,
         cx,
     );
-    let buttons = answer_buttons(&question, &options, &handles, &failed, window, cx);
+    let buttons = answer_buttons(&question, &answers, &handles, &failed, window, cx);
     v_flex()
         .id(ElementId::Name(
             format!("question-{}{}", question.region, question.id.0).into(),
@@ -199,15 +198,15 @@ fn body(
 // One focusable answer per option, with the number that picks it and Enter that answers.
 fn answer_buttons(
     question: &Question,
-    options: &[InteractionOption],
+    answers: &[(InteractionOption, Fill)],
     handles: &[FocusHandle],
     failed: &Failed,
     window: &mut Window,
     cx: &mut App,
 ) -> Vec<AnyElement> {
-    let mut buttons = Vec::with_capacity(options.len());
+    let mut buttons = Vec::with_capacity(answers.len());
     let numbered = question.numbered;
-    for (at, option) in options.iter().enumerate() {
+    for (at, (option, fill)) in answers.iter().enumerate() {
         let focus = handles[at].clone();
         let numbers = handles.to_vec();
         let answer_now: Rc<dyn Fn(&mut App)> = {
@@ -257,12 +256,9 @@ fn answer_buttons(
                 .tab_stop(false)
                 .accessibility_label(option.label.clone())
                 .child(crate::design::control_label(option.label.clone(), cx));
-                // The one commit carries the action fill and sits last; every other answer is a
-                // plain ghost, so Cancel reads as the safe answer rather than a failure.
-                button = if commits(option) {
-                    button.primary()
-                } else {
-                    button.ghost()
+                button = match fill {
+                    Fill::Action => button.primary(),
+                    Fill::Quiet => button.ghost(),
                 };
                 button.on_click(move |_, _, cx| on_click(cx))
             });
@@ -298,14 +294,13 @@ pub(super) fn number(keystroke: &gpui_kit::Keystroke) -> Option<usize> {
 // Each answer's focus handle in the order it is drawn, so a key can land on one.
 pub(super) fn number_focuses(
     question: &str,
-    options: &[InteractionOption],
-    permission: bool,
+    answers: &[(InteractionOption, Fill)],
     window: &mut Window,
     cx: &mut App,
 ) -> Vec<FocusHandle> {
-    ordered(options, permission)
+    answers
         .iter()
-        .map(|option| {
+        .map(|(option, _)| {
             super::tab_stop(
                 window,
                 cx,
@@ -435,10 +430,38 @@ fn power_lines(
     parts
 }
 
-// The one answer that commits the decision: kagan's own confirm marks it `APPROVE`, and an agent's
-// grant is its `Primary`.
-fn commits(option: &InteractionOption) -> bool {
-    option.id == InteractionOption::APPROVE || option.role == Some(OptionRole::Primary)
+// What an answer is drawn as: the one commit takes the action fill, every other answer a ghost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Fill {
+    Quiet,
+    Action,
+}
+
+// The answers a card draws, in the order it draws them, each with its fill: the render takes this
+// list and chooses nothing, so a test asserts exactly what the person sees.
+pub(super) fn answers(
+    options: &[InteractionOption],
+    permission: bool,
+) -> Vec<(InteractionOption, Fill)> {
+    ordered(options, permission)
+        .into_iter()
+        .map(|option| {
+            let fill = if commits(&option, permission) {
+                Fill::Action
+            } else {
+                Fill::Quiet
+            };
+            (option, fill)
+        })
+        .collect()
+}
+
+// The one answer that commits the decision: kagan's own confirm marks it `APPROVE`, and an
+// agent's grant is its `Primary`. `APPROVE` is kagan's name for a confirm of its own, so it never
+// fills a question's answer that happens to carry the id.
+fn commits(option: &InteractionOption, permission: bool) -> bool {
+    option.role == Some(OptionRole::Primary)
+        || (permission && option.id == InteractionOption::APPROVE)
 }
 
 // The order a permission's answers are drawn in: a reject the agent marked `Destructive` first as a
@@ -452,7 +475,9 @@ enum Rank {
 }
 
 fn rank(option: &InteractionOption) -> Rank {
-    if commits(option) {
+    // Only a permission ranks; a question keeps the order it was asked in, so `commits` there is
+    // read for its fill alone.
+    if commits(option, true) {
         Rank::Commit
     } else if option.role == Some(OptionRole::Destructive) {
         Rank::Reject

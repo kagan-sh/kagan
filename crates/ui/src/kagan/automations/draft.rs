@@ -33,6 +33,13 @@ pub(super) struct Opening<'a> {
     pub origin: Option<&'a Automation>,
 }
 
+/// One part of a clock picked on its own, while the other part is still unpicked.
+#[derive(Clone, Copy)]
+pub(super) enum Picked {
+    Hour(u8),
+    Minute(u8),
+}
+
 // The page's own modules open its fields: `op` reads them to build the op, and the sentence draws
 // them; nothing outside `automations` reaches them.
 pub(super) struct Draft {
@@ -56,7 +63,12 @@ pub(super) struct Draft {
     custom: bool,
     /// Whether the draft has named a program yet, so the first installed one is offered once.
     program_seeded: bool,
+    /// The one clock part picked while the other is not, so the time is not whole yet.
+    half: Option<Picked>,
     kind_focus: FocusHandle,
+    hour_focus: FocusHandle,
+    minute_focus: FocusHandle,
+    minutes_focus: FocusHandle,
     program_focus: FocusHandle,
     program_pick_focus: FocusHandle,
     folder_focus: FocusHandle,
@@ -208,7 +220,11 @@ impl Draft {
             thread,
             custom: false,
             program_seeded,
+            half: None,
             kind_focus: cx.focus_handle(),
+            hour_focus: cx.focus_handle(),
+            minute_focus: cx.focus_handle(),
+            minutes_focus: cx.focus_handle(),
             program_focus: cx.focus_handle(),
             program_pick_focus: cx.focus_handle(),
             folder_focus: cx.focus_handle(),
@@ -344,6 +360,72 @@ impl Draft {
         self.kind_focus.clone()
     }
 
+    pub(super) fn hour_focus(&self) -> FocusHandle {
+        self.hour_focus.clone()
+    }
+
+    pub(super) fn minute_focus(&self) -> FocusHandle {
+        self.minute_focus.clone()
+    }
+
+    pub(super) fn minutes_focus(&self) -> FocusHandle {
+        self.minutes_focus.clone()
+    }
+
+    /// The hour and the minute the draft holds: from the whole time, or the one part picked alone.
+    pub(super) fn held(&self, cx: &gpui_kit::App) -> (Option<u8>, Option<u8>) {
+        match (self.clock(cx), self.half) {
+            (Some(clock), _) => (Some(clock.hour), Some(clock.minute)),
+            (None, Some(Picked::Hour(hour))) => (Some(hour), None),
+            (None, Some(Picked::Minute(minute))) => (None, Some(minute)),
+            (None, None) => (None, None),
+        }
+    }
+
+    fn clock(&self, cx: &gpui_kit::App) -> Option<Clock> {
+        self.value_text(cx).parse().ok()
+    }
+
+    /// The minutes the time holds, or `None` while a new draft has not picked a span yet.
+    pub(super) fn minutes(&self, cx: &gpui_kit::App) -> Option<u16> {
+        self.value_text(cx).parse().ok()
+    }
+
+    /// Picks one part. The time is whole, and written, once both parts are picked; until then the
+    /// part picked alone waits here and the time stays empty, so Create waits too.
+    pub(super) fn pick_clock(
+        &mut self,
+        picked: Picked,
+        window: &mut Window,
+        cx: &mut Context<Page>,
+    ) {
+        let (hour, minute) = self.held(cx);
+        let (hour, minute) = match picked {
+            Picked::Hour(hour) => (Some(hour), minute),
+            Picked::Minute(minute) => (hour, Some(minute)),
+        };
+        let text = if let (Some(hour), Some(minute)) = (hour, minute) {
+            self.half = None;
+            Clock { hour, minute }.to_string()
+        } else {
+            self.half = Some(picked);
+            String::new()
+        };
+        self.value
+            .update(cx, |state, cx| state.set_value(text, window, cx));
+    }
+
+    pub(super) fn set_minutes(
+        &mut self,
+        minutes: u16,
+        window: &mut Window,
+        cx: &mut Context<Page>,
+    ) {
+        self.value.update(cx, |state, cx| {
+            state.set_value(minutes.to_string(), window, cx);
+        });
+    }
+
     pub(super) fn program_focus(&self) -> FocusHandle {
         self.program_focus.clone()
     }
@@ -428,9 +510,10 @@ impl Draft {
             return;
         }
         self.kind = kind;
+        self.half = None;
         let value = match kind {
             Kind::Every | Kind::Once => "60",
-            Kind::Daily | Kind::Weekdays => "09:00",
+            Kind::Daily | Kind::Weekdays => "",
             Kind::Cron => "0 9 * * 1-5",
         };
         self.value
