@@ -156,6 +156,12 @@ fn escape_on_an_archived_row_closes_the_page(cx: &mut TestAppContext) {
     press_key(cx, window, "tab");
     assert_eq!(
         focused_name(cx, window).as_deref(),
+        Some("archived-delete"),
+        "Tab did not land on Delete, the next control drawn"
+    );
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
         Some(format!("thread-{}", id.0).as_str()),
         "Tab did not land on the row"
     );
@@ -187,7 +193,13 @@ fn tab_onto_an_archived_row_below_the_fold_scrolls_it_into_view(cx: &mut TestApp
         focused_of(cx, window, "archived-search") == Some(true)
     });
 
-    // The ring after the search is every row it drew, then Close again.
+    // The ring after the search is Delete, every row it drew, then Close again.
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("archived-delete"),
+        "Tab did not land on Delete, the next control drawn"
+    );
     let mut rows = 0;
     let mut last = String::new();
     for _ in 0..24 {
