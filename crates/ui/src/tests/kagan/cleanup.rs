@@ -3,7 +3,9 @@ use std::time::Duration;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
 use kg_core::Workspace;
-use kg_domain::{AutomationOp, EnvironmentSpec, Link, Op, OpResult, ProjectId, ThreadId, ThreadOp};
+use kg_domain::{
+    AutomationOp, EnvironmentSpec, Link, Op, OpResult, ProjectId, Run, ThreadId, ThreadOp,
+};
 #[cfg(unix)]
 use kg_domain::{EnvironmentStatus, ThreadStatus};
 
@@ -685,10 +687,10 @@ fn an_automation_delete_question_opens_on_cancel(cx: &mut TestAppContext) {
     wait_until(cx, |cx| focused_of(cx, window, &cancel) == Some(true));
 }
 
-// A thread whose worktree cannot be removed: a file it left untracked keeps git from removing it,
-// so the environment records the failure and the archived row shows its Retry line.
+// A thread started in a worktree the test then blocks from removal: a file it left untracked keeps
+// git from removing it. Stopped and idle, it is ready to archive.
 #[cfg(unix)]
-fn a_failed_removal(
+fn started_in_a_blocked_worktree(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
     kagan: &Entity<Kagan>,
@@ -707,15 +709,34 @@ fn a_failed_removal(
     wait_until(cx, |cx| {
         thread_record(cx, &thread).status == ThreadStatus::Idle
     });
-    cx.dispatch_action(window, ArchiveThread);
-    wait_until(cx, |cx| thread_record(cx, &thread).archived_at.is_some());
+    thread
+}
+
+// Waits until the thread's environment records that its removal failed.
+#[cfg(unix)]
+fn wait_for_removal_error(cx: &mut TestAppContext, thread: &ThreadId) {
     for _ in 0..40 {
         cx.executor().advance_clock(Duration::from_secs(1));
         cx.run_until_parked();
-        if environment_of(cx, &thread).status == EnvironmentStatus::Error {
-            break;
+        if environment_of(cx, thread).status == EnvironmentStatus::Error {
+            return;
         }
     }
+    panic!("the removal of {thread:?} never failed");
+}
+
+// An archived thread whose folder could not be removed, so its row shows the removal line.
+#[cfg(unix)]
+fn failed_removal(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    kagan: &Entity<Kagan>,
+    data: &tempfile::TempDir,
+) -> ThreadId {
+    let thread = started_in_a_blocked_worktree(cx, window, kagan, data);
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &thread).archived_at.is_some());
+    wait_for_removal_error(cx, &thread);
     thread
 }
 
@@ -725,7 +746,7 @@ fn a_failed_removal(
 #[gpui_kit::test]
 fn tab_walks_a_failed_rows_delete_then_its_retry(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
-    let thread = a_failed_removal(cx, window, &kagan, &data);
+    let thread = failed_removal(cx, window, &kagan, &data);
     let environment = environment_of(cx, &thread).id;
     click(cx, window, "archived");
     wait_until(cx, |cx| shows(cx, window, &format!("delete-{}", thread.0)));
@@ -752,5 +773,71 @@ fn tab_walks_a_failed_rows_delete_then_its_retry(cx: &mut TestAppContext) {
         focused_name(cx, window).as_deref(),
         Some(format!("delete-{}", thread.0).as_str()),
         "Shift+Tab from Retry goes back to the row's Delete"
+    );
+}
+
+// Two threads share one failed environment, so the line shows once. When a search hides the row
+// that shows it, the other row of that environment shows the line. This already holds: the line
+// is worked out from the rows drawn each frame. Restore does not take a row out in this fixture.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_other_row_of_a_failed_environment_shows_its_line(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let first = started_in_a_blocked_worktree(cx, window, &kagan, &data);
+    let environment = environment_of(cx, &first).id;
+    let run = Run {
+        link: Link::Terminal,
+        project_id: thread_record(cx, &first).project_id,
+        program: shell().into(),
+        title: Some("Beta".into()),
+        environment: EnvironmentSpec::Reuse {
+            environment_id: environment,
+        },
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        metadata: None,
+    };
+    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let OpResult::Thread(second) = cx.foreground_executor().block_test(task).unwrap() else {
+        panic!("thread");
+    };
+    cx.run_until_parked();
+    let stop = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Stop {
+                id: second.id.clone(),
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(stop).unwrap();
+    wait_until(cx, |cx| {
+        thread_record(cx, &second.id).status == ThreadStatus::Idle
+    });
+    archive(cx, &second.id);
+    archive(cx, &first);
+    wait_for_removal_error(cx, &first);
+    click(cx, window, "archived");
+    let line =
+        |cx: &mut TestAppContext, id: &ThreadId| shows(cx, window, &format!("removal-{}", id.0));
+    wait_until(cx, |cx| line(cx, &first) != line(cx, &second.id));
+    let (on, other) = if line(cx, &first) {
+        (first.clone(), second.id.clone())
+    } else {
+        (second.id.clone(), first.clone())
+    };
+    let title = thread_record(cx, &other).title;
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archived-search") == Some(true)
+    });
+    cx.simulate_input(window, &title.to_lowercase());
+    cx.run_until_parked();
+    wait_until(cx, |cx| line(cx, &other));
+    assert!(
+        !line(cx, &on),
+        "the hidden row's line moved with the search"
     );
 }
