@@ -44,7 +44,7 @@ preference: `kg preference get`, `kg preference set`.
 notify: `kg notify test`.
 instructions: `kg instructions get`, `kg instructions set`, `kg instructions clear`. The agent rules, global or `--project`; see `kg guide customize`.
 
-ui: `kg ui snapshot`, `kg ui click`, `kg ui type`, `kg ui key`, `kg ui attach`, `kg ui scroll`, `kg ui drag`, `kg ui drop`, `kg ui screenshot`, `kg ui design`.
+ui: `kg ui snapshot`, `kg ui click`, `kg ui type`, `kg ui key`, `kg ui attach`, `kg ui scroll`, `kg ui drag`, `kg ui drop`, `kg ui screenshot`, `kg ui resize`, `kg ui design`.
 
 browser: `kg browser open`, `kg browser status`, `kg browser snapshot`, `kg browser goto`, `kg browser back`, `kg browser forward`, `kg browser reload`, `kg browser click`, `kg browser fill`, `kg browser type`, `kg browser press`, `kg browser select`, `kg browser scroll`, `kg browser close`.
 

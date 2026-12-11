@@ -239,7 +239,8 @@ fn window_index(op: &UiOp) -> u32 {
         | UiOp::Scroll { window, .. }
         | UiOp::Drag { window, .. }
         | UiOp::Drop { window }
-        | UiOp::Screenshot { window, .. } => *window,
+        | UiOp::Screenshot { window, .. }
+        | UiOp::Resize { window, .. } => *window,
         // Design opens the front window itself, before `drive` runs.
         UiOp::Design => 0,
     }
@@ -334,6 +335,16 @@ fn run_op(op: UiOp, window: &mut gpui_kit::Window, cx: &mut App) -> Result<OpRes
         }
         UiOp::Drop { .. } => {
             crate::ui_dispatch::drop_held(window, cx)?;
+            flush(window, cx);
+            Ok(OpResult::Done)
+        }
+        // A person's window keeps its size: a proof that needs a narrow state runs offscreen.
+        UiOp::Resize { width, height, .. } => {
+            if !crate::presentation::is_offscreen(cx) {
+                return Err(OpError::Invalid(kg_domain::UI_RESIZE_VISIBLE.into()));
+            }
+            window.resize(gpui_kit::size(px(f32::from(width)), px(f32::from(height))));
+            window.refresh();
             flush(window, cx);
             Ok(OpResult::Done)
         }
