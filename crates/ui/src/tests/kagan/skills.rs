@@ -904,7 +904,25 @@ fn saving_an_edit_lands_on_the_back_link_at_once(cx: &mut TestAppContext) {
     wait_until(cx, |cx| focused_of(cx, window, "skills-back") == Some(true));
     click(cx, window, "skills-edit");
     wait_until(cx, |cx| shows(cx, window, "skills-save"));
-    click(cx, window, "skills-save");
+    cx.update_window(window, |_, window, cx| {
+        let save = gpui_kit::ElementId::Name("skills-save".into());
+        crate::ui_dispatch::click(window, &save, cx).unwrap();
+    })
+    .unwrap();
+    // Run one task at a time and stop the moment the editor is gone, before the reload lands.
+    let executor = cx.executor();
+    for _ in 0..10_000 {
+        if !shows(cx, window, "skills-save") {
+            break;
+        }
+        if !executor.tick() {
+            executor.advance_clock(std::time::Duration::from_millis(50));
+        }
+    }
+    assert!(
+        !shows(cx, window, "skills-save"),
+        "Save never closed the editor"
+    );
     assert_eq!(
         focused_of(cx, window, "skills-back"),
         Some(true),
