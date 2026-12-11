@@ -414,8 +414,22 @@ impl Page {
         self.send(Op::Automation(AutomationOp::Run { id }), window, cx);
     }
 
+    // The delete may ask; the question it raises is the one the keyboard goes to, as on Archived.
     pub(super) fn delete(&mut self, id: AutomationId, window: &mut Window, cx: &mut Context<Self>) {
-        self.send(Op::Automation(AutomationOp::Delete { id }), window, cx);
+        let kagan = self.kagan.clone();
+        _ = kagan.update(cx, |kagan, _| kagan.screen.expect_page_question());
+        let task = Workspace::dispatch(Op::Automation(AutomationOp::Delete { id }), cx);
+        self.change = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            _ = kagan.update(cx, |kagan, _| kagan.screen.take_page_question());
+            _ = this.update_in(cx, |this, _, cx| {
+                if let Err(error) = result {
+                    this.note = Some(error.to_string().into());
+                }
+                this.reload(cx);
+                cx.notify();
+            });
+        }));
     }
 
     fn send(&mut self, op: Op, window: &mut Window, cx: &mut Context<Self>) {

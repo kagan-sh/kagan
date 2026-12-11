@@ -1,6 +1,6 @@
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
-use kg_domain::{Op, ThreadId, ThreadOp};
+use kg_domain::{AutomationOp, EnvironmentSpec, Link, Op, OpResult, ProjectId, ThreadId, ThreadOp};
 
 use super::approvals_waiting;
 use super::{
@@ -232,9 +232,10 @@ fn a_row_delete_removes_one_thread_after_its_question(cx: &mut TestAppContext) {
     assert!(shows(cx, window, &format!("thread-{}", second.0)));
 }
 
-// Delete all reads Deleting… while its question waits, and reads Delete all… again once declined.
+// Delete all names the full archived count while its question waits, and keeps that label once the
+// person declines. Nothing is deleted yet, so the label does not say Deleting….
 #[gpui_kit::test]
-fn delete_all_reads_deleting_while_its_question_waits(cx: &mut TestAppContext) {
+fn delete_all_names_the_count_while_its_question_waits(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let first = run_shell(cx);
     archive(cx, &first);
@@ -242,11 +243,10 @@ fn delete_all_reads_deleting_while_its_question_waits(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "archived-delete"));
     click(cx, window, "archived-delete");
     wait_until(cx, |cx| approvals_waiting(cx) == 1);
-    assert_eq!(label(cx, window, "archived-delete"), "Deleting…");
+    assert_eq!(label(cx, window, "archived-delete"), "Delete all 1…");
     answer(cx, "decline");
-    wait_until(cx, |cx| {
-        label(cx, window, "archived-delete") == "Delete all…"
-    });
+    wait_until(cx, |cx| approvals_waiting(cx) == 0);
+    assert_eq!(label(cx, window, "archived-delete"), "Delete all 1…");
 }
 
 // Escape with a row focused closes the page, as Settings and Automations do, and the keyboard goes
@@ -637,4 +637,38 @@ fn a_narrow_row_keeps_its_title_and_restore_under_a_long_project(cx: &mut TestAp
         restore.right(),
         column.right() - gutter
     );
+}
+
+// An Automations delete asks first, and its question opens on Cancel as the Archived delete's does.
+#[gpui_kit::test]
+fn an_automation_delete_question_opens_on_cancel(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let add = Op::Automation(AutomationOp::Add {
+        name: "Nightly".into(),
+        body: "ping".into(),
+        project_id: ProjectId("prj_kagan".into()),
+        program: "sh".into(),
+        link: Link::Terminal,
+        every: Some(60),
+        daily: None,
+        weekdays: None,
+        cron: None,
+        in_minutes: None,
+        environment: EnvironmentSpec::ProjectDefault,
+        options: Vec::new(),
+    });
+    let task = cx.update(|cx| Workspace::dispatch(add, cx));
+    let OpResult::Automation(automation) = cx.foreground_executor().block_test(task).unwrap()
+    else {
+        panic!("the add returns the automation");
+    };
+    let open = Op::Automation(AutomationOp::Open { project_id: None });
+    cx.update(|cx| Workspace::dispatch(open, cx)).detach();
+    cx.run_until_parked();
+    click(cx, window, &format!("automation-menu-{}", automation.id));
+    click(cx, window, "automation-delete");
+    wait_until(cx, |cx| approvals_waiting(cx) == 1);
+    let (id, _) = question(cx);
+    let cancel = format!("answer-{}-decline", id.0);
+    wait_until(cx, |cx| focused_of(cx, window, &cancel) == Some(true));
 }
