@@ -252,6 +252,7 @@ mod tests {
             "Antigravity CLI"
         );
         assert_eq!(program_label("gemini"), "gemini");
+        assert_eq!(program_label("/usr/local/bin/gemini --yolo"), "gemini");
         assert_eq!(agent_mark("agy"), None);
         assert_eq!(agent_mark("gemini"), None);
     }

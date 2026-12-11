@@ -1375,7 +1375,7 @@ fn the_program_menu_keeps_custom_command_above_the_fold_under_a_checked_program_
             .collect::<Vec<_>>(),
     );
     let project = ProjectId("prj_kagan".into());
-    cx.update(|cx| Workspace::dispatch(add_once(&project, "Gemini", "gemini", 60), cx))
+    cx.update(|cx| Workspace::dispatch(add_once(&project, "Antigravity", "agy", 60), cx))
         .detach();
     cx.run_until_parked();
     let saved = rows(cx).remove(0);
@@ -1384,7 +1384,7 @@ fn the_program_menu_keeps_custom_command_above_the_fold_under_a_checked_program_
     wait_until(cx, |cx| shows(cx, window, "automation-program"));
     assert_eq!(
         value_of(cx, window, "automation-program").as_deref(),
-        Some("gemini"),
+        Some("agy"),
         "the page shows another program"
     );
     click(cx, window, "automation-program");

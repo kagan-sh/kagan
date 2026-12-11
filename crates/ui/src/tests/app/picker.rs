@@ -374,7 +374,7 @@ fn a_closed_cards_search_is_cleared_for_the_row(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex", "agy"]);
     start_in_plain_folder(cx, window, data.path());
-    search(cx, window, &kagan, "gem");
+    search(cx, window, &kagan, "ant");
     assert!(
         !shows(cx, window, "program-codex"),
         "the query filtered the row"
@@ -1354,9 +1354,9 @@ fn the_search_box_filters_the_programs_as_you_type(cx: &mut TestAppContext) {
     click(cx, window, "program-search");
     assert_eq!(focused_of(cx, window, "program-search"), Some(true));
 
-    cx.simulate_input(window, "gem");
+    cx.simulate_input(window, "ant");
     wait_until(cx, |cx| {
-        value_of(cx, window, "program-search") == Some("gem".into())
+        value_of(cx, window, "program-search") == Some("ant".into())
     });
     assert!(shows(cx, window, "program-agy"), "the match stays");
     assert!(
@@ -1410,9 +1410,9 @@ fn enter_in_the_search_picks_the_program_not_the_custom_command(cx: &mut TestApp
     let project = start_in_plain_folder(cx, window, data.path());
     open_programs(cx, window);
     click(cx, window, "program-search");
-    cx.simulate_input(window, "gem");
+    cx.simulate_input(window, "ant");
     wait_until(cx, |cx| {
-        value_of(cx, window, "program-search") == Some("gem".into())
+        value_of(cx, window, "program-search") == Some("ant".into())
     });
     // Enter picks the matching program, never the custom entry at the card's foot.
     cx.simulate_keystrokes(window, "enter");

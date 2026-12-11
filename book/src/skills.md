@@ -74,7 +74,7 @@ Each start resolves those. A change gets a new hash, so a running thread keeps t
 - **Kimi** receives `--skills-dir`. That flag replaces Kimi's own discovery, so kagan also passes Kimi's usual user and project roots.
 - **Pi** receives `--skill`.
 
-A chat whose agent launches through an adapter takes no flags: a `claude` chat gets the plugin through its session, and a `kimi` or `agy` chat gets no skills. A program kagan does not recognize, for example `amp`, `aider`, `goose`, `qwen`, `copilot`, `grok`, or `droid`, gets no skills from this path.
+A chat whose agent launches through an adapter takes no flags: a `claude` chat gets the plugin through its session, and a `kimi` or `agy` chat gets no skills. A program kagan does not recognize, for example `agy`, `amp`, `aider`, `goose`, `qwen`, `copilot`, `grok`, or `droid`, gets no skills from this path.
 
 ### Links kagan adds
 

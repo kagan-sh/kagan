@@ -1531,6 +1531,10 @@ fn an_acp_run_needs_an_agent_kagan_knows() {
     assert_eq!(crate::check(&acp("opencode")), Ok(()));
     assert_eq!(crate::check(&acp("/opt/bin/opencode --model fast")), Ok(()));
     assert_eq!(
+        crate::check(&acp("agy --model gemini-4-neon-medium")),
+        Ok(())
+    );
+    assert_eq!(
         crate::check(&acp("bash")),
         Err("bash cannot be an ACP thread; kagan knows claude, codex, agy, kimi, opencode".into())
     );
@@ -1550,10 +1554,19 @@ fn an_acp_run_needs_an_agent_kagan_knows() {
         ))
     );
     assert_eq!(crate::acp_command("agy"), Some(("agy", &["acp"][..])));
-    assert_eq!(crate::acp_command("gemini"), None);
+    assert_eq!(
+        crate::acp_command("/Users/me/.local/bin/agy --effort medium"),
+        Some(("agy", &["acp"][..]))
+    );
     assert_eq!(crate::acp_command("kimi"), Some(("kimi", &["acp"][..])));
     assert_eq!(crate::acp_command("bash"), None);
     assert_eq!(crate::acp_command("'opencode"), None);
+}
+
+#[test]
+fn gemini_is_not_an_acp_agent() {
+    assert_eq!(crate::acp_command("gemini"), None);
+    assert_eq!(crate::acp_command("/usr/local/bin/gemini --acp"), None);
 }
 
 #[test]

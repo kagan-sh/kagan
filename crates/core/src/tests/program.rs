@@ -308,10 +308,10 @@ fn pinned_saved_programs_come_first_and_the_rest_keep_their_order() {
 
 #[test]
 fn a_gemini_thread_has_no_acp_command_any_more() {
-    let Err(error) = crate::thread::resolve_acp("gemini --model x", None, None) else {
-        panic!("gemini has an ACP command")
-    };
-    assert_eq!(error.to_string(), "gemini has no ACP command");
+    assert_eq!(
+        crate::thread::resolve_acp("gemini --model x", None, None).err(),
+        Some(crate::thread::ResolveError::NoCommand("gemini".into())),
+    );
 }
 
 #[cfg(unix)]
