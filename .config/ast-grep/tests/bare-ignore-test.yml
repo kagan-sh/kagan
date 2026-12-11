@@ -28,3 +28,19 @@ invalid:
     // ast-grep-ignore: narrative --
     // Note that the list is sorted first.
     fn open() {}
+  - |
+    /* ast-grep-ignore */
+    // Note that the list is sorted first.
+    fn open() {}
+  - |
+    /* ast-grep-ignore: narrative -- reason inside block comment */
+    // Note that the list is sorted first.
+    fn open() {}
+  - |
+    /// ast-grep-ignore
+    // Note that the list is sorted first.
+    fn open() {}
+  - |
+    //! ast-grep-ignore
+    // Note that the list is sorted first.
+    fn open() {}

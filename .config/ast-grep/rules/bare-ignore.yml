@@ -3,7 +3,9 @@ language: rust
 severity: error
 message: "an ast-grep-ignore comment needs a reason after --"
 rule:
-  kind: line_comment
-  regex: '^//\s*ast-grep-ignore\b'
+  any:
+    - kind: line_comment
+    - kind: block_comment
+  regex: '^(//[/!]?|/\*[*!]?)\s*ast-grep-ignore\b'
   not:
     regex: '^//\s*ast-grep-ignore:\s*[a-z-]+(\s*,\s*[a-z-]+)*\s+--\s+\S'

@@ -199,6 +199,16 @@ jobs:
           if sh scripts/comment-check.sh --staged; then echo "probe: a staged count above the baseline passed"; exit 1; fi
           printf '// one\nfn a() {}\n' > crates/a/src/lib.rs
           if sh scripts/comment-check.sh --staged; then echo "probe: a fix made only in the working tree passed"; exit 1; fi
+          printf '/* ast-grep-ignore */\nfn z() {}\n' > crates/a/src/zero.rs
+          git add -A
+          if sh scripts/comment-check.sh --staged; then echo "probe: block ast-grep-ignore passed"; exit 1; fi
+          printf '/// ast-grep-ignore\nfn z() {}\n' > crates/a/src/zero.rs
+          git add -A
+          if sh scripts/comment-check.sh --staged; then echo "probe: doc ast-grep-ignore passed"; exit 1; fi
+          printf 'fn d() {} // ast-grep-ignore -- x\n' > crates/a/src/zero.rs
+          git add -A
+          if sh scripts/comment-check.sh --staged; then echo "probe: trailing ast-grep-ignore passed"; exit 1; fi
+          printf 'fn zero() {}\n' > crates/a/src/zero.rs
           git add -A
           BASE_REF=main RUNNER_TEMP="$probe/tmp" sh -eu "$probe/rise.sh"
           printf 'crates/a/src/lib.rs 1\ncrates/a/src/new.rs 1\n' > .config/comment-baseline.txt

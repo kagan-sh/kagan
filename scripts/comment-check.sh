@@ -123,6 +123,7 @@ inner_ok() {
   return 1
 }
 while IFS= read -r f; do
+  grep -n 'ast-grep-ignore' "$tmp/src/$f" | grep -Ev '^[0-9]+:[[:space:]]*// ast-grep-ignore: [a-z-]+(, ?[a-z-]+)* -- [^[:space:]]' | awk -v f="$f" -F: '{ print f ":" $1 ": ast-grep-ignore must be its own // line with rules and a reason after -- (bare-ignore)" }' >> "$tmp/fails"
   grep -q '^[[:space:]]*//!' "$tmp/src/$f" || continue
   inner_ok "$f" && continue
   grep -n '^[[:space:]]*//!' "$tmp/src/$f" | awk -v f="$f" -F: '{ print f ":" $1 ": //! doc on a private module; make it // or make the module pub(crate) (inner-doc)" }' >> "$tmp/fails"
