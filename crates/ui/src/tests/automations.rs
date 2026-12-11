@@ -17,7 +17,7 @@ use crate::tests::kagan::{
 };
 
 fn program() -> &'static str {
-    if cfg!(windows) { "cmd.exe" } else { "/bin/sh" }
+    "test-shell"
 }
 
 fn add_project(cx: &mut TestAppContext, path: &std::path::Path) -> ProjectId {

@@ -1151,6 +1151,9 @@ fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut 
     assert!((after_width - center_width).abs() < 1.);
 }
 
+// Only macOS draws the window's buttons at the left. Elsewhere the door starts at the page inset,
+// which the strip test above pins.
+#[cfg(target_os = "macos")]
 #[gpui_kit::test]
 fn hiding_the_list_starts_the_header_clear_of_the_traffic_lights(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);

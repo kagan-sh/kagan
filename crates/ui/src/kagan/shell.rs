@@ -113,8 +113,10 @@ impl Kagan {
             // With the list hidden the header starts after the window's own buttons and carries
             // the door back to the list on every page.
             .when(!self.panes.left, |row| {
-                row.pl(px(strip_leading(cx)))
-                    .child(self.show_list(self.in_settings(), cx))
+                row.when(cfg!(target_os = "macos"), |row| {
+                    row.pl(px(crate::design::fixed::TRAFFIC_LIGHT_INSET))
+                })
+                .child(self.show_list(self.in_settings(), cx))
             })
             .child(heading)
             .child(
@@ -472,18 +474,6 @@ impl Kagan {
             .h(px(crate::design::fixed::HEADER_HEIGHT))
             .window_control_area(gpui_kit::WindowControlArea::Drag)
             .ui_container()
-    }
-}
-
-/// The leading inset the window's own buttons take on the platform that draws them at the left.
-fn strip_leading(_cx: &App) -> f32 {
-    #[cfg(target_os = "macos")]
-    {
-        crate::design::fixed::TRAFFIC_LIGHT_INSET
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        crate::design::fixed::PAGE_INSET + space(SpaceStep::Md, _cx)
     }
 }
 
