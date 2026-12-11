@@ -1,6 +1,6 @@
 use kg_domain::{UsageProvider, UsageStatus};
 
-use super::{ARGS, Search, Source, TIMEOUT, answer, read};
+use super::{Search, Source, TIMEOUT, answer, read};
 
 const FIXTURE: &str = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.9252,"reset_time":"2026-12-18T16:25:06Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":0.7308,"reset_time":"2026-12-11T21:25:06Z"}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","window":"weekly","remaining_fraction":1},{"id":"3p-5h","window":"5h","remaining_fraction":1}]}]}}}"#;
 
@@ -55,6 +55,28 @@ fn empty_groups_report_no_limits_not_zero() {
 }
 
 #[test]
+fn non_empty_groups_with_no_parsed_buckets_map_to_error() {
+    let bad_bucket = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"x","window":"5h","remaining_fraction":"0.5"}]}]}}}"#;
+    let from_bad_bucket = answer(0, bad_bucket.as_bytes(), "", 1).account;
+    assert_eq!(
+        from_bad_bucket.status,
+        UsageStatus::Error {
+            message: "Antigravity sent a reply kagan could not read.".to_owned(),
+        }
+    );
+    assert!(from_bad_bucket.windows.is_empty());
+
+    let missing_buckets = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models"}]}}}"#;
+    let from_missing_buckets = answer(0, missing_buckets.as_bytes(), "", 1).account;
+    assert_eq!(
+        from_missing_buckets.status,
+        UsageStatus::Error {
+            message: "Antigravity sent a reply kagan could not read.".to_owned(),
+        }
+    );
+}
+
+#[test]
 fn sign_in_failures_map_to_expired() {
     let stderr =
         "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.";
@@ -62,9 +84,49 @@ fn sign_in_failures_map_to_expired() {
     assert_eq!(from_stderr.status, UsageStatus::Expired);
     assert!(from_stderr.windows.is_empty());
 
-    let json_err = r#"{"status":"ERROR","error":{"code":"UNAUTHENTICATED","message":"Not logged in. Run agy login."}}"#;
+    let json_err =
+        r#"{"status":"ERROR","error":{"code":"UNAUTHENTICATED","message":"Session invalid."}}"#;
     let from_json = answer(1, json_err.as_bytes(), "", 1).account;
     assert_eq!(from_json.status, UsageStatus::Expired);
+
+    let login_err = r#"{"status":"ERROR","error":{"message":"Not logged in. Run agy login."}}"#;
+    let from_login = answer(1, login_err.as_bytes(), "", 1).account;
+    assert_eq!(from_login.status, UsageStatus::Expired);
+}
+
+#[test]
+fn transient_errors_mentioning_logged_in_or_sign_in_map_to_errors() {
+    let stderr = "You are logged in as person@example.test; quota service unavailable.";
+    let from_stderr = answer(1, b"", stderr, 1).account;
+    assert_eq!(
+        from_stderr.status,
+        UsageStatus::Error {
+            message: stderr.to_owned(),
+        }
+    );
+
+    let refresh = answer(
+        1,
+        b"",
+        "Error: failed to refresh sign-in token: network unreachable",
+        1,
+    )
+    .account;
+    assert_eq!(
+        refresh.status,
+        UsageStatus::Error {
+            message: "failed to refresh sign-in token: network unreachable".to_owned(),
+        }
+    );
+
+    let json_err = r#"{"status":"ERROR","error":{"code":"UNAVAILABLE","message":"You are logged in as person@example.test; quota service unavailable."}}"#;
+    let from_json = answer(1, json_err.as_bytes(), "", 1).account;
+    assert_eq!(
+        from_json.status,
+        UsageStatus::Error {
+            message: stderr.to_owned(),
+        }
+    );
 }
 
 #[test]
@@ -148,10 +210,5 @@ fn agy_is_found_in_local_bin_when_absent_from_path() {
     assert_eq!(answer.account.status, UsageStatus::Ok);
     assert_eq!(answer.account.windows.len(), 4);
     let args = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
-    assert_eq!(args.lines().collect::<Vec<_>>(), ARGS);
-}
-
-#[test]
-fn the_cli_gets_usage_json_flags() {
-    assert_eq!(ARGS, ["usage", "--json"]);
+    assert_eq!(args.lines().collect::<Vec<_>>(), super::ARGS);
 }

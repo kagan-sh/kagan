@@ -753,3 +753,39 @@ async fn antigravity_bars_come_from_agy_when_installed_and_hide_when_absent(
     let labels: Vec<&str> = account.windows.iter().map(|w| w.label.as_str()).collect();
     assert_eq!(labels, ["5h · Gemini", "7d · Gemini"]);
 }
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_slow_agy_is_stopped_and_says_so(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let fixture = Fixture::new(cx).await;
+    let folder = fixture.dir.path().join("slow-agy");
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("agy");
+    std::fs::write(&path, "#!/bin/sh\nsleep 30\n").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    cx.update(|cx| {
+        crate::use_agy_path(cx, Some(folder.into_os_string()), None);
+        crate::use_agy_timeout(cx, Duration::from_millis(100));
+    });
+    set_enabled(cx, true).await;
+
+    let started = std::time::Instant::now();
+    let view = show(cx, UsageOp::Refresh).await;
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the wait is cut short"
+    );
+    let account = view
+        .accounts
+        .iter()
+        .find(|account| account.provider == UsageProvider::Agy)
+        .unwrap();
+    assert_eq!(
+        account.status,
+        UsageStatus::Error {
+            message: "Antigravity did not answer in time.".to_owned()
+        }
+    );
+}

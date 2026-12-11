@@ -16,6 +16,7 @@ const PROGRAM: &str = "agy";
 const ARGS: &[&str] = &["usage", "--json"];
 const INSTALL_FOLDER: &str = ".local/bin";
 const TIMEOUT: Duration = Duration::from_secs(10);
+const UNREADABLE: &str = "Antigravity sent a reply kagan could not read.";
 
 #[derive(Clone)]
 pub(super) enum Search {
@@ -62,7 +63,6 @@ pub(super) fn read(source: &Source, now: i64) -> Option<Answer> {
     )?;
     let cwd = home
         .filter(|dir| dir.is_dir())
-        .or_else(crate::host::program::user_home)
         .unwrap_or_else(std::env::temp_dir);
     let mut command = Command::new(program);
     command.args(ARGS).current_dir(cwd);
@@ -97,11 +97,7 @@ fn answer(code: i32, stdout: &[u8], stderr: &str, now: i64) -> Answer {
                 .pointer("/command/data/groups")
                 .and_then(Value::as_array)
             else {
-                return plain(
-                    UsageProvider::Agy,
-                    error("Antigravity sent a reply kagan could not read."),
-                    now,
-                );
+                return plain(UsageProvider::Agy, error(UNREADABLE), now);
             };
             let (status, windows) = parse_groups(groups);
             return Answer {
@@ -116,12 +112,16 @@ fn answer(code: i32, stdout: &[u8], stderr: &str, now: i64) -> Answer {
                 busy: false,
             };
         }
-        let json_detail = json_error(&reply);
-        if json_detail.as_deref().is_some_and(is_auth_error) || is_auth_error(stderr) {
+        let (json_code, json_message) = json_error(&reply);
+        if json_code.as_deref().is_some_and(is_auth_error)
+            || json_message.as_deref().is_some_and(is_auth_error)
+            || is_auth_error(stderr)
+        {
             return plain(UsageProvider::Agy, UsageStatus::Expired, now);
         }
-        let message = json_detail
+        let message = json_message
             .and_then(|detail| clean_detail(&detail))
+            .or_else(|| json_code.and_then(|detail| clean_detail(&detail)))
             .or_else(|| clean_detail(stderr))
             .unwrap_or_else(|| "Antigravity could not give its usage.".to_owned());
         return plain(UsageProvider::Agy, error(&message), now);
@@ -136,24 +136,14 @@ fn answer(code: i32, stdout: &[u8], stderr: &str, now: i64) -> Answer {
             .unwrap_or_else(|| "Antigravity could not give its usage.".to_owned());
         return plain(UsageProvider::Agy, error(&message), now);
     }
-    plain(
-        UsageProvider::Agy,
-        error("Antigravity sent a reply kagan could not read."),
-        now,
-    )
+    plain(UsageProvider::Agy, error(UNREADABLE), now)
 }
 
-fn json_error(reply: &Value) -> Option<String> {
-    [
-        "/error/message",
-        "/error/code",
-        "/error",
-        "/command/error/message",
-        "/command/error",
-        "/message",
-    ]
-    .into_iter()
-    .find_map(|pointer| reply.pointer(pointer).and_then(as_text))
+fn json_error(reply: &Value) -> (Option<String>, Option<String>) {
+    (
+        reply.pointer("/error/code").and_then(as_text),
+        reply.pointer("/error/message").and_then(as_text),
+    )
 }
 
 fn clean_detail(raw: &str) -> Option<String> {
@@ -168,26 +158,9 @@ fn clean_detail(raw: &str) -> Option<String> {
 
 fn is_auth_error(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
-    [
-        "sign in",
-        "sign-in",
-        "signed out",
-        "not signed",
-        "log in",
-        "logged in",
-        "logged out",
-        "agy login",
-        "unauthenticated",
-        "unauthorized",
-        "not authenticated",
-        "authentication required",
-        "authentication failed",
-        "auth expired",
-        "token expired",
-        "session expired",
-    ]
-    .iter()
-    .any(|needle| lower.contains(needle))
+    ["please sign in", "agy login", "unauthenticated"]
+        .iter()
+        .any(|needle| lower.contains(needle))
 }
 
 fn parse_groups(groups: &[Value]) -> (UsageStatus, Vec<UsageWindow>) {
@@ -207,10 +180,12 @@ fn parse_groups(groups: &[Value]) -> (UsageStatus, Vec<UsageWindow>) {
         parsed.sort_by_key(|(tier, span, _)| (*tier, *span));
         windows.extend(parsed.into_iter().map(|(_, _, window)| window));
     }
-    let status = if windows.is_empty() {
+    let status = if !windows.is_empty() {
+        UsageStatus::Ok
+    } else if groups.is_empty() {
         UsageStatus::NoLimits
     } else {
-        UsageStatus::Ok
+        error(UNREADABLE)
     };
     (status, windows)
 }
@@ -219,9 +194,6 @@ fn group_scope(name: &str) -> Option<String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return None;
-    }
-    if trimmed.eq_ignore_ascii_case("gemini models") {
-        return Some("Gemini".to_owned());
     }
     if trimmed.eq_ignore_ascii_case("claude and gpt models") {
         return Some("Claude/GPT".to_owned());
@@ -237,9 +209,6 @@ fn group_scope(name: &str) -> Option<String> {
 
 fn parse_bucket(bucket: &Value, scope: Option<&str>) -> Option<(u8, u32, UsageWindow)> {
     let remaining = bucket.get("remaining_fraction")?.as_f64()?;
-    if !remaining.is_finite() {
-        return None;
-    }
     let raw_window = bucket.get("window").and_then(as_text)?;
     let (tier, span, base) = window_kind(&raw_window);
     let label = match scope {
@@ -262,14 +231,12 @@ fn parse_bucket(bucket: &Value, scope: Option<&str>) -> Option<(u8, u32, UsageWi
 fn window_kind(raw: &str) -> (u8, u32, String) {
     let trimmed = raw.trim();
     match trimmed.to_ascii_lowercase().as_str() {
-        "daily" | "1d" | "24h" => (1, 1, "1d".to_owned()),
-        "weekly" | "7d" | "168h" => (2, 7, "7d".to_owned()),
-        "monthly" | "30d" | "720h" => (3, 30, "30d".to_owned()),
+        "weekly" | "7d" | "168h" => (1, 7, "7d".to_owned()),
         lower => {
             if let Some(hours) = lower.strip_suffix('h').and_then(|h| h.parse::<u32>().ok()) {
                 (0, hours, format!("{hours}h"))
             } else {
-                (4, 0, trimmed.to_owned())
+                (2, 0, trimmed.to_owned())
             }
         }
     }
