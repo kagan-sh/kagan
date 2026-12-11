@@ -168,24 +168,45 @@ jobs:
           set -eu
           probe=$(mktemp -d)
           trap 'rm -rf -- "${probe:?}"' EXIT
-          mkdir -p "$probe/scripts" "$probe/.config" "$probe/crates/a/src"
+          mkdir -p "$probe/scripts" "$probe/.config" "$probe/crates/a/src" "$probe/tmp"
           cp scripts/comment-check.sh scripts/ast-grep-version "$probe/scripts/"
           cp .config/sgconfig.yml "$probe/.config/"
           cp -R .config/ast-grep "$probe/.config/"
+          awk '
+            /^      - name: Comment baseline does not rise$/ { step = 1; next }
+            step && /^        run: \|$/ { run = 1; next }
+            step && (/^      - / || /^  [a-z]/) { exit }
+            run && /^          / { print substr($0, 11) }
+          ' .github/workflows/ci.yml > "$probe/rise.sh"
+          [ -s "$probe/rise.sh" ]
           cd "$probe"
-          git init -q
+          git init -q -b main
+          git config user.email t@example.com
+          git config user.name t
+          git config commit.gpgsign false
           printf 'docs\n' > README.md
           git add README.md
           sh scripts/comment-check.sh --staged
           printf '// one\nfn a() {}\n' > crates/a/src/lib.rs
+          printf 'fn zero() {}\n' > crates/a/src/zero.rs
           printf 'crates/a/src/lib.rs 1\n' > .config/comment-baseline.txt
           git add -A
           sh scripts/comment-check.sh --staged
+          git commit -q -m base
+          git update-ref refs/remotes/origin/main HEAD
           printf '// one\n// two\nfn a() {}\n' > crates/a/src/lib.rs
           git add -A
           if sh scripts/comment-check.sh --staged; then echo "probe: a staged count above the baseline passed"; exit 1; fi
           printf '// one\nfn a() {}\n' > crates/a/src/lib.rs
           if sh scripts/comment-check.sh --staged; then echo "probe: a fix made only in the working tree passed"; exit 1; fi
+          git add -A
+          BASE_REF=main RUNNER_TEMP="$probe/tmp" sh -eu "$probe/rise.sh"
+          printf 'crates/a/src/lib.rs 1\ncrates/a/src/new.rs 1\n' > .config/comment-baseline.txt
+          BASE_REF=main RUNNER_TEMP="$probe/tmp" sh -eu "$probe/rise.sh"
+          printf 'crates/a/src/lib.rs 2\n' > .config/comment-baseline.txt
+          if BASE_REF=main RUNNER_TEMP="$probe/tmp" sh -eu "$probe/rise.sh"; then echo "probe: a raised baseline passed"; exit 1; fi
+          printf 'crates/a/src/lib.rs 1\ncrates/a/src/zero.rs 1\n' > .config/comment-baseline.txt
+          if BASE_REF=main RUNNER_TEMP="$probe/tmp" sh -eu "$probe/rise.sh"; then echo "probe: an existing 0-comment file rose in the baseline"; exit 1; fi
       - name: Comment baseline does not rise
         if: github.event_name == 'pull_request'
         env:
@@ -197,9 +218,12 @@ jobs:
             exit 0
           fi
           git show "origin/$BASE_REF:.config/comment-baseline.txt" > "$RUNNER_TEMP/base.txt"
+          git ls-tree -r --name-only "origin/$BASE_REF" -- crates > "$RUNNER_TEMP/base-files.txt"
           awk 'FILENAME == ARGV[1] { base[$1] = $2; next }
+            FILENAME == ARGV[2] { existed[$0] = 1; next }
             ($1 in base) && $2 + 0 > base[$1] + 0 { print "comment-check: " $1 " rose from " base[$1] " to " $2; bad = 1 }
-            END { exit bad }' "$RUNNER_TEMP/base.txt" .config/comment-baseline.txt
+            !($1 in base) && ($1 in existed) && $2 + 0 > 0 { print "comment-check: " $1 " rose from 0 to " $2; bad = 1 }
+            END { exit bad + 0 }' "$RUNNER_TEMP/base.txt" "$RUNNER_TEMP/base-files.txt" .config/comment-baseline.txt
 
   linux-clippy:
     needs: scope
