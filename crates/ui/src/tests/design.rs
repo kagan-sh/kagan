@@ -1,3 +1,4 @@
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, ElementId, Pixels, TestAppContext, px, size,
 };
@@ -401,10 +402,51 @@ fn a_button_is_24_high_and_a_form_button_is_32(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_buttons_label_is_the_body_size(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    let drawn = bounds(cx, window, "design-button-primary-normal-label")
+        .expect("the button's label did not draw")
+        .size
+        .width
+        .as_f32();
+    let body = cx
+        .update_window(window, |_, window, cx| {
+            let family = cx.theme().font_family.clone();
+            crate::kagan::text_width(
+                "Button",
+                &family,
+                crate::theme::type_body(cx),
+                gpui_kit::FontWeight::NORMAL,
+                window,
+            )
+        })
+        .unwrap();
+    assert!(
+        (drawn - body).abs() < 0.5,
+        "the label drew {drawn} wide, the body size is {body}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_button_without_a_handle_keeps_one_focus_owner(cx: &mut TestAppContext) {
+    const ID: &str = "design-button-fallback";
+    let (window, _data) = open_design(cx);
+    let focus = cx
+        .update_window(window, |_, window, _| {
+            ui_registry::find(window, &ElementId::Name(ID.to_owned().into()))
+                .and_then(|element| element.focus)
+        })
+        .unwrap()
+        .expect("the button with no handle tracks no focus handle");
+    cx.update_window(window, |_, window, cx| window.focus(&focus, cx))
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(focused_name(cx, window).as_deref(), Some(ID));
+    draw(cx, window);
+    draw(cx, window);
     assert_eq!(
-        cx.update(|cx| crate::design::control_label_size(cx)),
-        13.,
-        "a control's label is no longer the body size"
+        focused_name(cx, window).as_deref(),
+        Some(ID),
+        "focus left the button over two frames"
     );
 }
 

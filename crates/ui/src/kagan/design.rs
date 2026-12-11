@@ -702,7 +702,7 @@ impl Page {
                     .child(
                         kind.build(&off, "Button")
                             .disabled(DISABLED_REASON)
-                            .tab_stop(false),
+                            .skip_tab(),
                     ),
             );
         }
@@ -721,8 +721,16 @@ impl Page {
                     design::Button::secondary("design-button-form-disabled", "Cancel")
                         .height(design::Height::Form)
                         .disabled(DISABLED_REASON)
-                        .tab_stop(false),
+                        .skip_tab(),
                 ),
+        );
+        rows.push(
+            h_flex()
+                .min_h_row(cx)
+                .items_center()
+                .gap_sm(cx)
+                .child(sample_label(cx, "no handle"))
+                .child(design::Button::quiet("design-button-fallback", "Button")),
         );
         rows.extend(self.button_states(cx));
         section(
@@ -755,7 +763,7 @@ impl Page {
                 .child(sample_label(cx, "selected"))
                 .child(
                     design::Button::secondary("design-button-selected", "Files")
-                        .selected(true)
+                        .selected()
                         .tooltip("The chosen filter"),
                 ),
         );
@@ -765,7 +773,7 @@ impl Page {
                 .items_center()
                 .gap_sm(cx)
                 .child(sample_label(cx, "loading"))
-                .child(design::Button::primary("design-button-loading", "Stopping").loading(true)),
+                .child(design::Button::primary("design-button-loading", "Stopping").loading()),
         );
         rows.push(
             h_flex()
@@ -789,7 +797,7 @@ impl Page {
                 .child(
                     design::Button::quiet("design-button-top", "Back to top")
                         .tooltip("Scroll the gallery to the top")
-                        .tab_stop(false)
+                        .skip_tab()
                         .on_click({
                             let scroll = self.scroll.clone();
                             move |_, _, _| scroll.set_offset(gpui_kit::point(px(0.), px(0.)))
@@ -1178,7 +1186,7 @@ impl Page {
                 ..Facts::button(name)
             };
             let ready = match kind {
-                IconKind::Secondary => kind.build(&format!("{id}-kit")).selected(true),
+                IconKind::Secondary => kind.build(&format!("{id}-kit")).selected(),
                 IconKind::Quiet | IconKind::Primary => kind.build(&format!("{id}-kit")),
             };
             rows.push(
@@ -1199,7 +1207,7 @@ impl Page {
                     .child(
                         div().id(off.clone()).ui_report_as(facts(true)).child(
                             kind.build(&format!("{off}-kit"))
-                                .tab_stop(false)
+                                .skip_tab()
                                 .disabled(DISABLED_REASON),
                         ),
                     ),
@@ -1221,8 +1229,8 @@ impl Page {
                                 IconName::ArrowUp,
                                 "Send",
                             )
-                            .loading(true)
-                            .tab_stop(false),
+                            .loading()
+                            .skip_tab(),
                         ),
                 ),
         );
@@ -1555,7 +1563,7 @@ fn sample_row(
     )
     .trailing(
         design::IconButton::new(format!("{id}-action"), IconName::Ellipsis, "Thread actions")
-            .tab_stop(false),
+            .skip_tab(),
     )
     .selected(selected)
     .focused(focused)

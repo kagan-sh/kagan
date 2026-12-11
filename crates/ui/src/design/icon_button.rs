@@ -3,8 +3,11 @@ use std::rc::Rc;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _};
 use gpui_kit::{
-    App, ClickEvent, ElementId, FocusHandle, IntoElement, RenderOnce, SharedString, Window,
+    App, ClickEvent, ElementId, FocusHandle, IntoElement, RenderOnce, SharedString, Styled as _,
+    Window,
 };
+
+use crate::design::{palette_tokens, token_color};
 
 type Pressed = dyn Fn(&ClickEvent, &mut Window, &mut App);
 
@@ -37,7 +40,7 @@ impl IconButton {
         icon: impl Into<Icon>,
         label: impl Into<SharedString>,
     ) -> Self {
-        Self::of(Kind::Quiet, id, icon, label)
+        Self::with_kind(Kind::Quiet, id, icon, label)
     }
 
     pub(crate) fn primary(
@@ -45,7 +48,7 @@ impl IconButton {
         icon: impl Into<Icon>,
         label: impl Into<SharedString>,
     ) -> Self {
-        Self::of(Kind::Primary, id, icon, label)
+        Self::with_kind(Kind::Primary, id, icon, label)
     }
 
     pub(crate) fn secondary(
@@ -53,10 +56,10 @@ impl IconButton {
         icon: impl Into<Icon>,
         label: impl Into<SharedString>,
     ) -> Self {
-        Self::of(Kind::Secondary, id, icon, label)
+        Self::with_kind(Kind::Secondary, id, icon, label)
     }
 
-    fn of(
+    fn with_kind(
         kind: Kind,
         id: impl Into<SharedString>,
         icon: impl Into<Icon>,
@@ -83,13 +86,13 @@ impl IconButton {
         self
     }
 
-    pub(crate) fn selected(mut self, selected: bool) -> Self {
-        self.selected = selected;
+    pub(crate) fn selected(mut self) -> Self {
+        self.selected = true;
         self
     }
 
-    pub(crate) fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
+    pub(crate) fn loading(mut self) -> Self {
+        self.loading = true;
         self
     }
 
@@ -103,8 +106,9 @@ impl IconButton {
         self
     }
 
-    pub(crate) fn tab_stop(mut self, tab_stop: bool) -> Self {
-        self.tab_stop = tab_stop;
+    /// Keeps the button out of the Tab order; it still takes a click.
+    pub(crate) fn skip_tab(mut self) -> Self {
+        self.tab_stop = false;
         self
     }
 
@@ -132,7 +136,10 @@ impl RenderOnce for IconButton {
             .tab_stop(self.tab_stop)
             .track_focus(&focus);
         if let Some(reason) = self.reason {
-            button = button.disabled(true).tooltip(reason);
+            button = button
+                .disabled(true)
+                .tooltip(reason)
+                .text_color(token_color(palette_tokens(cx).muted));
         }
         button = match self.kind {
             Kind::Quiet => button.ghost(),

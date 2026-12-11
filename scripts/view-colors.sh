@@ -53,6 +53,7 @@ RULES = {
     "rounded": re.compile(r"\.rounded\(\s*px\(\s*[0-9]"),
 }
 OPACITY = re.compile(r"\.opacity\(")
+NUMBER = re.compile(r"(?<![A-Za-z_0-9.])[0-9]+(?:\.[0-9]*)?")
 CFG_TEST = re.compile(
     r"#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+[A-Za-z_][A-Za-z0-9_]*\s*\{"
 )
@@ -109,10 +110,7 @@ def opacity_hits(text: str) -> int:
                 depth -= 1
             at += 1
         argument = text[match.end() : at - 1].strip()
-        number = re.match(r"[0-9]+(?:\.[0-9]*)?", argument)
-        if number is None:
-            continue
-        if float(number.group(0)) != 0.0:
+        if any(float(n) != 0.0 for n in NUMBER.findall(argument)):
             hits += 1
     return hits
 

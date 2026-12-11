@@ -15,7 +15,7 @@ pub(crate) const FOLD: f32 = 0.5;
 /// A row's own tint: the wash an added or removed line sits on.
 pub(crate) const TINT: f32 = 0.10;
 
-/// The gutter's stronger mark over that tint.
+/// The gutter's mark over that tint, a shade fainter so the gutter reads apart from the line.
 pub(crate) const GUTTER_TINT: f32 = 0.09;
 
 pub(crate) const WORD_TINT: f32 = 0.30;

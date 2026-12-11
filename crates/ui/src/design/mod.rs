@@ -56,10 +56,6 @@ pub(crate) fn brand(cx: &gpui_kit::App) -> gpui_kit::Hsla {
     token_color(palette_tokens(cx).accent)
 }
 
-pub(crate) fn control_label_size(cx: &gpui_kit::App) -> f32 {
-    crate::theme::type_body(cx)
-}
-
 /// A control's own label at body size, so a kit button never falls back to its 14 pt `text_sm`.
 pub(crate) fn control_label(
     text: impl Into<gpui_kit::SharedString>,
@@ -67,7 +63,7 @@ pub(crate) fn control_label(
 ) -> gpui_kit::Div {
     use gpui_kit::{ParentElement as _, Styled as _};
     gpui_kit::div()
-        .text_size(gpui_kit::px(control_label_size(cx)))
+        .text_size(gpui_kit::px(crate::theme::type_body(cx)))
         .child(text.into())
 }
 

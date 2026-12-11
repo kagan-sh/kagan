@@ -8,7 +8,7 @@ use gpui_kit::{
     IntoElement, ParentElement as _, RenderOnce, Role, SharedString, Styled as _, Window, div, px,
 };
 
-use crate::design::{control_height, control_label, fixed};
+use crate::design::{control_height, control_label, fixed, palette_tokens, token_color};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -50,7 +50,7 @@ pub(crate) struct Button {
     tooltip: Option<SharedString>,
     reason: Option<SharedString>,
     loading: bool,
-    selected: Option<bool>,
+    selected: bool,
     tab_stop: bool,
     focus: Option<FocusHandle>,
     on_click: Option<Rc<Pressed>>,
@@ -58,7 +58,7 @@ pub(crate) struct Button {
 }
 
 impl Button {
-    fn of(kind: Kind, id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
+    fn with_kind(kind: Kind, id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
         Self {
             id: id.into(),
             label: label.into(),
@@ -68,7 +68,7 @@ impl Button {
             tooltip: None,
             reason: None,
             loading: false,
-            selected: None,
+            selected: false,
             tab_stop: true,
             focus: None,
             on_click: None,
@@ -77,19 +77,19 @@ impl Button {
     }
 
     pub(crate) fn primary(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
-        Self::of(Kind::Primary, id, label)
+        Self::with_kind(Kind::Primary, id, label)
     }
 
     pub(crate) fn secondary(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
-        Self::of(Kind::Secondary, id, label)
+        Self::with_kind(Kind::Secondary, id, label)
     }
 
     pub(crate) fn quiet(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
-        Self::of(Kind::Quiet, id, label)
+        Self::with_kind(Kind::Quiet, id, label)
     }
 
     pub(crate) fn link(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
-        Self::of(Kind::Link, id, label)
+        Self::with_kind(Kind::Link, id, label)
     }
 
     pub(crate) fn height(mut self, height: Height) -> Self {
@@ -113,18 +113,19 @@ impl Button {
         self
     }
 
-    pub(crate) fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
+    pub(crate) fn loading(mut self) -> Self {
+        self.loading = true;
         self
     }
 
-    pub(crate) fn selected(mut self, selected: bool) -> Self {
-        self.selected = Some(selected);
+    pub(crate) fn selected(mut self) -> Self {
+        self.selected = true;
         self
     }
 
-    pub(crate) fn tab_stop(mut self, tab_stop: bool) -> Self {
-        self.tab_stop = tab_stop;
+    /// Keeps the button out of the Tab order; it still takes a click.
+    pub(crate) fn skip_tab(mut self) -> Self {
+        self.tab_stop = false;
         self
     }
 
@@ -164,19 +165,25 @@ impl RenderOnce for Button {
             crate::kagan::tab_stop(window, cx, ElementId::Name(self.id.clone()))
         });
         let disabled = self.reason.is_some();
+        let mut label = control_label(self.label.clone(), cx)
+            .id(ElementId::Name(format!("{}-label", self.id).into()))
+            .ui_report_as(Facts::label(self.label.clone(), self.label.clone()));
+        if disabled {
+            label = label.text_color(token_color(palette_tokens(cx).muted));
+        }
         let mut button = KitButton::new(ElementId::Name(self.id.clone()))
             .small()
             .tab_stop(self.tab_stop)
             .track_focus(&focus)
             .accessibility_label(self.label.clone())
             .h(px(self.height_px(cx)))
-            .child(control_label(self.label.clone(), cx));
+            .child(label);
         button = (self.kind.kit())(button);
         if let Some(icon) = self.icon {
             button = button.icon(icon);
         }
-        if let Some(selected) = self.selected {
-            button = button.selected(selected);
+        if self.selected {
+            button = button.selected(true);
         }
         if let Some(reason) = &self.reason {
             button = button.disabled(true).tooltip(reason.clone());
@@ -199,7 +206,7 @@ impl RenderOnce for Button {
             name: self.label,
             value: None,
             disabled,
-            selected: self.selected,
+            selected: self.selected.then_some(true),
             focus: Some(focus),
         };
         div()
