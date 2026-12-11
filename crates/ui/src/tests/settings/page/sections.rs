@@ -611,3 +611,47 @@ fn the_programs_group_follows_agents(cx: &mut TestAppContext) {
         "General draws Agents at {agents}, Programs at {programs}, Archived at {archived}"
     );
 }
+
+// The Notifications choice is a settings row's control like Mode and Density: its segmented frame
+// sits at the row's right end and centres on the row's title and note, not under them.
+#[gpui_kit::test]
+fn the_notifications_choice_sits_at_its_rows_end_like_density(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    // The narrowest content width Settings is asked to hold.
+    cx.simulate_window_resize(window, size(px(696.), px(720.)));
+    cx.run_until_parked();
+    click(cx, window, "settings-section-appearance");
+    let density = control_over_text(cx, window, "setting-row-density", "density");
+    click(cx, window, "settings-section-general");
+    let notify = control_over_text(cx, window, "setting-row-notify", "notify");
+    assert!(
+        (notify - density).abs() < 0.5,
+        "the Notifications choice sits {notify} points off its text, where Density sits {density}"
+    );
+    let (row_x, _, row_width, _) = bounds_of(cx, window, "setting-row-notify");
+    let (x, _, width, _) = bounds_of(cx, window, "notify");
+    assert!(
+        x + width <= row_x + row_width + 0.5,
+        "the choice runs past its row: {} against {}",
+        x + width,
+        row_x + row_width
+    );
+    assert_eq!(label(cx, window, "notify-all"), "All");
+    assert_eq!(label(cx, window, "notify-asks"), "Questions");
+    assert_eq!(label(cx, window, "notify-off"), "Off");
+}
+
+// How far the control's centre sits below its row's title-and-note block.
+fn control_over_text(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    row: &str,
+    control: &str,
+) -> f32 {
+    let (_, title, _, _) = bounds_of(cx, window, &format!("{row}-title"));
+    let (_, note, _, note_height) = bounds_of(cx, window, &format!("{row}-note"));
+    let text = (title + note + note_height) / 2.;
+    let (_, top, _, height) = bounds_of(cx, window, control);
+    top + height / 2. - text
+}

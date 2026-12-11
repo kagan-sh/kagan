@@ -196,7 +196,7 @@ pub(super) fn archived_group(kagan: &Kagan, window: &mut Window, cx: &mut App) -
 pub(super) fn notify_row(level: NotifyLevel, window: &mut Window, cx: &mut App) -> Row {
     let choices = [
         (NotifyLevel::All, "all", "All"),
-        (NotifyLevel::Asks, "asks", "Only when it asks me"),
+        (NotifyLevel::Asks, "asks", "Questions"),
         (NotifyLevel::Off, "off", "Off"),
     ];
     let mut control = crate::design::Segmented::new("notify", "Notifications");
@@ -216,15 +216,12 @@ pub(super) fn notify_row(level: NotifyLevel, window: &mut Window, cx: &mut App) 
             },
         ));
     }
-    Row {
-        wide: true,
-        ..row(
-            "notify",
-            "Notifications",
-            "Post a system notification for a thread that is off screen.",
-            control.render(window, cx),
-        )
-    }
+    row(
+        "notify",
+        "Notifications",
+        "Post a system notification for a thread that is off screen: for every reply, only for its questions, or never.",
+        control.render(window, cx),
+    )
 }
 
 // The agent rules row sits in the Agents group: a second group in General would add a heading.
