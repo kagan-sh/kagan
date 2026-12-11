@@ -1,13 +1,13 @@
 #[cfg(unix)]
 use std::time::Duration;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
-use kg_core::Workspace;
-use kg_domain::{
-    AutomationOp, EnvironmentSpec, Link, Op, OpResult, ProjectId, Run, ThreadId, ThreadOp,
-};
 #[cfg(unix)]
-use kg_domain::{EnvironmentStatus, ThreadStatus};
+use gpui_kit::Entity;
+use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
+use kg_core::Workspace;
+use kg_domain::{AutomationOp, EnvironmentSpec, Link, Op, OpResult, ProjectId, ThreadId, ThreadOp};
+#[cfg(unix)]
+use kg_domain::{EnvironmentStatus, Run, ThreadStatus};
 
 #[cfg(unix)]
 use crate::kagan::{ArchiveThread, Kagan, StopThread};
