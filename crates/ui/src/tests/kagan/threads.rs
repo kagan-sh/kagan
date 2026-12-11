@@ -1533,6 +1533,35 @@ fn a_toast_stays_off_the_archived_pages_close_and_search(cx: &mut TestAppContext
     assert_below_the_band(cx, window, &toast, &["archived-close", "archived-search"]);
 }
 
+// Restoring the last archived thread draws the empty state in the corner the stack uses; the card
+// that says what came back must not land on its title or its one sentence.
+#[gpui_kit::test]
+fn a_restore_toast_keeps_clear_of_the_empty_archived_state(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_titled(cx, "The one archived thread");
+    archive_from_row(cx, window, &id);
+    wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, &format!("restore-{}", id.0)));
+
+    click(cx, window, &format!("restore-{}", id.0));
+    wait_until(cx, |cx| shows(cx, window, "archived-empty"));
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    // The list loads in a frame nothing else draws; the stack measures the empty band on the
+    // frame after and settles on the one after that. Three frames is that chain, fixed.
+    for _ in 0..3 {
+        cx.executor().advance_clock(Duration::from_millis(16));
+        cx.run_until_parked();
+    }
+    let toast = bounds_of(cx, window, "toast");
+    let empty = bounds_of(cx, window, "archived-empty");
+    assert!(
+        !toast.intersects(&empty),
+        "the toast {toast:?} covers the empty state {empty:?}"
+    );
+    assert_below_the_band(cx, window, &toast, &["archived-empty"]);
+}
+
 // A toast that settled before a screen switch is not left at the old screen's top: the frame the
 // click draws has no measured band yet, so it draws no card, and the next frame places it.
 #[gpui_kit::test]
