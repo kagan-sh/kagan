@@ -218,51 +218,53 @@ pub(super) fn thread_write(
     })
 }
 
+#[cfg(not(unix))]
+pub(super) fn write_bytes(
+    writer: &mut dyn Write,
+    bytes: &[u8],
+    _write_stop: &AtomicBool,
+) -> io::Result<()> {
+    writer.write_all(bytes).and_then(|()| writer.flush())
+}
+
+#[cfg(unix)]
 pub(super) fn write_bytes(
     writer: &mut dyn Write,
     bytes: &[u8],
     write_stop: &AtomicBool,
-    #[cfg(unix)] wait_fd: Option<std::os::fd::RawFd>,
+    wait_fd: Option<std::os::fd::RawFd>,
 ) -> io::Result<()> {
-    #[cfg(not(unix))]
-    {
-        let _ = write_stop;
-        writer.write_all(bytes).and_then(|()| writer.flush())
-    }
-    #[cfg(unix)]
-    {
-        let mut offset = 0;
-        while offset < bytes.len() {
-            if write_stop.load(Ordering::Acquire) {
-                return Err(io::Error::other("terminal is closed"));
-            }
-            match writer.write(&bytes[offset..]) {
-                Ok(0) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::WriteZero,
-                        "terminal is closed",
-                    ));
-                }
-                Ok(n) => offset += n,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    wait_until_writable(wait_fd);
-                }
-                Err(error) => return Err(error),
-            }
+    let mut offset = 0;
+    while offset < bytes.len() {
+        if write_stop.load(Ordering::Acquire) {
+            return Err(io::Error::other("terminal is closed"));
         }
-        loop {
-            if write_stop.load(Ordering::Acquire) {
-                return Err(io::Error::other("terminal is closed"));
+        match writer.write(&bytes[offset..]) {
+            Ok(0) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::WriteZero,
+                    "terminal is closed",
+                ));
             }
-            match writer.flush() {
-                Ok(()) => return Ok(()),
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    wait_until_writable(wait_fd);
-                }
-                Err(error) => return Err(error),
+            Ok(n) => offset += n,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                wait_until_writable(wait_fd);
             }
+            Err(error) => return Err(error),
+        }
+    }
+    loop {
+        if write_stop.load(Ordering::Acquire) {
+            return Err(io::Error::other("terminal is closed"));
+        }
+        match writer.flush() {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                wait_until_writable(wait_fd);
+            }
+            Err(error) => return Err(error),
         }
     }
 }

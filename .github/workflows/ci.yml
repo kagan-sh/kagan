@@ -143,6 +143,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - run: rustup toolchain install --profile minimal
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
@@ -173,6 +174,9 @@ jobs:
           cp -R .config/ast-grep "$probe/.config/"
           cd "$probe"
           git init -q
+          printf 'docs\n' > README.md
+          git add README.md
+          sh scripts/comment-check.sh --staged
           printf '// one\nfn a() {}\n' > crates/a/src/lib.rs
           printf 'crates/a/src/lib.rs 1\n' > .config/comment-baseline.txt
           git add -A
@@ -187,10 +191,12 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          if ! git show "origin/$BASE_REF:.config/comment-baseline.txt" > "$RUNNER_TEMP/base.txt" 2>/dev/null; then
+          git rev-parse --verify "origin/$BASE_REF" >/dev/null
+          if ! git cat-file -e "origin/$BASE_REF:.config/comment-baseline.txt" 2>/dev/null; then
             echo "comment-check: origin/$BASE_REF has no baseline yet; nothing to compare"
             exit 0
           fi
+          git show "origin/$BASE_REF:.config/comment-baseline.txt" > "$RUNNER_TEMP/base.txt"
           awk 'FILENAME == ARGV[1] { base[$1] = $2; next }
             ($1 in base) && $2 + 0 > base[$1] + 0 { print "comment-check: " $1 " rose from " base[$1] " to " $2; bad = 1 }
             END { exit bad }' "$RUNNER_TEMP/base.txt" .config/comment-baseline.txt

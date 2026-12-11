@@ -51,6 +51,11 @@ printf '%s\n' "$listed" | awk -F/ '
   }
 ' | sort > "$tmp/files"
 
+if [ ! -s "$tmp/files" ]; then
+  [ "$out" = counts ] || echo "comment-check: 0 product files, 0 comments, within the baseline"
+  exit 0
+fi
+
 while IFS= read -r f; do
   mkdir -p "$tmp/src/${f%/*}"
   show "$f" > "$tmp/src/$f"
@@ -69,11 +74,11 @@ fi
 awk -v pre="$tmp/src/" '
   {
     file = ""; rule = ""; msg = ""; line = 0
-    if (match($0, /"file":"[^"]*"/)) file = substr($0, RSTART + 8, RLENGTH - 9)
-    if (match($0, /"ruleId":"[^"]*"/)) rule = substr($0, RSTART + 10, RLENGTH - 11)
-    if (match($0, /"message":"[^"]*"/)) msg = substr($0, RSTART + 11, RLENGTH - 12)
+    if (match($0, /,"file":"[^"]*"/)) file = substr($0, RSTART + 9, RLENGTH - 10)
+    if (match($0, /,"language":"Rust","ruleId":"[^"]*"/)) rule = substr($0, RSTART + 29, RLENGTH - 30)
+    if (match($0, /,"message":"[^"]*"/)) msg = substr($0, RSTART + 12, RLENGTH - 13)
     if (match($0, /"start":\{"line":[0-9]+/)) line = substr($0, RSTART + 16, RLENGTH - 16) + 1
-    sub(pre, "", file)
+    if (index(file, pre) == 1) file = substr(file, length(pre) + 1)
     if (rule == "comment") count[file]++
     else print file ":" line ": " msg " (" rule ")" >> "/dev/stderr"
   }
@@ -108,7 +113,7 @@ inner_ok() {
   found=0
   for cand in "$dir.rs" "$dir/mod.rs" "$dir/lib.rs" "$dir/main.rs"; do
     exists "$cand" || continue
-    decl=$(show "$cand" | grep -E "^[[:space:]]*(pub(\([a-z]+\))?[[:space:]]+)?mod[[:space:]]+$name[[:space:]]*[;{]" || true)
+    decl=$(show "$cand" | grep -E "^[[:space:]]*(pub(\([^)]*\))?[[:space:]]+)?mod[[:space:]]+$name[[:space:]]*[;{]" || true)
     [ -n "$decl" ] || continue
     found=1
     if printf '%s\n' "$decl" | grep -qE '^[[:space:]]*pub(\(crate\))?[[:space:]]'; then return 0; fi
