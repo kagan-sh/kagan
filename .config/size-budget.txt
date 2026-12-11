@@ -1,6 +1,7 @@
 # Product Rust line ceilings. A count may grow up to its ceiling, never past it.
 # This branch: main is 82678 lines (after #142), and the merged count is 82692 (+14). The ceiling is that count.
 # Cost: +14 product lines, all in crates/ui/src/kagan/quit.rs: the window-closed hook and its policy check.
+# Cost: product Rust went from main's 127186 to 127232 (+46): the Run scripts header and its one policy flag, the question card's first-line rows, and the kg ui resize op with its window. The ceiling is set to the branch count, and the prototype and ask card files to theirs. The decision text in the lane report records it.
 target 35000
 
 # Cost: the wave-1 merges take their polish: product Rust went from the merged 125536 to 125592 (+56): the card's clear that keeps the chosen program, the centred folder note, the saved seal's 24-point target with its derived overhang, and the shelf grouped by plugin with a tooltip naming it. Decision 435 records it.
@@ -45,7 +46,7 @@ target 35000
 # Cost: the skills lane adds 35 product lines on top of the merged 126769 (126804), tests not counted: the claude chat's `_meta` plugin folder, the catalog-first instructions order, the note's prototype sentence and the trigger-rich description; `crates/core/src/thread/agent.rs` is listed at 612 and `crates/core/src/thread/acp/client.rs` at 629. Decision 446 records it.
 # Cost: the four QA repair lanes and their follow-ups (K1/K11 list, K3/K9/K10 pages, K4/K5/K12 rings, K6/K7/K8 drawer and confirm) add 210 product lines on top of the branch's 126825 (127035), tests not counted: the drawer's one placement read by the layer and the inset, the confirm's ranked answers with the commit last, the program card's Escape layer, the archive's keyboard hand-off and the Hide list door's one tracker, the Skills and Archived pages' Escape and focus hand-off with the row reveal, the keymap file's one handle per button, the message's Copy out of the Tab chain, and `kg plugin new`'s refusal of an existing folder; the follow-ups keep the keyboard where the card's Escape found it and give the Skills back link the page's control height. `crates/ui/src/kagan/threads.rs` is listed at 676 and `crates/ui/src/kagan/archived.rs` at 646. Decision 447 records it.
 # Cost: the drawer's drag and Full screen add 151 product lines on top of main (127035), in crates/ui/src/kagan/: the drawer panel in the columns group, its width memory, the centre minimum, and the Full screen control. Tests not counted. The ceiling is set to the branch count.
-ceiling 127186
+ceiling 127232
 # Cost: product Rust went from main's 123264 to 123415 (+151), tests not counted: the page header draws Panels, Stop and the thread menu at rest in muted ink and insets itself past the window's buttons when the list is hidden, the drag band takes the header's height, a terminal thread's Stop is named for its program, the project name is capped so the title keeps its room, the Panels door counts waiting questions and is the last control of a header row drawn on every page, disabled with its reason where there is nothing to open, and the thread menu's move and notification rows are one reported list with their group titles cut to the menu's width; `crates/ui/src/kagan/shown.rs` is listed at 864 for the menu it now names in one list. 423 records it.
 # Cost: the drawer lane adds 54 product lines on top of the merged 123264 (123318): the question's
 # column on a page, the thread-only drawer gate and tabs, the quieter gate count, the tab click
@@ -101,13 +102,13 @@ crates/ui/src/kagan/chat/part.rs 924
 crates/ui/src/kagan/chat/body.rs 757
 crates/ui/src/kagan/chat/attach.rs 877
 crates/ui/src/kagan/chat/mode.rs 713
-crates/ui/src/kagan/chat/prototype.rs 632
+crates/ui/src/kagan/chat/prototype.rs 659
 crates/ui/src/kagan/threads.rs 676
 crates/kg/src/socket.rs 665
 crates/plugins/src/authoring/manifest/mod.rs 603
 crates/core/src/environment/mod.rs 607
 crates/ui/src/kagan/archived.rs 646
-crates/ui/src/kagan/ask_card.rs 1011
+crates/ui/src/kagan/ask_card.rs 1018
 
 crates/ui/src/kagan/shown.rs 864
 crates/ui/src/kagan/commands.rs 1064
