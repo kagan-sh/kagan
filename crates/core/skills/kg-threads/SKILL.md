@@ -40,7 +40,7 @@ The rest are `kg thread run --help`.
 
 ## A chat thread
 
-A thread whose link is `acp` draws a chat instead of a terminal: its transcript is its events and `send` is the prompt. `--link acp` takes `claude`, `codex`, `gemini`, `kimi` or `opencode`, and kagan runs that agent's own ACP command; any other program is refused. A terminal thread has no chat, and `screen`, `resize` and `paste` are refused for a chat. A plugin with the `chat` area reads the same transcript with `kagan/chat`.
+A thread whose link is `acp` draws a chat instead of a terminal: its transcript is its events and `send` is the prompt. `--link acp` takes `claude`, `codex`, `agy`, `kimi` or `opencode`, and kagan runs that agent's own ACP command; any other program is refused. A terminal thread has no chat, and `screen`, `resize` and `paste` are refused for a chat. A plugin with the `chat` area reads the same transcript with `kagan/chat`.
 
 ## Send the task
 

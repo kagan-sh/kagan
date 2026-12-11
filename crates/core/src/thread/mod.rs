@@ -27,6 +27,8 @@ pub(crate) use interaction::Raised;
 pub(crate) use interaction::{Ask, Question, answer, cancel, clear_pending, raise, withdraw};
 pub(crate) use options::choose as choose_options;
 pub(crate) use read::{wait, wait_event};
+#[cfg(test)]
+pub(crate) use run::ResolveError;
 pub(crate) use run::resolve_acp;
 pub(crate) use run::resolve_program;
 pub(crate) use run::{PreparedRun, commit as commit_run, start_run};

@@ -1331,8 +1331,8 @@ impl Page {
             (
                 "failed",
                 crate::theme::Tone::Failed,
-                SealGlyph::Agent("agents/gemini.svg"),
-                "Gemini CLI",
+                SealGlyph::Agent("agents/copilot.svg"),
+                "GitHub Copilot CLI",
             ),
             (
                 "ended",

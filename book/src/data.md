@@ -34,7 +34,7 @@ kagan uses the network only to fetch a git plugin or a plugin index you add or u
 
 Programs in threads can use the network. A plugin can use the network only after you approve that power.
 
-kagan runs each known agent on your `PATH` with `--version`, to show its version. The known agents are `claude`, `codex`, `gemini`, `opencode`, `cursor-agent`, `pi`, `amp`, `aider`, `goose`, `qwen`, `copilot`, `grok`, `kimi`, `cline`, and `droid`. kagan does not run other programs this way.
+kagan runs each known agent on your `PATH` with `--version`, to show its version. The known agents are `claude`, `codex`, `agy`, `opencode`, `cursor-agent`, `pi`, `amp`, `aider`, `goose`, `qwen`, `copilot`, `grok`, `kimi`, `cline`, and `droid`. kagan does not run other programs this way.
 
 ## Programs in threads
 
