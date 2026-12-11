@@ -404,15 +404,12 @@ impl Draft {
             Picked::Hour(hour) => (Some(hour), minute),
             Picked::Minute(minute) => (hour, Some(minute)),
         };
-        let text = match (hour, minute) {
-            (Some(hour), Some(minute)) => {
-                self.half = None;
-                Clock { hour, minute }.to_string()
-            }
-            _ => {
-                self.half = Some(picked);
-                String::new()
-            }
+        let text = if let (Some(hour), Some(minute)) = (hour, minute) {
+            self.half = None;
+            Clock { hour, minute }.to_string()
+        } else {
+            self.half = Some(picked);
+            String::new()
         };
         self.value
             .update(cx, |state, cx| state.set_value(text, window, cx));
